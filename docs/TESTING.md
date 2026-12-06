@@ -201,7 +201,9 @@ body, target, scope, audience, an expired token and a forged signature.
 Everything runs against the mock API in `web/src/mocks` (MSW): every endpoint the app uses, with sessions, the CSRF
 header, owner and superadmin marks, step-up, one-time invites, consent transactions and deployer jobs that move step by
 step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out`, `not-set-up`, `fresh`, `trouble`,
-`delete-fails`, `delete-kept`. No hub and no network are needed after `npm ci`. Node 22 or later. Once:
+`delete-fails`, `delete-kept`, and `personal` / `personal-member` (the owner or a member, with a module whose setup is
+personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
+set it up, the owner not yet). No hub and no network are needed after `npm ci`. Node 22 or later. Once:
 
 ```sh
 npm --prefix web ci
@@ -209,12 +211,18 @@ npx --prefix web playwright install chromium
 ```
 
 - **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
-  admin pages, and key and plural parity of the RU and EN strings.
+  admin pages, key and plural parity of the RU and EN strings, sealing (`src/lib/sealed.test.ts`: a value sealed with
+  WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
+  limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
+  the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
+  "start over", "sign out" and "reset setup") and the card's own setup row and status of a personal setup.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
-  consent with and without a session, expired and disabled requests, invites, a module's setup form, "delete
-  everything", admin stop and visibility, the allowlist, a member kept out of the admin, the language switch, and axe
-  (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on port 4175, one run at a time.
+  consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
+  in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
+  resetting a family's setup, "delete everything", admin stop and visibility, the allowlist, a member kept out of the
+  admin, the language switch, and axe (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on
+  port 4175, one run at a time.
 - By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
   passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`.
 
@@ -226,8 +234,10 @@ sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its test
 `pkg/contract/sealed/testdata` holds a TEST-ONLY RSA 3072 key pair (`test-key.json`), a Node script that seals a value
 with WebCrypto exactly as the web app does (`importKey('spki', …, {name: 'RSA-OAEP', hash: 'SHA-256'})`, `encrypt`
 with the label) and its output (`webcrypto-vector.json`). `go test ./pkg/contract/sealed/` opens that output with
-`sealed.Open`, so Go and the browser agree byte for byte. The vector is committed; Node (20 or later) is only needed to
-make it again:
+`sealed.Open`, so Go and the browser agree byte for byte. To tie the app's own code to it, the web app's Vitest
+(`web/src/lib/sealed.test.ts`) seals with the app's `seal()` to the same test key and the vector's binding, opens it
+with the key's PKCS #8 half and the expected label, checks that another field or person does not open it, and opens
+the committed vector the same way. The vector is committed; Node (20 or later) is only needed to make it again:
 
 ```sh
 node pkg/contract/sealed/testdata/webcrypto-seal.mjs            # seal again with the committed test key

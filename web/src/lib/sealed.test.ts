@@ -1,9 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import testKey from '../../../pkg/contract/sealed/testdata/test-key.json'
+import vector from '../../../pkg/contract/sealed/testdata/webcrypto-vector.json'
 import { importSealKey, MAX_SEALED_BYTES, seal, SEAL_ALG, SealError, sealedBytes, sealLabel, type SealTarget } from './sealed'
 import type { SealKey } from './types'
 
 // The module's side is played here with a key pair made by WebCrypto: what seal gives must open with the private key
-// under the label of docs/CONTRACT.md, written out by hand, and under no other.
+// under the label of docs/CONTRACT.md, written out by hand, and under no other. The last part uses the TEST-ONLY key
+// of the Go package's cross-implementation vector, so the browser and Go agree on the same bytes.
 
 const to: SealTarget = { module: 'notes', account: 'acc_1', person: 'per_1', field: 'password' }
 const label = (kid: string, t: SealTarget = to) => ['fh-sealed/v1', t.module, t.account, t.person, t.field, kid].join('|')
@@ -122,5 +125,28 @@ describe('importSealKey', () => {
       await expect(importSealKey(k), why).rejects.toBeInstanceOf(SealError)
       await expect(seal(k, 'hunter2', to), why).rejects.toMatchObject({ reason: 'key' })
     }
+  })
+})
+
+describe('the Go package’s vector (pkg/contract/sealed/testdata)', () => {
+  const binding: SealTarget = { module: vector.module, account: vector.account, person: vector.person, field: vector.field }
+  let priv: CryptoKey
+
+  beforeAll(async () => {
+    const der = Uint8Array.from(atob(testKey.pkcs8), (c) => c.charCodeAt(0))
+    priv = await crypto.subtle.importKey('pkcs8', der, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt'])
+  })
+
+  it('the real seal, to the test key and the vector’s binding, opens with its private key under the expected label', async () => {
+    const value = await seal({ kid: testKey.kid, alg: SEAL_ALG, spki: testKey.spki }, vector.plaintext, binding)
+    expect(value.startsWith(`sealed.v1.${testKey.kid}.`)).toBe(true)
+    expect(await open(value, label(testKey.kid, binding), priv)).toBe(vector.plaintext)
+    await expect(open(value, label(testKey.kid, { ...binding, field: 'code' }), priv), 'another field').rejects.toThrow()
+    await expect(open(value, label(testKey.kid, { ...binding, person: 'per_other' }), priv), 'another person').rejects.toThrow()
+  })
+
+  it('the committed vector, sealed by the Node script Go checks, opens the same way', async () => {
+    expect(vector.kid).toBe(testKey.kid)
+    expect(await open(vector.value, label(vector.kid, binding), priv)).toBe(vector.plaintext)
   })
 })
