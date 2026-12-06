@@ -276,6 +276,16 @@ a new try. Empty states: no services (the superadmin gets «Установить
   it the person resets and sets it up again. A stepped setup past its first step and not finished offers «Начать
   заново» / "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
 
+**Leaving** (`GET /api/account`'s `leaving`: the personal modules switched off for the family, or hidden from it, while
+the viewer is still signed in to them). The owner's card of a switched-off one keeps its switch, with «Выйти» / "Sign
+out" under it. What the account does not list (a member's switched-off module, a hidden one) gets a bare card: the
+tile dimmed, the name, a footnote «Сервис выключен» / "This service is switched off" («Сервис больше недоступен» /
+"This service is no longer available" when hidden) and «Выйти» only: no pill, address, assistant buttons, switch or
+setup row. «Выйти» is the reset's sheet and step-up, with its own text: signing in again waits until the service is on.
+The card has no form, so the app reads the setup for its keys first, then sends every one `""`; the account is read
+again and the card goes. A login while the service is off (403 `module_off`) reads «Сервис выключен: войти в него
+сейчас нельзя.». A member sees a bare card through the gatekeeper page's `Resource.listed`.
+
 
 
 ### 8.5 Семья — `/account`

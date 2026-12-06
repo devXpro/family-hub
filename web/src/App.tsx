@@ -3,17 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { InstallModule, ServiceDetail, ServiceSetup, ServiceStatus, ServiceSwitch } from '@/features/connect/slots'
+import { InstallModule, ServiceDetail, ServiceEnd, ServiceSetup, ServiceStatus } from '@/features/connect/slots'
 import { adminBadge } from '@/lib/alerts'
 import { qk, useAlerts } from '@/lib/queries'
-import { isPersonal } from '@/lib/setup'
+import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
 import type { AccountModule, AdminModule, FHAccount } from '@/lib/types'
 import type * as AdminRoutesModule from '@/features/admin/routes'
 
 // Family Hub on the gatekeeper's UI package, which owns the routes of docs/DESIGN.md (DESIGN.md §2.2), the shell
 // and the shared screens. Family Hub adds the superadmin's tab and pages, a family's modules as the services of
-// /connect with their status, setup and switch, and the tab badges.
+// /connect with their status, setup and switch (and «Выйти» of a personal one the viewer can only leave), and the tab
+// badges.
 
 type AdminRoutes = typeof AdminRoutesModule
 
@@ -39,7 +40,7 @@ const connect: ConnectSlots = {
   Badge: ServiceStatus,
   Note: ServiceDetail,
   BodyEnd: ServiceSetup,
-  End: ServiceSwitch,
+  End: ServiceEnd,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
   hintKey: (m, owner) =>
@@ -71,7 +72,7 @@ export function App() {
     <GatekeeperApp
       tabs={tabs}
       routes={routes}
-      resources={(a) => (a as FHAccount).modules ?? []}
+      resources={(a) => serviceCards(a as FHAccount)}
       ResourceTile={ModuleTile}
       useBadges={useBadges}
       connect={connect}

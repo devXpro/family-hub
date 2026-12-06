@@ -5,9 +5,9 @@
 
 import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
-import type { AccountModule, AdminModule, FHAccount, Job, JobStep, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
+import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
-import { personalPut, sealedForm, sealingKey } from './personal'
+import { personalPut, sealedForm, sealingKey, signOut } from './personal'
 
 // ---------------------------------------------------------------- state
 
@@ -118,6 +118,33 @@ function personalOf(v: MPerson, moduleId: string) {
   return p
 }
 
+/** connected: the viewer is signed in to their own setup of a personal module (the hub keeps a record of that). */
+function connected(v: MPerson, moduleId: string) {
+  return (db.personal ?? []).some((x) => x.account === v.account && x.person === v.id && x.module === moduleId && x.configured)
+}
+
+/**
+ * writable is the module whose setup the viewer may read and write: one visible to the account, or a personal one
+ * hidden from it that they are still signed in to, so that they can sign out of it.
+ */
+function writable(v: MPerson, moduleId: string) {
+  const m = db.modules.find((x) => x.id === moduleId)
+  if (!m) return undefined
+  return visibleTo(v.account).includes(m) || (m.manifest.setup_scope === 'person' && connected(v, m.id)) ? m : undefined
+}
+
+/**
+ * leavingOf is GET /api/account "leaving": the personal modules switched off for the viewer's account, or hidden from
+ * it, that they are still signed in to.
+ */
+function leavingOf(v: MPerson): LeavingModule[] {
+  return db.modules
+    .filter((m) => m.manifest.setup_scope === 'person' && connected(v, m.id))
+    .map((m) => ({ m, visible: visibleTo(v.account).includes(m) }))
+    .filter(({ m, visible }) => !visible || !switchOf(v.account, m.id).enabled)
+    .map(({ m, visible }) => ({ id: m.id, name: m.manifest.name, hidden: !visible }))
+}
+
 /** configured is the family's flag; a personal setup never writes it, so it stays false there, as in the hub. */
 function configured(accountId: string, moduleId: string) {
   const m = db.modules.find((x) => x.id === moduleId)
@@ -157,7 +184,11 @@ function account(accountId: string): FHAccount {
     invites: db.invites
       .filter((i) => i.account === accountId && i.kind === 'member' && !i.used && new Date(i.expires_at).getTime() > Date.now())
       .map((i) => ({ id: i.id, name: i.name, expires_at: i.expires_at })),
-    modules: visibleTo(accountId).map((m) => accountModule(accountId, m.id)),
+    // The owner gets every module visible to the family, to switch it on; a member only the ones that are on.
+    modules: visibleTo(accountId)
+      .filter((m) => v?.role === 'owner' || switchOf(accountId, m.id).enabled)
+      .map((m) => accountModule(accountId, m.id)),
+    leaving: v ? leavingOf(v) : [],
   }
 }
 
@@ -724,23 +755,27 @@ export const handlers = [
     const g = guard(request)
     if (g) return g
     const v = viewer() as MPerson
-    const m = visibleTo(v.account).find((x) => x.id === params.id)
+    const m = writable(v, params.id as string)
     if (!m) return fail(404, 'not_found', 'no such module')
     return HttpResponse.json(await setupState(v, m.id))
   }),
 
   http.put('/api/account/modules/:id/setup', async ({ request, params }) => {
     await delay(ms(700))
+    const g0 = guard(request)
+    if (g0) return g0
     // Everyone writes their own personal setup (still with step-up); any other setup is the owner's, and a member is
-    // told so before step-up.
-    const asked = viewer() && visibleTo((viewer() as MPerson).account).find((x) => x.id === params.id)
-    const personal = asked?.manifest.setup_scope === 'person'
+    // told so before step-up. A personal one switched off or hidden for the family takes a sign-out only (every key
+    // ""), the owner's too; anything else there is module_off, also before step-up.
+    const v = viewer() as MPerson
+    const m = writable(v, params.id as string)
+    const personal = m?.manifest.setup_scope === 'person'
+    const { values = {} } = await body<{ values?: Record<string, string> }>(request)
+    const on = m && visibleTo(v.account).includes(m) && switchOf(v.account, m.id).enabled
+    if (m && personal && !on && !signOut(m.manifest.setup ?? [], values)) return fail(403, 'module_off', 'the module is switched off for the account')
     const g = guard(request, { owner: !personal, stepUp: true })
     if (g) return g
-    const v = viewer() as MPerson
-    const m = visibleTo(v.account).find((x) => x.id === params.id)
     if (!m) return fail(404, 'not_found', 'no such module')
-    const { values = {} } = await body<{ values?: Record<string, string> }>(request)
     // The hub's own checks: the manifest's keys only, and a sealed field takes "" or a sealed value, never a plaintext.
     for (const [k, val] of Object.entries(values)) {
       const f = (m.manifest.setup ?? []).find((x) => x.key === k)

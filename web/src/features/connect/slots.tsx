@@ -3,15 +3,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { qk, useModuleStatus, useSetup } from '@/lib/queries'
-import { isPersonal } from '@/lib/setup'
+import { isPersonal, type ServiceCard } from '@/lib/setup'
 import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
 import type { AccountModule, FHAccount } from '@/lib/types'
-import { SetupSheet } from './SetupSheet'
+import { SetupSheet, SignOutRow } from './SetupSheet'
 
 // Family Hub's parts of a service card on the gatekeeper's /connect (DESIGN.md §8.4): the service's state, why it is
 // unwell and, for the owner, the setup form and the switch. Each gets the card's resource, a family's AccountModule.
 // A personal setup (setup_scope "person") is every person's own: its row is everyone's, and the card reads the
-// viewer's own setup state, since the family has no single "configured" then.
+// viewer's own setup state, since the family has no single "configured" then. A personal service switched off or
+// hidden while the viewer is still signed in to it (GET /api/account "leaving") keeps a «Выйти» row: on the owner's
+// card of it, or on a bare card of its own (lib/setup.ts serviceCards).
 
 /** useOwnSetup is the viewer's own setup state of a switched-on personal service; idle for any other. */
 function useOwnSetup(m: AccountModule) {
@@ -26,16 +28,31 @@ function useLook(m: AccountModule): ServiceLook | undefined {
   return own.data && serviceLook({ ...m, configured: own.data.configured })
 }
 
-/** ServiceStatus is the pill right of the service's name (the Badge slot). */
-export function ServiceStatus({ resource }: CardSlotProps) {
+/** ServiceStatus is the pill right of the service's name (the Badge slot); a bare card has none. */
+export function ServiceStatus(props: CardSlotProps) {
+  return (props.resource as ServiceCard).bare ? null : <Status {...props} />
+}
+
+function Status({ resource }: CardSlotProps) {
   const { t } = useTranslation()
   const look = useLook(resource as AccountModule)
   if (!look) return null
   return <StatusPill tone={serviceTone(look)}>{t(`service.${look}`)}</StatusPill>
 }
 
-/** ServiceDetail says why a service is not well (the Note slot; contract.Status.detail: short, never personal data). */
-export function ServiceDetail({ resource }: CardSlotProps) {
+/**
+ * ServiceDetail is the footnote under the service's name (the Note slot): why it is not well, or why a bare card is
+ * there at all.
+ */
+export function ServiceDetail(props: CardSlotProps) {
+  const { t } = useTranslation()
+  const card = props.resource as ServiceCard
+  if (!card.bare) return <Detail {...props} />
+  return <p className="mt-1 type-footnote text-label-2">{t(card.leaving.hidden ? 'connect.leaving.hidden' : 'connect.leaving.off')}</p>
+}
+
+/** Detail says why a service is not well (contract.Status.detail: short, never personal data). */
+function Detail({ resource }: CardSlotProps) {
   const m = resource as AccountModule
   const look = useLook(m)
   const status = useModuleStatus(m.id, m.enabled && !!look && look !== 'ok')
@@ -70,8 +87,22 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
   )
 }
 
-/** ServiceSwitch is the owner's on/off switch at the very end of a service's card (the End slot). */
-export function ServiceSwitch({ resource, owner }: CardSlotProps) {
+/**
+ * ServiceEnd is the end of a service's card (the End slot): the owner's switch, then «Выйти» while the viewer can only
+ * sign out of the service; a bare card has only «Выйти».
+ */
+export function ServiceEnd(props: CardSlotProps) {
+  const card = props.resource as ServiceCard
+  return (
+    <>
+      {!card.bare && <ServiceSwitch {...props} />}
+      {card.leaving && !card.enabled && <SignOutRow module={card} />}
+    </>
+  )
+}
+
+/** ServiceSwitch is the owner's on/off switch of a service. */
+function ServiceSwitch({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()

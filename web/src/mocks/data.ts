@@ -4,7 +4,21 @@
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Manifest, ModuleState } from '@/lib/types'
 
-export const SCENARIOS = ['default', 'member', 'signed-out', 'not-set-up', 'fresh', 'trouble', 'delete-fails', 'delete-kept', 'personal', 'personal-member'] as const
+export const SCENARIOS = [
+  'default',
+  'member',
+  'signed-out',
+  'not-set-up',
+  'fresh',
+  'trouble',
+  'delete-fails',
+  'delete-kept',
+  'personal',
+  'personal-member',
+  'personal-off',
+  'personal-off-owner',
+  'personal-hidden',
+] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
 export interface MAccount {
@@ -480,8 +494,11 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     case 'personal':
     case 'personal-member':
+    case 'personal-off':
+    case 'personal-off-owner':
+    case 'personal-hidden': {
       // A personal service on for the family: Bob has set up his own notebook, Alice not yet.
-      s.modules.push({
+      const notes: MModule = {
         id: 'notes',
         repo: 'github.com/example/notes-module',
         path: '',
@@ -490,12 +507,22 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
         deployed_at: ago(D),
         visibility: { all: false, accounts: ['acc_family'] },
         manifest: NOTES,
-      })
+      }
+      const on: MSwitch = { account: 'acc_family', module: 'notes', enabled: true, set: {}, healthy: true }
+      s.modules.push(notes)
       s.allowlist.push('github.com/example/notes-module@main')
-      s.switches.push({ account: 'acc_family', module: 'notes', enabled: true, set: {}, healthy: true })
+      s.switches.push(on)
       s.personal = [{ account: 'acc_family', person: 'per_bob', module: 'notes', set: { login: true }, configured: true }]
-      if (scenario === 'personal-member') s.session = 'per_bob'
+      if (scenario === 'personal-member' || scenario === 'personal-off') s.session = 'per_bob'
+      // Then switched off for the family, or hidden from it by the superadmin, while people are still signed in to it:
+      // they may only sign out. In the owner's two, Alice is signed in too.
+      if (scenario === 'personal-off' || scenario === 'personal-off-owner') on.enabled = false
+      if (scenario === 'personal-hidden') notes.visibility = { all: false, accounts: [] }
+      if (scenario === 'personal-off-owner' || scenario === 'personal-hidden') {
+        s.personal.push({ account: 'acc_family', person: 'per_alice', module: 'notes', set: { login: true }, configured: true })
+      }
       break
+    }
   }
   return s
 }
