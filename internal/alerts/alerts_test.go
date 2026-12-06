@@ -612,3 +612,32 @@ func TestStatusCallsNameAnActiveOwner(t *testing.T) {
 	assert.Equal(t, acc, got[0].Account)
 	assert.Equal(t, second.ID, got[0].Person, "the next owner who may act")
 }
+
+// TestPersonScopedModulesAreNotWatched: a watched module whose setup is person-scoped gets no status call and no
+// alert, and an alert it had before goes silently; the account-scoped modules are watched as before.
+func TestPersonScopedModulesAreNotWatched(t *testing.T) {
+	e := newEnv(t)
+	e.dep.SetInfo(deployapi.ModuleInfo{ID: "notes", Commit: strings.Repeat("2", 40), State: "running",
+		Manifest: contract.Manifest{ID: "notes", Name: "notes", SetupScope: contract.SetupScopePerson,
+			PersonDelete: true}})
+	require.NoError(t, e.mods.Sync(t.Context()))
+	_, err := e.w.SetWatched(t.Context(), []core.ModuleID{"notes", "school"})
+	require.NoError(t, err)
+	acc, _ := e.family(t, "Kowalscy", "notes")
+	require.NoError(t, e.st.Modules().SetAccountModule(t.Context(), core.AccountModule{AccountID: acc,
+		ModuleID: "school", Enabled: true, Configured: true}))
+	e.status("notes", acc, false)
+	e.status("school", acc, false)
+	require.NoError(t, e.st.ModuleAlerts().Put(t.Context(), core.ModuleAlert{Module: "notes", Account: acc,
+		DownSince: e.clk.now().Add(-time.Hour), NotifiedDown: true}))
+
+	e.ticks(t, 16)
+	for _, c := range e.caller.Calls() {
+		assert.Equal(t, core.ModuleID("school"), c.Module, "no call to the person-scoped module")
+	}
+	require.Len(t, e.active(t), 1)
+	assert.Equal(t, core.ModuleID("school"), e.active(t)[0].Module)
+	for _, m := range e.tg.messages() {
+		assert.NotContains(t, m, "module notes")
+	}
+}

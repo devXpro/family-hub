@@ -20,6 +20,7 @@ import (
 	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
 // ActionSetup audits a setup sent to a module: the field names only, never the values.
@@ -36,6 +37,10 @@ type accountModuleJSON struct {
 	Configured  bool          `json:"configured"`
 	Healthy     bool          `json:"healthy"`
 	MCPURL      string        `json:"mcp_url"`
+	// The manifest's setup scope, steps and error texts, only when it declares them: the web app's static texts.
+	SetupScope  string                       `json:"setup_scope,omitempty"`
+	SetupSteps  []contract.SetupStep         `json:"setup_steps,omitempty"`
+	SetupErrors map[string]map[string]string `json:"setup_errors,omitempty"`
 }
 
 // switchModule is POST /api/account/modules/{id}/enable and /disable (owner). Both answer 404 for a module hidden
@@ -84,22 +89,66 @@ type setupFieldJSON struct {
 	Type     string            `json:"type"`
 	Required bool              `json:"required"`
 	Set      bool              `json:"set"`
+	Step     string            `json:"step,omitempty"`
 }
 
+// setupJSON is a setup state as the web app gets it. The fields after Error are there only for a module that
+// declares setup steps or sealed fields, so the answers of every other module stay as they were. Every text in it
+// comes from the manifest: of the module's runtime answer only the flags, the error code, the step id and the key
+// pass.
 type setupJSON struct {
-	Fields     []setupFieldJSON `json:"fields"`
-	Configured bool             `json:"configured"`
-	Error      string           `json:"error,omitempty"`
+	Fields     []setupFieldJSON  `json:"fields"`
+	Configured bool              `json:"configured"`
+	Error      string            `json:"error,omitempty"`
+	Step       string            `json:"step,omitempty"`       // the step to show, with setup_steps
+	Key        *contract.SealKey `json:"key,omitempty"`        // the key the step's sealed fields are sealed to
+	Note       map[string]string `json:"note,omitempty"`       // the manifest's note of Step
+	ErrorText  map[string]string `json:"error_text,omitempty"` // the manifest's text of Error
 }
 
-func setupOf(man contract.Manifest, st contract.SetupState) setupJSON {
+// setupOf renders st for the web app. It refuses (an upstream error) an answer that names a step the manifest does
+// not declare or publishes a key no browser may seal to.
+func setupOf(m core.ModuleID, man contract.Manifest, st contract.SetupState) (setupJSON, error) {
 	out := setupJSON{Fields: []setupFieldJSON{}, Configured: st.Configured, Error: clipCode(st.Error)}
 	for _, f := range man.Setup {
 		out.Fields = append(out.Fields, setupFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Set: st.Fields[f.Key]})
+			Set: st.Fields[f.Key], Step: f.Step})
 	}
-	return out
+	if len(man.SetupSteps) > 0 {
+		out.Step = man.SetupSteps[0].ID
+		if st.Step != "" {
+			i := slices.IndexFunc(man.SetupSteps, func(s contract.SetupStep) bool { return s.ID == st.Step })
+			if i < 0 {
+				return setupJSON{}, upstream(m, "the module "+string(m)+" named a setup step its manifest does not declare")
+			}
+			out.Step = st.Step
+		}
+		for _, s := range man.SetupSteps {
+			if s.ID == out.Step && len(s.Note) > 0 {
+				out.Note = s.Note
+			}
+		}
+	}
+	if st.Key != nil && hasSealed(man) {
+		if err := sealed.CheckKey(*st.Key); err != nil {
+			return setupJSON{}, upstream(m, "the module "+string(m)+" published a sealing key that cannot be used")
+		}
+		key := *st.Key
+		out.Key = &key
+	}
+	if text, ok := man.SetupErrors[out.Error]; ok && out.Error != "" {
+		out.ErrorText = text
+	}
+	return out, nil
 }
+
+// hasSealed reports whether the manifest has a sealed setup field.
+func hasSealed(man contract.Manifest) bool {
+	return slices.ContainsFunc(man.Setup, func(f contract.SetupField) bool { return f.Type == contract.FieldSealed })
+}
+
+// personScope reports whether the module's setup is per person (contract.SetupScopePerson).
+func personScope(man contract.Manifest) bool { return man.SetupScope == contract.SetupScopePerson }
 
 var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
@@ -112,7 +161,8 @@ func clipCode(s string) string {
 	return "error"
 }
 
-// getSetup is GET /api/account/modules/{id}/setup: which fields of the viewer's account are set, never the values.
+// getSetup is GET /api/account/modules/{id}/setup: which fields of the viewer's account (of the viewer, for a
+// person-scoped module) are set, never the values.
 func (h *Handler) getSetup(c *gin.Context) {
 	m, man, ok := h.visibleModule(c)
 	if !ok {
@@ -127,22 +177,63 @@ func (h *Handler) getSetup(c *gin.Context) {
 		h.failModule(c, m.ID, err)
 		return
 	}
-	if err := h.Modules.SetConfigured(ctx, v.Account.ID, m.ID, st.Configured); err != nil {
+	h.answerSetup(c, m.ID, man, st)
+}
+
+// answerSetup answers a module's setup state. The account's configured flag follows an account-scoped setup only:
+// a person-scoped one is each person's own, and the flag would flip with whoever looked last.
+func (h *Handler) answerSetup(c *gin.Context, m core.ModuleID, man contract.Manifest, st contract.SetupState) {
+	out, err := setupOf(m, man, st)
+	if err != nil {
+		h.log.Warn("admin: a module answered a setup state the hub refuses", zap.String("module", string(m)),
+			zap.Error(err))
 		h.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, setupOf(man, st))
+	if !personScope(man) {
+		if err := h.Modules.SetConfigured(c.Request.Context(), viewer(c).Account.ID, m, st.Configured); err != nil {
+			h.fail(c, err)
+			return
+		}
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 type valuesBody struct {
 	Values map[string]string `json:"values"`
 }
 
-// putSetup is PUT /api/account/modules/{id}/setup (owner). The values go to the module only: the hub never stores,
-// logs, audits or echoes them.
+// errOwnerOnly is the answer to a member who writes an account-scoped setup, as the gatekeeper's RequireOwner gives it.
+var errOwnerOnly = newError(http.StatusForbidden, codeForbidden, "only the owner of the account may do this")
+
+// setupWriter guards PUT /api/account/modules/{id}/setup before step-up. A member passes only to a person-scoped
+// module visible to the account, where every person sets their own; everyone else goes through owner (RequireOwner),
+// so a member is told "forbidden" for an account-scoped setup, as before, rather than asked for a passkey.
+func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		v, id := viewer(c), core.ModuleID(c.Param("id"))
+		if v.Person.Role != core.RoleOwner && modules.ValidID(id) {
+			m, man, err := h.Modules.Get(c.Request.Context(), id)
+			if err == nil && modules.Visible(m, v.Account.ID) && personScope(man) {
+				c.Next()
+				return
+			}
+		}
+		owner(c)
+	}
+}
+
+// putSetup is PUT /api/account/modules/{id}/setup: the owner's for an account-scoped setup, each person's own for a
+// person-scoped one (the identity token names the viewer; no parameter names another person). The values go to the
+// module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a sealed value only, so
+// a plaintext never leaves the hub.
 func (h *Handler) putSetup(c *gin.Context) {
 	m, man, ok := h.visibleModule(c)
 	if !ok {
+		return
+	}
+	if !personScope(man) && viewer(c).Person.Role != core.RoleOwner {
+		h.fail(c, errOwnerOnly)
 		return
 	}
 	var body valuesBody
@@ -150,17 +241,22 @@ func (h *Handler) putSetup(c *gin.Context) {
 		h.fail(c, err)
 		return
 	}
-	keys := make([]string, 0, len(man.Setup))
+	types := make(map[string]string, len(man.Setup))
 	for _, f := range man.Setup {
-		keys = append(keys, f.Key)
+		types[f.Key] = f.Type
 	}
 	for k, val := range body.Values {
-		if !slices.Contains(keys, k) {
+		typ, known := types[k]
+		if !known {
 			h.fail(c, invalid(strconv.Quote(clip(k, 64))+" is not a setup field of this module"))
 			return
 		}
 		if len(val) > maxSetupValue || !utf8.ValidString(val) {
 			h.fail(c, invalid("the value of "+k+" is too long or not text"))
+			return
+		}
+		if typ == contract.FieldSealed && !sealed.Valid(val) {
+			h.fail(c, invalid("the value of "+k+" must be sealed in the browser"))
 			return
 		}
 	}
@@ -178,10 +274,6 @@ func (h *Handler) putSetup(c *gin.Context) {
 		h.failModule(c, m.ID, err)
 		return
 	}
-	if err := h.Modules.SetConfigured(ctx, v.Account.ID, m.ID, st.Configured); err != nil {
-		h.fail(c, err)
-		return
-	}
 	names := make([]string, 0, len(body.Values))
 	for k := range body.Values {
 		names = append(names, k)
@@ -189,12 +281,12 @@ func (h *Handler) putSetup(c *gin.Context) {
 	slices.Sort(names)
 	h.audit(c, core.AuditEntry{AccountID: v.Account.ID, Actor: v.Person.ID, Action: ActionSetup, Target: string(m.ID),
 		Detail: map[string]string{"fields": strings.Join(names, ",")}})
-	c.JSON(http.StatusOK, setupOf(man, st))
+	h.answerSetup(c, m.ID, man, st)
 }
 
 // moduleStatus is GET /api/account/modules/{id}/status: contract.Status of the viewer's account.
 func (h *Handler) moduleStatus(c *gin.Context) {
-	m, _, ok := h.visibleModule(c)
+	m, man, ok := h.visibleModule(c)
 	if !ok {
 		return
 	}
@@ -207,9 +299,11 @@ func (h *Handler) moduleStatus(c *gin.Context) {
 		h.failModule(c, m.ID, err)
 		return
 	}
-	if err := h.Modules.SetConfigured(ctx, v.Account.ID, m.ID, st.Configured); err != nil {
-		h.fail(c, err)
-		return
+	if !personScope(man) { // a person-scoped status is the viewer's own: it leaves the account's flag alone
+		if err := h.Modules.SetConfigured(ctx, v.Account.ID, m.ID, st.Configured); err != nil {
+			h.fail(c, err)
+			return
+		}
 	}
 	st.Detail = clip(st.Detail, 200)
 	c.JSON(http.StatusOK, st)
@@ -278,7 +372,8 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		}
 		out = append(out, accountModuleJSON{ID: m.ID, Name: m.Name, Description: man.Description,
 			Enabled: am.Enabled, Configured: am.Configured, Healthy: m.State == core.ModuleRunning,
-			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID)})
+			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
+			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors})
 	}
 	return map[string]any{"modules": out}, nil
 }

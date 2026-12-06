@@ -256,13 +256,15 @@ type Call struct {
 }
 
 // Caller is a fake core.ModuleCaller. A module's answers come from Statuses and Setups (by module, then account);
-// Errs fails a method for a module (key "PutSetup school").
+// PersonSetups (by module, then person) take precedence over Setups for a person-scoped module's setup. Errs fails a
+// method for a module (key "PutSetup school").
 type Caller struct {
-	mu       sync.Mutex
-	Statuses map[core.ModuleID]map[core.AccountID]contract.Status
-	Setups   map[core.ModuleID]map[core.AccountID]contract.SetupState
-	Errs     map[string]error
-	calls    []Call
+	mu           sync.Mutex
+	Statuses     map[core.ModuleID]map[core.AccountID]contract.Status
+	Setups       map[core.ModuleID]map[core.AccountID]contract.SetupState
+	PersonSetups map[core.ModuleID]map[core.PersonID]contract.SetupState
+	Errs         map[string]error
+	calls        []Call
 	// Block, when set, is received from before DeleteAccount answers; Waiting, when set, gets a value as a call
 	// starts to wait on Block.
 	Block   chan struct{}
@@ -272,7 +274,8 @@ type Caller struct {
 // NewCaller returns an empty Caller.
 func NewCaller() *Caller {
 	return &Caller{Statuses: map[core.ModuleID]map[core.AccountID]contract.Status{},
-		Setups: map[core.ModuleID]map[core.AccountID]contract.SetupState{}, Errs: map[string]error{}}
+		Setups:       map[core.ModuleID]map[core.AccountID]contract.SetupState{},
+		PersonSetups: map[core.ModuleID]map[core.PersonID]contract.SetupState{}, Errs: map[string]error{}}
 }
 
 var _ core.ModuleCaller = (*Caller)(nil)
@@ -307,6 +310,24 @@ func (c *Caller) SetSetup(m core.ModuleID, a core.AccountID, s contract.SetupSta
 		c.Setups[m] = map[core.AccountID]contract.SetupState{}
 	}
 	c.Setups[m][a] = s
+}
+
+// SetPersonSetup sets what GetSetup and PutSetup answer for person p at m, whatever the account.
+func (c *Caller) SetPersonSetup(m core.ModuleID, p core.PersonID, s contract.SetupState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.PersonSetups[m] == nil {
+		c.PersonSetups[m] = map[core.PersonID]contract.SetupState{}
+	}
+	c.PersonSetups[m][p] = s
+}
+
+// setup is the answer of GetSetup and PutSetup for the viewer v at m. The caller holds mu.
+func (c *Caller) setup(m core.ModuleID, v core.Viewer) contract.SetupState {
+	if s, ok := c.PersonSetups[m][v.Person.ID]; ok {
+		return s
+	}
+	return c.Setups[m][v.Account.ID]
 }
 
 // Calls returns the calls so far.
@@ -352,7 +373,7 @@ func (c *Caller) GetSetup(_ context.Context, m core.ModuleID, v core.Viewer) (co
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.Setups[m][v.Account.ID], nil
+	return c.setup(m, v), nil
 }
 
 // PutSetup implements core.ModuleCaller.
@@ -364,7 +385,7 @@ func (c *Caller) PutSetup(_ context.Context, m core.ModuleID, v core.Viewer,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.Setups[m][v.Account.ID], nil
+	return c.setup(m, v), nil
 }
 
 // DeleteAccount implements core.ModuleCaller.
