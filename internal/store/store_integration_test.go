@@ -75,7 +75,14 @@ func TestMigrationsAndIndexes(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"accounts", "people", "passkeys", "sessions", "invites", "oauth_clients",
 		"oauth_codes", "oauth_grants", "oauth_tokens", "modules", "account_modules", "person_erases", "module_alerts",
-		"hub_settings", "audit", "schema_migrations"}, names, "no legacy_keys in a new database")
+		"hub_settings", "person_setups", "audit", "schema_migrations"}, names, "no legacy_keys in a new database")
+	specs, err := db.Collection("person_setups").Indexes().ListSpecifications(ctx)
+	require.NoError(t, err)
+	var keys []string
+	for _, sp := range specs {
+		keys = append(keys, sp.Name)
+	}
+	assert.ElementsMatch(t, []string{"_id_", "account_id_1", "module_id_1", "person_id_1"}, keys)
 
 	// TTL indexes: codes, tokens and sessions by expires_at, invites 7 days after it.
 	wantTTL := map[string]int32{"oauth_codes": 0, "oauth_tokens": 0, "sessions": 0, "invites": 7 * 24 * 3600}
@@ -606,4 +613,57 @@ func TestFxModule(t *testing.T) {
 	a := core.Account{ID: "acc_fx", Name: "Fx", CreatedAt: ms()}
 	require.NoError(t, s.Accounts().Create(ctx, a))
 	app.RequireStop()
+}
+
+// TestPersonSetups: the records of connected personal setups, by (account, module, person); deleting a person or an
+// account takes theirs along, in the delete's transaction; DeleteModule drops a module's.
+func TestPersonSetups(t *testing.T) {
+	s := newStore(t)
+	acc, other := seedAccount(t, s, "A"), seedAccount(t, s, "B")
+	p1, p2 := seedPerson(t, s, acc.ID, "One", false), seedPerson(t, s, acc.ID, "Two", false)
+	p3 := seedPerson(t, s, other.ID, "Three", false)
+	put := func(a core.AccountID, m core.ModuleID, p core.PersonID) {
+		require.NoError(t, s.PersonSetups().Put(ctx, core.PersonSetup{Account: a, Module: m, Person: p,
+			UpdatedAt: ms()}))
+	}
+	put(acc.ID, "notes", p1.ID)
+	put(acc.ID, "notes", p1.ID) // replaces
+	put(acc.ID, "photos", p1.ID)
+	put(acc.ID, "notes", p2.ID)
+	put(other.ID, "notes", p3.ID)
+
+	has, err := s.PersonSetups().Has(ctx, acc.ID, "notes", p1.ID)
+	require.NoError(t, err)
+	assert.True(t, has)
+	has, err = s.PersonSetups().Has(ctx, other.ID, "notes", p1.ID)
+	require.NoError(t, err)
+	assert.False(t, has, "another account's")
+	mods, err := s.PersonSetups().ListByPerson(ctx, acc.ID, p1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []core.ModuleID{"notes", "photos"}, mods)
+
+	require.NoError(t, s.PersonSetups().Delete(ctx, acc.ID, "photos", p1.ID))
+	require.NoError(t, s.PersonSetups().Delete(ctx, acc.ID, "photos", p1.ID), "a missing one is no error")
+	mods, err = s.PersonSetups().ListByPerson(ctx, acc.ID, p1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []core.ModuleID{"notes"}, mods)
+
+	require.NoError(t, s.People().Delete(ctx, p2.ID))
+	has, err = s.PersonSetups().Has(ctx, acc.ID, "notes", p2.ID)
+	require.NoError(t, err)
+	assert.False(t, has, "gone with the person")
+
+	put(acc.ID, "drafts", p1.ID)
+	require.NoError(t, s.PersonSetups().DeleteModule(ctx, "drafts"))
+	mods, err = s.PersonSetups().ListByPerson(ctx, acc.ID, p1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []core.ModuleID{"notes"}, mods)
+
+	require.NoError(t, s.Accounts().Delete(ctx, acc.ID))
+	mods, err = s.PersonSetups().ListByPerson(ctx, acc.ID, p1.ID)
+	require.NoError(t, err)
+	assert.Empty(t, mods, "gone with the account")
+	has, err = s.PersonSetups().Has(ctx, other.ID, "notes", p3.ID)
+	require.NoError(t, err)
+	assert.True(t, has, "another account's stays")
 }

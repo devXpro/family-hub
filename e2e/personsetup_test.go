@@ -323,6 +323,29 @@ func TestEndToEndPersonSetup(t *testing.T) {
 	assert.Equal(t, "code", st.Step, "Alice still has her own step")
 	assert.False(t, st.Configured)
 
+	// Alice switches the module off for the family. Bob can no longer log in, but he can still sign out: the module
+	// is listed for him in "leaving" until he does.
+	type leaving struct {
+		Modules []struct {
+			ID string `json:"id"`
+		} `json:"modules"`
+		Leaving []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Hidden bool   `json:"hidden"`
+		} `json:"leaving"`
+	}
+	alice.json(http.MethodPost, "/api/account/modules/"+stepModule+"/disable", nil, http.StatusNoContent, nil)
+	var bobAcc leaving
+	bob.json(http.MethodGet, "/api/account", nil, http.StatusOK, &bobAcc)
+	assert.Empty(t, bobAcc.Modules, "a member sees the switched-on modules only")
+	require.Len(t, bobAcc.Leaving, 1)
+	assert.Equal(t, stepModule, bobAcc.Leaving[0].ID)
+	assert.False(t, bobAcc.Leaving[0].Hidden)
+	status, _, raw = bob.do(http.MethodPut, path, map[string]any{"values": map[string]string{"code": goodCode}})
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Contains(t, string(raw), `"error":"module_off"`)
+
 	// Bob forgets himself: every key "". Alice keeps hers.
 	st = setup(bob, http.MethodPut, map[string]string{"login": "", "password": "",
 		"code": ""})
@@ -330,6 +353,10 @@ func TestEndToEndPersonSetup(t *testing.T) {
 	assert.False(t, st.Configured)
 	assert.Nil(t, fixture.opened(bobMe.Account.ID, bobMe.Person.ID))
 	assert.Equal(t, []byte(marker), fixture.opened(aliceMe.Account.ID, aliceMe.Person.ID))
+	bobAcc = leaving{}
+	bob.json(http.MethodGet, "/api/account", nil, http.StatusOK, &bobAcc)
+	assert.Empty(t, bobAcc.Leaving, "signed out: the module is gone for Bob")
+	assert.Empty(t, bobAcc.Modules)
 
 	// The audit names who set up which fields, never a value.
 	var audit []map[string]any
@@ -341,6 +368,34 @@ func TestEndToEndPersonSetup(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, setups, 5)
+
+	// Alice switches it on again and finishes her setup; then the superadmin (Alice too) hides the module from the
+	// family. Alice can still sign out of it, and once she has, the module is gone for her.
+	alice.json(http.MethodPost, "/api/account/modules/"+stepModule+"/enable", nil, http.StatusNoContent, nil)
+	st = setup(alice, http.MethodPut, map[string]string{"code": goodCode})
+	require.True(t, st.Configured)
+	alice.json(http.MethodPut, "/api/admin/modules/"+stepModule+"/visibility",
+		map[string]any{"all": false, "accounts": []string{}}, http.StatusOK, nil)
+	var aliceAcc leaving
+	alice.json(http.MethodGet, "/api/account", nil, http.StatusOK, &aliceAcc)
+	assert.Empty(t, aliceAcc.Modules)
+	require.Len(t, aliceAcc.Leaving, 1)
+	assert.True(t, aliceAcc.Leaving[0].Hidden)
+	bobAcc = leaving{}
+	bob.json(http.MethodGet, "/api/account", nil, http.StatusOK, &bobAcc)
+	assert.Empty(t, bobAcc.Leaving, "a hidden module never shows to someone not connected to it")
+	status, _, raw = alice.do(http.MethodPut, path, map[string]any{"values": map[string]string{"code": goodCode}})
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Contains(t, string(raw), `"error":"module_off"`)
+	st = setup(alice, http.MethodPut, map[string]string{"login": "", "password": "", "code": ""})
+	assert.False(t, st.Configured)
+	assert.Nil(t, fixture.opened(aliceMe.Account.ID, aliceMe.Person.ID))
+	aliceAcc = leaving{}
+	alice.json(http.MethodGet, "/api/account", nil, http.StatusOK, &aliceAcc)
+	assert.Empty(t, aliceAcc.Leaving)
+	status, _, _ = alice.do(http.MethodPut, path, map[string]any{"values": map[string]string{"login": "",
+		"password": "", "code": ""}})
+	assert.Equal(t, http.StatusNotFound, status, "signed out of a hidden module: it is gone, as for anyone")
 
 	// The marker and the sealed values appear nowhere: not in a log line, the database or any answer.
 	needles := []string{marker, value, bobValue}

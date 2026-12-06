@@ -23,8 +23,9 @@ import (
 //   - Invites.Peek and Consume: unknown or revoked ErrNotFound, used ErrUsed, expired ErrExpired;
 //     Invites.ListByAccount returns unused, unrevoked invites, expired ones included.
 //   - ListGrantsByAccount and FindGrant see active grants only; revoking twice is a no-op.
-//   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, module
-//     alerts and the account's place in module visibility lists; Modules.Delete to the module's alerts; People.Delete to passkeys, sessions, grants and tokens, and queues
+//   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, person
+//     setups, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
+//     alerts; People.Delete to passkeys, sessions, grants, tokens and person setups, and queues
 //     the person's erase (reason removed). Audit entries stay.
 //   - Audit ids are 24 hex characters that grow; a malformed before is an error.
 //   - Tx runs fn under the store lock, with a context that marks the transaction, and restores everything when fn
@@ -56,6 +57,7 @@ type data struct {
 	switches map[string]core.AccountModule
 	erases   map[core.PersonID]core.PersonErase
 	alerts   map[string]core.ModuleAlert
+	setups   map[string]core.PersonSetup // by account|module|person
 	telegram *core.TelegramSettings
 	alertSet *core.AlertSettings
 	audit    []core.AuditEntry
@@ -71,6 +73,7 @@ func NewStore() *Store {
 		grants: map[core.GrantID]core.Grant{}, tokens: map[string]core.Token{}, modules: map[core.ModuleID]core.Module{},
 		switches: map[string]core.AccountModule{},
 		erases:   map[core.PersonID]core.PersonErase{}, alerts: map[string]core.ModuleAlert{},
+		setups: map[string]core.PersonSetup{},
 	}}
 }
 
@@ -118,7 +121,8 @@ func (d *data) clone() *data {
 		sessions: maps.Clone(d.sessions), invites: maps.Clone(d.invites), clients: maps.Clone(d.clients),
 		codes: maps.Clone(d.codes), grants: maps.Clone(d.grants), tokens: maps.Clone(d.tokens),
 		modules: maps.Clone(d.modules), switches: maps.Clone(d.switches),
-		erases: maps.Clone(d.erases), alerts: maps.Clone(d.alerts), telegram: d.telegram, alertSet: d.alertSet,
+		erases: maps.Clone(d.erases), alerts: maps.Clone(d.alerts), setups: maps.Clone(d.setups),
+		telegram: d.telegram, alertSet: d.alertSet,
 		audit: slices.Clone(d.audit), auditSeq: d.auditSeq,
 	}
 }
@@ -199,6 +203,9 @@ func (s *Store) ModuleAlerts() core.ModuleAlertStore { return alerts{s} }
 
 // Settings implements core.Store.
 func (s *Store) Settings() core.SettingsStore { return settings{s} }
+
+// PersonSetups implements core.Store.
+func (s *Store) PersonSetups() core.PersonSetupStore { return personSetups{s} }
 
 // Audit implements core.Store.
 func (s *Store) Audit() core.AuditStore { return audit{s} }
@@ -293,6 +300,7 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 	maps.DeleteFunc(d.switches, func(_ string, am core.AccountModule) bool { return am.AccountID == id })
 	maps.DeleteFunc(d.erases, func(_ core.PersonID, e core.PersonErase) bool { return e.Account == id })
 	maps.DeleteFunc(d.alerts, func(_ string, a core.ModuleAlert) bool { return a.Account == id })
+	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Account == id })
 	for mid, m := range d.modules {
 		if slices.Contains(m.Visibility.Accounts, id) {
 			m.Visibility.Accounts = slices.DeleteFunc(slices.Clone(m.Visibility.Accounts),
@@ -305,6 +313,7 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 
 func (d *data) deletePerson(id core.PersonID) {
 	delete(d.people, id)
+	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Person == id })
 	maps.DeleteFunc(d.passkeys, func(_ string, pk core.Passkey) bool { return pk.PersonID == id })
 	maps.DeleteFunc(d.sessions, func(_ string, s core.Session) bool { return s.PersonID == id })
 	for gid, g := range d.grants {
@@ -1034,6 +1043,73 @@ func (r erases) Delete(ctx context.Context, p core.PersonID) error {
 	defer r.s.lock(ctx)()
 	delete(r.s.d.erases, p)
 	return nil
+}
+
+// --- person setups ---
+
+type personSetups struct{ s *Store }
+
+func setupKey(a core.AccountID, m core.ModuleID, p core.PersonID) string {
+	return switchKey(a, m) + "|" + string(p)
+}
+
+func (r personSetups) Put(ctx context.Context, ps core.PersonSetup) error {
+	if err := r.s.failure("PersonSetups.Put"); err != nil {
+		return err
+	}
+	defer r.s.lock(ctx)()
+	ps.UpdatedAt = ms(ps.UpdatedAt)
+	r.s.d.setups[setupKey(ps.Account, ps.Module, ps.Person)] = ps
+	return nil
+}
+
+func (r personSetups) Has(ctx context.Context, a core.AccountID, m core.ModuleID, p core.PersonID) (bool, error) {
+	if err := r.s.failure("PersonSetups.Has"); err != nil {
+		return false, err
+	}
+	defer r.s.lock(ctx)()
+	_, ok := r.s.d.setups[setupKey(a, m, p)]
+	return ok, nil
+}
+
+func (r personSetups) ListByPerson(ctx context.Context, a core.AccountID, p core.PersonID) ([]core.ModuleID, error) {
+	if err := r.s.failure("PersonSetups.ListByPerson"); err != nil {
+		return nil, err
+	}
+	defer r.s.lock(ctx)()
+	out := []core.ModuleID{}
+	for _, ps := range r.s.d.setups {
+		if ps.Account == a && ps.Person == p {
+			out = append(out, ps.Module)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (r personSetups) Delete(ctx context.Context, a core.AccountID, m core.ModuleID, p core.PersonID) error {
+	if err := r.s.failure("PersonSetups.Delete"); err != nil {
+		return err
+	}
+	defer r.s.lock(ctx)()
+	delete(r.s.d.setups, setupKey(a, m, p))
+	return nil
+}
+
+func (r personSetups) DeleteModule(ctx context.Context, m core.ModuleID) error {
+	defer r.s.lock(ctx)()
+	maps.DeleteFunc(r.s.d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Module == m })
+	return nil
+}
+
+// PersonSetupRecords returns every person setup record, sorted by account, module and person, for checks.
+func (s *Store) PersonSetupRecords() []core.PersonSetup {
+	defer s.lock(context.Background())()
+	out := slices.Collect(maps.Values(s.d.setups))
+	slices.SortFunc(out, func(x, y core.PersonSetup) int {
+		return cmp.Or(cmp.Compare(x.Account, y.Account), cmp.Compare(x.Module, y.Module), cmp.Compare(x.Person, y.Person))
+	})
+	return out
 }
 
 // --- module alerts and settings ---

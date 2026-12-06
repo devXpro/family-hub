@@ -118,5 +118,6 @@ func TestCollections(t *testing.T) {
 	assert.Equal(t, map[string][]string{
 		"modules": {}, "account_modules": {"account_id_1", "module_id_1"}, "person_erases": {"account_id_1", "next_at_1"},
 		"module_alerts": {"account_id_1"}, "hub_settings": {},
+		"person_setups": {"account_id_1", "module_id_1", "person_id_1"},
 	}, names)
 }

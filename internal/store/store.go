@@ -1,13 +1,13 @@
 // Package store implements core.Store on MongoDB: the gatekeeper's store (store/mongostore of
 // MCP Gatekeeper) keeps accounts, people, passkeys, sessions, invites, OAuth and the audit, and this package keeps the
-// hub's own collections next to them, in the same database: modules, account_modules, person_erases, module_alerts
-// and hub_settings.
+// hub's own collections next to them, in the same database: modules, account_modules, person_erases, module_alerts,
+// hub_settings and person_setups.
 //
 // The store assumes a replica set, so Tx and the delete cascades run in real transactions. A transaction travels in
 // the context: Tx hands fn a context bound to it, and every call made with that context joins it, on the gatekeeper's
 // sub-stores and on Modules and PersonErases alike. Deleting an account runs the hub's cascade inside the same
 // transaction: the account's module switches go, and so do its place in the visibility lists of the modules and its
-// person erases and module alerts; deleting a module deletes its module alerts. Deleting a person through People() queues the person's erase from the modules (person_erases) in the
+// person erases, module alerts and person setups; deleting a module deletes its module alerts. Deleting a person through People() queues the person's erase from the modules (person_erases) in the
 // same transaction. Mongo keeps times with millisecond precision, so a time read back is the time written, truncated
 // to the millisecond and in UTC.
 //
@@ -37,6 +37,7 @@ const (
 	colPersonErases   = "person_erases"
 	colModuleAlerts   = "module_alerts"
 	colHubSettings    = "hub_settings"
+	colPersonSetups   = "person_setups"
 )
 
 // Store is core.Store on MongoDB: the gatekeeper's mongostore with the hub's collections in the same database.
@@ -66,6 +67,9 @@ func (s *Store) PersonErases() core.PersonEraseStore { return personEraseStore{s
 
 // ModuleAlerts returns the admin alerts of the watched modules.
 func (s *Store) ModuleAlerts() core.ModuleAlertStore { return moduleAlertStore{s} }
+
+// PersonSetups returns the records of who is connected to a person-scoped module.
+func (s *Store) PersonSetups() core.PersonSetupStore { return personSetupStore{s} }
 
 // Settings returns the hub's own settings.
 func (s *Store) Settings() core.SettingsStore { return settingsStore{s} }

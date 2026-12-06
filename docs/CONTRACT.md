@@ -246,8 +246,8 @@ Rules:
   manifest's `setup_errors`, never from your answer.
 - <a id="personal-setup"></a>**Personal setup** (`setup_scope: person`, `contract.SetupScopePerson`). Every active
   person of the account has a setup of their own, e.g. a login to a service that is theirs alone. The hub lets any
-  person of the account (owner or member) `GET` and `PUT` the setup (a member's `PUT` only once the module is
-  switched on for the family; the owner's at any time, as for an account-scoped setup), and the identity of those
+  person of the account (owner or member) `GET` and `PUT` the setup while the module is switched on for the family
+  (the owner too may not log in to one that is off: 403 `module_off`), and the identity of those
   calls carries `sub` = that person: key your setup state by (`acc`, `sub`). Nobody reaches another person's setup through the hub: it has
   no parameter that names a person. Status is per person too (`sub` is the viewer). The hub keeps one `configured`
   flag per account and does not write it from a person-scoped setup or status call, and the admin alerts do not
@@ -278,6 +278,12 @@ Rules:
   protects against and what it does not.
 - <a id="disconnect"></a>**Disconnect.** A PUT with every setup key `""` clears the whole setup; for a person-scoped
   module it means "forget me": erase what you keep of that person in the account, as for person delete.
+  **Disconnect is always possible** for a person-scoped module: the hub remembers, per (account, module, person) and
+  by ids only, whether your last setup answer for that person said `configured`, and while the module is switched off
+  for the family, or hidden from it, it still relays that person's disconnect to you (any other write is refused with
+  403 `module_off` before you are called). So expect a disconnect for an account that has you off, and answer it as
+  usual: `configured: false` is what lets the hub forget the person. A hidden module stays 404 for anyone the hub
+  does not remember as connected.
 - **Delete** is idempotent: a second call for the same account answers 204 too. Crypto-shredding (dropping the
   account's data key) counts as deleting.
 - <a id="person-delete"></a>**Person delete** (`person_delete: true`; `contract.PathPerson`, `contract.PersonPath`).

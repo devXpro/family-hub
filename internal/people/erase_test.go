@@ -250,3 +250,36 @@ func TestPersonEraserRunsInTheBackground(t *testing.T) {
 	assert.Eventually(t, func() bool { return len(e.personCalls()) == 1 }, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, pe.OnStop(context.Background()))
 }
+
+// TestPersonEraseDropsTheirPersonSetups: a module that erased a person holds no setup of theirs any more, so the
+// hub's record of it goes with the round that saw it done; a module that failed keeps it until it is done.
+func TestPersonEraseDropsTheirPersonSetups(t *testing.T) {
+	e := newEraseEnv(t)
+	acc, _ := e.account(t, "A")
+	e.switchRow(t, acc.ID, "rem", true, true)
+	e.switchRow(t, acc.ID, "rem2", false, false)
+	guest, active := e.member(t, acc.ID), e.member(t, acc.ID)
+	for _, p := range []core.Person{guest, active} {
+		for _, m := range []core.ModuleID{"rem", "rem2"} {
+			require.NoError(t, e.st.PersonSetups().Put(t.Context(), core.PersonSetup{Account: acc.ID, Module: m,
+				Person: p.ID, UpdatedAt: e.clk.now()}))
+		}
+	}
+	require.NoError(t, e.st.People().Disable(t.Context(), guest.ID, e.clk.now()))
+	e.caller.SetErr("DeletePerson", "rem2", errors.New("down"))
+
+	require.NoError(t, e.pe.Run(t.Context()))
+	mods, err := e.st.PersonSetups().ListByPerson(t.Context(), acc.ID, guest.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []core.ModuleID{"rem2"}, mods, "rem erased the guest; rem2 has not yet")
+	mods, err = e.st.PersonSetups().ListByPerson(t.Context(), acc.ID, active.ID)
+	require.NoError(t, err)
+	assert.Len(t, mods, 2, "nobody else's record goes")
+
+	e.caller.SetErr("DeletePerson", "rem2", nil)
+	e.clk.add(time.Hour)
+	require.NoError(t, e.pe.Run(t.Context()))
+	mods, err = e.st.PersonSetups().ListByPerson(t.Context(), acc.ID, guest.ID)
+	require.NoError(t, err)
+	assert.Empty(t, mods)
+}

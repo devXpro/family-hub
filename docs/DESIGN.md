@@ -250,7 +250,12 @@ the family):
   sheet → `DELETE /api/account/connections/{grant}`;
 - owner only: «Настройка» → the setup sheet, and the switch «Включён для семьи» (optimistic);
 - a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module) switched on for the family:
-  everyone, members included, gets their own setup row (the hub refuses a member's write to one that is not on), titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup.
+  everyone, members included, gets their own setup row (the hub refuses a login to one that is not on, the owner's
+  too, with 403 `module_off`), titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup;
+- leaving (`GET /api/account`'s `leaving`: `[{id, name, hidden}]`, always present): a personal module the person is
+  still signed in to but that is switched off for the family, or hidden from it (`hidden: true`), gets a row with only
+  «Выйти» / "Sign out" (the reset below, a PUT with every setup key `""`), no form. Once they are out it is gone for
+  them; they cannot log in again until it is on (and visible) again.
 
 **Setup sheet** (`GET/PUT /api/account/modules/{id}/setup`): the module's fields (labels from its `{ru, en}` map), secret
 fields with a show toggle. Values never come back: a saved field says «Сохранено — пусто значит не менять», and only

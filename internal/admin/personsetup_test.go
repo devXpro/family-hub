@@ -137,9 +137,9 @@ func TestPersonSetup(t *testing.T) {
 }
 
 // TestSetupWritersByScope: a member writes a person-scoped setup of a module switched on for the family, with
-// step-up, and is refused (403 forbidden, not asked for a passkey, nothing reaches the module) for an account-scoped
-// one, a person-scoped one that is visible but not switched on, a hidden one and a missing one. The owner writes the
-// one that is not switched on, as today.
+// step-up, and is refused (not asked for a passkey, nothing reaches the module) for an account-scoped one, a hidden
+// one and a missing one (403 forbidden), and for a login to a person-scoped one that is visible but not switched on
+// (403 module_off). TestSignOutWhenOff covers the rest of the off and hidden cases.
 func TestSetupWritersByScope(t *testing.T) {
 	e := newEnv(t)
 	acc, owner := e.account("Kowalscy", "Alice", false)
@@ -158,7 +158,11 @@ func TestSetupWritersByScope(t *testing.T) {
 		for _, id := range []string{"school", "drafts", "photos", "no-such", "BAD!"} {
 			w := e.do(http.MethodPut, setupPath(id), values("login", "bob"), tok)
 			assert.Equal(t, http.StatusForbidden, w.Code, id)
-			assert.Equal(t, "forbidden", errCode(t, w), id)
+			want := "forbidden"
+			if id == "drafts" {
+				want = "module_off"
+			}
+			assert.Equal(t, want, errCode(t, w), id)
 		}
 	}
 	assert.Empty(t, e.caller.Calls())
@@ -171,13 +175,11 @@ func TestSetupWritersByScope(t *testing.T) {
 	w = e.do(http.MethodPut, setupPath("notes"), values("login", "bob"), e.session(member, true))
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	// The owner writes the setup of a module that is not switched on, as today.
+	// Nor does the owner log in to a person-scoped module that is not switched on.
 	w = e.do(http.MethodPut, setupPath("drafts"), values("login", "alice"), e.session(owner, true))
-	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	calls := e.caller.Calls()
-	require.Len(t, calls, 2)
-	assert.Equal(t, core.ModuleID("drafts"), calls[1].Module)
-	assert.Equal(t, owner.ID, calls[1].Person)
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "module_off", errCode(t, w))
+	assert.Len(t, e.caller.Calls(), 1)
 }
 
 // TestSealedFieldsRefusePlaintext: a sealed field takes "" or a value of the sealed form only. A plaintext is
@@ -186,6 +188,7 @@ func TestSealedFieldsRefusePlaintext(t *testing.T) {
 	e := newEnv(t)
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.enable(acc.ID, "notes", false) // nobody logs in to a person-scoped module that is off
 	tok := e.session(owner, true)
 	const plain = "plain-password-marker"
 
@@ -197,8 +200,9 @@ func TestSealedFieldsRefusePlaintext(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), plain)
 	}
 	assert.Empty(t, e.caller.Calls())
-	_, err := e.st.Modules().GetAccountModule(t.Context(), acc.ID, "notes")
-	require.ErrorIs(t, err, core.ErrNotFound, "no switch row either")
+	am, err := e.st.Modules().GetAccountModule(t.Context(), acc.ID, "notes")
+	require.NoError(t, err)
+	assert.False(t, am.Configured, "the switch row is untouched")
 	assert.Empty(t, e.auditActions(acc.ID))
 	assert.NotContains(t, e.allLogs(), plain)
 
@@ -219,6 +223,7 @@ func TestSetupStepsAndKeys(t *testing.T) {
 	e := newEnv(t)
 	_, owner := e.account("Kowalscy", "Alice", false)
 	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.enable(owner.AccountID, "notes", false) // nobody logs in to a person-scoped module that is off
 	tok := e.session(owner, false)
 	get := func(st contract.SetupState) (int, personSetupResp, string) {
 		e.caller.SetPersonSetup("notes", owner.ID, st)

@@ -25,6 +25,8 @@ func collections() map[string][]mongo.IndexModel {
 		colPersonErases:   {asc("account_id"), asc("next_at")},
 		colModuleAlerts:   {asc("account_id")},
 		colHubSettings:    nil,
+		// person_setups came after the first migration; ensureCollections makes it on a database that lacks it.
+		colPersonSetups: {asc("account_id"), asc("module_id"), asc("person_id")},
 	}
 }
 

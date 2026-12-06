@@ -27,6 +27,8 @@ const (
 	codeInvalid   = "invalid"
 	codeUpstream  = "upstream"
 	codeInternal  = "internal"
+	// codeModuleOff refuses a login to a person-scoped module switched off or hidden for the account.
+	codeModuleOff = "module_off"
 	// codeRateLimited is the gatekeeper's code for 429.
 	codeRateLimited = "rate_limited"
 )

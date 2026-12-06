@@ -17,6 +17,7 @@ type Store interface {
 	PersonErases() PersonEraseStore
 	ModuleAlerts() ModuleAlertStore
 	Settings() SettingsStore
+	PersonSetups() PersonSetupStore
 }
 
 // The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
@@ -52,6 +53,32 @@ type ModuleStore interface {
 	ListAccountModules(ctx context.Context, a AccountID) ([]AccountModule, error)
 	// DeleteAccountModule removes the switch of (account, module); a missing one is not an error.
 	DeleteAccountModule(ctx context.Context, a AccountID, m ModuleID) error
+}
+
+// PersonSetup records that a person's own setup of a person-scoped module (contract.SetupScopePerson) is
+// connected: the last setup state the hub relayed for them said configured. Ids and a time only. It lets a person
+// sign out of such a module while it is switched off or hidden for their account.
+type PersonSetup struct {
+	Account   AccountID
+	Module    ModuleID
+	Person    PersonID
+	UpdatedAt time.Time
+}
+
+// PersonSetupStore keeps the PersonSetup records, one per (account, module, person). Deleting an account deletes
+// its records, deleting a person (People().Delete) theirs; the caller deletes a module's records when its data is
+// wiped (DeleteModule) and a person's record of a module once that module erased them (Delete).
+type PersonSetupStore interface {
+	// Put inserts or replaces the record of (ps.Account, ps.Module, ps.Person).
+	Put(ctx context.Context, ps PersonSetup) error
+	// Has reports whether the record of (account, module, person) exists.
+	Has(ctx context.Context, a AccountID, m ModuleID, p PersonID) (bool, error)
+	// ListByPerson returns the modules where person p of account a has a record, sorted.
+	ListByPerson(ctx context.Context, a AccountID, p PersonID) ([]ModuleID, error)
+	// Delete removes the record of (account, module, person); a missing one is not an error.
+	Delete(ctx context.Context, a AccountID, m ModuleID, p PersonID) error
+	// DeleteModule removes every record of module m.
+	DeleteModule(ctx context.Context, m ModuleID) error
 }
 
 // Reasons of a PersonErase.
