@@ -22,7 +22,7 @@ import {
   useSticky,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,8 +35,8 @@ import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/typ
 // school portal's login and password; the owner's for the family, or with a personal setup (setup_scope "person")
 // each person's own. Values are never sent back by the hub, so every field starts empty; a set field says so in its
 // placeholder, and an empty field is left as it is. A module may split the form into steps: it names the step to
-// show, and only that step's fields are sent. A sealed field is encrypted here to the module's key; its plaintext
-// leaves the form as soon as it is sent.
+// show, and only that step's fields are sent; once done it shows no form, only the reset, and halfway through it can
+// start over. A sealed field is encrypted here to the module's key; its plaintext leaves the form as soon as it is sent.
 
 export function SetupSheet({ module: m, open, onClose }: { module: AccountModule; open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -63,12 +63,13 @@ function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () =>
   const { t } = useTranslation()
   const setup = useSetup(m.id)
   const at = setup.data && stepOf(m, setup.data)
-  // A step the module moves to slides in and takes the focus; the first one shown does neither.
-  const [shownStep, setShownStep] = useState(at?.step.id)
-  const [moved, setMoved] = useState(false)
-  if (at?.step.id !== shownStep) {
-    setShownStep(at?.step.id)
-    if (shownStep !== undefined) setMoved(true)
+  // A step the module moves to slides in from its side (1 forward, -1 back) and takes the focus; the first one shown
+  // does neither.
+  const [shownIndex, setShownIndex] = useState(at?.index)
+  const [slide, setSlide] = useState(0)
+  if (at?.index !== shownIndex) {
+    setShownIndex(at?.index)
+    if (shownIndex !== undefined && at) setSlide(at.index > shownIndex ? 1 : -1)
   }
 
   if (setup.error) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => void setup.refetch()} />
@@ -80,16 +81,30 @@ function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () =>
       </div>
     )
   }
+  const state = setup.data
+  const fields = state.fields ?? []
+  // A finished stepped setup has no form: to change anything, the person resets it and goes through the steps again.
+  if (at && state.configured && !state.error) {
+    return (
+      <>
+        <div className="flex gap-3 rounded-lg bg-fill p-3.5">
+          <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-success" />
+          <p className="type-subheadline">{t(isPersonal(m) ? 'setup.done.person' : 'setup.done')}</p>
+        </div>
+        <Reset module={m} fields={fields} onDone={onDone} />
+      </>
+    )
+  }
   return (
     <>
-      <StepForm key={at?.step.id ?? ''} module={m} state={setup.data} at={at} moved={moved} onDone={onDone} />
-      {setup.data.configured && <Disconnect module={m} fields={setup.data.fields ?? []} onDone={onDone} />}
+      <StepForm key={at?.step.id ?? ''} module={m} state={state} at={at} slide={slide} onDone={onDone} />
+      {state.configured ? <Reset module={m} fields={fields} onDone={onDone} /> : at && at.index > 0 && <StartOver module={m} fields={fields} />}
     </>
   )
 }
 
 /** StepForm is the form of one step (or of the whole setup, without steps); a new step is a new form. */
-function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModule; state: SetupState; at?: StepAt; moved: boolean; onDone: () => void }) {
+function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModule; state: SetupState; at?: StepAt; slide: number; onDone: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
@@ -172,7 +187,7 @@ function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModu
       }}
     >
       <p className="mb-5 px-1 type-subheadline text-label-2">{t('setup.text')}</p>
-      <motion.div initial={moved ? { opacity: 0, x: 24 } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
+      <motion.div initial={slide ? { opacity: 0, x: 24 * slide } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
         {at && (
           <div className="mb-5 px-1">
             <p className="type-footnote font-semibold text-label-2">{t('setup.step', { n: at.index + 1, total: at.total })}</p>
@@ -209,7 +224,7 @@ function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModu
                 autoCorrect="off"
                 spellCheck={false}
                 autoFocusOnOpen={i === 0}
-                autoFocus={moved && i === 0}
+                autoFocus={slide !== 0 && i === 0}
               />
             )
           })}
@@ -225,37 +240,47 @@ function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModu
   )
 }
 
-/** Disconnect clears every setup field after a confirmation (a PUT of "" for each key); a personal setup forgets the person. */
-function Disconnect({ module: m, fields, onDone }: { module: AccountModule; fields: SetupField[]; onDone: () => void }) {
+/** useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write). */
+function useClear(m: AccountModule, fields: SetupField[], action: string, onCleared: () => void) {
   const { t } = useTranslation()
-  const lang = useLang()
   const qc = useQueryClient()
   const { withStepUp } = useStepUp()
-  const [asking, setAsking] = useState(false)
-  const off = useMutation({
-    mutationFn: () =>
-      withStepUp(
-        () => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(fields.map((f) => [f.key, ''])) }),
-        t('stepup.action.disconnect', { module: quote(m.name, lang) }),
-      ),
+  return useMutation({
+    mutationFn: () => withStepUp(() => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(fields.map((f) => [f.key, ''])) }), action),
     onSuccess: (next) => {
-      if (!next) return
+      if (!next) return // the confirmation was cancelled
       saved(qc, m, next)
-      toast(t('setup.disconnected', { module: quote(m.name, lang) }))
-      onDone()
+      onCleared()
     },
     onError: (err) => toast(errorText(err, t), 'warning'),
+  })
+}
+
+/**
+ * Reset clears a configured setup after a confirmation: «Выйти» for a personal setup, which forgets the person, and
+ * «Сбросить настройку» for the family's. Its words differ from «Отключить» of an assistant's connection on the card.
+ */
+function Reset({ module: m, fields, onDone }: { module: AccountModule; fields: SetupField[]; onDone: () => void }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const [asking, setAsking] = useState(false)
+  const name = quote(m.name, lang)
+  const personal = isPersonal(m)
+  const words = personal ? 'setup.signout' : 'setup.reset'
+  const off = useClear(m, fields, t(personal ? 'stepup.action.signout' : 'stepup.action.reset', { module: name }), () => {
+    toast(t(`${words}.done`, { module: name }))
+    onDone()
   })
   return (
     <>
       <Section className="mt-8">
-        <Row title={t('setup.disconnect')} destructive centered disabled={off.isPending} onClick={() => setAsking(true)} />
+        <Row title={t(words)} destructive centered disabled={off.isPending} onClick={() => setAsking(true)} />
       </Section>
       <ActionSheet
         open={asking}
-        title={t('setup.disconnect.confirm', { module: quote(m.name, lang) })}
-        text={t(isPersonal(m) ? 'setup.disconnect.text.person' : 'setup.disconnect.text')}
-        action={t('setup.disconnect')}
+        title={t(`${words}.confirm`, { module: name })}
+        text={t(`${words}.text`)}
+        action={t(words)}
         onConfirm={() => {
           setAsking(false)
           off.mutate()
@@ -263,5 +288,20 @@ function Disconnect({ module: m, fields, onDone }: { module: AccountModule; fiel
         onCancel={() => setAsking(false)}
       />
     </>
+  )
+}
+
+/**
+ * StartOver takes a stepped setup that is not done back to its first step, e.g. after a mistyped e-mail address in
+ * the middle of a sign-in: every field is cleared, without a question, since nothing finished is lost.
+ */
+function StartOver({ module: m, fields }: { module: AccountModule; fields: SetupField[] }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const again = useClear(m, fields, t('stepup.action.start_over', { module: quote(m.name, lang) }), () => undefined)
+  return (
+    <Section className="mt-8">
+      <Row title={t('setup.start_over')} accent centered disabled={again.isPending} onClick={() => again.mutate()} />
+    </Section>
   )
 }

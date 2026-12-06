@@ -348,7 +348,8 @@ describe('a setup without steps (every module of before)', () => {
     const password = field('Пароль')
     expect(screen.queryByText(/^Шаг /)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Отключить' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Сбросить настройку' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
     expect(login).toHaveAttribute('autocomplete', 'off')
     expect(password).toHaveAttribute('type', 'password')
     expect(password).toHaveAttribute('autocomplete', 'new-password')
@@ -369,32 +370,121 @@ describe('a setup without steps (every module of before)', () => {
   })
 })
 
-describe('«Отключить»', () => {
+// The same steps with the family's setup (setup_scope "account").
+const shared: AccountModule = { ...notes, id: 'shared', name: 'Shared', setup_scope: 'account' }
+
+describe('a finished stepped setup', () => {
   it.each([
-    ['a personal setup forgets the person', notes, signedIn, ['login', 'code', 'password'], 'Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Настроить заново можно в любой момент.'],
-    ['a family setup is cleared for everyone', diary, () => diaryState(true), ['login', 'password'], 'Сервис забудет эти настройки и перестанет работать для семьи, пока его не настроят снова.'],
-  ])('%s: after a confirmation, every field is sent empty', async (_why, m, state, keys, text) => {
+    ['a personal one', notes, 'Вы вошли. Чтобы что-то поменять, выйдите и настройте заново.', 'Выйти'],
+    ['the family’s', shared, 'Сервис настроен. Чтобы что-то поменять, сбросьте настройку и настройте его заново.', 'Сбросить настройку'],
+  ])('%s shows no form: a done line and the reset only', async (_why, m, done, reset) => {
+    hub(m.id, { get: () => json(signedIn()) })
+    sheet(m, 'owner')
+    expect(await screen.findByText(done)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: reset })).toBeInTheDocument()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    expect(screen.queryByText(/^Шаг /)).toBeNull()
+    for (const name of ['Сохранить', 'Дальше', 'Начать заново']) expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+
+  it('with an error, the module wants the step again: its form, and the reset', async () => {
+    hub('notes', { get: () => json({ ...atCode(k1.key), configured: true, error: 'invalid_code' }) })
+    sheet(notes)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Код не подошёл. Попросите новый.')
+    expect(screen.getByLabelText('Код из письма')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+  })
+})
+
+describe('«Начать заново»', () => {
+  it('past the first step, clears every field without a question and goes back to the first', async () => {
+    const user = userEvent.setup()
+    const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json(atLogin()) })
+    const { onClose } = sheet(notes)
+    await user.type(await screen.findByLabelText('Код из письма'), '123')
+    await user.click(screen.getByRole('button', { name: 'Начать заново' }))
+    expect(await screen.findByText('Шаг 1 из 2')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(h.puts).toHaveLength(1)
+    expect(h.puts[0].values).toEqual({ login: '', code: '', password: '' })
+    expect(field('Почта')).toHaveFocus()
+    expect(field('Почта')).not.toHaveAttribute('placeholder')
+    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('is not offered on the first step', async () => {
+    hub('notes', { get: () => json({ ...atLogin(), error: 'invalid_code' }) })
+    sheet(notes)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+  })
+
+  it('needs step-up like every setup write; a cancel keeps the step', async () => {
+    const user = userEvent.setup()
+    const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json({ error: 'step_up_required', message: 'confirm it is you' }, 403) })
+    sheet(notes)
+    await user.click(await screen.findByRole('button', { name: 'Начать заново' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
+    expect(dialog).toHaveTextContent('Чтобы начать настройку «Notes» заново, нужен Face ID или Touch ID.')
+    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтвердите, что это вы' })).toBeNull())
+    expect(h.puts).toHaveLength(1)
+    expect(screen.getByText('Шаг 2 из 2')).toBeInTheDocument()
+  })
+})
+
+describe('the reset: «Выйти» and «Сбросить настройку»', () => {
+  it.each([
+    [
+      'a personal setup signs the person out',
+      notes,
+      signedIn,
+      ['login', 'code', 'password'],
+      ['Выйти', 'Выйти из «Notes»?', 'Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Настроить заново можно в любой момент.', 'Вы вышли из «Notes»'],
+    ],
+    [
+      'a family setup is reset for everyone, its form still there',
+      diary,
+      () => diaryState(true),
+      ['login', 'password'],
+      ['Сбросить настройку', 'Сбросить настройку «Diary»?', 'Сервис забудет эти настройки и перестанет работать для семьи, пока его не настроят снова.', 'Настройка «Diary» сброшена'],
+    ],
+  ])('%s: after a confirmation, every field is sent empty', async (_why, m, state, keys, [action, question, text, done]) => {
     const user = userEvent.setup()
     const h = hub(m.id, { get: () => json(state()), put: () => json({ ...state(), configured: false }) })
     const { onClose } = sheet(m, 'owner')
-    await user.click(await screen.findByRole('button', { name: 'Отключить' }))
-    const ask = await screen.findByRole('alertdialog', { name: `Отключить «${m.name}»?` })
+    const reset = await screen.findByRole('button', { name: action })
+    if (m === diary) expect(screen.getByLabelText('Логин')).toBeInTheDocument() // a family setup keeps its form
+    await user.click(reset)
+    const ask = await screen.findByRole('alertdialog', { name: question })
     expect(ask).toHaveTextContent(text)
-    await user.click(within(ask).getByRole('button', { name: 'Отключить' }))
+    await user.click(within(ask).getByRole('button', { name: action }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(h.puts).toHaveLength(1)
     expect(h.puts[0].values).toEqual(Object.fromEntries(keys.map((k) => [k, ''])))
-    expect(toasts()).toContain(`Сервис «${m.name}» отключён`)
+    expect(toasts()).toContain(done)
   })
 
   it('a cancelled question sends nothing', async () => {
     const user = userEvent.setup()
     const h = hub('notes', { get: () => json(signedIn()), put: () => json(atLogin()) })
     sheet(notes)
-    await user.click(await screen.findByRole('button', { name: 'Отключить' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Отключить «Notes»?' })
+    await user.click(await screen.findByRole('button', { name: 'Выйти' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Выйти из «Notes»?' })
     await user.click(within(ask).getByRole('button', { name: 'Отмена' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(h.puts).toHaveLength(0)
+  })
+
+  it('asks for step-up in its own words', async () => {
+    const user = userEvent.setup()
+    hub('diary', { get: () => json(diaryState(true)), put: () => json({ error: 'step_up_required', message: 'confirm it is you' }, 403) })
+    sheet(diary, 'owner')
+    await user.click(await screen.findByRole('button', { name: 'Сбросить настройку' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Сбросить настройку' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
+    expect(dialog).toHaveTextContent('Чтобы сбросить настройку «Diary», нужен Face ID или Touch ID.')
   })
 })

@@ -751,7 +751,8 @@ export const handlers = [
       if ((await personalPut(personalOf(v, m.id), m.manifest.setup ?? [], values)) === 'refused') return fail(400, 'invalid', 'the module refused the values')
     } else {
       const s = switchOf(v.account, m.id)
-      for (const [k, val] of Object.entries(values)) if (val) s.set[k] = true
+      // A value sets its field, "" clears it (every key "" resets the family's setup).
+      for (const [k, val] of Object.entries(values)) s.set[k] = val !== ''
       // The mock portal refuses the password "wrong", like a real one refusing bad credentials.
       s.error = values.password === 'wrong' ? 'invalid_credentials' : undefined
       if (s.error) s.set.password = false
