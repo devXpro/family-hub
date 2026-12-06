@@ -457,7 +457,8 @@ func clip(s string, n int) string {
 // AccountFields implements gkpeople.AccountFields: GET /api/account's "modules", the modules visible to the
 // viewer's account: all of them for the owner, so they can switch one on, only the enabled ones for a member.
 // healthy is the deployer's view (the module runs); the status route asks the module. "leaving" lists the
-// person-scoped modules the viewer can only sign out of (leaving).
+// person-scoped modules the viewer can only sign out of (leaving); a failed lookup of them leaves it empty rather than
+// failing the whole page.
 func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]any, error) {
 	mods, err := h.Modules.List(ctx)
 	if err != nil {
@@ -484,7 +485,9 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 	}
 	leaving, err := h.leaving(ctx, v, mods, switches)
 	if err != nil {
-		return nil, err
+		// Only the sign-out rows are missing: the page still loads, and the next read tries again.
+		h.log.Warn("admin: cannot list the modules to sign out of", zap.Error(err))
+		leaving = []leavingJSON{}
 	}
 	return map[string]any{"modules": out, "leaving": leaving}, nil
 }

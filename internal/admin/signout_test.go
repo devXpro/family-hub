@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
@@ -227,6 +229,35 @@ func TestAccountLeaving(t *testing.T) {
 	got = decodeJSON[leavingResp](t, e.do(http.MethodGet, "/api/account", nil, e.session(bob, false)))
 	require.Len(t, got.Leaving, 1)
 	assert.Equal(t, "hidden", got.Leaving[0].ID)
+}
+
+// TestAccountLeavingStoreError: a failed lookup of the record leaves "leaving" empty and logs it, and the page still
+// answers with its modules.
+func TestAccountLeavingStoreError(t *testing.T) {
+	e := newEnv(t)
+	acc, _ := e.account("Kowalscy", "Alice", false)
+	bob := e.person(acc, "Bob", core.RoleMember, false)
+	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.moduleWith("photos", core.Visibility{All: true}, personManifest("photos"))
+	e.enable(acc.ID, "photos", false)
+	e.connect(bob, "notes") // off: leaving, were the lookup to work
+	e.st.Fail("PersonSetups.ListByPerson", errors.New("boom"))
+
+	w := e.do(http.MethodGet, "/api/account", nil, e.session(bob, false))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"leaving":[]`)
+	got := decodeJSON[leavingResp](t, w)
+	assert.Empty(t, got.Leaving)
+	require.Len(t, got.Modules, 1)
+	assert.Equal(t, "photos", got.Modules[0].ID)
+	logged := e.logs.FilterMessage("admin: cannot list the modules to sign out of").All()
+	require.Len(t, logged, 1)
+	assert.Equal(t, zapcore.WarnLevel, logged[0].Level)
+
+	e.st.Fail("PersonSetups.ListByPerson", nil)
+	got = decodeJSON[leavingResp](t, e.do(http.MethodGet, "/api/account", nil, e.session(bob, false)))
+	require.Len(t, got.Leaving, 1, "the next read tries again")
+	assert.Equal(t, "notes", got.Leaving[0].ID)
 }
 
 // TestPersonSetupRecordLifecycle: the record is set by a configured setup answer (GET or PUT), dropped by one that
