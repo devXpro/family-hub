@@ -1,7 +1,9 @@
 // Package modules is the hub's module registry (core.ModuleRegistry) and the superadmin's module flows.
 //
 // The deployer is the source of truth for what runs: the registry is a copy of its records in the ModuleStore,
-// synced on start, after every job and every minute. The hub's own parts of a module record are kept across syncs:
+// synced on start, after every job and every minute. Right after start the deployer may still be starting the modules
+// again (it reports them stopped until then), so the sync runs at the job poll pace until it sees every module
+// running, for at most a few minutes. The hub's own parts of a module record are kept across syncs:
 // the visibility (which accounts may switch the module on) and the per-account switches. A module the deployer no
 // longer knows is dropped from the registry and every grant of it is revoked.
 package modules
@@ -58,8 +60,12 @@ func ValidID(id core.ModuleID) bool { return idPattern.MatchString(string(id)) }
 
 // Options tune the service. The zero value is the production setting.
 type Options struct {
-	SyncEvery  time.Duration // the periodic sync; 0 means a minute
-	PollEvery  time.Duration // how often a started job is polled; 0 means 2 s
+	SyncEvery time.Duration // the periodic sync; 0 means a minute
+	// PollEvery is how often a started job is polled, and how often the registry is synced after start until every
+	// module runs (see SettleFor); 0 means 2 s.
+	PollEvery time.Duration
+	// SettleFor caps the fast syncs after start: from then on only SyncEvery; 0 means 3 minutes.
+	SettleFor  time.Duration
 	JobTimeout time.Duration // a job is polled at most this long; 0 means 30 minutes
 	// OnSync, when set, is called after every sync with its error (tests wait on it).
 	OnSync func(error)
@@ -74,6 +80,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.PollEvery <= 0 {
 		o.PollEvery = 2 * time.Second
+	}
+	if o.SettleFor <= 0 {
+		o.SettleFor = 3 * time.Minute
 	}
 	if o.JobTimeout <= 0 {
 		o.JobTimeout = 30 * time.Minute
@@ -115,16 +124,24 @@ func New(st core.Store, dep core.Deployer, log *zap.Logger, clock core.Clock, o 
 		opts: o.withDefaults(), legacy: map[core.ModuleID]bool{}, ctx: ctx, cancel: cancel}
 }
 
-// OnStart syncs now in the background and then every SyncEvery, until OnStop. The deployer may not be up yet: a
-// failed sync is logged and tried again on the next tick. The first round also resumes the wipes a previous run did
-// not see to their end, again on every tick until that worked once.
+// OnStart syncs now in the background and then every SyncEvery, until OnStop. The deployer may not be up yet, or
+// still starting the modules again after its own restart: until a sync sees every module running, for at most
+// SettleFor, the ticks come every PollEvery instead. A failed sync is logged and tried again on the next tick. A module
+// that stays down shows as it is reported: the fast ticks only end sooner. The first round also resumes the wipes a
+// previous run did not see to their end, again on every tick until that worked once.
 func (s *Service) OnStart(context.Context) error {
 	s.goBackground(func(ctx context.Context) {
-		t := time.NewTicker(s.opts.SyncEvery)
+		start := s.now()
+		settling := true
+		t := time.NewTicker(min(s.opts.PollEvery, s.opts.SyncEvery))
 		defer t.Stop()
 		resumed := false
 		for {
-			s.syncLogged(ctx)
+			ok := s.syncLogged(ctx)
+			if settling && (ok && s.allRunning(ctx) || s.now().Sub(start) >= s.opts.SettleFor) {
+				settling = false
+				t.Reset(s.opts.SyncEvery)
+			}
 			if !resumed {
 				if err := s.resumeWipes(ctx); err != nil {
 					if ctx.Err() == nil {
@@ -194,10 +211,19 @@ func (s *Service) Kick() {
 	})
 }
 
-func (s *Service) syncLogged(ctx context.Context) {
-	if err := s.Sync(ctx); err != nil && ctx.Err() == nil {
+// syncLogged syncs, logs a failure and reports whether the sync worked.
+func (s *Service) syncLogged(ctx context.Context) bool {
+	err := s.Sync(ctx)
+	if err != nil && ctx.Err() == nil {
 		s.log.Warn("modules: sync with the deployer failed", zap.Error(err))
 	}
+	return err == nil
+}
+
+// allRunning reports whether every module of the registry runs; a store error counts as no.
+func (s *Service) allRunning(ctx context.Context) bool {
+	ms, err := s.st.Modules().List(ctx)
+	return err == nil && !slices.ContainsFunc(ms, func(m core.Module) bool { return m.State != core.ModuleRunning })
 }
 
 // --- the registry (core.ModuleRegistry) ---
