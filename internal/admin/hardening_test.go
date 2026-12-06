@@ -25,7 +25,7 @@ func TestDeleteEverythingSkipsKeptModule(t *testing.T) {
 	_, alice := e.account("Ivanovs", "Alice", true)
 	friends, owner := e.account("Friends", "Carol", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(friends.ID, true)
+	e.enable(friends.ID, "school", true)
 	rootTok, ownerTok := e.session(alice, true), e.session(owner, true)
 
 	w := e.do(http.MethodDelete, "/api/admin/modules/school?data=keep", nil, rootTok)
@@ -74,7 +74,7 @@ func TestDeleteEverythingAfterAWipe(t *testing.T) {
 	_, alice := e.account("Ivanovs", "Alice", true)
 	friends, owner := e.account("Friends", "Carol", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(friends.ID, true)
+	e.enable(friends.ID, "school", true)
 
 	w := e.do(http.MethodDelete, "/api/admin/modules/school?data=wipe", nil, e.session(alice, true))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

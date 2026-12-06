@@ -25,6 +25,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // MaxWatched bounds the watch list.
@@ -226,14 +227,18 @@ type target struct {
 }
 
 // check asks module id's status for every family that has it on and configured. When no family got an answer the
-// module as a whole is down and the families' alerts stay as they are.
+// module as a whole is down and the families' alerts stay as they are. A module with a person-scoped setup is not
+// watched: its status is each person's own, and the hub's call names the owner (its alerts, if any, go silently).
 func (w *Watcher) check(ctx context.Context, r *round, id core.ModuleID) error {
-	mod, _, err := w.modules.Get(ctx, id)
+	mod, man, err := w.modules.Get(ctx, id)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil // not deployed: nothing to watch (its alerts went with it)
 	}
 	if err != nil {
 		return fmt.Errorf("alerts: module %s: %w", id, err)
+	}
+	if man.SetupScope == contract.SetupScopePerson {
+		return nil
 	}
 	targets, err := w.targets(ctx, id)
 	if err != nil {

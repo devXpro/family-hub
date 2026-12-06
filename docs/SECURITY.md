@@ -456,7 +456,12 @@ Accounts, members, invites, connections and the audit API are MCP Gatekeeper's `
 
 Every `/api/account*` and `/api/admin/*` route needs a session (`RequireViewer`, which also runs the CSRF checks).
 Owner routes (invites, members, switches, setup writes, delete everything) need `Person.Role == owner`;
-`/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. Step-up covers invites, removing a member,
+`/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. The one exception is the setup write of a
+module with a personal setup (`setup_scope: person`) switched on for the family: there every person of the account
+writes their own (still with step-up). A member's write to any other module, a person-scoped one that is only visible
+included, is `forbidden` before step-up, so nothing reaches the module, the limits or the audit; the owner writes any
+visible module's setup, on or off, as before.
+Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
@@ -470,7 +475,9 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   module that does not exist, and leaves no switch row or audit entry behind, so a family cannot learn which modules
   other families have.
 - Module calls (setup, status) are made with the viewer, so `acc` is the viewer's account; the superadmin's own
-  account works like anyone's.
+  account works like anyone's. For a person-scoped setup `sub` is the viewer too, and no route takes a person id, so
+  nobody reaches another person's setup through the hub, the owner included. A person-scoped setup or status call
+  never writes the account's `configured` flag, and the admin alerts do not watch such a module.
 - The superadmin's lists hold counts and module records only; the system audit resolves actor names only from the
   viewer's own account. `TestNoDataPath` proves it.
 - **One exception: the admin alerts** (`internal/alerts`). The hub asks a watched module for the status of every
@@ -491,7 +498,9 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
 ### Secrets
 
 Setup values go to the module only and are never stored, logged, audited or echoed (the audit keeps field names;
-values at most 4 KiB, keys must be the manifest's). The alerts' Telegram bot token is kept in `hub_settings` (Mongo,
+values at most 4 KiB, keys must be the manifest's). A setup answer passes only the module's flags, an `error` code, a
+`step` the manifest declares and a usable sealing `key` (else 502); every text the browser shows comes from the
+manifest. The alerts' Telegram bot token is kept in `hub_settings` (Mongo,
 like the rest of the hub's state), sealed with `settings.key` (see Keys; a plain token that an earlier hub stored is
 sealed at the first start), and is never logged, audited (`alerts.telegram` keeps the key names) or answered:
 `GET /api/admin/alerts/telegram` says `token_set` only, and changing it needs step-up. The token sits in the Bot API's
@@ -501,6 +510,31 @@ logged or answered (`alerts.TestTelegramErrorsHideTheToken`). Module secrets go 
 setup `error` passes only as a short code and a status `detail` is cut to 200 bytes. Deployer refusals pass on the
 deployer's message (it never holds a secret value); 5xx and transport errors become 502 `upstream`. `GET
 /api/admin/modules` shows secret names only.
+
+### Sealed setup fields
+
+A setup field of `type: sealed` (CONTRACT.md, "Sealed fields") is encrypted in the person's browser with WebCrypto
+(RSA-OAEP, SHA-256, RSA 3072) to a key the module publishes in its setup state and holds in memory only. The OAEP
+label binds the ciphertext to the module, the account, the person, the field and the key id.
+
+- **What it protects against**: everything between the browser and the module that is not the module. The tunnel
+  and any CDN or proxy in front of the hub, the hub's request and error logs, its database and audit, its backups,
+  and an operator who reads them, see only ciphertext. The hub refuses (400 `invalid`) any value of a sealed field
+  that is neither `""` nor of the sealed form (`sealed.Valid`) before the module, the store or the audit sees it, so
+  a plaintext cannot pass by mistake (an old web app, a script, a typo in a client). A sealed value replayed for
+  another module, account, person or field, or after the module dropped its key, does not open.
+- **What it does not protect against**: whoever serves the web app's code. The browser runs the JavaScript the hub
+  serves, so an attacker who controls the hub's static files (or the hub's host, or the tunnel's edge, where TLS ends
+  and could rewrite the app) can ship code that reads the value before it is sealed, or can swap the module's key in
+  the setup answer for their own. Sealing narrows the exposure from every log and store on the path to that one
+  supply point, which the CSP, the embedded hashed assets and the deploy process guard; it is not end-to-end
+  encryption against the hub's operator. Nor does it protect against the module itself, which opens the value by
+  design, or against the person's own device.
+- The module's key lives in memory only, so a restart or a key change makes earlier ciphertext useless (the module
+  answers `key_expired` and the browser seals again); nothing sealed is kept anywhere to be opened later.
+- `e2e.TestEndToEndPersonSetup` seals a unique marker and checks that it reaches the module and appears in no log
+  line, no document of the hub's database (the audit included) and no answer; `sealed.TestWebCryptoVector` opens a
+  value WebCrypto sealed.
 
 ### Delete everything
 
@@ -562,7 +596,8 @@ deployer's message (it never holds a secret value); 5xx and transport errors bec
 ### Limits on calls into modules and on the views
 
 - Per (account, module): 5 setup writes per 10 minutes, 30 setup or status reads a minute (members together); 429
-  `rate_limited` with `Retry-After`. Taken after the hub's own checks, right before the module call. Resets on a
+  `rate_limited` with `Retry-After`. For a person-scoped module the same limits hold per (account, module, person):
+  each person's setup is their own, and one person's tries must not lock out the family. Taken after the hub's own checks, right before the module call. Resets on a
   restart.
 - Audit: the owner sees every entry of the account with addresses; a member sees only entries where they are actor
   or target (a target-only entry without `ip`). The superadmin's `auth.login.fail` entries are shown without `ip`.

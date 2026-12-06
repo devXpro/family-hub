@@ -22,7 +22,7 @@ func TestAdminAccounts(t *testing.T) {
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	e.person(acc, "Bob", core.RoleMember, false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(acc.ID, true)
+	e.enable(acc.ID, "school", true)
 	tok := e.session(root, true)
 
 	type row struct {
@@ -144,8 +144,8 @@ func TestAdminModules(t *testing.T) {
 	other, _ := e.account("Nowakowie", "Jan", false)
 	e.module("school", core.Visibility{Accounts: []core.AccountID{acc.ID}})
 	e.module("photos", core.Visibility{})
-	e.enable(acc.ID, false)
-	e.enable(other.ID, false) // on, but not visible to them: not counted
+	e.enable(acc.ID, "school", false)
+	e.enable(other.ID, "school", false) // on, but not visible to them: not counted
 	g := e.grant(owner, core.AssistantChatGPT)
 	tok := e.session(root, true)
 
@@ -304,7 +304,7 @@ func TestVisibility(t *testing.T) {
 	_, root := e.account("Admins", "Root", true)
 	acc, _ := e.account("Kowalscy", "Alice", false)
 	e.module("school", core.Visibility{})
-	e.enable(acc.ID, false)
+	e.enable(acc.ID, "school", false)
 	tok := e.session(root, true)
 
 	on, err := e.mods.Enabled(t.Context(), acc.ID, "school")
@@ -352,8 +352,8 @@ func TestNoDataPath(t *testing.T) {
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	bob := e.person(acc, "Bob-Secret-Name", core.RoleMember, false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(acc.ID, true)
-	e.enable(mine.ID, true)
+	e.enable(acc.ID, "school", true)
+	e.enable(mine.ID, "school", true)
 	g := e.grant(bob, core.AssistantClaude)
 	_, err := e.auth.IssueInvite(t.Context(), core.InviteMember, acc.ID, "Invitee-Secret", owner.ID)
 	require.NoError(t, err)

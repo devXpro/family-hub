@@ -82,6 +82,27 @@ limits: {memory: 512m, cpus: 1, pids: 256}
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 ```
 
+The setup of a module whose login is each person's own and needs a one-time code (all optional, see
+[personal setup](#personal-setup), [setup steps](#setup-steps) and [sealed fields](#sealed-fields)):
+
+```yaml
+person_delete: true            # required with setup_scope: person
+setup_scope: person            # each person of the family sets up their own
+setup_steps:
+  - id: login
+    note: {en: Sign in with your account of the service.}
+  - id: code
+    note: {en: Enter the code the service just sent you.}
+setup:
+  - {key: login, label: {en: Login}, type: text, required: true, step: login}
+  - {key: password, label: {en: Password}, type: sealed, required: true, step: login}
+  - {key: code, label: {en: Code}, type: text, required: true, step: code}
+setup_errors:
+  invalid_credentials: {en: The login or the password is wrong.}
+  invalid_code: {en: The code is wrong or too old.}
+  key_expired: {en: The form expired. Send it again.}
+```
+
 [`pkg/contract/schema.json`](../pkg/contract/schema.json) is a JSON Schema for editors. The authority is
 `contract.Parse` and `contract.Validate`, which the deployer and `hubctl` run.
 
@@ -100,7 +121,10 @@ person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
 | `egress` | Host names the module talks to, optionally `*.`-prefixed; no IP addresses, no URLs. It documents intent and is **not enforced**: a module can reach the whole public internet (see Runtime). |
-| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text` or `secret`; `label` needs an `en` entry (`ru` is shown when present). |
+| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise. |
+| `setup_scope` | Optional: `account` (the default, also when absent) or `person` ([personal setup](#personal-setup)); `person` needs `person_delete: true`. |
+| `setup_steps` | Optional: the steps of a [stepped setup form](#setup-steps), in order. `id` is `^[a-z][a-z0-9_]{0,31}$` and unique; `note` is an optional static text per language shown above the step's fields (an `en` entry, at most 300 characters each). |
+| `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
 | `secrets` | `^[A-Z][A-Z0-9_]{0,63}$`, unique; `HUB_KEK` and `HUB_DB_URL` are reserved. |
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
@@ -195,7 +219,7 @@ Extra `processes` run from the same image with the same profile, environment and
 | `GET <http.health>` | none | 200 once ready. No identity, no data in the answer. |
 | `<http.mcp>` | `mcp` | MCP Streamable HTTP, revision 2025-06-18 or later, answering JSON or SSE. |
 | `GET /hub/v1/status` | `status` | `contract.Status`: `{"configured":bool,"healthy":bool,"detail":"…"}`. |
-| `GET /hub/v1/setup` | `setup` | `contract.SetupState`: `{"fields":{"<key>":set?},"configured":bool,"error":"…"}`. |
+| `GET /hub/v1/setup` | `setup` | `contract.SetupState`: `{"fields":{"<key>":set?},"configured":bool,"error":"…","step":"…","key":{…}}` (`step` and `key` only with [steps](#setup-steps) and [sealed fields](#sealed-fields)). |
 | `PUT /hub/v1/setup` | `setup` | Body `contract.SetupRequest` `{"values":{"<key>":"<value>"}}` → `SetupState`. |
 | `DELETE /hub/v1/account` | `delete` | 204 once everything of the account is gone. |
 | `DELETE /hub/v1/person/{person}` | `delete` | Only with `person_delete`: 204 once everything of that person in the account is gone, see [person delete](#person-delete). |
@@ -217,7 +241,43 @@ Rules:
 - **Setup.** `fields` lists every manifest setup key with `true` when it has a value. Values are never echoed back
   and never logged. A PUT carries the keys to change: a value replaces, `""` clears, an absent key stays. A PUT with
   no values changes nothing and answers the current state. Unknown keys are a 400. A module may check the values
-  (e.g. log in once) and report a failure in `error`, e.g. `invalid_credentials`.
+  (e.g. log in once) and report a failure in `error`, e.g. `invalid_credentials`. `error` is a short code
+  (`^[a-z][a-z0-9_]{0,63}$`); the hub passes anything else as `error`, and the text a person reads comes from the
+  manifest's `setup_errors`, never from your answer.
+- <a id="personal-setup"></a>**Personal setup** (`setup_scope: person`, `contract.SetupScopePerson`). Every active
+  person of the account has a setup of their own, e.g. a login to a service that is theirs alone. The hub lets any
+  person of the account (owner or member) `GET` and `PUT` the setup (a member's `PUT` only once the module is
+  switched on for the family; the owner's at any time, as for an account-scoped setup), and the identity of those
+  calls carries `sub` = that person: key your setup state by (`acc`, `sub`). Nobody reaches another person's setup through the hub: it has
+  no parameter that names a person. Status is per person too (`sub` is the viewer). The hub keeps one `configured`
+  flag per account and does not write it from a person-scoped setup or status call, and the admin alerts do not
+  watch a person-scoped module. `person_delete` is required: a person who leaves is wiped. With `account` (the
+  default) nothing changes: one setup per account, written by its owner.
+- <a id="setup-steps"></a>**Setup steps** (`setup_steps`, `contract.SetupStep`). A setup that needs more than one
+  round, e.g. a login followed by a one-time code, declares its steps; every setup field names its `step`. Your
+  `SetupState.step` names the step to show now (none: the first); the hub refuses (502 `upstream`, as for any bad
+  answer) a step the manifest does not declare. The web app shows only that step's fields and its `note`. A PUT
+  carries only the current step's keys; enforce that yourself (the hub does not), and answer with the next step,
+  or with the same step and an `error` code. Every text the browser shows comes from the manifest.
+- <a id="sealed-fields"></a>**Sealed fields** (`type: sealed`, `contract.FieldSealed`, package
+  [`sealed`](../pkg/contract/sealed/sealed.go)). The value is encrypted in the person's browser to a public key you
+  publish, so the hub, the tunnel, the hub's logs and its database only ever see ciphertext:
+  - keep a `sealed.KeyPair` (`sealed.NewKeyPair`: RSA 3072, e = 65537) in memory only, and replace it regularly;
+  - while the current step has a sealed field, put `KeyPair.Public()` in `SetupState.key`
+    (`{"kid","alg":"RSA-OAEP-256","spki"}`, the SPKI as standard base64). The hub refuses (502) a key no browser may
+    seal to (`sealed.CheckKey`) and drops a `key` or `step` of a manifest without sealed fields or steps;
+  - the browser encrypts the UTF-8 value with RSA-OAEP (SHA-256) and the label
+    `fh-sealed/v1|<module>|<account>|<person>|<field>|<kid>` and sends `sealed.v1.<kid>.<ciphertext>` (base64url
+    without padding). The hub refuses with 400 `invalid` any value of a sealed field that is neither `""` nor of that
+    form (`sealed.Valid`) before anything reaches you, so a plaintext never passes;
+  - open it with `sealed.Open(key, value, module, acc, sub, field)`: a value replayed for another module, account,
+    person, field or key does not open. A value sealed to a key you no longer hold gives `sealed.ErrUnknownKey`:
+    answer `error` `key_expired` with a fresh key, and the web app asks the person to send the form again;
+  - overwrite the plaintext as soon as it is used, and never log, store or echo it, like any setup value.
+  The hub never stores, logs, audits (field names only) or echoes a sealed value. See SECURITY.md §4 for what sealing
+  protects against and what it does not.
+- <a id="disconnect"></a>**Disconnect.** A PUT with every setup key `""` clears the whole setup; for a person-scoped
+  module it means "forget me": erase what you keep of that person in the account, as for person delete.
 - **Delete** is idempotent: a second call for the same account answers 204 too. Crypto-shredding (dropping the
   account's data key) counts as deleting.
 - <a id="person-delete"></a>**Person delete** (`person_delete: true`; `contract.PathPerson`, `contract.PersonPath`).
@@ -438,7 +498,10 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `mcp: notifications/initialized` | 2xx |
 | `mcp: tools/list` | the manifest's tools and `readOnlyHint` rules |
 | `status` | 200 with a JSON `Status` |
+| `manifest: setup` | only for a manifest with `setup_scope`, `setup_steps`, `setup_errors` or a sealed field: no `setup.*` problem of `contract.Validate` |
 | `setup: get`, `setup: empty put` | when setup is declared: 200 with a JSON `SetupState` naming every key |
+| `setup: step` | only with `setup_steps`: the `step` of `GET /hub/v1/setup` is declared, or absent |
+| `setup: key` | only with a sealed field: while the current step has a sealed field, `GET /hub/v1/setup` carries a `key` the browser may seal to (`RSA-OAEP-256`, a `kid`, an SPKI of RSA 3072 with e = 65537); a `key` at another step must be usable too |
 | `refuse: bad identities on setup get`, `refuse: bad identities on setup put` | when setup is declared: `GET`/`PUT /hub/v1/setup` without identity, signed with another key, of another `iss` or `aud`, expired, with another `htm`, `htu` or `bh`, with `scp` `status`, and with a token used before (its first use must get through) → 401; the detail names each one let through |
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
@@ -461,6 +524,11 @@ are stable:
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
 | `setup.key`, `setup.duplicate`, `setup.type`, `setup.label` | `setup[i].key`, `.type`, `.label` |
+| `setup.scope` | `setup_scope` |
+| `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
+| `setup.steps` | `setup_steps[i].id`, `setup_steps[i].note`, `setup_steps[i].note.<lang>` |
+| `setup.step` | `setup[i].step` |
+| `setup.errors` | `setup_errors.<code>`, `setup_errors.<code>.<lang>` |
 | `secret.name`, `secret.reserved`, `secret.duplicate` | `secrets[i]` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

@@ -200,11 +200,14 @@ func manifest(id string) contract.Manifest {
 }
 
 // module deploys a running module (in the fake deployer), syncs the registry and sets its visibility.
-func (e *env) module(id string, vis core.Visibility) {
+func (e *env) module(id string, vis core.Visibility) { e.moduleWith(id, vis, manifest(id)) }
+
+// moduleWith is module with the manifest man.
+func (e *env) moduleWith(id string, vis core.Visibility, man contract.Manifest) {
 	e.t.Helper()
 	e.dep.SetInfo(deployapi.ModuleInfo{ID: id, Repo: "github.com/example/" + id, Path: "app",
 		Commit: strings.Repeat("a", 40), State: string(core.ModuleRunning), Upstream: "http://fh-mod-" + id + ":8080",
-		Manifest: manifest(id), Since: time.Now().UTC()})
+		Manifest: man, Since: time.Now().UTC()})
 	require.NoError(e.t, e.mods.Sync(e.t.Context()))
 	m, err := e.st.Modules().Get(e.t.Context(), core.ModuleID(id))
 	require.NoError(e.t, err)
@@ -212,9 +215,8 @@ func (e *env) module(id string, vis core.Visibility) {
 	require.NoError(e.t, e.st.Modules().Put(e.t.Context(), m))
 }
 
-// enable switches school on for an account directly in the store.
-func (e *env) enable(a core.AccountID, configured bool) {
-	const m = core.ModuleID("school")
+// enable switches module m on for an account directly in the store.
+func (e *env) enable(a core.AccountID, m core.ModuleID, configured bool) {
 	e.t.Helper()
 	require.NoError(e.t, e.st.Modules().SetAccountModule(e.t.Context(), core.AccountModule{AccountID: a, ModuleID: m,
 		Enabled: true, Configured: configured, UpdatedAt: time.Now().UTC()}))

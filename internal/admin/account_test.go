@@ -50,7 +50,7 @@ func TestGetAccount(t *testing.T) {
 	e.module("school", core.Visibility{All: true})
 	e.module("photos", core.Visibility{Accounts: []core.AccountID{acc.ID}})
 	e.module("secret", core.Visibility{Accounts: []core.AccountID{other.ID}})
-	e.enable(acc.ID, true)
+	e.enable(acc.ID, "school", true)
 	_, err := e.auth.IssueInvite(t.Context(), core.InviteMember, acc.ID, "Babcia", owner.ID)
 	require.NoError(t, err)
 	_, err = e.auth.IssueInvite(t.Context(), core.InviteMember, other.ID, "Stranger", owner.ID)
@@ -372,9 +372,9 @@ func TestDeleteAccount(t *testing.T) {
 	e.module("school", core.Visibility{All: true})
 	e.module("photos", core.Visibility{All: true})
 	e.module("unused", core.Visibility{All: true})
-	e.enable(acc.ID, true)
+	e.enable(acc.ID, "school", true)
 	require.NoError(t, e.mods.SetConfigured(t.Context(), acc.ID, "photos", true)) // configured, off
-	e.enable(other.ID, true)
+	e.enable(other.ID, "school", true)
 	e.grant(member, core.AssistantClaude)
 	tok := e.session(owner, true)
 

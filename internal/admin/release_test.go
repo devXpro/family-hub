@@ -71,7 +71,7 @@ func TestDeployByTag(t *testing.T) {
 	_, root := e.account("Admins", "Root", true)
 	acc, _ := e.account("Kowalscy", "Alice", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(acc.ID, true)
+	e.enable(acc.ID, "school", true)
 	tok := e.session(root, true)
 
 	next := strings.Repeat("b", 40)

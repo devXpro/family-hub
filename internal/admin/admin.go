@@ -94,7 +94,8 @@ var Module = fx.Module("admin",
 // RegisterRoutes implements core.RouteRegistrar. Every route runs RequireViewer, which also applies the CSRF checks
 // of §5.2 to writes; then the role check, then step-up where §5.9 or §5.11 asks for it, so a member is told
 // "forbidden" rather than asked for a passkey. A family's module switches and setup writes need step-up too:
-// a setup write can point a module's stored secret at a new address, so a session alone does not do.
+// a setup write can point a module's stored secret at a new address, so a session alone does not do. A setup write
+// is the owner's, except for a person-scoped module, where each person writes their own (setupWriter).
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	viewer := []gin.HandlerFunc{httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer)}
 	owner, super := httpx.Middleware(gkpeople.RequireOwner), httpx.Middleware(gkpeople.RequireSuperadmin)
@@ -104,7 +105,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	acc.POST("/modules/:id/enable", owner, step, h.switchModule(true))
 	acc.POST("/modules/:id/disable", owner, step, h.switchModule(false))
 	acc.GET("/modules/:id/setup", h.getSetup)
-	acc.PUT("/modules/:id/setup", owner, step, h.putSetup)
+	acc.PUT("/modules/:id/setup", h.setupWriter(owner), step, h.putSetup)
 	acc.GET("/modules/:id/status", h.moduleStatus)
 
 	adm := r.Group("/api/admin", append(viewer, super)...)

@@ -149,3 +149,10 @@ func parseKey(key contract.SealKey) (*rsa.PublicKey, error) {
 	}
 	return pub, nil
 }
+
+// CheckKey reports whether key is one the browser may seal to: the algorithm, the key id, an SPKI of RSA 3072 with
+// e = 65537. It returns ErrKey otherwise. The hub and the conformance suite check a module's published key with it.
+func CheckKey(key contract.SealKey) error {
+	_, err := parseKey(key)
+	return err
+}

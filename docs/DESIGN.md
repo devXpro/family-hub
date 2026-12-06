@@ -248,12 +248,29 @@ the family):
   says «Адрес скопирован — вставьте его в ChatGPT»;
 - «Подключения»: the person's connections (the owner sees everyone's, with names), each with «Отключить» → an action
   sheet → `DELETE /api/account/connections/{grant}`;
-- owner only: «Настройка» → the setup sheet, and the switch «Включён для семьи» (optimistic).
+- owner only: «Настройка» → the setup sheet, and the switch «Включён для семьи» (optimistic);
+- a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module) switched on for the family:
+  everyone, members included, gets their own setup row (the hub refuses a member's write to one that is not on), titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup.
 
 **Setup sheet** (`GET/PUT /api/account/modules/{id}/setup`): the module's fields (labels from its `{ru, en}` map), secret
 fields with a show toggle. Values never come back: a saved field says «Сохранено — пусто значит не менять», and only
 filled fields are sent. A module error (e.g. `invalid_credentials`) shows above the fields; the password is cleared for
 a new try. Empty states: no services (the superadmin gets «Установить модуль»), none switched on yet.
+
+- **Steps** (`setup_steps`): the answer's `step` names the step to show (the hub fills in the first when the module
+  names none); the sheet shows only that step's fields, with the step's `note` above them, and sends only those keys.
+  The next answer moves it on, or stays with an `error`.
+- **Error texts**: an `error` code shows the manifest's text (`setup_errors[code]`, also in the answer as
+  `error_text`) in the person's language, else the generic one. Every text on the sheet comes from the manifest or the
+  app's own strings, never from a module's runtime answer.
+- **Sealed fields** (`type: sealed`): a password input (`autocomplete="off"` and the password managers' opt-outs, so
+  none fills in or saves the hub's own credentials there). Right before the PUT the app checks the answer's `key`
+  (RSA-OAEP-256, RSA 3072, e = 65537; a bad key: nothing is sent), encrypts the value with WebCrypto to it with the
+  label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
+  plaintext leaves the React state right after, whatever the outcome. On `key_expired` the app reads the setup again
+  and asks the person to send the form once more.
+- **Disconnect** («Отключить» / "Disconnect"), for a configured module: after a confirmation sheet, a PUT with every
+  setup key `""`. For a personal setup it reads as "forget me" and touches only the viewer's own setup.
 
 
 

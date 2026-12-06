@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
 const issuer = "https://hub.conformance.test"
@@ -54,6 +55,8 @@ type faults struct {
 	setupUnguarded      bool // setup takes any request
 	setupStatusScope    bool // setup takes an identity of scope status too
 	deleteUnguarded     bool // account delete takes any request
+	// setupState, when set, is the setup state the module answers (its fields are filled in).
+	setupState func() contract.SetupState
 }
 
 // module is a small module under test: the go-sdk behind contract.Verifier.
@@ -129,7 +132,13 @@ func module(t *testing.T, f faults) (*httptest.Server, *contract.Signer) {
 		if f.setupMissingField {
 			fields = map[string]bool{}
 		}
-		writeJSON(w, contract.SetupState{Fields: fields, Configured: true})
+		st := contract.SetupState{Configured: true}
+		if f.setupState != nil {
+			st = f.setupState()
+			fields["password"], fields["code"] = false, false
+		}
+		st.Fields = fields
+		writeJSON(w, st)
 	}))
 	switch {
 	case f.setupUnguarded:
@@ -443,4 +452,79 @@ func TestFindAnswerSSE(t *testing.T) {
 
 	_, err = findAnswer(answer{header: http.Header{"Content-Type": {"text/plain"}}, body: []byte("x")}, 1)
 	require.ErrorContains(t, err, "neither JSON nor SSE")
+}
+
+// sealKey is one sealing key for the package's tests: an RSA 3072 key takes a while to make.
+var sealKey = func() *sealed.KeyPair {
+	k, err := sealed.NewKeyPair()
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// steppedManifest is a person-scoped setup in two steps with a sealed field in the first.
+func steppedManifest() contract.Manifest {
+	m := manifest()
+	m.PersonDelete = true
+	m.SetupScope = contract.SetupScopePerson
+	m.SetupSteps = []contract.SetupStep{{ID: "login", Note: map[string]string{"en": "Sign in"}}, {ID: "code"}}
+	m.Setup = []contract.SetupField{
+		{Key: "greeting", Label: map[string]string{"en": "Greeting"}, Type: contract.FieldText, Step: "login"},
+		{Key: "password", Label: map[string]string{"en": "Password"}, Type: contract.FieldSealed, Step: "login"},
+		{Key: "code", Label: map[string]string{"en": "Code"}, Type: contract.FieldText, Step: "code"},
+	}
+	m.SetupErrors = map[string]map[string]string{"invalid_code": {"en": "The code is wrong"}}
+	return m
+}
+
+func answering(st contract.SetupState) faults {
+	return faults{setupState: func() contract.SetupState { return st }}
+}
+
+// TestRunWithSetupKeys: the manifest, step and key checks run only for a manifest that uses the new setup keys, and
+// catch an undeclared step, a missing or unusable key and a manifest that breaks the setup rules.
+func TestRunWithSetupKeys(t *testing.T) {
+	for _, name := range []string{"manifest: setup", "setup: step", "setup: key"} {
+		for _, c := range run(t, faults{}).Checks {
+			assert.NotEqual(t, name, c.Name, "a flat, account-scoped setup is checked as before")
+		}
+	}
+
+	m := steppedManifest()
+	key := sealKey.Public()
+	for name, st := range map[string]contract.SetupState{
+		"the first step, named":         {Step: "login", Key: &key},
+		"the first step, unnamed":       {Key: &key},
+		"a step without a sealed field": {Step: "code"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := runWith(t, answering(st), m)
+			assert.True(t, r.OK(), r.String())
+			assert.Len(t, r.Checks, 31)
+		})
+	}
+
+	weak := key
+	weak.Alg = "RSA-OAEP"
+	noPerson := steppedManifest()
+	noPerson.PersonDelete = false
+	tests := []struct {
+		name string
+		m    contract.Manifest
+		st   contract.SetupState
+		want []string
+	}{
+		{"an undeclared step", m, contract.SetupState{Step: "elsewhere", Key: &key}, []string{"setup: step"}},
+		{"no key at a sealed step", m, contract.SetupState{Step: "login"}, []string{"setup: key"}},
+		{"an unusable key", m, contract.SetupState{Step: "login", Key: &weak}, []string{"setup: key"}},
+		{"an unusable key at another step", m, contract.SetupState{Step: "code", Key: &weak}, []string{"setup: key"}},
+		{"person scope without person_delete", noPerson, contract.SetupState{Key: &key}, []string{"manifest: setup"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, answering(tt.st), tt.m)
+			assert.Equal(t, tt.want, failed(r), r.String())
+		})
+	}
 }

@@ -47,7 +47,7 @@ func TestFailedWipeKeepsTheSwitchRows(t *testing.T) {
 	_, alice := e.account("Ivanovs", "Alice", true)
 	friends, owner := e.account("Friends", "Carol", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(friends.ID, true)
+	e.enable(friends.ID, "school", true)
 
 	w := e.do(http.MethodDelete, "/api/admin/modules/school?data=wipe", nil, e.session(alice, true))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -85,7 +85,7 @@ func TestWipeOfKeptData(t *testing.T) {
 	_, alice := e.account("Ivanovs", "Alice", true)
 	friends, owner := e.account("Friends", "Carol", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(friends.ID, true)
+	e.enable(friends.ID, "school", true)
 	rootTok, ownerTok := e.session(alice, true), e.session(owner, true)
 
 	w := e.do(http.MethodDelete, "/api/admin/modules/school?data=keep", nil, rootTok)
@@ -161,7 +161,7 @@ func TestWipeWhenNothingIsKept(t *testing.T) {
 	e, _ := watchedEnv(t)
 	_, alice := e.account("Ivanovs", "Alice", true)
 	friends, _ := e.account("Friends", "Carol", false)
-	e.enable(friends.ID, true) // a switch row of school, which the registry never had
+	e.enable(friends.ID, "school", true) // a switch row of school, which the registry never had
 	rootTok := e.session(alice, true)
 	e.dep.SetErr("Remove", &deployclient.Error{Status: http.StatusNotFound, Code: "not_found",
 		Message: "school is not deployed and nothing of it is kept"})
@@ -186,7 +186,7 @@ func TestWipeWhenNothingIsKept(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "nothing of it is kept")
 
 	// keep of such an id stays the deployer's 404 and touches nothing.
-	e.enable(friends.ID, true)
+	e.enable(friends.ID, "school", true)
 	w = e.do(http.MethodDelete, "/api/admin/modules/school?data=keep", nil, rootTok)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	_, err = e.st.Modules().GetAccountModule(t.Context(), friends.ID, "school")
@@ -203,7 +203,7 @@ func TestOwnersSeeNewModuleCode(t *testing.T) {
 	member := e.person(friends, "Bob", core.RoleMember, false)
 	others, _ := e.account("Others", "Jan", false)
 	e.module("school", core.Visibility{All: true})
-	e.enable(friends.ID, false)
+	e.enable(friends.ID, "school", false)
 	e.module("school", core.Visibility{All: true}) // the same commit again: nothing new
 	assert.NotContains(t, e.auditActions(friends.ID), modules.ActionDeploy)
 
