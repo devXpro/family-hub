@@ -298,3 +298,20 @@ func TestAccountScopeAnswersUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, am.Configured, "an account-scoped setup still writes the flag")
 }
+
+// TestPersonSetupLimitsArePerPerson: the setup write limit of a person-scoped module is each person's, so one
+// person's tries do not lock out the rest of the family; an account-scoped module keeps one bucket per account.
+func TestPersonSetupLimitsArePerPerson(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Kowalscy", "Alice", false)
+	member := e.person(acc, "Bob", core.RoleMember, false)
+	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	memberTok, ownerTok := e.session(member, true), e.session(owner, true)
+	for range 5 {
+		require.Equal(t, http.StatusOK, e.do(http.MethodPut, setupPath("notes"), values("login", "bob"), memberTok).Code)
+	}
+	w := e.do(http.MethodPut, setupPath("notes"), values("login", "bob"), memberTok)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.Equal(t, http.StatusOK, e.do(http.MethodPut, setupPath("notes"), values("login", "alice"), ownerTok).Code,
+		"the owner's bucket is their own")
+}

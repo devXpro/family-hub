@@ -172,6 +172,8 @@ type hub struct {
 	sock    string // the admin socket
 	logs    *observer.ObservedLogs
 	secrets []string // values that must never reach a log
+	db      string   // the hub's Mongo database
+	answers []string // every answer body a browser of this hub got
 }
 
 // startHub starts a hub whose fake deployer reports examples/hello, running in a container, as deployed.
@@ -208,6 +210,7 @@ func startHubWith(t *testing.T, env map[string]string, opt fx.Option, prepare fu
 	uriFile := filepath.Join(dataDir, "mongo.uri")
 	require.NoError(t, os.WriteFile(uriFile, []byte(mongoURI), 0o600))
 	db := "e2e_" + randHex(6)
+	h.db = db
 	settings := map[string]string{
 		"FH_PUBLIC_URL": h.url, "FH_DATA_DIR": dataDir, "FH_MONGO_URI_FILE": uriFile, "FH_MONGO_DATABASE": db,
 		"FH_CLIENT_IP": "remote", "FH_TUNNEL_DIR": filepath.Join(dataDir, "tunnel"),
@@ -382,6 +385,7 @@ func (b *browser) do(method, path string, body any) (int, http.Header, []byte) {
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(b.h.t, err)
+	b.h.answers = append(b.h.answers, string(raw))
 	for _, c := range resp.Cookies() {
 		b.h.secret(c.Value)
 	}

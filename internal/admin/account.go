@@ -169,7 +169,7 @@ func (h *Handler) getSetup(c *gin.Context) {
 		return
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	if !h.admit(c, h.lim.moduleReads, v.Account.ID, m.ID) {
+	if !h.admit(c, h.lim.moduleReads, m.ID, man) {
 		return
 	}
 	st, err := h.Caller.GetSetup(ctx, m.ID, v)
@@ -261,7 +261,7 @@ func (h *Handler) putSetup(c *gin.Context) {
 		}
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	if !h.admit(c, h.lim.setupWrites, v.Account.ID, m.ID) {
+	if !h.admit(c, h.lim.setupWrites, m.ID, man) {
 		return
 	}
 	// The switch row exists before the module gets anything, so deleting the account always reaches it.
@@ -291,7 +291,7 @@ func (h *Handler) moduleStatus(c *gin.Context) {
 		return
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	if !h.admit(c, h.lim.moduleReads, v.Account.ID, m.ID) {
+	if !h.admit(c, h.lim.moduleReads, m.ID, man) {
 		return
 	}
 	st, err := h.Caller.Status(ctx, m.ID, v)

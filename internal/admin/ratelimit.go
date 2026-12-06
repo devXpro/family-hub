@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // Limits on the calls an account makes into a module through the setup and status routes. A setup write
@@ -66,8 +67,8 @@ func (l *limiter) take(key string, now time.Time) (bool, time.Duration) {
 	return false, time.Duration((1 - b.left) / l.n * float64(l.window))
 }
 
-// prune drops the buckets that are full again; l.mu is held. Keys are (account, module) pairs, so the map stays
-// small; this only bounds it.
+// prune drops the buckets that are full again; l.mu is held. Keys are (account, module) pairs, or (account, module,
+// person) for a person-scoped module, so the map stays small; this only bounds it.
 func (l *limiter) prune(now time.Time) {
 	for k, b := range l.buckets {
 		if now.Sub(b.last) >= l.window {
@@ -87,10 +88,16 @@ func newLimits() limits {
 		moduleReads: newLimiter(moduleReads, moduleReadWindow)}
 }
 
-// admit takes a token of (account a, module m) from l, or answers 429 rate_limited with Retry-After and reports
-// false.
-func (h *Handler) admit(c *gin.Context, l *limiter, a core.AccountID, m core.ModuleID) bool {
-	ok, wait := l.take(string(a)+"|"+string(m), h.now())
+// admit takes a token of (account, module m) from l for the viewer, or answers 429 rate_limited with Retry-After and
+// reports false. A person-scoped module's setup is each person's own, so there the bucket is the viewer's: the people
+// of one family do not use up each other's tries.
+func (h *Handler) admit(c *gin.Context, l *limiter, m core.ModuleID, man contract.Manifest) bool {
+	v := viewer(c)
+	key := string(v.Account.ID) + "|" + string(m)
+	if personScope(man) {
+		key += "|" + string(v.Person.ID)
+	}
+	ok, wait := l.take(key, h.now())
 	if ok {
 		return true
 	}
