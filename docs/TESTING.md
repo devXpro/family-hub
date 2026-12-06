@@ -37,7 +37,8 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases` (`integration`) | `go test -race -tags integration ./e2e/...` | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
 | Snippets (Python, Ruby) | see below | no | pip and gem installs |
 
@@ -67,8 +68,10 @@ Packages worth knowing:
 - `pkg/contract`: parsing and validation of the manifest, the Dockerfile rules, the identity-token verifier and signer,
   `schema.json` against the Go types, and `TestHelloVendorIsFresh`, which fails when `examples/hello/vendor` holds an old
   copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
+- `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector`, which opens a value sealed by WebCrypto (see
+  below).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
-  rule.
+  rule, including the setup scope, steps and sealing key checks.
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
 - `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
@@ -133,6 +136,12 @@ switches the module on; ChatGPT's 401 with `resource_metadata`, dynamic client r
 approval and the token exchange with PKCE; MCP `tools/list` and tool calls; a second account with its own connector
 sees none of the first's data; a second connector of the same person is one click; no secret reaches any log line. The
 data directory is under `/tmp` on a Mac, because the admin socket path must fit in 103 bytes.
+
+`TestEndToEndPersonSetup` drives a fixture module with a personal setup in two steps and a sealed field, served in the
+test process on the hub's identity keys, through the same real hub: two people of one account each get their own
+state, a member writes theirs, a plaintext for a sealed field gets 400, a sealed value replayed for another person
+does not open, "forget me" clears one person only, and a unique marker sealed and submitted reaches the module but
+appears in no log line, no document of the hub's database (the audit included) and no answer.
 
 `TestEndToEndReleases` walks a module's update by release tags with the hub's real deployer client against local
 fixture repos with annotated tags.
@@ -211,6 +220,19 @@ npx --prefix web playwright install chromium
 
 `internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
 sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.
+
+### Sealed fields: the WebCrypto vector
+
+`pkg/contract/sealed/testdata` holds a TEST-ONLY RSA 3072 key pair (`test-key.json`), a Node script that seals a value
+with WebCrypto exactly as the web app does (`importKey('spki', …, {name: 'RSA-OAEP', hash: 'SHA-256'})`, `encrypt`
+with the label) and its output (`webcrypto-vector.json`). `go test ./pkg/contract/sealed/` opens that output with
+`sealed.Open`, so Go and the browser agree byte for byte. The vector is committed; Node (20 or later) is only needed to
+make it again:
+
+```sh
+node pkg/contract/sealed/testdata/webcrypto-seal.mjs            # seal again with the committed test key
+node pkg/contract/sealed/testdata/webcrypto-seal.mjs --new-key  # a new test key first
+```
 
 ## Fixtures
 
