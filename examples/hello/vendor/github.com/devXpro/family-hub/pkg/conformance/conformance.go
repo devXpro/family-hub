@@ -1,6 +1,6 @@
 // Package conformance checks a running module against the module contract (docs/CONTRACT.md): health, the
-// identity refusals, MCP initialize and tools/list against the manifest, status, setup, person delete (when declared)
-// and delete, each hub-only endpoint with its own bad identities. It speaks raw
+// identity refusals, MCP initialize and tools/list against the manifest, status, setup (with its steps and sealing
+// key, when declared), person delete (when declared) and delete, each hub-only endpoint with its own bad identities. It speaks raw
 // JSON-RPC over HTTP, so it tests what goes over the wire and not what an SDK hides. hubctl and the deployer's
 // sandbox run it.
 package conformance
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
 // ProtocolVersion is the MCP revision the suite asks for; the module must answer with it or a later one.
@@ -108,6 +109,9 @@ func Run(ctx context.Context, cfg Config) Report {
 	if err := r.prepare(); err != nil {
 		r.fail("setup", "%v", err)
 		return r.report
+	}
+	if usesSetupKeys(cfg.Manifest) {
+		r.manifestSetup()
 	}
 	r.health(ctx)
 	r.refusals(ctx)
@@ -640,17 +644,24 @@ func (r *runner) status(ctx context.Context) {
 
 func (r *runner) setup(ctx context.Context) {
 	a, err := r.do(ctx, call{method: http.MethodGet, path: contract.PathSetup, scope: contract.ScopeSetup})
+	var st contract.SetupState
 	if err == nil {
-		err = r.checkSetupState(a)
+		st, err = r.checkSetupState(a)
 	}
 	r.result("setup: get", err)
+	if len(r.cfg.Manifest.SetupSteps) > 0 {
+		r.result("setup: step", r.checkStep(st, err))
+	}
+	if hasSealed(r.cfg.Manifest) {
+		r.result("setup: key", r.checkKey(st, err))
+	}
 
 	// An empty PUT changes nothing and answers the current state.
 	put := call{method: http.MethodPut, path: contract.PathSetup, body: []byte(`{"values":{}}`),
 		scope: contract.ScopeSetup, header: http.Header{"Content-Type": {"application/json"}}}
 	a, err = r.do(ctx, put)
 	if err == nil {
-		err = r.checkSetupState(a)
+		_, err = r.checkSetupState(a)
 	}
 	r.result("setup: empty put", err)
 
@@ -659,10 +670,10 @@ func (r *runner) setup(ctx context.Context) {
 	r.identityRefusals(ctx, "refuse: bad identities on setup put", put)
 }
 
-func (r *runner) checkSetupState(a answer) error {
+func (r *runner) checkSetupState(a answer) (contract.SetupState, error) {
 	var st contract.SetupState
 	if err := decodeJSON(a, http.StatusOK, &st); err != nil {
-		return err
+		return st, err
 	}
 	var missing []string
 	for _, f := range r.cfg.Manifest.Setup {
@@ -671,7 +682,77 @@ func (r *runner) checkSetupState(a answer) error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("fields lacks %s", strings.Join(missing, ", "))
+		return st, fmt.Errorf("fields lacks %s", strings.Join(missing, ", "))
+	}
+	return st, nil
+}
+
+// usesSetupKeys reports whether the manifest uses a setup key beyond the flat, account-scoped form: a setup scope,
+// steps, error texts or a sealed field. Only then do the checks of those keys run.
+func usesSetupKeys(m contract.Manifest) bool {
+	return m.SetupScope != "" || len(m.SetupSteps) > 0 || len(m.SetupErrors) > 0 || hasSealed(m)
+}
+
+func hasSealed(m contract.Manifest) bool {
+	return slices.ContainsFunc(m.Setup, func(f contract.SetupField) bool { return f.Type == contract.FieldSealed })
+}
+
+// manifestSetup checks the manifest's setup rules (contract.Validate, the problems of the setup keys): a person scope
+// with person_delete, declared and unique steps, every field in a step, the texts of the notes and error codes.
+func (r *runner) manifestSetup() {
+	var problems []string
+	for _, p := range contract.Validate(r.cfg.Manifest) {
+		if strings.HasPrefix(p.Code, "setup.") {
+			problems = append(problems, p.Field+": "+p.Message)
+		}
+	}
+	if len(problems) > 0 {
+		r.fail("manifest: setup", "%s", strings.Join(problems, "; "))
+		return
+	}
+	r.pass("manifest: setup")
+}
+
+// currentStep is the step the module asks for, or the first one when it names none.
+func (r *runner) currentStep(st contract.SetupState) string {
+	if st.Step == "" && len(r.cfg.Manifest.SetupSteps) > 0 {
+		return r.cfg.Manifest.SetupSteps[0].ID
+	}
+	return st.Step
+}
+
+// checkStep: the setup state names a step of the manifest, or none (the first); the hub refuses any other.
+func (r *runner) checkStep(st contract.SetupState, getErr error) error {
+	if getErr != nil {
+		return errors.New("skipped: setup get failed")
+	}
+	if st.Step == "" || slices.ContainsFunc(r.cfg.Manifest.SetupSteps, func(s contract.SetupStep) bool {
+		return s.ID == st.Step
+	}) {
+		return nil
+	}
+	return fmt.Errorf("step %s is not one of setup_steps", excerpt([]byte(st.Step)))
+}
+
+// checkKey: while the current step has a sealed field the setup state carries a key the browser may seal to
+// (sealed.CheckKey: RSA-OAEP-256, a key id, an SPKI of RSA 3072 with e = 65537); a key sent at another step must be
+// usable too.
+func (r *runner) checkKey(st contract.SetupState, getErr error) error {
+	if getErr != nil {
+		return errors.New("skipped: setup get failed")
+	}
+	step := r.currentStep(st)
+	needed := slices.ContainsFunc(r.cfg.Manifest.Setup, func(f contract.SetupField) bool {
+		return f.Type == contract.FieldSealed && f.Step == step
+	})
+	switch {
+	case st.Key == nil && needed:
+		return fmt.Errorf("the step %q has a sealed field but the setup state carries no key", step)
+	case st.Key == nil:
+		return nil
+	case sealed.CheckKey(*st.Key) != nil:
+		return errors.New("the key is not usable: it must be RSA-OAEP-256 with a key id and an SPKI of RSA 3072, " +
+			"e = 65537 (sealed.KeyPair.Public makes one)")
 	}
 	return nil
 }
