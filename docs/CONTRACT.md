@@ -280,10 +280,10 @@ Rules:
   module it means "forget me": erase what you keep of that person in the account, as for person delete.
   **Disconnect is always possible** for a person-scoped module: the hub remembers, per (account, module, person) and
   by ids only, whether your last setup answer for that person said `configured`, and while the module is switched off
-  for the family, or hidden from it, it still relays that person's disconnect to you (any other write is refused with
-  403 `module_off` before you are called). So expect a disconnect for an account that has you off, and answer it as
-  usual: `configured: false` is what lets the hub forget the person. A hidden module stays 404 for anyone the hub
-  does not remember as connected.
+  for the family, or hidden from it, it still relays that person's setup reads and disconnect to you (any other write
+  is refused with 403 `module_off` before you are called). So expect a setup read and a disconnect for an account
+  that has you off or does not see you, and answer them as usual: `configured: false` is what lets the hub forget
+  the person. A hidden module stays 404 for anyone the hub does not remember as connected.
 - **Delete** is idempotent: a second call for the same account answers 204 too. Crypto-shredding (dropping the
   account's data key) counts as deleting.
 - <a id="person-delete"></a>**Person delete** (`person_delete: true`; `contract.PathPerson`, `contract.PersonPath`).
