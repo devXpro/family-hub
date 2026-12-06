@@ -249,8 +249,8 @@ the family):
 - «Подключения»: the person's connections (the owner sees everyone's, with names), each with «Отключить» → an action
   sheet → `DELETE /api/account/connections/{grant}`;
 - owner only: «Настройка» → the setup sheet, and the switch «Включён для семьи» (optimistic);
-- a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module): everyone, members included,
-  gets their own setup row, titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup.
+- a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module) switched on for the family:
+  everyone, members included, gets their own setup row (the hub refuses a member's write to one that is not on), titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup.
 
 **Setup sheet** (`GET/PUT /api/account/modules/{id}/setup`): the module's fields (labels from its `{ru, en}` map), secret
 fields with a show toggle. Values never come back: a saved field says «Сохранено — пусто значит не менять», and only

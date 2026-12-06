@@ -78,7 +78,7 @@ func TestRemediesPassWhenTheFamilyIsOverBudget(t *testing.T) {
 	e.engine = httpx.NewEngine([]core.RouteRegistrar{ar, pr, e.admin}, coreSite(), httpx.Config{}, e.auth, zap.NewNop())
 	acc, owner := e.account("Alice's family", "Alice", true)
 	e.module("school", core.Visibility{All: true})
-	e.enable(acc.ID, true)
+	e.enable(acc.ID, "school", true)
 
 	var members []core.Person
 	for _, name := range []string{"Bella", "Bob", "Carol"} {

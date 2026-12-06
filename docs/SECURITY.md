@@ -457,8 +457,10 @@ Accounts, members, invites, connections and the audit API are MCP Gatekeeper's `
 Every `/api/account*` and `/api/admin/*` route needs a session (`RequireViewer`, which also runs the CSRF checks).
 Owner routes (invites, members, switches, setup writes, delete everything) need `Person.Role == owner`;
 `/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. The one exception is the setup write of a
-module with a personal setup (`setup_scope: person`), visible to the account: there every person of the account
-writes their own (still with step-up); a member's write to any other module is `forbidden` before step-up, as before.
+module with a personal setup (`setup_scope: person`) switched on for the family: there every person of the account
+writes their own (still with step-up). A member's write to any other module, a person-scoped one that is only visible
+included, is `forbidden` before step-up, so nothing reaches the module, the limits or the audit; the owner writes any
+visible module's setup, on or off, as before.
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,

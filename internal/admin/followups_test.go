@@ -35,7 +35,7 @@ func TestGetAccountModulesByRole(t *testing.T) {
 	e.module("school", core.Visibility{All: true})
 	e.module("photos", core.Visibility{Accounts: []core.AccountID{acc.ID}})
 	e.module("hidden", core.Visibility{Accounts: []core.AccountID{other.ID}})
-	e.enable(acc.ID, true) // school on
+	e.enable(acc.ID, "school", true) // school on
 
 	ownerView := decodeJSON[accountResp](t, e.do(http.MethodGet, "/api/account", nil, e.session(owner, false)))
 	assert.Equal(t, map[string]bool{"school": true, "photos": false}, moduleIDs(ownerView))

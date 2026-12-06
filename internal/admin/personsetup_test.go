@@ -67,6 +67,7 @@ func TestPersonSetup(t *testing.T) {
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	member := e.person(acc, "Bob", core.RoleMember, false)
 	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.enable(acc.ID, "notes", false) // a member writes only to a module switched on for the family
 	e.caller.SetPersonSetup("notes", owner.ID, contract.SetupState{Configured: true, Step: "code",
 		Fields: map[string]bool{"login": true, "password": true, "code": true}})
 	e.caller.SetPersonSetup("notes", member.ID, contract.SetupState{Step: "login", Key: new(sealKey.Public()),
@@ -135,21 +136,26 @@ func TestPersonSetup(t *testing.T) {
 	}
 }
 
-// TestSetupWritersByScope: a member writes a person-scoped setup with step-up, and is refused (403 forbidden, not
-// asked for a passkey, nothing reaches the module) for an account-scoped one, a hidden one and a missing one, as
-// before.
+// TestSetupWritersByScope: a member writes a person-scoped setup of a module switched on for the family, with
+// step-up, and is refused (403 forbidden, not asked for a passkey, nothing reaches the module) for an account-scoped
+// one, a person-scoped one that is visible but not switched on, a hidden one and a missing one. The owner writes the
+// one that is not switched on, as today.
 func TestSetupWritersByScope(t *testing.T) {
 	e := newEnv(t)
-	acc, _ := e.account("Kowalscy", "Alice", false)
+	acc, owner := e.account("Kowalscy", "Alice", false)
 	member := e.person(acc, "Bob", core.RoleMember, false)
 	other, _ := e.account("Nowakowie", "Jan", false)
 	e.module("school", core.Visibility{All: true})
 	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.moduleWith("drafts", core.Visibility{All: true}, personManifest("drafts"))
 	e.moduleWith("photos", core.Visibility{Accounts: []core.AccountID{other.ID}}, personManifest("photos"))
+	e.enable(acc.ID, "school", false)
+	e.enable(acc.ID, "notes", false)
+	e.enable(other.ID, "photos", false)
 
 	for _, stepUp := range []bool{false, true} {
 		tok := e.session(member, stepUp)
-		for _, id := range []string{"school", "photos", "no-such", "BAD!"} {
+		for _, id := range []string{"school", "drafts", "photos", "no-such", "BAD!"} {
 			w := e.do(http.MethodPut, setupPath(id), values("login", "bob"), tok)
 			assert.Equal(t, http.StatusForbidden, w.Code, id)
 			assert.Equal(t, "forbidden", errCode(t, w), id)
@@ -164,6 +170,14 @@ func TestSetupWritersByScope(t *testing.T) {
 	assert.Empty(t, e.caller.Calls())
 	w = e.do(http.MethodPut, setupPath("notes"), values("login", "bob"), e.session(member, true))
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	// The owner writes the setup of a module that is not switched on, as today.
+	w = e.do(http.MethodPut, setupPath("drafts"), values("login", "alice"), e.session(owner, true))
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	calls := e.caller.Calls()
+	require.Len(t, calls, 2)
+	assert.Equal(t, core.ModuleID("drafts"), calls[1].Module)
+	assert.Equal(t, owner.ID, calls[1].Person)
 }
 
 // TestSealedFieldsRefusePlaintext: a sealed field takes "" or a value of the sealed form only. A plaintext is
@@ -306,6 +320,7 @@ func TestPersonSetupLimitsArePerPerson(t *testing.T) {
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	member := e.person(acc, "Bob", core.RoleMember, false)
 	e.moduleWith("notes", core.Visibility{All: true}, personManifest("notes"))
+	e.enable(acc.ID, "notes", false) // a member writes only to a module switched on for the family
 	memberTok, ownerTok := e.session(member, true), e.session(owner, true)
 	for range 5 {
 		require.Equal(t, http.StatusOK, e.do(http.MethodPut, setupPath("notes"), values("login", "bob"), memberTok).Code)

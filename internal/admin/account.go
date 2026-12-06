@@ -207,14 +207,13 @@ type valuesBody struct {
 var errOwnerOnly = newError(http.StatusForbidden, codeForbidden, "only the owner of the account may do this")
 
 // setupWriter guards PUT /api/account/modules/{id}/setup before step-up. A member passes only to a person-scoped
-// module visible to the account, where every person sets their own; everyone else goes through owner (RequireOwner),
-// so a member is told "forbidden" for an account-scoped setup, as before, rather than asked for a passkey.
+// module switched on for the account (memberWritesSetup), where every person sets their own; everyone else goes
+// through owner (RequireOwner), so a member is told "forbidden" rather than asked for a passkey.
 func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		v, id := viewer(c), core.ModuleID(c.Param("id"))
 		if v.Person.Role != core.RoleOwner && modules.ValidID(id) {
-			m, man, err := h.Modules.Get(c.Request.Context(), id)
-			if err == nil && modules.Visible(m, v.Account.ID) && personScope(man) {
+			if m, man, err := h.Modules.Get(c.Request.Context(), id); err == nil && h.memberWritesSetup(c, m, man) {
 				c.Next()
 				return
 			}
@@ -223,16 +222,28 @@ func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
 	}
 }
 
-// putSetup is PUT /api/account/modules/{id}/setup: the owner's for an account-scoped setup, each person's own for a
-// person-scoped one (the identity token names the viewer; no parameter names another person). The values go to the
-// module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a sealed value only, so
-// a plaintext never leaves the hub.
+// memberWritesSetup reports whether a member of the viewer's account may write their own setup of module m: only a
+// person-scoped module that is visible to the account and switched on there. The owner may write any visible
+// module's setup, on or off. A store error counts as no.
+func (h *Handler) memberWritesSetup(c *gin.Context, m core.Module, man contract.Manifest) bool {
+	a := viewer(c).Account.ID
+	if !personScope(man) || !modules.Visible(m, a) {
+		return false
+	}
+	on, err := h.Modules.Enabled(c.Request.Context(), a, m.ID)
+	return err == nil && on
+}
+
+// putSetup is PUT /api/account/modules/{id}/setup: the owner's for any setup, each member's own for a person-scoped
+// module switched on for the account (the identity token names the viewer; no parameter names another person). The
+// values go to the module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a
+// sealed value only, so a plaintext never leaves the hub.
 func (h *Handler) putSetup(c *gin.Context) {
 	m, man, ok := h.visibleModule(c)
 	if !ok {
 		return
 	}
-	if !personScope(man) && viewer(c).Person.Role != core.RoleOwner {
+	if viewer(c).Person.Role != core.RoleOwner && !h.memberWritesSetup(c, m, man) {
 		h.fail(c, errOwnerOnly)
 		return
 	}

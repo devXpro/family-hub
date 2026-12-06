@@ -246,8 +246,9 @@ Rules:
   manifest's `setup_errors`, never from your answer.
 - <a id="personal-setup"></a>**Personal setup** (`setup_scope: person`, `contract.SetupScopePerson`). Every active
   person of the account has a setup of their own, e.g. a login to a service that is theirs alone. The hub lets any
-  person of the account (owner or member) `GET` and `PUT` the setup, and the identity of those calls carries `sub` =
-  that person: key your setup state by (`acc`, `sub`). Nobody reaches another person's setup through the hub: it has
+  person of the account (owner or member) `GET` and `PUT` the setup (a member's `PUT` only once the module is
+  switched on for the family; the owner's at any time, as for an account-scoped setup), and the identity of those
+  calls carries `sub` = that person: key your setup state by (`acc`, `sub`). Nobody reaches another person's setup through the hub: it has
   no parameter that names a person. Status is per person too (`sub` is the viewer). The hub keeps one `configured`
   flag per account and does not write it from a person-scoped setup or status call, and the admin alerts do not
   watch a person-scoped module. `person_delete` is required: a person who leaves is wiped. With `account` (the

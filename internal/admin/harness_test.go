@@ -215,9 +215,8 @@ func (e *env) moduleWith(id string, vis core.Visibility, man contract.Manifest) 
 	require.NoError(e.t, e.st.Modules().Put(e.t.Context(), m))
 }
 
-// enable switches school on for an account directly in the store.
-func (e *env) enable(a core.AccountID, configured bool) {
-	const m = core.ModuleID("school")
+// enable switches module m on for an account directly in the store.
+func (e *env) enable(a core.AccountID, m core.ModuleID, configured bool) {
 	e.t.Helper()
 	require.NoError(e.t, e.st.Modules().SetAccountModule(e.t.Context(), core.AccountModule{AccountID: a, ModuleID: m,
 		Enabled: true, Configured: configured, UpdatedAt: time.Now().UTC()}))
