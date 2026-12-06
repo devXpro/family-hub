@@ -1,0 +1,117 @@
+// The mock module with a personal setup (data.ts NOTES) as seen from inside: its sealing key, kept in this page's
+// memory as a module keeps its own, and its sign-in in two steps. handlers.ts plays the hub around it: who may write,
+// the sealed form of a value, and the answer the web app gets.
+
+import type { ManifestSetupField } from '@/lib/types'
+import type { MPersonal } from './data'
+
+interface Key {
+  kid: string
+  pair: CryptoKeyPair
+  spki: string
+}
+
+let current: Promise<Key> | undefined
+
+/** sealingKey is the module's key, made on first use as sealed.NewKeyPair makes one: RSA-OAEP 3072, e = 65537. */
+export function sealingKey() {
+  current ??= makeKey()
+  return current
+}
+
+/** rotateKey drops the key, as a module replaces its own: a value sealed to the old one gets key_expired. */
+export function rotateKey() {
+  current = undefined
+}
+
+async function makeKey(): Promise<Key> {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSA-OAEP', modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+  const der = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey))
+  const kid = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('')
+  return { kid, pair, spki: btoa(String.fromCharCode(...der)) }
+}
+
+const SEALED = /^sealed\.v1\.([A-Za-z0-9_-]{1,64})\.([A-Za-z0-9_-]+)$/
+
+/** parseSealed is sealed.ParseValue: the key id and the 384 bytes of ciphertext of a value of the sealed form. */
+function parseSealed(value: string) {
+  const m = SEALED.exec(value)
+  if (!m || value.length > 4096) return undefined
+  try {
+    const b64 = m[2].replace(/-/g, '+').replace(/_/g, '/')
+    const ciphertext = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0))
+    return ciphertext.length === 384 ? { kid: m[1], ciphertext } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** sealedForm is the hub's check of a sealed field (sealed.Valid): "" or a value of the sealed form, never a plaintext. */
+export function sealedForm(value: string) {
+  return value === '' || parseSealed(value) !== undefined
+}
+
+/**
+ * open is sealed.Open with the label of CONTRACT.md, built here on its own: a value sealed to another key is
+ * key_expired, one that does not open (sealed for another module, account, person or field) is refused.
+ */
+async function open(value: string, p: MPersonal, field: string): Promise<{ plain: string } | { error: 'key_expired' | 'refused' }> {
+  const v = parseSealed(value)
+  if (!v) return { error: 'refused' }
+  const key = await sealingKey()
+  if (v.kid !== key.kid) return { error: 'key_expired' }
+  const label = new TextEncoder().encode(['fh-sealed/v1', p.module, p.account, p.person, field, v.kid].join('|'))
+  try {
+    return { plain: new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP', label }, key.pair.privateKey, v.ciphertext)) }
+  } catch {
+    return { error: 'refused' }
+  }
+}
+
+/**
+ * personalPut is the notebook's setup write for one person. Every key "" forgets the person (disconnect); the login
+ * step mails a code; the code step checks the code ("000000" is wrong) and the sealed password, which this notebook
+ * always has ("wrong" is wrong). "refused" is a sealed value that does not open: the hub answers it as 400 invalid.
+ */
+export async function personalPut(p: MPersonal, setup: ManifestSetupField[], values: Record<string, string>): Promise<'refused' | undefined> {
+  if (Object.keys(values).length === 0) return
+  if (setup.every((f) => values[f.key] === '')) {
+    Object.assign(p, { set: {}, step: undefined, error: undefined, configured: false })
+    return
+  }
+  p.error = undefined
+  if ((p.step ?? 'login') === 'login') {
+    if (values.login) Object.assign(p, { set: { login: true }, step: 'code', configured: false })
+    return
+  }
+  if (values.code === '000000') {
+    p.set.code = false
+    p.error = 'invalid_code'
+    return
+  }
+  if (values.code) p.set.code = true
+  if (!p.set.code) {
+    p.error = 'invalid_code'
+    return
+  }
+  if (!values.password) {
+    p.error = 'password_required'
+    return
+  }
+  const opened = await open(values.password, p, 'password')
+  if ('error' in opened) {
+    if (opened.error === 'refused') return 'refused'
+    p.error = 'key_expired'
+    return
+  }
+  if (opened.plain === 'wrong') {
+    p.error = 'invalid_password'
+    return
+  }
+  // Signed in: the code is used up, and the password was never kept.
+  Object.assign(p, { set: { login: true }, step: undefined, configured: true })
+}

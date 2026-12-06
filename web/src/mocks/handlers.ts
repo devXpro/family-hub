@@ -7,6 +7,7 @@ import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey } fr
 import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
+import { personalPut, sealedForm, sealingKey } from './personal'
 
 // ---------------------------------------------------------------- state
 
@@ -106,6 +107,18 @@ function switchOf(accountId: string, moduleId: string) {
   return s
 }
 
+/** personalOf is the viewer's own setup of a module with a personal setup, as that module keeps it. */
+function personalOf(v: MPerson, moduleId: string) {
+  db.personal ??= []
+  let p = db.personal.find((x) => x.account === v.account && x.person === v.id && x.module === moduleId)
+  if (!p) {
+    p = { account: v.account, person: v.id, module: moduleId, set: {}, configured: false }
+    db.personal.push(p)
+  }
+  return p
+}
+
+/** configured is the family's flag; a personal setup never writes it, so it stays false there, as in the hub. */
 function configured(accountId: string, moduleId: string) {
   const m = db.modules.find((x) => x.id === moduleId)
   const s = switchOf(accountId, moduleId)
@@ -116,14 +129,19 @@ function configured(accountId: string, moduleId: string) {
 function accountModule(accountId: string, moduleId: string): AccountModule {
   const m = db.modules.find((x) => x.id === moduleId)
   const s = switchOf(accountId, moduleId)
+  const man = m?.manifest
   return {
     id: moduleId,
-    name: m?.manifest.name ?? moduleId,
-    description: m?.manifest.description ?? '',
+    name: man?.name ?? moduleId,
+    description: man?.description ?? '',
     enabled: s.enabled,
     configured: configured(accountId, moduleId),
     healthy: s.healthy && m?.state === 'running',
     mcp_url: `${window.location.origin}/mcp/${moduleId}`,
+    // The manifest's setup scope, steps and error texts, only when it declares them.
+    ...(man?.setup_scope ? { setup_scope: man.setup_scope } : {}),
+    ...(man?.setup_steps?.length ? { setup_steps: man.setup_steps } : {}),
+    ...(man?.setup_errors && Object.keys(man.setup_errors).length > 0 ? { setup_errors: man.setup_errors } : {}),
   }
 }
 
@@ -682,6 +700,7 @@ export const handlers = [
     db.people = db.people.filter((x) => x !== p)
     db.grants = db.grants.filter((x) => x.person !== p.id)
     db.passkeys = db.passkeys.filter((x) => x.person !== p.id)
+    db.personal = (db.personal ?? []).filter((x) => x.person !== p.id)
     audit('account.member.remove', { account: v.account, target: p.name })
     save()
     return noContent()
@@ -707,26 +726,40 @@ export const handlers = [
     const v = viewer() as MPerson
     const m = visibleTo(v.account).find((x) => x.id === params.id)
     if (!m) return fail(404, 'not_found', 'no such module')
-    return HttpResponse.json(setupState(v.account, m.id))
+    return HttpResponse.json(await setupState(v, m.id))
   }),
 
   http.put('/api/account/modules/:id/setup', async ({ request, params }) => {
     await delay(ms(700))
-    const g = guard(request, { owner: true, stepUp: true })
+    // Everyone writes their own personal setup (still with step-up); any other setup is the owner's, and a member is
+    // told so before step-up.
+    const asked = viewer() && visibleTo((viewer() as MPerson).account).find((x) => x.id === params.id)
+    const personal = asked?.manifest.setup_scope === 'person'
+    const g = guard(request, { owner: !personal, stepUp: true })
     if (g) return g
     const v = viewer() as MPerson
     const m = visibleTo(v.account).find((x) => x.id === params.id)
     if (!m) return fail(404, 'not_found', 'no such module')
-    const { values } = await body<{ values?: Record<string, string> }>(request)
-    const s = switchOf(v.account, m.id)
-    for (const [k, val] of Object.entries(values ?? {})) if (val) s.set[k] = true
-    // The mock portal refuses the password "wrong", like a real one refusing bad credentials.
-    s.error = values?.password === 'wrong' ? 'invalid_credentials' : undefined
-    if (s.error) s.set.password = false
-    else s.healthy = true
+    const { values = {} } = await body<{ values?: Record<string, string> }>(request)
+    // The hub's own checks: the manifest's keys only, and a sealed field takes "" or a sealed value, never a plaintext.
+    for (const [k, val] of Object.entries(values)) {
+      const f = (m.manifest.setup ?? []).find((x) => x.key === k)
+      if (!f) return fail(400, 'invalid', `${k} is not a setup field of this module`)
+      if (f.type === 'sealed' && !sealedForm(val)) return fail(400, 'invalid', `the value of ${k} must be sealed in the browser`)
+    }
+    if (personal) {
+      if ((await personalPut(personalOf(v, m.id), m.manifest.setup ?? [], values)) === 'refused') return fail(400, 'invalid', 'the module refused the values')
+    } else {
+      const s = switchOf(v.account, m.id)
+      for (const [k, val] of Object.entries(values)) if (val) s.set[k] = true
+      // The mock portal refuses the password "wrong", like a real one refusing bad credentials.
+      s.error = values.password === 'wrong' ? 'invalid_credentials' : undefined
+      if (s.error) s.set.password = false
+      else s.healthy = true
+    }
     audit('module.setup', { account: v.account, target: m.id })
     save()
-    return HttpResponse.json(setupState(v.account, m.id))
+    return HttpResponse.json(await setupState(v, m.id))
   }),
 
   http.get('/api/account/modules/:id/status', async ({ request, params }) => {
@@ -735,6 +768,8 @@ export const handlers = [
     if (g) return g
     const v = viewer() as MPerson
     const am = accountModule(v.account, params.id as string)
+    // A personal setup's status is the viewer's own.
+    if (am.setup_scope === 'person') return HttpResponse.json({ configured: personalOf(v, am.id).configured, healthy: am.healthy })
     const s = switchOf(v.account, params.id as string)
     // A module's own short words for what is wrong; never personal data (contract.Status.detail).
     const detail = s.error === 'invalid_credentials' ? 'The portal refused the saved login.' : !am.healthy ? 'The portal does not answer (HTTP 503).' : undefined
@@ -797,6 +832,7 @@ export const handlers = [
     db.passkeys = db.passkeys.filter((k) => !people.includes(k.person))
     db.grants = db.grants.filter((x) => x.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
+    db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)
     db.invites = db.invites.filter((x) => x.account !== a.id)
     db.audit = db.audit.filter((x) => x.account !== a.id)
     db.audit.unshift({ id: auditId(), at: nowIso(), action: 'account.delete', target: a.id })
@@ -861,6 +897,7 @@ export const handlers = [
     db.accounts = db.accounts.filter((x) => x !== a)
     db.people = db.people.filter((p) => p.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
+    db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)
     db.grants = db.grants.filter((x) => x.account !== a.id)
     audit('account.delete', { target: a.id })
     save()
@@ -1063,13 +1100,28 @@ export const handlers = [
   }),
 ]
 
-function setupState(accountId: string, moduleId: string): SetupState {
-  const m = db.modules.find((x) => x.id === moduleId)
-  const s = switchOf(accountId, moduleId)
+/**
+ * setupState is a module's setup as the hub answers it (internal/admin setupOf), the viewer's own for a personal
+ * setup: the manifest's fields with the module's flags; with steps, the step to show (the first when the module names
+ * none) and its note; the module's key while that step has a sealed field; the manifest's text of the error code.
+ */
+async function setupState(v: MPerson, moduleId: string): Promise<SetupState> {
+  const man = db.modules.find((x) => x.id === moduleId)?.manifest
+  const own = man?.setup_scope === 'person' ? personalOf(v, moduleId) : undefined
+  const s = own ?? switchOf(v.account, moduleId)
+  const fields = man?.setup ?? []
+  const steps = man?.setup_steps ?? []
+  const step = steps.find((x) => x.id === own?.step) ?? steps[0]
+  const key = fields.some((f) => f.type === 'sealed' && (!step || f.step === step.id)) ? await sealingKey() : undefined
+  const errorText = s.error ? man?.setup_errors?.[s.error] : undefined
   return {
-    fields: (m?.manifest.setup ?? []).map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key] })),
-    configured: configured(accountId, moduleId),
+    fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key], ...(f.step ? { step: f.step } : {}) })),
+    configured: own ? own.configured : configured(v.account, moduleId),
     ...(s.error ? { error: s.error } : {}),
+    ...(step ? { step: step.id } : {}),
+    ...(key ? { key: { kid: key.kid, alg: 'RSA-OAEP-256', spki: key.spki } } : {}),
+    ...(step?.note ? { note: step.note } : {}),
+    ...(errorText ? { error_text: errorText } : {}),
   }
 }
 

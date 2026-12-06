@@ -6,6 +6,7 @@ import { ModuleTile } from '@/components/ui/tile'
 import { InstallModule, ServiceDetail, ServiceSetup, ServiceStatus, ServiceSwitch } from '@/features/connect/slots'
 import { adminBadge } from '@/lib/alerts'
 import { qk, useAlerts } from '@/lib/queries'
+import { isPersonal } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
 import type { AccountModule, AdminModule, FHAccount } from '@/lib/types'
 import type * as AdminRoutesModule from '@/features/admin/routes'
@@ -39,13 +40,15 @@ const connect: ConnectSlots = {
   Note: ServiceDetail,
   BodyEnd: ServiceSetup,
   End: ServiceSwitch,
-  // A member cannot set a service up: the footnote says so instead of the usual hint.
-  hintKey: (m, owner) => (serviceLook(m as AccountModule) === 'setup' && !owner ? 'connect.not_configured.member' : undefined),
+  // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
+  // everyone's own.
+  hintKey: (m, owner) =>
+    !isPersonal(m as AccountModule) && serviceLook(m as AccountModule) === 'setup' && !owner ? 'connect.not_configured.member' : undefined,
   empty: (me) => (me?.person.superadmin ? { textKey: 'connect.empty.admin', action: <InstallModule /> } : undefined),
 }
 
 /** useBadges marks Сервисы when a service needs the owner or is unwell, and Управление when a module failed or an
- * admin alert is active. */
+ * admin alert is active. A personal setup has no family-wide "configured": such a service marks it only when down. */
 function useBadges(me: Me) {
   const account = useAccount<FHAccount>()
   const modules = useQuery({
@@ -56,7 +59,9 @@ function useBadges(me: Me) {
   const alerts = useAlerts(me.person.superadmin)
   const owner = me.person.role === 'owner'
   return {
-    connect: (account.data?.modules ?? []).some((m) => m.enabled && ((owner && !m.configured) || (m.configured && !m.healthy))),
+    connect: (account.data?.modules ?? []).some(
+      (m) => m.enabled && (isPersonal(m) ? !m.healthy : (owner && !m.configured) || (m.configured && !m.healthy)),
+    ),
     admin: adminBadge(modules.data, alerts.data),
   }
 }

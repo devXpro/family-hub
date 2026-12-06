@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { assistantAnswers, expireStepUp, guardCSP, open, useRealWebAuthn } from './helpers'
 
 // Smoke tests against the mock API: the first
-// run, an invite, consent with and without a session, /connect, step-up, «Удалить всё» and the admin's deploy wizard
-// and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
+// run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field,
+// «Удалить всё» and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
 test('the walk: setup → connect → consent → connect → an admin deploy', async ({ page }) => {
@@ -317,6 +317,93 @@ test('the owner sets a service up: a refused password, then a good one', async (
   await csp.expectClean()
 })
 
+test('a personal setup: everyone signs in to their own in steps, the password sealed in the browser', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'personal')
+  const notes = page.getByRole('region', { name: 'Блокнот' })
+  // The family's flag means nothing here: the owner sees her own setup, which she has not done yet.
+  await expect(notes.getByText('Нужна настройка')).toBeVisible()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Нужно настроить')
+  await notes.getByRole('button', { name: /Мой Блокнот/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Настройка: Блокнот' })
+  await expect(sheet.getByText('Шаг 1 из 2')).toBeVisible()
+  await expect(sheet.getByText('Блокнот пришлёт на эту почту код для входа.')).toBeVisible()
+  await expect(sheet.getByLabel('Код из письма')).toHaveCount(0)
+  await sheet.getByRole('textbox', { name: 'Почта' }).fill('alice@example.org')
+  await sheet.getByRole('button', { name: 'Дальше' }).click()
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы поменять настройки «Блокнот», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Подтвердить' }).click()
+
+  await expect(sheet.getByText('Шаг 2 из 2')).toBeVisible()
+  await expect(sheet.getByLabel('Почта')).toHaveCount(0)
+  const password = sheet.getByLabel('Пароль (если включён)')
+  await expect(password).toHaveAttribute('type', 'password')
+  await expect(password).toHaveAttribute('autocomplete', 'off')
+  await expect(password).toHaveAttribute('data-1p-ignore', 'true')
+  await expect(password).toHaveAttribute('data-lpignore', 'true')
+  await expect(password).toHaveAttribute('data-bwignore', 'true')
+  await sheet.getByRole('textbox', { name: 'Код из письма' }).fill('123456')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  // The module's own words for its error code, from its manifest.
+  await expect(sheet.getByText('В Блокноте включён пароль: введите его вместе с кодом.')).toBeVisible()
+  // The step's caption, note, error and the sealed field's hint pass axe too.
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([])
+
+  // The module replaces its key while the password is typed: the value sealed to the old one is refused, the new key
+  // is fetched, and the password is asked again.
+  await page.evaluate(() => (window as unknown as { __fhMock: { rotateKey: () => void } }).__fhMock.rotateKey())
+  await password.fill('correct horse')
+  const [put] = await Promise.all([
+    page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/account/modules/notes/setup')),
+    sheet.getByRole('button', { name: 'Сохранить' }).click(),
+  ])
+  const sent = put.postData() ?? ''
+  expect(sent).not.toContain('correct horse')
+  expect((JSON.parse(sent) as { values: Record<string, string> }).values).toEqual({ password: expect.stringMatching(/^sealed\.v1\.[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{512}$/) })
+  await expect(sheet.getByText('Ключ шифрования сменился, пока вы вводили данные. Введите ещё раз: «Пароль (если включён)».')).toBeVisible()
+  await expect(password).toHaveValue('')
+
+  await password.fill('wrong')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(sheet.getByText('Сервис не принял эти данные. Проверьте их и сохраните ещё раз.')).toBeVisible()
+  await expect(password).toHaveValue('')
+  await password.fill('correct horse')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(notes.getByText('Работает')).toBeVisible()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Готово')
+
+  // «Отключить» forgets her; the step-up window of a moment ago still covers it.
+  await notes.getByRole('button', { name: /Мой Блокнот/ }).click()
+  await sheet.getByRole('button', { name: 'Отключить' }).click()
+  const ask = page.getByRole('alertdialog', { name: 'Отключить «Блокнот»?' })
+  await expect(ask.getByText('Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Настроить заново можно в любой момент.')).toBeVisible()
+  await ask.getByRole('button', { name: 'Отключить' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(notes.getByText('Нужна настройка')).toBeVisible()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Нужно настроить')
+  // The family's setup of another service is the owner's, as before.
+  await expect(page.getByRole('region', { name: 'Школьный дневник' }).getByRole('button', { name: /^Настройка/ })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('a personal setup: a member has a row of their own and nothing of the family’s', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'personal-member')
+  const notes = page.getByRole('region', { name: 'Блокнот' })
+  await expect(notes.getByText('Работает')).toBeVisible()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Готово')
+  await expect(page.getByRole('button', { name: /^Настройка/ })).toHaveCount(0)
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  await notes.getByRole('button', { name: /Мой Блокнот/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Настройка: Блокнот' })
+  await expect(sheet.getByRole('textbox', { name: 'Почта' })).toHaveAttribute('placeholder', 'Сохранено — пусто значит не менять')
+  await expect(sheet.getByRole('button', { name: 'Отключить' })).toBeVisible()
+  await csp.expectClean()
+})
+
 test('the owner switches a service off: step-up first, and a cancel puts the switch back', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
@@ -528,6 +615,7 @@ for (const theme of ['dark', 'light'] as const) {
       ['/admin/modules/photos', 'default', 'Установлена последняя версия v0.9.2'],
       ['/admin/deploy?module=school', 'default', 'v1.4.0 → v1.5.0'],
       ['/connect', 'trouble', 'Нужна настройка'],
+      ['/connect', 'personal', 'Мой Блокнот'],
       ['/admin/alerts', 'trouble', 'acc_kowalscy'],
       ['/admin/modules/school', 'trouble', 'Не работает у семей'],
     ]

@@ -4,7 +4,7 @@
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Manifest, ModuleState } from '@/lib/types'
 
-export const SCENARIOS = ['default', 'member', 'signed-out', 'not-set-up', 'fresh', 'trouble', 'delete-fails', 'delete-kept'] as const
+export const SCENARIOS = ['default', 'member', 'signed-out', 'not-set-up', 'fresh', 'trouble', 'delete-fails', 'delete-kept', 'personal', 'personal-member'] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
 export interface MAccount {
@@ -54,6 +54,18 @@ export interface MSwitch {
   set: Record<string, boolean>
   healthy: boolean
   error?: string
+}
+
+/** MPersonal is one person's own setup of a module with a personal setup (setup_scope "person"), as the module keeps it. */
+export interface MPersonal {
+  account: string
+  person: string
+  module: string
+  set: Record<string, boolean>
+  /** the step the module shows; none is the first */
+  step?: string
+  error?: string
+  configured: boolean
 }
 
 export interface MGrant {
@@ -129,6 +141,8 @@ export interface MockState {
   invites: MInvite[]
   modules: MModule[]
   switches: MSwitch[]
+  /** the personal setups of the modules with setup_scope "person" */
+  personal: MPersonal[]
   grants: MGrant[]
   passkeys: MPasskey[]
   txns: MTxn[]
@@ -226,11 +240,46 @@ export const HELLO: Manifest = {
   storage: { volume: false },
 }
 
+/**
+ * NOTES has a personal setup (setup_scope "person"): every person signs in to their own notebook in two steps, an
+ * email address, then the code the notebook emails with the password, which the browser seals.
+ */
+export const NOTES: Manifest = {
+  contract: 1,
+  id: 'notes',
+  name: 'Блокнот',
+  description: 'Личные заметки: у каждого в семье свой блокнот.',
+  version: '0.3.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [
+    { name: 'note_search', title: 'Поиск по заметкам', access: 'read' },
+    { name: 'note_add', title: 'Добавить заметку', access: 'write' },
+  ],
+  storage: { volume: false, database: 'mongo' },
+  egress: ['notes.example.org'],
+  person_delete: true,
+  setup_scope: 'person',
+  setup_steps: [
+    { id: 'login', note: { ru: 'Блокнот пришлёт на эту почту код для входа.', en: 'The notebook emails a sign-in code to this address.' } },
+    { id: 'code', note: { ru: 'Введите код из письма. Если в Блокноте включён пароль, введите и его.', en: 'Enter the code from the email, and your notebook password if you set one.' } },
+  ],
+  setup: [
+    { key: 'login', label: { ru: 'Почта', en: 'Email' }, type: 'text', required: true, step: 'login' },
+    { key: 'code', label: { ru: 'Код из письма', en: 'Code from the email' }, type: 'text', required: true, step: 'code' },
+    { key: 'password', label: { ru: 'Пароль (если включён)', en: 'Password (if you set one)' }, type: 'sealed', step: 'code' },
+  ],
+  setup_errors: {
+    invalid_code: { ru: 'Код не подошёл. Проверьте письмо и введите код ещё раз.', en: "That code didn't work. Check the email and enter it again." },
+    password_required: { ru: 'В Блокноте включён пароль: введите его вместе с кодом.', en: 'Your notebook has a password: enter it with the code.' },
+  },
+}
+
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
 export const KNOWN: Record<string, Manifest> = {
   'github.com/example/school-module': SCHOOL,
   'github.com/example/photos-module': PHOTOS,
   'github.com/example/hello': HELLO,
+  'github.com/example/notes-module': NOTES,
 }
 
 /**
@@ -374,6 +423,7 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       'github.com/example/weather-mcp@main',
       'github.com/example/broken-module@main',
     ],
+    personal: [],
     alerts: [],
     telegram: { chat_id: '', token: '' },
     watched: [],
@@ -427,6 +477,24 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     case 'delete-kept':
       s.switches.push({ account: 'acc_family', module: 'weather', enabled: true, set: {}, healthy: false })
+      break
+    case 'personal':
+    case 'personal-member':
+      // A personal service on for the family: Bob has set up his own notebook, Alice not yet.
+      s.modules.push({
+        id: 'notes',
+        repo: 'github.com/example/notes-module',
+        path: '',
+        commit: commitOf('notes-0.3.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: ['acc_family'] },
+        manifest: NOTES,
+      })
+      s.allowlist.push('github.com/example/notes-module@main')
+      s.switches.push({ account: 'acc_family', module: 'notes', enabled: true, set: {}, healthy: true })
+      s.personal = [{ account: 'acc_family', person: 'per_bob', module: 'notes', set: { login: true }, configured: true }]
+      if (scenario === 'personal-member') s.session = 'per_bob'
       break
   }
   return s

@@ -1,4 +1,5 @@
 import {
+  ActionSheet,
   api,
   Badge,
   Button,
@@ -6,26 +7,36 @@ import {
   errorText,
   label,
   quote,
+  Row,
+  Section,
   seg,
   Sheet,
   SheetFooter,
   Skeleton,
+  spring,
   TextField,
   toast,
   useLang,
+  useMe,
   useStepUp,
   useSticky,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { qk, useSetup } from '@/lib/queries'
-import type { AccountModule, FHAccount, SetupState } from '@/lib/types'
+import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
+import { isPersonal, setupErrorText, stepOf, type StepAt } from '@/lib/setup'
+import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/types'
 
-// The owner's setup form of one service (docs/SECURITY.md §4 "Setup"; DESIGN.md §8.4): the module's own fields, e.g.
-// the school portal's login and password. Values are never sent back by the hub, so every field starts empty; a set
-// field says so in its placeholder, and an empty field is left as it is.
+// The setup form of one service (docs/SECURITY.md §4 "Setup"; DESIGN.md §8.4): the module's own fields, e.g. the
+// school portal's login and password; the owner's for the family, or with a personal setup (setup_scope "person")
+// each person's own. Values are never sent back by the hub, so every field starts empty; a set field says so in its
+// placeholder, and an empty field is left as it is. A module may split the form into steps: it names the step to
+// show, and only that step's fields are sent. A sealed field is encrypted here to the module's key; its plaintext
+// leaves the form as soon as it is sent.
 
 export function SetupSheet({ module: m, open, onClose }: { module: AccountModule; open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -37,33 +48,28 @@ export function SetupSheet({ module: m, open, onClose }: { module: AccountModule
   )
 }
 
+const setupPath = (m: AccountModule) => `/account/modules/${seg(m.id)}/setup`
+
+/** saved keeps the caches in step with a setup answer; a personal setup is the viewer's own, not the family's. */
+function saved(qc: QueryClient, m: AccountModule, state: SetupState) {
+  qc.setQueryData(qk.setup(m.id), state)
+  if (!isPersonal(m)) {
+    qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, configured: state.configured } : x)) })
+  }
+  void qc.invalidateQueries({ queryKey: qk.account })
+}
+
 function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () => void }) {
   const { t } = useTranslation()
-  const lang = useLang()
-  const qc = useQueryClient()
-  const { withStepUp } = useStepUp()
   const setup = useSetup(m.id)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [missing, setMissing] = useState<string[]>([])
-
-  const save = useMutation({
-    // A setup write needs a fresh passkey (step-up); withStepUp asks for it only when the hub does.
-    mutationFn: (v: Record<string, string>) =>
-      withStepUp(() => api.put<SetupState>(`/account/modules/${seg(m.id)}/setup`, { values: v }), t('stepup.action.setup', { module: quote(m.name, lang) })),
-    onSuccess: (state, sent) => {
-      if (!state) return // the confirmation was cancelled: the form keeps what was typed
-      qc.setQueryData(qk.setup(m.id), state)
-      qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, configured: state.configured } : x)) })
-      void qc.invalidateQueries({ queryKey: qk.account })
-      // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
-      setValues((cur) => Object.fromEntries(Object.entries(cur).filter(([k, v]) => sent[k] !== v)))
-      if (state.configured && !state.error) {
-        toast(t('setup.saved'))
-        onDone()
-      }
-    },
-    onError: (err) => toast(errorText(err, t), 'warning'),
-  })
+  const at = setup.data && stepOf(m, setup.data)
+  // A step the module moves to slides in and takes the focus; the first one shown does neither.
+  const [shownStep, setShownStep] = useState(at?.step.id)
+  const [moved, setMoved] = useState(false)
+  if (at?.step.id !== shownStep) {
+    setShownStep(at?.step.id)
+    if (shownStep !== undefined) setMoved(true)
+  }
 
   if (setup.error) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => void setup.refetch()} />
   if (!setup.data) {
@@ -74,56 +80,189 @@ function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () =>
       </div>
     )
   }
-  const fields = setup.data.fields ?? []
-  const submit = () => {
+  return (
+    <>
+      <StepForm key={at?.step.id ?? ''} module={m} state={setup.data} at={at} moved={moved} onDone={onDone} />
+      {setup.data.configured && <Disconnect module={m} fields={setup.data.fields ?? []} onDone={onDone} />}
+    </>
+  )
+}
+
+/** StepForm is the form of one step (or of the whole setup, without steps); a new step is a new form. */
+function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModule; state: SetupState; at?: StepAt; moved: boolean; onDone: () => void }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const qc = useQueryClient()
+  const me = useMe().data
+  const { withStepUp } = useStepUp()
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [missing, setMissing] = useState<string[]>([])
+  const [tooLong, setTooLong] = useState<string[]>([])
+  // What the form itself has to say: the module's key changed under a sealed value, or it cannot be encrypted to.
+  const [notice, setNotice] = useState<'key_expired' | 'bad_key'>()
+  const fields = (state.fields ?? []).filter((f) => !at || f.step === at.step.id)
+  const nameOf = (f: SetupField) => label(f.label, lang) || f.key
+
+  const save = useMutation({
+    // A setup write needs a fresh passkey (step-up); withStepUp asks for it only when the hub does.
+    mutationFn: (v: Record<string, string>) => withStepUp(() => api.put<SetupState>(setupPath(m), { values: v }), t('stepup.action.setup', { module: quote(m.name, lang) })),
+    onSuccess: (next, sent) => {
+      if (!next) return // the confirmation was cancelled: the form keeps what was typed (sealed values are gone already)
+      saved(qc, m, next)
+      // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
+      setValues((cur) => Object.fromEntries(Object.entries(cur).filter(([k, v]) => sent[k] !== v)))
+      if (next.error === 'key_expired') {
+        // The module's key changed meanwhile: fetch the new one and ask for the sealed values again.
+        setNotice('key_expired')
+        void qc.invalidateQueries({ queryKey: qk.setup(m.id) })
+      } else if (next.configured && !next.error) {
+        toast(t('setup.saved'))
+        onDone()
+      }
+    },
+    onError: (err) => toast(errorText(err, t), 'warning'),
+  })
+
+  const submit = async () => {
     const need = fields.filter((f) => f.required && !f.set && !values[f.key]?.trim()).map((f) => f.key)
+    const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(values[f.key] ?? '') > MAX_SEALED_BYTES).map((f) => f.key)
     setMissing(need)
-    if (need.length > 0) return
-    const v = Object.fromEntries(Object.entries(values).filter(([, x]) => x.trim() !== ''))
+    setTooLong(long)
+    if (need.length > 0 || long.length > 0) return
+    // Only this step's fields are sent, and of them only the filled ones.
+    const v = Object.fromEntries(fields.filter((f) => values[f.key]?.trim()).map((f) => [f.key, values[f.key]]))
     if (Object.keys(v).length === 0) return onDone()
+    setNotice(undefined)
+    const sealed = fields.filter((f) => f.type === 'sealed' && f.key in v).map((f) => f.key)
+    if (sealed.length > 0) {
+      // A sealed value's plaintext leaves the form here, whatever happens next; only its ciphertext goes out.
+      setValues((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !sealed.includes(k))))
+      try {
+        if (!me) throw new SealError('key')
+        for (const k of sealed) v[k] = await seal(state.key, v[k], { module: m.id, account: me.account.id, person: me.person.id, field: k })
+      } catch {
+        // No key, or one a browser must not encrypt to: nothing is sent. A fresh state may bring a good one.
+        setNotice('bad_key')
+        void qc.invalidateQueries({ queryKey: qk.setup(m.id) })
+        return
+      }
+    }
     save.mutate(v)
   }
+
+  const code = notice === 'key_expired' ? notice : notice ? undefined : state.error
+  const problem =
+    notice === 'bad_key'
+      ? t('setup.sealed.bad_key')
+      : code &&
+        setupErrorText(m, code, lang, t, {
+          fields: fields
+            .filter((f) => f.type === 'sealed')
+            .map((f) => quote(nameOf(f), lang))
+            .join(', '),
+        })
+  const note = at && label(at.step.note ?? undefined, lang)
+  const last = !at || at.index === at.total - 1
   return (
     <form
       id="setup-form"
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
     >
       <p className="mb-5 px-1 type-subheadline text-label-2">{t('setup.text')}</p>
-      {setup.data.error && (
-        <div role="alert" className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
-          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
-          <p className="type-subheadline">{t(`setup.error.${setup.data.error}`, { defaultValue: t('setup.error.generic') })}</p>
+      <motion.div initial={moved ? { opacity: 0, x: 24 } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
+        {at && (
+          <div className="mb-5 px-1">
+            <p className="type-footnote font-semibold text-label-2">{t('setup.step', { n: at.index + 1, total: at.total })}</p>
+            {note && <p className="mt-1 type-subheadline">{note}</p>}
+          </div>
+        )}
+        {problem && (
+          <div role="alert" className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
+            <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
+            <p className="type-subheadline">{problem}</p>
+          </div>
+        )}
+        <div className="flex flex-col gap-5">
+          {fields.map((f, i) => {
+            const sealed = f.type === 'sealed'
+            return (
+              <TextField
+                key={f.key}
+                label={nameOf(f)}
+                badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
+                secret={f.type === 'secret' || sealed}
+                value={values[f.key] ?? ''}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                placeholder={f.set ? t('setup.placeholder.set') : undefined}
+                error={missing.includes(f.key) ? t('form.required') : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
+                hint={sealed ? t('setup.sealed.hint') : undefined}
+                autoComplete={f.type === 'secret' ? 'new-password' : 'off'}
+                // Password managers keep away from a sealed field: they would fill in the hub's own sign-in, or save
+                // the value under the hub's address.
+                data-1p-ignore={sealed || undefined}
+                data-lpignore={sealed ? 'true' : undefined}
+                data-bwignore={sealed || undefined}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoFocusOnOpen={i === 0}
+                autoFocus={moved && i === 0}
+              />
+            )
+          })}
         </div>
-      )}
-      <div className="flex flex-col gap-5">
-        {fields.map((f, i) => (
-          <TextField
-            key={f.key}
-            label={label(f.label, lang) || f.key}
-            badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
-            secret={f.type === 'secret'}
-            value={values[f.key] ?? ''}
-            onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-            placeholder={f.set ? t('setup.placeholder.set') : undefined}
-            error={missing.includes(f.key) ? t('form.required') : undefined}
-            autoComplete={f.type === 'secret' ? 'new-password' : 'off'}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            autoFocusOnOpen={i === 0}
-          />
-        ))}
-      </div>
+      </motion.div>
       <p className="mt-5 px-1 type-footnote text-label-2">{t('setup.footer')}</p>
       <SheetFooter>
         <Button type="submit" form="setup-form" variant="filled" size="lg" loading={save.isPending}>
-          {t('common.save')}
+          {t(last ? 'common.save' : 'common.next')}
         </Button>
       </SheetFooter>
     </form>
+  )
+}
+
+/** Disconnect clears every setup field after a confirmation (a PUT of "" for each key); a personal setup forgets the person. */
+function Disconnect({ module: m, fields, onDone }: { module: AccountModule; fields: SetupField[]; onDone: () => void }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const qc = useQueryClient()
+  const { withStepUp } = useStepUp()
+  const [asking, setAsking] = useState(false)
+  const off = useMutation({
+    mutationFn: () =>
+      withStepUp(
+        () => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(fields.map((f) => [f.key, ''])) }),
+        t('stepup.action.disconnect', { module: quote(m.name, lang) }),
+      ),
+    onSuccess: (next) => {
+      if (!next) return
+      saved(qc, m, next)
+      toast(t('setup.disconnected', { module: quote(m.name, lang) }))
+      onDone()
+    },
+    onError: (err) => toast(errorText(err, t), 'warning'),
+  })
+  return (
+    <>
+      <Section className="mt-8">
+        <Row title={t('setup.disconnect')} destructive centered disabled={off.isPending} onClick={() => setAsking(true)} />
+      </Section>
+      <ActionSheet
+        open={asking}
+        title={t('setup.disconnect.confirm', { module: quote(m.name, lang) })}
+        text={t(isPersonal(m) ? 'setup.disconnect.text.person' : 'setup.disconnect.text')}
+        action={t('setup.disconnect')}
+        onConfirm={() => {
+          setAsking(false)
+          off.mutate()
+        }}
+        onCancel={() => setAsking(false)}
+      />
+    </>
   )
 }

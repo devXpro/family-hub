@@ -7,14 +7,29 @@ import type { Account } from '@devxpro/mcp-gatekeeper-ui'
 
 // ---------------------------------------------------------------- account
 
+/** contract.SetupScope*: "account" (the default, also when absent) or "person" (every person has their own setup) */
+export type SetupScope = 'account' | 'person'
+
+/** contract.SetupStep: a step of a stepped setup form and the static note above its fields (language → text). */
+export interface SetupStep {
+  id: string
+  note?: Record<string, string> | null
+}
+
 export interface AccountModule {
   id: string
   name: string
   description: string
   enabled: boolean
+  /** the family's setup; meaningless for a personal setup (setup_scope "person"), whose state is each person's own */
   configured: boolean
   healthy: boolean
   mcp_url: string
+  setup_scope?: SetupScope
+  /** the manifest's setup steps, in order */
+  setup_steps?: SetupStep[] | null
+  /** the manifest's texts for the module's setup error codes: code → language → text */
+  setup_errors?: Record<string, Record<string, string>> | null
 }
 
 /** GET /api/account: the gatekeeper's account with the family's modules. */
@@ -25,19 +40,42 @@ export interface FHAccount extends Account {
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
 export type Label = string | Record<string, string>
 
+/** A setup field's type; a sealed one is encrypted in the browser to the module's key (SetupState.key). */
+export type SetupFieldType = 'text' | 'secret' | 'sealed'
+
 export interface SetupField {
   key: string
   label: Label
-  type: 'text' | 'secret'
+  type: SetupFieldType
   required: boolean
   set: boolean
+  /** the id of the step the field belongs to, when the module declares setup_steps */
+  step?: string
 }
 
-/** GET and PUT /api/account/modules/{id}/setup */
+/** contract.SealKey: the module's public key for sealed fields, RSA 3072 (e = 65537) as base64 of the DER SPKI. */
+export interface SealKey {
+  kid: string
+  alg: string
+  spki: string
+}
+
+/**
+ * GET and PUT /api/account/modules/{id}/setup. The fields after error come only for a module that declares steps or
+ * sealed fields; note and error_text repeat the manifest's texts that the module's setup_steps and setup_errors hold.
+ */
 export interface SetupState {
   fields: SetupField[] | null
   configured: boolean
   error?: string
+  /** the id of the step to show; the hub names the first when the module names none */
+  step?: string
+  /** the module's key for sealed values, while the current step has a sealed field */
+  key?: SealKey | null
+  /** the manifest's note of step */
+  note?: Record<string, string> | null
+  /** the manifest's text of error */
+  error_text?: Record<string, string> | null
 }
 
 /** GET /api/account/modules/{id}/status (contract.Status) */
@@ -85,8 +123,9 @@ export interface ManifestTool {
 export interface ManifestSetupField {
   key: string
   label: Record<string, string>
-  type: 'text' | 'secret'
+  type: SetupFieldType
   required?: boolean
+  step?: string
 }
 
 /** contract.Manifest as JSON */
@@ -102,6 +141,10 @@ export interface Manifest {
   storage: { volume: boolean; database?: string }
   egress?: string[] | null
   setup?: ManifestSetupField[] | null
+  setup_scope?: SetupScope
+  setup_steps?: SetupStep[] | null
+  setup_errors?: Record<string, Record<string, string>> | null
+  person_delete?: boolean
   secrets?: string[] | null
   limits?: { memory?: string; cpus?: number; pids?: number }
 }

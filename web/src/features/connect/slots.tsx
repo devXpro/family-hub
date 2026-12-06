@@ -2,43 +2,67 @@ import { api, ButtonLink, CardDivider, errorText, quote, Row, seg, StatusPill, S
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { qk, useModuleStatus } from '@/lib/queries'
-import { serviceLook, serviceTone } from '@/lib/status'
+import { qk, useModuleStatus, useSetup } from '@/lib/queries'
+import { isPersonal } from '@/lib/setup'
+import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
 import type { AccountModule, FHAccount } from '@/lib/types'
 import { SetupSheet } from './SetupSheet'
 
 // Family Hub's parts of a service card on the gatekeeper's /connect (DESIGN.md §8.4): the service's state, why it is
 // unwell and, for the owner, the setup form and the switch. Each gets the card's resource, a family's AccountModule.
+// A personal setup (setup_scope "person") is every person's own: its row is everyone's, and the card reads the
+// viewer's own setup state, since the family has no single "configured" then.
+
+/** useOwnSetup is the viewer's own setup state of a switched-on personal service; idle for any other. */
+function useOwnSetup(m: AccountModule) {
+  return useSetup(m.id, isPersonal(m) && m.enabled)
+}
+
+/** useLook is how the viewer sees service m; undefined while their own setup of a personal service loads. */
+function useLook(m: AccountModule): ServiceLook | undefined {
+  const own = useOwnSetup(m)
+  if (!isPersonal(m) || !m.enabled) return serviceLook(m)
+  if (own.error) return 'down'
+  return own.data && serviceLook({ ...m, configured: own.data.configured })
+}
 
 /** ServiceStatus is the pill right of the service's name (the Badge slot). */
 export function ServiceStatus({ resource }: CardSlotProps) {
   const { t } = useTranslation()
-  const look = serviceLook(resource as AccountModule)
+  const look = useLook(resource as AccountModule)
+  if (!look) return null
   return <StatusPill tone={serviceTone(look)}>{t(`service.${look}`)}</StatusPill>
 }
 
 /** ServiceDetail says why a service is not well (the Note slot; contract.Status.detail: short, never personal data). */
 export function ServiceDetail({ resource }: CardSlotProps) {
   const m = resource as AccountModule
-  const look = serviceLook(m)
-  const status = useModuleStatus(m.id, m.enabled && look !== 'ok')
-  if (look === 'ok' || look === 'off' || !status.data?.detail) return null
+  const look = useLook(m)
+  const status = useModuleStatus(m.id, m.enabled && !!look && look !== 'ok')
+  if (!look || look === 'ok' || look === 'off' || !status.data?.detail) return null
   return <p className="mt-1 type-footnote text-warning-text">{status.data.detail}</p>
 }
 
-/** ServiceSetup is the owner's Setup row and its sheet, at the end of an enabled service's card (the BodyEnd slot). */
+/**
+ * ServiceSetup is the Setup row and its sheet at the end of an enabled service's card (the BodyEnd slot): the owner's
+ * for the family, or everyone's own («Мой …») for a personal setup.
+ */
 export function ServiceSetup({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  if (!owner) return null
   const m = resource as AccountModule
+  const own = useOwnSetup(m)
+  const personal = isPersonal(m)
+  if (!owner && !personal) return null
+  const configured = personal ? own.data?.configured : m.configured
+  const warn = personal ? configured === false : serviceLook(m) === 'setup'
   return (
     <>
       <CardDivider />
       <Row
         onClick={() => setOpen(true)}
-        title={t('connect.setup')}
-        trailing={<span className={serviceLook(m) === 'setup' ? 'text-warning-text' : undefined}>{t(m.configured ? 'connect.setup.done' : 'connect.setup.needed')}</span>}
+        title={personal ? t('connect.setup.mine', { module: m.name }) : t('connect.setup')}
+        trailing={configured !== undefined && <span className={warn ? 'text-warning-text' : undefined}>{t(configured ? 'connect.setup.done' : 'connect.setup.needed')}</span>}
         chevron
       />
       <SetupSheet module={m} open={open} onClose={() => setOpen(false)} />

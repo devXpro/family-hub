@@ -3,11 +3,12 @@
 
 import { setupWorker } from 'msw/browser'
 import { configureFromUrl, handlers, offlineHandler } from './handlers'
+import { rotateKey } from './personal'
 
 declare global {
   interface Window {
     /** Hooks for the screenshot and smoke tests (mock builds only). */
-    __fhMock?: { setOffline: (v: boolean) => void }
+    __fhMock?: { setOffline: (v: boolean) => void; rotateKey: () => void }
   }
 }
 
@@ -20,5 +21,8 @@ export async function startMocks() {
       if (v) worker.use(offlineHandler)
       else worker.resetHandlers()
     },
+    // The personal module replaces its sealing key, as a real one does now and then: the next sealed value it gets
+    // was sealed to the old key (key_expired).
+    rotateKey,
   }
 }
