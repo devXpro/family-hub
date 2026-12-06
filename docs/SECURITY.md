@@ -457,10 +457,21 @@ Accounts, members, invites, connections and the audit API are MCP Gatekeeper's `
 Every `/api/account*` and `/api/admin/*` route needs a session (`RequireViewer`, which also runs the CSRF checks).
 Owner routes (invites, members, switches, setup writes, delete everything) need `Person.Role == owner`;
 `/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. The one exception is the setup write of a
-module with a personal setup (`setup_scope: person`) switched on for the family: there every person of the account
-writes their own (still with step-up). A member's write to any other module, a person-scoped one that is only visible
-included, is `forbidden` before step-up, so nothing reaches the module, the limits or the audit; the owner writes any
-visible module's setup, on or off, as before.
+module with a personal setup (`setup_scope: person`): there every person of the account writes their own (still with
+step-up), and only while the module is switched on for the family. While it is off, or hidden from the family, the
+only write is a sign-out (every setup key `""`), for the owner and members alike; any other is 403 `module_off`
+before step-up (the body is peeked, then decided again after validation), so nothing reaches the module, the limits
+or the audit. A hidden module takes that sign-out only from a person the hub records as connected
+(`person_setups`); anyone else gets what they got before: 404 for the owner, `forbidden` for a member. A member's
+write to an account-scoped module is `forbidden` before step-up; the owner writes any visible account-scoped module's
+setup, on or off, as before.
+
+The record (`person_setups`, one row per (account, module, person), ids and a time only, `_id` =
+`account|module|person`) is written from every setup answer the hub relays for that person: `configured` puts the row,
+anything else drops it. It is what `GET /api/account`'s `leaving` lists and what lets a hidden module's sign-out
+through, and it is dropped with the account (the cascade), with the person row (`People().Delete`), per module when
+that module's person erase for them succeeds, and per module when the module is removed with its data wiped (a
+`data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
@@ -573,7 +584,7 @@ label binds the ciphertext to the module, the account, the person, the field and
 - The registry is the deployer's view; the hub adds visibility and per-account switches (`Enabled` needs both).
 - Removing a module revokes its grants once the deployer accepted the job; one that vanishes from the deployer's list
   is dropped at the next sync with its grants revoked (`module.vanished`).
-- **A wipe drops the switch rows only when it succeeded**: the
+- **A wipe drops the switch rows (and the `person_setups` records) only when it succeeded**: the
   job's watcher deletes the rows on `succeeded` (`module.remove.done`) and keeps them on `failed`
   (`module.remove.fail`), so families can still reach the module that holds their data. It survives a restart
   (`resumeWipes` reads the system audit back 30 days) and fails closed: an unknown job, a timeout or a failed row
