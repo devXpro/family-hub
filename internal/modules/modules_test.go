@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -560,6 +561,83 @@ func TestWatch(t *testing.T) {
 	}
 	require.NoError(t, s.OnStop(ctx))
 	s.Kick() // after stop: nothing runs, nothing panics
+}
+
+// TestStartConverges: after a restart the deployer reports its modules stopped until its start jobs ran them again.
+// The registry catches up with them within a few job polls, not at the next periodic sync (a minute here).
+func TestStartConverges(t *testing.T) {
+	synced := make(chan error, 64)
+	s, _, dep := newService(t, modules.Options{PollEvery: time.Millisecond, OnSync: func(err error) { synced <- err }})
+	ctx := t.Context()
+	c1 := strings.Repeat("1", 40)
+	dep.SetInfo(info("school", c1, "stopped"))
+	dep.SetInfo(info("notes", c1, "stopped"))
+	require.NoError(t, s.OnStart(ctx))
+	require.NoError(t, <-synced) // the first sync on start sees them still stopped
+	m, _, err := s.Get(ctx, "school")
+	require.NoError(t, err)
+	require.Equal(t, core.ModuleStopped, m.State)
+
+	dep.SetInfo(info("school", c1, "running")) // the deployer's start jobs end
+	dep.SetInfo(info("notes", c1, "running"))
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case <-synced:
+		case <-deadline:
+			t.Fatal("the registry did not catch up with the modules the deployer started")
+		}
+		a, _, err := s.Get(ctx, "school")
+		require.NoError(t, err)
+		b, _, err := s.Get(ctx, "notes")
+		require.NoError(t, err)
+		if a.State == core.ModuleRunning && b.State == core.ModuleRunning {
+			break
+		}
+	}
+	quiet(t, synced, 2) // all run: the fast syncs end
+}
+
+// TestStartSettlesWithAModuleDown: a module that stays down shows as reported, and the fast syncs after start end
+// at SettleFor (a fake clock) all the same.
+func TestStartSettlesWithAModuleDown(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC).UnixNano())
+	synced := make(chan error, 64)
+	st, dep := admintest.NewStore(), admintest.NewDeployer()
+	s := modules.New(st, dep, nil, func() time.Time { return time.Unix(0, clock.Load()) },
+		modules.Options{PollEvery: time.Millisecond, OnSync: func(err error) { synced <- err }})
+	t.Cleanup(func() { require.NoError(t, s.OnStop(context.Background())) })
+	ctx := t.Context()
+	c1 := strings.Repeat("1", 40)
+	dep.SetInfo(info("school", c1, "running"))
+	dep.SetInfo(info("notes", c1, "failed"))
+	require.NoError(t, s.OnStart(ctx))
+	for range 3 { // fast syncs while one module is down
+		require.NoError(t, <-synced)
+	}
+	m, _, err := s.Get(ctx, "notes")
+	require.NoError(t, err)
+	assert.Equal(t, core.ModuleFailed, m.State, "a module that is down shows down")
+
+	clock.Add(int64(3 * time.Minute)) // the default SettleFor
+	quiet(t, synced, 3)
+	m, _, err = s.Get(ctx, "notes")
+	require.NoError(t, err)
+	assert.Equal(t, core.ModuleFailed, m.State)
+}
+
+// quiet waits until no sync came for 100 ms, allowing at most n more (the ones already on their way).
+func quiet(t *testing.T, synced <-chan error, n int) {
+	t.Helper()
+	for i := 0; ; i++ {
+		select {
+		case <-synced:
+			require.Less(t, i, n, "the syncs after start did not slow down")
+		case <-time.After(100 * time.Millisecond):
+			return
+		}
+	}
 }
 
 func TestFlowsAudit(t *testing.T) {
