@@ -1,9 +1,12 @@
 package admin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -190,13 +193,35 @@ func (h *Handler) answerSetup(c *gin.Context, m core.ModuleID, man contract.Mani
 		h.fail(c, err)
 		return
 	}
-	if !personScope(man) {
-		if err := h.Modules.SetConfigured(c.Request.Context(), viewer(c).Account.ID, m, st.Configured); err != nil {
+	v := viewer(c)
+	if personScope(man) {
+		if err := h.recordPersonSetup(c.Request.Context(), v, m, st.Configured); err != nil {
 			h.fail(c, err)
 			return
 		}
+	} else if err := h.Modules.SetConfigured(c.Request.Context(), v.Account.ID, m, st.Configured); err != nil {
+		h.fail(c, err)
+		return
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// recordPersonSetup keeps the hub's record of whether the viewer's own setup of person-scoped module m is connected
+// (core.PersonSetup), from the setup state the module just answered for them.
+func (h *Handler) recordPersonSetup(ctx context.Context, v core.Viewer, m core.ModuleID, configured bool) error {
+	if !configured {
+		return h.Store.PersonSetups().Delete(ctx, v.Account.ID, m, v.Person.ID)
+	}
+	return h.Store.PersonSetups().Put(ctx, core.PersonSetup{Account: v.Account.ID, Module: m, Person: v.Person.ID,
+		UpdatedAt: h.now()})
+}
+
+// connected reports whether the hub's record says the viewer's own setup of module m is connected. A store error
+// counts as no.
+func (h *Handler) connected(c *gin.Context, m core.ModuleID) bool {
+	v := viewer(c)
+	ok, err := h.Store.PersonSetups().Has(c.Request.Context(), v.Account.ID, m, v.Person.ID)
+	return err == nil && ok
 }
 
 type valuesBody struct {
@@ -206,44 +231,102 @@ type valuesBody struct {
 // errOwnerOnly is the answer to a member who writes an account-scoped setup, as the gatekeeper's RequireOwner gives it.
 var errOwnerOnly = newError(http.StatusForbidden, codeForbidden, "only the owner of the account may do this")
 
-// setupWriter guards PUT /api/account/modules/{id}/setup before step-up. A member passes only to a person-scoped
-// module switched on for the account (memberWritesSetup), where every person sets their own; everyone else goes
-// through owner (RequireOwner), so a member is told "forbidden" rather than asked for a passkey.
+// errModuleOff refuses anything but a sign-out of a person-scoped module switched off or hidden for the account.
+var errModuleOff = newError(http.StatusForbidden, codeModuleOff, "the module is switched off for the account")
+
+// setupWriter guards PUT /api/account/modules/{id}/setup before step-up. For a person-scoped module that is
+// switched off or hidden for the account, anything but a sign-out is 403 module_off, the owner included, so nobody
+// is asked for a passkey for a write the hub refuses. A member passes only to a person-scoped module visible to the
+// account, or hidden from it with the member's own setup still connected (to sign out), where every person writes
+// their own; putSetup checks it all again. Everyone else goes through owner (RequireOwner), so a member is told
+// "forbidden" rather than asked for a passkey.
 func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		v, id := viewer(c), core.ModuleID(c.Param("id"))
-		if v.Person.Role != core.RoleOwner && modules.ValidID(id) {
-			if m, man, err := h.Modules.Get(c.Request.Context(), id); err == nil && h.memberWritesSetup(c, m, man) {
-				c.Next()
-				return
+		if modules.ValidID(id) {
+			m, man, err := h.Modules.Get(c.Request.Context(), id)
+			if err == nil && personScope(man) && (modules.Visible(m, v.Account.ID) || h.connected(c, m.ID)) {
+				on, err := h.Modules.Enabled(c.Request.Context(), v.Account.ID, m.ID)
+				if err == nil && !on && !signOut(man, peekValues(c)) {
+					h.fail(c, errModuleOff)
+					return
+				}
+				if v.Person.Role != core.RoleOwner {
+					c.Next()
+					return
+				}
 			}
 		}
 		owner(c)
 	}
 }
 
-// memberWritesSetup reports whether a member of the viewer's account may write their own setup of module m: only a
-// person-scoped module that is visible to the account and switched on there. The owner may write any visible
-// module's setup, on or off. A store error counts as no.
-func (h *Handler) memberWritesSetup(c *gin.Context, m core.Module, man contract.Manifest) bool {
-	a := viewer(c).Account.ID
-	if !personScope(man) || !modules.Visible(m, a) {
-		return false
+// peekValues reads the "values" of a setup write and puts the body back for putSetup, which decodes and checks it
+// properly. Anything it cannot read is no values.
+func peekValues(c *gin.Context) map[string]string {
+	r := c.Request
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
 	}
-	on, err := h.Modules.Enabled(c.Request.Context(), a, m.ID)
-	return err == nil && on
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+	var body valuesBody
+	if err != nil || len(raw) > maxBody || json.Unmarshal(raw, &body) != nil {
+		return nil
+	}
+	return body.Values
 }
 
-// putSetup is PUT /api/account/modules/{id}/setup: the owner's for any setup, each member's own for a person-scoped
-// module switched on for the account (the identity token names the viewer; no parameter names another person). The
-// values go to the module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a
+// writableModule is visibleModule for a setup write: it also returns a person-scoped module hidden from the account
+// when the viewer's own setup of it is connected, so that they can sign out of it. Anyone else gets the 404 of a
+// module that does not exist.
+func (h *Handler) writableModule(c *gin.Context) (core.Module, contract.Manifest, bool) {
+	id := core.ModuleID(c.Param("id"))
+	if !modules.ValidID(id) {
+		h.fail(c, errNoModule)
+		return core.Module{}, contract.Manifest{}, false
+	}
+	m, man, err := h.Modules.Get(c.Request.Context(), id)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		h.fail(c, errNoModule)
+		return core.Module{}, contract.Manifest{}, false
+	case err != nil:
+		h.fail(c, err)
+		return core.Module{}, contract.Manifest{}, false
+	case modules.Visible(m, viewer(c).Account.ID), personScope(man) && h.connected(c, m.ID):
+		return m, man, true
+	}
+	h.fail(c, errNoModule)
+	return core.Module{}, contract.Manifest{}, false
+}
+
+// signOut reports whether values clear every setup key of the manifest: the disconnect, "forget me" for a
+// person-scoped module.
+func signOut(man contract.Manifest, values map[string]string) bool {
+	if len(man.Setup) == 0 || len(values) != len(man.Setup) {
+		return false
+	}
+	for _, f := range man.Setup {
+		if v, ok := values[f.Key]; !ok || v != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// putSetup is PUT /api/account/modules/{id}/setup: the owner's for an account-scoped setup, each person's own for a
+// person-scoped one (the identity token names the viewer; no parameter names another person). A person-scoped
+// module switched off or hidden for the account takes a sign-out only, from anyone of the account, the owner
+// included (for a hidden one, only from a person whose setup is connected); anything else there is 403 module_off.
+// The values go to the module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a
 // sealed value only, so a plaintext never leaves the hub.
 func (h *Handler) putSetup(c *gin.Context) {
-	m, man, ok := h.visibleModule(c)
+	m, man, ok := h.writableModule(c)
 	if !ok {
 		return
 	}
-	if viewer(c).Person.Role != core.RoleOwner && !h.memberWritesSetup(c, m, man) {
+	if !personScope(man) && viewer(c).Person.Role != core.RoleOwner {
 		h.fail(c, errOwnerOnly)
 		return
 	}
@@ -272,6 +355,17 @@ func (h *Handler) putSetup(c *gin.Context) {
 		}
 	}
 	ctx, v := c.Request.Context(), viewer(c)
+	if personScope(man) {
+		on, err := h.Modules.Enabled(ctx, v.Account.ID, m.ID)
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		if !on && !signOut(man, body.Values) {
+			h.fail(c, errModuleOff)
+			return
+		}
+	}
 	if !h.admit(c, h.lim.setupWrites, m.ID, man) {
 		return
 	}
@@ -361,7 +455,8 @@ func clip(s string, n int) string {
 
 // AccountFields implements gkpeople.AccountFields: GET /api/account's "modules", the modules visible to the
 // viewer's account: all of them for the owner, so they can switch one on, only the enabled ones for a member.
-// healthy is the deployer's view (the module runs); the status route asks the module.
+// healthy is the deployer's view (the module runs); the status route asks the module. "leaving" lists the
+// person-scoped modules the viewer can only sign out of (leaving).
 func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]any, error) {
 	mods, err := h.Modules.List(ctx)
 	if err != nil {
@@ -386,7 +481,42 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
 			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors})
 	}
-	return map[string]any{"modules": out}, nil
+	leaving, err := h.leaving(ctx, v, mods, switches)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"modules": out, "leaving": leaving}, nil
+}
+
+// leavingJSON is a person-scoped module the viewer can only sign out of: switched off or hidden for the account,
+// with the viewer's own setup still connected.
+type leavingJSON struct {
+	ID     core.ModuleID `json:"id"`
+	Name   string        `json:"name"`
+	Hidden bool          `json:"hidden"` // not visible to the account
+}
+
+// leaving returns GET /api/account's "leaving": the person-scoped modules switched off or hidden for the viewer's
+// account where the hub's record says the viewer's own setup is connected.
+func (h *Handler) leaving(ctx context.Context, v core.Viewer, mods []core.Module,
+	switches map[core.ModuleID]core.AccountModule) ([]leavingJSON, error) {
+	ids, err := h.Store.PersonSetups().ListByPerson(ctx, v.Account.ID, v.Person.ID)
+	if err != nil {
+		return nil, fmt.Errorf("admin: list the person setups: %w", err)
+	}
+	out := []leavingJSON{}
+	for _, m := range mods {
+		if !slices.Contains(ids, m.ID) {
+			continue
+		}
+		man, err := modules.ManifestOf(m)
+		visible := modules.Visible(m, v.Account.ID)
+		if err != nil || !personScope(man) || visible && switches[m.ID].Enabled {
+			continue
+		}
+		out = append(out, leavingJSON{ID: m.ID, Name: m.Name, Hidden: !visible})
+	}
+	return out, nil
 }
 
 // SummaryFields implements gkpeople.SummaryFields: the "modules" of a row of GET /api/admin/accounts, how many
