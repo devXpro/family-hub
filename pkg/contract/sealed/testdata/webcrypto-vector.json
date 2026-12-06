@@ -1,0 +1,9 @@
+{
+  "module": "notes",
+  "account": "acc_example",
+  "person": "per_example",
+  "field": "password",
+  "kid": "test-only-key-1",
+  "plaintext": "correct horse battery staple, пароль ✓",
+  "value": "sealed.v1.test-only-key-1.X73JKuT-klxrPCa8Z8-r10j1RvvkAdvPPWJwavMeg-lEx2HZowdleByJDWd7jTQsPF5z12923-1Wkq-2CfArxq_ZZUr8bSEC-KbXenYB8xxLtcaJfeZlJX91I5LcpzKzKeUDLCwOJZB1zCbfjJZOC5NRVF6mmlilfQ0G2EqAvDK6xXBhK1WXUAU_4So9ug53w5h6Gu0o2V7QlxxNFv7krxXkJ2BEXI80T26DNAW4KZ1_3i6uzumGwhCjrQTQPLKEx4_y0_3V42T-3sqx6BLcSkDg-GW54hW3Ip3z6Xb4ISp1weILSgsPxSlYrzbSlQ1tbmy4oKUgytu9wTMFskqZnrSemLXm1hBQ6PpWb7sELNRu3I9D11Czw-AJQT1rSSOcoBimyK0EvtpbJ5XEUEzbJKOh6pfThXKsBms24FEKzaT8tx4QDu8MwIO5huiHVf05MLqxqPPHT3Sou3Db11jjZnlzRPwUIe7FV8QxeloKOjy_d6UNmwbq_6fKqJh3In5O"
+}
