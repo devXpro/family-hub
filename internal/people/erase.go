@@ -251,6 +251,11 @@ func (e *PersonEraser) record(ctx context.Context, pe core.PersonErase, failed [
 		if err != nil {
 			return fmt.Errorf("people: record a person erase: %w", err)
 		}
+		for _, m := range pe.Done { // a module that erased the person holds no setup of theirs any more
+			if err := e.st.PersonSetups().Delete(ctx, pe.Account, m, pe.Person); err != nil {
+				return fmt.Errorf("people: drop a person setup: %w", err)
+			}
+		}
 		if len(failed) > 0 && pe.Attempts&(pe.Attempts-1) != 0 {
 			return nil // audit the failures at attempts 1, 2, 4, 8…: a module down for days writes a handful
 		}

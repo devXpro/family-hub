@@ -22,14 +22,16 @@ var _ gkstore.Cascade = cascade{}
 
 func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
 
-// DeletePerson deletes nothing: the hub keeps no rows of a person that go with them. A removed person's erase from
-// the modules (person_erases) must outlive them: People().Delete queues it in the same transaction.
-func (c cascade) DeletePerson(context.Context, core.PersonID) error { return nil }
+// DeletePerson deletes the person's person setups. A removed person's erase from the modules (person_erases) must
+// outlive them: People().Delete queues it in the same transaction.
+func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
+	return c.col(colPersonSetups).deleteMany(ctx, kv("person_id", string(p)))
+}
 
-// DeleteAccount removes the account's module switches, person erases and module alerts (the modules erased the
-// whole account before), and pulls the account from the visibility lists of the modules.
+// DeleteAccount removes the account's module switches, person erases, module alerts and person setups (the modules
+// erased the whole account before), and pulls the account from the visibility lists of the modules.
 func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
-	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts} {
+	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts, colPersonSetups} {
 		if err := c.col(name).deleteMany(ctx, kv("account_id", string(a))); err != nil {
 			return err
 		}
