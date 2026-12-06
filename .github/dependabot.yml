@@ -1,0 +1,20 @@
+# Weekly update PRs. Each one is reviewed like code: a changed pin (go.mod, the lockfile, an action SHA) is a change
+# of what runs in CI and in the images. The gatekeeper UI package is a git dependency, kept in step with go.mod's
+# mcp-gatekeeper tag by .github/scripts/check-gatekeeper-pin.sh.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/examples/hello"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

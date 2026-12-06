@@ -1,0 +1,198 @@
+package config
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
+)
+
+func base() map[string]string {
+	return map[string]string{
+		"FH_PUBLIC_URL":     "https://Hub.Example.com/",
+		"FH_MONGO_URI_FILE": "/data/mongo.uri",
+	}
+}
+
+func with(kv ...string) map[string]string {
+	m := base()
+	for i := 0; i+1 < len(kv); i += 2 {
+		k, v := kv[i], kv[i+1]
+		if v == "<unset>" {
+			delete(m, k)
+			continue
+		}
+		m[k] = v
+	}
+	return m
+}
+
+func TestLoadDefaults(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.Equal(t, core.Site{PublicURL: "https://hub.example.com", RPID: "hub.example.com",
+		ClientIP: core.ClientIPCloudflare}, c.Site())
+	assert.Equal(t, "hub.example.com", c.Host())
+	assert.Equal(t, ":8080", c.Listen)
+	assert.Equal(t, "/data/keys", c.Identity().KeysDir())
+	assert.Equal(t, "/data/admin.sock", c.AdminSock().Path)
+	assert.Equal(t, deployapi.DefaultSocket, c.Deployer().Socket)
+	assert.Equal(t, "/etc/cloudflared", c.TunnelDir)
+	assert.Equal(t, "http://fh-hub:8080", c.TunnelService)
+	assert.Equal(t, zapcore.InfoLevel, c.Level())
+	assert.Equal(t, "/data/mongo.uri", c.Store.URIFile)
+	assert.Equal(t, "familyhub", c.Store.Database)
+	assert.Equal(t, 10*time.Second, c.Store.ConnectTimeout)
+	assert.Empty(t, c.NativeApps(), "no native app by default")
+}
+
+func TestNativeApps(t *testing.T) {
+	c, err := Load(with("FH_NATIVE_APPS", "desk:Desk:8700:com.example.desk; notes:Notes"))
+	require.NoError(t, err)
+	assert.Equal(t, core.NativeApps{
+		{ID: "desk", Name: "Desk", Ports: []int{8700}, Schemes: []string{"com.example.desk"}},
+		{ID: "notes", Name: "Notes"},
+	}, c.NativeApps())
+
+	_, err = Load(with("FH_NATIVE_APPS", "desk"))
+	require.ErrorContains(t, err, `FH_NATIVE_APPS has "desk", which is not <id>:<name>`)
+	_, err = Load(with("FH_NATIVE_APPS", "desk:Desk:99999"))
+	require.ErrorContains(t, err, `FH_NATIVE_APPS has the port "99999"`)
+}
+
+func prefixes(cidrs ...string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, c := range cidrs {
+		out = append(out, netip.MustParsePrefix(c))
+	}
+	return out
+}
+
+func TestPeerRules(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.Equal(t, prefixes(DefaultEdgeSubnet), c.HTTP().TrustedProxies)
+	assert.Equal(t, prefixes(DefaultModulePool), c.HTTP().ModulePool)
+	assert.Equal(t, ":8080", c.HTTP().Listen)
+
+	c, err = Load(with("FH_TRUSTED_PROXIES", " 172.29.0.0/24 , 192.0.2.7,fd00::1/64 ", "FH_MODULE_POOL", "10.99.5.9/16, 10.100.0.0/16"))
+	require.NoError(t, err)
+	assert.Equal(t, prefixes("172.29.0.0/24", "192.0.2.7/32", "fd00::/64"), c.HTTP().TrustedProxies)
+	assert.Equal(t, prefixes("10.99.0.0/16", "10.100.0.0/16"), c.HTTP().ModulePool, "masked")
+
+	c, err = Load(with("FH_TRUSTED_PROXIES", "", "FH_MODULE_POOL", ""))
+	require.NoError(t, err)
+	assert.Equal(t, prefixes(DefaultEdgeSubnet), c.HTTP().TrustedProxies, "empty is the default")
+	assert.Equal(t, prefixes(DefaultModulePool), c.HTTP().ModulePool)
+}
+
+func TestPeerRulesRefuse(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"trusted garbage", with("FH_TRUSTED_PROXIES", "10.230.0.0/24,edge"), "FH_TRUSTED_PROXIES has \"edge\""},
+		{"trusted bad mask", with("FH_TRUSTED_PROXIES", "10.230.0.0/33"), "FH_TRUSTED_PROXIES"},
+		{"trusted 4in6", with("FH_TRUSTED_PROXIES", "::ffff:10.230.0.0/120"), "write IPv4 ranges as IPv4"},
+		{"pool garbage", with("FH_MODULE_POOL", "pool"), "FH_MODULE_POOL has \"pool\""},
+		{"trusted inside the pool", with("FH_TRUSTED_PROXIES", "10.231.4.0/24"), "overlaps FH_MODULE_POOL"},
+		{"pool inside trusted", with("FH_TRUSTED_PROXIES", "10.0.0.0/8"), "overlaps FH_MODULE_POOL"},
+		{"one address of the pool", with("FH_TRUSTED_PROXIES", "10.231.0.9"), "overlaps FH_MODULE_POOL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(tt.env)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	c, err := Load(with("FH_LISTEN", "127.0.0.1:9000", "FH_DATA_DIR", "/srv/hub", "FH_CLIENT_IP", "x-forwarded-for",
+		"FH_LOG_LEVEL", "debug", "FH_MONGO_DATABASE", "other", "FH_PUBLIC_URL", "http://localhost:8443"))
+	require.NoError(t, err)
+	assert.Equal(t, "http://localhost:8443", c.PublicURL)
+	assert.Equal(t, "localhost", c.Site().RPID)
+	assert.Equal(t, core.ClientIPForwarded, c.Site().ClientIP)
+	assert.Equal(t, "/srv/hub/admin.sock", c.AdminSock().Path)
+	assert.Equal(t, zapcore.DebugLevel, c.Level())
+	assert.Equal(t, "other", c.Store.Database)
+}
+
+// TestSiteIsValid pins that every site Load accepts passes the gatekeeper's core.Site.Validate, which its
+// constructors (auth, oauth, people, mcpguard) run since v0.2: each client address mode and each public URL form.
+func TestSiteIsValid(t *testing.T) {
+	urls := []string{"https://hub.example.com", "https://Hub.Example.com/", "https://hub.example.com:8443",
+		"http://localhost:8443", "http://127.0.0.1:8443", "http://[::1]:8443"}
+	for _, mode := range []core.ClientIPMode{core.ClientIPCloudflare, core.ClientIPForwarded, core.ClientIPRemote} {
+		for _, u := range urls {
+			c, err := Load(with("FH_CLIENT_IP", string(mode), "FH_PUBLIC_URL", u))
+			require.NoError(t, err, "%s %s", mode, u)
+			assert.NoError(t, c.Site().Validate(), "%s %s", mode, u)
+		}
+	}
+}
+
+func TestLoadRefuses(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"no public url", with("FH_PUBLIC_URL", "<unset>"), "FH_PUBLIC_URL"},
+		{"http", with("FH_PUBLIC_URL", "http://hub.example.com"), "must use https"},
+		{"path", with("FH_PUBLIC_URL", "https://hub.example.com/hub"), "origin only"},
+		{"query", with("FH_PUBLIC_URL", "https://hub.example.com?x=1"), "origin only"},
+		{"user", with("FH_PUBLIC_URL", "https://a:b@hub.example.com"), "origin only"},
+		{"not a url", with("FH_PUBLIC_URL", "hub.example.com"), "not a URL"},
+		{"ip", with("FH_PUBLIC_URL", "https://192.0.2.1"), "not an IP"},
+		{"no mongo file", with("FH_MONGO_URI_FILE", "<unset>"), "FH_MONGO_URI_FILE"},
+		{"blank mongo file", with("FH_MONGO_URI_FILE", "  "), "FH_MONGO_URI_FILE"},
+		{"listen", with("FH_LISTEN", "8080"), "FH_LISTEN"},
+		{"data dir", with("FH_DATA_DIR", "data"), "FH_DATA_DIR"},
+		{"deployer socket", with("FH_DEPLOYER_SOCKET", "run/d.sock"), "FH_DEPLOYER_SOCKET"},
+		{"tunnel dir", with("FH_TUNNEL_DIR", "tunnel"), "FH_TUNNEL_DIR"},
+		{"tunnel service", with("FH_TUNNEL_SERVICE", "https://fh-hub:8080"), "FH_TUNNEL_SERVICE"},
+		{"client ip", with("FH_CLIENT_IP", "cf"), "FH_CLIENT_IP"},
+		{"log level", with("FH_LOG_LEVEL", "loud"), "FH_LOG_LEVEL"},
+		{"mongo timeout", with("FH_MONGO_OP_TIMEOUT", "soon"), "OpTimeout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(tt.env)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+			assert.Contains(t, err.Error(), "config:")
+		})
+	}
+}
+
+func TestAdminSocketFromEnv(t *testing.T) {
+	p, err := AdminSocketFromEnv(map[string]string{})
+	require.NoError(t, err)
+	assert.Equal(t, "/data/admin.sock", p)
+	p, err = AdminSocketFromEnv(map[string]string{"FH_DATA_DIR": "/x"})
+	require.NoError(t, err)
+	assert.Equal(t, "/x/admin.sock", p)
+	_, err = AdminSocketFromEnv(map[string]string{"FH_DATA_DIR": "x"})
+	require.Error(t, err)
+}
+
+func TestAdminSocketOverride(t *testing.T) {
+	c, err := Load(with("FH_ADMIN_SOCKET", "/tmp/admin.sock"))
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/admin.sock", c.AdminSock().Path)
+	_, err = Load(with("FH_ADMIN_SOCKET", "admin.sock"))
+	require.ErrorContains(t, err, "FH_ADMIN_SOCKET")
+	p, err := AdminSocketFromEnv(map[string]string{"FH_ADMIN_SOCKET": "/tmp/a.sock"})
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/a.sock", p)
+}

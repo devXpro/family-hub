@@ -1,0 +1,976 @@
+# Security
+
+One document for the whole hub, organised by area. Every area says what is protected, how, and which risks are
+accepted or still open.
+
+Rules that hold everywhere: the superadmin has no product path to another account's data; no secret, token, cookie,
+link, challenge, setup value or message text ever reaches a log or an audit entry (tests capture the logs of full flows
+and search them); every dangerous action needs a fresh passkey (step-up); the hub never stores module data; root on the
+server can read everything (accepted: the host is trusted).
+
+To report a vulnerability, see [SECURITY.md](../SECURITY.md) in the repository root.
+
+## 1. Login and sessions
+
+Login, sessions and the admin socket are MCP Gatekeeper's `auth` and `adminsock`, wired by `internal/gatekeeper`. The
+hub passes its
+brand (`__Host-fh_session`, `X-Family-Hub`, "Family Hub").
+
+### Secrets and what they unlock
+
+| Secret | Where it lives | What it unlocks |
+|---|---|---|
+| A passkey | the person's devices; the public key in `passkeys` | signing in, and a fresh assertion (step-up) for dangerous actions |
+| The session cookie `__Host-fh_session` | the browser; only its sha256 in `sessions` | the hub as that person for 12 h idle / 7 days, step-up for its first 5 minutes |
+| A setup link `<hub>/setup#t=...` | printed once on the admin socket; only its sha256 in `invites` | the superadmin: the first account, or a new passkey after `reset-access`. One use, 15 minutes |
+| An invite `<hub>/join#t=...` | shown once to whoever made it; only its sha256 in `invites` | a new person in one account, as owner or member. One use, 24 hours |
+| The admin socket `data/hub/admin.sock` | the hub's data dir (0600, peer uid checked) | setup links, `reset-access` and the other `hub admin` commands, without a passkey |
+
+### Passkeys
+
+- go-webauthn v0.18.2. The relying party ID and the only accepted origin come from `core.Site` (the public URL).
+  Every ceremony needs a discoverable credential and user verification, asks for no attestation, accepts no
+  cross-origin use, and checks user presence on every assertion.
+- The WebAuthn user handle is the person id (`per_...`, 80 random bits): no name, no email.
+- A ceremony lives in memory for 5 minutes and finishes once; the finish is matched by the challenge in the signed
+  client data and only by the endpoint of its own kind (step-up and new-passkey ceremonies also only by the session
+  that began them). A refused attempt does not burn it.
+- A signature counter that does not move forward is refused (a cloned key); synced passkeys report 0 and never trip
+  it. A change of the backup-eligible flag is refused. A known credential id, anyone's, is refused at registration.
+- Passkeys of another relying party (after a domain change) cannot sign in, never count as the last passkey, can
+  always be deleted, and do not block a setup link.
+
+### Sessions
+
+- `__Host-fh_session`: 32 random bytes, `Path=/; Secure; HttpOnly; SameSite=Strict`, `Max-Age` 7 days; only the
+  sha256 is stored and compared again in constant time after the lookup.
+- A session ends 12 hours after its last request or 7 days after sign-in, and when its person is deleted or disabled
+  or its account is gone; an hourly sweep removes the rest. `last_seen_at` is written at most once a minute.
+- Signing in and registering count as step-up for 5 minutes, so a stolen cookie is as good as a fresh assertion for
+  those 5 minutes. A step-up assertion must come from the session's own person's passkeys.
+- Step-up guards in auth: adding and deleting a passkey, and "sign out on other devices". Other step-up actions use
+  `RequireStepUp` in their own packages (accounts, OAuth, deployer).
+- **Deleting a passkey ends every session of its person**, in one transaction; the browser that
+  deleted it gets a new session with a new cookie. A stolen phone is signed out at once instead of living 7 days.
+- **`POST /api/me/sessions/revoke`** ("sign out on other devices"): session, CSRF checks and a fresh step-up; audited
+  `auth.sessions.revoke`. The new session keeps the old one's sign-in time, absolute end, step-up and User-Agent, so
+  rotating never extends a life or grants a step-up; the old cookie is dead. A session that another device ended
+  meanwhile answers 401 and is never revived.
+- Logout deletes the session and clears the cookie; it answers 204 also without a session.
+
+### Requests
+
+- Every mutating call (auth's and everything behind `RequireViewer`) needs `X-Family-Hub: 1`; an `Origin`, when
+  sent, must equal the public URL exactly (`null` refused) and a `Sec-Fetch-Site`, when sent, `same-origin`; else
+  403 `forbidden`. With the Strict cookie and a custom header that needs a CORS preflight the hub never grants,
+  this stops cross-site writes and login CSRF.
+- Bodies are JSON objects of at most 64 KiB (413), `application/json` (415). Answers carry `Cache-Control: no-store`
+  and `X-Content-Type-Options: nosniff`.
+- A passkey or ceremony that does not verify is 400 `invalid` with one message for every cause; a token that is
+  unknown, used, withdrawn or expired is 404 `not_found` for every cause; a hub failure is 500 `internal` without
+  detail. The log names the failed check, never expected or received values.
+
+### Rate limits
+
+Each class has its own buckets, so spending one never locks another. IPv6 counts per /64; the client address is
+`core.ClientIP` under `FH_CLIENT_IP`.
+
+| Endpoints | Limit |
+|---|---|
+| `auth/token`, `auth/register/begin`, `auth/register/finish` | 20 a minute per client address; **no shared total** |
+| `auth/login/begin`, `auth/login/finish` | per address: 30 begins and 10 failed finishes a minute |
+| `auth/stepup/*`; `me/passkeys/begin`, `me/passkeys/finish` | per session, each class its own: 30 begins and 10 failed finishes a minute |
+| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that removing a member, revoking a connection, signing out other devices and the superadmin's module stop and rollback take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
+
+A failed finish is one whose passkey or ceremony did not verify; successes cost nothing. While a key's failures are
+spent its begins and finishes answer 429 with `Retry-After`. The write limits are far above what a person does by
+hand: they bound the audit rows (kept 400 days) one person or family can make, since every family shares the disk.
+They run after the CSRF checks, so a request refused there costs nothing, and a write the route then refuses with
+401 or 403 (role or step-up) gets its tokens back; they answer 429 `rate_limited` with `Retry-After`. The remedies
+(`DELETE /api/account/members/:id`, `DELETE /api/account/connections/:id`, `POST /api/me/sessions/revoke`,
+`POST /api/admin/modules/:id/stop` and `/rollback`) skip the account's buckets, so the rest of a family using them
+up cannot keep the owner from removing a member or revoking access.
+Their buckets live in memory; a restart refills them. At most 1000 public pending ceremonies (the oldest is
+replaced) and 1000 of sessions (then 429). The bucket map is capped at 4096 keys; pruning can only hand fresh buckets
+to some addresses, never lock one out.
+
+### Setup links, invites, `reset-access` and the admin socket
+
+- Tokens are 32 random bytes in base64url, carried in the URL fragment (no proxy log or `Referer` holds them); only
+  the sha256 is stored. The CLI prints a link to the operator's terminal only; the admin socket never logs a
+  command's arguments, input or output.
+- `hub admin setup-link` works only while no enabled superadmin has a passkey of this hub. With no superadmin it
+  creates the first account and its owner with the superadmin flag; after `reset-access` it adds a passkey to the
+  same superadmin. A new link revokes the older ones; whoever opens a link first becomes the superadmin, so open it
+  on the device that should hold the passkey. A disabled superadmin stays the superadmin; `reset-access` refuses.
+- `hub admin reset-access`, in one transaction: deletes every passkey and session of the superadmin, **revokes their
+  OAuth grants with the tokens, revokes the open invites they made in any account**,
+  and makes a new setup link. It prints and audits counts only. Other people's grants and keys are
+  untouched; people who already joined through the superadmin's invites stay (the owner or superadmin decides after
+  reading the audit). A failure anywhere rolls the whole reset back.
+- Owner and member invites (`auth.IssueInvite`) belong to one account, live 24 hours and work once.
+- The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
+  `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
+  on the data dir refuses to start); a path that is not a socket is never removed. Whoever can use the socket is the
+  server operator.
+
+### Audit
+
+`auth.register`, `auth.join`, `auth.login`, `auth.stepup(.fail)`, `auth.logout`, `auth.passkey.add|rename|delete`,
+`auth.sessions.revoke` (the person's account); `auth.login.fail`, `admin.setup-link`, `admin.reset-access` (system
+entries, never naming a person or a link). `auth.login.fail` is **coalesced**: one entry per
+address group (IPv4 or IPv6 /64) a minute with a `count`; the first failure of a quiet group is written at once; past
+4096 groups in a minute the rest share one entry without an address. The hub caps those entries on top: 30 at
+once and 60 an hour after that get their own row; the failures of the rest are added up into one entry without an
+address a minute (and at stop), so a flood from many /64s writes about two rows a minute. Retention is a 400-day TTL on `audit.at`. Every entry carries the client address; none holds a token, cookie, link, challenge or credential.
+
+### Accepted or open
+
+- A stolen session cookie is a full step-up for 5 minutes after sign-in (by design).
+- There is still no list of signed-in devices; "sign out on other devices" is the tool.
+- A hub behind something other than its `FH_CLIENT_IP` mode sees every client as that proxy, and they share one
+  bucket.
+- `reset-access` does not remove people who joined through the superadmin's invites; after a compromise, check
+  accounts, invites and connections in the admin.
+- The admin socket is the operator's power: anyone with the host's Docker rights owns the hub.
+
+## 2. OAuth and consent
+
+The OAuth server is MCP Gatekeeper's `oauth`, wired by `internal/gatekeeper` over the module registry (`modules.Catalog`), with
+the switches of the FH_* environment. One
+OAuth 2.1 authorization server with its issuer at the hub's root, for every module. A token is bound to one module.
+
+### Secrets and what they unlock
+
+| Secret | Where it lives | What it unlocks |
+|---|---|---|
+| A client secret (DCR clients with `client_secret_post` or `client_secret_basic`) | the assistant; sha256 in `oauth_clients` | the token and revoke endpoints as that client |
+| An authorization code | the redirect to the assistant's callback; sha256 in `oauth_codes` | one token exchange within 5 minutes, with the PKCE verifier and the same `redirect_uri` |
+| An access token | the assistant; sha256 in `oauth_tokens` | MCP calls to the one module of its grant, 1 hour |
+| A refresh token | the assistant; sha256 | one rotation within 30 days |
+| A transaction id `txn_...` (80 bits) | the browser's `/consent?txn=...` URL; the hub's memory | showing and answering one consent, 10 minutes, once |
+| The binding cookie `__Host-fh_txn` | the browser that started the authorize; only its sha256 in the transaction | answering that transaction |
+
+Secrets, codes and tokens are 32 random bytes in base64url; secrets and the PKCE challenge are compared in constant
+time.
+
+### Clients and callbacks
+
+- **Callbacks.** An https URL in canonical form, no port, user, query or fragment, on an exact host:
+  `chatgpt.com` or `chat.openai.com` with `/connector_platform_oauth_redirect` or `/connector/oauth/<id>`;
+  `claude.ai` or `claude.com` with `/api/mcp/auth_callback`. A client has 1 to 10 callbacks, all of one assistant.
+  Hosts are added only by a change to the code. With `FH_OAUTH_CONNECTOR_CALLBACK=refuse`, the default, the
+  `/connector/oauth/<id>` form fails everywhere the rules apply (registration, CIMD documents, and authorize for
+  stored clients), which closes the per-connector mix-up. ChatGPT's and Claude's
+  connectors use the generic callbacks. `allow` is an opt-in that reopens that mix-up.
+- **DCR** (`POST /oauth/register`) is open, as the assistants need it. What limits it: the callback rule (a code
+  only goes to ChatGPT or Claude), the rate limit, and deletion of clients without a grant **after 1 hour**, on the next registration. `client_name` loses control, format and separator characters and is
+  cut to 64.
+- **CIMD.** A `client_id` that is an https URL on `chatgpt.com`, `claude.ai` or `claude.com` is fetched once: 5 s,
+  64 KiB, no redirects, only a 200; its `client_id` must equal the URL, callbacks must pass the rules, the auth
+  method must be `none`, no `client_secret`. Stored and reused 24 hours; a failed refetch does not fall back to the
+  stale copy. A failed or refused document is not fetched again for 5 minutes; one address group fetches at most 5
+  documents a minute. The fixed host list keeps the fetch from reaching anything else (no SSRF).
+
+### Authorize
+
+- Order: rate limit; one `client_id` and `redirect_uri`; the client; the redirect URI exactly one of the client's.
+  Up to there an error is a page and never redirected (RFC 6749 §4.1.2.1).
+- `response_type=code`, PKCE `S256` only, `state` at most 1024 bytes, no repeated parameter. `resource` must be
+  exactly `<public URL>/mcp/<id>` of a running module (`invalid_target`); a scope `mcp:<id>` may name it when there
+  is none. The grant's scope is `mcp`, plus `offline_access` when asked.
+- Transactions live in memory 10 minutes. At most 1000 in all, **20 per address group and 100 per DCR client** (none
+  per CIMD client: ChatGPT's id is shared by all its users). A new transaction always gets in: over a bound, the
+  oldest of that group or client goes; in a full store, the oldest of the group holding the most.
+- Error pages echo nothing from the request; CSP `default-src 'none'` with the page's one style by sha256,
+  `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'none'`, `Referrer-Policy: no-referrer`, HSTS, `no-store`.
+
+### Consent: the three defences against phishing
+
+1. **The transaction is bound to the browser that started it.** Authorize sets `__Host-fh_txn` (32 random bytes,
+   `Secure; HttpOnly; SameSite=Lax; Max-Age=600`; one value per browser, so two connectors can wait side by side).
+   The consent view, approve and deny compare its sha256 in constant time; otherwise 403 `{"error":"other_browser"}`,
+   nothing consumed, a warning logged. Switch: `FH_OAUTH_TXN_BINDING` (`on`, `off`).
+   The cookie is **Lax, not Strict**: the navigation from the assistant is cross-site and a Strict
+   cookie would not arrive, so every authorize would overwrite the browser's value. It authenticates nothing on its
+   own (the consent API also needs the Strict session cookie and the CSRF checks), and nobody can read, set or learn
+   anything from it.
+2. **The screen shows where the request came from.** The view carries `started_from` (`assistant`, `elsewhere`,
+   `unknown`, from `Referer` and `Sec-Fetch-Site`) and `client_kind` (`dcr`, `cimd`); the SPA shows a red warning and
+   marks a DCR name as self-declared. They are signals, not checks.
+3. **Approving a NEW grant needs a fresh step-up** (`FH_CONSENT_STEPUP=stepup`): otherwise 403 `step_up_required`,
+   nothing written, the transaction kept. Reconnecting an existing grant is one click; a connector added within 5
+   minutes of signing in is one click; deny never needs one.
+
+Order of the checks: `RequireViewer` (CSRF, then 401), the transaction (404), the binding (403 `other_browser`), the
+module (404) and its switch (403 `forbidden`), then the step-up. Approve reuses the person's active grant of
+(client, module) or creates one in one transaction; two racing approvals meet at the unique index. A grant is the
+person's own. Approve and deny take the transaction out of memory first, so of two calls one wins.
+
+### Tokens
+
+- Client authentication per RFC 6749 §2.3, one method per request; 401 `invalid_client` on failure. Requests are
+  form-urlencoded, at most 16 KiB, URL query ignored, no parameter may repeat.
+- **Code exchange** in one store transaction (consume, same client, same `redirect_uri`, PKCE, `resource`, live
+  grant). A failed check rolls back, so a wrong try leaves the code. A code that comes back after its exchange
+  revokes the tokens that exchange issued (from an in-memory memo of spent codes).
+- **Refresh** rotates a new pair in the same family. A spent refresh token that comes back is reuse: the whole family
+  is revoked and `oauth.refresh.reuse` audited, detached from the request. A dead token is `invalid_grant`.
+- **A grant lives at most 180 days** from its consent; refreshing never extends it. After that
+  its tokens are refused, the next refresh revokes it (`oauth.grant.revoke`, `reason: expired`), and consent treats
+  it as none, so reconnecting is one consent click under the step-up policy.
+- **Revoke** (RFC 7009): an access token alone, a refresh token with its family; unknown tokens get the same 200.
+- `ValidateAccess` (for the gateway) takes only a 43-character token, found by sha256, access type, not revoked or
+  expired, of a live grant for the requested module, with an existing client; a store failure is returned as itself
+  (the gateway answers 500). `RevokeGrant` revokes a grant with all its tokens.
+- Store work is bounded to 7 s (+2 s for the writes it decides on).
+
+### Rate limits
+
+Buckets in memory per **client address group** (IPv4, IPv6 /64, IPv4-mapped as IPv4; anything that is not an
+address shares one bucket). Each endpoint has its own.
+
+| Endpoint | Per address group | All addresses |
+|---|---|---|
+| `POST /oauth/register` | 20 a minute | 60 a minute |
+| `POST /oauth/token` | 20 a minute | none |
+| `POST /oauth/revoke` | 20 a minute | none |
+| `GET /oauth/authorize` | 20 a minute | none |
+| CIMD fetches (by authorize) | 5 a minute | none |
+
+Refusals are 429 with `Retry-After`. Token and revoke have no shared bucket: codes and tokens are 256-bit, so there
+is nothing to slow down, and three addresses could otherwise stop every family's refresh. Registration keeps its
+shared bucket to bound the client store.
+
+### Audit
+
+`oauth.client.register` (system; DCR audited once per address group a minute), `oauth.grant.create`,
+`oauth.grant.revoke` (also by the hub for an outlived grant: no actor, `reason: expired`), `oauth.refresh.reuse`.
+Neither entries nor logs hold a secret, code, token, verifier or state; `TestFullFlow` checks every log line and
+audit entry of a whole flow.
+
+### Accepted or open
+
+- **The authorize-link variant of consent phishing** (a link sent to the victim, whose own browser then starts the
+  transaction) is not stopped by the binding. The defences are the screen's warning and the step-up of a new grant.
+  A phished person who is not signed in signs in with a passkey, which counts as the step-up, so the warning is the
+  defence there.
+- **Uncalibrated:** `started_from` (an assistant's app that opens the system browser may
+  arrive as `Sec-Fetch-Site: none` and show a red warning on a real connection); whether the binding cookie survives
+  every assistant window; the real CIMD document URLs, whose paths are then to be pinned per host and whose auth
+  methods to be seen.
+- Transactions, the spent-code memo, the fetch-failure memo and the registration throttle live in memory: a restart
+  drops pending consents (people connect again) and a code replayed after a restart is refused but no longer revokes
+  its tokens.
+- A refresh token used twice at once by its own client is reuse (no grace period); watch `oauth.refresh.reuse`.
+- A botnet with about a thousand address groups can still push a real pending transaction out within seconds;
+  that is Cloudflare's to stop. Three address groups can stop new DCR registrations for everybody (ChatGPT and
+  Claude use CIMD, which is not affected). A DCR client that registered but did not finish consent within an hour
+  must be added again.
+
+## 3. Gateway and identity
+
+`internal/identity`, `internal/gateway`, `core.ModuleCaller` (the identity token is specified in CONTRACT.md). The access check of `/mcp/<id>` (the token, the
+person, the switch, the 401 and 403), the header policy, the body and in-flight caps, the failure limit and the event
+streams are MCP Gatekeeper's `mcpguard`; the hub keeps the module resolution, the session
+binding, the identity tokens, the module calls and the re-check of open answers. `legacy_rest` in a manifest is accepted and ignored (with a warning once per
+module in the hub's log); no route serves it.
+
+### Keys
+
+- `data/hub/keys/identity.key` and `deploy.key` are Ed25519 in PKCS#8 PEM, mode 0600, made on the first start. A
+  broken or non-Ed25519 file stops the start; the hub never replaces a key by itself; a readable-by-others file is
+  set back to 0600 with a warning.
+- `identity.jwks` and `deploy.pub` are public, 0644 (every module runs as its own uid), rewritten **in place** (same
+  inode), so a single-file mount of `identity.jwks` keeps seeing it. A reader that catches a half-written file
+  keeps its last good keys; `contract.Verifier` does, and so does the deployer's copy (below).
+- Identity rotation publishes the new key before it signs; the old stays in the JWKS 10 minutes; at most two keys; a
+  restart publishes the current key alone (every token is signed right before it is sent). The deploy key does not
+  rotate.
+- **`data/hub/keys/mcp-session.key`**: 32 random bytes in one PEM block, 0600, made by the gateway, written
+  to a temporary file, synced and renamed. A broken file stops the start; it is not derived from `identity.key`
+  (which rotates) or `deploy.key` (the deployer's trust anchor). Losing it only ends open MCP sessions.
+- **`data/hub/keys/settings.key`**: made the same way by the store; it seals the secrets of
+  `hub_settings` (AES-256-GCM, a random nonce per value), today the alerts' Telegram bot token. A broken file stops
+  the start. Losing it loses only that token: the hub makes a new key, the token reads as not set, and the
+  superadmin enters it again.
+
+### Identity tokens
+
+One per request a module receives: `iat` now, `exp` 60 s later, 16 random bytes `jti`, and `htm`, `htu`, `bh` of the
+exact upstream request. `Sign` refuses claims a module would reject. `acc` is the account of the grant, and its
+person must still exist, not be disabled and still belong to the account.
+
+### Doors and refusals
+
+`/mcp/{id}` and `/mcp/{id}/*rest` (POST, GET, DELETE); the app API `/api/{id}/*rest`, below. Nothing reaches a
+module before all checks pass, in this order: the module exists and runs (404 `not_found`); the rest of the path is
+plain (404); a Bearer credential is there (401 `unauthorized`); the token is live and for this module (401
+`invalid_token`); its person exists, is enabled and is in the token's account
+(401); the module is on for the account (403 `forbidden`); the body is at most 1 MiB (413). Details:
+- A plain rest path has segments of `A-Z a-z 0-9 - . _ ~` only, no `.` or `..`, no empty segment but a trailing
+  slash, after percent-decoding. A joined upstream path that is `/hub` or below it answers 404 before the token is
+  looked at, in any letter case (for `http.mcp: "/"`).
+- A 401 from a module becomes 502 `upstream` (passed on, it would send the assistant into a useless OAuth round).
+  A hub failure is 500 `internal`, the cause only in the log.
+- MCP 401s carry `WWW-Authenticate: Bearer resource_metadata=...`, with `error="invalid_token"` when a token came
+  and failed.
+- **Only declared tools.** The MCP door passes on a `tools/call` only for a tool that the manifest of the running
+  version declares, which is what the owner switched on and what consent covered. Any other, or one without a name,
+  gets the JSON-RPC error `-32602` `Unknown tool` from the hub (HTTP 200 for a request with an id, else 400 with a
+  null id; inside a batch the whole batch is 400). To judge a body exactly as any module's parser will, the hub
+  reads it strictly: a body that is not one JSON value (a BOM, `NaN`, trailing data) is 400 `-32700`, and a message
+  that holds `jsonrpc`, `id`, `method` or `params` (or `name` in `params`) twice or in another letter case is 400
+  `-32600`. A whitespace-only body passes. The log names the reason, never the tool asked for. The routing headers
+  `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` pass as the caller sent them and are not checked: modules act on the
+  body (MCP SDKs refuse headers that disagree with it).
+
+### The app API and its public sub-path
+
+`/api/{id}/*rest` (GET, POST, PUT, PATCH, DELETE) for modules that declare `http.api`; nothing else answers there.
+- **Native apps only.** The access check is mcpguard's, run with the module's own `/mcp/{id}` (`MiddlewareFor`), so
+  the token must be a live hub access token for that module's MCP resource, its person active and in the token's
+  account, and the module on for the account, with the same 401s (`resource_metadata` of `/mcp/{id}`), failure limit
+  and in-flight cap as the MCP door. On top, the client's assistant must be `app:<ID>` of a native app the hub
+  declares (`FH_NATIVE_APPS`, none by default, parsed by `core.ParseNativeApps` with the OAuth server's rules;
+  `core.NativeApps.AppOf` is the one mapping): an assistant's token, or one of an app the hub does not declare (any
+  more), is 403 `forbidden`. At start the gateway logs an error for each undeclared app that still has connections
+  (its id and counts only), so an app dropped from the configuration by mistake shows. The module gets `clt app`,
+  `scp app`, `app <ID>`.
+  `identity.Sign` and `contract.Verifier` both refuse `scp app` without `clt app` and `app`, and `app` on any other
+  scope, and the MCP door refuses any `app:*` client with 403, so an app token never opens the MCP door
+  of a module and an MCP token never the app API.
+- Paths as at the other doors, but a segment may hold `:` (call ids `hub:<reminder>:<run>`). Headers in:
+  `Content-Type`, `Accept`; out: `Content-Type`. Body 1 MiB, 90 s to the first byte, as MCP.
+- **Public sub-path** `/api/{id}/public/*rest`: no token is checked and none passes. The module gets no
+  `X-Hub-Identity` and no `Authorization` (also when the caller sends one), but `X-Hub-Public`: the hub's signed
+  token (`clt hub`, `scp public`, `aud` the module, 60 s, `jti`, `htm`/`htu`/`bh` of the exact request) with no `sub`,
+  `acc` or `app`, which proves only that the call came through the hub. The module authorizes each call itself
+  (capability tokens). GET and POST only (405), bodies at most 8 KiB (413). Rate limits,
+  past which 429 with `Retry-After`: per client address (IPv6 per /64) 120 GET a minute (burst 30) and, in a
+  separate bucket, 30 POST a minute (burst 10), so polling never starves a device's answers; per module 6000 a
+  minute for every address together (burst 600), so a flood at one module leaves the others alone. The address
+  table is pruned after a minute idle and capped at 4096 (a new address past the cap is refused). A refusal of the
+  table or of a module's bucket is logged at most once a minute, without the address.
+  There is no module switch here, since nobody is named.
+- The hub's own `/api/<name>` routes (`account`, `admin`, `auth`, `me`, `oauth`) are matched first; a module with
+  `http.api` may not take one of those ids (`contract.Validate`; a test pins the list to the hub's route table).
+- `http.api` must not be `/`, the MCP path or above or below it, or the health path or above it, so no other door's
+  token reaches the app API's handlers and the other way round (`legacy_rest` plays no part).
+
+### Headers, caching and upstream calls
+
+- To a module only: `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-ID` (app API:
+  `Content-Type`, `Accept`), plus a fresh `X-Hub-Identity` and `X-Request-Id`. Never `Authorization`, cookies,
+  `Origin`, `User-Agent`, `X-Forwarded-*`, `CF-*` or a caller's own hub headers.
+- From a module: `Content-Type`, `Mcp-Session-Id` (app API: `Content-Type` only). **`Cache-Control` never
+  passes**: every answer carries `no-store` (`no-cache, no-store` for streams), so a module cannot
+  make Cloudflare cache anything; a Cloudflare Cache Rule is the second line (INSTALL.md). Never `Set-Cookie`,
+  `Location`, `WWW-Authenticate`, CORS. Every answer carries `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`, since module content is served
+  from the hub's origin.
+- **No active content from a module**, at every door: an answer whose type a browser renders or runs (HTML,
+  XML and every `+xml` such as SVG and XHTML, XSLT, CSS, every JavaScript type, `multipart/x-mixed-replace`), or
+  that stands for no type (`*/*`, `unknown/unknown`), has several `Content-Type`s or one that does not parse in full
+  (RFC 6838 names only), or has a body and no `Content-Type` (which Go would sniff), goes out as
+  `application/octet-stream` with `Content-Disposition: attachment`, with a warning naming the door, route, module
+  and the type. Rewriting rather than refusing keeps every download working (a third party's `.html` or `.svg`
+  attachment still downloads); a browser never runs or styles a page with it, as `nosniff` makes a script or style
+  load of `application/octet-stream` fail. The setup door passes no type: the Caller decodes the module's JSON and
+  the admin API answers with its own.
+- The upstream client ignores proxy settings, asks for no compression, follows no redirect, dials within 5 s, reads
+  at most 64 KiB of an answer's header (more is 502), gives up with 504 when an answer does not start in 90 s;
+  streams have no overall limit and a caller that leaves cancels the module's request. Event streams are flushed
+  chunk by chunk with a `: ping` after 25 s of silence, only between two events.
+- **An open answer is checked again every minute** (MCP door and app API), an event stream or any other type (a slow
+  download, chunked lines, a long JSON answer); the first check comes a minute in, so short answers cost nothing. It
+  is cut, and the module's request cancelled, as soon as a check finds its access token revoked, its grant revoked or
+  gone, its person gone, disabled, past their term or in another account, or the module off or hidden for the
+  account; the call's log line then has `stream_cut` (`token`, `grant`, `person`, `module`). The client's reconnect
+  meets the full check. There is no lifetime cut: a token that reaches its end of life (or is swept after it) cuts
+  nothing, as the client refreshes it, so healthy streams of ChatGPT, Claude and the apps stay up for hours. A cut
+  answer that is not an event stream stops where it was, after its status went out. A failed check (the database)
+  keeps the answer and tries again a minute later. The wait for an answer to start (up to 90 s) is not checked. The
+  public sub-path names nobody and is not checked.
+
+### Session binding, limits and failures
+
+- **`Mcp-Session-Id` is bound to the grant.** Outbound, each id becomes `<tag>.<id>` with the tag
+  `base64url(HMAC-SHA256(key, "family-hub mcp-session v1\0" module "\0" grant "\0" id))` cut to 22 characters;
+  inbound, the tag must match the caller's own module and grant (constant time), and the module gets its own id back.
+  A mismatch is 404 before anything reaches the module; two headers are 400. A refresh keeps the session; a new
+  grant starts new ones. A module's id must be 1 to 512 bytes of visible ASCII (MCP's rule): any other is dropped
+  from the answer and logged with its length only, and an incoming id longer than a wrapped 512-byte one is 404
+  before its tag is computed.
+- **In-flight cap**: at most 16 calls per (account, module) across both doors; an open stream holds its place. The
+  17th is 429 `rate_limited`, `Retry-After: 1`.
+- **Failure limit per address**: an unknown credential (also another module's, or one whose person is gone) is a
+  failure for its client address (IPv6 per /64); 30 a minute, refilling; past that 429 with `Retry-After` instead of
+  401. On the MCP door a token that is valid but whose person is gone or disabled is refused with the same 401 and not
+  counted (nothing was guessed). A missing `Authorization` header is not a failure (assistants probe without it). **A valid credential always
+  passes, even from a spent address**, because the assistants call from shared egress addresses and a refusal there
+  would let junk stop every family; the cost is that the lookup still happens for junk (a shape check, one indexed
+  find). Buckets are capped at 4096.
+
+### Logs and the hub's own calls
+
+- One line per call: door, request id, module, account, person, client, HTTP method, JSON-RPC method (only when it
+  looks like one), tool (only when the manifest declares it, else "unknown"), status, duration. Arguments, results,
+  tokens, keys, setup values and names are never logged (tests check captured logs).
+- A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
+  `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
+  string, which may hold a capability of the public sub-path.
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete`; timeouts 10 s (status, setup read), 90 s
+  (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
+  `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
+  policy belongs to its callers.
+
+### Accepted or open
+
+- An open answer (an event stream or any other) runs on for up to a minute after its access ends (the next check).
+  Once its access token was swept after its end of life, a revocation of that one token or of its refresh family
+  alone (RFC 7009, a reused refresh token) is not seen by the checks; the grant, the person and the switch still are,
+  and the stream ends at the client's next reconnect. The 180-day end of a grant is checked at the next request, not
+  on an open stream.
+- In the window between a deployer starting a new module version and the hub's next sync (right after a deploy the
+  hub watched, else within a minute), the hub still holds the old manifest: a new tool is refused as undeclared until
+  the sync, which then resets consent for new write tools (see section 4, "New write tools reset consent").
+- The doors have no rate limit of their own beyond those above, but the public sub-path's. A grant's last use is
+  written at most once a minute.
+- The public sub-path's limits live in the hub's memory: a restart refills them. The table holds 4096 client
+  addresses (IPv6 per /64) and drops one after a minute unseen; when it is full, new addresses are refused (fail
+  closed). A spray that keeps coming from more than about 68 new addresses a second (4096 a minute, which one IPv6
+  /52 provides) keeps the public sub-path shut for every new address, not only for a minute. About 100 requests a
+  second (6000 a minute) from any addresses empty one module's shared bucket, and then that module's public
+  sub-path is refused for every family. The other doors and modules are not affected.
+- The connections list shows a native app's grant with its assistant `app:<ID>` and the client name the app
+  registered with; the gatekeeper UI gives it a neutral tile and that name, not yet "<App> on <client>".
+
+## 4. Accounts and the superadmin
+
+`internal/admin`, `internal/people`, `internal/modules`.
+Accounts, members, invites, connections and the audit API are MCP Gatekeeper's `people`; `internal/admin` serves the module routes and adds the modules to its answers, and
+`internal/people` erases an account from the modules before the gatekeeper deletes its rows.
+
+### Who may do what
+
+Every `/api/account*` and `/api/admin/*` route needs a session (`RequireViewer`, which also runs the CSRF checks).
+Owner routes (invites, members, switches, setup writes, delete everything) need `Person.Role == owner`;
+`/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. Step-up covers invites, removing a member,
+delete everything, creating and deleting accounts, a family's module switches and setup writes (a setup
+write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
+secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
+
+### The no-data-path rule
+
+- The account of every `/api/account*` route comes from the session; the only account ids a client sends are the
+  superadmin's delete target and a module's visibility list. Lookups by id check the record's account and answer 404
+  for another account.
+- A module hidden from the family answers every account route (enable, disable, setup, status) with the same 404 as a
+  module that does not exist, and leaves no switch row or audit entry behind, so a family cannot learn which modules
+  other families have.
+- Module calls (setup, status) are made with the viewer, so `acc` is the viewer's account; the superadmin's own
+  account works like anyone's.
+- The superadmin's lists hold counts and module records only; the system audit resolves actor names only from the
+  viewer's own account. `TestNoDataPath` proves it.
+- **One exception: the admin alerts** (`internal/alerts`). The hub asks a watched module for the status of every
+  family that has it on and configured, about once a minute, as itself (`clt` `hub`, scope `status`, `sub` the
+  family's oldest active owner with no name or role; a family without an active owner is not asked). The superadmin
+  picks the watched modules in Admin → Alerts (step-up, audited as `alerts.watched`, kept in `hub_settings`); none are
+  watched until they do, and a module taken off the list loses its alerts without a message. When a family's status
+  stays unhealthy for 15 minutes, `GET /api/admin/alerts` and one Telegram message to the superadmin's chat carry
+  the module id, the **account id** and the times (down since, recovered at), nothing more: no family name, no
+  person, no status `detail`. The caller (`core.ModuleCaller.HubStatus`) drops `detail` before anything else sees
+  it, so it is never stored (`module_alerts` keeps ids, times and two flags), logged or answered. A module that
+  answers no family is one alert with no account id. `TestNoDataPath` covers the alerts route too;
+  `alerts.TestNoDetailAnywhere` checks the messages, the stored rows and the logs.
+- A person's name in an audit row is the current name when the actor is in the reader's account, else the name stored
+  in the entry's `detail.actor_name` (removed from `detail` by the API). The stored name is personal data
+  kept after the person is gone; it goes with the account's entries.
+
+### Secrets
+
+Setup values go to the module only and are never stored, logged, audited or echoed (the audit keeps field names;
+values at most 4 KiB, keys must be the manifest's). The alerts' Telegram bot token is kept in `hub_settings` (Mongo,
+like the rest of the hub's state), sealed with `settings.key` (see Keys; a plain token that an earlier hub stored is
+sealed at the first start), and is never logged, audited (`alerts.telegram` keeps the key names) or answered:
+`GET /api/admin/alerts/telegram` says `token_set` only, and changing it needs step-up. The token sits in the Bot API's
+URL, and Go's `*url.Error` quotes that URL, so the Telegram client cuts the token out of every error before it is
+logged or answered (`alerts.TestTelegramErrorsHideTheToken`). Module secrets go to the deployer only (names per CONTRACT.md;
+`HUB_KEK` and `HUB_DB_URL` are refused). Invite URLs carry the token in the fragment and are never logged. A module's
+setup `error` passes only as a short code and a status `detail` is cut to 200 bytes. Deployer refusals pass on the
+deployer's message (it never holds a secret value); 5xx and transport errors become 502 `upstream`. `GET
+/api/admin/modules` shows secret names only.
+
+### Delete everything
+
+1. The owner (step-up, `confirm` = the account name) or the superadmin (step-up, another account only).
+2. Every module switched on is switched off first.
+3. Every module the account has a switch row for (on, off or only configured) gets `DELETE /hub/v1/account`, in
+   parallel, on a context the client cannot cancel.
+4. Only when all succeed are the hub's rows deleted in one transaction. Otherwise 502 `upstream` with the module,
+   the account is kept, `account.delete.fail` is audited, and deleting again retries.
+5. **It fails closed for a module the registry lost**: a module removed with `data=keep` stays
+   a `*people.ModuleError` (`not_deployed`); the family stays and the others are still asked to erase. The owner
+   sees that the superadmin can erase that module's data or deploy it again. `account.delete` is a system entry;
+   an owner's own deletion holds no actor name and no IP.
+
+### A person leaves
+
+- **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens; the hub's
+  `People().Delete` queues a `person_erases` row (reason `removed`) in that same transaction, so a removal is never
+  lost and never queued without happening.
+- **Disabled or past `access_until`**: the gatekeeper refuses their session, tokens and refreshes at once
+  (`Person.Active`); `people.PersonEraser.Sweep` (every minute) queues a row (reason `inactive`). Access given back
+  drops the row, so a later end erases again; data erased in between stays erased.
+- `PersonEraser` works due rows every 10 s: each module the account has a switch row for (on, off or only
+  configured) whose manifest declares `person_delete` gets `DELETE /hub/v1/person/{person}` (`clt hub`, `scp
+  delete`, `sub` = the person, `acc` = the account), in parallel. A 2xx marks the module done and it is not asked
+  again. A failure, a stopped module or one the registry lost (`not_deployed`, it may still hold the data) leaves the
+  row with the next round 30 s later, doubling to at most 1 h, forever; it is logged every round and audited as
+  `person.erase.fail` (module, attempt, `cause`) at attempts 1, 2, 4, 8… Once every module answered,
+  `person.erase` is audited (reason, modules) and the row is dropped (`removed`) or kept finished (`inactive`).
+- Modules without `person_delete` are not called: they keep a removed person's data until the account is deleted.
+  Deleting the account drops its rows (the cascade; the modules erased the whole account).
+- The queue lives in Mongo and survives restarts; one hub process works it.
+
+### Modules
+
+- The registry is the deployer's view; the hub adds visibility and per-account switches (`Enabled` needs both).
+- Removing a module revokes its grants once the deployer accepted the job; one that vanishes from the deployer's list
+  is dropped at the next sync with its grants revoked (`module.vanished`).
+- **A wipe drops the switch rows only when it succeeded**: the
+  job's watcher deletes the rows on `succeeded` (`module.remove.done`) and keeps them on `failed`
+  (`module.remove.fail`), so families can still reach the module that holds their data. It survives a restart
+  (`resumeWipes` reads the system audit back 30 days) and fails closed: an unknown job, a timeout or a failed row
+  deletion leaves the rows.
+- **New write tools reset consent**: a sync that stores a new version whose manifest has a tool
+  with `access` other than `read` that the stored one lacked (new, read turned write, unknown) revokes every grant
+  of the module before storing the record, and audits `module.consent.reset` with the tool names.
+- **Families see when the code holding their data changes**: a new commit, repo or path, or a
+  return after vanishing, appends an account entry `module.deploy` to every account with a switch row, with no actor
+  and no address; the owner reads it, a member's view leaves it out. It names the release tag too.
+- **The release check** (`GET /api/admin/modules/{id}/release`) is the superadmin's, without step-up: it
+  returns the module's versions and commits, never a family's data, and the hub never calls GitHub itself (the
+  deployer reads the repo with its token). A refresh reads the repo again unless the last read is seconds old.
+- **Kept data.** `DELETE /api/admin/modules/{id}?data=wipe` for an id the registry lacks needs step-up and the typed
+  body `{"confirm": "<id>"}`; it wipes the module's data of every family (a per-family erase without the module's
+  code is not possible). `GET /api/admin/modules/kept` lists such ids with counts only. A 404 from the deployer is
+  read as "nothing kept" only because the deployer answers 404 to a wipe solely then: ship the hub side with
+  or after it.
+
+### Limits on calls into modules and on the views
+
+- Per (account, module): 5 setup writes per 10 minutes, 30 setup or status reads a minute (members together); 429
+  `rate_limited` with `Retry-After`. Taken after the hub's own checks, right before the module call. Resets on a
+  restart.
+- Audit: the owner sees every entry of the account with addresses; a member sees only entries where they are actor
+  or target (a target-only entry without `ip`). The superadmin's `auth.login.fail` entries are shown without `ip`.
+- **The connections are the OAuth grants only**; any other id is an unknown connection (404).
+
+### Accepted or open
+
+- A module removed with `data=keep` and dropped from the registry blocks its families' deletion until the superadmin
+  deploys it again (and lets the retry erase there) or wipes it; the data stays on disk meanwhile. By design.
+- A wipe job that fails half way marks the module `failed` in the deployer; the rows stay, so a retry still reaches it.
+- Between a successful wipe and the watcher's next poll (2 s) a family deleting once gets `not_deployed`; retry works.
+  The restart scan trusts the audit log: an operator who deletes audit entries can hide a pending wipe (rows then
+  stay, which fails closed).
+- `POST /api/admin/modules/plan` waits for the deployer (up to 6 minutes); behind Cloudflare a plan over 100 s is cut
+  (524).
+- The owner invite of a new account is answered to the superadmin, who could open it and become that
+  account's owner with a second passkey. It cannot be silent (the members list and `auth.join` show it), but moving
+  that invite to the CLI is the operator's choice.
+- Members of an account see its other members' addresses only in entries they are part of; entries naming a member
+  only inside `detail` (e.g. `oauth.grant.revoke`) are not shown to that member (accepted).
+- Accounts see a deploy after the fact (the audit entry). A step-up bound to one exact deploy plan is not built.
+- Display names are free text and not unique.
+
+## 5. The deployer: builds, source, jobs, runtime, firewall
+
+`cmd/deployer`, `internal/deployer/{api,allow,source,build,check,jobs,runtime,sandbox}`, `deploy/firewall`, the hub's
+`internal/deployclient`.
+The deployer holds the Docker socket, so it is root on the host; everything here keeps
+what reaches it narrow: who may command it, which code it fetches, how it builds and what a module may do.
+
+| Secret | Where it lives | What it unlocks |
+|---|---|---|
+| The hub's deploy key `data/hub/keys/deploy.key` | the hub, 0600; the deployer reads only `deploy.pub` | every deployer endpoint |
+| The GitHub token `data/deployer/github-token` | the deployer only (root, 0600) | reading the allowlisted private repos |
+| Module secrets | the deploy request or `PUT .../secrets`, then files in `/run/secrets` | whatever the module uses them for; never returned by the API |
+| `state.json`, `jobs/*.json` | the deployer, 0600 | the modules' records and job logs; no secret values |
+
+### Who may command it
+
+- No network listener. The API is HTTP/1.1 on `run/deployer.sock`, mode 0660, optionally a group shared with the hub
+  (`FD_SOCKET_GID`). The socket is made in a fresh directory only the deployer can enter, given its mode and group
+  there, and renamed into place, so no chmod or chown acts on a path someone turned into a link.
+  A live socket at start means another deployer runs; the new one refuses. A plain file is never deleted.
+- Every request carries `X-Hub-Deploy`, an EdDSA JWT. Checks in order: signature against `deploy.pub` (only EdDSA),
+  `aud` exactly `["deployer"]`, `iat`/`exp` at most 60 s apart and current within 5 s, `jti` present, `htm`, `htu`
+  (raw request target) and `bh` (sha256 of the body, constant time); only then is the `jti` recorded. Without a valid
+  token every path is 401, unknown ones included. Routing uses the raw path. `deploy.pub` is re-read when its size or
+  mtime changes.
+- Bodies are strict JSON (1 MiB). The hub can only ask for the operations of its API (`internal/deployapi`): it cannot change the allowlist,
+  pass build flags, run arbitrary containers, or read secret values or runtime logs.
+
+### The allowlist and the source
+
+- `data/deployer/allowlist.yaml`, changed only by `deployer allow add|remove|list` on the server and re-read on every
+  check. An entry is `host/owner/name@ref,ref` (e.g. `github.com/example/notes-module@main,release`); owner literal,
+  `*`/`?` only in the name; a damaged file allows nothing. **A name wildcard without refs is refused**; one
+  with refs is accepted with a warning.
+- **Commits come from allowed refs**. The old fetch by commit id pulled objects of the whole fork
+  network, so code written by anyone could be deployed under a pinned commit. Now a branch or tag request must be an
+  allowed ref and a commit must be reachable from one (`git merge-base --is-ancestor` over the allowed tips); the
+  fetch-by-id fallback is gone; every git command except the checkout runs with `GIT_NO_LAZY_FETCH=1`.
+- **Release tags are names, not grants**; the reachability rule is unchanged. A plan or a deploy may name a
+  release tag `vX.Y.Z` that is no allowed ref: the deployer resolves it in its clone of the bound repo (the repo's own
+  `refs/tags`, never a fork's), peels it to a commit and then requires that commit to be reachable from an allowed
+  ref, exactly as for a commit id, so a tag never brings in code a commit id could not. A deploy names the commit it
+  planned and stops if the tag names another one by then, and the manifest's version must be the tag's. Any other
+  unlisted tag stays refused. The release check lists the release tags an allowed ref reaches from the same kind of
+  clone (blobless, no checkout, no lazy fetches, the size watchdog, 45 s), at most two at once, cached per module for
+  a minute; a failure answers `unknown` with git's scrubbed message, and nothing logs a token or a URL with
+  credentials (the token travels as a header, the URL has none).
+- Repos are parsed strictly (`host/owner/name`, always `https://<repo>.git`); git runs with hooks off, only https
+  allowed, no redirects, no submodules, `fsckObjects`, no inherited config or environment but `PATH`, a partial
+  clone then a detached checkout of the exact commit, a watchdog that stops it over 200 MB or 20000 files (links and
+  directories count as files), and `.git` deleted afterwards. The GitHub token is sent only to `github.com` as an
+  environment-passed header, scrubbed from every output.
+- **A module id is bound to its repo**: a deploy from another repo is 409 before anything is
+  fetched, checked again at the swap; a removal with `data=keep` leaves a tombstone that keeps the binding. The only
+  way to move an id to another repo is to remove it with its data first.
+- **New deploys build the repo's root**: a plan or a deploy that names a directory is 400, at the hub and
+  again at the deployer, so no request picks which part of a repo runs under an id. The directory is no longer part
+  of the binding: a module deployed from a directory before (from a subdirectory such as `app`) moves to the root
+  of the same repo with its next deploy, and its start, rebuild and rollback keep using the directory its recorded
+  versions came from. This widens nothing the repo binding closes: the code still comes from the bound repo, at a commit of an
+  allowed ref, and anyone who can push there could change the directory's code as well; the families are told of the
+  new code (`module.deploy` with `prev_path`) as for any deploy.
+- `start` (also at boot) and `rollback` check the allowlist again; a repo removed from it can no longer start its
+  modules (running containers are not stopped; the supervisor still restarts a crashed one). They also check, in a
+  blobless clone without checkout (45 s), that an allowed ref still reaches the commit they would run, even when its
+  image exists, so dropping a ref from an entry stops its versions from starting or coming back by a rollback. Only a definite answer refuses: when the repo cannot be read, the job logs a warning and the existing
+  image starts, so an outage of the git host never keeps the modules down. At most two plans run at once (409
+  otherwise).
+
+### The module's files and the Dockerfile checks
+
+- A recorded module path (only versions deployed before the repo-root layout) is plain directory names, every segment a real
+  directory (no symlinks); `hub-module.yaml` and
+  `Dockerfile` are regular files of at most 64 KiB and 1 MiB. The plan runs `contract.Parse`, `Validate` and
+  `ValidateDockerfile`, the build restrictions, and a backstop for ids, ports and names (ids ending in `-db` are
+  refused). A deploy repeats them at the exact commit.
+- The Dockerfile is parsed as BuildKit parses it and refused for: a `# syntax=` other than `docker/dockerfile:1`;
+  `RUN --mount=type=secret|ssh`; `--network=host`; `--security` other than `sandbox`; any `--device`; a variable in
+  `--network` or a mount type; **remote `ADD` sources** (`http(s)://`, `git://`, `ssh://`, `git@`, `*.git`) and
+  `--keep-git-dir`. The two parsers (`build.CheckDockerfile` and
+  `contract.ValidateDockerfile`) are tested against each other; both also refuse an ADD source containing
+  `$`, a quote or a backslash (shell and JSON form), closing a variable bypass (a fuzz run of 9.25 million inputs found no
+  disagreement). The Dockerfile frontend is pinned by digest (`BUILDKIT_SYNTAX`), so a module cannot pick its own.
+- Base images (every `FROM` that is not `scratch` or an earlier stage) are read from the registry, every platform of
+  an index, and an image with `ONBUILD` triggers is refused. The deployer reads raw configs itself
+  (https only, public addresses only, digests verified, size caps). A `FROM` through a variable is refused.
+
+### Building: a builder of its own
+
+- Module builds run on their own BuildKit, a container `fh-modules` (`moby/buildkit`, pinned by digest) on the
+  network `fh-build`, reached by buildx's remote driver, never on the BuildKit inside dockerd. This keeps a
+  module build from writing into cache mounts that `docker compose build` of the hub and the deployer later read,
+  where planted code could end up in the deployer image (root on the host).
+- buildkitd runs with `--oci-worker-net=host` (its own network namespace on `fh-build`), `--cdi-disabled`, no
+  insecure entitlements (network.host, security.insecure, devices are never granted). The container itself is
+  privileged (accepted: a step that escapes BuildKit is root on the host, as it was inside dockerd),
+  with 2 GiB memory without swap, 2 CPUs, 1024 pids for all steps together, no ports or binds, and its state in a
+  volume. It is compared with that spec before every build and remade on any drift; the builder never runs without
+  its limits.
+- `fh-build` is accepted only where the firewall filters it: a bridge without IPv6 whose subnets lie in the module
+  pool. BuildKit's own fetches (ADD, git sources, image pulls) therefore leave from a pool address and fall under the
+  firewall, and the builder's loopback is its own.
+- **Cache mounts**: builds run one at a time, cache mounts are pruned before and after, and cache mount ids are
+  namespaced per module and commit. Because a step's layer-cache key leaves out its cache mounts, **a Dockerfile with
+  a cache mount is built with `--no-cache`** (a build could otherwise poison a victim's cached step); Dockerfiles
+  without cache mounts keep the layer cache.
+- The command is fixed and never carries `--secret`, `--ssh`, `--allow`, `--network`, `--build-context`,
+  `--add-host`, `--cache-to`, `--output` or `--push`; a build has 15 minutes.
+- After the build the image is checked: a numeric non-zero `Config.User`, at most 4 GB, `http.port/tcp` exposed;
+  the `family-hub.module` and `family-hub.commit` labels are the deployer's (the `--label` flags override the
+  Dockerfile's) and other `family-hub.*`, `com.docker.compose.*` and `com.docker.stack.*` labels are refused (a
+  module dressed as the compose service `hub` would otherwise receive `docker compose exec hub ...`); a `VOLUME`
+  other than `/data` and `/tmp` is refused. An existing image counts only when its labels name the module and the
+  whole commit.
+
+### Jobs, rebuilds and supervision of jobs
+
+- A deploy of the version that runs (the same commit from the same directory) is refused with 409, at the
+  request and again under the swap's lock: it would only rebuild and restart the module.
+- One job per module at a time (409). A job's log keeps only build and check output (never a container's own) and its
+  last 64 KiB, with secret values redacted whole-line (values under 4 characters are not). `state.json` and job
+  records are written atomically at 0600; a damaged `state.json` stops the deployer.
+- **Rebuilt images pass the sandbox**: a missing image at `start` or `rollback` is rebuilt, checked
+  and run through the sandbox, and a failure leaves the module `failed`.
+- **Only a checked image takes the module's tag**: a deploy or a rebuild builds under a tag of its own job
+  (`fh-mod-<id>:<commit12>-<job id>`), the image checks and the sandbox run on that image, and only then does
+  `fh-mod-<id>:<commit12>` move to it. A failed redeploy of the previous commit therefore leaves the image a rollback
+  uses as it was, and a failed rebuild leaves no image that a later start could run unchecked. The job's tag is
+  removed when it ends.
+- On start the runtime is reconciled before anything runs; a failed reconcile is retried and nothing starts until it
+  succeeds. On SIGTERM jobs are canceled and modules stopped within 90 s.
+- A module that crash-loops is shown `failed` (the jobs runner reads `Runtime.Crashing`: 3 restarts in 10 minutes).
+
+### The runtime profile: what a module gets and nothing else
+
+Every container of a module (main, each process, the sandbox) runs with: the image's numeric non-zero user; a
+read-only root and a tmpfs `/tmp` (`rw,noexec,nosuid,size=256m`); `cap_drop: ALL`, `no-new-privileges`, Docker's
+default seccomp and AppArmor, a private IPC namespace, no privileged mode, no devices or host namespaces; the
+manifest's limits within caps (memory 512m default and 2g cap, CPUs 1/2, PIDs 256/1024); `restart: no`; no published
+ports and no Docker socket; and exactly three mounts: `/data` (with `storage.volume`), the module's secrets at
+`/run/secrets` read-only, and `/run/hub` read-only, a directory that holds `identity.jwks`. The image's
+`HEALTHCHECK` is disabled; the process runs exactly the manifest's argv with the image's `ENTRYPOINT` cleared.
+Integration tests read all of it from inside a running module (`/proc/self/status`).
+
+- Every container and network carries `family-hub.module`, `family-hub.commit`, `family-hub.role` and
+  `family-hub.stack` (a random id in `data/deployer/runtime.json`). The runtime only removes or reuses what carries
+  its own stack id; a network with the right name but not this stack's is an error, never reused. Before a container
+  is made the image's module and commit labels must be the spec's.
+- **Networks.** `fh-mod-<id>`: a bridge with egress, IPv4 only, holding the module and the hub (the hub joins with
+  `GwPriority -1`, never to a database network). `fh-mod-<id>-db`: internal, holding the module and its database as
+  `db`. Each is a /24 of `FD_SUBNET_POOL` (10.231.0.0/16), recorded so a move recreates them. A network of this stack
+  outside the pool is refused at adoption with instructions. Recreating the hub container drops its
+  module networks; the runtime joins it again on Docker's start event and every 10 s. The deployer joins a module's
+  network only for the health wait, and has no network listener.
+- **Files.** `data/modules/<id>` is root's, 0755, so no process of the module's uid can swap its children for
+  symlinks; `data` (the image's user) and `db` (the database's user) below it are 0700. Secrets are
+  `data/deployer/secrets/<id>` 0700, files 0400, written by rename, names checked again. A new version running as
+  another user is given `/data` through an `os.Root`, so a symlink planted by the old version (which still runs during
+  a swap) never leads out. On Linux a deployer that is not root refuses to start anything.
+- **The hub's keys reach a module as the deployer's copy**. `data/hub` belongs to the hub's uid, and Docker
+  resolves a bind mount's source on the host at every container start, so no module mount has its source there. The
+  deployer reads `data/hub/keys/identity.jwks` through an `os.Root` of `data/hub` (nothing outside it), takes only a
+  regular file (no symlink, FIFO or directory; the opened file must be the one it checked) of at most 64 KiB that
+  parses as a key set with an Ed25519 key, and keeps its copy in `data/deployer/jwks/identity.jwks` (root's, 0444;
+  the directory 0755), which every module container mounts read-only as `/run/hub`. The path inside is
+  `/run/hub/identity.jwks`. The copy is renamed into place, so a running module sees each set whole, and it
+  is refreshed at every module start, deploy and rollback and in every supervisor round (10 s), so a rotation needs
+  no restart; a hub file that is refused keeps the last copy and is logged. The sandbox mounts its own signer's set the same way (0444).
+- **The KEK.** `HUB_KEK` (32 random bytes) is made once; a missing one next to existing data is an error, never a
+  new key (a silent rotation would make the data unreadable). Secret values never reach a log, error or step; a swap
+  hands every stored value, the KEK and the database URL to `Log.Redact`.
+- **Managed databases.** `mongo:8.0` and `postgres:17-alpine` by digest, on the internal database network only, with
+  their own numeric user, read-only root, `cap_drop: ALL`, `no-new-privileges`, 1 GB, 512 PIDs. The administrator's
+  password goes only into the database; the module gets its own user (Mongo `hub` with `readWriteAnyDatabase` and
+  `dbAdminAnyDatabase`, never users or cluster settings; Postgres role `hub`, `LOGIN CREATEDB`, no superuser).
+- **The sandbox.** A new version runs before the swap on an internal network of its own (no egress), with a fresh
+  tmpfs `/data`, a throwaway KEK and signer, a throwaway database and the stored values of its declared secrets,
+  never the real KEK or database. Only the conformance report reaches the job log. Everything is removed afterwards.
+- **Supervision.** Crashed containers restart with a backoff of 1 s up to 5 minutes; stopped and busy modules are
+  left alone; stop gives each container 30 s, the database last.
+
+### The firewall
+
+`deploy/firewall/fh-firewall.sh`, run by a one-shot helper container (host network, `NET_ADMIN` and `NET_RAW` only)
+from the deployer's image. A failure stops Reconcile and no module starts (fail closed).
+
+- Two chains of its own, `FAMILY-HUB` (first rule of `DOCKER-USER`, FORWARD) and `FAMILY-HUB-INPUT` (first rule of
+  `INPUT`), replaced in one `iptables-restore --noflush` transaction. Sources: the module pool, Docker's default
+  bridge (where `docker compose build` of the stack runs) and any stack network outside the pool.
+- New connections from those sources are dropped to the host itself and, routed, to 10/8, 172.16/12, 192.168/16,
+  169.254/16, 168.63.129.16 (Azure's host agent endpoint) and 100.64/10. Open stay: replies (`--ctdir REPLY`
+  only, so a connection a module opened while the firewall was gone ends at once), traffic bridged inside one
+  network, DNS to the resolvers Docker forwards to and to 168.63.129.16 (an Azure VM's resolver, which build steps on
+  the default bridge ask directly), and the public internet.
+- **It stays applied**: the supervisor re-applies it every 60 s; the helper writes only what is not
+  in place and reports `missing`, `changed` or `note`; a rule put in front of a jump is undone; if `iptables -F`
+  removed Docker's FORWARD jump the helper hooks `FAMILY-HUB` into FORWARD itself until Docker's returns.
+- **A re-apply that fails, fails closed**: the deployer pauses every running main and process container of
+  the stack and every container on the build network (Docker freezes their processes: they send nothing, and keep
+  their memory, files and networks), and pauses again whatever runs on each failed minute. Databases and sandboxes
+  keep running: their networks are internal. Until an apply succeeds the supervisor restarts nothing, no deploy,
+  rollback or start begins (409), and running modules show as failed, which the hub's module list and its
+  module-down alert see; a module stopped meanwhile is killed at once, since a stop's grace would unpause it. The
+  first apply that works, or the deployer's next start, unpauses them. The log says "the firewall is down" and,
+  after, "in place again".
+- **IPv6**: the default bridge's IPv6 subnets are sources with ip6tables rules (ULA, link-local,
+  NAT64 and the host are dropped, neighbour discovery passes); if a source has IPv6 and Docker's IPv6 `DOCKER-USER`
+  is absent the helper fails. Module, sandbox and build networks stay IPv4 only.
+- **Forged sources**: a packet that comes in on a stack bridge or docker0 with a source outside
+  its subnet is dropped first, so a `NET_RAW` build step on the default bridge cannot reach the host or the metadata
+  endpoint with a forged address.
+- **Docker 28.0.2 or later**: the rules match sources only. From 28.0.2 Docker itself drops a packet for a
+  container's address that does not come in through that container's bridge; install.sh refuses an older engine.
+- The backend is the one whose filter table holds Docker's `DOCKER-USER`; Docker's opt-in nftables backend has none
+  and the helper then fails. Integration tests prove every rule with positive controls (every blocked target is first
+  reached with the firewall removed).
+
+### Accepted or open
+
+Accepted:
+- buildkitd is privileged; its escape is root on the host. Disk of a single build is not bounded
+  (cache GC keeps it under 10 GB between builds).
+- A module's `/data` and its database have no disk cap, and nothing limits the size of what a module writes
+  there. Put `data/` on a filesystem of its own, or watch its free space.
+- A build or a deployed image is checked for size only after it is loaded (at most 4 GB). The tag of a build that
+  fails its checks or the sandbox is removed afterwards, but when that removal fails the space stays until the
+  module's next successful deploy prunes it. After a refused deploy, run `docker image prune` on the host.
+- A module image may run as any numeric non-zero uid, including 10001 (the hub's and cloudflared's uid), 999 or
+  70 (the uids of the database images): the image check does not forbid them. Allowlist only modules you trust as
+  much as the hub itself.
+- A module's egress is the whole public internet: the manifest's `egress` list is not enforced, and there is no
+  per-module egress filter.
+- `deploy.pub` is the root of trust: whoever can write `data/hub/keys/deploy.pub` can command the deployer; keep
+  `data/hub/keys` hub-owned and mounted read-only.
+- The deployer's own registry requests (ONBUILD check) leave from `fh-deploy`, which the firewall does not filter; the
+  public-address rule is their guard. For a `FROM` by tag a malicious registry could answer the deployer and
+  BuildKit differently; pin base images by digest (CONTRACT.md recommends it).
+- A step whose output depends on an unauthenticated download could in theory be poisoned by a parallel stage of
+  another module's build (NET_RAW in the builder's shared namespace); HTTPS and checksummed downloads are not
+  affected.
+- The static ADD rule is closed: both Dockerfile checks refuse an ADD source containing `$`, a quote or a
+  backslash, in shell and JSON form, so a source written through a variable no longer slips past. The real
+  protection stays the builder's network isolation; the static rule is the first line.
+
+Open:
+- **Refs must be protected on GitHub**: the deployer trusts the history of the listed refs, so
+  anyone who can push to a listed ref can get code deployed. Protect every listed ref as owner-only (INSTALL.md). Tags move; the default branch of an entry without refs is whoever
+  controls it. A history rewrite that drops a deployed commit from every allowed ref makes a rebuild, a start and a
+  rollback of it fail closed.
+- **Release tags should be protected too**: whoever can create or move a `v*` tag picks which reachable
+  commit the hub offers as the update and under which version (never an unreachable one: the reachability rule
+  holds). Protect `v*` with a tag ruleset that lets only the owner create, move or delete tags (INSTALL.md, "Updating
+  modules").
+- A firewall flush leaves up to 60 s without it; a table of its own in nftables would not be
+  touched by `iptables -F`. On a host with the legacy iptables backend a helper write could race with Docker's; a
+  rule put in front of Docker's FORWARD jump is not seen; IPv6 neighbours with global addresses and ARP on the
+  bridges are not filtered; the default bridge stays open inside itself (Docker's ICC).
+- DNS stays open to whichever resolvers Docker forwards to, even private ones.
+- A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
+  makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
+- `RUN --mount=type=cache` is a build-time warning only (not refused).
+
+## 6. The stack and install
+
+`cmd/hub`, `internal/httpx`, `internal/config`, `deploy/`.
+The request log, recovery, peer guard, body limit, server and SPA handler are MCP Gatekeeper's `httpsec`
+and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
+`tunnel/cloudflare`.
+
+### The HTTP front
+
+- Gin in release mode with recovery (a panic answers 500 and logs the stack, never the request). The request log
+  holds the method, the **route pattern**, status, size, duration and client address, never the raw path or query
+  (codes, states, transaction ids, invite tokens), headers, cookies or bodies. Bodies are capped at 2 MiB globally
+  (the gateway's 1 MiB stays the effective cap); no compression, no buffering, no `WriteTimeout` (SSE),
+  `ReadHeaderTimeout` 10 s. Gin's trusted proxies are off.
+- **The peer decides what a request may claim**: `httpx.peerGuard` runs first on every route. A
+  peer outside `FH_TRUSTED_PROXIES` (default `10.230.0.0/24`, the `fh-edge` subnet) loses `CF-Connecting-IP` and
+  `X-Forwarded-For`, so the client address is the TCP peer; a peer inside `FH_MODULE_POOL` (default `10.231.0.0/16`)
+  gets 403, since modules never call the hub. Config refuses a trusted range that overlaps the pool and values that
+  are not CIDRs. Residual: a module reaching the hub from an address outside the pool is not refused but is a
+  stranger (headers deleted); a wrong `FH_MODULE_POOL` loses the refusal.
+- **Proxy mode** (`FH_CLIENT_IP=x-forwarded-for`): after the peer guard, `httpx.forwardedFor` keeps only the
+  right-most hop of the last `X-Forwarded-For` line, the one the trusted proxy appended, so a proxy that adds its own
+  line (HAProxy) or appends to the client's (nginx's `$proxy_add_x_forwarded_for`) cannot be fooled by what the
+  client sent first. A hop that is not an IP address is dropped (the request counts as the proxy); a request from the
+  proxy without the header is logged once. A proxy that passes the client's header through without adding its own
+  hop still lets the client choose: INSTALL.md shows configs that set it. Tunnel and remote modes are unchanged.
+- No global COOP or CSP here: `internal/web` sets page headers (COOP `same-origin` except on `/consent`). Its CSP has
+  `worker-src 'none'`: the SPA registers no worker, so injected script could not register one. Only the mock preview of
+  `web/` (development) allows its own origin, for MSW. Every answer of the hub, JSON errors and refusals included,
+  carries `X-Content-Type-Options: nosniff`.
+- `FH_PUBLIC_URL` must be an https origin (http only for localhost) with a host name, since passkeys bind to it. The
+  Mongo connection string lives only in a file (`FH_MONGO_URI_FILE`).
+- The `store` is decorated so every audit entry carries its actor's name as it was (also inside transactions).
+
+### Admin commands
+
+All run over the admin socket (so whoever runs them is the operator). `rotate-identity` publishes before
+signing. `status` prints no secret. `admin.cloudflare.connect` is a system entry.
+
+### Cloudflare Tunnel
+
+Only the cloudflared CLI, no API token. The account certificate (`cert.pem`) exists only in a temporary HOME under the
+hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in `data/tunnel` (0700,
+files 0600). cloudflared gets three environment variables, never the hub's; the host name must match a strict pattern
+and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The login link goes to the
+operator's terminal only. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
+`/api/*`, `/oauth/*`, `/mcp/*` and `/.well-known/*`, with a `curl -I` check; the gateway's `no-store` is
+the first line, the rule the second. A manual dashboard step.
+
+### The stack (`deploy/`)
+
+- No published ports in tunnel mode; proxy mode publishes `127.0.0.1:${FH_PORT}` only. `fh-core` (hub and Mongo) is
+  `internal: true`; modules never join `fh-edge` or `fh-core`; the deployer sits on `fh-deploy` (git egress) with no
+  listener. The three OAuth switches are passed to the hub from `.env`.
+- hub: uid 10001, read-only root, tmpfs `/tmp` (noexec, nosuid), `cap_drop: ALL`, `no-new-privileges`, distroless
+  image. cloudflared: hub's uid, read-only root, no capabilities, `data/tunnel` read-only.
+- Memory and pids limits: hub 256 MiB and 256 pids, Mongo 2 GiB and 512, deployer 1 GiB and 256, cloudflared 256 MiB
+  and 128, so a runaway service is stopped by its own limit, not by the host's OOM killer. Live use is a fraction of
+  these (hub about 16 MiB, Mongo about 330 MiB).
+- Mongo: read-only root with a tmpfs `/tmp`, `cap_drop: ALL` and `no-new-privileges`. Its entrypoint starts as root, so
+  it keeps `CHOWN`, `DAC_OVERRIDE` and `FOWNER` (the ownership of `/data/db`) and `SETUID` and `SETGID` (the switch to
+  the mongodb user); mongod itself runs with no capabilities. `--auth` with a replica-set keyfile (0400); the root user
+  is used only by the health check, whose script (`rs-health.js`) signs in with the password from the container's
+  environment, so it is never on a command line; the hub has its own `readWrite` user on `familyhub`; its
+  connection string is `data/hub/mongo.uri` (0600).
+- deployer: root (it holds the Docker socket), read-only root, `no-new-privileges`, tmpfs HOME. It mounts the whole
+  stack, `.env` included, to find its own host path; that is why the stack folder must stay root-only.
+- `install.sh`: `umask 077`; `.env` 0600; passwords from `/dev/urandom`; `.env.example` ships the Mongo passwords
+  empty, so a `.env` copied from it does not start (compose refuses them). The GitHub token enters git through
+  `GIT_CONFIG_*` environment variables as an HTTP header (never a URL, argument or `.git/config`), is kept only in
+  `data/deployer/github-token` (root, 0600) and later read by a credential helper; it is optional (only private
+  module repos need it), and INSTALL.md asks for a fine-grained one, Contents read-only on those repos, with an expiry. `run/` is `root:10001` 0750.
+  It checks out the hub's latest release tag `vX.Y.Z`, not the tip of `main`, unless `--ref` names another.
+  Files inside a folder a container's user owns (`data/hub/mongo.uri`, the Mongo keyfile) are written and chmodded
+  as that user through `setpriv`, never by root, and a symlink there stops the script.
+  Images are pinned by tag and digest; build contexts exclude `.git`, `node_modules`, `run`, and env files and `data`
+  directories at any depth. The web build runs `npm ci --ignore-scripts`.
+  The hub and deployer Dockerfiles carry no BuildKit cache mounts.
+- Moving or backing up the folder copies every secret: the archive is made under `umask 077` (root's alone), every
+  copy that leaves the host is encrypted, the move keeps it in `/root` on both servers and deletes it there, and
+  `tar --numeric-owner` keeps the owners (INSTALL.md). The install clone goes into a new `mktemp -d` folder.
+
+### CI and dependencies
+
+- The workflow has `contents: read` only. Every action is pinned by full commit SHA (the version in a comment), and
+  checkout keeps no token (`persist-credentials: false`). Dependabot proposes weekly updates for Go (the root and
+  `examples/hello`), npm (`web`) and the actions; each is reviewed like code.
+- CI installs the web dependencies with `npm ci --ignore-scripts`, runs `npm audit --omit=dev`, and runs govulncheck
+  on the root module and on both nested modules.
+- `.github/scripts/check-gatekeeper-pin.sh` fails the build when the commit of `@devxpro/mcp-gatekeeper-ui` in
+  `web/package-lock.json` is not the commit of the mcp-gatekeeper tag in `go.mod` (resolved on the public repo): the
+  SPA's sign-in and consent screens must come from the release the hub embeds. `go.mod` must name mcp-gatekeeper by a
+  release tag `vX.Y.Z` (a pseudo-version fails) and must not `replace` it: a commit of a fork can carry the
+  upstream's name, a tag only exists on the upstream repo.
+
+### Open
+
+- `docker compose up` that recreates the hub container drops its `fh-mod-<id>` networks until the supervisor joins it
+  again (Docker's start event, or at most 10 s).
+- The cloudflared container retries until `config.yml` exists (Docker's back-off, up to a minute).
+- The hub's release tags are not signed and nothing verifies them: whoever can create or move a `v*` tag in its repo
+  picks what install.sh and an upgrade run. Protect `v*` there as for the modules.
+
+## 7. Modules
+
+Modules are third-party code the superadmin chooses to run. The hub and the deployer constrain them (sections 3 and 5:
+the identity token, the gateway, the sandbox profile, the firewall); what a module does inside its own container is its
+author's responsibility. [CONTRACT.md](CONTRACT.md) lists what a module must do: verify the hub-signed identity token on
+every request but `GET /healthz`, keep each family's data apart by the token's account claim, keep secrets and setup
+values out of logs (and, as recommended, encrypt them at rest under a per-account key), delete a family's data on `DELETE /hub/v1/account`, and declare the hosts they
+talk to (`egress`, documentation only: the hub does not enforce it).
+
+### Accepted or open
+
+- **Isolation between families inside one module rests on that module's code and keys**, not on the hub: a module that
+  serves several families holds the data of all of them (the host's root reads everything, as everywhere).
+- A module that runs a browser or parses untrusted files can be attacked through them; the sandbox profile and the
+  firewall (private ranges, the host and other modules are blocked; the public internet is not) limit what a
+  compromised module can reach, not what it can read of its own data.
+- `docs/snippets/verify.py` and `verify.rb` check the same things as the Go verifier, including the app rules (`clt` and
+  `app` with `scp` `app`) and the public sub-path's `X-Hub-Public`; a module written without them knows neither.
+
+## 8. What to read next
+
+- The module contract: [CONTRACT.md](CONTRACT.md). Installing and operating the stack: [INSTALL.md](INSTALL.md).
+- How the suites are run: [TESTING.md](TESTING.md). The web app's design: [DESIGN.md](DESIGN.md).

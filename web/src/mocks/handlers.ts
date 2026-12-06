@@ -1,0 +1,1082 @@
+// MSW handlers for the whole hub API the SPA uses: docs/SECURITY.md §4 (auth, account, superadmin) and the consent API
+// of §5.5. They follow the real rules where the SPA can see them: sessions, the CSRF header, owner and superadmin
+// marks, step-up, invites that expire and are used once, one-time consent transactions, and deployer jobs that
+// move step by step.
+
+import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey } from '@devxpro/mcp-gatekeeper-ui'
+import { delay, http, HttpResponse } from 'msw'
+import type { AccountModule, AdminModule, FHAccount, Job, JobStep, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
+import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
+
+// ---------------------------------------------------------------- state
+
+const DB_KEY = 'fh.mock.db'
+let db: MockState = seed('default', false)
+
+/** configureFromUrl seeds a scenario from `?mock=` (and `?slow=1`), or keeps the state of this tab. */
+export function configureFromUrl() {
+  const q = new URLSearchParams(window.location.search)
+  const asked = q.get('mock')
+  let saved: MockState | null
+  try {
+    saved = JSON.parse(sessionStorage.getItem(DB_KEY) ?? 'null') as MockState | null
+  } catch {
+    saved = null
+  }
+  const scenario = (SCENARIOS as readonly string[]).includes(asked ?? '') ? (asked as Scenario) : undefined
+  const slow = q.has('slow') ? q.get('slow') !== '0' : (saved?.slow ?? false)
+  if (saved && (!scenario || scenario === saved.scenario)) {
+    db = { ...saved, slow }
+  } else {
+    db = seed(scenario ?? 'default', slow)
+  }
+  save()
+}
+
+function save() {
+  sessionStorage.setItem(DB_KEY, JSON.stringify(db))
+}
+
+const ms = (fast: number) => (db.slow ? fast * 6 : fast)
+/** The step-up window of internal/auth: a sign-in or a fresh passkey assertion. */
+const STEP_UP_MS = 5 * 60_000
+const rand = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('')
+const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const randomB64 = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)))
+const nowIso = () => new Date().toISOString()
+const auditId = () => (Date.now().toString(16) + rand(8)).padEnd(24, '0').slice(0, 24)
+
+// ---------------------------------------------------------------- answers
+
+function fail(status: number, error: string, message: string, extra: Record<string, unknown> = {}) {
+  return HttpResponse.json({ error, message, ...extra }, { status })
+}
+
+const noContent = () => new HttpResponse(null, { status: 204 })
+
+async function body<T>(request: Request): Promise<T> {
+  try {
+    return (await request.json()) as T
+  } catch {
+    return {} as T
+  }
+}
+
+function viewer(): MPerson | undefined {
+  return db.session ? db.people.find((p) => p.id === db.session) : undefined
+}
+
+type Guard = Response | undefined
+
+/** guard applies the rules of §5.2 and §5.9: the CSRF header on writes, a session, the owner and superadmin marks, step-up. */
+function guard(request: Request, need: { owner?: boolean; superadmin?: boolean; stepUp?: boolean; session?: boolean } = {}): Guard {
+  if (request.method !== 'GET' && request.headers.get('X-Family-Hub') !== '1') return fail(403, 'forbidden', 'missing X-Family-Hub header')
+  if (need.session === false) return undefined
+  const v = viewer()
+  if (!v) return fail(401, 'no_session', 'no session')
+  if (need.superadmin && !v.superadmin) return fail(403, 'forbidden', 'superadmin only')
+  if (need.owner && v.role !== 'owner') return fail(403, 'forbidden', 'owner only')
+  if (need.stepUp && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'this needs a fresh passkey')
+  return undefined
+}
+
+function audit(action: string, extra: { account?: string; target?: string; detail?: Record<string, string> } = {}) {
+  db.audit.unshift({ id: auditId(), at: nowIso(), actor: db.session ?? undefined, action, ip: '203.0.113.7', ...extra })
+}
+
+function me(v: MPerson): Me {
+  const a = db.accounts.find((x) => x.id === v.account)
+  return {
+    person: { id: v.id, name: v.name, role: v.role, superadmin: v.superadmin },
+    account: { id: v.account, name: a?.name ?? '' },
+    step_up_until: db.stepUpUntil > Date.now() ? new Date(db.stepUpUntil).toISOString() : null,
+  }
+}
+
+function visibleTo(accountId: string) {
+  return db.modules.filter((m) => m.visibility.all || m.visibility.accounts.includes(accountId))
+}
+
+function switchOf(accountId: string, moduleId: string) {
+  let s = db.switches.find((x) => x.account === accountId && x.module === moduleId)
+  if (!s) {
+    s = { account: accountId, module: moduleId, enabled: false, set: {}, healthy: true }
+    db.switches.push(s)
+  }
+  return s
+}
+
+function configured(accountId: string, moduleId: string) {
+  const m = db.modules.find((x) => x.id === moduleId)
+  const s = switchOf(accountId, moduleId)
+  const required = (m?.manifest.setup ?? []).filter((f) => f.required)
+  return required.every((f) => s.set[f.key]) && !s.error
+}
+
+function accountModule(accountId: string, moduleId: string): AccountModule {
+  const m = db.modules.find((x) => x.id === moduleId)
+  const s = switchOf(accountId, moduleId)
+  return {
+    id: moduleId,
+    name: m?.manifest.name ?? moduleId,
+    description: m?.manifest.description ?? '',
+    enabled: s.enabled,
+    configured: configured(accountId, moduleId),
+    healthy: s.healthy && m?.state === 'running',
+    mcp_url: `${window.location.origin}/mcp/${moduleId}`,
+  }
+}
+
+function account(accountId: string): FHAccount {
+  const a = db.accounts.find((x) => x.id === accountId)
+  const v = viewer()
+  return {
+    id: accountId,
+    name: a?.name ?? '',
+    members: db.people
+      .filter((p) => p.account === accountId)
+      .map((p) => ({ id: p.id, name: p.name, role: p.role, joined_at: p.joined_at, you: p.id === v?.id })),
+    invites: db.invites
+      .filter((i) => i.account === accountId && i.kind === 'member' && !i.used && new Date(i.expires_at).getTime() > Date.now())
+      .map((i) => ({ id: i.id, name: i.name, expires_at: i.expires_at })),
+    modules: visibleTo(accountId).map((m) => accountModule(accountId, m.id)),
+  }
+}
+
+function enabledFor(accountId: string, moduleId: string) {
+  return visibleTo(accountId).some((m) => m.id === moduleId) && switchOf(accountId, moduleId).enabled && db.modules.some((m) => m.id === moduleId && m.state !== 'failed')
+}
+
+/** grantOf is the person's active grant of the transaction's client and module, which approve reuses. */
+function grantOf(v: MPerson, t: MockState['txns'][number]) {
+  return db.grants.find((x) => x.person === v.id && x.module === t.module && x.assistant === t.assistant && x.client_name === t.client_name)
+}
+
+/** The words of the 403 when the transaction cookie of this browser does not match. */
+const FOREIGN_TXN = 'this connection was started in another browser; start connecting from the assistant again'
+
+function auditOut(list: MockState['audit'], url: URL): AuditEntry[] {
+  const before = url.searchParams.get('before')
+  const limit = Number(url.searchParams.get('limit') ?? 50) || 50
+  const sorted = [...list].sort((a, b) => (a.id < b.id ? 1 : -1))
+  const from = before ? sorted.findIndex((e) => e.id < before) : 0
+  return (from < 0 ? [] : sorted.slice(from, from + limit)).map((e) => ({
+    id: e.id,
+    at: e.at,
+    action: e.action,
+    actor: e.actor ?? null,
+    actor_name: e.actor ? db.people.find((p) => p.id === e.actor)?.name : undefined,
+    target: e.target,
+    detail: e.detail ?? null,
+    ip: e.ip,
+  }))
+}
+
+// ---------------------------------------------------------------- WebAuthn options a virtual authenticator can sign
+
+// The hub answers {"options": <publicKey options>} (the inner part of go-webauthn's CredentialCreation/Assertion).
+function creationOptions(name: string) {
+  return {
+    rp: { name: 'Family Hub', id: window.location.hostname },
+    user: { id: randomB64(16), name: name || 'person', displayName: name || 'person' },
+    challenge: randomB64(32),
+    pubKeyCredParams: [
+      { type: 'public-key', alg: -7 },
+      { type: 'public-key', alg: -257 },
+    ],
+    timeout: 60000,
+    authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+    attestation: 'none',
+  }
+}
+
+function requestOptions() {
+  return { challenge: randomB64(32), rpId: window.location.hostname, timeout: 60000, userVerification: 'required', allowCredentials: [] }
+}
+
+// ---------------------------------------------------------------- jobs
+
+const STEPS: Record<string, string[]> = {
+  deploy: ['fetch', 'build', 'sandbox', 'swap'],
+  rollback: ['rollback', 'start'],
+  start: ['start'],
+  stop: ['stop'],
+  remove: ['stop', 'remove'],
+  wipe: ['wipe'],
+}
+
+function startJob(module: string, kind: string, effect: MJob['effect'], failAt?: string): Job {
+  const job: MJob = { id: `job_${rand(8)}`, module, kind, steps: STEPS[kind] ?? [kind], started: Date.now(), effect, fail: failAt }
+  db.jobs.push(job)
+  return jobOut(job)
+}
+
+const STEP_MS = 1100
+
+function jobOut(j: MJob): Job {
+  const per = ms(STEP_MS)
+  const elapsed = Date.now() - j.started
+  const failIndex = j.fail ? j.steps.indexOf(j.fail) : -1
+  const current = Math.floor(elapsed / per)
+  const finished = failIndex >= 0 ? current > failIndex : current >= j.steps.length
+  const failed = finished && failIndex >= 0
+  if (finished && !failed && !j.applied) apply(j)
+  // The deployer's step words: queued, running, succeeded, failed; after a failure the rest stay queued.
+  const steps: JobStep[] = j.steps.map((name, i) => {
+    let state = 'queued'
+    if (i < current) state = 'succeeded'
+    if (i === current) state = 'running'
+    if (failed && i === failIndex) state = 'failed'
+    if (failed && i > failIndex) state = 'queued'
+    if (finished && !failed) state = 'succeeded'
+    return { name, state, ...(state === 'failed' ? { detail: 'tools/list does not match the manifest' } : {}) }
+  })
+  const lines = [`#1 [internal] load build definition from Dockerfile`, `#2 [internal] load metadata for gcr.io/distroless/static:nonroot`]
+  if (current >= 2 || finished) lines.push('#9 exporting to image', `#9 naming to fh-mod-${j.module}:${commitOf(j.module).slice(0, 12)} done`)
+  if (failed) lines.push('conformance: tools/list: "status" is in the manifest but not served', 'sandbox: the module failed its checks; the old version keeps running')
+  return {
+    id: j.id,
+    module: j.module,
+    kind: j.kind,
+    state: finished ? (failed ? 'failed' : 'succeeded') : elapsed < 300 ? 'queued' : 'running',
+    steps,
+    log_tail: j.kind === 'deploy' ? lines.join('\n') : '',
+    started_at: new Date(j.started).toISOString(),
+    ...(finished ? { finished_at: new Date(j.started + per * (failed ? failIndex + 1 : j.steps.length)).toISOString() } : {}),
+  }
+}
+
+function apply(j: MJob) {
+  j.applied = true
+  const m = db.modules.find((x) => x.id === j.module)
+  const e = j.effect
+  if (e.type === 'deploy') {
+    if (m) {
+      m.prev_commit = m.commit
+      m.prev_tag = m.tag
+      m.commit = e.commit
+      m.tag = e.tag
+      m.repo = e.repo
+      m.path = e.path
+      m.manifest = e.manifest
+      m.state = 'running'
+      m.deployed_at = nowIso()
+    } else {
+      db.modules.push({ id: j.module, repo: e.repo, path: e.path, commit: e.commit, tag: e.tag, state: 'running', deployed_at: nowIso(), visibility: { all: false, accounts: [] }, manifest: e.manifest })
+    }
+    audit('module.deploy', { target: j.module })
+  } else if (e.type === 'state' && m) {
+    m.state = e.to
+    audit(e.to === 'running' ? 'module.start' : 'module.stop', { target: j.module })
+  } else if (e.type === 'rollback' && m) {
+    if (m.prev_commit) {
+      const { commit, tag } = m
+      m.commit = m.prev_commit
+      m.tag = m.prev_tag
+      m.prev_commit = commit
+      m.prev_tag = tag
+    }
+    m.state = 'running'
+    m.deployed_at = nowIso()
+    audit('module.rollback', { target: j.module })
+  } else if (e.type === 'remove') {
+    db.modules = db.modules.filter((x) => x.id !== j.module)
+    db.grants = db.grants.filter((g) => g.module !== j.module)
+    if (e.wipe) db.switches = db.switches.filter((s) => s.module !== j.module)
+    audit('module.remove', { target: j.module })
+  } else if (e.type === 'wipe') {
+    // The kept data is erased: the families lose their switch rows and are free to delete themselves.
+    db.switches = db.switches.filter((s) => s.module !== j.module)
+    audit('module.remove.done', { target: j.module })
+  }
+  save()
+}
+
+function adminModule(m: MockState['modules'][number]): AdminModule {
+  return {
+    id: m.id,
+    name: m.manifest.name,
+    version: m.manifest.version,
+    repo: m.repo,
+    path: m.path,
+    commit: m.commit,
+    ...(m.tag ? { tag: m.tag } : {}),
+    state: m.state,
+    deployed_at: m.deployed_at,
+    visibility: m.visibility,
+    enabled_in: db.switches.filter((s) => s.module === m.id && s.enabled).length,
+    secrets: m.manifest.secrets ?? [],
+  }
+}
+
+/** RELEASE_TAG is a release tag vX.Y.Z; VERSION is X.Y.Z. Both strict, as the deployer reads them. */
+const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+
+/**
+ * An entry is `host/owner/name[@ref,ref]`: the repo part is compared without refs, and no `@` means the default branch
+ * only. A release tag needs no entry of its own: the deployer checks that an allowed ref reaches its commit.
+ */
+function matchAllow(entry: string, repo: string, ref: string) {
+  const [pattern, refs] = entry.split('@', 2)
+  const r = repo.toLowerCase()
+  const p = pattern.toLowerCase()
+  const repoOk = p.endsWith('/*') ? r.startsWith(p.slice(0, -1)) : p === r
+  return repoOk && (RELEASE_TAG.test(ref) || (refs ? refs.split(',') : ['main']).includes(ref))
+}
+
+/** above reports whether version a is higher than version b; both are X.Y.Z. */
+function above(a: string, b: string) {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+
+/**
+ * release is the deployer's release check of a module: the highest tag of RELEASES against what runs, or the
+ * head of main for a repo without releases. In the "trouble" scenario the deployer cannot read GitHub.
+ */
+function release(m: MockState['modules'][number]): ModuleRelease {
+  const installed: ReleaseRef = { commit: m.commit, ...(m.tag ? { tag: m.tag } : {}), version: m.manifest.version }
+  const base = { module: m.id, installed, checked_at: nowIso() }
+  if (db.scenario === 'trouble') return { ...base, state: 'unknown', update: false, message: 'git clone: unable to access https://github.com/' }
+  const tags = RELEASES[m.repo] ?? []
+  installed.tag ??= tags.find((r) => r.commit === m.commit)?.tag
+  if (tags.length === 0) {
+    const head = commitOf(`${m.repo}@main`)
+    return { ...base, state: 'no_releases', update: head !== m.commit, latest: { commit: head, branch: 'main' } }
+  }
+  const latest = tags[0]
+  const version = latest.tag.slice(1)
+  const update = latest.commit !== m.commit && (!VERSION.test(m.manifest.version) || above(version, m.manifest.version))
+  return {
+    ...base,
+    state: update ? 'update' : 'latest',
+    update,
+    latest: { commit: latest.commit, tag: latest.tag, version, url: `https://${m.repo}/releases/tag/${latest.tag}` },
+  }
+}
+
+/** Modules with switch rows but no registry entry: not installed, the families' data is kept. */
+function keptModules() {
+  const ids = new Set(db.switches.map((s) => s.module).filter((id) => !db.modules.some((m) => m.id === id)))
+  return [...ids].sort().map((id) => ({ id, kept_in: new Set(db.switches.filter((s) => s.module === id).map((s) => s.account)).size }))
+}
+
+/** ROOT_ONLY is the hub's refusal of a module path: a module is always its repo's root. */
+const ROOT_ONLY = "invalid: path must be empty: a module's hub-module.yaml and Dockerfile are at its repo's root"
+
+function plan(repo: string, ref: string): PlanResponse {
+  const allowed = db.allowlist.some((e) => matchAllow(e, repo, ref))
+  if (!allowed) {
+    return {
+      allowed: false,
+      commit: '',
+      manifest: { contract: 0, id: '', name: '', description: '', version: '', http: { port: 0, health: '', mcp: '' }, tools: null, storage: { volume: false } },
+      problems: [{ code: 'allowlist', message: `${repo} is not in the allowlist`, fatal: true }],
+    }
+  }
+  const manifest = KNOWN[repo] ?? genericManifest(repo)
+  const problems: PlanResponse['problems'] = []
+  if (!KNOWN[repo]) problems.push({ code: 'egress.host', message: 'egress api.example.com: the module reaches the internet', fatal: false })
+  if (ref === 'broken') problems.push({ code: 'manifest.tools', message: 'tools: at least one tool is required', fatal: true })
+  if (RELEASE_TAG.test(ref)) {
+    // A release is the manifest of its version at the tag's commit.
+    const rel = (RELEASES[repo] ?? []).find((r) => r.tag === ref)
+    if (!rel) return { allowed: true, commit: '', manifest, problems: [{ code: 'source.ref', message: `ref not found: ${repo} has no tag ${ref}`, fatal: true }] }
+    return { allowed: true, commit: rel.commit, tag: ref, manifest: { ...manifest, version: ref.slice(1) }, problems }
+  }
+  return { allowed: true, commit: commitOf(`${repo}@${ref}`), manifest, problems }
+}
+
+// ---------------------------------------------------------------- handlers
+
+export const handlers = [
+  // ------------------------------------------------ auth
+  http.get('/api/me', async () => {
+    await delay(ms(150))
+    const v = viewer()
+    if (!v) return fail(401, 'no_session', 'no session')
+    return HttpResponse.json(me(v))
+  }),
+
+  http.post('/api/auth/token', async ({ request }) => {
+    await delay(ms(400))
+    const g = guard(request, { session: false })
+    if (g) return g
+    const { token } = await body<{ token?: string }>(request)
+    const inv = db.invites.find((i) => i.token === token && !i.used && new Date(i.expires_at).getTime() > Date.now())
+    if (!inv) return fail(404, 'not_found', 'invalid or expired token')
+    const accountName = inv.account ? db.accounts.find((a) => a.id === inv.account)?.name : undefined
+    return HttpResponse.json({ kind: inv.kind, name: inv.name, ...(accountName ? { account_name: accountName } : {}) })
+  }),
+
+  http.post('/api/auth/register/begin', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request, { session: false })
+    if (g) return g
+    const b = await body<{ token?: string; name?: string; account_name?: string }>(request)
+    const inv = db.invites.find((i) => i.token === b.token && !i.used && new Date(i.expires_at).getTime() > Date.now())
+    if (!inv) return fail(404, 'not_found', 'invalid or expired token')
+    if (!b.name?.trim()) return fail(400, 'invalid', 'name is required')
+    if (inv.kind !== 'member' && !b.account_name?.trim()) return fail(400, 'invalid', 'account_name is required')
+    db.pending = { token: inv.token, name: b.name.trim(), account_name: b.account_name?.trim() }
+    save()
+    return HttpResponse.json({ options: creationOptions(b.name.trim()) })
+  }),
+
+  http.post('/api/auth/register/finish', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { session: false })
+    if (g) return g
+    const p = db.pending
+    const inv = p && db.invites.find((i) => i.token === p.token && !i.used)
+    if (!p || !inv) return fail(404, 'not_found', 'invalid or expired token')
+    let accountId = inv.account
+    if (inv.kind === 'setup') {
+      accountId = `acc_${rand()}`
+      db.accounts.push({ id: accountId, name: p.account_name ?? '', created_at: nowIso() })
+    } else if (inv.kind === 'owner' && p.account_name) {
+      const a = db.accounts.find((x) => x.id === accountId)
+      if (a) a.name = p.account_name
+    }
+    const person: MPerson = {
+      id: `per_${rand()}`,
+      account: accountId ?? '',
+      name: p.name,
+      role: inv.kind === 'member' ? 'member' : 'owner',
+      superadmin: inv.kind === 'setup',
+      joined_at: nowIso(),
+    }
+    db.people.push(person)
+    db.passkeys.push({ id: `pk_${rand()}`, person: person.id, name: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Mac', created_at: nowIso(), last_used_at: nowIso() })
+    inv.used = true
+    db.pending = undefined
+    db.session = person.id
+    // A fresh registration counts as step-up for 5 minutes (internal/auth newSession), like a sign-in.
+    db.stepUpUntil = Date.now() + STEP_UP_MS
+    audit(inv.kind === 'member' ? 'auth.join' : 'auth.register', { account: accountId })
+    save()
+    const m = me(person)
+    return HttpResponse.json({ person: m.person, account: m.account })
+  }),
+
+  http.post('/api/auth/login/begin', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { session: false })
+    if (g) return g
+    return HttpResponse.json({ options: requestOptions() })
+  }),
+
+  http.post('/api/auth/login/finish', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { session: false })
+    if (g) return g
+    // The mock does not verify signatures: any assertion signs in the first person with a passkey.
+    const owner = db.people.find((p) => db.passkeys.some((k) => k.person === p.id))
+    if (!owner) return fail(400, 'invalid', 'unknown passkey')
+    db.session = owner.id
+    // Signing in counts as step-up for 5 minutes: a connector added right after it is still one click.
+    db.stepUpUntil = Date.now() + STEP_UP_MS
+    audit('auth.login', { account: owner.account })
+    save()
+    const m = me(owner)
+    return HttpResponse.json({ person: m.person, account: m.account })
+  }),
+
+  http.post('/api/auth/stepup/begin', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request)
+    if (g) return g
+    return HttpResponse.json({ options: requestOptions() })
+  }),
+
+  http.post('/api/auth/stepup/finish', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    db.stepUpUntil = Date.now() + STEP_UP_MS
+    audit('auth.stepup', { account: viewer()?.account })
+    save()
+    return HttpResponse.json({ step_up_until: new Date(db.stepUpUntil).toISOString() })
+  }),
+
+  http.post('/api/auth/logout', async ({ request }) => {
+    await delay(ms(120))
+    const g = guard(request, { session: false })
+    if (g) return g
+    db.session = null
+    db.stepUpUntil = 0
+    save()
+    return noContent()
+  }),
+
+  http.get('/api/me/passkeys', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const list: Passkey[] = db.passkeys
+      .filter((k) => k.person === db.session)
+      .map((k) => ({ id: k.id, name: k.name, created_at: k.created_at, last_used_at: k.last_used_at ?? null }))
+    return HttpResponse.json(list)
+  }),
+
+  http.post('/api/me/passkeys/begin', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    return HttpResponse.json({ options: creationOptions(viewer()?.name ?? '') })
+  }),
+
+  http.post('/api/me/passkeys/finish', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    const n = db.passkeys.filter((k) => k.person === db.session).length + 1
+    const pk = { id: `pk_${rand()}`, person: db.session ?? '', name: `Passkey ${n}`, created_at: nowIso() }
+    db.passkeys.push(pk)
+    audit('auth.passkey.add', { account: viewer()?.account })
+    save()
+    return HttpResponse.json({ id: pk.id, name: pk.name, created_at: pk.created_at, last_used_at: null }, { status: 201 })
+  }),
+
+  http.patch('/api/me/passkeys/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const pk = db.passkeys.find((k) => k.id === params.id && k.person === db.session)
+    if (!pk) return fail(404, 'not_found', 'no such passkey')
+    const { name } = await body<{ name?: string }>(request)
+    if (!name?.trim()) return fail(400, 'invalid', 'name is required')
+    pk.name = name.trim()
+    save()
+    return HttpResponse.json({ id: pk.id, name: pk.name, created_at: pk.created_at, last_used_at: pk.last_used_at ?? null })
+  }),
+
+  http.delete('/api/me/passkeys/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    const mine = db.passkeys.filter((k) => k.person === db.session)
+    if (!mine.some((k) => k.id === params.id)) return fail(404, 'not_found', 'no such passkey')
+    if (mine.length <= 1) return fail(409, 'conflict', 'the last passkey cannot be deleted')
+    db.passkeys = db.passkeys.filter((k) => k.id !== params.id)
+    // The person's other sessions end with it; this browser gets a fresh cookie (the mock has one session).
+    audit('auth.passkey.delete', { account: viewer()?.account })
+    save()
+    return noContent()
+  }),
+
+  // «Выйти на других устройствах»: ends every other session of the person.
+  http.post('/api/me/sessions/revoke', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    audit('auth.sessions.revoke', { account: viewer()?.account })
+    save()
+    return noContent()
+  }),
+
+  // ------------------------------------------------ consent
+  http.get('/api/oauth/txn/:txn', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const t = db.txns.find((x) => x.id === params.txn && !x.used)
+    const m = t && db.modules.find((x) => x.id === t.module)
+    if (!t || !m) return fail(404, 'not_found', 'no such transaction')
+    if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
+    if (!enabledFor(v.account, m.id)) return fail(403, 'forbidden', 'the module is not on for your account')
+    const a = db.accounts.find((x) => x.id === v.account)
+    const out: ConsentTxn = {
+      assistant: t.assistant,
+      client_name: t.client_name,
+      redirect_host: new URL(t.redirect_uri).host,
+      resource: {
+        id: m.id,
+        name: m.manifest.name,
+        description: m.manifest.description,
+        tools: (m.manifest.tools ?? []).map((x) => ({ name: x.name, title: x.title, access: x.access })),
+      },
+      account: { id: v.account, name: a?.name ?? '' },
+      already_granted: !!grantOf(v, t),
+      started_from: t.started_from,
+      client_kind: t.client_kind,
+    }
+    return HttpResponse.json(out)
+  }),
+
+  http.post('/api/oauth/txn/:txn/:answer', async ({ request, params }) => {
+    await delay(ms(400))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const t = db.txns.find((x) => x.id === params.txn && !x.used)
+    if (!t || (params.answer !== 'approve' && params.answer !== 'deny')) return fail(404, 'not_found', 'no such transaction')
+    if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
+    if (!enabledFor(v.account, t.module)) return fail(403, 'forbidden', 'the module is not on for your account')
+    const approve = params.answer === 'approve'
+    // FH_CONSENT_STEPUP=stepup: a NEW grant needs a fresh passkey; reusing the person's grant of this client does not.
+    if (approve && !grantOf(v, t) && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'approving a new connection needs a fresh passkey')
+    t.used = true
+    const iss = encodeURIComponent(window.location.origin)
+    let url: string
+    if (approve) {
+      if (!grantOf(v, t)) {
+        db.grants.push({ grant_id: `grt_${rand()}`, account: v.account, person: v.id, module: t.module, assistant: t.assistant, client_name: t.client_name, created_at: nowIso() })
+        audit('oauth.grant.create', { account: v.account, target: t.module, detail: { assistant: t.assistant } })
+      }
+      url = `${t.redirect_uri}?code=c_${rand(16)}&state=${t.state}&iss=${iss}`
+    } else {
+      url = `${t.redirect_uri}?error=access_denied&state=${t.state}&iss=${iss}`
+    }
+    save()
+    return HttpResponse.json({ redirect_url: url })
+  }),
+
+  // ------------------------------------------------ account
+  http.get('/api/account', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    return HttpResponse.json(account((viewer() as MPerson).account))
+  }),
+
+  http.post('/api/account/invites', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const { name } = await body<{ name?: string }>(request)
+    if (!name?.trim()) return fail(400, 'invalid', 'name is required')
+    const token = rand(24)
+    const inv = { id: `inv_${rand()}`, token, kind: 'member' as const, account: (viewer() as MPerson).account, name: name.trim(), expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() }
+    db.invites.push(inv)
+    audit('account.invite.create', { account: inv.account, target: inv.name })
+    save()
+    return HttpResponse.json({ id: inv.id, url: `${window.location.origin}/join#t=${token}`, expires_at: inv.expires_at })
+  }),
+
+  http.delete('/api/account/invites/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { owner: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const inv = db.invites.find((i) => i.id === params.id && i.account === v.account)
+    if (!inv) return fail(404, 'not_found', 'no such invite')
+    db.invites = db.invites.filter((i) => i !== inv)
+    audit('account.invite.revoke', { account: v.account, target: inv.name })
+    save()
+    return noContent()
+  }),
+
+  http.delete('/api/account/members/:id', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    if (params.id === v.id) return fail(400, 'invalid', 'you cannot remove yourself')
+    const p = db.people.find((x) => x.id === params.id && x.account === v.account)
+    if (!p) return fail(404, 'not_found', 'no such member')
+    db.people = db.people.filter((x) => x !== p)
+    db.grants = db.grants.filter((x) => x.person !== p.id)
+    db.passkeys = db.passkeys.filter((x) => x.person !== p.id)
+    audit('account.member.remove', { account: v.account, target: p.name })
+    save()
+    return noContent()
+  }),
+
+  http.post('/api/account/modules/:id/:switch', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    if (params.switch !== 'enable' && params.switch !== 'disable') return fail(404, 'not_found', 'no such action')
+    if (!visibleTo(v.account).some((m) => m.id === params.id)) return fail(404, 'not_found', 'no such module')
+    switchOf(v.account, params.id as string).enabled = params.switch === 'enable'
+    audit(params.switch === 'enable' ? 'module.enable' : 'module.disable', { account: v.account, target: params.id as string })
+    save()
+    return noContent()
+  }),
+
+  http.get('/api/account/modules/:id/setup', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    return HttpResponse.json(setupState(v.account, m.id))
+  }),
+
+  http.put('/api/account/modules/:id/setup', async ({ request, params }) => {
+    await delay(ms(700))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    const { values } = await body<{ values?: Record<string, string> }>(request)
+    const s = switchOf(v.account, m.id)
+    for (const [k, val] of Object.entries(values ?? {})) if (val) s.set[k] = true
+    // The mock portal refuses the password "wrong", like a real one refusing bad credentials.
+    s.error = values?.password === 'wrong' ? 'invalid_credentials' : undefined
+    if (s.error) s.set.password = false
+    else s.healthy = true
+    audit('module.setup', { account: v.account, target: m.id })
+    save()
+    return HttpResponse.json(setupState(v.account, m.id))
+  }),
+
+  http.get('/api/account/modules/:id/status', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const am = accountModule(v.account, params.id as string)
+    const s = switchOf(v.account, params.id as string)
+    // A module's own short words for what is wrong; never personal data (contract.Status.detail).
+    const detail = s.error === 'invalid_credentials' ? 'The portal refused the saved login.' : !am.healthy ? 'The portal does not answer (HTTP 503).' : undefined
+    return HttpResponse.json({ configured: am.configured, healthy: am.healthy, ...(detail ? { detail } : {}) })
+  }),
+
+  http.get('/api/account/connections', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const name = (id: string) => db.people.find((p) => p.id === id)?.name ?? ''
+    const grants: Connection[] = db.grants
+      .filter((x) => x.account === v.account && (v.role === 'owner' || x.person === v.id))
+      .map((x) => ({
+        grant_id: x.grant_id,
+        resource: x.module,
+        assistant: x.assistant,
+        client_name: x.client_name,
+        person: { id: x.person, name: name(x.person) },
+        created_at: x.created_at,
+        last_used_at: x.last_used_at ?? null,
+      }))
+    return HttpResponse.json(grants)
+  }),
+
+  http.delete('/api/account/connections/:id', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const grant = db.grants.find((x) => x.grant_id === params.id && x.account === v.account)
+    if (!grant) return fail(404, 'not_found', 'no such connection')
+    if (grant.person !== v.id && v.role !== 'owner') return fail(403, 'forbidden', 'not yours')
+    db.grants = db.grants.filter((x) => x !== grant)
+    audit('oauth.grant.revoke', { account: v.account, target: grant.module })
+    save()
+    return noContent()
+  }),
+
+  http.delete('/api/account', async ({ request }) => {
+    await delay(ms(900))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const a = db.accounts.find((x) => x.id === v.account)
+    const { confirm } = await body<{ confirm?: string }>(request)
+    if (!a || confirm !== a.name) return fail(400, 'invalid', 'confirm must equal the account name')
+    if (db.failDeleteOnce) {
+      const module = db.failDeleteOnce
+      db.failDeleteOnce = undefined
+      save()
+      return fail(502, 'upstream', 'a module did not erase the account', { module })
+    }
+    const kept = db.switches.find((x) => x.account === a.id && !db.modules.some((m) => m.id === x.module))
+    if (kept) return fail(502, 'upstream', 'a module is not installed and may hold the family data', { module: kept.module, reason: 'not_deployed' })
+    const people = db.people.filter((p) => p.account === a.id).map((p) => p.id)
+    db.accounts = db.accounts.filter((x) => x !== a)
+    db.people = db.people.filter((p) => p.account !== a.id)
+    db.passkeys = db.passkeys.filter((k) => !people.includes(k.person))
+    db.grants = db.grants.filter((x) => x.account !== a.id)
+    db.switches = db.switches.filter((x) => x.account !== a.id)
+    db.invites = db.invites.filter((x) => x.account !== a.id)
+    db.audit = db.audit.filter((x) => x.account !== a.id)
+    db.audit.unshift({ id: auditId(), at: nowIso(), action: 'account.delete', target: a.id })
+    db.session = null
+    save()
+    return HttpResponse.json({})
+  }),
+
+  http.get('/api/account/audit', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const family = db.audit.filter((e) => e.account === v.account)
+    if (v.role === 'owner') return HttpResponse.json(auditOut(family, new URL(request.url)))
+    // A member sees what they did or what was done to them, and no one else's address.
+    const own = family.filter((e) => e.actor === v.id || e.target === v.id).map((e) => (e.actor === v.id ? e : { ...e, ip: undefined }))
+    return HttpResponse.json(auditOut(own, new URL(request.url)))
+  }),
+
+  // ------------------------------------------------ superadmin
+  http.get('/api/admin/accounts', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const list: AdminAccount[] = db.accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      members: db.people.filter((p) => p.account === a.id).length,
+      modules: db.switches.filter((s) => s.account === a.id && s.enabled && db.modules.some((m) => m.id === s.module)).length,
+      created_at: a.created_at,
+    }))
+    return HttpResponse.json(list)
+  }),
+
+  http.post('/api/admin/accounts', async ({ request }) => {
+    await delay(ms(350))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const b = await body<{ name?: string; owner_name?: string }>(request)
+    if (!b.name?.trim() || !b.owner_name?.trim()) return fail(400, 'invalid', 'name and owner_name are required')
+    const a = { id: `acc_${rand()}`, name: b.name.trim(), created_at: nowIso() }
+    db.accounts.push(a)
+    const token = rand(24)
+    const inv = { id: `inv_${rand()}`, token, kind: 'owner' as const, account: a.id, name: b.owner_name.trim(), expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() }
+    db.invites.push(inv)
+    audit('account.create', { target: a.id })
+    save()
+    return HttpResponse.json({ account: { id: a.id, name: a.name }, invite: { url: `${window.location.origin}/join#t=${token}`, expires_at: inv.expires_at } })
+  }),
+
+  http.delete('/api/admin/accounts/:id', async ({ request, params }) => {
+    await delay(ms(600))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    if (params.id === v.account) return fail(409, 'conflict', 'not your own account')
+    const a = db.accounts.find((x) => x.id === params.id)
+    if (!a) return fail(404, 'not_found', 'no such account')
+    const { confirm } = await body<{ confirm?: string }>(request)
+    if (confirm !== a.name) return fail(400, 'invalid', 'confirm must equal the account name')
+    db.accounts = db.accounts.filter((x) => x !== a)
+    db.people = db.people.filter((p) => p.account !== a.id)
+    db.switches = db.switches.filter((x) => x.account !== a.id)
+    db.grants = db.grants.filter((x) => x.account !== a.id)
+    audit('account.delete', { target: a.id })
+    save()
+    return noContent()
+  }),
+
+  http.get('/api/admin/modules/kept', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(keptModules())
+  }),
+
+  http.get('/api/admin/modules', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(db.modules.map(adminModule))
+  }),
+
+  http.get('/api/admin/modules/:id/release', async ({ request, params }) => {
+    await delay(ms(400))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const m = db.modules.find((x) => x.id === params.id)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    return HttpResponse.json(release(m))
+  }),
+
+  http.post('/api/admin/modules/plan', async ({ request }) => {
+    await delay(ms(1100))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const b = await body<{ repo?: string; ref?: string; path?: string }>(request)
+    if (!b.repo) return fail(400, 'invalid', 'repo is required')
+    if (b.path) return fail(400, 'invalid', ROOT_ONLY)
+    return HttpResponse.json(plan(b.repo, b.ref || 'main'))
+  }),
+
+  http.post('/api/admin/modules/:id/deploy', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const b = await body<{ repo?: string; commit?: string; tag?: string; path?: string; secrets?: Record<string, string> }>(request)
+    if (!b.repo || !b.commit || !/^[0-9a-f]{40}$/.test(b.commit)) return fail(400, 'invalid', 'repo and a 40-character commit are required')
+    if (b.path) return fail(400, 'invalid', ROOT_ONLY)
+    if (b.tag && !RELEASE_TAG.test(b.tag)) return fail(400, 'invalid', `tag ${b.tag} is not a release tag vMAJOR.MINOR.PATCH`)
+    if (db.jobs.some((j) => j.module === params.id && !jobOut(j).finished_at)) return fail(409, 'conflict', 'a job is running for this module')
+    // The deployer never deploys the version that runs.
+    const cur = db.modules.find((x) => x.id === params.id)
+    if (cur && cur.commit === b.commit && !cur.path) return fail(409, 'conflict', `conflict: already installed: ${cur.id} runs commit ${b.commit.slice(0, 12)}`)
+    const known = KNOWN[b.repo] ?? genericManifest(b.repo)
+    const manifest = b.tag ? { ...known, version: b.tag.slice(1) } : known
+    const effect = { type: 'deploy' as const, repo: b.repo, path: '', commit: b.commit, ...(b.tag ? { tag: b.tag } : {}), manifest }
+    const job = startJob(params.id as string, 'deploy', effect, b.repo.includes('broken') ? 'sandbox' : undefined)
+    save()
+    return HttpResponse.json(job)
+  }),
+
+  http.get('/api/admin/jobs/:id', async ({ request, params }) => {
+    await delay(ms(120))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const j = db.jobs.find((x) => x.id === params.id)
+    if (!j) return fail(404, 'not_found', 'no such job')
+    return HttpResponse.json(jobOut(j))
+  }),
+
+  http.post('/api/admin/modules/:id/:action', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const m = db.modules.find((x) => x.id === params.id)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    const action = params.action as string
+    let job: Job
+    if (action === 'start') job = startJob(m.id, 'start', { type: 'state', to: 'running' })
+    else if (action === 'stop') job = startJob(m.id, 'stop', { type: 'state', to: 'stopped' })
+    else if (action === 'rollback') {
+      if (!m.prev_commit) return fail(409, 'conflict', 'there is no previous version')
+      job = startJob(m.id, 'rollback', { type: 'rollback' })
+    } else return fail(404, 'not_found', 'no such action')
+    save()
+    return HttpResponse.json(job)
+  }),
+
+  http.delete('/api/admin/modules/:id', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const m = db.modules.find((x) => x.id === params.id)
+    if (!m) {
+      // A module the registry lacks: only its kept data can be wiped, with the id typed.
+      if (new URL(request.url).searchParams.get('data') !== 'wipe') return fail(404, 'not_found', 'no such module')
+      const { confirm } = await body<{ confirm?: string }>(request)
+      if (confirm !== params.id) return fail(400, 'invalid', 'confirm must equal the module id')
+      if (!db.switches.some((s) => s.module === params.id)) return noContent()
+      const job = startJob(params.id as string, 'wipe', { type: 'wipe' })
+      save()
+      return HttpResponse.json(job, { status: 202 })
+    }
+    const data = new URL(request.url).searchParams.get('data')
+    if (data !== 'keep' && data !== 'wipe') return fail(400, 'invalid', 'data must be keep or wipe')
+    const job = startJob(m.id, 'remove', { type: 'remove', wipe: data === 'wipe' })
+    save()
+    return HttpResponse.json(job)
+  }),
+
+  http.put('/api/admin/modules/:id/secrets', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    if (!db.modules.some((x) => x.id === params.id)) return fail(404, 'not_found', 'no such module')
+    const { values } = await body<{ values?: Record<string, string> }>(request)
+    if (!values || Object.keys(values).some((k) => !/^[A-Z][A-Z0-9_]{0,63}$/.test(k))) return fail(400, 'invalid', 'bad secret name')
+    audit('module.secrets', { target: params.id as string, detail: { names: Object.keys(values).join(',') } })
+    save()
+    return noContent()
+  }),
+
+  http.put('/api/admin/modules/:id/visibility', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const m = db.modules.find((x) => x.id === params.id)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    const b = await body<{ all?: boolean; accounts?: string[] }>(request)
+    m.visibility = { all: !!b.all, accounts: b.all ? [] : (b.accounts ?? []) }
+    audit('module.visibility', { target: m.id })
+    save()
+    return HttpResponse.json(adminModule(m))
+  }),
+
+  http.get('/api/admin/allowlist', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json({ patterns: db.allowlist })
+  }),
+
+  http.get('/api/admin/alerts', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(db.alerts ?? [])
+  }),
+
+  http.get('/api/admin/alerts/telegram', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(telegramOut())
+  }),
+
+  http.put('/api/admin/alerts/telegram', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const b = await body<{ chat_id?: string; token?: string; watched?: string[] }>(request)
+    if (b.watched !== undefined && (!Array.isArray(b.watched) || !b.watched.every((id) => /^[a-z][a-z0-9-]{1,30}$/.test(id))))
+      return fail(400, 'invalid', 'watched must hold module ids')
+    if (b.chat_id && !/^(-?[0-9]{1,20}|@[A-Za-z0-9_]{5,32})$/.test(b.chat_id)) return fail(400, 'invalid', 'chat_id must be a numeric chat id or an @channel')
+    if (b.token && !/^[0-9]{1,20}:[A-Za-z0-9_-]{1,100}$/.test(b.token)) return fail(400, 'invalid', 'token must be a Telegram bot token')
+    const tg = db.telegram ?? { chat_id: '', token: '' }
+    const fields: string[] = []
+    if (b.chat_id !== undefined) {
+      tg.chat_id = b.chat_id
+      fields.push('chat_id')
+    }
+    if (b.token !== undefined) {
+      tg.token = b.token
+      fields.push('token')
+    }
+    db.telegram = tg
+    if (fields.length > 0) audit('alerts.telegram', { target: 'telegram', detail: { fields: fields.join(',') } })
+    if (b.watched !== undefined) {
+      const next = [...new Set(b.watched)].sort()
+      if (next.join(',') !== (db.watched ?? []).join(',')) {
+        db.watched = next
+        audit('alerts.watched', { target: 'alerts', detail: { modules: next.join(',') } })
+      }
+    }
+    save()
+    return HttpResponse.json(telegramOut())
+  }),
+
+  http.post('/api/admin/alerts/telegram/test', async ({ request }) => {
+    await delay(ms(500))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    if (!db.telegram?.token || !db.telegram.chat_id) return fail(400, 'invalid', 'set the bot token and the chat id first')
+    return noContent()
+  }),
+
+  http.get('/api/admin/audit', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
+  }),
+]
+
+function setupState(accountId: string, moduleId: string): SetupState {
+  const m = db.modules.find((x) => x.id === moduleId)
+  const s = switchOf(accountId, moduleId)
+  return {
+    fields: (m?.manifest.setup ?? []).map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key] })),
+    configured: configured(accountId, moduleId),
+    ...(s.error ? { error: s.error } : {}),
+  }
+}
+
+/** telegramOut is the alerts' settings as the hub shows them: never the token. */
+function telegramOut() {
+  return { chat_id: db.telegram?.chat_id ?? '', token_set: !!db.telegram?.token, watched: db.watched ?? [] }
+}
+
+/** setOffline is for the browser tests: every API call fails as if the hub were down. */
+export const offlineHandler = http.all('/api/*', () => HttpResponse.error())

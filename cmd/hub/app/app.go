@@ -1,0 +1,60 @@
+// Package app is the hub's Fx graph: every package's module, the config each one needs, and the admin commands of
+// cmd/hub. `hub serve` runs it with httpx.Serve; the e2e test runs the same graph behind a TLS test server.
+package app
+
+import (
+	"github.com/gin-gonic/gin"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxevent"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	"github.com/devXpro/family-hub/internal/admin"
+	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/config"
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/gatekeeper"
+	"github.com/devXpro/family-hub/internal/gateway"
+	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/identity"
+	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/internal/people"
+	"github.com/devXpro/family-hub/internal/store"
+	"github.com/devXpro/family-hub/internal/web"
+)
+
+// Options is the whole hub but the listener: add httpx.Serve to serve it. Extra options (tests) come last, e.g. an
+// fx.Decorate of core.Deployer.
+func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
+	gin.SetMode(gin.ReleaseMode) // before any package builds an engine
+	return fx.Options(
+		fx.WithLogger(func() fxevent.Logger {
+			l := &fxevent.ZapLogger{Logger: log.Named("fx")}
+			l.UseLogLevel(zapcore.DebugLevel) // the graph's wiring is debug noise; its errors stay errors
+			return l
+		}),
+		fx.Supply(cfg, log, cfg.Site(), cfg.Store, cfg.Identity(), cfg.AdminSock(), cfg.Deployer(), cfg.HTTP(),
+			cfg.NativeApps()),
+		fx.Provide(settingsKey),
+		store.Module,
+		fx.Decorate(stampAudit),
+		identity.Module,
+		gatekeeper.Module,
+		gateway.Module,
+		deployclient.Module,
+		modules.Module,
+		people.Module,
+		alerts.Module,
+		admin.Module,
+		web.Module,
+		httpx.Module,
+		fx.Invoke(addCommands),
+		fx.Options(extra...),
+	)
+}
+
+// settingsKey loads, or makes, the key that seals the secrets of the hub's settings, in the keys directory next to
+// the identity keys.
+func settingsKey(c identity.Config, log *zap.Logger) (*store.SettingsKey, error) {
+	return store.LoadSettingsKey(c.KeysDir(), log.Named("store"))
+}

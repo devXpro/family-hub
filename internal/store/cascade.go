@@ -1,0 +1,39 @@
+package store
+
+import (
+	"context"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+
+	gkstore "github.com/devXpro/mcp-gatekeeper/store"
+
+	"github.com/devXpro/family-hub/internal/core"
+)
+
+// cascade deletes the hub's rows of a person or an account the gatekeeper deletes. mongostore runs it inside the
+// delete's transaction (ctx carries it): DeletePerson for every person of a deleted account, then DeleteAccount. It
+// writes nothing but the database, so the driver may run it again on a transient error.
+type cascade struct {
+	db *mongo.Database
+}
+
+var _ gkstore.Cascade = cascade{}
+
+func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
+
+// DeletePerson deletes nothing: the hub keeps no rows of a person that go with them. A removed person's erase from
+// the modules (person_erases) must outlive them: People().Delete queues it in the same transaction.
+func (c cascade) DeletePerson(context.Context, core.PersonID) error { return nil }
+
+// DeleteAccount removes the account's module switches, person erases and module alerts (the modules erased the
+// whole account before), and pulls the account from the visibility lists of the modules.
+func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
+	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts} {
+		if err := c.col(name).deleteMany(ctx, kv("account_id", string(a))); err != nil {
+			return err
+		}
+	}
+	return c.col(colModules).updateMany(ctx, kv("visibility.accounts", string(a)),
+		bson.D{{Key: "$pull", Value: kv("visibility.accounts", string(a))}})
+}

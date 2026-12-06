@@ -1,0 +1,79 @@
+// The glossary of DESIGN.md §10: technical states → a colour (tone) and an i18n key for the words. The tones and
+// their classes are @devxpro/mcp-gatekeeper-ui's.
+
+import type { Tone } from '@devxpro/mcp-gatekeeper-ui'
+import type { AccountModule, Job, JobStep, ModuleState } from './types'
+
+/** ServiceLook is how a family sees one of its services on /connect. */
+export type ServiceLook = 'off' | 'setup' | 'down' | 'ok'
+
+export function serviceLook(m: Pick<AccountModule, 'enabled' | 'configured' | 'healthy'>): ServiceLook {
+  if (!m.enabled) return 'off'
+  if (!m.configured) return 'setup'
+  if (!m.healthy) return 'down'
+  return 'ok'
+}
+
+const SERVICE_TONE: Record<ServiceLook, Tone> = { off: 'gray', setup: 'warning', down: 'danger', ok: 'success' }
+
+export function serviceTone(look: ServiceLook): Tone {
+  return SERVICE_TONE[look]
+}
+
+const MODULE_TONE: Record<ModuleState, Tone> = { deploying: 'warning', running: 'success', stopped: 'gray', failed: 'danger' }
+
+export function moduleTone(s: ModuleState): Tone {
+  return MODULE_TONE[s] ?? 'gray'
+}
+
+export type StepState = 'pending' | 'running' | 'done' | 'failed'
+
+/**
+ * stepStates maps a job's steps onto the StepList states. The deployer's step words are free-form, so anything that
+ * means finished counts as done. A failed job whose steps name no failure failed at its first unfinished step; a
+ * running job whose steps name no running step runs its first pending one.
+ */
+export function stepStates(job: Pick<Job, 'state' | 'steps'>): { step: JobStep; state: StepState }[] {
+  const out = (job.steps ?? []).map((step) => ({ step, state: stepState(step.state) }))
+  switch (job.state) {
+    case 'succeeded':
+      return out.map((s) => ({ ...s, state: 'done' }))
+    case 'failed': {
+      for (const s of out) if (s.state === 'running') s.state = 'failed'
+      if (!out.some((s) => s.state === 'failed')) {
+        const i = out.findIndex((s) => s.state !== 'done')
+        if (i >= 0) out[i].state = 'failed'
+      }
+      return out
+    }
+    case 'running': {
+      if (!out.some((s) => s.state === 'running')) {
+        const i = out.findIndex((s) => s.state === 'pending')
+        if (i >= 0) out[i].state = 'running'
+      }
+      return out
+    }
+    default:
+      return out
+  }
+}
+
+function stepState(v: string): StepState {
+  switch (v) {
+    case 'succeeded':
+    case 'done':
+    case 'ok':
+    case 'skipped':
+      return 'done'
+    case 'running':
+      return 'running'
+    case 'failed':
+      return 'failed'
+    default:
+      return 'pending'
+  }
+}
+
+export function jobDone(job: Pick<Job, 'state'> | undefined) {
+  return job?.state === 'succeeded' || job?.state === 'failed'
+}

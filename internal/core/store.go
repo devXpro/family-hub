@@ -1,0 +1,133 @@
+package core
+
+import (
+	"context"
+	"time"
+
+	"github.com/devXpro/mcp-gatekeeper/store"
+)
+
+// Store is the hub's persistence; internal/store implements it on MongoDB (a single-node replica set, so Tx can use
+// transactions). Everything but the modules and the person erases is the gatekeeper's store (store.Store of MCP
+// Gatekeeper): a transaction travels in the context, so Tx(ctx, func(ctx) error) runs fn in one transaction and every
+// call made with the context fn gets, on any sub-store, joins it.
+type Store interface {
+	store.Store
+	Modules() ModuleStore
+	PersonErases() PersonEraseStore
+	ModuleAlerts() ModuleAlertStore
+	Settings() SettingsStore
+}
+
+// The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
+// hub's rows of it (internal/store's cascade): the module switches, the account's place in module visibility lists
+// and the account's person erases. People().Delete also queues a PersonErase of the person removed (reason
+// removed), in the same transaction. Deleting an account also deletes its module alerts; deleting a module (ModuleStore)
+// deletes that module's alerts.
+type (
+	// AccountStore keeps accounts.
+	AccountStore = store.AccountStore
+	// PersonStore keeps people.
+	PersonStore = store.PersonStore
+	// PasskeyStore keeps passkeys.
+	PasskeyStore = store.PasskeyStore
+	// SessionStore keeps browser sessions by the sha256 of the cookie.
+	SessionStore = store.SessionStore
+	// InviteStore keeps one-time links by the sha256 of the token.
+	InviteStore = store.InviteStore
+	// OAuthStore keeps clients, codes, grants and tokens.
+	OAuthStore = store.OAuthStore
+	// AuditStore appends and lists audit entries, newest first.
+	AuditStore = store.AuditStore
+)
+
+// ModuleStore keeps the hub's copy of the deployed modules and the per-account switches.
+type ModuleStore interface {
+	Put(ctx context.Context, m Module) error
+	Get(ctx context.Context, id ModuleID) (Module, error)
+	List(ctx context.Context) ([]Module, error)
+	Delete(ctx context.Context, id ModuleID) error
+	SetAccountModule(ctx context.Context, am AccountModule) error
+	GetAccountModule(ctx context.Context, a AccountID, m ModuleID) (AccountModule, error)
+	ListAccountModules(ctx context.Context, a AccountID) ([]AccountModule, error)
+	// DeleteAccountModule removes the switch of (account, module); a missing one is not an error.
+	DeleteAccountModule(ctx context.Context, a AccountID, m ModuleID) error
+}
+
+// Reasons of a PersonErase.
+const (
+	EraseRemoved  = "removed"  // the person was removed from the account (their row is gone)
+	EraseInactive = "inactive" // the person is disabled or past their access term (core.Person.Active is false)
+)
+
+// PersonErase is a person whose data every module of their account that declares person_delete must erase
+// (DELETE /hub/v1/person/{person}, docs/CONTRACT.md). internal/people works the queue: it calls the
+// modules not in Done, and on a failure tries again at NextAt.
+type PersonErase struct {
+	Person    PersonID
+	Account   AccountID
+	Reason    string     // EraseRemoved or EraseInactive
+	Done      []ModuleID // the modules that erased the person
+	Attempts  int        // the failed rounds so far
+	NextAt    time.Time  // the next round, at the earliest; zero is now
+	LastError string     // the last failure, for the operator: module and status, never personal data
+	CreatedAt time.Time
+	Finished  *time.Time // every module erased the person; kept only for a person who stays (EraseInactive)
+}
+
+// PersonEraseStore keeps the person erases by person.
+type PersonEraseStore interface {
+	// Put inserts or replaces the erase of e.Person.
+	Put(ctx context.Context, e PersonErase) error
+	Get(ctx context.Context, p PersonID) (PersonErase, error)
+	// ListDue returns at most limit unfinished erases whose NextAt is not after now, the oldest NextAt first.
+	ListDue(ctx context.Context, now time.Time, limit int) ([]PersonErase, error)
+	// Delete removes the erase of p; a missing one is not an error.
+	Delete(ctx context.Context, p PersonID) error
+}
+
+// ModuleAlert is a watched module that is unhealthy for one account, or (Account empty) does not answer at all: the
+// admin alerts of internal/alerts. It holds ids and times only, never a module's status detail or a family's name.
+type ModuleAlert struct {
+	Module       ModuleID
+	Account      AccountID // empty: the module as a whole does not answer
+	DownSince    time.Time
+	NotifiedDown bool       // the DOWN message reached Telegram
+	RecoveredAt  *time.Time // healthy again; the row stays only until the UP message reaches Telegram
+}
+
+// ModuleAlertStore keeps the alerts by (module, account).
+type ModuleAlertStore interface {
+	// Put inserts or replaces the alert of (a.Module, a.Account).
+	Put(ctx context.Context, a ModuleAlert) error
+	// List returns every alert, by module, then account.
+	List(ctx context.Context) ([]ModuleAlert, error)
+	// Delete removes the alert of (m, a); a missing one is not an error.
+	Delete(ctx context.Context, m ModuleID, a AccountID) error
+}
+
+// TelegramSettings is where the admin alerts go: a bot token and a chat id. The token is a secret: it is never
+// logged, audited or answered.
+type TelegramSettings struct {
+	BotToken  string
+	ChatID    string
+	UpdatedAt time.Time
+}
+
+// AlertSettings are the admin alerts' own settings: the modules the watcher checks, which the superadmin picks.
+type AlertSettings struct {
+	Watched   []ModuleID
+	UpdatedAt time.Time
+}
+
+// SettingsStore keeps the hub's own settings (one document each).
+type SettingsStore interface {
+	// Telegram returns the Telegram settings, or ErrNotFound when none were saved.
+	Telegram(ctx context.Context) (TelegramSettings, error)
+	// PutTelegram inserts or replaces the Telegram settings.
+	PutTelegram(ctx context.Context, t TelegramSettings) error
+	// Alerts returns the alert settings, or ErrNotFound when none were saved.
+	Alerts(ctx context.Context) (AlertSettings, error)
+	// PutAlerts inserts or replaces the alert settings.
+	PutAlerts(ctx context.Context, a AlertSettings) error
+}

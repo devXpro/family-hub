@@ -1,0 +1,219 @@
+# Testing
+
+How to run every test suite of the hub. All commands run from the repository root. CI (`.github/workflows/ci.yml`) runs
+the same commands.
+
+## Quick reference
+
+```sh
+make lint test                          # Go: golangci-lint, then go test -race ./...
+go test -race -tags integration ./...   # Go tests that need Docker or a network (see below)
+npm --prefix web ci                     # once; web/ is the React app
+npm --prefix web run typecheck
+npm --prefix web run lint
+npm --prefix web test                   # Vitest
+npm --prefix web run e2e                # Playwright smoke test against the mock API
+make vuln                               # govulncheck of the root module and of examples/hello
+```
+
+`PKGS` narrows `lint` and `test`, e.g. `make test PKGS=./internal/core/...`.
+
+The hub embeds the web app (`internal/web/dist`), so build it once (`make web`) before the Go packages that serve it can
+be tested. `npm run build` writes into `internal/web/dist` and `npm ci` rewrites `web/node_modules`: do not run them
+while another task builds the app.
+
+A local `web/node_modules` holds a Go package that `golangci-lint run ./...` lints and flags; CI never sees it. Locally,
+lint with `PKGS` set to the Go packages if that gets in the way.
+
+## What each suite needs
+
+| Suite | Command | Docker | Network |
+|---|---|---|---|
+| Go unit tests and lint | `make lint test` | no | no |
+| `examples/hello` (its own Go module) | `make -C examples/hello test lint` | no | no |
+| Web: typecheck, lint, Vitest, build | `npm --prefix web run typecheck`, `run lint`, `test`, `run build` | no | `npm ci` once |
+| Web: Playwright smoke | `npm --prefix web run e2e` | no | Chromium download once |
+| Mongo store (`integration`) | `go test -race -tags integration ./internal/store/...` | yes (`mongo:8.0`) | first pull |
+| `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
+| Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
+| Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases` (`integration`) | `go test -race -tags integration ./e2e/...` | yes | first pull |
+| End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
+| Snippets (Python, Ruby) | see below | no | pip and gem installs |
+
+Without Docker, the deployer integration tests report so and pass; the store, e2e and hubctl ones need it.
+
+## CI jobs
+
+| Job | What it runs |
+|---|---|
+| `go` | `golangci-lint run`, then `go test -race ./...` |
+| `vuln` | govulncheck for the root module and `examples/hello` |
+| `pins` | the check that the web app's gatekeeper UI package and `go.mod`'s mcp-gatekeeper tag name the same commit |
+| `nested` | lint and `go test -race ./...` of `examples/hello`, which is a Go module of its own |
+| `web` | `npm ci`, `npm audit --omit=dev`, typecheck, lint, Vitest, build |
+| `integration` | the web build, then `go test -race -tags integration ./...` (needs Docker) |
+
+Run the workflow file through `actionlint` before changing it.
+
+## Go unit tests
+
+```sh
+make lint test
+```
+
+Packages worth knowing:
+
+- `pkg/contract`: parsing and validation of the manifest, the Dockerfile rules, the identity-token verifier and signer,
+  `schema.json` against the Go types, and `TestHelloVendorIsFresh`, which fails when `examples/hello/vendor` holds an old
+  copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
+- `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
+  rule.
+- `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
+- `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
+- `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
+  `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
+  tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
+  full flows to prove that no secret reaches them.
+- `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
+  profile and the firewall over an in-memory Docker daemon.
+
+## Integration tests
+
+Integration tests carry the build tag `integration`:
+
+```sh
+go test -race -tags integration ./...
+golangci-lint run --build-tags integration ./...     # lints them too
+```
+
+They start Docker containers and networks with fixed test names or labels (`fh-t11-mongo`, `family-hub.t42`,
+`fh-mod-t41-*`, `fh-e2e-*`), so **do not run two integration runs at once on the same Docker daemon**, and never run
+them on a host that runs a real stack: the runtime tests apply the firewall to Docker's default bridge, so other
+containers there lose private addresses for the duration, and the stack test uses the stack's own names. Every test
+removes what it made; after a killed run look with `docker ps -a`, `docker network ls`, `docker volume ls` and
+`docker images 'fh-*'`.
+
+### Mongo store
+
+`internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
+(accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
+(`modules`, `account_modules`, `person_erases`, `module_alerts`, `hub_settings`) and their cascades.
+
+### Deployer runtime and sandbox
+
+The runtime runs in the test process, with containers standing in for the stack: a "deployer" container, a "hub"
+container on a "core" network, a probe module and privileged host-network helpers. The tests prove the owners and modes
+on disk, the sandbox profile seen from inside a module, isolation with positive controls (a module cannot reach another
+module, the hub's database, the host, the cloud metadata address or the LAN; it reaches the hub's front door, DNS and
+public HTTPS), the firewall's idempotence, fail-closed behaviour and IPv6 rules, swap with rollback, the managed
+databases, reconcile and the supervisor's backoff.
+
+On Linux the suite must run as root, as the deployer does in the stack: a test binary started by another user builds the
+probe as that user and re-runs itself with `sudo -n` and a minimal environment (`PATH`, `DOCKER_HOST`, `FH_T42_KEEP`, a
+home of its own). Without passwordless sudo it fails and says so. `FH_T42_KEEP=1` keeps a failed test's resources
+(remove them by label afterwards). The first run pulls `mongo:8.0`, `postgres:17-alpine`, the pinned Dockerfile frontend
+and the base images of `examples/hello`.
+
+To exercise a real Linux daemon from a Mac, run the suite inside a privileged Docker-in-Docker container (with `--ipv6`
+so the IPv6 tests run). Copy the working tree into the container rather than bind-mounting it.
+
+### Deployer source: the GitHub test
+
+`internal/deployer/source/github_integration_test.go` asks GitHub itself (anonymous HTTPS, read-only) for a commit that
+exists only in a fork and checks that the deployer refuses it when asked through the upstream's URL. If the fork is
+gone, set `T4R_FORK_SHA` and `T4R_UPSTREAM` to a fresh pair.
+
+### End to end
+
+`TestEndToEnd` builds `examples/hello`, starts a throwaway Mongo replica set and the real Fx graph of `cmd/hub/app`
+behind a TLS `httptest` server at `https://hub.example.com:<port>`. A fake deployer reports hello as running. The walk:
+the admin commands over the real admin socket; a virtual passkey registers the first person and account; the owner
+switches the module on; ChatGPT's 401 with `resource_metadata`, dynamic client registration, authorize, consent,
+approval and the token exchange with PKCE; MCP `tools/list` and tool calls; a second account with its own connector
+sees none of the first's data; a second connector of the same person is one click; no secret reaches any log line. The
+data directory is under `/tmp` on a Mac, because the admin socket path must fit in 103 bytes.
+
+`TestEndToEndReleases` walks a module's update by release tags with the hub's real deployer client against local
+fixture repos with annotated tags.
+
+`TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
+up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the
+stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
+
+### Compose and install script
+
+```sh
+export FH_MONGO_ROOT_PASSWORD=root-example FH_MONGO_HUB_PASSWORD=hub-example   # the example file leaves them empty
+docker compose -f deploy/compose.yml --env-file deploy/.env.example config --quiet
+docker compose -f deploy/compose.yml --env-file deploy/.env.example -f deploy/compose.proxy.yml config --services
+docker compose -f deploy/compose.yml --env-file deploy/.env.example build hub deployer
+shellcheck deploy/install.sh deploy/firewall/fh-firewall.sh
+```
+
+Without the two passwords `config` stops on purpose (they are required; a `.env` copied from the example does not
+start). The proxy variant lists `deployer mongo hub`. An install dry run:
+
+```sh
+d=$(mktemp -d)
+deploy/install.sh --dir "$d/stack" --src . --public-url https://hub.example.com --no-up --no-chown
+docker compose --project-directory "$d/stack" -f "$d/stack/compose.yml" config | grep source:   # all under $d/stack
+```
+
+## Module kit
+
+```sh
+make -C examples/hello test lint                  # the conformance suite in-process, plus an isolation test
+go run ./cmd/hubctl module check examples/hello   # the full check with Docker
+```
+
+`hubctl module check` needs a running Docker; the first run pulls `golang:1.26-alpine` and
+`gcr.io/distroless/static-debian12:nonroot`. It leaves no containers or networks (label `family-hub.hubctl=1`) and
+keeps the image `fh-hubctl-hello:check`.
+
+### Snippets (Python and Ruby)
+
+In throwaway environments only:
+
+```sh
+python3 -m venv /tmp/fh-verify-venv
+/tmp/fh-verify-venv/bin/pip install 'pyjwt>=2.8' 'cryptography>=42'
+/tmp/fh-verify-venv/bin/python -I docs/snippets/verify.py
+
+gem install --no-document --install-dir /tmp/fh-verify-gems jwt jwt-eddsa
+GEM_HOME=/tmp/fh-verify-gems GEM_PATH=/tmp/fh-verify-gems ruby docs/snippets/verify.rb
+```
+
+Each prints `ok: verified {…}` after checking the Go-signed `docs/snippets/vector.json` and refusing a replay, another
+body, target, scope, audience, an expired token and a forged signature.
+
+## The web app
+
+Everything runs against the mock API in `web/src/mocks` (MSW): every endpoint the app uses, with sessions, the CSRF
+header, owner and superadmin marks, step-up, one-time invites, consent transactions and deployer jobs that move step by
+step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out`, `not-set-up`, `fresh`, `trouble`,
+`delete-fails`, `delete-kept`. No hub and no network are needed after `npm ci`. Node 22 or later. Once:
+
+```sh
+npm --prefix web ci
+npx --prefix web playwright install chromium
+```
+
+- **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
+  admin pages, and key and plural parity of the RU and EN strings.
+- **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
+  ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
+  consent with and without a session, expired and disabled requests, invites, a module's setup form, "delete
+  everything", admin stop and visibility, the allowlist, a member kept out of the admin, the language switch, and axe
+  (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on port 4175, one run at a time.
+- By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
+  passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`.
+
+`internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
+sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.
+
+## Fixtures
+
+Test data is neutral: people are Alice, Bob and Carol (plus a few more first names in the web mocks), domains are `example.com` and `hub.example.com`, addresses come
+from the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), modules are `hello`, `notes`,
+`photos` and `school`. Keep it that way in new tests.

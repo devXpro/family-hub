@@ -1,0 +1,545 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { assistantAnswers, expireStepUp, guardCSP, open, useRealWebAuthn } from './helpers'
+
+// Smoke tests against the mock API: the first
+// run, an invite, consent with and without a session, /connect, step-up, «Удалить всё» and the admin's deploy wizard
+// and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
+// fails on a CSP violation or a page error.
+
+test('the walk: setup → connect → consent → connect → an admin deploy', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await assistantAnswers(page)
+
+  // The first run, from the setup link the server printed.
+  await open(page, '/setup#t=setup-ok', 'not-set-up')
+  await expect(page.getByRole('heading', { name: 'Добро пожаловать в Family Hub' })).toBeVisible()
+  expect(page.url()).not.toContain('#t=')
+  await page.getByRole('button', { name: 'Начать' }).click()
+  await page.getByRole('textbox', { name: 'Ваше имя' }).fill('Алиса')
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('textbox', { name: 'Название семьи' }).fill('Наша семья')
+  await expect(page.getByText('Приглашённые увидят: «Наша семья»')).toBeVisible()
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Алиса!' })).toBeVisible()
+  expect(await auth.credentials()).toHaveLength(1)
+  await page.getByRole('button', { name: 'Открыть хаб' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: 'Управление', level: 1 })).toBeVisible()
+
+  // The owner switches the school diary on for the new family and sees its address.
+  await page.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Сервисы' }).click()
+  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  // The switch flips at once (optimistic); the walk goes on once the hub has answered.
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/account/modules/school/enable') && r.ok()),
+    school.getByRole('switch', { name: 'Включён для семьи' }).click(),
+  ])
+  await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
+  await expect(school.getByRole('link', { name: 'Подключить в ChatGPT' })).toHaveAttribute('href', 'https://chatgpt.com/plugins')
+  await expect(school.getByRole('link', { name: 'Подключить в Claude' })).toHaveAttribute('href', 'https://claude.ai/customize/connectors')
+
+  // ChatGPT's connector window lands on the consent screen; Allow sends it back with code, state and iss. It is a new
+  // connection, but the person registered a minute ago, which counts as Face ID: one tap, no extra prompt.
+  await page.goto('/consent?txn=txn_school')
+  await expect(page.getByRole('heading', { name: 'ChatGPT просит доступ к «Школьный дневник»' })).toBeVisible()
+  await expect(page.getByText('Написать учителю')).toBeVisible()
+  await expect(page.getByText('chatgpt.com', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Разрешить' }).click()
+  await page.waitForURL(/^https:\/\/chatgpt\.com\/connector_platform_oauth_redirect\?/)
+  const back = new URL(page.url())
+  expect(back.searchParams.get('code')).toMatch(/^c_/)
+  expect(back.searchParams.get('state')).toBe('st_school')
+  expect(back.searchParams.get('iss')).toBe('http://localhost:4175')
+
+  // /connect shows the new connection, and it can be revoked.
+  await page.goto('/connect')
+  const card = page.getByRole('region', { name: 'Школьный дневник' })
+  const revoke = card.getByRole('button', { name: 'Отключить ChatGPT (Алиса)' })
+  await expect(revoke).toBeVisible()
+  await revoke.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Отключить' }).click()
+  await expect(card.getByText('Пока не подключён ни к одному ассистенту.')).toBeVisible()
+
+  // The superadmin installs a module: plan → step-up → the job, step by step. The step-up window of the registration
+  // has run out by now.
+  await expireStepUp(page)
+  await page.goto('/admin/deploy')
+  await page.getByRole('textbox', { name: 'Репозиторий' }).fill('example/hello')
+  await expect(page.getByRole('textbox', { name: 'Папка в репозитории' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Проверить' }).click()
+  await expect(page.getByRole('heading', { name: 'Заметки' })).toBeVisible()
+  await expect(page.getByText('Что внутри')).toBeVisible()
+  await page.getByRole('button', { name: 'Установить «Заметки»' }).click()
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы установить «Заметки», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText('Собираем образ')).toBeVisible()
+  await expect(page.getByText('«Заметки» установлен')).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'Открыть модуль' }).click()
+  await expect(page.getByRole('heading', { name: 'Заметки', level: 1 })).toBeVisible()
+  await expect(page.getByText('Работает').first()).toBeVisible()
+  await csp.expectClean()
+})
+
+test('consent without a session: sign in in place, then deny', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await assistantAnswers(page)
+  await open(page, '/consent?txn=txn_photos', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Подключение к Family Hub' })).toBeVisible()
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('heading', { name: 'Claude просит доступ к «Фотоальбом»' })).toBeVisible()
+  await expect(page.getByText('Создать альбом')).toBeVisible()
+  await page.getByRole('button', { name: 'Отказать' }).click()
+  await page.waitForURL(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?/)
+  const back = new URL(page.url())
+  expect(back.searchParams.get('error')).toBe('access_denied')
+  expect(back.searchParams.get('state')).toBe('st_photos')
+  await csp.expectClean()
+})
+
+test('consent refusals: an expired request and a service that is off', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/consent?txn=txn_gone')
+  await expect(page.getByRole('heading', { name: 'Запрос устарел' })).toBeVisible()
+  await open(page, '/consent?txn=txn_hello')
+  await expect(page.getByRole('heading', { name: 'Сервис выключен в вашей семье' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть сервисы' })).toHaveAttribute('href', '/connect')
+  await csp.expectClean()
+})
+
+// ---------------------------------------------------------------- the consent hardening on screen
+
+const stepUpDialog = (page: Page) => page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+/** toast is the live region the toaster announces a message in (the visible toast carries the same words). */
+const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text })
+
+test('consent, a new connection: Face ID first; cancel keeps the request, confirm sends the window back', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await assistantAnswers(page)
+  // Alice has no Claude connection to the school diary, and her session is past the 5 minutes after sign-in.
+  await open(page, '/consent?txn=txn_school_claude')
+  await expect(page.getByRole('heading', { name: 'Claude просит доступ к «Школьный дневник»' })).toBeVisible()
+  await expect(page.getByText('Разрешайте, только если вы сами только что нажали «Подключить» в ChatGPT или Claude.', { exact: false })).toBeVisible()
+  const allow = page.getByRole('button', { name: 'Разрешить' })
+  await allow.click()
+  await expect(stepUpDialog(page).getByText('Чтобы подключить Claude к «Школьный дневник», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUpDialog(page).getByRole('button', { name: 'Отмена' }).click()
+  await expect(stepUpDialog(page)).toBeHidden()
+  // Nothing was answered: the request is still here and both buttons work.
+  await expect(allow).toBeEnabled()
+  await expect(page).toHaveURL(/\/consent\?txn=txn_school_claude/)
+  await allow.click()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  await page.waitForURL(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?/)
+  const back = new URL(page.url())
+  expect(back.searchParams.get('code')).toMatch(/^c_/)
+  expect(back.searchParams.get('state')).toBe('st_school_claude')
+  await csp.expectClean()
+})
+
+test('consent, reconnecting an existing connection is one tap', async ({ page }) => {
+  await assistantAnswers(page)
+  await open(page, '/consent?txn=txn_school')
+  await expect(page.getByText('Вы уже разрешали это раньше.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Разрешить' }).click()
+  await page.waitForURL(/^https:\/\/chatgpt\.com\/connector_platform_oauth_redirect\?/)
+})
+
+test('consent right after signing in: a new connection needs no second prompt', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await assistantAnswers(page)
+  await open(page, '/consent?txn=txn_school_claude', 'signed-out')
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('heading', { name: 'Claude просит доступ к «Школьный дневник»' })).toBeVisible()
+  await page.getByRole('button', { name: 'Разрешить' }).click()
+  await page.waitForURL(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?/)
+  expect(new URL(page.url()).searchParams.get('code')).toMatch(/^c_/)
+  await csp.expectClean()
+})
+
+test('consent phishing: the red warning, the unverified name, then Deny', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await assistantAnswers(page)
+  await open(page, '/consent?txn=txn_phish')
+  const warning = page.getByRole('alert').filter({ hasText: 'Запрос открыт не из ChatGPT' })
+  await expect(warning).toBeVisible()
+  await expect(warning).toContainText('нажмите «Отказать»')
+  await expect(page.getByText('Название указало само приложение')).toBeVisible()
+  await expect(page.getByText('Diary Helper')).toBeVisible()
+  await expect(page.getByText('chatgpt.com', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Разрешить' })).toHaveAccessibleDescription(/только если вы сами только что нажали/)
+  await page.getByRole('button', { name: 'Отказать' }).click()
+  await page.waitForURL(/^https:\/\/chatgpt\.com\/connector\/oauth\/c_7f3k2m9q\?/)
+  expect(new URL(page.url()).searchParams.get('error')).toBe('access_denied')
+  await csp.expectClean()
+})
+
+test('consent started in another browser says to start again', async ({ page }) => {
+  await open(page, '/consent?txn=txn_foreign')
+  await expect(page.getByRole('heading', { name: 'Начните подключение заново' })).toBeVisible()
+  await expect(page.getByText(/Если ссылку вам прислали, просто закройте её/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Разрешить' })).toHaveCount(0)
+})
+
+test('passkeys: sign out other devices, and removing a passkey says they were signed out', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account/passkeys')
+  const revoked = page.waitForRequest((r) => r.url().endsWith('/api/me/sessions/revoke') && r.method() === 'POST')
+  await page.getByRole('button', { name: 'Выйти на других устройствах' }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Выйти на всех других устройствах?' })
+  await expect(confirm.getByText('Это устройство останется в хабе.', { exact: false })).toBeVisible()
+  await confirm.getByRole('button', { name: 'Выйти' }).click()
+  await expect(stepUpDialog(page).getByText('Чтобы выйти на других устройствах, нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  expect((await revoked).headers()['x-family-hub']).toBe('1')
+  await expect(toast(page, 'Другие устройства вышли из хаба')).toHaveCount(1)
+
+  // The step-up window is open now: removing a passkey goes straight through.
+  await page.getByRole('button', { name: /^MacBook Pro/ }).click()
+  await page.getByRole('dialog', { name: 'MacBook Pro' }).getByRole('button', { name: 'Удалить' }).click()
+  const sure = page.getByRole('alertdialog')
+  await expect(sure.getByText('Другие устройства, где вы вошли, выйдут из хаба.', { exact: false })).toBeVisible()
+  await sure.getByRole('button', { name: 'Удалить' }).click()
+  await expect(toast(page, 'Ключ удалён, другие устройства вышли из хаба')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /^MacBook Pro/ })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('connections: only OAuth grants are listed; a member ends her own connection', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect')
+  await expect(page.getByText('Адрес для подключения').first()).toBeVisible()
+  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  await expect(school.getByText(/Старый сайт ChatGPT/)).toHaveCount(0)
+  await expect(school.getByRole('button', { name: /^Отозвать ключ/ })).toHaveCount(0)
+
+  await open(page, '/connect', 'member')
+  const hers = page.getByRole('region', { name: 'Школьный дневник' })
+  await expect(hers.getByRole('button', { name: 'Отключить Claude (Боб)' })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('the family log: a member sees only their own entries, the owner everything', async ({ page }) => {
+  await open(page, '/account', 'member')
+  await page.getByRole('link', { name: 'Мой журнал' }).click()
+  await expect(page.getByRole('heading', { name: 'Мой журнал', level: 1 })).toBeVisible()
+  await expect(page.getByText('Здесь только ваши записи', { exact: false })).toBeVisible()
+  await expect(page.getByText('Подключён ассистент')).toBeVisible()
+  // Alice's sign-in (with her address) is not Bob's to see.
+  await expect(page.getByText('Вход', { exact: true })).toHaveCount(0)
+
+  await open(page, '/account/audit')
+  await expect(page.getByRole('heading', { name: 'Журнал семьи', level: 1 })).toBeVisible()
+  await expect(page.getByText('Здесь только ваши записи', { exact: false })).toHaveCount(0)
+  await expect(page.getByText('Вход', { exact: true }).first()).toBeVisible()
+})
+
+test('join by invite as a member', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await open(page, '/join#t=member-ok', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
+  await page.getByRole('button', { name: 'Начать' }).click()
+  await expect(page.getByRole('textbox', { name: 'Ваше имя' })).toHaveValue('Бабушка')
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Бабушка!' })).toBeVisible()
+  expect(await auth.credentials()).toHaveLength(1)
+  await page.getByRole('button', { name: 'Открыть сервисы' }).click()
+  await expect(page.getByRole('heading', { name: 'Сервисы', level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Школьный дневник' })).toBeVisible()
+  // A member gets the addresses but neither the switches nor the setup forms.
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Настройка' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('an expired invite says what to do', async ({ page }) => {
+  await open(page, '/join#t=expired', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Ссылка не работает' })).toBeVisible()
+  await expect(page.getByText(/Попросите того, кто вас пригласил/)).toBeVisible()
+})
+
+test('invite someone: step-up, then the link and its QR code', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account')
+  await page.getByRole('button', { name: 'Пригласить в семью' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Пригласить' })
+  await sheet.getByRole('textbox', { name: 'Как зовут?' }).fill('Дедушка')
+  await sheet.getByRole('button', { name: 'Создать приглашение' }).click()
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы пригласить человека, нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(sheet.locator('code')).toContainText('/join#t=')
+  await expect(sheet.getByRole('img', { name: 'QR-код приглашения' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Готово' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(page.getByRole('button', { name: /^Дедушка/ })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('the owner sets a service up: a refused password, then a good one', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'trouble')
+  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  await expect(school.getByText('Нужна настройка')).toBeVisible()
+  await school.getByRole('button', { name: /Настройка/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Настройка: Школьный дневник' })
+  await expect(sheet.getByText('Сервис не смог войти с этими данными. Проверьте логин и пароль.')).toBeVisible()
+  await sheet.getByRole('textbox', { name: 'Логин дневника' }).fill('alice.k')
+  await sheet.getByLabel('Пароль дневника').fill('wrong')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  // A setup write needs a fresh passkey; the window it opens covers the second try.
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы поменять настройки «Школьный дневник», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Подтвердить' }).click()
+  // The module refused it: the password field is emptied for a new try, the login is kept as saved.
+  await expect(sheet.getByLabel('Пароль дневника')).toHaveValue('')
+  await expect(sheet.getByRole('textbox', { name: 'Логин дневника' })).toHaveAttribute('placeholder', 'Сохранено — пусто значит не менять')
+  await expect(sheet.getByText('Сервис не смог войти с этими данными. Проверьте логин и пароль.')).toBeVisible()
+  await sheet.getByLabel('Пароль дневника').fill('right-one')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(school.getByText('Работает')).toBeVisible()
+  await csp.expectClean()
+})
+
+test('the owner switches a service off: step-up first, and a cancel puts the switch back', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect')
+  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const toggle = school.getByRole('switch', { name: 'Включён для семьи' })
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы выключить «Школьный дневник», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Отмена' }).click()
+  await expect(stepUp).toBeHidden()
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/account/modules/school/disable') && r.ok()),
+    stepUp.getByRole('button', { name: 'Подтвердить' }).click(),
+  ])
+  await expect(toggle).not.toBeChecked()
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Школьный дневник' }).getByRole('switch', { name: 'Включён для семьи' })).not.toBeChecked()
+  await csp.expectClean()
+})
+
+test('«Удалить всё»: typed confirmation, a module that fails, then a retry', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account/delete', 'delete-fails')
+  const remove = page.getByRole('button', { name: 'Удалить всё' })
+  await expect(remove).toBeDisabled()
+  await page.getByRole('textbox', { name: 'Введите название семьи: Наша семья' }).fill('Наша семья')
+  await remove.click()
+  await page.getByRole('dialog', { name: 'Подтвердите, что это вы' }).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText('Сервис «Школьный дневник» не ответил. Семья пока не удалена — попробуйте ещё раз.')).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить' }).click()
+  await expect(page.getByRole('heading', { name: 'Всё удалено' })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('«Удалить всё»: a module that is not installed blocks the owner, and the admin wipes its kept data', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account/delete', 'delete-kept')
+  await page.getByRole('textbox', { name: 'Введите название семьи: Наша семья' }).fill('Наша семья')
+  await page.getByRole('button', { name: 'Удалить всё' }).click()
+  await page.getByRole('dialog', { name: 'Подтвердите, что это вы' }).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText(/Сервис «weather» сейчас не установлен/)).toBeVisible()
+
+  // The superadmin (the same person here) wipes the kept data: typed id, the job.
+  await page.goto('/admin')
+  await page.getByRole('button', { name: /weather/ }).click()
+  const sheet = page.getByRole('dialog', { name: /Стереть данные/ })
+  const wipe = sheet.getByRole('button', { name: 'Стереть данные' })
+  await expect(wipe).toBeDisabled()
+  await sheet.getByRole('textbox').fill('weather')
+  await wipe.click() // the step-up of the delete a moment ago is still valid
+  // The last kept module is gone, so the section and its sheet leave with the toast.
+  await expect(page.getByText('Данные «weather» стёрты').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Не установлены, данные сохранены')).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('admin: stop a module, change who can use it', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/admin/modules/school')
+  await expect(page.getByRole('heading', { name: 'Школьный дневник', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: 'Остановить' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Остановить' }).click()
+  await page.getByRole('dialog', { name: 'Подтвердите, что это вы' }).getByRole('button', { name: 'Подтвердить' }).click()
+  const job = page.getByRole('dialog', { name: 'Остановка «Школьный дневник»' })
+  await expect(job.getByText('«Школьный дневник» остановлен')).toBeVisible({ timeout: 15_000 })
+  await job.getByRole('button', { name: 'Готово' }).click()
+  await expect(page.getByRole('button', { name: 'Запустить' })).toBeVisible()
+
+  await page.getByRole('button', { name: /Кому доступен/ }).click()
+  const vis = page.getByRole('dialog', { name: 'Кому доступен' })
+  await vis.getByRole('switch', { name: 'Всем семьям' }).click()
+  await vis.getByRole('checkbox', { name: 'Ковальские' }).click()
+  await vis.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(vis).toBeHidden()
+  await expect(page.getByText('1 семье')).toBeVisible()
+  await csp.expectClean()
+})
+
+test('admin: a module updates by its release tags, and the version that runs offers no update', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/admin/modules/school')
+  const update = page.getByRole('link', { name: 'Обновить: v1.4.0 → v1.5.0' })
+  await expect(update).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Что нового' })).toHaveAttribute('href', 'https://github.com/example/school-module/releases/tag/v1.5.0')
+
+  // The update plans the latest release at once: from which tag to which, and the commits.
+  await update.click()
+  await expect(page.getByText('v1.4.0 → v1.5.0')).toBeVisible()
+  await expect(page.getByText(/^[0-9a-f]{7} → [0-9a-f]{7}$/)).toBeVisible()
+  await page.getByRole('button', { name: 'Обновить «Школьный дневник»' }).click()
+  await page.getByRole('dialog', { name: 'Подтвердите, что это вы' }).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText('«Школьный дневник» обновлён')).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'Открыть модуль' }).click()
+  await expect(page.getByText('Установлена последняя версия v1.5.0')).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Обновить/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Проверить снова' }).click()
+  await expect(page.getByText('Установлена последняя версия v1.5.0')).toBeVisible()
+
+  // The update page of the version that runs has nothing to install.
+  await page.goto('/admin/deploy?module=school')
+  await expect(page.getByText('Уже стоит последняя версия')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Обновить «Школьный дневник»' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Изменить источник' })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('admin: without release tags the update names commits; when the deployer cannot tell, the plain «Обновить»', async ({ page }) => {
+  await open(page, '/admin/modules/hello')
+  await expect(page.getByRole('link', { name: /^Обновить: [0-9a-f]{7} → [0-9a-f]{7}$/ })).toBeVisible()
+  await open(page, '/admin/modules/photos')
+  await expect(page.getByText('Установлена последняя версия v0.9.2')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Проверить снова' })).toBeVisible()
+  await open(page, '/admin/modules/school', 'trouble')
+  await expect(page.getByRole('link', { name: 'Обновить', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Обновить', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Ветка, тег или коммит' })).toHaveValue('main')
+})
+
+test('admin: a repo outside the allowlist is refused with the command to allow it', async ({ page }) => {
+  await open(page, '/admin/deploy')
+  await page.getByRole('textbox', { name: 'Репозиторий' }).fill('https://github.com/someone/else')
+  await page.getByRole('button', { name: 'Проверить' }).click()
+  await expect(page.getByRole('heading', { name: 'Репозиторий не разрешён' })).toBeVisible()
+  await expect(page.getByText('docker compose exec deployer deployer allow add github.com/someone/else@main')).toBeVisible()
+})
+
+test('admin: alerts show where the modules are, and the Telegram settings never show the token', async ({ page }) => {
+  await open(page, '/admin', 'trouble')
+  await expect(page.getByText('Не работает у 1 семьи')).toBeVisible()
+  await page.getByRole('link', { name: /Оповещения/ }).click()
+  await expect(page.getByText('acc_kowalscy')).toBeVisible()
+  await page.getByRole('button', { name: /^Telegram/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Telegram' })
+  await expect(sheet.getByRole('textbox', { name: 'Токен бота' })).toHaveValue('')
+  await sheet.getByRole('textbox', { name: 'ID чата' }).fill('-100777')
+  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  await page.getByRole('dialog', { name: 'Подтвердите, что это вы' }).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Настройки Telegram сохранены' })).toBeAttached()
+  await expect(page.getByText('-100777')).toBeVisible()
+  await page.getByRole('button', { name: 'Отправить тестовое сообщение' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Сообщение отправлено' })).toBeAttached()
+})
+
+test('admin: nothing is watched until the superadmin picks a module, with step-up, and the pick stays', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/admin/alerts')
+  const watched = page.getByRole('region', { name: 'Какие модули проверять' })
+  const school = watched.getByRole('switch', { name: 'Школьный дневник' })
+  await expect(school).not.toBeChecked()
+  await expect(watched.getByRole('switch', { name: 'Фотоальбом' })).not.toBeChecked()
+  await school.click()
+  const stepUp = page.getByRole('dialog', { name: 'Подтвердите, что это вы' })
+  await expect(stepUp.getByText('Чтобы включить оповещения о «Школьный дневник», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUp.getByRole('button', { name: 'Отмена' }).click()
+  await expect(stepUp).toBeHidden()
+  await expect(school).not.toBeChecked()
+  await school.click()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/admin/alerts/telegram') && r.request().method() === 'PUT' && r.ok()),
+    stepUp.getByRole('button', { name: 'Подтвердить' }).click(),
+  ])
+  await expect(school).toBeChecked()
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Какие модули проверять' }).getByRole('switch', { name: 'Школьный дневник' })).toBeChecked()
+  await expect(page.getByRole('region', { name: 'Какие модули проверять' }).getByRole('switch', { name: 'Фотоальбом' })).not.toBeChecked()
+  await csp.expectClean()
+})
+
+test('a member never sees the admin', async ({ page }) => {
+  await open(page, '/admin', 'member')
+  await expect(page.getByRole('heading', { name: 'Нет доступа' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Управление' })).toHaveCount(0)
+})
+
+test('the language switches at once and stays', async ({ page }) => {
+  await open(page, '/account/language')
+  await page.getByRole('radio', { name: 'English' }).click()
+  await expect(page.getByRole('heading', { name: 'Language', level: 1 })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Language', level: 1 })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`accessibility: no serious axe violations (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+    const screens: [string, string, string][] = [
+      ['/login', 'signed-out', 'Войти'],
+      ['/setup#t=setup-ok', 'not-set-up', 'Добро пожаловать в Family Hub'],
+      ['/consent?txn=txn_school', 'default', 'Разрешить'],
+      ['/consent?txn=txn_phish', 'default', 'Запрос открыт не из ChatGPT'],
+      ['/connect', 'default', 'Адрес для подключения'],
+      ['/account', 'default', 'Люди'],
+      ['/account/passkeys', 'default', 'MacBook Pro'],
+      ['/account/audit', 'member', 'Здесь только ваши записи'],
+      ['/admin', 'default', 'Семьи'],
+      ['/admin/modules/school', 'default', 'Источник'],
+      ['/admin/modules/photos', 'default', 'Установлена последняя версия v0.9.2'],
+      ['/admin/deploy?module=school', 'default', 'v1.4.0 → v1.5.0'],
+      ['/connect', 'trouble', 'Нужна настройка'],
+      ['/admin/alerts', 'trouble', 'acc_kowalscy'],
+      ['/admin/modules/school', 'trouble', 'Не работает у семей'],
+    ]
+    for (const [path, scenario, text] of screens) {
+      await open(page, path, scenario)
+      await expect(page.getByText(text).first()).toBeVisible()
+      await page.waitForTimeout(500)
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      const serious = result.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => `${path} [${scenario}] ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      expect(serious).toEqual([])
+    }
+  })
+}

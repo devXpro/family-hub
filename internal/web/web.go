@@ -1,0 +1,147 @@
+// Package web serves the SPA (web/, built by `make web` into dist/) from the hub binary, through MCP Gatekeeper's SPA
+// handler (webui).
+//
+// It answers only the SPA's own paths: its client routes get index.html, so a reload of
+// /account/passkeys or /consent?txn=… works; hashed assets under /assets/ are cached for a year; the static files of
+// web/public (theme.js, the icons, the manifest) revalidate by ETag. Every other path is left to the packages that
+// own it (/api, /oauth, /mcp, /.well-known, /healthz).
+//
+// Every answer carries a strict CSP (csp.txt: no inline scripts or styles, no eval), HSTS, frame-ancestors 'none' and
+// Referrer-Policy: no-referrer (§5.11). Cross-Origin-Opener-Policy is same-origin everywhere except /consent: that
+// page runs inside an assistant's connector window, and COOP would cut the window's tie to the assistant's page.
+package web
+
+import (
+	"embed"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.uber.org/fx"
+	"go.uber.org/zap"
+
+	"github.com/devXpro/mcp-gatekeeper/webui"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/slogzap"
+)
+
+//go:embed all:dist
+var dist embed.FS
+
+// cspFile is shared with web/vite.config.ts, which sends the same policy from the mock preview.
+//
+//go:embed csp.txt
+var cspFile string
+
+// CSP returns the Content-Security-Policy every answer carries.
+func CSP() string { return strings.TrimSpace(cspFile) }
+
+// SPARoutes are the client routes of docs/DESIGN.md, in Gin's syntax; each answers index.html. /account/deleted,
+// the farewell page after «Удалить всё», is one of /account/*.
+var SPARoutes = []string{
+	"/", "/login", "/setup", "/join", "/consent", "/connect",
+	"/account", "/account/*rest", "/admin", "/admin/*rest",
+}
+
+const notBuilt = "The web UI is not built into this hub: run `make web`, then rebuild the hub."
+
+// noOpener are the routes shown inside an assistant's login window: no Cross-Origin-Opener-Policy there.
+var noOpener = []string{"/consent"}
+
+// publicName is a top-level file of the build that gets a route of its own: webui's rule, so the hub's route table
+// and the handler agree on every file.
+var publicName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+$`)
+
+// Module provides the SPA's routes to the hub (group "routes"). It needs a *zap.Logger.
+var Module = fx.Module("web",
+	fx.Provide(fx.Annotate(
+		func(log *zap.Logger) (core.RouteRegistrar, error) { return embedded(slogzap.New(log)) },
+		fx.ResultTags(`group:"routes"`),
+	)),
+)
+
+// Routes serves one SPA build on the hub's engine.
+type Routes struct {
+	core.RouteRegistrar
+	public []string // the top-level files besides index.html, e.g. "theme.js"
+}
+
+// New serves the build embedded in the binary. Before `make web` it answers 503 with a short hint, and says so in the
+// log once.
+func New(log *zap.Logger) *Routes {
+	rt, err := embedded(slogzap.New(log))
+	if err != nil {
+		panic(err) // the routes are the hub's own: only a programming error gets here
+	}
+	return rt
+}
+
+// NewFS serves the SPA build in fsys (index.html at its root); tests pass an fstest.MapFS.
+func NewFS(fsys fs.FS) *Routes {
+	rt, err := newRoutes(fsys, nil)
+	if err != nil {
+		panic(err) // the routes are the hub's own: only a programming error gets here
+	}
+	return rt
+}
+
+func embedded(log *slog.Logger) (*Routes, error) {
+	sub, err := fs.Sub(dist, "dist")
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err) // the embed pattern guarantees the directory
+	}
+	return newRoutes(sub, log)
+}
+
+// newRoutes serves fsys with webui, mounted on the engine with the hub's route table: GET and HEAD for the client
+// routes, the hashed assets and the public files.
+func newRoutes(fsys fs.FS, log *slog.Logger) (*Routes, error) {
+	muxRoutes := make([]string, len(SPARoutes))
+	for i, p := range SPARoutes {
+		muxRoutes[i] = strings.Replace(p, "*rest", "{rest...}", 1)
+	}
+	ui, err := webui.New(webui.Options{FS: fsys, Routes: muxRoutes, NoOpener: noOpener, CSP: CSP(),
+		NotBuiltHint: notBuilt, Logger: log})
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	public, err := publicFiles(fsys)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	var table []string
+	for _, p := range append(append(slices.Clone(SPARoutes), "/assets/*file"), public...) {
+		table = append(table, "GET "+p, "HEAD "+p)
+	}
+	mounted, err := httpx.Mount(ui, table...)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	names := make([]string, len(public))
+	for i, p := range public {
+		names[i] = strings.TrimPrefix(p, "/")
+	}
+	return &Routes{RouteRegistrar: mounted, public: names}, nil
+}
+
+// publicFiles are the routes of the top-level files besides index.html, e.g. "/theme.js", sorted. Such a route can
+// never shadow /api, /oauth, /mcp or /healthz.
+func publicFiles(fsys fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() && e.Name() != "index.html" && publicName.MatchString(e.Name()) {
+			out = append(out, "/"+e.Name())
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

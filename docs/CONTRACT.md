@@ -1,0 +1,466 @@
+# Module contract v1
+
+This is the contract between the Family Hub and its modules: what a module repo holds, what it gets at runtime,
+what it must serve and how it checks who is calling. The hub's own security design is in [SECURITY.md](SECURITY.md);
+this file is for module authors. The Go types are in [`pkg/contract`](../pkg/contract/contract.go).
+
+A module is an MCP server in a container. People connect it to ChatGPT or Claude as its own connector, at
+`https://<hub>/mcp/<id>`. The hub does the login, the OAuth and the consent screen. Every request it forwards to
+the module carries a short-lived signed identity: who is calling, for which family (account), and for which
+request exactly. The module trusts nothing else.
+
+```
+assistant ──OAuth token──▶ hub /mcp/<id> ──X-Hub-Identity──▶ module <http.mcp>
+hub (setup form, status, delete everything) ──X-Hub-Identity──▶ module /hub/v1/*
+native app ──OAuth token──▶ hub /api/<id>/… ──X-Hub-Identity (scp app)──▶ module <http.api>/…   (optional)
+anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <http.api>/public/…                   (optional)
+```
+
+Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [releases](#releases) ·
+[Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
+[app API](#app-api-httpapi) · [tools](#tools) · [isolation](#isolation-and-data) ·
+[checking a module](#checking-a-module) · [problem codes](#problem-codes).
+
+## Repo layout
+
+At the repository's root:
+
+- `Dockerfile`
+- `hub-module.yaml`, the manifest
+
+One repository is one module. The deployer builds the root as the Docker build context, at an exact commit, without
+build secrets, submodules or LFS. Everything the build needs must be in the repository or fetched publicly during the
+build. [`examples/hello`](../examples/hello) is a complete module in Go (it sits in a directory of the hub's own
+repository; `hubctl module check` takes any directory, the deployer only a repository's root).
+
+A plan or a deploy that names a directory (`path` in the deployer API) is refused with `400 invalid` ("path must be
+empty"). **Modules that an earlier hub deployed from a directory** keep it for the versions the deployer recorded: they
+run, restart, are rebuilt from their recorded commit and directory on a fresh server, and roll back to their recorded
+previous version. Their next deploy comes from the root of the same repository (the id is bound to the
+repository, not to a directory), so move `hub-module.yaml`, the `Dockerfile` and the build context to the root
+first.
+
+## Manifest (`hub-module.yaml`)
+
+```yaml
+# yaml-language-server: $schema=<path to a family-hub checkout>/pkg/contract/schema.json
+contract: 1
+id: hello                      # the URL is https://<hub>/mcp/hello
+name: Hello notes
+description: A sample module that keeps short notes per family, in memory.
+version: "1.0.0"
+http:
+  port: 8080                   # the main process listens here
+  health: /healthz             # GET, no identity
+  mcp: /mcp                    # MCP Streamable HTTP
+  api: /api                    # optional: the app API for native apps, at https://<hub>/api/hello/...
+tools:                         # exactly the tools of tools/list, as the consent screen shows them
+  - name: note_add
+    title: Add a note
+    description: Saves a short note for your family.
+    access: write
+  - name: note_list
+    title: List notes
+    access: read
+processes:                     # optional extra processes from the same image, without a port
+  worker:
+    command: ["/hello", "worker"]
+storage:
+  volume: true                 # a writable /data
+  database: mongo              # "", mongo or postgres: the deployer runs it for you
+egress: [portal.example.org, "*.example.org"]
+setup:                         # the per-family form the hub renders, e.g. a portal login
+  - key: login
+    label: {en: Login, ru: Логин}
+    type: text
+    required: true
+  - key: password
+    label: {en: Password, ru: Пароль}
+    type: secret
+secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at deploy
+limits: {memory: 512m, cpus: 1, pids: 256}
+person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
+```
+
+[`pkg/contract/schema.json`](../pkg/contract/schema.json) is a JSON Schema for editors. The authority is
+`contract.Parse` and `contract.Validate`, which the deployer and `hubctl` run.
+
+| Field | Rule |
+|---|---|
+| `contract` | `1`. |
+| `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. |
+| `name` | 1–40 characters. |
+| `description` | Up to 200 characters. |
+| `version` | Free text, shown to the superadmin. A [release](#releases) needs `MAJOR.MINOR.PATCH`, equal to its tag without the `v`. |
+| `http.port` | 1024–65535. The image must `EXPOSE` it. |
+| `http.health`, `http.mcp` | Absolute paths without query, fragment, `.`/`..` or empty segments; not `/hub` or under `/hub/`; not equal. |
+| `http.api` | Optional ([app API](#app-api-httpapi)). The same path rules, plus: not `/`, no trailing slash; not `http.mcp`, above or below it; not `http.health` or above it. A module with `http.api` must not have the id `account`, `admin`, `auth`, `me` or `oauth`: the hub's own `/api/<name>` routes come first. |
+| `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
+| `processes` | Names `^[a-z][a-z0-9-]{0,20}$`; `command` is a non-empty argv. |
+| `storage.volume` | `true` gives a writable `/data`. |
+| `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
+| `egress` | Host names the module talks to, optionally `*.`-prefixed; no IP addresses, no URLs. It documents intent and is **not enforced**: a module can reach the whole public internet (see Runtime). |
+| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text` or `secret`; `label` needs an `en` entry (`ru` is shown when present). |
+| `secrets` | `^[A-Z][A-Z0-9_]{0,63}$`, unique; `HUB_KEK` and `HUB_DB_URL` are reserved. |
+| `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
+| `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
+| `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
+
+Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
+
+## Releases
+
+A release of a module is an **annotated tag `vMAJOR.MINOR.PATCH` on the branch it is deployed from** (`main`),
+equal to `version` in `hub-module.yaml` at that commit: tag `v1.1.0` on a commit whose manifest says
+`version: "1.1.0"`. Release a version like this:
+
+```sh
+# hub-module.yaml says version: "1.1.0", committed and pushed to main
+git tag -a v1.1.0 -m "v1.1.0: what changed"
+git push origin v1.1.0
+```
+
+What the hub does with it:
+
+- **It offers the latest release.** The module's page says "Update: v1.0.0 → v1.1.0" with a "What's new" link to
+  `https://github.com/<owner>/<repo>/releases/tag/<tag>` (publish a GitHub release for the tag to put notes there),
+  or "The latest version, v1.1.0, is installed" when there is nothing newer. The latest release is the
+  highest version among the repo's tags of exactly the form `vX.Y.Z` (no prerelease or build suffix, no leading zeros:
+  `v1.2`, `v1.2.3-rc1`, `1.2.3` are ignored) whose commit a branch of the [allowlist](INSTALL.md#which-repos-the-deployer-may-build)
+  reaches. An update needs another commit and, when the installed `version` is `MAJOR.MINOR.PATCH`, a higher one; a
+  lower release is never offered. Lightweight tags count too, but annotated ones carry the release's message.
+- **An update deploys the tag.** The plan of a tag refuses a manifest of another version (`release.version`: "tag
+  v1.1.0 does not match the manifest version 1.0.0"), the deploy checks the tag again at its commit, and the hub
+  records which tag runs. The commit that runs is never deployed again: a plan of it offers no deploy, and the
+  deployer answers 409.
+- **Without release tags** the hub compares the head of the repo's first allowed branch with the commit that runs and
+  names commits: "Update: 0655544 → 5a664dc".
+- A tag is a name for a commit: it needs no allowlist entry of its own, and a tag whose commit no allowed branch
+  reaches is never deployed (and never offered). Protect the `v*` tags with a ruleset so that only you can create,
+  move or delete them ([SECURITY.md](SECURITY.md)).
+
+The hub reads the tags about once a minute per module, through the deployer's GitHub token; the "Check again" button reads
+them at once.
+
+## Dockerfile
+
+- The final stage sets `USER` to a numeric, non-zero uid (`USER 65532` or `USER 65532:65532`). The deployer checks
+  the built image again.
+- A `# syntax=` directive may only be `# syntax=docker/dockerfile:1`; the deployer pins it to a digest.
+- The final stage `EXPOSE`s `http.port`.
+- No `RUN --mount=type=secret`, `--mount=type=ssh`, `--network=host` or `--security=insecure`: the build gets no
+  secrets, SSH agent or entitlements.
+- No `ADD` of a remote source (`http://`, `https://`, `git://`, `ssh://`, `git@host:path`, a `*.git` URL) and no
+  `ADD --keep-git-dir`: `COPY` files from the repo, or download in a `RUN` step. An `ADD` source (every word but the
+  destination, in shell or JSON form, across continuation lines) that holds a `$`, a quote (`"` or `'`) or a backslash
+  is refused too, because a variable (`ARG U=...` then `ADD $U`), quotes or an escape hide the real source from a
+  static check: write the source as a plain path and `COPY` it from the repo. The destination is not restricted.
+- Base images (`FROM`) should be pinned by digest (`image:tag@sha256:...`) so a rebuild gets the same bytes. A base
+  image that carries `ONBUILD` triggers is refused by the deployer (it reads the image config before the build).
+- The image is at most 4 GB.
+
+Distroless or scratch images with a static binary are the easy way to pass. `examples/hello` uses
+`gcr.io/distroless/static-debian12:nonroot`.
+
+## Runtime
+
+The deployer runs the module with a fixed profile:
+
+- a read-only root file system and a writable `/tmp` (tmpfs, 256 MB, `noexec`);
+- `/data` when `storage.volume` is set, kept across deploys;
+- all capabilities dropped, `no-new-privileges`, Docker's default seccomp and AppArmor;
+- the `limits` of the manifest; no published ports, host namespaces, devices or Docker socket;
+- `restart: no`: the deployer supervises the module; SIGTERM gives it 30 s to stop;
+- egress to the public internet only: private ranges, the host and the other modules are blocked. Within the public
+  internet nothing is filtered: the manifest's `egress` list is not enforced.
+
+Environment (names of files and directories, never secrets):
+
+| Variable | Value |
+|---|---|
+| `HUB_MODULE_ID` | the manifest `id` |
+| `HUB_ISSUER` | the hub's public URL, e.g. `https://hub.example.com` |
+| `HUB_JWKS_FILE` | `/run/hub/identity.jwks`: the hub's public keys |
+| `HUB_SECRETS_DIR` | `/run/secrets`: one file per manifest secret, read-only |
+| `HUB_KEK_FILE` | `/run/secrets/HUB_KEK`: 32 random bytes in base64, the key-encryption key |
+| `HUB_DATA_DIR` | `/data`, when `storage.volume` is set |
+| `HUB_DB_URL_FILE` | `/run/secrets/HUB_DB_URL`, when `storage.database` is set: a connection URL with credentials |
+
+Extra `processes` run from the same image with the same profile, environment and mounts, without a port.
+
+## Endpoints
+
+| Endpoint | Scope | Answer |
+|---|---|---|
+| `GET <http.health>` | none | 200 once ready. No identity, no data in the answer. |
+| `<http.mcp>` | `mcp` | MCP Streamable HTTP, revision 2025-06-18 or later, answering JSON or SSE. |
+| `GET /hub/v1/status` | `status` | `contract.Status`: `{"configured":bool,"healthy":bool,"detail":"…"}`. |
+| `GET /hub/v1/setup` | `setup` | `contract.SetupState`: `{"fields":{"<key>":set?},"configured":bool,"error":"…"}`. |
+| `PUT /hub/v1/setup` | `setup` | Body `contract.SetupRequest` `{"values":{"<key>":"<value>"}}` → `SetupState`. |
+| `DELETE /hub/v1/account` | `delete` | 204 once everything of the account is gone. |
+| `DELETE /hub/v1/person/{person}` | `delete` | Only with `person_delete`: 204 once everything of that person in the account is gone, see [person delete](#person-delete). |
+| `<http.api>/*` | `app` | Only with `http.api`: native apps, see [app API](#app-api-httpapi). |
+| `<http.api>/public/*` | `X-Hub-Public` | Only with `http.api`, if the module has a public sub-path. |
+
+Rules:
+
+- **Timing.** The first byte of an MCP answer comes within 90 s; longer work streams over SSE. Status and setup
+  answer quickly. Delete finishes within 120 s. The hub checks the caller of every open answer (an event stream, a
+  download, chunked lines) again every minute and ends it, cancelling your request, once the caller's access has ended
+  (revoked, removed, switched off); stop the work of a cancelled request.
+- **Status** is per account: `configured` means the setup is complete, `healthy` that the module can serve this
+  account now (e.g. the portal login works). `detail` is short and holds no personal data.
+  The hub may call status in the background, about once a minute per account (the admin alerts, for the modules the
+  superadmin watches; `clt` `hub`, `sub` an active owner of the account with `name` and `role` empty). Status must
+  stay cheap: answer from what the module already knows, never by reaching the module's external service (the
+  portal) for it.
+- **Setup.** `fields` lists every manifest setup key with `true` when it has a value. Values are never echoed back
+  and never logged. A PUT carries the keys to change: a value replaces, `""` clears, an absent key stays. A PUT with
+  no values changes nothing and answers the current state. Unknown keys are a 400. A module may check the values
+  (e.g. log in once) and report a failure in `error`, e.g. `invalid_credentials`.
+- **Delete** is idempotent: a second call for the same account answers 204 too. Crypto-shredding (dropping the
+  account's data key) counts as deleting.
+- <a id="person-delete"></a>**Person delete** (`person_delete: true`; `contract.PathPerson`, `contract.PersonPath`).
+  The hub sends `DELETE /hub/v1/person/{person}` when a person of an account is removed from it, disabled, or
+  reaches the end of their access term (`access_until`); their OAuth grants are gone or refused by then. The
+  identity has `clt` `hub`, `scp` `delete`, `acc` the account and `sub` the person being erased (the same id as
+  `{person}`), with `name` and `role` empty. The module:
+  - erases everything it keeps of person `{person}` in account `acc`, and nothing of anyone else: their data,
+    devices and push tokens, and any work in flight, such as a running job;
+  - answers 204 when that is done, also for a person it never knew and for a second call (the hub retries until it
+    gets a 2xx: after a timeout, a 5xx or while the module is stopped);
+  - answers 400 when `{person}` is not `sub`;
+  - finishes within 120 s, like delete.
+  The person's id is not reused. A person whose access is given back later (a new term) starts with no data in the
+  module. The hub calls only modules that declare `person_delete`, for every module the account has a switch for
+  (on or off).
+- **Requests from the hub** carry only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`,
+  `Last-Event-ID`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (the app API passes `Content-Type` and `Accept` only),
+  `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`) and `X-Request-Id`; never cookies or
+  `Authorization`. Bodies are at most 1 MiB (`contract.MaxBodyBytes`). The hub passes back only `Content-Type` and
+  `Mcp-Session-Id`.
+  - `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` are MCP's routing headers. The caller sets them and the hub passes
+    them as they came; the identity's `bh` covers the body, not them. Never authorize on them: act on the body (an
+    SDK that refuses headers which disagree with the body is fine).
+  - `Mcp-Session-Id` reaches the assistant wrapped and bound to its grant; your module always sees its own id.
+    The id must be 1 to 512 bytes of visible ASCII (0x21–0x7E, as MCP requires); the hub drops any other.
+  - The header of your answer is at most 64 KiB; above that the caller gets 502.
+  - Your `Cache-Control` never passes. The hub sends `no-store` on every answer, so a cache in front of it can never
+    serve one family's answer to another.
+  - Your answers are served from the hub's origin, so the hub never lets a browser render or run them. An answer
+    whose `Content-Type` is HTML, XML (`text/xml`, `application/xml`, any `+xml` such as SVG or XHTML), XSLT, CSS
+    or JavaScript, one with more than one or an unparsable `Content-Type`, or one with a body and no `Content-Type`
+    goes out as `application/octet-stream` with `Content-Disposition: attachment`: the same bytes, as a download.
+    JSON, event streams, text, CSV, PDF, images, office documents and octet-stream pass as they are. Send a file's
+    real type; never rely on a browser showing a page of yours.
+
+## Identity
+
+Every request except health carries `X-Hub-Identity`: a compact JWS signed with Ed25519.
+
+Header: `{"alg":"EdDSA","typ":"JWT","kid":"<kid>"}`. Claims (`contract.IdentityClaims`):
+
+| Claim | Meaning |
+|---|---|
+| `iss` | the hub's public URL (`$HUB_ISSUER`) |
+| `aud` | the module id (`$HUB_MODULE_ID`) |
+| `sub`, `acc`, `name`, `role` | the person id, the account (family) id, the display name, `owner` or `member` |
+| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, and the public sub-path's `X-Hub-Public`) |
+| `scp` | `mcp`, `status`, `setup`, `delete` or `app`, and `public` only in `X-Hub-Public` |
+| `app` | only with `clt` `app` (and then always): the native app's id, e.g. `memoapp` |
+| `iat`, `exp` | issued now, expires 60 s later |
+| `jti` | a unique id, 16 random bytes in base64url |
+| `htm`, `htu` | the method, and the path and raw query exactly as on the request line (e.g. `/mcp?x=1`) |
+| `bh` | base64url without padding of sha256 of the body (of the empty string when there is none) |
+
+A module accepts a request only when all of these hold, and otherwise answers **401 with an empty body**:
+
+1. `alg` is `EdDSA`, `kid` is in the JWKS, the signature is valid.
+2. `iss` = `$HUB_ISSUER`, `aud` = `$HUB_MODULE_ID`.
+3. `iat − 5 s ≤ now ≤ exp + 5 s`, and `0 ≤ exp − iat ≤ 60 s`.
+4. `jti` was not seen in the last 120 s.
+5. `htm` and `htu` match the request, `bh` matches the body, `scp` is the scope of the endpoint.
+6. `scp` `app` comes with `clt` `app` and an `app` claim, and no other scope does; `scp` `public` never comes in
+   `X-Hub-Identity`.
+
+Bodies above 1 MiB get 413. The account is **only** ever `acc` of a verified identity, never a parameter, a header,
+a session or a cookie.
+
+**JWKS.** `$HUB_JWKS_FILE` is an RFC 7517 document with up to 2 keys (`kty` OKP, `crv` Ed25519, `kid`, `x`,
+`use` sig, `alg` EdDSA); `kid` is base64url of the first 8 bytes of sha256 of the public key. The hub rotates keys
+by publishing the new and the old key for a while. The file may be replaced by a rename, so re-read it by its path
+when it changes, and keep the last good keys if a read fails halfway.
+
+**Replays.** The replay cache is per process. A module that runs several replicas of its main process behind one
+address shares the cache (e.g. in its database); the deployer runs one.
+
+### In Go
+
+```go
+v, err := contract.NewVerifierFromEnv() // HUB_JWKS_FILE, HUB_ISSUER, HUB_MODULE_ID
+mux.Handle("/mcp", v.Middleware(contract.ScopeMCP)(mcpHandler))
+mux.Handle("GET /hub/v1/status", v.Middleware(contract.ScopeStatus)(statusHandler))
+// in a handler:
+claims, _ := contract.ClaimsFromContext(r.Context()) // claims.Account is the family
+```
+
+With Gin: `ginverify.Middleware(v, contract.ScopeSetup)` and `ginverify.Claims(c)` from
+`pkg/contract/ginverify`. For frameworks that read the body themselves, `v.Verify(r, body, scope)`.
+
+With the official go-sdk, run the handler **stateless**:
+`mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{Stateless: true})`. Then a tool handler's
+`ctx` is the context of its own HTTP request and `contract.ClaimsFromContext(ctx)` gives the caller. In stateful
+mode the go-sdk runs tools with the context of the request that created the session, which is the wrong identity
+for any later request on that session.
+
+Outside this repository, `go get github.com/devXpro/family-hub@<release tag>` for `pkg/contract`, and remove the
+`replace` and the `vendor/` directory of `examples/hello`.
+
+### In other languages
+
+[`docs/snippets/verify.py`](snippets/verify.py) (PyJWT + cryptography) and
+[`docs/snippets/verify.rb`](snippets/verify.rb) (jwt 3 + jwt-eddsa, on the ed25519 gem) implement the same
+checks: `verify` for `X-Hub-Identity` with the endpoint's scope (`app` included, with its `clt` and `app` rules), and
+`verify_public` for the public sub-path's `X-Hub-Public`. Each has its run instructions at the top and a self-test
+against [`docs/snippets/vector.json`](snippets/vector.json): tokens signed by the Go signer for an MCP call, an app
+call and a public call, and ten that break one rule each. A test of `pkg/contract` makes the file and checks it
+against the Go verifier.
+
+## App API (`http.api`)
+
+A module may serve a REST API of its own for **native apps**: programs on a person's computer or phone, declared by
+the hub's operator (`FH_NATIVE_APPS`, docs/INSTALL.md), that connect to the hub with OAuth through a loopback or
+private-use scheme redirect, as a ChatGPT or Claude connector does, and then call the module directly instead of
+through an assistant. The token is the same kind: issued for the module's MCP resource (`https://<hub>/mcp/<id>`),
+for one person, revocable among the person's connections. Declare the prefix in `http.api`:
+
+```
+https://<hub>/api/<id>/<rest>          ──▶ <http.api>/<rest>          X-Hub-Identity, scp app
+https://<hub>/api/<id>/public/<rest>   ──▶ <http.api>/public/<rest>   X-Hub-Public, nobody named
+```
+
+**Authenticated requests.** The hub lets a request through only with `Authorization: Bearer <access token>` whose
+grant is for this module, whose person is still active and in the token's account, whose client is a native app the
+hub declares, and with the module switched on for the account; then it sends the module the usual `X-Hub-Identity` with
+`clt` `app`, `scp` `app` and `app` = the app's id. Methods GET, POST, PUT, PATCH and DELETE; the body, the timeout
+and the headers that pass are those of the MCP door (`Content-Type` and `Accept` in, `Content-Type` out). The
+module serves the person `sub` of the account `acc`, as for MCP.
+
+**Public sub-path.** Below `<http.api>/public/` the hub sends **no identity and no `Authorization`**: these are
+requests from devices that hold no hub login (e.g. a device answering a notification). Instead it adds `X-Hub-Public`, a
+hub-signed token of the same form and keys as the identity, with `clt` `hub`, `scp` `public`, `aud` the module,
+the usual `iat`, `exp`, `jti`, `htm`, `htu` and `bh`, and **no `sub`, `acc` or `app`** (`name` and `role` are
+empty). It proves only that the request came through the hub and its limits: GET and POST only, bodies at most
+8 KiB (`contract.MaxPublicBodyBytes`), per client address 120 GET a minute (burst 30) and 30 POST a minute (burst
+10, a bucket of its own), and 6000 a minute per module for every address together; past a limit the hub answers 429
+with `Retry-After`.
+The module authorizes each such request itself, e.g. by a capability token in it, and answers an unknown one in a
+way that tells nothing.
+
+Rules:
+
+- Check before you route. Everything under `<http.api>` but `<http.api>/public/` takes an identity of scope `app`,
+  everything below `<http.api>/public/` an `X-Hub-Public` token, and a request without one is 401 even for a path
+  the module does not serve (conformance checks it).
+- Never take an app's identity on the MCP path or `/hub/v1/*`, nor an MCP identity on the app API: the verifier's
+  scope does that. The hub itself refuses a native app's token at `/mcp/<id>` with 403: apps use `/api/<id>` only.
+- A module without a public sub-path needs nothing for it: requests there reach `<http.api>/public/…` with only
+  `X-Hub-Public`, and the app API's own check refuses them.
+
+In Go:
+
+```go
+mux.Handle("/api/", v.Middleware(contract.ScopeApp)(appAPI)) // claims.App is the native app, claims.Subject the person
+mux.Handle("/api/public/", v.PublicMiddleware()(publicAPI))  // contract.PublicClaimsFromContext; never ClaimsFromContext
+```
+
+With Gin: `ginverify.Middleware(v, contract.ScopeApp)` and `ginverify.Public(v)`, `ginverify.PublicClaims(c)`. For
+frameworks that read the body themselves, `v.VerifyPublic(r, body)`.
+
+## Tools
+
+- The names in `tools/list` equal the manifest's, no more and no fewer.
+- The hub passes on a `tools/call` only for a tool your manifest declares. Any other gets the JSON-RPC error
+  `-32602` (`Unknown tool: <name>`) from the hub and never reaches you. A tool new in a version works once the hub has
+  synced that version's manifest: right after a deploy the hub started, else within a minute.
+- The hub refuses an MCP body that is not one JSON value (400, `-32700`), or that holds `jsonrpc`, `id`, `method`
+  or `params` (or `name` in `params`) twice or in another letter case (400, `-32600`). Act on the body: the routing
+  headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` come from the caller unchecked (see "Requests from the hub").
+- A tool with `access: read` has `annotations.readOnlyHint: true`; a tool with `access: write` has it `false` or
+  absent. The consent screen and the assistants rely on it.
+- Tool errors are MCP tool results with `isError: true`, in words the assistant can pass on.
+
+## Isolation and data
+
+- Data of account A never reaches account B. Key everything by `acc`.
+- Recommended: a separate database or schema per account, and a per-account data key wrapped by the KEK
+  (`$HUB_KEK_FILE`). Credentials, sessions, letter texts and attachments are encrypted with it; delete can then
+  drop the key.
+- No personal data in logs at INFO and above, and never a secret, a setup value or a token.
+- `/data` and the managed database survive deploys and are wiped only when the superadmin removes the module with
+  `data=wipe`.
+
+## Checking a module
+
+```sh
+go -C /path/to/family-hub run ./cmd/hubctl module check /path/to/module
+```
+
+`hubctl module check <dir>` (`make build` writes `bin/hubctl`) needs Docker and runs, in order:
+
+1. the static checks: `contract.Parse`, `contract.Validate`, `contract.ValidateDockerfile`;
+2. `docker build` of the directory, then the image checks (numeric non-zero user, at most 4 GB, the port exposed);
+3. a run with an approximation of the runtime profile: read-only, tmpfs `/tmp`, no capabilities, the limits, a
+   throwaway JWKS, KEK, placeholder secrets and `/data`, and the managed database when declared. Unlike the
+   deployer's sandbox it publishes the port on `127.0.0.1` and does not block egress; `processes` are not started;
+4. the conformance suite against it.
+
+It prints `PASS`/`FAIL` lines and `RESULT: PASS` or `RESULT: FAIL`, and exits 0 (pass), 1 (the module breaks the
+contract) or 2 (bad arguments, or Docker is not usable). `--keep` leaves the containers for a look; `--timeout`
+bounds the whole run (20 min).
+
+The deployer runs the same suite (`pkg/conformance`) in its sandbox before every deploy. Its checks:
+
+| Check | Expects |
+|---|---|
+| `health` | `GET <http.health>` without identity → 200 |
+| `refuse: unsigned status`, `refuse: unsigned mcp` | no identity → 401 |
+| `refuse: wrong key` | the right `kid`, another key → 401 |
+| `refuse: wrong iss`, `refuse: wrong aud` | → 401 |
+| `refuse: expired` | `iat`/`exp` 5 minutes ago → 401 |
+| `refuse: wrong htm`, `refuse: wrong htu`, `refuse: wrong bh` | → 401 |
+| `refuse: wrong scope on status`, `refuse: wrong scope on mcp` | `mcp` on status, `status` on MCP → 401 |
+| `refuse: replayed` | the same token twice → 200, then 401 |
+| `refuse: unsigned api`, `refuse: wrong scope on api`, `refuse: app without app claim` | only with `http.api`: `GET <http.api>/` without identity, with `scp` `mcp`, with `scp` `app` but no `app` → 401 |
+| `refuse: app scope on mcp` | only with `http.api`: an app's identity on the MCP path → 401 |
+| `refuse: unsigned public` | only with `http.api`: `GET <http.api>/public/` without `X-Hub-Public` → 401 |
+| `mcp: initialize` | protocol version 2025-06-18 or later |
+| `mcp: notifications/initialized` | 2xx |
+| `mcp: tools/list` | the manifest's tools and `readOnlyHint` rules |
+| `status` | 200 with a JSON `Status` |
+| `setup: get`, `setup: empty put` | when setup is declared: 200 with a JSON `SetupState` naming every key |
+| `refuse: bad identities on setup get`, `refuse: bad identities on setup put` | when setup is declared: `GET`/`PUT /hub/v1/setup` without identity, signed with another key, of another `iss` or `aud`, expired, with another `htm`, `htu` or `bh`, with `scp` `status`, and with a token used before (its first use must get through) → 401; the detail names each one let through |
+| `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
+| `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
+| `delete: first`, `delete: second` | 204 twice |
+| `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
+
+The suite calls as account `acc_conformance` (person `per_conformance`) and deletes that account at the end.
+
+## Problem codes
+
+`contract.Validate` and `contract.ValidateDockerfile` return `[]contract.Problem{Code, Field, Message}`. The codes
+are stable:
+
+| Code | Field |
+|---|---|
+| `contract`, `id`, `name`, `description` | the field |
+| `http.port`, `http.health`, `http.mcp`, `http.api` | the field (`id` for a module with `http.api` and a hub `/api` name as its id) |
+| `tools`, `tool.name`, `tool.duplicate`, `tool.access` | `tools`, `tools[i].name`, `tools[i].access` |
+| `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
+| `storage.database` | the field |
+| `egress` | `egress[i]` |
+| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label` | `setup[i].key`, `.type`, `.label` |
+| `secret.name`, `secret.reserved`, `secret.duplicate` | `secrets[i]` |
+| `limits.memory`, `limits.cpus`, `limits.pids` | the field |
+| `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

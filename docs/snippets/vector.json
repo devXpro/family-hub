@@ -1,0 +1,119 @@
+{
+  "app": {
+    "method": "GET",
+    "target": "/api/v1/notes?since=3",
+    "body": "",
+    "scope": "app",
+    "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTAyIiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiYXBwIjoiZGVzayJ9.GwfEv4fau5te_7Yham84Ii-Pu_EGAUPvEy_Gc_PujRrrljY7Iho8fBLQt4yvkfK2zlvuBhKpsY-4UDR9_rzcCg"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+  "comment": "Test vectors of verify.py and verify.rb: tokens of the Go signer (contract.Signer) with a throwaway key, not a secret. pkg/contract's TestSnippetsVector makes this file and checks it.",
+  "issuer": "https://hub.example.test",
+  "jwks": {
+    "keys": [
+      {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "kid": "rg7JyJotnNQ",
+        "x": "WOvxQx2X8-ukxcggnSg_ubrzyvttQXJJi_cDc75CuYQ",
+        "use": "sig",
+        "alg": "EdDSA"
+      }
+    ]
+  },
+  "method": "POST",
+  "module_id": "hello",
+  "now": 1800000010,
+  "public": {
+    "header": "public",
+    "method": "POST",
+    "target": "/api/public/v1/items/i_1/seen",
+    "body": "{}",
+    "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wMyIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.EGR6WSbRm8msMElir4IxNpF1B3rzNfTeRirRx1fv5HdeUmsUbfYeh67-aRJv-SlGORjs2m-PLGoga7MxwnGJAQ"
+  },
+  "refusals": [
+    {
+      "name": "scp app without clt app",
+      "method": "GET",
+      "target": "/api/v1/notes?since=3",
+      "body": "",
+      "scope": "app",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA0IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiYXBwIjoiZGVzayJ9.b5DBqLCCJzGjvmLOF7UclmWyDTcRhrVm01AtFU2JATpeTsAZxJ1mz-o1BoOuW4xdrJ3dx6iNemvlNtK_WGb5DA"
+    },
+    {
+      "name": "clt app without an app",
+      "method": "GET",
+      "target": "/api/v1/notes?since=3",
+      "body": "",
+      "scope": "app",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA1IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIn0.hYM3Sm5widDa8IVpSzSnbcIK6-FpRVIWhFEE_YaB6Qkgb8ZjhrctKielJZ_zmjE6-muXsCTxOWO8fFNKQFSiCQ"
+    },
+    {
+      "name": "an app on scp mcp",
+      "method": "POST",
+      "target": "/mcp?x=1",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+      "scope": "mcp",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA2IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.5di13qJ3AMffpOVwJxS0M9C8Y1elRAiIHlXQXhcNG1qbkxSoKEF8I5n9zUI-LylynDHLaPC1bOdT_sC0E1fSCQ"
+    },
+    {
+      "name": "clt app on scp mcp",
+      "method": "POST",
+      "target": "/mcp?x=1",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+      "scope": "mcp",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA3IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.OKVfG5VGTnhntsZTcP3SinTxD7I3DVj1prFY6AHI1Qz462DmZyV6XVjNN0I-DMnMbUdg0b_9iGIhUpgH-u6NDw"
+    },
+    {
+      "name": "no acc",
+      "method": "POST",
+      "target": "/mcp?x=1",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+      "scope": "mcp",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwibmFtZSI6IkFsaWNlIiwicm9sZSI6Im93bmVyIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoibWNwIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wOCIsImh0bSI6IlBPU1QiLCJodHUiOiIvbWNwP3g9MSIsImJoIjoidWVuZEF3eDhJZmVWRy1MR2ZFOTB6eTczYVdEbk5WaUh0cS1qUEFkTjlWTSJ9.IXGJ71Y9rHiKGtitasjlVV73yhDj9MIXm1pTRo-vAfsLgl1zRG9pT44SxEVfPZfmy7dO22Kb1IfzBokJTzIIDw"
+    },
+    {
+      "name": "scp public in X-Hub-Identity",
+      "method": "POST",
+      "target": "/api/public/v1/items/i_1/seen",
+      "body": "{}",
+      "scope": "public",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wOSIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.iWysK2wH6ajSMyODAaIPpWULYQmNJOXZhUeq9kk-nnYobXZV0O_iqr16exqgB--hutzQtbP6dvAnxvOXZL5ZCA"
+    },
+    {
+      "name": "an identity in X-Hub-Public",
+      "header": "public",
+      "method": "POST",
+      "target": "/mcp?x=1",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTEwIiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIn0.1E8NxFMnZclWCLDNa2C9WQP4Rm7Ynw8QGzC6S5nqWPd5FAkq0psr2C3BOTed4G1slAfJfPAEJ_YjiPpmpl3kAw"
+    },
+    {
+      "name": "a public token naming a person",
+      "header": "public",
+      "method": "POST",
+      "target": "/api/public/v1/items/i_1/seen",
+      "body": "{}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiIiwicm9sZSI6IiIsImNsdCI6Imh1YiIsInNjcCI6InB1YmxpYyIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMDYwLCJqdGkiOiJ2ZWN0b3ItMTEiLCJodG0iOiJQT1NUIiwiaHR1IjoiL2FwaS9wdWJsaWMvdjEvaXRlbXMvaV8xL3NlZW4iLCJiaCI6IlJCTnZvMVd6WjRvUlJxMFc5LWhrbnBUN1Q4SWY1MzZERU1CZzloeXFfNG8ifQ.v2hoH9eiV1ue9S5-Fv4rH65dFWpPGQWBzLROlOwLBmNxNa7zSb-czqYSdCcm1CYXvbhC7F_I5Cz_FnRqWmalDQ"
+    },
+    {
+      "name": "a public token naming an app",
+      "header": "public",
+      "method": "POST",
+      "target": "/api/public/v1/items/i_1/seen",
+      "body": "{}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMiIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImFwcCI6ImRlc2sifQ.b84uDo1lDj56XPqbO9EvxZJGeLl6ireEHDs5MShdUQt5qIyRnkoibkPeIfTTnh2gMXriYlqnf8piYWy2cnmBBA"
+    },
+    {
+      "name": "a public token of another client",
+      "header": "public",
+      "method": "POST",
+      "target": "/api/public/v1/items/i_1/seen",
+      "body": "{}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMyIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.2OElhVXpw2RKeWXV4aNe1tDZFPkrc21lW8NExAU5BjTbMCSWc4VxT1v2qvK-MDOuAO4X9pOtdOOGko__4KuhBQ"
+    }
+  ],
+  "scope": "mcp",
+  "target": "/mcp?x=1",
+  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTAxIiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIn0.o7oOABXVPs1JrJDSIWKV_R7Gq71p70nPkHGBrWi-hZ-3yVJ5m4vNasDYPDQNO2AnKGPjL3SwQhrlXIwEJAm_Bg"
+}

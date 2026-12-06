@@ -1,0 +1,169 @@
+package contract
+
+// docs/snippets/vector.json holds the test vectors of the Python and Ruby verifiers (verify.py, verify.rb): tokens of
+// the Go signer, made with a throwaway key from a fixed seed, so the file is the same every time it is made.
+// TestSnippetsVector checks that the file is exactly what the signer makes, and that the Go verifier takes each token
+// and refuses each refusal, as the snippets must. After a change of the claims:
+// go test ./pkg/contract -run TestSnippetsVector -update
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var updateVector = flag.Bool("update", false, "write docs/snippets/vector.json")
+
+const vectorPath = "../../docs/snippets/vector.json"
+
+// vectorRequest is one request of the vector with its token. Header "public" is X-Hub-Public, else X-Hub-Identity
+// for an endpoint of Scope.
+type vectorRequest struct {
+	Name   string `json:"name,omitempty"`
+	Header string `json:"header,omitempty"`
+	Method string `json:"method"`
+	Target string `json:"target"`
+	Body   string `json:"body"`
+	Scope  string `json:"scope,omitempty"`
+	Token  string `json:"token"`
+}
+
+// snippetVector makes the content of docs/snippets/vector.json.
+func snippetVector(t *testing.T) []byte {
+	t.Helper()
+	const issuer, module, iat = "https://hub.example.test", "hello", 1800000000
+	seed := sha256.Sum256([]byte("family-hub docs/snippets/vector.json: a throwaway test key, not a secret"))
+	signer := NewSigner(ed25519.NewKeyFromSeed(seed[:]))
+	n := 0
+	sign := func(r vectorRequest, claims ...func(*IdentityClaims)) vectorRequest {
+		n++
+		c := IdentityClaims{Issuer: issuer, Audience: module, IssuedAt: iat, ExpiresAt: iat + IdentityTTLSeconds,
+			ID: fmt.Sprintf("vector-%02d", n), Method: r.Method, Target: r.Target, BodyHash: BodyHash([]byte(r.Body))}
+		for _, f := range claims {
+			f(&c)
+		}
+		tok, err := signer.Sign(c)
+		require.NoError(t, err)
+		r.Token = tok
+		return r
+	}
+	person := func(client, scope, app string) func(*IdentityClaims) {
+		return func(c *IdentityClaims) {
+			c.Subject, c.Account, c.Name, c.Role = "per_1", "acc_1", "Alice", "owner"
+			c.Client, c.Scope, c.App = client, scope, app
+		}
+	}
+	public := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopePublic }
+	named := func(name string, r vectorRequest) vectorRequest {
+		r.Name = name
+		return r
+	}
+
+	mcp := vectorRequest{Method: "POST", Target: "/mcp?x=1", Body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		Scope: ScopeMCP}
+	app := vectorRequest{Method: "GET", Target: "/api/v1/notes?since=3", Scope: ScopeApp}
+	pub := vectorRequest{Header: "public", Method: "POST", Target: "/api/public/v1/items/i_1/seen", Body: "{}"}
+	pubAsIdentity := vectorRequest{Method: pub.Method, Target: pub.Target, Body: pub.Body, Scope: ScopePublic}
+	mcpAsPublic := vectorRequest{Header: "public", Method: mcp.Method, Target: mcp.Target, Body: mcp.Body}
+
+	identity := sign(mcp, person(ClientClaude, ScopeMCP, ""))
+	doc := map[string]any{
+		"comment": "Test vectors of verify.py and verify.rb: tokens of the Go signer (contract.Signer) with a " +
+			"throwaway key, not a secret. pkg/contract's TestSnippetsVector makes this file and checks it.",
+		"issuer": issuer, "module_id": module, "now": iat + 10, "jwks": json.RawMessage(signer.JWKS()),
+		"method": identity.Method, "target": identity.Target, "body": identity.Body, "scope": identity.Scope,
+		"token":  identity.Token,
+		"app":    sign(app, person(ClientApp, ScopeApp, "desk")),
+		"public": sign(pub, public),
+		"refusals": []vectorRequest{
+			named("scp app without clt app", sign(app, person(ClientClaude, ScopeApp, "desk"))),
+			named("clt app without an app", sign(app, person(ClientApp, ScopeApp, ""))),
+			named("an app on scp mcp", sign(mcp, person(ClientClaude, ScopeMCP, "desk"))),
+			named("clt app on scp mcp", sign(mcp, person(ClientApp, ScopeMCP, "desk"))),
+			named("no acc", sign(mcp, person(ClientClaude, ScopeMCP, ""), func(c *IdentityClaims) { c.Account = "" })),
+			named("scp public in X-Hub-Identity", sign(pubAsIdentity, public)),
+			named("an identity in X-Hub-Public", sign(mcpAsPublic, person(ClientClaude, ScopeMCP, ""))),
+			named("a public token naming a person", sign(pub, public, func(c *IdentityClaims) {
+				c.Subject, c.Account = "per_1", "acc_1"
+			})),
+			named("a public token naming an app", sign(pub, public, func(c *IdentityClaims) { c.App = "desk" })),
+			named("a public token of another client", sign(pub, public, func(c *IdentityClaims) {
+				c.Client = ClientClaude
+			})),
+		},
+	}
+	out, err := json.MarshalIndent(doc, "", "  ")
+	require.NoError(t, err)
+	return append(out, '\n')
+}
+
+func TestSnippetsVector(t *testing.T) {
+	want := snippetVector(t)
+	if *updateVector {
+		require.NoError(t, os.WriteFile(vectorPath, want, 0o644)) //nolint:gosec // G306: a published test vector
+	}
+	got, err := os.ReadFile(vectorPath)
+	require.NoError(t, err)
+	require.Equal(t, string(want), string(got),
+		"docs/snippets/vector.json is not what the Go signer makes; run go test ./pkg/contract -run TestSnippetsVector -update")
+
+	var v struct {
+		Issuer   string          `json:"issuer"`
+		ModuleID string          `json:"module_id"`
+		Now      int64           `json:"now"`
+		JWKS     json.RawMessage `json:"jwks"`
+		vectorRequest
+		App      vectorRequest   `json:"app"`
+		Public   vectorRequest   `json:"public"`
+		Refusals []vectorRequest `json:"refusals"`
+	}
+	require.NoError(t, json.Unmarshal(got, &v))
+	jwks := filepath.Join(t.TempDir(), "identity.jwks")
+	require.NoError(t, os.WriteFile(jwks, v.JWKS, 0o600))
+	verifier := func() *Verifier {
+		ver, err := NewVerifier(VerifierConfig{JWKSFile: jwks, Issuer: v.Issuer, ModuleID: v.ModuleID,
+			Now: func() time.Time { return time.Unix(v.Now, 0) }})
+		require.NoError(t, err)
+		return ver
+	}
+	check := func(ver *Verifier, r vectorRequest) (IdentityClaims, error) {
+		req := httptest.NewRequest(r.Method, r.Target, strings.NewReader(r.Body))
+		if r.Header == "public" {
+			req.Header.Set(PublicHeader, r.Token)
+			return ver.VerifyPublic(req, []byte(r.Body))
+		}
+		req.Header.Set(IdentityHeader, r.Token)
+		return ver.Verify(req, []byte(r.Body), r.Scope)
+	}
+
+	ver := verifier()
+	c, err := check(ver, v.vectorRequest)
+	require.NoError(t, err)
+	assert.Equal(t, "acc_1", c.Account)
+	_, err = check(ver, v.vectorRequest)
+	require.ErrorIs(t, err, ErrUnauthorized, "a replay")
+
+	c, err = check(verifier(), v.App)
+	require.NoError(t, err)
+	assert.Equal(t, "desk", c.App)
+	c, err = check(verifier(), v.Public)
+	require.NoError(t, err)
+	assert.Empty(t, c.Account+c.Subject+c.App)
+
+	require.Len(t, v.Refusals, 10)
+	for _, r := range v.Refusals {
+		_, err := check(verifier(), r)
+		assert.ErrorIs(t, err, ErrUnauthorized, r.Name)
+	}
+}

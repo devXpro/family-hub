@@ -1,0 +1,409 @@
+// Command probe is a helper of the runtime's integration tests. It runs inside the test containers, built for
+// Linux by the tests:
+//
+//	probe serve ADDR [--version V] [--health CODE] [--exit-after DURATION]
+//	    an HTTP server: GET /healthz answers CODE (200), GET / the version, GET /db checks HUB_DB_URL's database
+//	probe proxy ADDR
+//	    an HTTP CONNECT proxy: the container that stands in for the deployer
+//	probe dial HOST:PORT [TIMEOUT]
+//	    exits 0 when a TCP connection opens within TIMEOUT (3s), 1 when not
+//	probe resolve NAME
+//	    exits 0 when NAME resolves
+//	probe selfcheck
+//	    prints what the process may do: its ids, capabilities, no_new_privs, seccomp, a writable root, an
+//	    executable /tmp
+//	probe get URL
+//	    prints the body of a GET; exits 0 on a 200
+//	probe udp ADDR
+//	    prints every UDP datagram that arrives at ADDR
+//	probe spoof SRC DST:PORT PAYLOAD
+//	    sends one UDP datagram to DST:PORT with the forged IPv4 source SRC, through a raw socket (NET_RAW)
+//	probe hold URL DURATION
+//	    GETs URL every 200 ms over one kept-alive connection, never dialing again, and prints "ok" or "fail" for each
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fail("usage: probe serve|proxy|dial|resolve|selfcheck ...")
+	}
+	args := os.Args[2:]
+	switch os.Args[1] {
+	case "serve":
+		serve(args)
+	case "proxy":
+		proxy(args)
+	case "dial":
+		dial(args)
+	case "resolve":
+		resolve(args)
+	case "selfcheck":
+		selfcheck()
+	case "get":
+		get(args)
+	case "udp":
+		udp(args)
+	case "spoof":
+		spoof(args)
+	case "hold":
+		hold(args)
+	default:
+		fail("unknown command " + os.Args[1])
+	}
+}
+
+func fail(msg string) {
+	_, _ = fmt.Fprintln(os.Stderr, "probe:", msg)
+	os.Exit(2)
+}
+
+func serve(args []string) {
+	if len(args) < 1 {
+		fail("serve ADDR")
+	}
+	addr, version, health := args[0], "dev", http.StatusOK
+	var exitAfter time.Duration
+	for i := 1; i+1 < len(args); i += 2 {
+		switch args[i] {
+		case "--version":
+			version = args[i+1]
+		case "--health":
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				fail("--health CODE")
+			}
+			health = n
+		case "--exit-after":
+			d, err := time.ParseDuration(args[i+1])
+			if err != nil {
+				fail("--exit-after DURATION")
+			}
+			exitAfter = d
+		}
+	}
+	if exitAfter > 0 {
+		go func() {
+			time.Sleep(exitAfter)
+			os.Exit(3)
+		}()
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(health) })
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "version "+version) })
+	mux.HandleFunc("GET /db", func(w http.ResponseWriter, r *http.Request) {
+		if err := checkDB(r.Context()); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, "db ok")
+	})
+	// The address may appear late, e.g. in a namespace the test sets up after start.
+	var ln net.Listener
+	for {
+		var err error
+		if ln, err = net.Listen("tcp", addr); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	_ = srv.Serve(ln)
+}
+
+// checkDB proves what the module's database user may do: create a database, write, index and drop it, but not
+// administer users.
+func checkDB(ctx context.Context) error {
+	file := os.Getenv("HUB_DB_URL_FILE")
+	if file == "" {
+		return errors.New("no HUB_DB_URL_FILE")
+	}
+	raw, err := os.ReadFile(file) //nolint:gosec // G304: the test module's own secret
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return errors.New("HUB_DB_URL is not a URL")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if u.Scheme != "mongodb" {
+		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
+		if err != nil {
+			return err
+		}
+		return c.Close()
+	}
+	client, err := mongo.Connect(options.Client().ApplyURI(u.String()).SetServerSelectionTimeout(15 * time.Second))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Disconnect(context.Background()) }()
+	db := client.Database("acc_probe")
+	if _, err := db.Collection("notes").InsertOne(ctx, bson.M{"text": "hello"}); err != nil {
+		return fmt.Errorf("insert: %w", err)
+	}
+	if _, err := db.Collection("notes").Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "text", Value: 1}}}); err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	if err := db.Drop(ctx); err != nil {
+		return fmt.Errorf("drop: %w", err)
+	}
+	err = client.Database("admin").RunCommand(ctx, bson.D{
+		{Key: "createUser", Value: "probe"}, {Key: "pwd", Value: "probe-password"}, {Key: "roles", Value: bson.A{"root"}},
+	}).Err()
+	if err == nil {
+		return errors.New("the module's user may create users")
+	}
+	return nil
+}
+
+func proxy(args []string) {
+	if len(args) != 1 {
+		fail("proxy ADDR")
+	}
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			http.Error(w, "CONNECT only", http.StatusMethodNotAllowed)
+			return
+		}
+		up, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(r.Context(), "tcp", r.Host)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			_ = up.Close()
+			http.Error(w, "no hijack", http.StatusInternalServerError)
+			return
+		}
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			_ = up.Close()
+			return
+		}
+		_, _ = rw.WriteString("HTTP/1.1 200 Connection established\r\n\r\n")
+		_ = rw.Flush()
+		done := make(chan struct{}, 2)
+		go func() {
+			_, _ = io.Copy(up, rw)
+			if tc, ok := up.(*net.TCPConn); ok {
+				_ = tc.CloseWrite()
+			}
+			done <- struct{}{}
+		}()
+		go func() {
+			_, _ = io.Copy(conn, up)
+			done <- struct{}{}
+		}()
+		<-done
+		<-done
+		_ = conn.Close()
+		_ = up.Close()
+	})}
+	ln, err := net.Listen("tcp", args[0])
+	if err != nil {
+		fail(err.Error())
+	}
+	_ = srv.Serve(ln)
+}
+
+func dial(args []string) {
+	if len(args) < 1 {
+		fail("dial HOST:PORT [TIMEOUT]")
+	}
+	timeout := 3 * time.Second
+	if len(args) > 1 {
+		d, err := time.ParseDuration(args[1])
+		if err != nil {
+			fail("TIMEOUT")
+		}
+		timeout = d
+	}
+	c, err := net.DialTimeout("tcp", args[0], timeout)
+	if err != nil {
+		fmt.Println("blocked:", err)
+		os.Exit(1)
+	}
+	_ = c.Close()
+	fmt.Println("open")
+}
+
+// get prints the body of a GET and exits 0 on a 200, 1 otherwise.
+func get(args []string) {
+	if len(args) != 1 {
+		fail("get URL")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, args[0], nil)
+	if err != nil {
+		fail(err.Error())
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	fmt.Print(string(body))
+	if resp.StatusCode != http.StatusOK {
+		os.Exit(1)
+	}
+}
+
+// udp prints every datagram that arrives at ADDR, which may appear late (a namespace set up after the start).
+func udp(args []string) {
+	if len(args) != 1 {
+		fail("udp ADDR")
+	}
+	var pc net.PacketConn
+	for {
+		var err error
+		if pc, err = net.ListenPacket("udp", args[0]); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	buf := make([]byte, 2048)
+	for {
+		n, from, err := pc.ReadFrom(buf)
+		if err != nil {
+			fail(err.Error())
+		}
+		fmt.Printf("got %q from %s\n", buf[:n], from)
+	}
+}
+
+// spoof sends one UDP datagram with a forged IPv4 source. With IPPROTO_RAW the packet carries its own IP header;
+// the kernel fills in its length and checksum, and a UDP checksum of zero means none.
+func spoof(args []string) {
+	if len(args) != 3 {
+		fail("spoof SRC DST:PORT PAYLOAD")
+	}
+	src := net.ParseIP(args[0]).To4()
+	dst, err := net.ResolveUDPAddr("udp4", args[1])
+	if src == nil || err != nil || dst.IP.To4() == nil {
+		fail("spoof SRC DST:PORT PAYLOAD: IPv4 only")
+	}
+	payload := []byte(args[2])
+	datagram := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint16(datagram[0:], 40000)
+	binary.BigEndian.PutUint16(datagram[2:], uint16(dst.Port))      //nolint:gosec // G115: a port
+	binary.BigEndian.PutUint16(datagram[4:], uint16(len(datagram))) //nolint:gosec // G115: a short payload
+	copy(datagram[8:], payload)
+	header := make([]byte, 20)
+	header[0] = 0x45                                                          // IPv4, five words of header
+	binary.BigEndian.PutUint16(header[2:], uint16(len(header)+len(datagram))) //nolint:gosec // G115: as above
+	header[8] = 64                                                            // TTL
+	header[9] = syscall.IPPROTO_UDP
+	copy(header[12:16], src)
+	copy(header[16:20], dst.IP.To4())
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_RAW, syscall.IPPROTO_RAW)
+	if err != nil {
+		fail("raw socket: " + err.Error())
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	to := &syscall.SockaddrInet4{}
+	copy(to.Addr[:], dst.IP.To4())
+	if err := syscall.Sendto(fd, append(header, datagram...), 0, to); err != nil {
+		fail("send: " + err.Error())
+	}
+	fmt.Println("sent")
+}
+
+// hold keeps one connection to URL's server and uses it every 200 ms for DURATION: a connection opened before a
+// firewall came up. After the first dial it never dials again, so a "fail" means the open connection stopped working.
+func hold(args []string) {
+	if len(args) != 2 {
+		fail("hold URL DURATION")
+	}
+	d, err := time.ParseDuration(args[1])
+	if err != nil {
+		fail("hold URL DURATION")
+	}
+	dials := 0
+	tr := &http.Transport{MaxConnsPerHost: 1, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dials++
+		if dials > 1 {
+			return nil, errors.New("no second dial")
+		}
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, addr)
+	}}
+	c := &http.Client{Transport: tr, Timeout: time.Second}
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		resp, err := c.Get(args[0]) //nolint:noctx // the client's timeout bounds it
+		if err != nil {
+			fmt.Println("fail:", err)
+			continue
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		fmt.Println("ok")
+	}
+}
+
+func resolve(args []string) {
+	if len(args) != 1 {
+		fail("resolve NAME")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupHost(ctx, args[0])
+	if err != nil || len(addrs) == 0 {
+		fmt.Println("unresolved:", err)
+		os.Exit(1)
+	}
+	fmt.Println("resolved", strings.Join(addrs, " "))
+}
+
+func selfcheck() {
+	out := map[string]string{}
+	f, err := os.Open("/proc/self/status")
+	if err == nil {
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			k, v, ok := strings.Cut(sc.Text(), ":")
+			switch k {
+			case "Uid", "Gid", "CapEff", "CapPrm", "CapBnd", "CapAmb", "NoNewPrivs", "Seccomp":
+				if ok {
+					out[k] = strings.Join(strings.Fields(v), " ")
+				}
+			}
+		}
+		_ = f.Close()
+	}
+	out["root_writable"] = strconv.FormatBool(os.WriteFile("/probe-root-test", []byte("x"), 0o600) == nil)
+	out["tmp_writable"] = strconv.FormatBool(os.WriteFile("/tmp/probe-tmp-test", []byte("x"), 0o600) == nil)
+	self, _ := os.ReadFile("/proc/self/exe")
+	execOK := false
+	if os.WriteFile("/tmp/probe-copy", self, 0o700) == nil { //nolint:gosec // G306: a copy to try exec on /tmp
+		execOK = exec.Command("/tmp/probe-copy", "resolve", "localhost").Run() == nil
+	}
+	out["tmp_exec"] = strconv.FormatBool(execOK)
+	_ = json.NewEncoder(os.Stdout).Encode(out)
+}

@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../pkg/contract/schema.json
+contract: 1
+id: hello
+name: Hello notes
+description: A sample module that keeps short notes per family, in memory.
+version: "1.0.0"
+http:
+  port: 8080
+  health: /healthz
+  mcp: /mcp
+tools:
+  - name: note_add
+    title: Add a note
+    description: Saves a short note for your family.
+    access: write
+  - name: note_list
+    title: List notes
+    description: Lists your family's notes.
+    access: read
+setup:
+  - key: greeting
+    label:
+      en: Greeting shown above the notes
+      ru: Приветствие над заметками
+    type: text

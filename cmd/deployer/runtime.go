@@ -1,0 +1,65 @@
+package main
+
+import (
+	"fmt"
+	"net/netip"
+	"path/filepath"
+
+	"github.com/caarlos0/env/v11"
+	"go.uber.org/fx"
+
+	"github.com/devXpro/family-hub/internal/deployer/jobs"
+	"github.com/devXpro/family-hub/internal/deployer/runtime"
+)
+
+// runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment.
+var runtimeModule = fx.Options(
+	fx.Provide(func(jc jobs.Config) (runtime.Config, error) { return runtimeConfig(jc, nil) }),
+	runtime.Module,
+)
+
+// runtimeEnv is the runtime's part of the deployer's environment, prefix FD_.
+type runtimeEnv struct {
+	SubnetPool    string   `env:"SUBNET_POOL" envDefault:"10.231.0.0/16"`
+	HubIssuer     string   `env:"HUB_ISSUER"`     // the hub's public URL: the modules' $HUB_ISSUER
+	HubContainer  string   `env:"HUB_CONTAINER"`  // fh-hub in the stack; without it the hub is not joined
+	FirewallImage string   `env:"FIREWALL_IMAGE"` // the deployer's own image when empty
+	DNS           []string `env:"DNS" envSeparator:","`
+	Self          string   `env:"SELF"`          // the deployer's own container; found by itself when empty
+	BuildNetwork  string   `env:"BUILD_NETWORK"` // the module builder's network; fh-build when empty, here and in build
+}
+
+// runtimeConfig reads the runtime's settings; environ replaces the process environment in tests. The stack folder
+// is the one the jobs runner keeps state.json in: <stack>/data/deployer/state.json.
+func runtimeConfig(jc jobs.Config, environ map[string]string) (runtime.Config, error) {
+	opts := env.Options{Prefix: "FD_"}
+	if environ != nil {
+		opts.Environment = environ
+	}
+	e, err := env.ParseAsWithOptions[runtimeEnv](opts)
+	if err != nil {
+		return runtime.Config{}, fmt.Errorf("config: %w", err)
+	}
+	deployerDir := filepath.Dir(jc.StateFile)
+	if filepath.Base(deployerDir) != "deployer" || filepath.Base(filepath.Dir(deployerDir)) != "data" {
+		return runtime.Config{}, fmt.Errorf("config: %s is not <stack>/data/deployer/state.json", jc.StateFile)
+	}
+	pool, err := netip.ParsePrefix(e.SubnetPool)
+	if err != nil {
+		return runtime.Config{}, fmt.Errorf("config: FD_SUBNET_POOL: %w", err)
+	}
+	dns, err := runtime.ParseDNS(e.DNS)
+	if err != nil {
+		return runtime.Config{}, fmt.Errorf("config: FD_DNS: %w", err)
+	}
+	return runtime.Config{
+		StackDir:      filepath.Dir(filepath.Dir(deployerDir)),
+		Issuer:        e.HubIssuer,
+		SubnetPool:    pool,
+		Hub:           e.HubContainer,
+		Self:          e.Self,
+		FirewallImage: e.FirewallImage,
+		DNS:           dns,
+		BuildNetwork:  e.BuildNetwork,
+	}, nil
+}

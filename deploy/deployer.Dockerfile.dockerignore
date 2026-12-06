@@ -1,0 +1,16 @@
+.git
+**/node_modules
+**/.DS_Store
+bin
+dist
+**/data
+run
+web/test-results
+web/playwright-report
+web/.mock-dist
+internal/web/dist/assets
+internal/web/dist/*.html
+examples/*/vendor
+**/*.env
+**/.env*
+**/*.token

@@ -1,0 +1,163 @@
+# The Family Hub stack (docs/INSTALL.md).
+#
+# The stack folder holds compose.yml, .env, src/ (this repo), data/ and run/. Its own compose.yml includes this file
+# (install.sh writes it), so every relative path here is relative to src/deploy/: `..` is the repo, `../..` the stack.
+#
+#   compose.yml           include: [{path: [src/deploy/compose.yml], env_file: .env}]
+#   proxy mode            include: [{path: [src/deploy/compose.yml, src/deploy/compose.proxy.yml], env_file: .env}]
+#
+# No named volumes: all state is in bind mounts under data/, so moving the stack is tar and untar. No published ports:
+# cloudflared reaches the hub on fh-edge (proxy mode publishes 127.0.0.1:${FH_PORT} instead).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/hub.Dockerfile
+    image: family-hub/hub:local
+    container_name: fh-hub # the deployer joins this container to the module networks (FD_HUB_CONTAINER)
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m # cloudflared's temporary HOME during `cloudflare connect`
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m # a limit keeps a runaway service from taking the host's other services down with the OOM killer
+    pids_limit: 256
+    environment:
+      FH_PUBLIC_URL: ${FH_PUBLIC_URL:?set FH_PUBLIC_URL in .env}
+      FH_LISTEN: ":8080"
+      FH_DATA_DIR: /data
+      FH_MONGO_URI_FILE: /data/mongo.uri
+      FH_DEPLOYER_SOCKET: /run/family-hub/deployer.sock
+      FH_CLIENT_IP: ${FH_CLIENT_IP:-cf-connecting-ip}
+      # Only fh-edge (cloudflared, or the Docker gateway in proxy mode) may name the client; a peer in the module
+      # pool gets 403. Both come from the same two settings as the networks below, so they cannot drift apart.
+      FH_TRUSTED_PROXIES: ${FH_EDGE_SUBNET:-10.230.0.0/24}
+      FH_MODULE_POOL: ${FH_MODULE_POOL:-10.231.0.0/16}
+      FH_LOG_LEVEL: ${FH_LOG_LEVEL:-info}
+      # OAuth switches (docs/INSTALL.md, the variables table).
+      FH_CONSENT_STEPUP: ${FH_CONSENT_STEPUP:-stepup}
+      FH_OAUTH_TXN_BINDING: ${FH_OAUTH_TXN_BINDING:-on}
+      FH_OAUTH_CONNECTOR_CALLBACK: ${FH_OAUTH_CONNECTOR_CALLBACK:-refuse}
+      FH_NATIVE_APPS: ${FH_NATIVE_APPS:-} # none by default (docs/INSTALL.md, "Native apps")
+      FH_TUNNEL_DIR: /etc/cloudflared
+      FH_TUNNEL_SERVICE: http://fh-hub:8080
+    volumes:
+      - ../../data/hub:/data
+      - ../../data/tunnel:/etc/cloudflared
+      - ../../run:/run/family-hub
+    networks: [fh-edge, fh-core]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    stop_grace_period: 30s
+    logging: *logging
+
+  mongo:
+    image: mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    container_name: fh-mongo
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--auth", "--keyFile", "/etc/mongo/keyfile", "--bind_ip_all"]
+    # The image's entrypoint starts as root, fixes the ownership of /data/db and drops to the mongodb user (gosu), so
+    # it keeps CHOWN, DAC_OVERRIDE and FOWNER for the first and SETUID and SETGID for the second; mongod itself runs
+    # with none of them. The one writable place besides /data/db is /tmp (its socket).
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 512
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${FH_MONGO_ROOT_PASSWORD:?set FH_MONGO_ROOT_PASSWORD in .env}
+      FH_MONGO_HUB_PASSWORD: ${FH_MONGO_HUB_PASSWORD:?set FH_MONGO_HUB_PASSWORD in .env}
+    volumes:
+      - ../../data/mongo:/data/db
+      - ../../data/mongo-key/keyfile:/etc/mongo/keyfile:ro
+      - ./mongo/init-hub-user.js:/docker-entrypoint-initdb.d/init-hub-user.js:ro
+      - ./mongo/rs-health.js:/etc/mongo/rs-health.js:ro
+    networks: [fh-core]
+    healthcheck:
+      # rs-health.js signs in with the root password from the container's environment: never on a command line.
+      test: ["CMD", "mongosh", "--quiet", "--norc", "/etc/mongo/rs-health.js"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+    logging: *logging
+
+  deployer:
+    build:
+      context: ..
+      dockerfile: deploy/deployer.Dockerfile
+    image: family-hub/deployer:local
+    container_name: fh-deployer
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m # HOME and DOCKER_CONFIG
+    # Hygiene, not a boundary: whoever owns this container owns the Docker socket it holds. It runs as root and needs
+    # only these four: CHOWN (the socket's group), DAC_OVERRIDE and FOWNER (the stack folder holds files of the hub,
+    # mongod and the modules), FSETID (writing a file does not strip its setuid and setgid bits). The firewall's NET_ADMIN lives in
+    # a one-shot helper container the deployer starts, never here.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      FD_STACK_DIR: /stack
+      FD_SOCKET: /run/family-hub/deployer.sock
+      FD_SOCKET_GID: ${FH_SOCKET_GID:-10001} # the hub's group: the socket is 0660
+      FD_HUB_DEPLOY_PUB: /stack/data/hub/keys/deploy.pub
+      FD_HUB_ISSUER: ${FH_PUBLIC_URL:?set FH_PUBLIC_URL in .env}
+      FD_HUB_CONTAINER: fh-hub
+      FD_SUBNET_POOL: ${FH_MODULE_POOL:-10.231.0.0/16} # the hub's FH_MODULE_POOL: its peers there are refused
+      FD_LOG_LEVEL: ${FH_LOG_LEVEL:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../..:/stack # the deployer finds the host path of this mount and builds the module mounts from it
+      - ../../run:/run/family-hub
+    networks: [fh-deploy] # egress for git; no listener
+    stop_grace_period: 120s # it stops every module first
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    container_name: fh-cloudflared
+    restart: unless-stopped
+    # Until `hub admin cloudflare connect` has written config.yml it exits and Docker retries with a growing delay.
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    user: "10001:10001" # data/tunnel belongs to the hub's user
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    volumes:
+      - ../../data/tunnel:/etc/cloudflared:ro
+    networks: [fh-edge]
+    logging: *logging
+
+networks:
+  fh-edge:
+    name: fh-edge
+    ipam:
+      config:
+        - subnet: ${FH_EDGE_SUBNET:-10.230.0.0/24} # pinned: the hub trusts client-address headers from here only
+  fh-core:
+    name: fh-core
+    internal: true
+  fh-deploy:
+    name: fh-deploy

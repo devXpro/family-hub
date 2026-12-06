@@ -1,0 +1,192 @@
+// Wire types of Family Hub's own JSON API: a family's modules on GET /api/account, a module's setup and status
+// and the deployer's (deployapi). The gatekeeper's types (auth, account, consent, superadmin) come
+// from @devxpro/mcp-gatekeeper-ui. Times are RFC 3339 strings. Go encodes empty slices as null, so every list a Go
+// struct sends may be null.
+
+import type { Account } from '@devxpro/mcp-gatekeeper-ui'
+
+// ---------------------------------------------------------------- account
+
+export interface AccountModule {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  configured: boolean
+  healthy: boolean
+  mcp_url: string
+}
+
+/** GET /api/account: the gatekeeper's account with the family's modules. */
+export interface FHAccount extends Account {
+  modules: AccountModule[] | null
+}
+
+/** A setup label is the module's map of language → text; a plain string is accepted too. */
+export type Label = string | Record<string, string>
+
+export interface SetupField {
+  key: string
+  label: Label
+  type: 'text' | 'secret'
+  required: boolean
+  set: boolean
+}
+
+/** GET and PUT /api/account/modules/{id}/setup */
+export interface SetupState {
+  fields: SetupField[] | null
+  configured: boolean
+  error?: string
+}
+
+/** GET /api/account/modules/{id}/status (contract.Status) */
+export interface ModuleStatus {
+  configured: boolean
+  healthy: boolean
+  detail?: string
+}
+
+// ---------------------------------------------------------------- superadmin: the deployer (deployapi)
+
+export type ModuleState = 'deploying' | 'running' | 'stopped' | 'failed'
+
+export interface Visibility {
+  all: boolean
+  accounts: string[] | null
+}
+
+/** GET /api/admin/modules */
+export interface AdminModule {
+  id: string
+  name: string
+  version: string
+  repo: string
+  path: string
+  commit: string
+  /** the release tag vX.Y.Z the running version was deployed by */
+  tag?: string
+  state: ModuleState
+  deployed_at: string
+  visibility: Visibility
+  /** a count of accounts, or their ids */
+  enabled_in: number | string[] | null
+  /** the secret names the deployed version's manifest declares, never the values */
+  secrets?: string[]
+}
+
+export interface ManifestTool {
+  name: string
+  title: string
+  description?: string
+  access: 'read' | 'write'
+}
+
+export interface ManifestSetupField {
+  key: string
+  label: Record<string, string>
+  type: 'text' | 'secret'
+  required?: boolean
+}
+
+/** contract.Manifest as JSON */
+export interface Manifest {
+  contract: number
+  id: string
+  name: string
+  description: string
+  version: string
+  http: { port: number; health: string; mcp: string }
+  tools: ManifestTool[] | null
+  processes?: Record<string, { command: string[] }> | null
+  storage: { volume: boolean; database?: string }
+  egress?: string[] | null
+  setup?: ManifestSetupField[] | null
+  secrets?: string[] | null
+  limits?: { memory?: string; cpus?: number; pids?: number }
+}
+
+export interface Problem {
+  code: string
+  message: string
+  fatal: boolean
+}
+
+/** POST /api/admin/modules/plan (deployapi.PlanResponse) */
+export interface PlanResponse {
+  allowed: boolean
+  commit: string
+  /** the ref, when it is a release tag vX.Y.Z: a deploy of the commit names it again */
+  tag?: string
+  manifest: Manifest
+  problems: Problem[] | null
+}
+
+/** update, latest, no_releases (the repo has no release tags) or unknown (the deployer could not read the repo) */
+export type ReleaseState = 'update' | 'latest' | 'no_releases' | 'unknown'
+
+/** deployapi.ReleaseRef: one version of a module in a release check */
+export interface ReleaseRef {
+  commit: string
+  /** the release tag vX.Y.Z at the commit */
+  tag?: string
+  /** the installed manifest's version, or X.Y.Z of a release */
+  version?: string
+  /** the allowed branch whose head the commit is, for a repo without release tags */
+  branch?: string
+  /** the release's page on GitHub */
+  url?: string
+}
+
+/** GET /api/admin/modules/{id}/release (deployapi.Release) */
+export interface ModuleRelease {
+  module: string
+  state: ReleaseState
+  update: boolean
+  installed: ReleaseRef
+  latest?: ReleaseRef | null
+  message?: string
+  checked_at?: string
+}
+
+export interface JobStep {
+  name: string
+  state: string
+  detail?: string
+}
+
+export type JobState = 'queued' | 'running' | 'succeeded' | 'failed'
+
+/** deployapi.Job */
+export interface Job {
+  id: string
+  module: string
+  kind: string
+  state: JobState
+  steps: JobStep[] | null
+  log_tail: string
+  started_at: string
+  finished_at?: string
+}
+
+/** GET /api/admin/allowlist */
+export interface Allowlist {
+  patterns: string[] | null
+}
+
+// ---------------------------------------------------------------- superadmin: the admin alerts (internal/alerts)
+
+/** GET /api/admin/alerts: a module unhealthy for a family (account) or, without one, not answering at all. */
+export interface ModuleAlert {
+  module: string
+  account?: string
+  since: string
+}
+
+/** GET and PUT /api/admin/alerts/telegram: never the token, only whether one is set; and the watched modules. */
+export interface TelegramSettings {
+  chat_id: string
+  token_set: boolean
+  /** the module ids the hub checks for the alerts, sorted; none until the superadmin picks them */
+  watched: string[]
+}

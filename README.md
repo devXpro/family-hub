@@ -1,0 +1,73 @@
+# Family Hub
+
+A self-hosted hub for services that a family shares. People sign in once with a passkey, and the hub connects each
+service to ChatGPT or Claude as its own MCP connector. Every family (account) sees only its own data. The services are
+modules: containers built from Git repositories that follow a small contract, installed by the superadmin with a button.
+
+## What a module is
+
+A module is an MCP server in a container, with a manifest (`hub-module.yaml`) in the root of its repository. The hub
+handles sign-in, OAuth and consent, signs a short-lived identity token for every call it forwards, and runs the module
+in a fixed sandbox: read-only root, no extra capabilities and its own network behind a firewall that blocks private
+ranges, the host and the other modules. The hosts a module's manifest lists under `egress` document its intent; they
+are not enforced. A module stores its own data. The contract is in [docs/CONTRACT.md](docs/CONTRACT.md), with a small
+working module in [examples/hello](examples/hello).
+
+## Architecture
+
+- **Hub** (`cmd/hub`, `internal/*`): Go, Gin, Zap, Fx, on [MCP Gatekeeper](https://github.com/devXpro/mcp-gatekeeper)
+  (passkey login, the OAuth 2.1 authorization server, accounts and the audit). The hub adds the gateway that fronts the
+  modules, the module registry, the admin API and the MongoDB store.
+- **Web app** (`web/`, served by the hub): the React app for sign-in, connections, consent, setup and the admin.
+- **Deployer** (`cmd/deployer`, `internal/deployer/*`): a separate small binary that holds the Docker socket. It fetches
+  allowlisted repositories, builds them on its own BuildKit, runs them under the sandbox profile and keeps the
+  firewall. The hub talks to it over a unix socket with signed requests.
+- **Module kit** (`pkg/contract`, `pkg/conformance`, `cmd/hubctl`, `examples/hello`): the contract types, a verifier,
+  a conformance suite and a checker for module authors.
+- **Stack** (`deploy/`): one folder, one `docker compose`: hub, MongoDB, the deployer and a Cloudflare Tunnel (or a
+  local port for your own reverse proxy), set up by `deploy/install.sh`.
+
+## Requirements
+
+- A Linux host with Docker 28.0.2 or later and the Compose plugin.
+- A domain: either on Cloudflare (the stack runs a Cloudflare Tunnel, so no ports need to be open), or behind a reverse
+  proxy of your own that terminates TLS.
+
+## Install
+
+Follow [docs/INSTALL.md](docs/INSTALL.md): it covers the installer, the first passkey, the repository allowlist,
+Cloudflare rules, proxy mode, upgrades, moving to another server and backups.
+
+## Writing a module
+
+Read [docs/CONTRACT.md](docs/CONTRACT.md), copy [examples/hello](examples/hello), and check your module with
+`go run ./cmd/hubctl module check <dir>` from a checkout of this repository (see [docs/TESTING.md](docs/TESTING.md)). The conformance suite in `pkg/conformance` checks the
+runtime behaviour a module must have.
+
+## Security
+
+The hub is built so that a family sees only its own data, the superadmin has no product path to other families' data,
+secrets stay out of logs, and dangerous actions need a fresh passkey. The threat model and the accepted and open risks
+are in [docs/SECURITY.md](docs/SECURITY.md).
+
+To report a vulnerability, use GitHub's private vulnerability reporting (the **Security** tab, **Report a
+vulnerability**), as described in [SECURITY.md](SECURITY.md). Please do not file public issues for vulnerabilities.
+
+## Language
+
+The web app comes in English and Russian. It follows the browser's language (Russian for ru, uk and be, English
+otherwise), and every person can switch it under Family → Language. Documentation is in English.
+
+## Development
+
+```sh
+make lint test                           # Go lint and unit tests
+npm --prefix web ci && npm --prefix web test
+```
+
+Integration tests, the web smoke test and the module kit are described in [docs/TESTING.md](docs/TESTING.md). The web
+app's design notes are in [docs/DESIGN.md](docs/DESIGN.md).
+
+## License
+
+[MIT](LICENSE).
