@@ -203,7 +203,10 @@ header, owner and superadmin marks, step-up, one-time invites, consent transacti
 step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out`, `not-set-up`, `fresh`, `trouble`,
 `delete-fails`, `delete-kept`, and `personal` / `personal-member` (the owner or a member, with a module whose setup is
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
-set it up, the owner not yet). No hub and no network are needed after `npm ci`. Node 22 or later. Once:
+set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
+may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in). No hub and no network are needed
+after `npm ci`. Node 22 or later. Once:
 
 ```sh
 npm --prefix web ci
@@ -215,11 +218,16 @@ npx --prefix web playwright install chromium
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
   limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
-  "start over", "sign out" and "reset setup") and the card's own setup row and status of a personal setup.
+  "start over", "sign out" and "reset setup"), the card's own setup row and status of a personal setup, and
+  (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) «Выйти» of a personal
+  service switched off or hidden: the owner's card of it, the bare card, nobody's «Мой …» row while it is off, the
+  setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
   in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
+  signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good; the member's
+  bare card needs the gatekeeper UI with `Resource.listed`, so its test is marked `test.fail` until the pin has it),
   resetting a family's setup, "delete everything", admin stop and visibility, the allowlist, a member kept out of the
   admin, the language switch, and axe (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on
   port 4175, one run at a time.

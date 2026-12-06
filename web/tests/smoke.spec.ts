@@ -1,9 +1,10 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { assistantAnswers, expireStepUp, guardCSP, open, useRealWebAuthn } from './helpers'
 
 // Smoke tests against the mock API: the first
-// run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field,
+// run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
+// and signing out of one that is switched off or hidden,
 // «Удалить всё» and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
@@ -417,6 +418,83 @@ test('a personal setup: a member has a row of their own and nothing of the famil
   await csp.expectClean()
 })
 
+// A personal service switched off for the family, or hidden from it, while people are still signed in to it: they may
+// only sign out («Выйти»), and nobody signs in until it is on again. The «Выйти» texts are the setup sheet's, with
+// one of their own: signing in again waits for the switch.
+const LEAVE_TEXT = 'Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Пока он выключен, войти снова не получится.'
+
+/** signOut confirms «Выйти» on the card and the step-up after it, and waits for the toast. */
+async function signOut(page: Page, card: Locator) {
+  await card.getByRole('button', { name: 'Выйти' }).click()
+  const ask = page.getByRole('alertdialog', { name: 'Выйти из «Блокнот»?' })
+  await expect(ask.getByText(LEAVE_TEXT)).toBeVisible()
+  await ask.getByRole('button', { name: 'Выйти' }).click()
+  await expect(stepUpDialog(page).getByText('Чтобы выйти из «Блокнот», нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(toast(page, 'Вы вышли из «Блокнот»')).toBeAttached()
+}
+
+test('a personal service switched off: a member still signed in gets a bare card, signs out and it is gone', async ({ page }) => {
+  // The gatekeeper's page shows a member a card that is off only with its Resource.listed, which the pinned gatekeeper
+  // UI v0.4.0 does not have: the card is not there yet. Drop this line with the pin that brings it.
+  test.fail(true, 'needs the gatekeeper UI with Resource.listed')
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'personal-off')
+  const notes = page.getByRole('region', { name: 'Блокнот' })
+  await expect(notes.getByText('Сервис выключен')).toBeVisible()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toHaveCount(0)
+  await expect(notes.getByRole('switch')).toHaveCount(0)
+  await expect(notes.getByText('Адрес для подключения')).toHaveCount(0)
+  await signOut(page, notes)
+  await expect(notes).toHaveCount(0)
+  // Out for good: a member who is not signed in sees nothing of a service that is off.
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Школьный дневник' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Блокнот' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('a personal service switched off: the owner signed in to it gets «Выйти» under the switch, and no way to sign in', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'personal-off-owner')
+  const notes = page.getByRole('region', { name: 'Блокнот' })
+  await expect(notes.getByText('Выключен', { exact: true })).toBeVisible()
+  await expect(notes.getByRole('switch', { name: 'Включён для семьи' })).not.toBeChecked()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toHaveCount(0)
+  // A sign-in is refused before step-up (module_off), the owner's too; only every key "" goes through.
+  const refused = await page.evaluate(async () => {
+    const r = await fetch('/api/account/modules/notes/setup', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Family-Hub': '1' },
+      body: JSON.stringify({ values: { login: 'someone@example.org' } }),
+    })
+    return [r.status, ((await r.json()) as { error: string }).error]
+  })
+  expect(refused).toEqual([403, 'module_off'])
+  await signOut(page, notes)
+  await expect(notes.getByRole('button', { name: 'Выйти' })).toHaveCount(0)
+  // Switched on again, it is hers to set up anew (the step-up of a moment ago still covers the switch).
+  await notes.getByRole('switch', { name: 'Включён для семьи' }).click()
+  await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Нужно настроить')
+  await csp.expectClean()
+})
+
+test('a personal service hidden from the family: a bare card for the owner too, «Выйти» and it is gone', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'personal-hidden')
+  const notes = page.getByRole('region', { name: 'Блокнот' })
+  await expect(notes.getByText('Сервис больше недоступен')).toBeVisible()
+  await expect(notes.getByRole('switch')).toHaveCount(0)
+  await expect(notes.getByText('Выключен', { exact: true })).toHaveCount(0)
+  await expect(notes.getByText('Адрес для подключения')).toHaveCount(0)
+  await signOut(page, notes)
+  await expect(notes).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Школьный дневник' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Блокнот' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
 test('the owner resets a family setup: a confirmation, step-up, and the service needs setting up again', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
@@ -650,6 +728,10 @@ for (const theme of ['dark', 'light'] as const) {
       ['/admin/deploy?module=school', 'default', 'v1.4.0 → v1.5.0'],
       ['/connect', 'trouble', 'Нужна настройка'],
       ['/connect', 'personal', 'Мой Блокнот'],
+      ['/connect', 'personal-off-owner', 'Выйти'],
+      ['/connect', 'personal-hidden', 'Сервис больше недоступен'],
+      // The member's bare card joins this screen with the gatekeeper UI that has Resource.listed.
+      ['/connect', 'personal-off', 'Школьный дневник'],
       ['/admin/alerts', 'trouble', 'acc_kowalscy'],
       ['/admin/modules/school', 'trouble', 'Не работает у семей'],
     ]

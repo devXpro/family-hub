@@ -73,13 +73,21 @@ async function open(value: string, p: MPersonal, field: string): Promise<{ plain
 }
 
 /**
+ * signOut: values clear every setup key of the manifest and name no other, the disconnect ("forget me"). The hub lets
+ * only this through to a personal service switched off or hidden for the family.
+ */
+export function signOut(setup: ManifestSetupField[], values: Record<string, string>) {
+  return setup.length > 0 && Object.keys(values).length === setup.length && setup.every((f) => values[f.key] === '')
+}
+
+/**
  * personalPut is the notebook's setup write for one person. Every key "" forgets the person (disconnect); the login
  * step mails a code; the code step checks the code ("000000" is wrong) and the sealed password, which this notebook
  * always has ("wrong" is wrong). "refused" is a sealed value that does not open: the hub answers it as 400 invalid.
  */
 export async function personalPut(p: MPersonal, setup: ManifestSetupField[], values: Record<string, string>): Promise<'refused' | undefined> {
   if (Object.keys(values).length === 0) return
-  if (setup.every((f) => values[f.key] === '')) {
+  if (signOut(setup, values)) {
     Object.assign(p, { set: {}, step: undefined, error: undefined, configured: false })
     return
   }

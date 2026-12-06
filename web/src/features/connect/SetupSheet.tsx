@@ -3,6 +3,7 @@ import {
   api,
   Badge,
   Button,
+  CardDivider,
   ErrorState,
   errorText,
   label,
@@ -48,10 +49,13 @@ export function SetupSheet({ module: m, open, onClose }: { module: AccountModule
   )
 }
 
-const setupPath = (m: AccountModule) => `/account/modules/${seg(m.id)}/setup`
+/** SetupTarget is what a setup write needs of its module: also a bare card of /connect, which is no AccountModule. */
+type SetupTarget = Pick<AccountModule, 'id' | 'name' | 'setup_scope'>
+
+const setupPath = (m: SetupTarget) => `/account/modules/${seg(m.id)}/setup`
 
 /** saved keeps the caches in step with a setup answer; a personal setup is the viewer's own, not the family's. */
-function saved(qc: QueryClient, m: AccountModule, state: SetupState) {
+function saved(qc: QueryClient, m: SetupTarget, state: SetupState) {
   qc.setQueryData(qk.setup(m.id), state)
   if (!isPersonal(m)) {
     qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, configured: state.configured } : x)) })
@@ -240,13 +244,20 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
   )
 }
 
-/** useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write). */
-function useClear(m: AccountModule, fields: SetupField[], action: string, onCleared: () => void) {
+/**
+ * useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write). Without the
+ * fields at hand (a card's «Выйти») it reads them from the setup first: the hub takes a sign-out of a switched-off
+ * service only with every key "".
+ */
+function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: string, onCleared: () => void) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { withStepUp } = useStepUp()
   return useMutation({
-    mutationFn: () => withStepUp(() => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(fields.map((f) => [f.key, ''])) }), action),
+    mutationFn: async () => {
+      const keys = (fields ?? (await api.get<SetupState>(setupPath(m))).fields ?? []).map((f) => f.key)
+      return withStepUp(() => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(keys.map((k) => [k, ''])) }), action)
+    },
     onSuccess: (next) => {
       if (!next) return // the confirmation was cancelled
       saved(qc, m, next)
@@ -259,8 +270,10 @@ function useClear(m: AccountModule, fields: SetupField[], action: string, onClea
 /**
  * Reset clears a configured setup after a confirmation: «Выйти» for a personal setup, which forgets the person, and
  * «Сбросить настройку» for the family's. Its words differ from «Отключить» of an assistant's connection on the card.
+ * As the last row of a card (card: a personal service switched off or hidden), its text says that the person cannot
+ * sign in again while the service is off.
  */
-function Reset({ module: m, fields, onDone }: { module: AccountModule; fields: SetupField[]; onDone: () => void }) {
+function Reset({ module: m, fields, card, onDone }: { module: SetupTarget; fields?: SetupField[]; card?: boolean; onDone: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
   const [asking, setAsking] = useState(false)
@@ -271,15 +284,21 @@ function Reset({ module: m, fields, onDone }: { module: AccountModule; fields: S
     toast(t(`${words}.done`, { module: name }))
     onDone()
   })
+  const row = <Row title={t(words)} destructive centered disabled={off.isPending} onClick={() => setAsking(true)} />
   return (
     <>
-      <Section className="mt-8">
-        <Row title={t(words)} destructive centered disabled={off.isPending} onClick={() => setAsking(true)} />
-      </Section>
+      {card ? (
+        <>
+          <CardDivider />
+          {row}
+        </>
+      ) : (
+        <Section className="mt-8">{row}</Section>
+      )}
       <ActionSheet
         open={asking}
         title={t(`${words}.confirm`, { module: name })}
-        text={t(`${words}.text`)}
+        text={t(card ? 'setup.signout.text.off' : `${words}.text`)}
         action={t(words)}
         onConfirm={() => {
           setAsking(false)
@@ -289,6 +308,14 @@ function Reset({ module: m, fields, onDone }: { module: AccountModule; fields: S
       />
     </>
   )
+}
+
+/**
+ * SignOutRow is «Выйти» at the end of a service card (DESIGN.md §8.4): a personal service switched off or hidden while
+ * the viewer is still signed in to it (GET /api/account "leaving"), where signing out is all that is left to do.
+ */
+export function SignOutRow({ module: m }: { module: SetupTarget }) {
+  return <Reset module={m} card onDone={() => undefined} />
 }
 
 /**

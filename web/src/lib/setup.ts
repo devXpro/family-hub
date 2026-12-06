@@ -4,11 +4,48 @@
 
 import { label, type Lang } from '@devxpro/mcp-gatekeeper-ui'
 import type { TFunction } from 'i18next'
-import type { AccountModule, SetupState, SetupStep } from './types'
+import type { AccountModule, FHAccount, LeavingModule, SetupState, SetupStep } from './types'
 
 /** isPersonal: every person of the family has their own setup of m (setup_scope "person"), members included. */
 export function isPersonal(m: Pick<AccountModule, 'setup_scope'>) {
   return m.setup_scope === 'person'
+}
+
+/**
+ * A card of /connect: one of the family's modules, with `leaving` while the viewer is still signed in to its personal
+ * setup though it is switched off (the owner's card of it), or a bare one.
+ */
+export type ServiceCard = (AccountModule & { leaving?: LeavingModule; bare?: undefined }) | BareCard
+
+/**
+ * BareCard is a personal service the account does not list, a member's switched-off one or one hidden from the family,
+ * that the viewer is still signed in to: the name, why it is gone and «Выйти», nothing else. The gatekeeper's page
+ * shows it to a member too (listed), without the card's body, as it does every card that is off.
+ */
+export interface BareCard {
+  bare: true
+  id: string
+  name: string
+  mcp_url: ''
+  enabled: false
+  listed: true
+  setup_scope: 'person'
+  leaving: LeavingModule
+}
+
+/** serviceCards are the cards of /connect for account a: its modules, then the bare cards of what it no longer lists. */
+export function serviceCards(a: FHAccount): ServiceCard[] {
+  const modules = a.modules ?? []
+  const leaving = a.leaving ?? []
+  return [
+    ...modules.map((m) => {
+      const l = leaving.find((x) => x.id === m.id)
+      return l ? { ...m, leaving: l } : m
+    }),
+    ...leaving
+      .filter((l) => !modules.some((m) => m.id === l.id))
+      .map((l): BareCard => ({ bare: true, id: l.id, name: l.name, mcp_url: '', enabled: false, listed: true, setup_scope: 'person', leaving: l })),
+  ]
 }
 
 /** StepAt is the step a stepped setup form shows, and where it stands among the module's steps. */

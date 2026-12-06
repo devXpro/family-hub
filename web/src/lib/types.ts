@@ -32,9 +32,22 @@ export interface AccountModule {
   setup_errors?: Record<string, Record<string, string>> | null
 }
 
+/**
+ * GET /api/account "leaving": a module with a personal setup that is switched off for the account, or hidden from it,
+ * while the viewer's own setup of it is still connected. The viewer may only sign out of it.
+ */
+export interface LeavingModule {
+  id: string
+  name: string
+  /** hidden from the account by the superadmin, rather than switched off by the owner */
+  hidden: boolean
+}
+
 /** GET /api/account: the gatekeeper's account with the family's modules. */
 export interface FHAccount extends Account {
   modules: AccountModule[] | null
+  /** always sent by the hub */
+  leaving?: LeavingModule[] | null
 }
 
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
