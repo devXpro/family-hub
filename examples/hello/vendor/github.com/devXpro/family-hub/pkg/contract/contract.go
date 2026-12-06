@@ -100,6 +100,15 @@ const (
 const (
 	FieldText   = "text"
 	FieldSecret = "secret"
+	// FieldSealed is encrypted in the person's browser to a public key the module publishes (SetupState.Key), so the
+	// hub, the tunnel and every log only ever carry ciphertext. Package sealed has the format and a Go helper.
+	FieldSealed = "sealed"
+)
+
+// Scopes of a module's setup (Manifest.SetupScope).
+const (
+	SetupScopeAccount = "account" // one setup per account, set by its owner; the default, also when empty
+	SetupScopePerson  = "person"  // one setup per person of the account, each set by that person only
 )
 
 // Manifest is the content of hub-module.yaml.
@@ -115,8 +124,17 @@ type Manifest struct {
 	Storage     Storage            `yaml:"storage" json:"storage"`
 	Egress      []string           `yaml:"egress,omitempty" json:"egress,omitempty"`
 	Setup       []SetupField       `yaml:"setup,omitempty" json:"setup,omitempty"`
-	Secrets     []string           `yaml:"secrets,omitempty" json:"secrets,omitempty"`
-	Limits      Limits             `yaml:"limits,omitempty" json:"limits,omitzero"`
+	// SetupScope is SetupScopeAccount (the default, also when empty) or SetupScopePerson. A person-scoped setup needs
+	// PersonDelete: a person who leaves must be wiped.
+	SetupScope string `yaml:"setup_scope,omitempty" json:"setup_scope,omitempty"`
+	// SetupSteps splits the setup form into steps; the module says which one to show (SetupState.Step). When it is
+	// declared, every setup field names one of its steps.
+	SetupSteps []SetupStep `yaml:"setup_steps,omitempty" json:"setup_steps,omitempty"`
+	// SetupErrors are the texts the hub shows for the module's setup error codes (SetupState.Error): code -> language
+	// code ("ru", "en") -> text. A code without a text gets the hub's generic one.
+	SetupErrors map[string]map[string]string `yaml:"setup_errors,omitempty" json:"setup_errors,omitempty"`
+	Secrets     []string                     `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	Limits      Limits                       `yaml:"limits,omitempty" json:"limits,omitzero"`
 	// LegacyREST used to open /api/v1/* of the module to a REST client.
 	//
 	// Deprecated: ignored by the hub; kept so that old manifests parse. Nothing is served for it.
@@ -156,12 +174,19 @@ type Storage struct {
 	Database string `yaml:"database,omitempty" json:"database,omitempty"` // "", DatabaseMongo or DatabasePostgres
 }
 
-// SetupField is one field of the per-account setup form the hub renders, e.g. a portal login.
+// SetupField is one field of the setup form the hub renders, e.g. a portal login.
 type SetupField struct {
 	Key      string            `yaml:"key" json:"key"`
 	Label    map[string]string `yaml:"label" json:"label"` // language code ("ru", "en") -> label
-	Type     string            `yaml:"type" json:"type"`   // FieldText or FieldSecret
+	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret or FieldSealed
 	Required bool              `yaml:"required,omitempty" json:"required,omitempty"`
+	Step     string            `yaml:"step,omitempty" json:"step,omitempty"` // the SetupStep.ID it belongs to, with setup_steps
+}
+
+// SetupStep is one step of a stepped setup form.
+type SetupStep struct {
+	ID   string            `yaml:"id" json:"id"`
+	Note map[string]string `yaml:"note,omitempty" json:"note,omitempty"` // language code -> static text above the step's fields
 }
 
 // Limits are the module's resource requests; the deployer caps them.
@@ -202,6 +227,17 @@ type SetupState struct {
 	Fields     map[string]bool `json:"fields"`
 	Configured bool            `json:"configured"`
 	Error      string          `json:"error,omitempty"` // e.g. "invalid_credentials" after a failed check
+	// Step is the id of the step to show now when the manifest declares setup_steps; empty means the first one.
+	Step string `json:"step,omitempty"`
+	// Key is the public key the current step's sealed fields are encrypted to; present while that step has one.
+	Key *SealKey `json:"key,omitempty"`
+}
+
+// SealKey is a module's public key for sealed setup fields (FieldSealed).
+type SealKey struct {
+	KID  string `json:"kid"`  // 1-64 characters of [A-Za-z0-9_-]
+	Alg  string `json:"alg"`  // "RSA-OAEP-256"
+	SPKI string `json:"spki"` // base64 (standard, padded) of the DER SubjectPublicKeyInfo: RSA 3072, e = 65537
 }
 
 // SetupRequest is the body of PUT /hub/v1/setup.

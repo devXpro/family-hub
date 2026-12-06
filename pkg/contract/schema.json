@@ -81,9 +81,39 @@
             "required": ["en"],
             "additionalProperties": { "type": "string" }
           },
-          "type": { "enum": ["text", "secret"] },
-          "required": { "type": "boolean" }
+          "type": { "enum": ["text", "secret", "sealed"] },
+          "required": { "type": "boolean" },
+          "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only with setup_steps." }
         }
+      }
+    },
+    "setup_scope": {
+      "enum": ["account", "person"],
+      "description": "account (the default): one setup per account, set by its owner. person: each person sets their own; needs person_delete: true."
+    },
+    "setup_steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+          "note": {
+            "type": "object",
+            "required": ["en"],
+            "additionalProperties": { "type": "string", "maxLength": 300 }
+          }
+        }
+      }
+    },
+    "setup_errors": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["en"],
+        "additionalProperties": { "type": "string", "maxLength": 300 }
       }
     },
     "secrets": {

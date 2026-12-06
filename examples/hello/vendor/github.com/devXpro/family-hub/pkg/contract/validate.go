@@ -48,6 +48,7 @@ var (
 	reTool    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	reProcess = regexp.MustCompile(`^[a-z][a-z0-9-]{0,20}$`)
 	reKey     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	reCode    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`) // a setup error code, as the hub passes it on
 	reSecret  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	reLabel   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	reMemory  = regexp.MustCompile(`^([0-9]{1,12})([kmgKMG]?)$`)
@@ -93,7 +94,7 @@ func Validate(m Manifest) []Problem {
 			ps.add("egress", fmt.Sprintf("egress[%d]", i), "%q is not a host name or *.host name", h)
 		}
 	}
-	validateSetup(&ps, m.Setup)
+	validateSetup(&ps, m)
 	validateSecrets(&ps, m.Secrets)
 	validateLimits(&ps, m.Limits)
 	return ps.list
@@ -181,9 +182,36 @@ func validateTools(ps *problems, tools []Tool) {
 	}
 }
 
-func validateSetup(ps *problems, fields []SetupField) {
-	seen := make(map[string]bool, len(fields))
-	for i, f := range fields {
+// MaxSetupTextRunes caps a step note and a setup error text, per language.
+const MaxSetupTextRunes = 300
+
+func validateSetup(ps *problems, m Manifest) {
+	switch m.SetupScope {
+	case "", SetupScopeAccount:
+	case SetupScopePerson:
+		if !m.PersonDelete {
+			ps.add("setup.person_delete", "person_delete", "must be true with setup_scope %q: a person who leaves must be wiped",
+				SetupScopePerson)
+		}
+	default:
+		ps.add("setup.scope", "setup_scope", "must be empty, %q or %q", SetupScopeAccount, SetupScopePerson)
+	}
+	steps := make(map[string]bool, len(m.SetupSteps))
+	for i, s := range m.SetupSteps {
+		field := fmt.Sprintf("setup_steps[%d]", i)
+		switch {
+		case !reKey.MatchString(s.ID):
+			ps.add("setup.steps", field+".id", "must match %s", reKey)
+		case steps[s.ID]:
+			ps.add("setup.steps", field+".id", "%q appears more than once", s.ID)
+		}
+		steps[s.ID] = true
+		if len(s.Note) > 0 {
+			validateSetupTexts(ps, "setup.steps", field+".note", s.Note)
+		}
+	}
+	seen := make(map[string]bool, len(m.Setup))
+	for i, f := range m.Setup {
 		field := fmt.Sprintf("setup[%d]", i)
 		switch {
 		case !reKey.MatchString(f.Key):
@@ -192,11 +220,37 @@ func validateSetup(ps *problems, fields []SetupField) {
 			ps.add("setup.duplicate", field+".key", "%q appears more than once", f.Key)
 		}
 		seen[f.Key] = true
-		if f.Type != FieldText && f.Type != FieldSecret {
-			ps.add("setup.type", field+".type", "must be %q or %q", FieldText, FieldSecret)
+		if f.Type != FieldText && f.Type != FieldSecret && f.Type != FieldSealed {
+			ps.add("setup.type", field+".type", "must be %q, %q or %q", FieldText, FieldSecret, FieldSealed)
 		}
 		if strings.TrimSpace(f.Label["en"]) == "" {
 			ps.add("setup.label", field+".label", "must have an \"en\" entry")
+		}
+		switch {
+		case len(m.SetupSteps) == 0 && f.Step != "":
+			ps.add("setup.step", field+".step", "names a step, but the manifest declares no setup_steps")
+		case len(m.SetupSteps) > 0 && !steps[f.Step]:
+			ps.add("setup.step", field+".step", "must name one of setup_steps")
+		}
+	}
+	for _, code := range slices.Sorted(maps.Keys(m.SetupErrors)) {
+		field := "setup_errors." + code
+		if !reCode.MatchString(code) {
+			ps.add("setup.errors", field, "the code must match %s", reCode)
+		}
+		validateSetupTexts(ps, "setup.errors", field, m.SetupErrors[code])
+	}
+}
+
+// validateSetupTexts checks the static texts of a step note or an error code: an "en" entry, and at most
+// MaxSetupTextRunes characters in every language.
+func validateSetupTexts(ps *problems, code, field string, texts map[string]string) {
+	if strings.TrimSpace(texts["en"]) == "" {
+		ps.add(code, field, "must have an \"en\" entry")
+	}
+	for _, lang := range slices.Sorted(maps.Keys(texts)) {
+		if utf8.RuneCountInString(texts[lang]) > MaxSetupTextRunes {
+			ps.add(code, field+"."+lang, "must have at most %d characters", MaxSetupTextRunes)
 		}
 	}
 }
