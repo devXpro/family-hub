@@ -165,9 +165,10 @@ func clipCode(s string) string {
 }
 
 // getSetup is GET /api/account/modules/{id}/setup: which fields of the viewer's account (of the viewer, for a
-// person-scoped module) are set, never the values.
+// person-scoped module) are set, never the values. A person connected to a person-scoped module hidden from the
+// account still reads their own state, which names the keys of the sign-out (writableModule).
 func (h *Handler) getSetup(c *gin.Context) {
-	m, man, ok := h.visibleModule(c)
+	m, man, ok := h.writableModule(c)
 	if !ok {
 		return
 	}
@@ -277,9 +278,9 @@ func peekValues(c *gin.Context) map[string]string {
 	return body.Values
 }
 
-// writableModule is visibleModule for a setup write: it also returns a person-scoped module hidden from the account
-// when the viewer's own setup of it is connected, so that they can sign out of it. Anyone else gets the 404 of a
-// module that does not exist.
+// writableModule is visibleModule for a setup read or write: it also returns a person-scoped module hidden from the
+// account when the viewer's own setup of it is connected, so that they can read their state and sign out of it.
+// Anyone else gets the 404 of a module that does not exist.
 func (h *Handler) writableModule(c *gin.Context) (core.Module, contract.Manifest, bool) {
 	id := core.ModuleID(c.Param("id"))
 	if !modules.ValidID(id) {

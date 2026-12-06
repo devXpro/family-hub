@@ -384,6 +384,16 @@ func TestEndToEndPersonSetup(t *testing.T) {
 	bobAcc = leaving{}
 	bob.json(http.MethodGet, "/api/account", nil, http.StatusOK, &bobAcc)
 	assert.Empty(t, bobAcc.Leaving, "a hidden module never shows to someone not connected to it")
+	status, _, _ = bob.do(http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, status, "nor answers a setup read for them")
+	// Alice reads her own state: it names the sign-out's keys.
+	st = setup(alice, http.MethodGet, nil)
+	assert.True(t, st.Configured)
+	keys := make([]string, 0, len(st.Fields))
+	for _, f := range st.Fields {
+		keys = append(keys, f.Key)
+	}
+	assert.ElementsMatch(t, []string{"login", "password", "code"}, keys)
 	status, _, raw = alice.do(http.MethodPut, path, map[string]any{"values": map[string]string{"code": goodCode}})
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Contains(t, string(raw), `"error":"module_off"`)
@@ -396,6 +406,8 @@ func TestEndToEndPersonSetup(t *testing.T) {
 	status, _, _ = alice.do(http.MethodPut, path, map[string]any{"values": map[string]string{"login": "",
 		"password": "", "code": ""}})
 	assert.Equal(t, http.StatusNotFound, status, "signed out of a hidden module: it is gone, as for anyone")
+	status, _, _ = alice.do(http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, status)
 
 	// The marker and the sealed values appear nowhere: not in a log line, the database or any answer.
 	needles := []string{marker, value, bobValue}

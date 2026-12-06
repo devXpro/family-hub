@@ -461,15 +461,16 @@ module with a personal setup (`setup_scope: person`): there every person of the 
 step-up), and only while the module is switched on for the family. While it is off, or hidden from the family, the
 only write is a sign-out (every setup key `""`), for the owner and members alike; any other is 403 `module_off`
 before step-up (the body is peeked, then decided again after validation), so nothing reaches the module, the limits
-or the audit. A hidden module takes that sign-out only from a person the hub records as connected
-(`person_setups`); anyone else gets what they got before: 404 for the owner, `forbidden` for a member. A member's
+or the audit. A hidden module takes that sign-out, and the setup read that names its keys, only from a person the
+hub records as connected (`person_setups`); anyone else gets what they got before: 404 for a read and for the
+owner's write, `forbidden` for a member's write. A member's
 write to an account-scoped module is `forbidden` before step-up; the owner writes any visible account-scoped module's
 setup, on or off, as before.
 
 The record (`person_setups`, one row per (account, module, person), ids and a time only, `_id` =
 `account|module|person`) is written from every setup answer the hub relays for that person: `configured` puts the row,
-anything else drops it. It is what `GET /api/account`'s `leaving` lists and what lets a hidden module's sign-out
-through, and it is dropped with the account (the cascade), with the person row (`People().Delete`), per module when
+anything else drops it. It is what `GET /api/account`'s `leaving` lists and what lets a hidden module's setup read
+and sign-out through, and it is dropped with the account (the cascade), with the person row (`People().Delete`), per module when
 that module's person erase for them succeeds, and per module when the module is removed with its data wiped (a
 `data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
@@ -484,7 +485,8 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   for another account.
 - A module hidden from the family answers every account route (enable, disable, setup, status) with the same 404 as a
   module that does not exist, and leaves no switch row or audit entry behind, so a family cannot learn which modules
-  other families have.
+  other families have. The one exception is a person-scoped setup the hub records the viewer as connected to: they
+  still read their own setup state and sign out of it (above), and it is a module they were already shown.
 - Module calls (setup, status) are made with the viewer, so `acc` is the viewer's account; the superadmin's own
   account works like anyone's. For a person-scoped setup `sub` is the viewer too, and no route takes a person id, so
   nobody reaches another person's setup through the hub, the owner included. A person-scoped setup or status call

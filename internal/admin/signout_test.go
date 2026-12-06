@@ -326,3 +326,79 @@ func TestMemberSignsOutAfterTheOwnerSwitchesOff(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"module_off"`)
 	assert.Len(t, e.caller.Calls(), n+1)
 }
+
+// TestGetSetupWhenOffOrHidden: reading one's own person-scoped setup state is unchanged while the module is on or
+// off; for a module hidden from the account a connected person still reads it (the web app takes the sign-out's
+// keys from it), and anyone else gets the 404 of a module that does not exist, before the module is asked.
+func TestGetSetupWhenOffOrHidden(t *testing.T) {
+	for _, owner := range []bool{true, false} {
+		for _, state := range []string{"on", "off", "hidden"} {
+			for _, connected := range []bool{true, false} {
+				name := fmt.Sprintf("owner=%v/%s/connected=%v", owner, state, connected)
+				t.Run(name, func(t *testing.T) {
+					e := newEnv(t)
+					acc, alice := e.account("Kowalscy", "Alice", false)
+					other, _ := e.account("Nowakowie", "Jan", false)
+					who := alice
+					if !owner {
+						who = e.person(acc, "Bob", core.RoleMember, false)
+					}
+					vis := core.Visibility{All: true}
+					if state == "hidden" {
+						vis = core.Visibility{Accounts: []core.AccountID{other.ID}}
+					}
+					e.moduleWith("notes", vis, personManifest("notes"))
+					require.NoError(t, e.st.Modules().SetAccountModule(t.Context(), core.AccountModule{
+						AccountID: acc.ID, ModuleID: "notes", Enabled: state != "off", UpdatedAt: time.Now()}))
+					if connected {
+						e.connect(who, "notes")
+					}
+					e.caller.SetPersonSetup("notes", who.ID, contract.SetupState{Configured: true, Step: "code",
+						Fields: map[string]bool{"login": true, "password": true, "code": true}})
+
+					got := e.do(http.MethodGet, setupPath("notes"), nil, e.session(who, false))
+					if state == "hidden" && !connected {
+						assert.Equal(t, http.StatusNotFound, got.Code, got.Body.String())
+						assert.Equal(t, "not_found", errCode(t, got))
+						assert.Empty(t, e.caller.Calls(), "nothing reaches the module")
+						assert.False(t, e.isConnected(who, "notes"))
+						return
+					}
+					require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+					var body struct {
+						Configured bool `json:"configured"`
+						Fields     []struct {
+							Key string `json:"key"`
+						} `json:"fields"`
+					}
+					require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
+					assert.True(t, body.Configured)
+					assert.Len(t, body.Fields, 3, "the sign-out's keys")
+					calls := e.caller.Calls()
+					require.Len(t, calls, 1)
+					assert.Equal(t, "GetSetup", calls[0].Method)
+					assert.Equal(t, who.ID, calls[0].Person)
+					assert.True(t, e.isConnected(who, "notes"), "the record follows the answer")
+				})
+			}
+		}
+	}
+}
+
+// TestHiddenGetDropsTheRecord: a connected person's read of a hidden module that answers "not configured" drops the
+// record, and the module is a 404 for them from then on.
+func TestHiddenGetDropsTheRecord(t *testing.T) {
+	e := newEnv(t)
+	acc, _ := e.account("Kowalscy", "Alice", false)
+	other, _ := e.account("Nowakowie", "Jan", false)
+	bob := e.person(acc, "Bob", core.RoleMember, false)
+	e.moduleWith("notes", core.Visibility{Accounts: []core.AccountID{other.ID}}, personManifest("notes"))
+	e.connect(bob, "notes")
+	e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{})
+	got := e.do(http.MethodGet, setupPath("notes"), nil, e.session(bob, false))
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	assert.False(t, e.isConnected(bob, "notes"))
+	got = e.do(http.MethodGet, setupPath("notes"), nil, e.session(bob, false))
+	assert.Equal(t, http.StatusNotFound, got.Code)
+	assert.Len(t, e.caller.Calls(), 1)
+}
