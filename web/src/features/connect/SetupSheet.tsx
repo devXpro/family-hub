@@ -150,18 +150,17 @@ function StepForm({ module: m, state, at, moved, onDone }: { module: AccountModu
     save.mutate(v)
   }
 
+  // The setup state brings the manifest's texts of its step and error too: the freshest copy, read first.
   const code = notice === 'key_expired' ? notice : notice ? undefined : state.error
+  const sealedNames = fields
+    .filter((f) => f.type === 'sealed')
+    .map((f) => quote(nameOf(f), lang))
+    .join(', ')
   const problem =
     notice === 'bad_key'
       ? t('setup.sealed.bad_key')
-      : code &&
-        setupErrorText(m, code, lang, t, {
-          fields: fields
-            .filter((f) => f.type === 'sealed')
-            .map((f) => quote(nameOf(f), lang))
-            .join(', '),
-        })
-  const note = at && label(at.step.note ?? undefined, lang)
+      : code && setupErrorText(m, code, lang, t, { fields: sealedNames }, code === state.error ? state.error_text : undefined)
+  const note = at && label(state.note ?? at.step.note ?? undefined, lang)
   const last = !at || at.index === at.total - 1
   return (
     <form

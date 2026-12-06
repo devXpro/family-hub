@@ -26,7 +26,17 @@ export function stepOf(m: Pick<AccountModule, 'setup_steps'>, state: Pick<SetupS
   return { step: steps[index], index, total: steps.length }
 }
 
-/** setupErrorText words a setup error code: the manifest's text for it, else the hub's own, else the generic one. */
-export function setupErrorText(m: Pick<AccountModule, 'setup_errors'>, code: string, lang: Lang, t: TFunction, vars: Record<string, string> = {}) {
-  return label(m.setup_errors?.[code] ?? undefined, lang) || t(`setup.error.${code}`, { ...vars, defaultValue: t('setup.error.generic') })
+/**
+ * setupErrorText words a setup error code: the manifest's text for it (given, as a setup state brings it, else the
+ * module's setup_errors), else the hub's own, else the generic one.
+ */
+export function setupErrorText(
+  m: Pick<AccountModule, 'setup_errors'>,
+  code: string,
+  lang: Lang,
+  t: TFunction,
+  vars: Record<string, string> = {},
+  given?: Record<string, string> | null,
+) {
+  return label(given ?? m.setup_errors?.[code] ?? undefined, lang) || t(`setup.error.${code}`, { ...vars, defaultValue: t('setup.error.generic') })
 }

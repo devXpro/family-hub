@@ -306,6 +306,23 @@ describe('a stepped, personal setup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
   })
 
+  it('takes the step’s note and the error’s text from the setup state first, the freshest copy of the manifest', async () => {
+    hub('notes', {
+      get: () =>
+        json(
+          atCode(k1.key, {
+            error: 'invalid_code',
+            note: { ru: 'Код пришёл в письме от Блокнота.', en: 'The code is in the email.' },
+            error_text: { ru: 'Этот код уже использован.', en: 'This code was used already.' },
+          }),
+        ),
+    })
+    sheet(notes)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Этот код уже использован.')
+    expect(screen.getByText('Код пришёл в письме от Блокнота.')).toBeInTheDocument()
+    expect(screen.queryByText('Введите код из письма.')).toBeNull()
+  })
+
   it('speaks the person’s language: the manifest’s English note and error', async () => {
     await i18n.changeLanguage('en')
     try {
