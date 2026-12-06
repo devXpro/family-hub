@@ -267,10 +267,14 @@ a new try. Empty states: no services (the superadmin gets «Установить
   none fills in or saves the hub's own credentials there). Right before the PUT the app checks the answer's `key`
   (RSA-OAEP-256, RSA 3072, e = 65537; a bad key: nothing is sent), encrypts the value with WebCrypto to it with the
   label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
-  plaintext leaves the React state right after, whatever the outcome. On `key_expired` the app reads the setup again
-  and asks the person to send the form once more.
-- **Disconnect** («Отключить» / "Disconnect"), for a configured module: after a confirmation sheet, a PUT with every
-  setup key `""`. For a personal setup it reads as "forget me" and touches only the viewer's own setup.
+  plaintext leaves the React state as the form is sent, whatever the outcome. On `key_expired` the app reads the setup
+  again and asks the person to send the form once more.
+- **Reset** («Сбросить настройку» / "Reset setup" for a family's setup, «Выйти» / "Sign out" for a personal one), for
+  a configured module: after a confirmation sheet, a PUT with every setup key `""`. A personal setup forgets only the
+  viewer. The words differ from the card's «Отключить», which disconnects an assistant.
+- **Finished and half-done steps**: a configured stepped setup shows no form, only a done line and the reset; to change
+  it the person resets and sets it up again. A stepped setup past its first step and not finished offers «Начать
+  заново» / "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
 
 
 
