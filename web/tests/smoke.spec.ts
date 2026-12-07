@@ -435,9 +435,6 @@ async function signOut(page: Page, card: Locator) {
 }
 
 test('a personal service switched off: a member still signed in gets a bare card, signs out and it is gone', async ({ page }) => {
-  // The gatekeeper's page shows a member a card that is off only with its Resource.listed, which the pinned gatekeeper
-  // UI v0.4.0 does not have: the card is not there yet. Drop this line with the pin that brings it.
-  test.fail(true, 'needs the gatekeeper UI with Resource.listed')
   const csp = await guardCSP(page)
   await open(page, '/connect', 'personal-off')
   const notes = page.getByRole('region', { name: 'Блокнот' })
@@ -730,8 +727,7 @@ for (const theme of ['dark', 'light'] as const) {
       ['/connect', 'personal', 'Мой Блокнот'],
       ['/connect', 'personal-off-owner', 'Выйти'],
       ['/connect', 'personal-hidden', 'Сервис больше недоступен'],
-      // The member's bare card joins this screen with the gatekeeper UI that has Resource.listed.
-      ['/connect', 'personal-off', 'Школьный дневник'],
+      ['/connect', 'personal-off', 'Сервис выключен'],
       ['/admin/alerts', 'trouble', 'acc_kowalscy'],
       ['/admin/modules/school', 'trouble', 'Не работает у семей'],
     ]

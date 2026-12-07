@@ -226,8 +226,8 @@ npx --prefix web playwright install chromium
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
   in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
-  signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good; the member's
-  bare card needs the gatekeeper UI with `Resource.listed`, so its test is marked `test.fail` until the pin has it),
+  signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
+  bare card through the gatekeeper UI's `Resource.listed`),
   resetting a family's setup, "delete everything", admin stop and visibility, the allowlist, a member kept out of the
   admin, the language switch, and axe (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on
   port 4175, one run at a time.
