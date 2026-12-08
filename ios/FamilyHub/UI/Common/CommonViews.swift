@@ -15,18 +15,14 @@ extension Text {
 // MARK: The accent's buttons
 
 extension View {
-    /// The words on a filled accent button: white on the light theme's amber, black on the dark theme's bright yellow,
-    /// so they stay readable.
+    /// The words on a filled accent button: always white, as on the web's `--accent-fill`.
     func onAccent() -> some View {
-        modifier(OnAccent())
+        foregroundStyle(Color.white)
     }
-}
 
-private struct OnAccent: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content.foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+    /// A prominent button filled with the web's `--accent-fill` (the `AccentFill` colour).
+    func accentFilledButton() -> some View {
+        buttonStyle(.glassProminent).tint(Color("AccentFill"))
     }
 }
 
@@ -164,12 +160,16 @@ struct HaloIcon: View {
     var symbol: String?
     var tint: Color = .accentColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var shown = false
+
+    /// The web's `--halo-mix`: 34 % in the dark theme, 22 % in the light one.
+    private var haloMix: Double { colorScheme == .dark ? 0.34 : 0.22 }
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(RadialGradient(colors: [tint.opacity(0.45), tint.opacity(0)], center: .center,
+                .fill(RadialGradient(colors: [tint.opacity(haloMix), tint.opacity(0)], center: .center,
                                      startRadius: size * 0.2, endRadius: size * 1.1))
                 .frame(width: size * 2.2, height: size * 2.2)
             if let symbol {
@@ -232,7 +232,7 @@ struct PrimaryButton: View {
             .frame(maxWidth: .infinity, minHeight: 30)
             .onAccent()
         }
-        .buttonStyle(.glassProminent)
+        .accentFilledButton()
         .controlSize(.large)
         .disabled(busy)
     }

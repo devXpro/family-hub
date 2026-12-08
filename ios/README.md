@@ -108,6 +108,16 @@ touch the Keychain.
 The unit tests build their own models on FakeHub (`FamilyHubTests/Support/AppTestSupport.swift`; `ScriptedHub`
 scripts a failure of any call).
 
+## Colours
+
+The app's colours are the web's design tokens (`docs/DESIGN.md` §3.1), nothing invented: `AccentColor` is `--accent`
+(`#0066CC` light, `#0A84FF` dark), `AccentFill` is `--accent-fill` (`#0066CC` light, `#0071E3` dark) under white words
+on every filled button (`accentFilledButton()` and `onAccent()` in `UI/Common/CommonViews.swift`), `LaunchBackground` is
+`--bg` (`#F2F2F7` light, `#000000` dark), and `HaloIcon`'s glow is the accent at the web's `--halo-mix` (22 % light,
+34 % dark). Success, warning and error tints are the iOS system colours (`.green`, `.orange`, `.red`), which are the
+web's `--success`, `--warning` and `--danger`. The tile palette is HubKit's `TilePalette`. Never invent a palette: a new
+colour comes from a web token or from the system.
+
 ## Requirements
 
 A Mac with Xcode 26 or later (the iOS 26 SDK), [XcodeGen](https://github.com/yonaskolb/XcodeGen), and for releases
