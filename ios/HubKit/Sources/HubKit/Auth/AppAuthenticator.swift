@@ -1,0 +1,275 @@
+import CryptoKit
+import Foundation
+
+/// The app as its own WebAuthn authenticator and client, for a hub whose domain is not built into the app
+/// (`docs/NATIVE.md`, "The app authenticator"). One per hub: it signs only for that hub's RP ID and origin.
+///
+/// - One P-256 key per (RP ID, user handle), kept by an `AppKeyStore` (the iCloud Keychain in the app) with its
+///   credential id (`SHA-256(0x04 || X || Y)`), RP ID, origin and user handle.
+/// - Registration answers `register/begin` and `me/passkeys/begin`; assertion answers `login/begin` (discoverable) and
+///   `stepup/begin` (`allowCredentials`). The options come in as the server sent them and the credential goes out as
+///   the JSON to send as `credential` to the matching finish.
+/// - Before every ceremony the device owner authenticates (`UserVerifier`): the UV flag is set only after that.
+///   Attestation `none`, AAGUID `aaguid`, BE = BS = 0 for the life of a key, sign count always 0.
+///
+/// A new key stays **pending** until the caller reports the finish's outcome:
+///
+/// 1. `register` keeps the new key (pending) before it hands out the credential, so a lost answer never loses a key
+///    the hub may have taken.
+/// 2. The finish succeeded: `commit(registration.key)`. The key stops being pending and every other key of the same
+///    (RP ID, user handle) is deleted: this is when a replaced key goes.
+/// 3. The finish was refused (an answer from the hub, such as `400`, `404` or `409`): `discard(registration.key)`.
+/// 4. No answer (offline, a timeout): neither. The key stays pending next to the old one, and sign-in prefers the
+///    newest key of a person. A sign-in with a pending key (`assertion.key.isPending`) that the hub accepts ends with
+///    `commit(assertion.key)`; one the hub refuses with `invalid` ends with `discard(assertion.key)` and a new sign-in,
+///    which then uses the older key.
+public struct AppAuthenticator: Sendable {
+    /// The example app's AAGUID (`docs/NATIVE.md`, "The AAGUID and `auth.Options.Apps`"): fixed for the life of the
+    /// app; the hub names the app's passkeys by it.
+    public static let familyHubAAGUID = UUID(uuid: (0xEA, 0x9B, 0xA5, 0xE2, 0xDB, 0x21, 0x4C, 0x93,
+                                                    0xAA, 0x9F, 0x5B, 0xFF, 0x64, 0xA5, 0xB1, 0x7F))
+
+    /// The hub a key is made for and signs for.
+    public struct RelyingParty: Hashable, Sendable {
+        /// The RP ID (discovery's `gatekeeper.rp_id`).
+        public let id: String
+        /// The origin written into `clientDataJSON` (discovery's `gatekeeper.public_url`).
+        public let origin: HubOrigin
+
+        /// - Parameters:
+        ///   - id: the RP ID: a lowercase DNS name.
+        ///   - origin: the hub's origin, whose host is a DNS name (no IP address), equal to the RP ID or a subdomain
+        ///     of it.
+        public init(id: String, origin: HubOrigin) throws(PasskeyError) {
+            guard HubLink.isDNSName(id), HubLink.isDNSName(origin.host),
+                  origin.host == id || origin.host.hasSuffix("." + id)
+            else { throw .invalidRelyingParty }
+            self.id = id
+            self.origin = origin
+        }
+
+        /// The hub of a discovery document: `gatekeeper.rp_id`, and `gatekeeper.public_url`, which must already be
+        /// the canonical origin that goes into `clientDataJSON` verbatim (lowercase, no default port, no trailing
+        /// slash).
+        public init(discovery: DiscoveryDocument) throws(PasskeyError) {
+            guard let origin = discovery.origin, origin.string == discovery.gatekeeper.publicURL else {
+                throw .invalidRelyingParty
+            }
+            try self.init(id: discovery.gatekeeper.rpID, origin: origin)
+        }
+    }
+
+    /// A registration: the credential for the finish, and the new key, pending until `commit` or `discard`.
+    public struct Registration: Sendable {
+        /// The JSON to send as `credential` to `register/finish` or `me/passkeys/finish`.
+        public let credential: Data
+        /// The new key, pending.
+        public let key: AppKey
+    }
+
+    /// An assertion: the credential for the finish, and the key that signed it.
+    public struct Assertion: Sendable {
+        /// The JSON to send as `credential` to `login/finish` or `stepup/finish`.
+        public let credential: Data
+        /// The key that signed. When it is pending, report the finish's outcome (`commit` or `discard`).
+        public let key: AppKey
+    }
+
+    /// The hub this authenticator signs for.
+    public let relyingParty: RelyingParty
+
+    private let store: any AppKeyStore
+    private let verifier: any UserVerifier
+    private let aaguid: UUID
+    private let newPrivateKey: @Sendable () -> P256.Signing.PrivateKey
+    private let now: @Sendable () -> Date
+
+    /// - Parameters:
+    ///   - relyingParty: the hub, from its discovery document.
+    ///   - store: where keys are kept: `KeychainAppKeyStore()` in the app.
+    ///   - verifier: the gate before every ceremony: `DeviceOwnerVerifier()` in the app.
+    ///   - aaguid: the app's AAGUID.
+    public init(relyingParty: RelyingParty, store: any AppKeyStore, verifier: any UserVerifier = DeviceOwnerVerifier(),
+                aaguid: UUID = familyHubAAGUID) {
+        self.init(relyingParty: relyingParty, store: store, verifier: verifier, aaguid: aaguid,
+                  newPrivateKey: { P256.Signing.PrivateKey() }, now: { Date() })
+    }
+
+    /// With a fixed key source and clock, for the test vector.
+    init(relyingParty: RelyingParty, store: any AppKeyStore, verifier: any UserVerifier, aaguid: UUID,
+         newPrivateKey: @escaping @Sendable () -> P256.Signing.PrivateKey, now: @escaping @Sendable () -> Date) {
+        self.relyingParty = relyingParty
+        self.store = store
+        self.verifier = verifier
+        self.aaguid = aaguid
+        self.newPrivateKey = newPrivateKey
+        self.now = now
+    }
+
+    // MARK: Registration
+
+    /// Makes a key for the person the options name, after the device owner authenticated.
+    ///
+    /// Refuses, before asking anything: an `rp.id` other than the hub's (`wrongRelyingParty`), no ES256
+    /// (`unsupportedAlgorithm`), an `excludeCredentials` entry this device holds for the hub (`alreadyRegistered`: the
+    /// device is already connected), malformed options (`invalidOptions`).
+    ///
+    /// - Parameters:
+    ///   - options: the `options` of `register/begin` or `me/passkeys/begin`, as the server sent them.
+    ///   - reason: the localized reason shown with Face ID.
+    public func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> Registration {
+        let request = try WebAuthnWire.creationRequest(options, rpID: relyingParty.id)
+        let held = try store.keys(rpID: relyingParty.id)
+        guard !held.contains(where: { request.excludedCredentialIDs.contains($0.credentialID) }) else {
+            throw .alreadyRegistered
+        }
+
+        try await verifier.verifyUser(reason: reason) // UV below is true only because this returned
+
+        let privateKey = newPrivateKey()
+        let publicKey = privateKey.publicKey
+        let credentialID = WebAuthnWire.credentialID(of: publicKey)
+        let clientData = WebAuthnWire.clientDataJSON(.create, challenge: request.challenge,
+                                                     relyingParty: relyingParty)
+        let authenticatorData = WebAuthnWire.registrationAuthenticatorData(rpID: relyingParty.id, aaguid: aaguid,
+                                                                           publicKey: publicKey)
+        let key = AppKey(credentialID: credentialID, rpID: relyingParty.id, origin: relyingParty.origin,
+                         userHandle: request.userID, userName: request.userName,
+                         userDisplayName: request.userDisplayName, createdAt: now(), isPending: true)
+        try store.add(key, privateKey: privateKey.rawRepresentation) // kept before the hub sees the credential
+        let credential = WebAuthnWire.registrationCredential(
+            credentialID: credentialID, clientDataJSON: clientData,
+            attestationObject: WebAuthnWire.attestationObject(authenticatorData: authenticatorData))
+        return Registration(credential: credential, key: key)
+    }
+
+    /// The finish took the key: it stops being pending, and every other key of its (RP ID, user handle) is deleted.
+    public func commit(_ key: AppKey) throws(PasskeyError) {
+        let held = try heldKeys(matching: key)
+        guard var current = held.first(where: { $0.credentialID == key.credentialID }) else { throw .unknownKey }
+        if current.isPending {
+            current.isPending = false
+            try store.update(current)
+        }
+        for other in held where other.userHandle == current.userHandle && other.credentialID != current.credentialID {
+            try store.delete(other)
+        }
+    }
+
+    /// The hub refused the key: it is deleted. Only a pending key can be discarded.
+    public func discard(_ key: AppKey) throws(PasskeyError) {
+        guard let current = try heldKeys(matching: key).first(where: { $0.credentialID == key.credentialID }) else {
+            throw .unknownKey
+        }
+        guard current.isPending else { throw .keyNotPending }
+        try store.delete(current)
+    }
+
+    private func heldKeys(matching key: AppKey) throws(PasskeyError) -> [AppKey] {
+        guard key.rpID == relyingParty.id else { throw .unknownKey }
+        return try store.keys(rpID: relyingParty.id)
+    }
+
+    // MARK: Assertion
+
+    /// The people who can sign in with these options: one key per user handle (the newest), sorted by name. More than
+    /// one means the caller asks which and passes that key to `assert`.
+    ///
+    /// Throws as `assert` does for the options and the keys: `wrongRelyingParty`, `invalidOptions`,
+    /// `noKeyForThisServer`, `originMismatch`.
+    public func signInCandidates(options: WebAuthnOptions) throws(PasskeyError) -> [AppKey] {
+        let request = try WebAuthnWire.assertionRequest(options, rpID: relyingParty.id)
+        return Self.newestPerPerson(try selection(for: request).usable)
+    }
+
+    /// Signs the options' challenge with a key of this hub, after the device owner authenticated.
+    ///
+    /// Without `allowCredentials` (a discoverable sign-in) any key of the hub may sign; with it (a step-up) only a
+    /// listed one. Nothing is signed, and nobody is asked, when no key fits (`noKeyForThisServer`), when the keys
+    /// were made for another origin (`originMismatch`), when the options name another RP ID (`wrongRelyingParty`), or
+    /// when several people fit and `key` is nil (`accountChoiceRequired`).
+    ///
+    /// - Parameters:
+    ///   - options: the `options` of `login/begin` or `stepup/begin`, as the server sent them.
+    ///   - key: the person's key, chosen from `signInCandidates`; nil when one person fits.
+    ///   - reason: the localized reason shown with Face ID.
+    public func assert(options: WebAuthnOptions, key: AppKey? = nil,
+                       reason: String) async throws(PasskeyError) -> Assertion {
+        let request = try WebAuthnWire.assertionRequest(options, rpID: relyingParty.id)
+        let selection = try selection(for: request)
+        let chosen: AppKey
+        if let key {
+            guard let match = selection.usable.first(where: { $0.credentialID == key.credentialID }) else {
+                let listed = selection.listed.contains { $0.credentialID == key.credentialID }
+                throw listed ? .originMismatch : .noKeyForThisServer
+            }
+            chosen = match
+        } else {
+            let people = Self.newestPerPerson(selection.usable)
+            guard people.count == 1, let only = people.first else { throw .accountChoiceRequired }
+            chosen = only
+        }
+        // Never a signature for another RP ID or origin than the key's own.
+        guard chosen.rpID == relyingParty.id, chosen.origin == relyingParty.origin else {
+            throw .originMismatch
+        }
+
+        try await verifier.verifyUser(reason: reason) // UV below is true only because this returned
+
+        let privateKey: P256.Signing.PrivateKey
+        do {
+            privateKey = try P256.Signing.PrivateKey(rawRepresentation: try store.privateKey(for: chosen))
+        } catch let error as PasskeyError {
+            throw error
+        } catch {
+            throw .corruptKey
+        }
+        guard WebAuthnWire.credentialID(of: privateKey.publicKey) == chosen.credentialID else { throw .corruptKey }
+        let clientData = WebAuthnWire.clientDataJSON(.get, challenge: request.challenge, relyingParty: relyingParty)
+        let authenticatorData = WebAuthnWire.assertionAuthenticatorData(rpID: relyingParty.id)
+        let signature: Data
+        do {
+            signature = try privateKey.signature(for: WebAuthnWire.signedData(authenticatorData: authenticatorData,
+                                                                              clientDataJSON: clientData))
+                .derRepresentation
+        } catch {
+            throw .corruptKey
+        }
+        let credential = WebAuthnWire.assertionCredential(credentialID: chosen.credentialID, clientDataJSON: clientData,
+                                                          authenticatorData: authenticatorData, signature: signature,
+                                                          userHandle: chosen.userHandle)
+        return Assertion(credential: credential, key: chosen)
+    }
+
+    /// The hub's keys the options list (all of them when `allowCredentials` is empty), and those of them made for the
+    /// hub's origin.
+    private func selection(for request: WebAuthnWire.AssertionRequest) throws(PasskeyError)
+        -> (listed: [AppKey], usable: [AppKey]) {
+        let listed = try store.keys(rpID: relyingParty.id).filter { key in
+            key.rpID == relyingParty.id
+                && (request.allowedCredentialIDs.isEmpty || request.allowedCredentialIDs.contains(key.credentialID))
+        }
+        guard !listed.isEmpty else { throw .noKeyForThisServer }
+        let usable = listed.filter { $0.origin == relyingParty.origin }
+        guard !usable.isEmpty else { throw .originMismatch }
+        return (listed, usable)
+    }
+
+    /// One key per user handle: the newest (a pending key is newer than the key it may replace; on a tie the pending
+    /// one, then the lower credential id). Sorted by the person's name, then user handle.
+    static func newestPerPerson(_ keys: [AppKey]) -> [AppKey] {
+        Dictionary(grouping: keys, by: \.userHandle).values
+            .compactMap { $0.max { isNewer($1, than: $0) } }
+            .sorted { lhs, rhs in
+                lhs.userName != rhs.userName
+                    ? lhs.userName < rhs.userName
+                    : lhs.userHandle.lexicographicallyPrecedes(rhs.userHandle)
+            }
+    }
+
+    private static func isNewer(_ lhs: AppKey, than rhs: AppKey) -> Bool {
+        if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }
+        if lhs.isPending != rhs.isPending { return lhs.isPending }
+        return lhs.credentialID.lexicographicallyPrecedes(rhs.credentialID)
+    }
+}

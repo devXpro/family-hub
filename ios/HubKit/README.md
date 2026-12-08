@@ -1,8 +1,8 @@
 # HubKit
 
 The core of the Family Hub iPhone app, as a Swift package with no UI and no third-party dependencies: the hub's API
-client, its models, sign-in and the fakes that tests and previews use. Today it holds the client, models, discovery,
-module icons and fakes, and the sealed fields (below); sign-in and links arrive with their own work package.
+client, its models, sign-in and the fakes that tests and previews use: the client, models, discovery, module icons and
+fakes, the sealed fields, and sign-in and links (below).
 
 It builds for iOS 26 and macOS 26, so its tests run on the Mac without a simulator:
 
@@ -85,3 +85,70 @@ same made-up families, modules, jobs and alerts) and the native additions (sessi
 recovery notice). `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
 app too old, not allowed), access ended, no access; `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
 the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps.
+
+## Sign-in and links
+
+The contract is the gatekeeper's `docs/NATIVE.md`: "The app authenticator", "Domains built into the app", "The test
+vector", "Links, QR codes and app links". `Sources/HubKit/Auth` signs in; `Sources/HubKit/Links` reads links. Neither
+does HTTP: a begin's `WebAuthnOptions` (from `HubAPI`) goes in, and the credential JSON for the matching finish comes
+out as `Data`.
+
+**`HubLink`** is the app's one link parser, for universal links (`init(url:appScheme:)`), QR codes and pasted text
+(`init(parsing:appScheme:)`):
+
+- `https://<host>[:port]/join#…t=<token>` gives `.join(hub:token:)`: `https` only, no userinfo, the path exactly
+  `/join`, `t` exactly once in the fragment with 43 base64url characters; a query is ignored.
+- `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery]` gives `.open(hub:kind:)` and **never a token**: a
+  `t`, any other parameter and the fragment are ignored. `hub` is `https://host[:port]` and nothing more.
+- Everything else throws `HubLink.ParseError`. Input must be visible ASCII, and a host a plain DNS name (no IP
+  address, no `xn--` label, no trailing dot), so a look-alike never parses as another hub. The hub comes back as the
+  canonical `HubOrigin`; `HubLink.origin(_:)` applies the same rules to one origin. `HubLink.Token` prints redacted.
+
+**`SignInPath(rpID:builtInDomains:)`** picks the path from the hub's RP ID and the hosts the app passes in (its
+Info.plist `FHBuiltInDomains`): `.platformPasskeys` for a built-in domain, `.appAuthenticator` for any other hub.
+
+**`PlatformPasskeys(rpID:)`** (main actor) wraps `ASAuthorizationPlatformPublicKeyCredentialProvider`:
+`register(options:anchor:)` (join, device and recovery links, a new passkey) and `assert(options:anchor:)` (the
+discoverable sign-in, or a step-up through `allowCredentials`). It sends `excludeCredentials` and
+`allowCredentials` on, and builds the same credential JSON as the app authenticator from the platform's raw fields,
+with `authenticatorAttachment: "platform"`.
+
+**`AppAuthenticator`** is the app as its own WebAuthn authenticator, one per hub, for the hubs that are not built in:
+
+- `RelyingParty(discovery:)` (or `(id:origin:)`) is the hub: the RP ID and `public_url`, which must be canonical and
+  under the RP ID. The authenticator signs only for that RP ID and origin, and never with a key made for another one.
+- `register(options:reason:)` refuses another `rp.id`, no ES256 (`-7`) and an excluded credential it holds
+  ("already connected") before asking anything; then Face ID; then a P-256 key, a 164-byte `authenticatorData`
+  (flags `0x45`), the 77-byte COSE key and the 194-byte `attestationObject` (`fmt: none`), byte for byte as NATIVE.md
+  says. The new key is kept **pending**: `commit(_:)` once the finish succeeded (the person's other keys for the hub go
+  then), `discard(_:)` when the hub refused it; after a lost answer, neither, and sign-in prefers the newest key.
+- `signInCandidates(options:)` lists one key per person; `assert(options:key:reason:)` signs with the only one, or the
+  one passed in: a 37-byte `authenticatorData` (flags `0x05`, count 0) and a DER ECDSA signature over
+  `authenticatorData || SHA-256(clientDataJSON)`. A step-up signs only with a listed key ("no key of this server").
+  When `assertion.key.isPending`, a finish that succeeded means `commit`, one refused with `invalid` means `discard`.
+- Face ID (or the passcode) comes before every key is made or used: `DeviceOwnerVerifier`
+  (`.deviceOwnerAuthentication`, a fresh `LAContext` each time), behind the `UserVerifier` protocol so tests use a fake.
+  UV is set only after it.
+- `PasskeyError` says why nothing came out, on either path.
+
+**`KeychainAppKeyStore`** keeps one generic password per key in the iCloud Keychain: service
+`com.devxpro.familyhub.app-authenticator`, account the credential id (base64url), the raw P-256 scalar as the secret,
+`kSecAttrSynchronizable`, `kSecAttrAccessibleAfterFirstUnlock`, and a JSON record of the RP ID, origin, user handle,
+names, creation time and pending state in `kSecAttrGeneric`. `InMemoryAppKeyStore` is for tests and previews.
+
+**Tests.** `swift test` cannot reach the iCloud Keychain on a Mac (the test runner has no Keychain entitlement:
+`errSecMissingEntitlement`), so the real store's attributes are checked as data and its queries run against the login
+keychain (not synchronizable, a service of the test's own, deleted afterwards); those tests skip where that keychain
+takes nothing. The synchronizable store itself needs an app-hosted test with a Keychain entitlement.
+
+**The test vector.** `Tests/Fixtures/app-authenticator.json` is the gatekeeper's `auth/testdata/app-authenticator.json`,
+copied verbatim. `AppAuthenticatorVectorTests` builds the same registration and assertion from the same fixed inputs,
+checks every byte against the layouts, matches every field but the randomized `signature` against that file, and
+verifies the gatekeeper's signature. To hand the gatekeeper ours (same shape, our own signature):
+
+```sh
+HUBKIT_APP_AUTH_VECTOR_OUT=/tmp/app-authenticator-ios.json \
+  swift test --package-path ios/HubKit --filter writesTheVectorForTheGatekeeper
+# then, in the gatekeeper's checkout:
+GK_APP_AUTH_VECTOR=/tmp/app-authenticator-ios.json go test ./auth -run TestAppAuthenticatorVector
+```
