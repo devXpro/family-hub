@@ -51,8 +51,6 @@ struct AdminStoreTests {
         #expect(store.kept.first?.keptIn == 2)
         #expect(store.allowlist?.patterns.count == 5)
         #expect(store.alerts?.isEmpty == true)
-        #expect(store.icons["school"] != nil)
-        #expect(store.icons["photos"] == nil)
     }
 
     @Test func aFailedReadShowsItsErrorUntilItWorks() async throws {

@@ -111,9 +111,9 @@ struct ModuleView: View {
 
     private func header(_ module: AdminModule) -> some View {
         VStack(spacing: 8) {
-            AdminModuleTile(id: module.id, size: 64)
+            ModuleTileView(id: module.id, size: .header)
             Text(verbatim: module.name).font(.title2.bold())
-            StatusCapsule(words: module.state.words, color: module.state.tone)
+            AdminStatusCapsule(words: module.state.words, color: module.state.tone)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
                  + String(localized: L.Admin.moduleSince(Words.date(module.deployedAt))))
                 .font(.footnote).foregroundStyle(Color.secondary)

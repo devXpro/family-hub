@@ -313,14 +313,3 @@ func quoted(_ name: String, locale: Locale = .current) -> String {
     default: return "“\(name)”"
     }
 }
-
-// MARK: Colours
-
-extension TileColor {
-    /// The web's tile colour (the same in light and dark).
-    var color: Color {
-        let rgb = lightRGB
-        return Color(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
-                     blue: Double(rgb & 0xFF) / 255)
-    }
-}

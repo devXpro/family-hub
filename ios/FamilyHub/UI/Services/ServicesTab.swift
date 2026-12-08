@@ -58,7 +58,10 @@ private struct ServicesList: View {
             }
         } else if model.cards.isEmpty {
             ScrollView {
-                ServicesEmptyView(empty: model.empty) { app.tab = .admin }
+                ServicesEmptyView(empty: model.empty) {
+                    app.opensInstall = true
+                    app.tab = .admin
+                }
                     .padding(.top, 80)
             }
         } else {

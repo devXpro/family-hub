@@ -57,6 +57,7 @@ final class AdminNav {
 /// The Управление tab's root (A1, the superadmin only).
 struct AdminTab: View {
     @Environment(ActiveHub.self) private var hub
+    @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var store = AdminStore()
     @State private var nav = AdminNav()
@@ -102,6 +103,12 @@ struct AdminTab: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refreshAll() } }
         }
+        .onChange(of: app.opensInstall, initial: true) { _, wanted in
+            // Services' empty list sends the administrator here to install the first module.
+            guard wanted else { return }
+            app.opensInstall = false
+            nav.path = [.deploy(DeployStart())]
+        }
         .task {
             // Alerts and modules every 60 s while the tab is up (IA §1.3).
             while !Task.isCancelled {
@@ -127,7 +134,10 @@ struct AdminHome: View {
             keptSection
             systemSection
         }
-        .refreshable { await store.refreshAll() }
+        .refreshable {
+            await store.refreshAll()
+            await ModuleIconStore.for(hub).loadList(force: true)
+        }
     }
 
     // MARK: Семьи
@@ -222,7 +232,7 @@ struct AdminHome: View {
                 ForEach(store.kept) { kept in
                     Button { nav.sheet = .kept(kept.id) } label: {
                         HStack(spacing: 12) {
-                            AdminModuleTile(id: kept.id, size: 44)
+                            ModuleTileView(id: kept.id, size: .list)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: kept.id).font(.body.monospaced()).foregroundStyle(Color.primary)
                                 DotSubtitle(color: .orange, text: String(localized: L.Admin.keptRow(kept.keptIn)))
@@ -287,7 +297,7 @@ struct ModuleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AdminModuleTile(id: module.id, size: 44)
+            ModuleTileView(id: module.id, size: .list)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: module.name)
                 DotSubtitle(color: alertWords == nil ? module.state.tone : .red, text: subtitle)

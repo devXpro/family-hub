@@ -1,7 +1,6 @@
 import Foundation
 import HubKit
 import Observation
-import UIKit
 
 /// What the Управление tab knows about the hub: the installed modules, the families, the alerts and the rest, read
 /// through `ActiveHub.call`, and every write of the tab. The screens read it from the environment; the views never
@@ -23,13 +22,8 @@ final class AdminStore {
     /// A module's release check by module id: nil until read.
     private(set) var releases: [String: ModuleRelease] = [:]
     private(set) var releasesLoading: Set<String> = []
-    /// Module icons by module id.
-    private(set) var icons: [String: UIImage] = [:]
 
     private(set) weak var hub: ActiveHub?
-    private var iconHashes: [String: String] = [:]
-
-    private static let iconCache = IconCache(directory: IconCache.defaultDirectory())
 
     func bind(_ hub: ActiveHub) {
         self.hub = hub
@@ -54,7 +48,6 @@ final class AdminStore {
             group.addTask { await self.refreshAccounts() }
             group.addTask { await self.refreshAllowlist() }
         }
-        await refreshIcons()
     }
 
     func refreshModules() async {
@@ -124,18 +117,6 @@ final class AdminStore {
     func loadRelease(_ id: String) async {
         guard releases[id] == nil, !releasesLoading.contains(id) else { return }
         try? await refreshRelease(id)
-    }
-
-    func refreshIcons() async {
-        guard let api = hub?.api else { return }
-        let source = ModuleIcons(api: api, cache: Self.iconCache)
-        guard let hashes = try? await source.hashes() else { return }
-        iconHashes = hashes
-        for (id, hash) in hashes {
-            guard let data = try? await source.icon(moduleID: id, hash: hash), let image = UIImage(data: data) else { continue }
-            icons[id] = image
-        }
-        for id in icons.keys where hashes[id] == nil { icons[id] = nil }
     }
 
     /// A read: the helper handles the session; `nil` when the screen's action was dropped.

@@ -107,7 +107,7 @@ struct AlertsView: View {
     private func watchRow(id: String, name: String, missing: Bool, watched: [String]) -> some View {
         Toggle(isOn: Binding(get: { watched.contains(id) }, set: { on in Task { await watch(id, on: on) } })) {
             HStack(spacing: 12) {
-                AdminModuleTile(id: id, size: 30)
+                ModuleTileView(id: id, size: .row)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: name)
                     if missing { Text(L.Admin.alertsWatchedMissing).font(.footnote).foregroundStyle(Color.secondary) }
@@ -130,7 +130,7 @@ struct AlertsView: View {
                     ForEach(alerts, id: \.self) { alert in
                         NavigationLink(value: AdminRoute.module(alert.module)) {
                             HStack(spacing: 12) {
-                                AdminModuleTile(id: alert.module, size: 30)
+                                ModuleTileView(id: alert.module, size: .row)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: store.name(of: alert.module))
                                     HStack(spacing: 6) {

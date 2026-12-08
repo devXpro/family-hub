@@ -450,7 +450,7 @@ private struct PlanView: View {
     @ViewBuilder private func header(target: AdminModule?, installed: Bool) -> some View {
         let manifest = plan.manifest
         VStack(spacing: 6) {
-            AdminModuleTile(id: manifest.id, size: 64)
+            ModuleTileView(id: manifest.id, size: .header)
             Text(verbatim: manifest.name.isEmpty ? manifest.id : manifest.name).font(.title2.bold())
             Text(verbatim: "\(manifest.id) · v\(manifest.version)").font(.footnote.monospaced()).foregroundStyle(Color.secondary)
             if !manifest.description.isEmpty {

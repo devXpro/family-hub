@@ -2,8 +2,7 @@ import CoreImage.CIFilterBuiltins
 import HubKit
 import SwiftUI
 
-// The small parts the Управление screens share (IA §1.1). The module tile is a stand-in for the one package A2 builds
-// in `UI/Services/`: the coordinator swaps it at merge.
+// The small parts the Управление screens share (IA §1.1). The module tile is `ModuleTileView` of `UI/Services/`.
 
 // MARK: Tiles
 
@@ -20,7 +19,7 @@ struct IconTile: View {
     }
 
     init(_ symbol: String, tile: TileColor, size: CGFloat = 30) {
-        self.init(symbol, color: tile.color, size: size)
+        self.init(symbol, color: tile.swiftUI, size: size)
     }
 
     var body: some View {
@@ -30,33 +29,6 @@ struct IconTile: View {
             .frame(width: size, height: size)
             .background(color.gradient, in: .rect(cornerRadius: size * 0.225, style: .continuous))
             .accessibilityHidden(true)
-    }
-}
-
-/// A module's tile: its own icon rounded with a hairline edge, or blocks on the colour hashed from its id (IA
-/// `ModuleTile`; sizes 30, 44 and 64 pt).
-struct AdminModuleTile: View {
-    @Environment(AdminStore.self) private var store
-    let id: String
-    var size: CGFloat = 44
-
-    var body: some View {
-        Group {
-            if let image = store.icons[id] {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-                    }
-            } else {
-                IconTile("square.grid.2x2.fill", tile: TilePalette.color(for: id), size: size)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -71,7 +43,7 @@ struct InitialsTile: View {
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(TilePalette.color(for: id).color.gradient, in: .circle)
+            .background(TilePalette.color(for: id).swiftUI.gradient, in: .circle)
             .accessibilityHidden(true)
     }
 }
@@ -92,7 +64,7 @@ struct DotSubtitle: View {
 }
 
 /// A pill with a state's words in its colour (the web's `StatusPill`).
-struct StatusCapsule: View {
+struct AdminStatusCapsule: View {
     let words: LocalizedStringResource
     let color: Color
 

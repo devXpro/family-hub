@@ -30,6 +30,8 @@ final class AppModel {
     var onboarding: Onboarding?
     /// The selected tab.
     var tab: AppTab = .services
+    /// Set with `tab = .admin`: the Управление tab lands on its install screen (Services' empty list).
+    var opensInstall = false
     /// The capsule on screen.
     var toast: Toast?
     /// F13: the active hub's family was deleted; the farewell fills the screen until «Закрыть».
