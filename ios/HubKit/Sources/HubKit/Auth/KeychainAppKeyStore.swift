@@ -45,6 +45,10 @@ public struct KeychainAppKeyStore: AppKeyStore {
     }
 
     public func keys(rpID: String) throws(PasskeyError) -> [AppKey] {
+        try allKeys().filter { $0.rpID == rpID }
+    }
+
+    public func allKeys() throws(PasskeyError) -> [AppKey] {
         var query = baseQuery()
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         query[kSecReturnAttributes as String] = true
@@ -54,7 +58,7 @@ public struct KeychainAppKeyStore: AppKeyStore {
         guard status == errSecSuccess else { throw .keychain(status) }
         // An item that does not read as a key (another version, a damaged record) is skipped, not fatal: one bad item
         // must not lock the person out of every hub.
-        return (result as? [[String: Any]] ?? []).compactMap(Self.key(from:)).filter { $0.rpID == rpID }
+        return (result as? [[String: Any]] ?? []).compactMap(Self.key(from:))
     }
 
     public func add(_ key: AppKey, privateKey: Data) throws(PasskeyError) {

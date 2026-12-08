@@ -168,7 +168,7 @@ struct FakeHubTests {
         #expect(await code { _ = try await hub.createMemberRecovery(personID: "per_marek") } == .notFound)
         let link = try await hub.createMemberRecovery(personID: "per_bob")
         #expect(link.person.name == "Боб")
-        #expect(try await hub.account().members.first { $0.id == "per_bob" }?.recovery?.id == link.id)
+        #expect(try await hub.account().members.first { $0.id == "per_bob" }?.recovery.link?.id == link.id)
         let token = String(link.url.split(separator: "=").last!)
         try await hub.logout()
         let info = try await hub.tokenInfo(token: token)
@@ -187,7 +187,7 @@ struct FakeHubTests {
         let hub = FakeHub(stepUpFresh: true)
         let link = try await hub.createOwnerRecovery(personID: "per_marek")
         let row = try await hub.adminAccounts().first { $0.id == "acc_kowalscy" }
-        #expect(row?.owners?.first?.recovery?.id == link.id)
+        #expect(row?.owners?.first?.recovery.link?.id == link.id)
         try await hub.deleteOwnerRecovery(personID: "per_marek")
         #expect(await code { try await hub.deleteOwnerRecovery(personID: "per_marek") } == .notFound)
         #expect(await code { _ = try await hub.createOwnerRecovery(personID: "per_ola") } == .notFound)
@@ -363,5 +363,73 @@ struct FakeHubTests {
         let start = ContinuousClock.now
         _ = try await hub.me()
         #expect(ContinuousClock.now - start >= .milliseconds(30))
+    }
+
+    // MARK: Scenarios the app packages asked for
+
+    @Test func recoveryIsOnlyOfferedForPeopleTheViewerMayRecover() async throws {
+        let hub = FakeHub(scenario: .recoveryLive)
+        let members = try await hub.account().members
+        #expect(members.first { $0.id == "per_alice" }?.recovery == .notAllowed, "never oneself")
+        #expect(members.first { $0.id == "per_bob" }?.recovery.link?.createdBy.name == "Алиса")
+        let owners = try await hub.adminAccounts().first { $0.id == "acc_kowalscy" }?.owners
+        #expect(owners?.first?.recovery.link?.id == "inv_recover_marek")
+
+        let bob = FakeHub(scenario: .member)
+        #expect(try await bob.account().members.allSatisfy { $0.recovery == .notAllowed })
+        // Without a live link an owner's rows say "allowed", not "absent".
+        let plain = try await FakeHub().account().members
+        #expect(plain.first { $0.id == "per_bob" }?.recovery == .allowed(nil))
+    }
+
+    @Test func onlyOwnersSeeAndIssueInvites() async throws {
+        let bob = FakeHub(scenario: .member, stepUpFresh: true)
+        #expect(try await bob.account().invites.isEmpty)
+        #expect(await code { _ = try await bob.createInvite(InviteRequest(name: "Dana")) } == .forbidden)
+        let alice = FakeHub(stepUpFresh: true)
+        #expect(try await alice.account().invites.map(\.name) == ["Бабушка"])
+        _ = try await alice.createInvite(InviteRequest(name: "Dana"))
+        #expect(try await alice.account().invites.count == 2)
+    }
+
+    @Test func aPersonWithOnlyTheAppsKeyHasNoBrowserPasskey() async throws {
+        let hub = FakeHub(scenario: .appKeyOnly)
+        let passkeys = try await hub.passkeys()
+        #expect(passkeys.count == 1 && passkeys.allSatisfy { $0.app != nil })
+        let sessions = try await hub.sessions()
+        #expect(sessions.count == 1 && sessions.allSatisfy { $0.kind == .app })
+        // Signing in again still works: the app's key is a passkey for the hub.
+        try await hub.logout()
+        #expect(try await hub.loginFinish(credential: cred).person.name == "Алиса")
+    }
+
+    @Test func revokingAConnectionCanNeedAFreshStepUp() async throws {
+        let hub = FakeHub(conditions: .init(revokeNeedsStepUp: true))
+        let id = try #require(try await hub.connections().first?.id)
+        #expect(await code { try await hub.revokeConnection(id: id) } == .stepUpRequired)
+        #expect(try await hub.connections().contains { $0.id == id }, "nothing was revoked")
+        await hub.grantStepUp()
+        try await hub.revokeConnection(id: id)
+        #expect(try await hub.connections().contains { $0.id == id } == false)
+        // Without the switch the revoke needs no step-up, as before.
+        let plain = FakeHub()
+        #expect(await code { try await plain.revokeConnection(id: id) } == nil)
+    }
+
+    @Test func aPlanCanComeBackWithFatalFindingsOrFail() async throws {
+        let hub = FakeHub(scenario: .planProblems)
+        let fatal = try await hub.plan(PlanRequest(repo: "github.com/example/fatal-module", ref: "main"))
+        #expect(fatal.allowed && fatal.problems.filter(\.fatal).count == 2)
+        #expect(!fatal.problems.contains { $0.code == "allowlist" }, "not the allowlist mismatch")
+
+        var failure: HubError?
+        do { _ = try await hub.plan(PlanRequest(repo: "github.com/example/unplannable-module", ref: "main")) } catch {
+            failure = error as? HubError
+        }
+        #expect(failure?.code == .upstream && failure?.status == 502)
+
+        // The default hub knows neither repo.
+        #expect(try await FakeHub().plan(PlanRequest(repo: "github.com/example/fatal-module", ref: "main")).allowed
+            == false)
     }
 }

@@ -600,4 +600,43 @@ struct AppAuthenticatorTests {
             try await DeviceOwnerVerifier().verifyUser(reason: "")
         }
     }
+
+    @Test func theKeysOfEveryHubAreListedNewestFirst() async throws {
+        let log = AuthTestLog()
+        let store = InMemoryAppKeyStore()
+        #expect(try AppAuthenticator.allKeys(in: store).isEmpty)
+
+        let authenticator = try Self.authenticator(store: store, verifier: AuthTestVerifier(log: log))
+        let first = try await authenticator.register(options: Self.options(), reason: "Connect")
+        try authenticator.commit(first.key)
+        let other = try Self.otherHub(store: store, log: log)
+        let second = try await other.register(options: AuthTestVector.creationOptions {
+            $0["rp"] = ["name": "Other", "id": "other.example"]
+        }, reason: "Connect")
+
+        let listed = try AppAuthenticator.allKeys(in: store)
+        #expect(Set(listed.map(\.credentialID)) == [first.key.credentialID, second.key.credentialID])
+        #expect(Set(listed.map(\.origin.string)) == [AuthTestVector.origin, "https://other.example"])
+        #expect(listed.first { $0.credentialID == second.key.credentialID }?.isPending == true, "pending ones are listed")
+        #expect(listed == listed.sorted { $0.createdAt > $1.createdAt })
+    }
+
+    @Test func forgettingAHubKeepsTheOthers() async throws {
+        let log = AuthTestLog()
+        let store = InMemoryAppKeyStore()
+        let authenticator = try Self.authenticator(store: store, verifier: AuthTestVerifier(log: log))
+        let first = try await authenticator.register(options: Self.options(), reason: "Connect")
+        try authenticator.commit(first.key)
+        _ = try await authenticator.register(options: Self.options(), reason: "Connect") // a pending replacement
+        let other = try Self.otherHub(store: store, log: log)
+        let kept = try await other.register(options: AuthTestVector.creationOptions {
+            $0["rp"] = ["name": "Other", "id": "other.example"]
+        }, reason: "Connect")
+        #expect(store.allKeys().count == 3)
+
+        try authenticator.forgetKeys()
+        #expect(store.allKeys().map(\.credentialID) == [kept.key.credentialID])
+        try authenticator.forgetKeys() // idempotent
+        #expect(store.allKeys().count == 1)
+    }
 }

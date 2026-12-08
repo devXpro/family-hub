@@ -101,7 +101,7 @@ struct ModelDecodingTests {
          {"id": "acc_b", "name": "B", "members": [{}, {}], "modules": 2, "created_at": "2026-11-02T10:00:00.000Z"},
          {"id": "acc_c", "name": "C", "members": null, "created_at": "2026-11-02T10:00:00.000Z"}]
         """)
-        #expect(list[0].members == 3 && list[0].owners?.first?.name == "Carlos" && list[0].owners?.first?.recovery == nil)
+        #expect(list[0].members == 3 && list[0].owners?.first?.name == "Carlos" && list[0].owners?.first?.recovery == .allowed(nil))
         #expect(list[1].members == 2 && list[1].modules == 2 && list[1].owners == nil)
         #expect(list[2].members == 0 && list[2].modules == 0)
     }
@@ -112,7 +112,48 @@ struct ModelDecodingTests {
          "recovery":{"id":"inv_r","created_at":"2026-12-08T16:40:00.000Z","expires_at":"2026-12-09T16:40:00.000Z",
                      "created_by":{"id":"per_a","name":"Alice"}}}
         """)
-        #expect(m.recovery?.createdBy.name == "Alice")
+        #expect(m.recovery.link?.createdBy.name == "Alice")
+        #expect(m.recovery.isAllowed)
+    }
+
+    @Test func aRowsRecoveryKeyIsAbsentNullOrALink() throws {
+        let head = #"{"id":"per_b","name":"Bella","role":"member","joined_at":"2026-11-01T10:00:00.000Z","you":false"#
+        let absent = try decode(Member.self, head + "}")
+        let null = try decode(Member.self, head + #","recovery":null}"#)
+        let live = try decode(Member.self, head + """
+        ,"recovery":{"id":"inv_r","created_at":"2026-12-08T16:40:00.000Z","expires_at":"2026-12-09T16:40:00.000Z",
+                     "created_by":{"id":"per_a","name":"Alice"}}}
+        """)
+        #expect(absent.recovery == .notAllowed && !absent.recovery.isAllowed && absent.recovery.link == nil)
+        #expect(null.recovery == .allowed(nil) && null.recovery.isAllowed && null.recovery.link == nil)
+        #expect(live.recovery.isAllowed && live.recovery.link?.id == "inv_r")
+
+        // The same three on an owner row of the superadmin's list.
+        let owners = try decode([AdminOwner].self, """
+        [{"id":"per_c","name":"Carlos"},
+         {"id":"per_d","name":"Dana","recovery":null},
+         {"id":"per_e","name":"Eve","recovery":{"id":"inv_r","created_at":"2026-12-08T16:40:00.000Z",
+           "expires_at":"2026-12-09T16:40:00.000Z","created_by":{"id":"per_a","name":"Alice"}}}]
+        """)
+        #expect(owners.map(\.recovery.isAllowed) == [false, true, true])
+        #expect(owners[2].recovery.link?.createdBy.name == "Alice")
+    }
+
+    @Test func aRowsRecoveryStateSurvivesAnEncodeAndDecode() throws {
+        let link = RecoveryLinkInfo(id: "inv_r", createdAt: t("2026-12-08T16:40:00.000Z"),
+                                    expiresAt: t("2026-12-09T16:40:00.000Z"),
+                                    createdBy: PersonRef(id: "per_a", name: "Alice"))
+        for state in [RecoveryState.notAllowed, .allowed(nil), .allowed(link)] {
+            let member = Member(id: "per_b", name: "Bella", role: .member, joinedAt: t("2026-11-01T10:00:00.000Z"),
+                                you: false, recovery: state)
+            let data = try HubJSON.encoder().encode(member)
+            let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(object.keys.contains("recovery") == state.isAllowed, "the key is written only when allowed")
+            #expect(try HubJSON.decoder().decode(Member.self, from: data) == member)
+            let owner = AdminOwner(id: "per_c", name: "Carlos", recovery: state)
+            #expect(try HubJSON.decoder().decode(AdminOwner.self,
+                                                 from: try HubJSON.encoder().encode(owner)) == owner)
+        }
     }
 
     @Test func passkeysWithTheAppName() throws {

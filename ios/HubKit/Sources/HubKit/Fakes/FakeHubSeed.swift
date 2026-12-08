@@ -35,6 +35,16 @@ extension FakeHub {
         case personalOffOwner = "personal-off-owner"
         /// The notebook hidden from the family by the superadmin, while Alice and Bob are signed in to it.
         case personalHidden = "personal-hidden"
+        /// Alice, whose only way in is the app's key: no browser passkey, one app session. For a hub whose domain is
+        /// not built into the app (the app's own key, not Apple passkeys).
+        case appKeyOnly = "app-key-only"
+        /// Alice with live recovery links: one for Bob in her family, one for Marek (an owner, as the superadmin sees
+        /// him).
+        case recoveryLive = "recovery-live"
+        /// The allowlist also holds a repo whose plan comes back with fatal findings
+        /// (`github.com/example/fatal-module`) and one whose plan fails with `502 upstream`
+        /// (`github.com/example/unplannable-module`).
+        case planProblems = "plan-problems"
     }
 
     struct MAccount: Sendable {
@@ -452,6 +462,19 @@ enum FakeData {
                                        name: "Боб", createdAt: ago(10 * 60), expiresAt: ahead(23 * H),
                                        personID: "per_bob", createdBy: "per_alice"))
             }
+        case .appKeyOnly:
+            s.passkeys = s.passkeys.filter { $0.person != "per_alice" || $0.app != nil }
+            s.sessions = s.sessions.filter { $0.person != "per_alice" || $0.kind == .app }
+        case .recoveryLive:
+            s.invites.append(.init(id: "inv_recover_bob", token: "recover-bob", kind: .recovery, account: fam,
+                                   name: "Боб", createdAt: ago(10 * 60), expiresAt: ahead(23 * H),
+                                   personID: "per_bob", createdBy: "per_alice"))
+            s.invites.append(.init(id: "inv_recover_marek", token: "recover-marek", kind: .recovery, account: friends,
+                                   name: "Марек", createdAt: ago(30 * 60), expiresAt: ahead(23 * H),
+                                   personID: "per_marek", createdBy: "per_alice"))
+        case .planProblems:
+            s.allowlist.append("github.com/example/fatal-module@main")
+            s.allowlist.append("github.com/example/unplannable-module@main")
         case .signedOut:
             s.viewer = nil
             s.sessionID = nil

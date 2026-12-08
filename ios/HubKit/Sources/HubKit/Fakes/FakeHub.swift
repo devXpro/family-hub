@@ -20,14 +20,17 @@ public actor FakeHub: HubAPI {
         public var accessEnded = false
         /// Every owner or superadmin route answers `forbidden` (a role lost meanwhile).
         public var noAccess = false
+        /// Revoking a connection needs a fresh step-up, so `revokeConnection` can answer `step_up_required`.
+        public var revokeNeedsStepUp = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
-                    accessEnded: Bool = false, noAccess: Bool = false) {
+                    accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false) {
             self.offline = offline
             self.unreachable = unreachable
             self.discovery = discovery
             self.accessEnded = accessEnded
             self.noAccess = noAccess
+            self.revokeNeedsStepUp = revokeNeedsStepUp
         }
     }
 
@@ -600,16 +603,22 @@ public actor FakeHub: HubAPI {
                                 createdBy: PersonRef(id: issuer.id, name: issuer.name))
     }
 
+    /// What the hub says about the viewer recovering a person: the key only when they may (the link, or `null`).
+    private func recoveryState(of person: MPerson, for viewer: MPerson) -> RecoveryState {
+        Self.mayRecover(viewer, person) ? .allowed(liveRecovery(for: person)) : .notAllowed
+    }
+
     public func account() async throws -> Account {
         try await gate()
         let v = try viewer()
         let a = db.accounts.first { $0.id == v.account }
         let members = db.people.filter { $0.account == v.account }.map { p in
             Member(id: p.id, name: p.name, role: p.role, joinedAt: p.joinedAt, you: p.id == v.id,
-                   recovery: v.role == .owner ? liveRecovery(for: p) : nil)
+                   recovery: recoveryState(of: p, for: v))
         }
-        let invites = db.invites.filter { $0.account == v.account && $0.kind == .member && !$0.used
-            && $0.expiresAt > now() }
+        // Invites are the owners' business: a member sees the account but not its pending invites.
+        let invites = v.role != .owner ? [] : db.invites.filter { $0.account == v.account && $0.kind == .member
+            && !$0.used && $0.expiresAt > now() }
             .map { InviteRow(id: $0.id, name: $0.name, expiresAt: $0.expiresAt) }
         let modules = visible(to: v.account)
             .filter { v.role == .owner || db.switches[switchIndex(v.account, $0.id)].enabled }
@@ -740,7 +749,7 @@ public actor FakeHub: HubAPI {
 
     public func revokeConnection(id: String) async throws {
         try await gate()
-        let v = try viewer()
+        let v = try viewer(stepUp: conditions.revokeNeedsStepUp)
         guard let g = db.grants.first(where: { $0.grantID == id && $0.account == v.account }) else {
             throw fail(404, "not_found", "no such connection")
         }
@@ -944,11 +953,11 @@ public actor FakeHub: HubAPI {
 
     public func adminAccounts() async throws -> [AdminAccount] {
         try await gate()
-        try viewer(superadmin: true)
+        let viewer = try viewer(superadmin: true)
         return db.accounts.map { a in
             let owners = db.people.filter { $0.account == a.id && $0.role == .owner && !$0.superadmin }
                 .sorted { $0.joinedAt < $1.joinedAt }
-                .map { AdminOwner(id: $0.id, name: $0.name, recovery: liveRecovery(for: $0)) }
+                .map { AdminOwner(id: $0.id, name: $0.name, recovery: recoveryState(of: $0, for: viewer)) }
             return AdminAccount(
                 id: a.id, name: a.name, members: db.people.filter { $0.account == a.id }.count,
                 modules: db.switches.filter { s in s.account == a.id && s.enabled && db.modules.contains { $0.id == s.module } }.count,
@@ -1096,6 +1105,8 @@ public actor FakeHub: HubAPI {
             throw fail(400, "invalid", "invalid: path must be empty: a module's hub-module.yaml and Dockerfile are at its repo's root")
         }
         let repo = request.repo, ref = request.ref.isEmpty ? "main" : request.ref
+        // A repo the deployer cannot plan: it fails the way the hub reports it (502 upstream), not as a finding.
+        if repo.contains("unplannable") { throw fail(502, "upstream", "the deployer did not answer") }
         guard db.allowlist.contains(where: { Self.matchAllow($0, repo: repo, ref: ref) }) else {
             return PlanResponse(allowed: false, commit: "",
                                 manifest: Manifest(contract: 0, id: "", name: "", description: "", version: "",
@@ -1107,6 +1118,10 @@ public actor FakeHub: HubAPI {
         if FakeData.known[repo] == nil {
             problems.append(Problem(code: "egress.host", message: "egress api.example.com: the module reaches the internet",
                                     fatal: false))
+        }
+        if repo.contains("fatal") {
+            problems.append(Problem(code: "manifest.tools", message: "tools: at least one tool is required", fatal: true))
+            problems.append(Problem(code: "manifest.http.health", message: "http.health: must start with /", fatal: true))
         }
         if ref == "broken" {
             problems.append(Problem(code: "manifest.tools", message: "tools: at least one tool is required", fatal: true))

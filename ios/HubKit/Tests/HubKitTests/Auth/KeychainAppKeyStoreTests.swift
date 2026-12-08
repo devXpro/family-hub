@@ -203,4 +203,27 @@ struct KeychainAppKeyStoreTests {
         try authenticator.discard(replacement.key)
         #expect(try store.keys(rpID: AuthTestVector.rpID).map(\.credentialID) == [registration.key.credentialID])
     }
+
+    @Test(.enabled(if: loginKeychainWorks, "the login keychain does not take items from the test runner"))
+    func everyKeyIsListedAndOneOriginIsForgotten() throws {
+        let store = Self.loginKeychainStore()
+        defer { Self.deleteAll(store) }
+        #expect(try store.allKeys().isEmpty)
+
+        let (alice, alicePrivate) = try Self.key()
+        let (bella, bellaPrivate) = try Self.key(user: "per_bella33333333333", pending: false)
+        // The same RP ID served from another origin, and another hub altogether.
+        let (sibling, siblingPrivate) = try Self.key(origin: "https://app.hub.example.org")
+        let (other, otherPrivate) = try Self.key(rpID: "other.example", origin: "https://other.example")
+        for (key, secret) in [(alice, alicePrivate), (bella, bellaPrivate), (sibling, siblingPrivate),
+                              (other, otherPrivate)] {
+            try store.add(key, privateKey: secret.rawRepresentation)
+        }
+        #expect(Set(try store.allKeys()) == [alice, bella, sibling, other])
+
+        try store.deleteKeys(origin: try #require(HubOrigin(AuthTestVector.origin)))
+        #expect(Set(try store.allKeys()) == [sibling, other])
+        try store.deleteKeys(origin: try #require(HubOrigin(AuthTestVector.origin))) // nothing left: not an error
+        #expect(Set(try store.allKeys()) == [sibling, other])
+    }
 }

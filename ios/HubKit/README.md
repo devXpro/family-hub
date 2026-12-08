@@ -83,8 +83,16 @@ id's UTF-16 units into the same 8 colours (`TileColor.lightRGB`/`darkRGB`, the s
 **FakeHub** implements `HubAPI` in memory with the web mocks' data (`web/src/mocks`: the same scenarios by name, the
 same made-up families, modules, jobs and alerts) and the native additions (sessions, device and recovery links, the
 recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
-app too old, not allowed), access ended, no access; `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
-the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps.
+app too old, not allowed), access ended, no access, a connection revoke that needs a step-up (`revokeNeedsStepUp`); `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
+the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps. Scenarios of its own: `app-key-only`
+(a person whose only way in is the app's key), `recovery-live` (live recovery links for a member and an owner) and
+`plan-problems` (a plan with fatal findings, and a plan that fails with `502 upstream`). Like the hub, it shows a member
+no pending invites and refuses them to create one, and puts a row's `recovery` only where the viewer may recover the
+person.
+
+**`recovery` on a member or owner row** is a `RecoveryState`, because the hub sends the key only when the viewer may
+recover that person: absent is `.notAllowed`, `null` is `.allowed(nil)` (no live link), an object is
+`.allowed(link)`; `isAllowed` and `link` read it.
 
 ## Sign-in and links
 
@@ -147,6 +155,11 @@ with `authenticatorAttachment: "platform"`.
 `com.devxpro.familyhub.app-authenticator`, account the credential id (base64url), the raw P-256 scalar as the secret,
 `kSecAttrSynchronizable`, `kSecAttrAccessibleWhenUnlocked` (not readable while the phone is locked; it still syncs), and a JSON record of the RP ID, origin, user handle,
 names, creation time and pending state in `kSecAttrGeneric`. `InMemoryAppKeyStore` is for tests and previews.
+
+**Every key, and forgetting a hub.** `AppKeyStore.allKeys()` lists the keys of every hub (the welcome screen's "your hubs"
+are the distinct origins of `AppAuthenticator.allKeys(in:)`, newest first); `AppKeyStore.deleteKeys(origin:)` and
+`AppAuthenticator.forgetKeys()` delete every key of one origin and leave the other hubs' keys alone, even under the same
+RP ID.
 
 **Tests.** `swift test` cannot reach the iCloud Keychain on a Mac (the test runner has no Keychain entitlement:
 `errSecMissingEntitlement`), so the real store's attributes are checked as data and its queries run against the login

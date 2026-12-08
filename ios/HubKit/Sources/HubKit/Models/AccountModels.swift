@@ -14,8 +14,9 @@ public struct Member: Sendable, Hashable, Codable, Identifiable {
     public var permissions: [String]?
     /// With a permission catalog only: whether the person may still sign in.
     public var active: Bool?
-    /// The live recovery link of this person, shown to an owner only, with recovery on.
-    public var recovery: RecoveryLinkInfo?
+    /// Whether the viewer may recover this person, and their live recovery link if there is one (the hub sends the key
+    /// only to a viewer who may recover them, and only with recovery on).
+    public var recovery: RecoveryState
 
     enum CodingKeys: String, CodingKey {
         case id, name, role, you, permissions, active, recovery
@@ -24,7 +25,7 @@ public struct Member: Sendable, Hashable, Codable, Identifiable {
     }
 
     public init(id: String, name: String, role: Role, joinedAt: Date, you: Bool, accessUntil: Date? = nil,
-                permissions: [String]? = nil, active: Bool? = nil, recovery: RecoveryLinkInfo? = nil) {
+                permissions: [String]? = nil, active: Bool? = nil, recovery: RecoveryState = .notAllowed) {
         self.id = id
         self.name = name
         self.role = role
@@ -34,6 +35,32 @@ public struct Member: Sendable, Hashable, Codable, Identifiable {
         self.permissions = permissions
         self.active = active
         self.recovery = recovery
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        role = try c.decode(Role.self, forKey: .role)
+        joinedAt = try c.decode(Date.self, forKey: .joinedAt)
+        you = try c.decode(Bool.self, forKey: .you)
+        accessUntil = try c.decodeIfPresent(Date.self, forKey: .accessUntil)
+        permissions = try c.decodeIfPresent([String].self, forKey: .permissions)
+        active = try c.decodeIfPresent(Bool.self, forKey: .active)
+        recovery = try RecoveryState.decode(from: c, forKey: .recovery)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(role, forKey: .role)
+        try c.encode(joinedAt, forKey: .joinedAt)
+        try c.encode(you, forKey: .you)
+        try c.encodeIfPresent(accessUntil, forKey: .accessUntil)
+        try c.encodeIfPresent(permissions, forKey: .permissions)
+        try c.encodeIfPresent(active, forKey: .active)
+        try recovery.encode(to: &c, forKey: .recovery)
     }
 }
 
@@ -289,12 +316,31 @@ public struct AuditEntry: Sendable, Hashable, Codable, Identifiable {
 public struct AdminOwner: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var name: String
-    public var recovery: RecoveryLinkInfo?
+    /// Whether the viewer may recover this owner, and their live recovery link if there is one.
+    public var recovery: RecoveryState
 
-    public init(id: String, name: String, recovery: RecoveryLinkInfo? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case id, name, recovery
+    }
+
+    public init(id: String, name: String, recovery: RecoveryState = .notAllowed) {
         self.id = id
         self.name = name
         self.recovery = recovery
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        recovery = try RecoveryState.decode(from: c, forKey: .recovery)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try recovery.encode(to: &c, forKey: .recovery)
     }
 }
 

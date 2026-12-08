@@ -119,3 +119,41 @@ public struct RecoveryLinkInfo: Sendable, Hashable, Codable, Identifiable {
         self.createdBy = createdBy
     }
 }
+
+/// What a member or owner row says about recovering that person. The hub sends the `recovery` key only when the viewer
+/// may recover them (its value is the live link, or `null` when there is none); the key is absent otherwise. A plain
+/// optional could not tell the two apart, so rows decode it with `RecoveryState.decode(from:forKey:)`.
+public enum RecoveryState: Sendable, Hashable {
+    /// The key is absent: the viewer may not recover this person.
+    case notAllowed
+    /// The viewer may recover this person: with a live link, or `nil` when there is none (`null`).
+    case allowed(RecoveryLinkInfo?)
+
+    /// May the viewer recover this person?
+    public var isAllowed: Bool {
+        if case .allowed = self { return true }
+        return false
+    }
+
+    /// The live link, when there is one.
+    public var link: RecoveryLinkInfo? {
+        if case .allowed(let link) = self { return link }
+        return nil
+    }
+
+    /// Reads a row's `recovery` key: absent is `.notAllowed`, `null` is `.allowed(nil)`, an object is
+    /// `.allowed(link)`.
+    static func decode<Key: CodingKey>(from container: KeyedDecodingContainer<Key>, forKey key: Key) throws -> Self {
+        guard container.contains(key) else { return .notAllowed }
+        return .allowed(try container.decodeIfPresent(RecoveryLinkInfo.self, forKey: key))
+    }
+
+    /// Writes it the way the hub does: nothing, `null` or the link.
+    func encode<Key: CodingKey>(to container: inout KeyedEncodingContainer<Key>, forKey key: Key) throws {
+        switch self {
+        case .notAllowed: break
+        case .allowed(let link?): try container.encode(link, forKey: key)
+        case .allowed(nil): try container.encodeNil(forKey: key)
+        }
+    }
+}

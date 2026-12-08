@@ -166,6 +166,23 @@ public struct AppAuthenticator: Sendable {
         try store.delete(current)
     }
 
+    /// Every key the store holds, for every hub (pending ones included), one per credential: the welcome screen's
+    /// "your hubs" are the distinct `origin`s of these. Reads the store only: no Face ID.
+    public static func allKeys(in store: any AppKeyStore) throws(PasskeyError) -> [AppKey] {
+        try store.allKeys().sorted { lhs, rhs in
+            lhs.createdAt != rhs.createdAt
+                ? lhs.createdAt > rhs.createdAt
+                : lhs.credentialID.lexicographicallyPrecedes(rhs.credentialID)
+        }
+    }
+
+    /// Forgets every key of this hub's origin, pending ones included, in the iCloud Keychain too (so on the person's
+    /// other devices). Keys of other hubs, even under the same RP ID, stay. The hub is not told: its passkey list
+    /// still names the app until the person removes it there.
+    public func forgetKeys() throws(PasskeyError) {
+        try store.deleteKeys(origin: relyingParty.origin)
+    }
+
     /// This hub's keys: the store's keys of its RP ID that were made for its origin.
     private func heldKeys(matching key: AppKey) throws(PasskeyError) -> [AppKey] {
         guard key.rpID == relyingParty.id, key.origin == relyingParty.origin else { throw .unknownKey }

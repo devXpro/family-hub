@@ -41,6 +41,8 @@ public struct AppKey: Hashable, Sendable, Identifiable {
 public protocol AppKeyStore: Sendable {
     /// The keys kept for an RP ID, pending ones included, in any order.
     func keys(rpID: String) throws(PasskeyError) -> [AppKey]
+    /// Every key kept, for every hub, pending ones included, in any order.
+    func allKeys() throws(PasskeyError) -> [AppKey]
     /// Keeps a new key with its private key (the raw P-256 scalar, 32 bytes).
     func add(_ key: AppKey, privateKey: Data) throws(PasskeyError)
     /// Replaces the record of a kept key (the one with the same credential id); `unknownKey` when there is none.
@@ -51,6 +53,16 @@ public protocol AppKeyStore: Sendable {
     func delete(_ key: AppKey) throws(PasskeyError)
 }
 
+extension AppKeyStore {
+    /// Deletes every key made for an origin (pending ones too) and none of any other origin, even under the same RP
+    /// ID: "forget this hub's keys". Keys that are already gone are not an error. Stops at the first failure.
+    public func deleteKeys(origin: HubOrigin) throws(PasskeyError) {
+        for key in try allKeys() where key.origin == origin {
+            try delete(key)
+        }
+    }
+}
+
 /// Keys in memory, for tests and previews. Never for real keys: they vanish with the process.
 public final class InMemoryAppKeyStore: AppKeyStore {
     private let entries = Mutex<[Data: (key: AppKey, privateKey: Data)]>([:])
@@ -59,6 +71,10 @@ public final class InMemoryAppKeyStore: AppKeyStore {
 
     public func keys(rpID: String) -> [AppKey] {
         entries.withLock { $0.values.map(\.key).filter { $0.rpID == rpID } }
+    }
+
+    public func allKeys() -> [AppKey] {
+        entries.withLock { $0.values.map(\.key) }
     }
 
     public func add(_ key: AppKey, privateKey: Data) throws(PasskeyError) {

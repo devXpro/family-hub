@@ -155,6 +155,10 @@ final class AuthTestKeyStore: AppKeyStore {
         inner.keys(rpID: rpID)
     }
 
+    func allKeys() -> [AppKey] {
+        inner.allKeys()
+    }
+
     func add(_ key: AppKey, privateKey: Data) throws(PasskeyError) {
         log.append("add")
         try inner.add(key, privateKey: privateKey)
