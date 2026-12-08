@@ -255,51 +255,6 @@ struct AllowEntry: Equatable, Identifiable {
     }
 }
 
-// MARK: The log
-
-/// The tile of a log entry by its action's prefix (IA F11).
-struct AuditLook: Equatable {
-    var symbol: String
-    var color: TileColor
-
-    init(action: String) {
-        switch true {
-        case action.hasPrefix("auth."): self = .init(symbol: "key.fill", color: .gray)
-        case action.hasPrefix("oauth."): self = .init(symbol: "link", color: .green)
-        case action.hasPrefix("module."): self = .init(symbol: "square.grid.2x2.fill", color: .blue)
-        case action.hasPrefix("account."): self = .init(symbol: "person.2.fill", color: .indigo)
-        case action.hasPrefix("admin."): self = .init(symbol: "shield.lefthalf.filled", color: .orange)
-        default: self = .init(symbol: "clock.fill", color: .gray)
-        }
-    }
-
-    private init(symbol: String, color: TileColor) {
-        self.symbol = symbol
-        self.color = color
-    }
-}
-
-/// Entries grouped by the local day they happened on, in the order they came.
-struct AuditDay: Identifiable {
-    var day: Date
-    var entries: [AuditEntry]
-
-    var id: Date { day }
-
-    static func group(_ entries: [AuditEntry], calendar: Calendar = .current) -> [AuditDay] {
-        var days: [AuditDay] = []
-        for entry in entries {
-            let day = calendar.startOfDay(for: entry.at)
-            if let last = days.last, last.day == day {
-                days[days.count - 1].entries.append(entry)
-            } else {
-                days.append(AuditDay(day: day, entries: [entry]))
-            }
-        }
-        return days
-    }
-}
-
 // MARK: Quotes
 
 /// A name in the language's own quotes, as the web's `quote(name, lang)` does.

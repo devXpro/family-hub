@@ -1,52 +1,9 @@
-import CoreImage.CIFilterBuiltins
 import HubKit
 import SwiftUI
 
 // The small parts the Управление screens share (IA §1.1). The module tile is `ModuleTileView` of `UI/Services/`.
 
 // MARK: Tiles
-
-/// An SF Symbol on a coloured rounded square, the iOS Settings way (IA `IconTile`).
-struct IconTile: View {
-    let symbol: String
-    var color: Color
-    var size: CGFloat = 30
-
-    init(_ symbol: String, color: Color, size: CGFloat = 30) {
-        self.symbol = symbol
-        self.color = color
-        self.size = size
-    }
-
-    init(_ symbol: String, tile: TileColor, size: CGFloat = 30) {
-        self.init(symbol, color: tile.swiftUI, size: size)
-    }
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(color.gradient, in: .rect(cornerRadius: size * 0.225, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
-/// A person's or a family's initials on its hashed colour.
-struct InitialsTile: View {
-    let id: String
-    let name: String
-    var size: CGFloat = 30
-
-    var body: some View {
-        Text(verbatim: name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined())
-            .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(TilePalette.color(for: id).swiftUI.gradient, in: .circle)
-            .accessibilityHidden(true)
-    }
-}
 
 // MARK: Rows
 
@@ -99,20 +56,6 @@ struct PlaceholderRows: View {
             shows = true
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// A section's own error, small, with «Повторить» (the web's compact `ErrorState`).
-struct CompactError: View {
-    let error: any Error
-    let retry: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(ErrorWords.text(for: error)).foregroundStyle(Color.secondary)
-            Button(action: retry) { Text(L.retry) }.buttonStyle(.glass)
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -197,121 +140,6 @@ struct SheetFrame<Content: View>: View {
                     }
                 }
         }
-    }
-}
-
-// MARK: Links (the web's InviteLink and TimedLink)
-
-/// The QR code of a link, black on white whatever the appearance, so a camera reads it.
-struct QRCodeView: View {
-    let text: String
-    var label: LocalizedStringResource
-    var side: CGFloat = 200
-
-    var body: some View {
-        Group {
-            if let image = Self.image(for: text) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                Color.clear
-            }
-        }
-        .frame(width: side, height: side)
-        .padding(12)
-        .background(Color.white, in: .rect(cornerRadius: 16, style: .continuous))
-        .accessibilityElement()
-        .accessibilityLabel(Text(label))
-    }
-
-    static func image(for text: String) -> UIImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
-}
-
-/// A link made once for someone: the QR code, the time left, the link to copy, share, and a footnote. Never an
-/// «Открыть в приложении» (a link that signs someone in is shown or shared, never handed to another app).
-struct LinkCard: View {
-    @Environment(AppModel.self) private var model
-    let url: String
-    let expiresAt: Date
-    let shareText: String
-    let qrLabel: LocalizedStringResource
-    let linkLabel: LocalizedStringResource
-    let footnote: LocalizedStringResource
-    /// A one-time link counts its time down; an invite shows its expiry in the footnote.
-    var countsDown = true
-
-    var body: some View {
-        VStack(spacing: 14) {
-            TimelineView(.periodic(from: .now, by: 10)) { context in
-                let left = expiresAt.timeIntervalSince(context.date)
-                let expired = countsDown && left <= 0
-                VStack(spacing: 10) {
-                    QRCodeView(text: url, label: qrLabel).opacity(expired ? 0.15 : 1)
-                    if countsDown {
-                        Text(expired ? L.Admin.linkExpired : L.Admin.linkLeft(Self.duration(left)))
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(expired ? Color.red : Color.secondary)
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(linkLabel).font(.footnote).foregroundStyle(Color.secondary)
-                Text(verbatim: Self.breakable(url))
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12, style: .continuous))
-                    .contextMenu {
-                        Button { copy() } label: { Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") } }
-                    }
-            }
-            HStack(spacing: 10) {
-                Button { copy() } label: {
-                    Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") }
-                        .frame(maxWidth: .infinity)
-                }
-                if let link = URL(string: url) {
-                    ShareLink(item: link, message: Text(shareText)) {
-                        Label { Text(L.Admin.inviteShare) } icon: { Image(systemName: "square.and.arrow.up") }
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-            Text(footnote)
-                .font(.footnote)
-                .foregroundStyle(Color.secondary)
-                .multilineTextAlignment(.center)
-        }
-    }
-
-    private func copy() {
-        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: url]],
-                                      options: [.expirationDate: Date().addingTimeInterval(120), .localOnly: true])
-        model.showToast(L.copied, symbol: "doc.on.doc")
-    }
-
-    /// The link broken after each `/` so a long address wraps tidily.
-    static func breakable(_ url: String) -> String {
-        url.replacingOccurrences(of: "/", with: "/\u{200B}")
-    }
-
-    /// "23 hr 59 min", rounded up so a link that still works never reads "0 min".
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = max(1, Int((seconds / 60).rounded(.up)))
-        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 }
 

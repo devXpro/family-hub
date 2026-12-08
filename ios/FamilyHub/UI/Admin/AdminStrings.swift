@@ -148,11 +148,6 @@ extension L {
                   comment: "Title of the screen listing the repositories modules may be installed from; also a row.")
         }
 
-        static var auditTitle: LocalizedStringResource {
-            .init("audit.admin.title", defaultValue: "Hub log", table: "Admin",
-                  comment: "Title of the screen with the hub's administrative log; also a row.")
-        }
-
         static func moduleTileLabel(_ name: String) -> LocalizedStringResource {
             .init("ios.admin.tile.module", defaultValue: "\(name) icon", table: "Admin",
                   comment: "VoiceOver label of a module's icon. The placeholder is the module's name.")
@@ -193,19 +188,9 @@ extension L {
                   comment: "Text that goes with the invite link when it is shared. The placeholder is the family's name in quotes.")
         }
 
-        static var inviteLink: LocalizedStringResource {
-            .init("invite.link", defaultValue: "Invite link", table: "Admin",
-                  comment: "Label of the field that shows an invite link.")
-        }
-
         static var inviteQR: LocalizedStringResource {
             .init("invite.qr", defaultValue: "Invite QR code", table: "Admin",
                   comment: "VoiceOver label of the QR code of an invite link.")
-        }
-
-        static var inviteShare: LocalizedStringResource {
-            .init("invite.share", defaultValue: "Share", table: "Admin",
-                  comment: "Button that opens the system share sheet with the link. Short.")
         }
 
         static func inviteFootnote(_ time: String) -> LocalizedStringResource {
@@ -288,56 +273,6 @@ extension L {
                   comment: "Words after \"To\" in the Face ID prompt. The placeholder is the family's name in quotes. Lowercase.")
         }
 
-        static var recoveryTitle: LocalizedStringResource {
-            .init("recovery.title", defaultValue: "Restore access", table: "Admin",
-                  comment: "Title of the sheet that restores a person's access with a one-time link. Also its button.")
-        }
-
-        static func recoveryText(_ name: String) -> LocalizedStringResource {
-            .init("recovery.text", defaultValue: "\(name) gets a new sign-in link. When it's opened:", table: "Admin",
-                  comment: "Introduces the list of what happens when a recovery link is opened. The placeholder is the person's name.")
-        }
-
-        static var recoveryConsequences: LocalizedStringResource {
-            .init("recovery.consequences", defaultValue: "What happens", table: "Admin",
-                  comment: "VoiceOver label of the list of consequences of a recovery link.")
-        }
-
-        static func recoveryWipe(_ name: String) -> LocalizedStringResource {
-            .init("recovery.consequence.wipe", defaultValue: "\(name): every old passkey and session is removed, on every device.", table: "Admin",
-                  comment: "A consequence of restoring access. The placeholder is the person's name.")
-        }
-
-        static var recoveryKeep: LocalizedStringResource {
-            .init("recovery.consequence.keep", defaultValue: "The account, role, access term, permissions and ChatGPT and Claude connections stay.", table: "Admin",
-                  comment: "A consequence of restoring access: what is kept.")
-        }
-
-        static var recoveryOnce: LocalizedStringResource {
-            .init("recovery.consequence.once", defaultValue: "The link works once, for 24 hours. A new link replaces the previous one.", table: "Admin",
-                  comment: "A consequence of restoring access: how long the link lives.")
-        }
-
-        static func recoveryLog(_ name: String) -> LocalizedStringResource {
-            .init("recovery.consequence.log", defaultValue: "It goes into the family's log, and \(name) will see who restored the access and when.", table: "Admin",
-                  comment: "A consequence of restoring access. The placeholder is the person's name.")
-        }
-
-        static func recoveryHand(_ name: String) -> LocalizedStringResource {
-            .init("recovery.consequence.hand", defaultValue: "Hand it over in person: whoever opens it signs in as \(name).", table: "Admin",
-                  comment: "A warning about the recovery link. The placeholder is the person's name.")
-        }
-
-        static var recoveryCreate: LocalizedStringResource {
-            .init("recovery.create", defaultValue: "Create a recovery link", table: "Admin",
-                  comment: "Filled button that creates the recovery link.")
-        }
-
-        static var recoveryReplace: LocalizedStringResource {
-            .init("recovery.replace", defaultValue: "Create a new link", table: "Admin",
-                  comment: "Button that replaces a live recovery link with a new one.")
-        }
-
         static var recoveryRevoke: LocalizedStringResource {
             .init("recovery.revoke", defaultValue: "Revoke the link", table: "Admin",
                   comment: "Red button that cancels a live recovery link.")
@@ -356,51 +291,6 @@ extension L {
         static var recoveryRevoked: LocalizedStringResource {
             .init("recovery.revoked", defaultValue: "Recovery link revoked", table: "Admin",
                   comment: "Confirmation capsule after a recovery link was cancelled.")
-        }
-
-        static func recoveryLive(_ time: String, _ by: String) -> LocalizedStringResource {
-            .init("recovery.live", defaultValue: "A link is waiting already: it expires \(time), made by \(by). A new one replaces it.", table: "Admin",
-                  comment: "Shown when a recovery link already exists. Placeholders: a relative time, and the name of whoever made it.")
-        }
-
-        static func recoveryReady(_ name: String) -> LocalizedStringResource {
-            .init("recovery.ready", defaultValue: "Hand the link over in person or show the QR code: \(name) opens it on their own device.", table: "Admin",
-                  comment: "Shown above the recovery link once it exists. The placeholder is the person's name.")
-        }
-
-        static func recoveryShareText(_ name: String) -> LocalizedStringResource {
-            .init("recovery.share_text", defaultValue: "\(name), here is your link to sign in again. It works once.", table: "Admin",
-                  comment: "Text that goes with the recovery link when it is shared. The placeholder is the person's name.")
-        }
-
-        static func recoveryFootnote(_ name: String) -> LocalizedStringResource {
-            .init("recovery.footnote", defaultValue: "Single-use. Hand it over in person: whoever opens it signs in as \(name).", table: "Admin",
-                  comment: "Footnote under the recovery link. The placeholder is the person's name.")
-        }
-
-        static var recoveryQR: LocalizedStringResource {
-            .init("recovery.qr", defaultValue: "Recovery link QR code", table: "Admin",
-                  comment: "VoiceOver label of the QR code of a recovery link.")
-        }
-
-        static var recoveryLink: LocalizedStringResource {
-            .init("recovery.link", defaultValue: "Recovery link", table: "Admin",
-                  comment: "Label of the field that shows the recovery link.")
-        }
-
-        static var linkExpired: LocalizedStringResource {
-            .init("link.expired", defaultValue: "The link has expired", table: "Admin",
-                  comment: "Shown instead of the time left once a one-time link has expired.")
-        }
-
-        static func linkLeft(_ time: String) -> LocalizedStringResource {
-            .init("link.left", defaultValue: "Valid for \(time) more", table: "Admin",
-                  comment: "Time left on a one-time link. The placeholder is a duration like \"23 hr 59 min\".")
-        }
-
-        static func stepRecovery(_ name: String) -> LocalizedStringResource {
-            .init("stepup.action.recovery", defaultValue: "restore access (\(name))", table: "Admin",
-                  comment: "Words after \"To\" in the Face ID prompt. The placeholder is the person's name. Lowercase.")
         }
 
         static func keptWipeTitle(_ module: String) -> LocalizedStringResource {
@@ -1235,217 +1125,6 @@ extension L {
         static var allowlistEmpty: LocalizedStringResource {
             .init("allowlist.empty", defaultValue: "The list is empty", table: "Admin",
                   comment: "Title shown when no repository is allowed.")
-        }
-
-        static var auditToday: LocalizedStringResource {
-            .init("audit.today", defaultValue: "Today", table: "Admin",
-                  comment: "Header of the day section with today's log entries.")
-        }
-
-        static var auditYesterday: LocalizedStringResource {
-            .init("audit.yesterday", defaultValue: "Yesterday", table: "Admin",
-                  comment: "Header of the day section with yesterday's log entries.")
-        }
-
-        static var auditSystem: LocalizedStringResource {
-            .init("audit.system", defaultValue: "System", table: "Admin",
-                  comment: "Who did it: the hub itself, not a person.")
-        }
-
-        static var auditMore: LocalizedStringResource {
-            .init("audit.more", defaultValue: "Show more", table: "Admin",
-                  comment: "Button that loads older log entries.")
-        }
-
-        static var auditEmptyTitle: LocalizedStringResource {
-            .init("audit.empty.title", defaultValue: "Nothing here yet", table: "Admin",
-                  comment: "Title shown when the log is empty.")
-        }
-
-        static var auditEmptyAdmin: LocalizedStringResource {
-            .init("audit.empty.admin", defaultValue: "Module installs and other admin actions will show up here.", table: "Admin",
-                  comment: "Text shown when the hub log is empty.")
-        }
-
-        static var auditWho: LocalizedStringResource {
-            .init("audit.who", defaultValue: "Who", table: "Admin",
-                  comment: "Row in a log entry: who did it.")
-        }
-
-        static var auditWhen: LocalizedStringResource {
-            .init("audit.when", defaultValue: "When", table: "Admin",
-                  comment: "Row in a log entry: when.")
-        }
-
-        static var auditTarget: LocalizedStringResource {
-            .init("audit.target", defaultValue: "Target", table: "Admin",
-                  comment: "Row in a log entry: what it was done to.")
-        }
-
-        static var auditIP: LocalizedStringResource {
-            .init("audit.ip", defaultValue: "IP address", table: "Admin",
-                  comment: "Row in a log entry: the network address it came from.")
-        }
-
-        static var auditAction: LocalizedStringResource {
-            .init("audit.action", defaultValue: "Event", table: "Admin",
-                  comment: "Row in a log entry: the technical event name.")
-        }
-
-        static var auditDetail: LocalizedStringResource {
-            .init("audit.detail", defaultValue: "Details", table: "Admin",
-                  comment: "Section header in a log entry: extra details.")
-        }
-
-        /// The words of an audit action (`audit.action.<action>`); nil for an action the app does not know.
-        static func auditWords(_ action: String) -> LocalizedStringResource? {
-            switch action {
-            case "account.create":
-                .init("audit.action.account.create", defaultValue: "Family created", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Family created\"). Short.")
-            case "account.delete":
-                .init("audit.action.account.delete", defaultValue: "Family deleted", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Family deleted\"). Short.")
-            case "account.invite.create":
-                .init("audit.action.account.invite.create", defaultValue: "Invite created", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Invite created\"). Short.")
-            case "account.invite.revoke":
-                .init("audit.action.account.invite.revoke", defaultValue: "Invite revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Invite revoked\"). Short.")
-            case "account.legacy-key.revoke":
-                .init("audit.action.account.legacy-key.revoke", defaultValue: "Site key revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Site key revoked\"). Short.")
-            case "account.member.remove":
-                .init("audit.action.account.member.remove", defaultValue: "Person removed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Person removed\"). Short.")
-            case "account.recovery.create":
-                .init("audit.action.account.recovery.create", defaultValue: "Recovery link created", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Recovery link created\"). Short.")
-            case "account.recovery.revoke":
-                .init("audit.action.account.recovery.revoke", defaultValue: "Recovery link revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Recovery link revoked\"). Short.")
-            case "admin.issue-link":
-                .init("audit.action.admin.issue-link", defaultValue: "Device link issued on the server", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Device link issued on the server\"). Short.")
-            case "admin.legacy-key.import":
-                .init("audit.action.admin.legacy-key.import", defaultValue: "Site key added", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Site key added\"). Short.")
-            case "admin.legacy-key.revoke":
-                .init("audit.action.admin.legacy-key.revoke", defaultValue: "Site key revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Site key revoked\"). Short.")
-            case "admin.reset-access":
-                .init("audit.action.admin.reset-access", defaultValue: "Admin access reset", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Admin access reset\"). Short.")
-            case "admin.setup-link":
-                .init("audit.action.admin.setup-link", defaultValue: "Setup link created", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Setup link created\"). Short.")
-            case "alerts.telegram":
-                .init("audit.action.alerts.telegram", defaultValue: "Telegram settings changed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Telegram settings changed\"). Short.")
-            case "alerts.watched":
-                .init("audit.action.alerts.watched", defaultValue: "Watched modules changed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Watched modules changed\"). Short.")
-            case "auth.device":
-                .init("audit.action.auth.device", defaultValue: "Device connected", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Device connected\"). Short.")
-            case "auth.device-link.create":
-                .init("audit.action.auth.device-link.create", defaultValue: "Device link created", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Device link created\"). Short.")
-            case "auth.device-link.revoke":
-                .init("audit.action.auth.device-link.revoke", defaultValue: "Device link revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Device link revoked\"). Short.")
-            case "auth.join":
-                .init("audit.action.auth.join", defaultValue: "Joined by invite", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Joined by invite\"). Short.")
-            case "auth.login":
-                .init("audit.action.auth.login", defaultValue: "Signed in", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Signed in\"). Short.")
-            case "auth.login.fail":
-                .init("audit.action.auth.login.fail", defaultValue: "Failed sign-in", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Failed sign-in\"). Short.")
-            case "auth.logout":
-                .init("audit.action.auth.logout", defaultValue: "Signed out", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Signed out\"). Short.")
-            case "auth.passkey.add":
-                .init("audit.action.auth.passkey.add", defaultValue: "Passkey added", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Passkey added\"). Short.")
-            case "auth.passkey.delete":
-                .init("audit.action.auth.passkey.delete", defaultValue: "Passkey removed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Passkey removed\"). Short.")
-            case "auth.recover":
-                .init("audit.action.auth.recover", defaultValue: "Access restored", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Access restored\"). Short.")
-            case "auth.register":
-                .init("audit.action.auth.register", defaultValue: "Registered", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Registered\"). Short.")
-            case "auth.session.revoke":
-                .init("audit.action.auth.session.revoke", defaultValue: "Signed out on a device", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Signed out on a device\"). Short.")
-            case "auth.sessions.revoke":
-                .init("audit.action.auth.sessions.revoke", defaultValue: "Other devices signed out", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Other devices signed out\"). Short.")
-            case "auth.stepup":
-                .init("audit.action.auth.stepup", defaultValue: "Identity confirmed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Identity confirmed\"). Short.")
-            case "module.consent.reset":
-                .init("audit.action.module.consent.reset", defaultValue: "Connections reset after an update", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Connections reset after an update\"). Short.")
-            case "module.deploy":
-                .init("audit.action.module.deploy", defaultValue: "Module deployed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module deployed\"). Short.")
-            case "module.disable":
-                .init("audit.action.module.disable", defaultValue: "Service switched off", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Service switched off\"). Short.")
-            case "module.enable":
-                .init("audit.action.module.enable", defaultValue: "Service switched on", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Service switched on\"). Short.")
-            case "module.remove":
-                .init("audit.action.module.remove", defaultValue: "Module removed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module removed\"). Short.")
-            case "module.remove.done":
-                .init("audit.action.module.remove.done", defaultValue: "Module data erased", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module data erased\"). Short.")
-            case "module.remove.fail":
-                .init("audit.action.module.remove.fail", defaultValue: "Module removal failed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module removal failed\"). Short.")
-            case "module.rollback":
-                .init("audit.action.module.rollback", defaultValue: "Module rolled back", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module rolled back\"). Short.")
-            case "module.secrets":
-                .init("audit.action.module.secrets", defaultValue: "Module secrets changed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module secrets changed\"). Short.")
-            case "module.setup":
-                .init("audit.action.module.setup", defaultValue: "Service setup changed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Service setup changed\"). Short.")
-            case "module.start":
-                .init("audit.action.module.start", defaultValue: "Module started", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module started\"). Short.")
-            case "module.stop":
-                .init("audit.action.module.stop", defaultValue: "Module stopped", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module stopped\"). Short.")
-            case "module.visibility":
-                .init("audit.action.module.visibility", defaultValue: "Module access changed", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Module access changed\"). Short.")
-            case "oauth.client.register":
-                .init("audit.action.oauth.client.register", defaultValue: "Assistant registered", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Assistant registered\"). Short.")
-            case "oauth.grant.create":
-                .init("audit.action.oauth.grant.create", defaultValue: "Assistant connected", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Assistant connected\"). Short.")
-            case "oauth.grant.revoke":
-                .init("audit.action.oauth.grant.revoke", defaultValue: "Assistant disconnected", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Assistant disconnected\"). Short.")
-            case "oauth.refresh.reuse":
-                .init("audit.action.oauth.refresh.reuse", defaultValue: "Old token reused — connection revoked", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Old token reused — connection revoked\"). Short.")
-            case "person.erase":
-                .init("audit.action.person.erase", defaultValue: "Person's data erased from the services", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Person's data erased from the services\"). Short.")
-            case "person.erase.fail":
-                .init("audit.action.person.erase.fail", defaultValue: "Erasing a person's data failed; retrying", table: "Admin",
-                      comment: "The name of an event in the hub's log (\"Erasing a person's data failed; retrying\"). Short.")
-            default: nil
-            }
         }
     }
 }

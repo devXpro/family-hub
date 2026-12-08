@@ -120,34 +120,21 @@ struct AdminStoreTests {
         #expect(store.accounts?.count == 2)
     }
 
-    @Test func anOwnersRecoveryLinkIsMadeShownAndWithdrawn() async throws {
+    @Test func anOwnersRecoveryLinkShowsInTheListAndIsWithdrawnWithoutError() async throws {
         await store.refreshAccounts()
         let owner = try #require(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first)
         #expect(owner.recovery == nil)
-        let link = try await store.issueRecovery(for: owner)
-        #expect(link.person.id == owner.id)
-        #expect(link.url.hasPrefix("https://hub.example.org/join#t="))
-        try await Task.sleep(for: .milliseconds(200))
-        let live = store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery
-        #expect(live != nil)
+        // The Family tab's sheet makes the link on the hub's route; this tab reads the list again afterwards.
+        let model = RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub)
+        await model.create()
+        guard case .link = model.phase else { Issue.record("expected the link"); return }
+        await store.refreshAccounts()
+        #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery != nil)
         try await store.withdrawRecovery(for: owner)
         try await Task.sleep(for: .milliseconds(200))
         #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery == nil)
         // Withdrawing a link that is gone already is not an error.
         try await store.withdrawRecovery(for: owner)
-    }
-
-    @Test func recoveryAsksForFaceIDAndNamesTheOwner() async throws {
-        await fake.expireStepUp()
-        await store.refreshAccounts()
-        let owner = try #require(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first)
-        _ = try await store.issueRecovery(for: owner)
-        #expect(app.ceremony.reasons.first?.contains(owner.name) == true)
-    }
-
-    @Test func recoveryOfANonOwnerIsRefusedWithoutALink() async throws {
-        let ola = AdminOwner(id: "per_ola", name: "Оля")
-        await #expect(throws: HubError.self) { _ = try await store.issueRecovery(for: ola) }
     }
 
     // MARK: Modules

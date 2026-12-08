@@ -129,7 +129,7 @@ struct AdminLogicTests {
         #expect(JobKind("nonsense") == .deploy)
     }
 
-    // MARK: State, allowlist, log
+    // MARK: State, allowlist
 
     @Test func aModuleIsRunningWhileItRunsOrDeploys() {
         #expect(ModuleState.running.isRunning && ModuleState.deploying.isRunning)
@@ -144,32 +144,6 @@ struct AdminLogicTests {
         #expect(AllowEntry("github.com/example/*@main").wildcard)
     }
 
-    @Test func aLogEntryGetsItsTileByPrefix() {
-        #expect(AuditLook(action: "auth.login").symbol == "key.fill")
-        #expect(AuditLook(action: "oauth.grant.create").color == .green)
-        #expect(AuditLook(action: "module.deploy").color == .blue)
-        #expect(AuditLook(action: "account.create").color == .indigo)
-        #expect(AuditLook(action: "admin.setup-link").color == .orange)
-        #expect(AuditLook(action: "person.erase").symbol == "clock.fill")
-    }
-
-    @Test func theLogIsGroupedByDayInOrder() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Warsaw")!
-        func entry(_ id: String, _ iso: String) -> AuditEntry {
-            AuditEntry(id: id, at: ISO8601DateFormatter().date(from: iso)!, action: "auth.login")
-        }
-        let days = AuditDay.group([entry("1", "2026-12-08T22:30:00Z"), entry("2", "2026-12-08T10:00:00Z"),
-                                   entry("3", "2026-12-07T09:00:00Z")], calendar: calendar)
-        // 22:30 UTC is already the 8th's night... in Warsaw it is 23:30 on the 8th.
-        #expect(days.map { $0.entries.map(\.id) } == [["1", "2"], ["3"]])
-    }
-
-    @Test func knownLogActionsHaveWordsAndUnknownOnesStayAsTheyAre() {
-        #expect(AuditWords.text("module.deploy") == "Module deployed")
-        #expect(AuditWords.text("something.new") == "something.new")
-    }
-
     @Test func aNameIsQuotedInTheLanguagesOwnQuotes() {
         #expect(quoted("School", locale: Locale(identifier: "en")) == "“School”")
         #expect(quoted("Школа", locale: Locale(identifier: "ru")) == "«Школа»")
@@ -181,11 +155,5 @@ struct AdminLogicTests {
         #expect(!SecretName.isValid("api") && !SecretName.isValid("1A") && !SecretName.isValid("A-B"))
         #expect(!SecretName.isValid("HUB_KEK") && !SecretName.isValid("HUB_DB_URL"))
         #expect(!SecretName.isValid(String(repeating: "A", count: 65)))
-    }
-
-    @Test @MainActor func aLinkCardReadsTheTimeLeftToTheMinuteAndBreaksAtSlashes() {
-        #expect(LinkCard.breakable("https://a.b/join").contains("\u{200B}"))
-        #expect(LinkCard.duration(30).contains("1"))
-        #expect(QRCodeView.image(for: "https://hub.example.org/join#t=abc") != nil)
     }
 }

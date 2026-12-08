@@ -153,15 +153,6 @@ final class AdminStore {
         await refreshModules()
     }
 
-    /// F4 (admin scope): a recovery link for an owner. Step-up.
-    func issueRecovery(for owner: AdminOwner) async throws -> CreatedRecoveryLink {
-        guard let hub else { throw CancellationError() }
-        defer { Task { await refreshAccounts() } }
-        return try await hub.call(stepUp: L.Admin.stepRecovery(owner.name)) {
-            try await $0.createOwnerRecovery(personID: owner.id)
-        }
-    }
-
     /// Withdraws an owner's live recovery link; one that is gone already (`not_found`) counts as done.
     func withdrawRecovery(for owner: AdminOwner) async throws {
         guard let hub else { throw CancellationError() }

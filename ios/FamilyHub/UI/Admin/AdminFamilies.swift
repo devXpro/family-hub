@@ -1,8 +1,8 @@
 import HubKit
 import SwiftUI
 
-// A2 (create a family), A3 (a family, with owner recovery), F4's admin scope (restore an owner's access) and A4 (erase
-// a kept module's data).
+// A2 (create a family), A3 (a family, with owner recovery through the Family tab's `RecoverySheet`) and A4 (erase a
+// kept module's data).
 
 // MARK: A2
 
@@ -84,10 +84,12 @@ struct CreateFamilySheet: View {
             VStack(spacing: 16) {
                 Text(L.Admin.familyCreated(family, owner.trimmingCharacters(in: .whitespaces)))
                     .font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
-                LinkCard(url: created.invite.url, expiresAt: created.invite.expiresAt,
-                         shareText: String(localized: L.Admin.familyShareText(family)),
-                         qrLabel: L.Admin.inviteQR, linkLabel: L.Admin.inviteLink,
-                         footnote: L.Admin.inviteFootnote(Words.dateTime(created.invite.expiresAt)), countsDown: false)
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    OneTimeLinkView(url: created.invite.url, expiresAt: created.invite.expiresAt, now: context.date,
+                                    shareText: String(localized: L.Admin.familyShareText(family)),
+                                    footnote: String(localized: L.Admin.inviteFootnote(Words.dateTime(created.invite.expiresAt))),
+                                    qrLabel: L.Admin.inviteQR, showsCountdown: false)
+                }
             }
             .padding(20)
         }
@@ -139,9 +141,11 @@ struct FamilySheet: View {
         }
         .errorAlert($error)
         .debugOpen("recovery") { recovering = account?.owners?.first }
-        .debugOpen("recovery-link") { recovering = account?.owners?.first }
         .sheet(item: $recovering) { owner in
-            RecoverySheet(owner: owner)
+            RecoverySheet(model: RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub,
+                                               live: owner.recovery)) {
+                Task { await store.refreshAccounts() }
+            }
         }
         .confirmationDialog(revoking.map { String(localized: L.Admin.recoveryRevokeConfirm($0.name)) } ?? "",
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
@@ -178,7 +182,7 @@ struct FamilySheet: View {
                 HStack(spacing: 8) {
                     Button { recovering = owner } label: {
                         HStack(spacing: 12) {
-                            InitialsTile(id: owner.id, name: owner.name)
+                            AvatarView(id: owner.id, name: owner.name)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: owner.name).foregroundStyle(Color.primary)
                                 Text(owner.recovery.map { L.Admin.recoveryUntil(Words.relative($0.expiresAt)) } ?? L.Admin.recoveryOwner)
@@ -240,156 +244,6 @@ struct FamilySheet: View {
         } catch is CancellationError {
         } catch {
             self.error = error
-        }
-    }
-}
-
-// MARK: F4, admin scope
-
-/// «Восстановить доступ» for an owner: what happens first, then the link (step-up), shown once with the time left.
-struct RecoverySheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(AdminStore.self) private var store
-    @Environment(AppModel.self) private var app
-    let owner: AdminOwner
-    @State private var created: CreatedRecoveryLink?
-    @State private var busy = false
-    @State private var error: (any Error)?
-    @State private var confirmingRevoke = false
-
-    /// The owner as the list has them now: a link made or withdrawn changes the row.
-    private var live: RecoveryLinkInfo? {
-        store.accounts?.lazy.compactMap { $0.owners?.first { $0.id == owner.id } }.first?.recovery
-    }
-
-    var body: some View {
-        SheetFrame(title: Text(L.Admin.recoveryTitle), cancel: created == nil) {
-            Group {
-                if let created { link(created) } else { explain }
-            }
-        }
-        .errorAlert($error)
-        .debugOpen("recovery-link") { Task { await create() } }
-        .confirmationDialog(Text(L.Admin.recoveryRevokeConfirm(owner.name)), isPresented: $confirmingRevoke,
-                            titleVisibility: .visible) {
-            Button(role: .destructive) { Task { await revoke() } } label: { Text(L.Admin.recoveryRevoke) }
-        }
-    }
-
-    private var explain: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(L.Admin.recoveryText(owner.name)).font(.callout)
-                RecoveryConsequences(name: owner.name)
-                if let live {
-                    Text(L.Admin.recoveryLive(Words.relative(live.expiresAt), live.createdBy.name))
-                        .font(.footnote).foregroundStyle(Color.secondary)
-                }
-                if let refused { Text(verbatim: refused).font(.footnote).foregroundStyle(.red) }
-            }
-            .padding(20)
-        }
-        .safeAreaInset(edge: .bottom) {
-            BottomBar {
-                PrimaryButton(title: live == nil ? L.Admin.recoveryCreate : L.Admin.recoveryReplace, busy: busy) {
-                    Task { await create() }
-                }
-                if live != nil {
-                    Button(role: .destructive) { confirmingRevoke = true } label: {
-                        Text(L.Admin.recoveryRevoke).frame(maxWidth: .infinity, minHeight: 30)
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .disabled(busy)
-                }
-            }
-        }
-    }
-
-    /// `403 recovery_refused` stays under the button: no retry.
-    @State private var refused: String?
-
-    private func link(_ created: CreatedRecoveryLink) -> some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Text(L.Admin.recoveryReady(owner.name)).font(.subheadline).foregroundStyle(Color.secondary)
-                    .multilineTextAlignment(.center)
-                LinkCard(url: created.url, expiresAt: created.expiresAt,
-                         shareText: String(localized: L.Admin.recoveryShareText(owner.name)),
-                         qrLabel: L.Admin.recoveryQR, linkLabel: L.Admin.recoveryLink,
-                         footnote: L.Admin.recoveryFootnote(owner.name))
-            }
-            .padding(20)
-        }
-        .safeAreaInset(edge: .bottom) {
-            BottomBar {
-                PrimaryButton(title: L.Admin.done) { dismiss() }
-                Button(role: .destructive) { confirmingRevoke = true } label: {
-                    Text(L.Admin.recoveryRevoke).frame(maxWidth: .infinity, minHeight: 30)
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(busy)
-            }
-        }
-        .interactiveDismissDisabled()
-    }
-
-    private func create() async {
-        busy = true
-        refused = nil
-        defer { busy = false }
-        do {
-            created = try await store.issueRecovery(for: owner)
-        } catch is CancellationError {
-        } catch let error as HubError where error.code == .recoveryRefused {
-            refused = ErrorWords.text(for: error)
-        } catch let error as HubError where error.code == .notFound {
-            // The owner is gone: the list is read again and the sheet closes.
-            await store.refreshAccounts()
-            dismiss()
-        } catch {
-            self.error = error
-        }
-    }
-
-    private func revoke() async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await store.withdrawRecovery(for: owner)
-            app.showToast(L.Admin.recoveryRevoked)
-            dismiss()
-        } catch is CancellationError {
-        } catch {
-            self.error = error
-        }
-    }
-}
-
-/// The consequences of a recovery link, spelled out before it is made.
-struct RecoveryConsequences: View {
-    let name: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            item("key.fill", .red, L.Admin.recoveryWipe(name))
-            item("checkmark.circle.fill", .green, L.Admin.recoveryKeep)
-            item("clock.fill", .secondary, L.Admin.recoveryOnce)
-            item("clock.arrow.circlepath", .secondary, L.Admin.recoveryLog(name))
-            item("hand.raised.fill", .orange, L.Admin.recoveryHand(name))
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(L.Admin.recoveryConsequences))
-    }
-
-    private func item(_ symbol: String, _ color: Color, _ words: LocalizedStringResource) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 22).accessibilityHidden(true)
-            Text(words).font(.subheadline)
         }
     }
 }

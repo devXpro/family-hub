@@ -2,7 +2,7 @@ import HubKit
 import Observation
 import SwiftUI
 
-// A11 (alerts and Telegram), A12 (the allowlist) and A13 (the hub log).
+// A11 (alerts and Telegram) and A12 (the allowlist). A13, the hub log, is the Family tab's `AuditView(scope: .hub)`.
 
 // MARK: A11
 
@@ -48,7 +48,7 @@ struct AlertsView: View {
         Section {
             Button { editing = true } label: {
                 HStack(spacing: 12) {
-                    IconTile("paperplane.fill", tile: .blue)
+                    IconTile(symbol: "paperplane.fill", color: Color(tile: .blue))
                     Text(L.Admin.telegramTitle).foregroundStyle(Color.primary)
                     Spacer()
                     if ready, let chat = store.telegram?.chatID {
@@ -311,178 +311,5 @@ struct AllowlistView: View {
 
     private var footer: some View {
         richText(String(localized: L.Admin.allowlistFooter))
-    }
-}
-
-// MARK: A13
-
-/// The hub's log, newest first, 50 at a time.
-@Observable
-@MainActor
-final class AuditModel {
-    private(set) var entries: [AuditEntry]?
-    private(set) var error: (any Error)?
-    private(set) var loadingMore = false
-    private(set) var hasMore = false
-    private let pageSize = 50
-
-    func reload(on hub: ActiveHub) async {
-        do {
-            let page = try await hub.call { try await $0.adminAudit(before: nil, limit: 50) }
-            entries = page
-            hasMore = page.count >= pageSize
-            error = nil
-        } catch is CancellationError {
-        } catch {
-            if entries == nil { self.error = error }
-        }
-    }
-
-    func more(on hub: ActiveHub) async {
-        guard let last = entries?.last, !loadingMore else { return }
-        loadingMore = true
-        defer { loadingMore = false }
-        do {
-            let page = try await hub.call { try await $0.adminAudit(before: last.id, limit: 50) }
-            entries?.append(contentsOf: page)
-            hasMore = page.count >= pageSize
-        } catch is CancellationError {
-        } catch {
-            self.error = error
-        }
-    }
-}
-
-struct AuditView: View {
-    @Environment(ActiveHub.self) private var hub
-    @State private var model = AuditModel()
-    @State private var open: AuditEntry?
-    @State private var moreError: (any Error)?
-
-    var body: some View {
-        Group {
-            if let entries = model.entries {
-                if entries.isEmpty {
-                    ContentUnavailableView {
-                        Label { Text(L.Admin.auditEmptyTitle) } icon: { Image(systemName: "clock.arrow.circlepath") }
-                    } description: {
-                        Text(L.Admin.auditEmptyAdmin)
-                    }
-                } else {
-                    list(entries)
-                }
-            } else if let error = model.error {
-                ErrorStateView(error: error) { Task { await model.reload(on: hub) } }
-            } else {
-                List { PlaceholderRows(count: 6) }
-            }
-        }
-        .navigationTitle(Text(L.Admin.auditTitle))
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.reload(on: hub) }
-        .sheet(item: $open) { entry in AuditEntrySheet(entry: entry) }
-        .errorAlert($moreError)
-        .debugOpen("entry") { open = model.entries?.first { !$0.detail.isEmpty } ?? model.entries?.first }
-    }
-
-    private func list(_ entries: [AuditEntry]) -> some View {
-        List {
-            ForEach(AuditDay.group(entries)) { day in
-                Section {
-                    ForEach(day.entries) { entry in
-                        Button { open = entry } label: {
-                            let look = AuditLook(action: entry.action)
-                            HStack(spacing: 12) {
-                                IconTile(look.symbol, tile: look.color)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(words(entry)).foregroundStyle(Color.primary)
-                                    Text(verbatim: subtitle(entry)).font(.subheadline).foregroundStyle(Color.secondary).lineLimit(1)
-                                }
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                } header: {
-                    Text(verbatim: Self.dayLabel(day.day))
-                }
-            }
-            if model.hasMore {
-                Section {
-                    Button {
-                        Task {
-                            await model.more(on: hub)
-                        }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if model.loadingMore { ProgressView() } else { Text(L.Admin.auditMore) }
-                            Spacer()
-                        }
-                    }
-                    .disabled(model.loadingMore)
-                }
-            }
-        }
-        .refreshable { await model.reload(on: hub) }
-    }
-
-    private func words(_ entry: AuditEntry) -> String { AuditWords.text(entry.action) }
-
-    private func subtitle(_ entry: AuditEntry) -> String {
-        [AuditWords.who(entry), entry.at.formatted(date: .omitted, time: .shortened), entry.target]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    /// «Сегодня», «Вчера» or the date.
-    static func dayLabel(_ day: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        if calendar.isDate(day, inSameDayAs: now) { return String(localized: L.Admin.auditToday) }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
-            return String(localized: L.Admin.auditYesterday)
-        }
-        return day.formatted(date: .long, time: .omitted)
-    }
-}
-
-enum AuditWords {
-    /// The action's words; an action the app does not know is shown as it is.
-    static func text(_ action: String) -> String {
-        L.Admin.auditWords(action).map { String(localized: $0) } ?? action
-    }
-
-    static func who(_ entry: AuditEntry) -> String {
-        if let name = entry.actorName, !name.isEmpty { return name }
-        if let id = entry.actorID, !id.isEmpty { return id }
-        return String(localized: L.Admin.auditSystem)
-    }
-}
-
-private struct AuditEntrySheet: View {
-    let entry: AuditEntry
-
-    var body: some View {
-        SheetFrame(title: Text(verbatim: AuditWords.text(entry.action)), done: true) {
-            List {
-                Section {
-                    LabeledContent { Text(verbatim: AuditWords.who(entry)) } label: { Text(L.Admin.auditWho) }
-                    LabeledContent { Text(verbatim: Words.dateTime(entry.at)).monospacedDigit() } label: { Text(L.Admin.auditWhen) }
-                    if let target = entry.target, !target.isEmpty {
-                        LabeledContent { Text(verbatim: target).font(.body.monospaced()) } label: { Text(L.Admin.auditTarget) }
-                    }
-                    if let ip = entry.ip, !ip.isEmpty {
-                        LabeledContent { Text(verbatim: ip).font(.body.monospaced()) } label: { Text(L.Admin.auditIP) }
-                    }
-                    LabeledContent { Text(verbatim: entry.action).font(.body.monospaced()) } label: { Text(L.Admin.auditAction) }
-                }
-                if !entry.detail.isEmpty {
-                    Section {
-                        ForEach(entry.detail.sorted { $0.key < $1.key }, id: \.key) { key, value in
-                            LabeledContent { Text(verbatim: value) } label: { Text(verbatim: key).font(.body.monospaced()) }
-                        }
-                    } header: {
-                        Text(L.Admin.auditDetail)
-                    }
-                }
-            }
-        }
     }
 }

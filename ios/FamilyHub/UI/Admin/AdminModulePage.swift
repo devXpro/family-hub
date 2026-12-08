@@ -76,7 +76,7 @@ struct ModuleView: View {
             Section {
                 Button(role: .destructive) { removing = true } label: {
                     HStack(spacing: 12) {
-                        IconTile("trash.fill", color: .red)
+                        IconTile(symbol: "trash.fill", color: .red)
                         Text(L.Admin.moduleRemove(module.name))
                     }
                 }
@@ -152,7 +152,7 @@ struct ModuleView: View {
 
     private func alertRow(title: Text, since: Date) -> some View {
         HStack(spacing: 12) {
-            IconTile("exclamationmark.triangle.fill", color: .red)
+            IconTile(symbol: "exclamationmark.triangle.fill", color: .red)
             VStack(alignment: .leading, spacing: 2) {
                 title
                 Text(L.Admin.alertsSince(Words.dateTime(since))).font(.subheadline).foregroundStyle(Color.secondary)
@@ -193,7 +193,7 @@ struct ModuleView: View {
         Section {
             Button { editingVisibility = true } label: {
                 HStack(spacing: 12) {
-                    IconTile("eye.fill", tile: .indigo)
+                    IconTile(symbol: "eye.fill", color: Color(tile: .indigo))
                     Text(L.Admin.moduleVisibility).foregroundStyle(Color.primary)
                     Spacer()
                     Text(module.visibility.all ? L.Admin.moduleVisibilityAll : L.Admin.moduleVisibilitySome(module.visibility.accounts.count))
@@ -217,7 +217,7 @@ struct ModuleView: View {
             updateRows(module)
             Button { editingSecrets = true } label: {
                 HStack(spacing: 12) {
-                    IconTile("key.fill", tile: .orange)
+                    IconTile(symbol: "key.fill", color: Color(tile: .orange))
                     Text(L.Admin.moduleSecrets).foregroundStyle(Color.primary)
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.secondary.opacity(0.6))
@@ -225,16 +225,16 @@ struct ModuleView: View {
             }
             if module.state.isRunning {
                 Button { confirming = .stop } label: {
-                    HStack(spacing: 12) { IconTile("stop.fill", tile: .gray); Text(L.Admin.moduleStop).foregroundStyle(Color.primary) }
+                    HStack(spacing: 12) { IconTile(symbol: "stop.fill", color: Color(tile: .gray)); Text(L.Admin.moduleStop).foregroundStyle(Color.primary) }
                 }
             } else {
                 Button { confirming = .start } label: {
-                    HStack(spacing: 12) { IconTile("play.fill", tile: .green); Text(L.Admin.moduleStart).foregroundStyle(Color.primary) }
+                    HStack(spacing: 12) { IconTile(symbol: "play.fill", color: Color(tile: .green)); Text(L.Admin.moduleStart).foregroundStyle(Color.primary) }
                 }
             }
             Button { confirming = .rollback } label: {
                 HStack(spacing: 12) {
-                    IconTile("arrow.counterclockwise", tile: .purple)
+                    IconTile(symbol: "arrow.counterclockwise", color: Color(tile: .purple))
                     Text(L.Admin.moduleRollback).foregroundStyle(Color.primary)
                 }
             }
@@ -250,7 +250,7 @@ struct ModuleView: View {
         case .update(let from, let to, let url):
             NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
                 HStack(spacing: 12) {
-                    IconTile("arrow.up.circle.fill", tile: .blue)
+                    IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
                     Text(L.Admin.moduleUpdateTo(from, to))
                 }
             }
@@ -265,7 +265,7 @@ struct ModuleView: View {
             }
         case .latest(let tag, let commit):
             HStack(spacing: 12) {
-                IconTile("checkmark.circle.fill", tile: .green)
+                IconTile(symbol: "checkmark.circle.fill", color: Color(tile: .green))
                 Text(tag.map { L.Admin.moduleUpdateLatest($0) } ?? L.Admin.moduleUpdateLatestCommit(commit))
                 Spacer(minLength: 8)
                 Button { Task { await checkAgain(module) } } label: {
@@ -278,7 +278,7 @@ struct ModuleView: View {
         case .plain:
             NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
                 HStack(spacing: 12) {
-                    IconTile("arrow.up.circle.fill", tile: .blue)
+                    IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
                     Text(L.Admin.moduleUpdate)
                     if store.releasesLoading.contains(module.id) {
                         Spacer()

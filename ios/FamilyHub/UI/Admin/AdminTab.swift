@@ -74,7 +74,7 @@ struct AdminTab: View {
                     case .deploy(let start): DeployView(start: start)
                     case .alerts: AlertsView()
                     case .allowlist: AllowlistView()
-                    case .audit: AuditView()
+                    case .audit: AuditView(hub: hub, scope: .hub)
                     }
                 }
                 .sheet(item: $nav.sheet) { sheet in
@@ -148,7 +148,7 @@ struct AdminHome: View {
                 ForEach(accounts) { account in
                     Button { nav.sheet = .family(account.id) } label: {
                         HStack(spacing: 12) {
-                            IconTile("person.2.fill", tile: TilePalette.color(for: account.id), size: 30)
+                            IconTile(symbol: "person.2.fill", color: Color(tile: TilePalette.color(for: account.id)), size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: account.name).foregroundStyle(Color.primary)
                                 Text(verbatim: Self.facts(account)).font(.subheadline).foregroundStyle(Color.secondary)
@@ -165,7 +165,7 @@ struct AdminHome: View {
             }
             Button { nav.sheet = .createFamily } label: {
                 HStack(spacing: 12) {
-                    IconTile("plus", tile: .blue, size: 30)
+                    IconTile(symbol: "plus", color: Color(tile: .blue), size: 30)
                     Text(L.Admin.familyCreate)
                 }
             }
@@ -256,7 +256,7 @@ struct AdminHome: View {
         Section {
             NavigationLink(value: AdminRoute.alerts) {
                 HStack(spacing: 12) {
-                    IconTile("bell.fill", color: .red)
+                    IconTile(symbol: "bell.fill", color: .red)
                     Text(L.Admin.alertsTitle)
                     Spacer()
                     if let count = store.alerts?.count, count > 0 {
@@ -269,7 +269,7 @@ struct AdminHome: View {
             }
             NavigationLink(value: AdminRoute.allowlist) {
                 HStack(spacing: 12) {
-                    IconTile("checklist", tile: .green)
+                    IconTile(symbol: "checklist", color: Color(tile: .green))
                     Text(L.Admin.allowlistTitle)
                     Spacer()
                     if let count = store.allowlist?.patterns.count {
@@ -279,8 +279,8 @@ struct AdminHome: View {
             }
             NavigationLink(value: AdminRoute.audit) {
                 HStack(spacing: 12) {
-                    IconTile("clock.arrow.circlepath", tile: .teal)
-                    Text(L.Admin.auditTitle)
+                    IconTile(symbol: "clock.arrow.circlepath", color: Color(tile: .teal))
+                    Text(L.Family.auditHubTitle)
                 }
             }
         } header: {
