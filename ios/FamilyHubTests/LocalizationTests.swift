@@ -25,18 +25,32 @@ struct LocalizationTests {
         languages.filter { !requiredLanguages.contains($0) }
     }
 
-    /// A source catalogue, read from the repository: the app bundle holds only the compiled tables.
+    /// The folder of the source catalogues, in the repository: the app bundle holds only the compiled tables.
+    static let resources = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appending(path: "FamilyHub/Resources")
+
+    /// Every string table of the app: each `*.xcstrings` in Resources (`Localizable`, `InfoPlist`, and a table per
+    /// tab, so the tabs' work never touches one file), checked by the same rules.
+    static let tables: [String] = {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: resources.path(percentEncoded: false))) ?? []
+        return names.filter { $0.hasSuffix(".xcstrings") }.map { String($0.dropLast(".xcstrings".count)) }.sorted()
+    }()
+
+    /// A source catalogue, read from the repository.
     static func catalogue(_ name: String) throws -> CatalogueCheck.Entries {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appending(path: "FamilyHub/Resources/\(name).xcstrings")
-        return try CatalogueCheck.entries(Data(contentsOf: url))
+        try CatalogueCheck.entries(Data(contentsOf: resources.appending(path: "\(name).xcstrings")))
+    }
+
+    /// The folder walk finds the tables at all, so a wrong path never checks nothing.
+    @Test func theTablesAreFound() {
+        #expect(Self.tables.contains("Localizable") && Self.tables.contains("InfoPlist"), "\(Self.tables)")
     }
 
     // MARK: The app's catalogues
 
-    @Test(arguments: ["Localizable", "InfoPlist"])
+    @Test(arguments: tables)
     func everyStringIsTranslated(table: String) throws {
         let strings = try Self.catalogue(table)
         #expect(!strings.isEmpty)
@@ -45,13 +59,13 @@ struct LocalizationTests {
         #expect(problems.isEmpty, "\(problems.count) problems: \(problems.prefix(20))")
     }
 
-    @Test(arguments: ["Localizable", "InfoPlist"])
+    @Test(arguments: tables)
     func pluralFormsFollowEachLanguage(table: String) throws {
         let problems = CatalogueCheck.pluralForms(try Self.catalogue(table))
         #expect(problems.isEmpty, "\(problems)")
     }
 
-    @Test(arguments: ["Localizable", "InfoPlist"])
+    @Test(arguments: tables)
     func translationsKeepTheirPlaceholders(table: String) throws {
         let problems = CatalogueCheck.placeholders(try Self.catalogue(table))
         #expect(problems.isEmpty, "\(problems)")
