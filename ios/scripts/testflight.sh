@@ -25,11 +25,11 @@
 # changes, a locked keychain, a missing key).
 set -euo pipefail
 
-# The App Store Connect app's id: empty until the owner creates the app record. Only --dry-run works without it.
-APP_ID=""
-# The internal TestFlight group: its name and id, empty until the group exists.
-TF_GROUP=""
-TF_GROUP_ID=""
+# The App Store Connect app's id ("Family Hub AI").
+APP_ID=6844717481
+# The internal TestFlight group: its name and id (access to all builds).
+TF_GROUP=Owner
+TF_GROUP_ID=5092a6d8-6e2e-4a10-bae8-c0df6ba3b7f4
 TEAM=V79UBK43S9
 LOCALE=en-US
 BUNDLE=com.devxpro.familyhub
