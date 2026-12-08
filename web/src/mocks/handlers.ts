@@ -7,6 +7,7 @@ import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey } fr
 import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
+import { ICONS, iconBytes } from './icons'
 import { personalPut, sealedForm, sealingKey, signOut } from './personal'
 
 // ---------------------------------------------------------------- state
@@ -810,6 +811,29 @@ export const handlers = [
     // A module's own short words for what is wrong; never personal data (contract.Status.detail).
     const detail = s.error === 'invalid_credentials' ? 'The portal refused the saved login.' : !am.healthy ? 'The portal does not answer (HTTP 503).' : undefined
     return HttpResponse.json({ configured: am.configured, healthy: am.healthy, ...(detail ? { detail } : {}) })
+  }),
+
+  // The tiles' icons: the modules the family sees, every installed one for the superadmin (internal/admin/icons.go).
+  http.get('/api/account/icons', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const mods = v.superadmin ? db.modules : visibleTo(v.account)
+    return HttpResponse.json(Object.fromEntries(mods.filter((m) => ICONS[m.id]).map((m) => [m.id, ICONS[m.id].hash])))
+  }),
+
+  http.get('/api/account/icons/:id', async ({ request, params }) => {
+    await delay(ms(100))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const id = params.id as string
+    const m = (v.superadmin ? db.modules : visibleTo(v.account)).find((x) => x.id === id)
+    const icon = m ? ICONS[id] : undefined
+    if (!icon) return fail(404, 'not_found', 'no such icon')
+    const cache = new URL(request.url).searchParams.get('v') === icon.hash ? 'private, max-age=31536000, immutable' : 'no-store'
+    return new HttpResponse(iconBytes(icon.png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': cache } })
   }),
 
   http.get('/api/account/connections', async ({ request }) => {

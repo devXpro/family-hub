@@ -293,6 +293,43 @@ test('services start collapsed with their status; the header opens and closes on
   await csp.expectClean()
 })
 
+/** expectIcon waits for the module's own icon in scope to load (an <img> with pixels), and returns it. */
+async function expectIcon(scope: Page | Locator, id: string) {
+  const img = scope.locator(`img[src^="/api/account/icons/${id}?v="]`)
+  await expect(img).toHaveCount(1)
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBeGreaterThan(0)
+  return img
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`module icons: a module's own icon.png on its tile, the hub tile without one (${theme})`, async ({ page }) => {
+    const csp = await guardCSP(page)
+    await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+    await open(page, '/connect')
+    const school = page.getByRole('region', { name: 'Школьный дневник' })
+    const photos = page.getByRole('region', { name: 'Фотоальбом' })
+    await expect(await expectIcon(school, 'school')).toHaveClass(/size-11/)
+    await expect(photos.locator('img')).toHaveCount(0)
+    await expect(photos.locator('svg.lucide-blocks')).toHaveCount(1)
+    await openAllCards(page)
+    await page.waitForTimeout(500) // the cards' opening motion
+    // FH_SHOTS_DIR, when set, keeps full-page pictures of /connect for a review by eye.
+    if (process.env.FH_SHOTS_DIR) {
+      await page.screenshot({ path: `${process.env.FH_SHOTS_DIR}/e2e-connect-${theme}.png`, fullPage: true })
+    }
+
+    // The superadmin's pages show every installed module's tile: hello is hidden from every family.
+    await open(page, '/admin')
+    await expectIcon(page, 'school')
+    await expectIcon(page, 'hello')
+    await expect(page.locator('img[src^="/api/account/icons/photos"]')).toHaveCount(0)
+    await open(page, '/admin/modules/school')
+    await expect(page.getByRole('heading', { name: 'Школьный дневник', level: 1 })).toBeVisible()
+    await expect(await expectIcon(page, 'school')).toHaveClass(/size-16/)
+    await csp.expectClean()
+  })
+}
+
 test('the family log: a member sees only their own entries, the owner everything', async ({ page }) => {
   await open(page, '/account', 'member')
   await page.getByRole('link', { name: 'Мой журнал' }).click()

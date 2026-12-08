@@ -38,6 +38,7 @@ function section(watched: string[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   qc.setQueryData<TelegramSettings>(qk.telegram, { chat_id: '', token_set: false, watched })
   qc.setQueryData<AdminModule[]>(qk.adminModules, [mod('diary', 'Diary'), mod('notes', 'Notes')])
+  qc.setQueryData(qk.icons, {}) // no module icons: the tiles ask nothing
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>

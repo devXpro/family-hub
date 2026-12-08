@@ -19,6 +19,7 @@ export const qk = {
   telegram: ['admin', 'alerts', 'telegram'] as const,
   job: (id: string) => ['job', id] as const,
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
+  icons: ['icons'] as const,
 }
 
 export function useSetup(id: string, enabled = true) {
@@ -27,6 +28,15 @@ export function useSetup(id: string, enabled = true) {
 
 export function useModuleStatus(id: string, enabled = true) {
   return useQuery({ queryKey: qk.status(id), queryFn: () => api.get<ModuleStatus>(`/account/modules/${seg(id)}/status`), enabled })
+}
+
+/** useModuleIcons is the hash of every module icon whose tile the viewer sees, by module id (one query for every tile). */
+export function useModuleIcons() {
+  return useQuery({
+    queryKey: qk.icons,
+    queryFn: async () => (await api.get<Record<string, string> | null>('/account/icons')) ?? {},
+    staleTime: 60_000,
+  })
 }
 
 export function useAdminModules() {

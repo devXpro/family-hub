@@ -81,6 +81,7 @@ function planView(ref: string, plan: PlanResponse, installed: AdminModule, onSta
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   qc.setQueryData(qk.plan(repo, ref), plan)
   qc.setQueryData(qk.adminModules, [installed])
+  qc.setQueryData(qk.icons, {}) // no module icons: the tiles ask nothing
   qc.setQueryData(qk.release('tasks'), {
     module: 'tasks',
     state: 'update',

@@ -90,9 +90,16 @@ set before the first paint by `public/theme.js`.
 | `--material` | `rgba(22,22,24,.72)` | `rgba(249,249,249,.8)` | tab bar, nav bar, sidebar (blur) |
 
 Tile palette (white glyph on a squircle): blue, indigo, purple, pink, orange, teal, green, gray — the same in both
-themes. Module tiles are picked by the module's id: `hello` and `notes` get a notebook on orange, anything else blocks on a
-colour hashed from the id. Assistants: ChatGPT a bot on green, Claude sparkles on orange — neutral
-glyphs, no brand artwork.
+themes. Assistants: ChatGPT a bot on green, Claude sparkles on orange — neutral glyphs, no brand artwork.
+
+**Module tiles** (`ModuleTile`, the gatekeeper UI's `ResourceTile` slot) are 30 px in rows (radius `rounded-sm`), 44 px
+in lists (`rounded-md`) and 64 px in headers (`rounded-lg`). A module that ships an `icon.png` (CONTRACT.md "Icon")
+shows it there: the picture fills the tile, the corners are rounded by the hub, and a hairline edge (black 10 % in
+light, white 15 % in dark, drawn inside the edge) keeps a white icon from melting into a white card. A module without
+one, or whose icon does not load, shows blocks on a colour hashed from its id. The hub has no per-module looks of its
+own: an example module that wants a look ships it (`examples/hello` has a notebook on orange). While the list of icons
+(`GET /api/account/icons`, one request for every tile) loads, a plain `--fill` tile of the same size stands in, so the
+blocks never flash before an icon.
 
 Added for the hub: `--halo-mix` (34 % dark, 22 % light), the soft radial glow behind a hero icon (`.fh-halo-*`), and
 `.fh-status-accent` for the hero glow in the accent colour.
@@ -149,7 +156,7 @@ vaul inject `<style>` elements the CSP refuses.
 | `TextField`, `Switch`, `SwitchRow`, `SegmentedControl`, `CheckList`, `Disclosure`, `Badge` | shared | |
 | `Skeleton(Rows)`, `EmptyState`, `ErrorState`, `StepList`, `SuccessCheck`, `ProgressBar` | shared | |
 | `StatusDot`, `StatusPill`, `Spinner`, `Toaster` | shared | |
-| `IconTile`, `ModuleTile`, `AppIcon` | shared | AppIcon: blue → indigo squircle with a house and a heart |
+| `IconTile`, `ModuleTile`, `AppIcon` | shared | ModuleTile: the module's own icon.png or blocks (§3.1); AppIcon: blue → indigo squircle with a house and a heart |
 | `Avatar` | new | initials on a tile colour hashed from the person's id |
 | `AssistantTile` | new | ChatGPT / Claude glyph tiles |
 | `CopyField` | shared | offers line breaks after each `/`, so an address wraps between its parts |

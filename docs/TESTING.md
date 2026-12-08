@@ -133,7 +133,8 @@ gone, set `T4R_FORK_SHA` and `T4R_UPSTREAM` to a fresh pair.
 behind a TLS `httptest` server at `https://hub.example.com:<port>`. A fake deployer reports hello as running. The walk:
 the admin commands over the real admin socket; a virtual passkey registers the first person and account; the owner
 switches the module on; ChatGPT's 401 with `resource_metadata`, dynamic client registration, authorize, consent,
-approval and the token exchange with PKCE; MCP `tools/list` and tool calls; a second account with its own connector
+approval and the token exchange with PKCE; hello's `icon.png`, read by the deployer's `check.Inspect`, served by
+`/api/account/icons`; MCP `tools/list` and tool calls; a second account with its own connector
 sees none of the first's data; a second connector of the same person is one click; no secret reaches any log line. The
 data directory is under `/tmp` on a Mac, because the admin socket path must fit in 103 bytes.
 
@@ -229,8 +230,10 @@ npx --prefix web playwright install chromium
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
   bare card through the gatekeeper UI's `Resource.listed`),
   resetting a family's setup, "delete everything", admin stop and visibility, the allowlist, a member kept out of the
-  admin, the language switch, and axe (WCAG 2.1 AA) on the main screens in dark and light. It serves the mock build on
-  port 4175, one run at a time.
+  admin, the language switch, module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
+  hub's tile for a module without one, in dark and light), and axe (WCAG 2.1 AA) on the main screens in dark and
+  light. It serves the mock build on port 4175, one run at a time. With `FH_SHOTS_DIR=<dir>` the icon test also saves
+  full-page pictures of /connect (`e2e-connect-dark.png`, `e2e-connect-light.png`) there for a look by eye.
 - By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
   passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`.
 
