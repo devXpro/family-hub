@@ -32,6 +32,8 @@ final class AppModel {
     var tab: AppTab = .services
     /// The capsule on screen.
     var toast: Toast?
+    /// F13: the active hub's family was deleted; the farewell fills the screen until «Закрыть».
+    var showsFarewell = false
     /// Grows when a link arrives: open sheets close (`closesOnLink`).
     private(set) var linkEpoch = 0
     /// The work the last link started (checking it, switching hubs); tests wait for it.
@@ -123,6 +125,29 @@ final class AppModel {
         reloadHubs()
         guard active?.origin == hub.origin else { return }
         active = nil
+        if let next = hubs.first {
+            await activate(next)
+        } else {
+            onboarding = nil
+            rootOnboarding = Onboarding(model: self)
+        }
+    }
+
+    /// The active hub's family was deleted (F12): its session, address and the app's own key for it are forgotten now,
+    /// and the farewell (F13) shows over everything.
+    func accountDeleted() async {
+        guard let hub = active else { return }
+        await env.connector.forgetSession(hub.saved)
+        env.forgetKeys(hub.origin, hub.document)
+        env.savedHubs.remove(hub.origin)
+        reloadHubs()
+        active = nil
+        showsFarewell = true
+    }
+
+    /// «Закрыть» on the farewell: the next saved hub's sign-in, else the welcome (O1).
+    func closeFarewell() async {
+        showsFarewell = false
         if let next = hubs.first {
             await activate(next)
         } else {

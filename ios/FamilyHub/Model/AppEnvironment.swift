@@ -107,6 +107,9 @@ struct AppEnvironment {
     var presenter: any Presenter
     var biometry: Biometry
     var now: () -> Date = { Date() }
+    /// Deletes the app's own sign-in keys for a hub from the Keychain (F6 removing the app's key, F13 after «Удалить
+    /// всё»); a no-op where there are none to forget.
+    var forgetKeys: @MainActor (_ origin: HubOrigin, _ document: DiscoveryDocument?) -> Void = { _, _ in }
 
     /// The real thing: HTTPS, the Keychain, the platform's passkeys and Face ID.
     static func live() -> AppEnvironment {
@@ -133,7 +136,14 @@ struct AppEnvironment {
             knownHubs: { [] },
             pasteboard: SystemPasteboard(),
             presenter: UIKitPresenter(),
-            biometry: .current)
+            biometry: .current,
+            forgetKeys: { origin, document in
+                guard let document, let party = try? AppAuthenticator.RelyingParty(discovery: document) else { return }
+                let store = KeychainAppKeyStore()
+                for key in (try? store.keys(rpID: party.id)) ?? [] where key.origin == origin {
+                    try? store.delete(key)
+                }
+            })
     }
 }
 

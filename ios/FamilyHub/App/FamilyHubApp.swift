@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct FamilyHubApp: App {
     @State private var model: AppModel
+    @AppStorage(AppearanceSetting.key) private var appearance = AppearanceSetting.system.rawValue
 
     init() {
         #if DEBUG
@@ -21,7 +22,7 @@ struct FamilyHubApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .preferredColorScheme(DebugLaunch.appearance)
+                .preferredColorScheme(DebugLaunch.appearance ?? AppearanceSetting(rawValue: appearance)?.scheme)
                 .task {
                     guard !Self.isTesting else { return }
                     #if DEBUG

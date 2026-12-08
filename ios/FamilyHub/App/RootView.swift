@@ -7,6 +7,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         ZStack {
             if let root = model.rootOnboarding {
                 OnboardingStack(onboarding: root)
@@ -21,6 +22,10 @@ struct RootView: View {
         .overlay { ToastOverlay() }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
+                .environment(model)
+        }
+        .fullScreenCover(isPresented: $model.showsFarewell) {
+            FarewellView()
                 .environment(model)
         }
         .fullScreenCover(item: presented(sheet: false)) { onboarding in

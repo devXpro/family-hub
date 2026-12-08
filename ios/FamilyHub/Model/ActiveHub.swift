@@ -282,9 +282,13 @@ final class ActiveHub: Identifiable {
     func showRecoveryNotice() async {
         guard let model, let notice = me?.recoveryNotice else { return }
         let when = notice.at.formatted(date: .long, time: .shortened)
-        await model.env.presenter.alert(title: String(localized: L.recoveryNoticeTitle),
-                                        message: String(localized: L.recoveryNoticeText(notice.by.name, when)),
-                                        button: String(localized: L.recoveryNoticeOK))
+        let own = await ownConnections()
+        await model.env.presenter.recoveryNotice(
+            title: String(localized: L.recoveryNoticeTitle),
+            message: String(localized: L.recoveryNoticeText(notice.by.name, when)),
+            button: String(localized: L.recoveryNoticeOK),
+            connections: own,
+            disconnectAll: { [weak self] in try await self?.disconnectAll(own.map(\.id)) })
         if (try? await call({ try await $0.acknowledgeRecoveryNotice() })) != nil {
             me?.recoveryNotice = nil
         }

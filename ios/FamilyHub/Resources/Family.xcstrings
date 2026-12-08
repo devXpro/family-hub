@@ -1,0 +1,3354 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "account.appearance" : {
+      "comment" : "Section header in Family: language and appearance. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Language and appearance"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Язык и оформление"
+          }
+        }
+      }
+    },
+    "account.delete" : {
+      "comment" : "Row and page title: deletes the whole family. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete everything"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить всё"
+          }
+        }
+      }
+    },
+    "account.delete.footer" : {
+      "comment" : "Footer under the delete row. Placeholder: the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deletes the “%@” family, its people and all its data in the services."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалит семью «%@», всех её людей и все данные в сервисах."
+          }
+        }
+      }
+    },
+    "account.invite" : {
+      "comment" : "Row in Family that invites someone into the family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite to the family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пригласить в семью"
+          }
+        }
+      }
+    },
+    "account.invite.revoke" : {
+      "comment" : "Button: withdraws an invite or a link so that it stops working. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать"
+          }
+        }
+      }
+    },
+    "account.invite.revoke.confirm" : {
+      "comment" : "Dialog title before revoking an invite. Placeholder: the invited person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke %@'s invite?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать приглашение для %@?"
+          }
+        }
+      }
+    },
+    "account.invite.revoke.text" : {
+      "comment" : "Dialog text under the revoke title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link will stop working."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка перестанет работать."
+          }
+        }
+      }
+    },
+    "account.invite.revoked" : {
+      "comment" : "Short confirmation after an invite was revoked.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашение отозвано"
+          }
+        }
+      }
+    },
+    "account.invite.until" : {
+      "comment" : "An open invite's row subtitle. Placeholder: a relative time such as \"in 20 hr\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite · expires %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашение · истекает %@"
+          }
+        }
+      }
+    },
+    "account.member.remove" : {
+      "comment" : "Button and dialog action: removes a person from the family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove from family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить из семьи"
+          }
+        }
+      }
+    },
+    "account.member.remove.confirm" : {
+      "comment" : "Dialog title before removing a person. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %@ from the family?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить %@ из семьи?"
+          }
+        }
+      }
+    },
+    "account.member.remove.text" : {
+      "comment" : "Dialog text before removing a person. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ won't be able to sign in, and their ChatGPT and Claude connections stop."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ больше не сможет войти, а подключения к ChatGPT и Claude отключатся."
+          }
+        }
+      }
+    },
+    "account.member.removed" : {
+      "comment" : "Short confirmation after a person was removed. Placeholder: their name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is no longer in the family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ больше не в семье"
+          }
+        }
+      }
+    },
+    "account.member.since" : {
+      "comment" : "A person's row: since when they are in the family. Placeholder: a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "account.member.you" : {
+      "comment" : "A person's row: their own name marked as the viewer. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ (you)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (вы)"
+          }
+        }
+      }
+    },
+    "account.people" : {
+      "comment" : "Section header in Family: the people of the family. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "People"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Люди"
+          }
+        }
+      }
+    },
+    "account.people.footer" : {
+      "comment" : "Footer under the people list, for the family's owner.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tap a person or an invite to remove it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нажмите на человека или приглашение, чтобы удалить его."
+          }
+        }
+      }
+    },
+    "account.people.footer.recovery" : {
+      "comment" : "Footer under the people list, for the family's owner when the hub can restore access.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tap a person to restore their access or remove them, an invite to revoke it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нажмите на человека, чтобы восстановить ему доступ или удалить его, на приглашение — чтобы отозвать."
+          }
+        }
+      }
+    },
+    "account.security" : {
+      "comment" : "Section header in Family: how the person signs in. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign-in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход"
+          }
+        }
+      }
+    },
+    "appearance.dark" : {
+      "comment" : "Appearance choice: always dark.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Dark"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тёмное"
+          }
+        }
+      }
+    },
+    "appearance.light" : {
+      "comment" : "Appearance choice: always light.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Light"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Светлое"
+          }
+        }
+      }
+    },
+    "appearance.system" : {
+      "comment" : "Appearance choice: follow the iPhone's setting.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match system"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как в системе"
+          }
+        }
+      }
+    },
+    "appearance.title" : {
+      "comment" : "Row and page title: light or dark appearance. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Appearance"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оформление"
+          }
+        }
+      }
+    },
+    "audit.account.title" : {
+      "comment" : "Title of the family's activity log, which the family's owner sees.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family log"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал семьи"
+          }
+        }
+      }
+    },
+    "audit.action" : {
+      "comment" : "Entry details: the technical name of the event. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Event"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Событие"
+          }
+        }
+      }
+    },
+    "audit.action.account.create" : {
+      "comment" : "The log's words for the event \"account.create\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана семья"
+          }
+        }
+      }
+    },
+    "audit.action.account.delete" : {
+      "comment" : "The log's words for the event \"account.delete\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family deleted"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья удалена"
+          }
+        }
+      }
+    },
+    "audit.action.account.invite.create" : {
+      "comment" : "The log's words for the event \"account.invite.create\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создано приглашение"
+          }
+        }
+      }
+    },
+    "audit.action.account.invite.revoke" : {
+      "comment" : "The log's words for the event \"account.invite.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашение отозвано"
+          }
+        }
+      }
+    },
+    "audit.action.account.member.remove" : {
+      "comment" : "The log's words for the event \"account.member.remove\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Person removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Человек удалён из семьи"
+          }
+        }
+      }
+    },
+    "audit.action.account.recovery.create" : {
+      "comment" : "The log's words for the event \"account.recovery.create\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка восстановления"
+          }
+        }
+      }
+    },
+    "audit.action.account.recovery.revoke" : {
+      "comment" : "The log's words for the event \"account.recovery.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления отозвана"
+          }
+        }
+      }
+    },
+    "audit.action.admin.issue-link" : {
+      "comment" : "The log's words for the event \"admin.issue-link\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link issued on the server"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства выдана на сервере"
+          }
+        }
+      }
+    },
+    "audit.action.admin.reset-access" : {
+      "comment" : "The log's words for the event \"admin.reset-access\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Admin access reset"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ администратора сброшен"
+          }
+        }
+      }
+    },
+    "audit.action.admin.setup-link" : {
+      "comment" : "The log's words for the event \"admin.setup-link\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка первого запуска"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device" : {
+      "comment" : "The log's words for the event \"auth.device\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device connected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключено устройство"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device-link.create" : {
+      "comment" : "The log's words for the event \"auth.device-link.create\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка для устройства"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device-link.revoke" : {
+      "comment" : "The log's words for the event \"auth.device-link.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства отозвана"
+          }
+        }
+      }
+    },
+    "audit.action.auth.join" : {
+      "comment" : "The log's words for the event \"auth.join\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Joined by invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход в семью по приглашению"
+          }
+        }
+      }
+    },
+    "audit.action.auth.login" : {
+      "comment" : "The log's words for the event \"auth.login\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.login.fail" : {
+      "comment" : "The log's words for the event \"auth.login.fail\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Failed sign-in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неудачный вход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.logout" : {
+      "comment" : "The log's words for the event \"auth.logout\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.passkey.add" : {
+      "comment" : "The log's words for the event \"auth.passkey.add\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey added"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлен ключ входа"
+          }
+        }
+      }
+    },
+    "audit.action.auth.passkey.delete" : {
+      "comment" : "The log's words for the event \"auth.passkey.delete\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалён ключ входа"
+          }
+        }
+      }
+    },
+    "audit.action.auth.recover" : {
+      "comment" : "The log's words for the event \"auth.recover\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Access restored"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ восстановлен"
+          }
+        }
+      }
+    },
+    "audit.action.auth.register" : {
+      "comment" : "The log's words for the event \"auth.register\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Registered"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Регистрация"
+          }
+        }
+      }
+    },
+    "audit.action.auth.session.revoke" : {
+      "comment" : "The log's words for the event \"auth.session.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out on a device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершён вход на устройстве"
+          }
+        }
+      }
+    },
+    "audit.action.auth.sessions.revoke" : {
+      "comment" : "The log's words for the event \"auth.sessions.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other devices signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выход на других устройствах"
+          }
+        }
+      }
+    },
+    "audit.action.auth.stepup" : {
+      "comment" : "The log's words for the event \"auth.stepup\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Identity confirmed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтверждение личности"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.client.register" : {
+      "comment" : "The log's words for the event \"oauth.client.register\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant registered"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зарегистрирован ассистент"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.grant.create" : {
+      "comment" : "The log's words for the event \"oauth.grant.create\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant connected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключён ассистент"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.grant.revoke" : {
+      "comment" : "The log's words for the event \"oauth.grant.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant disconnected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ассистент отключён"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.refresh.reuse" : {
+      "comment" : "The log's words for the event \"oauth.refresh.reuse\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Old token reused — connection revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повтор старого токена — подключение отозвано"
+          }
+        }
+      }
+    },
+    "audit.admin.title" : {
+      "comment" : "Title of the hub administrator's log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub log"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал хаба"
+          }
+        }
+      }
+    },
+    "audit.detail" : {
+      "comment" : "Entry details: section header of the extra facts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Details"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подробности"
+          }
+        }
+      }
+    },
+    "audit.empty.account" : {
+      "comment" : "Text of the empty family log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign-ins, connections and family changes will show up here."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появятся входы, подключения и изменения в семье."
+          }
+        }
+      }
+    },
+    "audit.empty.admin" : {
+      "comment" : "Text of the empty hub log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module installs and other admin actions will show up here."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появятся установки модулей и другие действия администратора."
+          }
+        }
+      }
+    },
+    "audit.empty.mine" : {
+      "comment" : "Text of a member's empty log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your sign-ins and connections will show up here."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появятся ваши входы и подключения."
+          }
+        }
+      }
+    },
+    "audit.empty.title" : {
+      "comment" : "Title of the empty log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing here yet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока пусто"
+          }
+        }
+      }
+    },
+    "audit.ip" : {
+      "comment" : "Entry details: the IP address. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "IP address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес"
+          }
+        }
+      }
+    },
+    "audit.mine.intro" : {
+      "comment" : "Text under the title of a member's own log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only your own entries: what you did and what concerned you. The family's owner sees the whole log."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь только ваши записи: что сделали вы и что касалось вас. Весь журнал семьи видит владелец."
+          }
+        }
+      }
+    },
+    "audit.mine.title" : {
+      "comment" : "Title of a member's own activity log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "My activity"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мой журнал"
+          }
+        }
+      }
+    },
+    "audit.more" : {
+      "comment" : "Button: loads older entries of the log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Show more"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать ещё"
+          }
+        }
+      }
+    },
+    "audit.system" : {
+      "comment" : "Who did it, when the hub itself did. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "System"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Система"
+          }
+        }
+      }
+    },
+    "audit.target" : {
+      "comment" : "Entry details: what it concerned. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Target"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что"
+          }
+        }
+      }
+    },
+    "audit.today" : {
+      "comment" : "Day header in the log. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Today"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня"
+          }
+        }
+      }
+    },
+    "audit.when" : {
+      "comment" : "Entry details: when. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "When"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда"
+          }
+        }
+      }
+    },
+    "audit.who" : {
+      "comment" : "Entry details: who did it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Who"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кто"
+          }
+        }
+      }
+    },
+    "audit.yesterday" : {
+      "comment" : "Day header in the log. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Yesterday"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вчера"
+          }
+        }
+      }
+    },
+    "common.delete" : {
+      "comment" : "Button: deletes the thing. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить"
+          }
+        }
+      }
+    },
+    "common.done" : {
+      "comment" : "Button: finishes a task and closes its sheet. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Done"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        }
+      }
+    },
+    "common.save" : {
+      "comment" : "Button: saves a change. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранить"
+          }
+        }
+      }
+    },
+    "common.saved" : {
+      "comment" : "Short confirmation after a change was saved.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saved"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено"
+          }
+        }
+      }
+    },
+    "connect.connected_on" : {
+      "comment" : "A connection's detail: since when it exists. Placeholder: a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "delete.button" : {
+      "comment" : "The destructive button that deletes the family. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete everything"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить всё"
+          }
+        }
+      }
+    },
+    "delete.done.text" : {
+      "comment" : "Text of the farewell screen.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The family and its data are gone. Thank you for being with us."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семьи и её данных больше нет. Спасибо, что были с нами."
+          }
+        }
+      }
+    },
+    "delete.done.title" : {
+      "comment" : "Title of the farewell screen after the family was deleted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Everything is deleted"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё удалено"
+          }
+        }
+      }
+    },
+    "delete.footnote" : {
+      "comment" : "Footnote under the delete button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll need Face ID or Touch ID."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Понадобится Face ID или Touch ID."
+          }
+        }
+      }
+    },
+    "delete.module_data" : {
+      "comment" : "Subtitle of a service: all the family's data in it goes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All the family's data in this service"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все данные семьи в этом сервисе"
+          }
+        }
+      }
+    },
+    "delete.modules" : {
+      "comment" : "Section header: the services whose data is erased.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "These services erase the family’s data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервисы сотрут данные семьи"
+          }
+        }
+      }
+    },
+    "delete.not_deployed" : {
+      "comment" : "Error: a service is not installed but may still hold the family's data. Placeholder: the service's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%@” isn't installed now, but it may still hold the family's data. The family isn't deleted yet: ask the hub's admin to erase that service's data or install it again, then try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис «%@» сейчас не установлен, но в нём могут оставаться данные семьи. Семья пока не удалена: попросите администратора хаба стереть данные этого сервиса или установить его снова, а потом попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "delete.superadmin" : {
+      "comment" : "Extra warning for the hub's administrator. Keep the command in code font as it is.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You run the hub: after this, only a new setup link from the server (`hub admin setup-link`) gives you the admin back."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы администратор хаба: после удаления управлять им можно будет только по новой ссылке первого запуска с сервера (`hub admin setup-link`)."
+          }
+        }
+      }
+    },
+    "delete.text" : {
+      "comment" : "Text of the warning on the delete-everything page.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Every person and their passkeys, the ChatGPT and Claude connections and all the family's data in the services are deleted. This can't be undone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалятся все люди и их ключи входа, подключения к ChatGPT и Claude и все данные семьи в сервисах. Отменить это нельзя."
+          }
+        }
+      }
+    },
+    "delete.title" : {
+      "comment" : "Title of the warning on the delete-everything page. Placeholder: the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The “%@” family will be gone entirely"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья «%@» исчезнет целиком"
+          }
+        }
+      }
+    },
+    "delete.type" : {
+      "comment" : "Label of the field where the owner types the family's name. Placeholder: the name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Type the family's name: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите название семьи: %@"
+          }
+        }
+      }
+    },
+    "delete.upstream" : {
+      "comment" : "Error: a service did not answer and the family is not deleted yet. Placeholder: the service's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%@” didn't answer. The family isn't deleted yet — try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис «%@» не ответил. Семья пока не удалена — попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "device.link.footer" : {
+      "comment" : "Footer under the connect-a-device button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another phone, tablet, computer or the app: open a one-time link or QR code there."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ещё один телефон, планшет, компьютер или приложение: откройте там одноразовую ссылку или QR-код."
+          }
+        }
+      }
+    },
+    "device.link.footnote" : {
+      "comment" : "Footnote under the device link. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Single-use: whoever opens it signs in as %@. Don't send it to anyone else."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка одноразовая: кто её откроет, тот войдёт как %@. Не пересылайте её другим."
+          }
+        }
+      }
+    },
+    "device.link.limit" : {
+      "comment" : "Error: five device links are already waiting.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Five device links are waiting already. Revoke one of them first."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже ждут пять ссылок для устройств. Сначала отзовите одну из них."
+          }
+        }
+      }
+    },
+    "device.link.link" : {
+      "comment" : "Label of the device link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства"
+          }
+        }
+      }
+    },
+    "device.link.making" : {
+      "comment" : "Shown while the device link is being made.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Creating the link…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создаём ссылку…"
+          }
+        }
+      }
+    },
+    "device.link.new" : {
+      "comment" : "Button: makes another device link after the first expired.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a new one"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать новую"
+          }
+        }
+      }
+    },
+    "device.link.pending" : {
+      "comment" : "Section header: device links that are waiting to be opened.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting to be opened"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждут подключения"
+          }
+        }
+      }
+    },
+    "device.link.pending.footer" : {
+      "comment" : "Footer under the waiting device links.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke a link you sent by mistake or no longer need."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отзовите ссылку, если отправили её по ошибке или она больше не нужна."
+          }
+        }
+      }
+    },
+    "device.link.qr" : {
+      "comment" : "VoiceOver label of the device link's QR code.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link QR code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-код для устройства"
+          }
+        }
+      }
+    },
+    "device.link.revoke.label" : {
+      "comment" : "VoiceOver: revokes a waiting device link. Placeholder: a relative time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the device link that expires %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ссылку для устройства, которая истекает %@"
+          }
+        }
+      }
+    },
+    "device.link.revoked" : {
+      "comment" : "Short confirmation after a device link was revoked.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства отозвана"
+          }
+        }
+      }
+    },
+    "device.link.row" : {
+      "comment" : "Row title of a waiting device link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства"
+          }
+        }
+      }
+    },
+    "device.link.share_text" : {
+      "comment" : "The message that goes with the device link when it is shared.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open this link on the device you want to connect. It works once."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте ссылку на устройстве, которое хотите подключить. Она сработает один раз."
+          }
+        }
+      }
+    },
+    "device.link.text" : {
+      "comment" : "Text above the device link's QR code.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Scan the code with the other device's camera, or open the link there."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отсканируйте код камерой другого устройства или откройте там ссылку."
+          }
+        }
+      }
+    },
+    "device.link.title" : {
+      "comment" : "Title of the sheet and the button that connects another device with a one-time link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect a device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить устройство"
+          }
+        }
+      }
+    },
+    "device.link.until" : {
+      "comment" : "A waiting device link's subtitle. Placeholder: a relative time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Expires %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Истекает %@"
+          }
+        }
+      }
+    },
+    "form.required" : {
+      "comment" : "Error under an empty required field.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fill in this field"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заполните это поле"
+          }
+        }
+      }
+    },
+    "invite.create" : {
+      "comment" : "Button: makes the invite link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать приглашение"
+          }
+        }
+      }
+    },
+    "invite.footnote" : {
+      "comment" : "Footnote under the invite link. Placeholder: the date and time the link stops working.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Single-use link, valid until %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка одноразовая и работает до %@."
+          }
+        }
+      }
+    },
+    "invite.link" : {
+      "comment" : "Label of the invite's link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка-приглашение"
+          }
+        }
+      }
+    },
+    "invite.name" : {
+      "comment" : "Field label: the invited person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Their name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как зовут?"
+          }
+        }
+      }
+    },
+    "invite.name.hint" : {
+      "comment" : "Hint under the invited person's name field.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This is how they'll appear in the family. They can change it when they join."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Так человек появится в семье. Имя можно поменять при входе."
+          }
+        }
+      }
+    },
+    "invite.qr" : {
+      "comment" : "VoiceOver label of the invite's QR code.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite QR code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-код приглашения"
+          }
+        }
+      }
+    },
+    "invite.ready" : {
+      "comment" : "Text above the invite's link and QR code. Placeholder: the invited person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Send the link: %@ opens it on their phone. Or show the QR code."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправьте ссылку: %@ откроет её на телефоне. Или покажите QR-код."
+          }
+        }
+      }
+    },
+    "invite.share" : {
+      "comment" : "Button: opens the share sheet with a link. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Share"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить"
+          }
+        }
+      }
+    },
+    "invite.share_text" : {
+      "comment" : "The message that goes with the invite link when it is shared. Placeholder: the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Join the “%@” family on Family Hub — it takes a minute."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Присоединяйся к семье «%@» в Family Hub — это займёт минуту."
+          }
+        }
+      }
+    },
+    "invite.title" : {
+      "comment" : "Title of the sheet that invites a person. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пригласить"
+          }
+        }
+      }
+    },
+    "ios.language.footer" : {
+      "comment" : "Footer under the language row in Family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The app's language is chosen in the iPhone's Settings."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Язык приложения выбирается в Настройках iPhone."
+          }
+        }
+      }
+    },
+    "ios.link.copy" : {
+      "comment" : "VoiceOver hint of the row that holds a one-time link: tapping copies it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy the link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировать ссылку"
+          }
+        }
+      }
+    },
+    "ios.passkey.remove.app" : {
+      "comment" : "Extra dialog text when the passkey being removed is the key this app keeps for the hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Every iPhone of yours loses this key. This one stays signed in until the session ends; a device link connects them again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот ключ пропадёт на всех ваших iPhone. Здесь вход сохранится до конца сеанса; снова подключить их поможет ссылка для входа."
+          }
+        }
+      }
+    },
+    "language.title" : {
+      "comment" : "Row: the app's language. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Language"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Язык"
+          }
+        }
+      }
+    },
+    "link.expired" : {
+      "comment" : "Under a one-time link's QR code: it no longer works.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link has expired"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка истекла"
+          }
+        }
+      }
+    },
+    "link.left" : {
+      "comment" : "Under a one-time link's QR code: how long it still works. Placeholder: a duration such as \"23 hr 59 min\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Valid for %@ more"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Действует ещё %@"
+          }
+        }
+      }
+    },
+    "passkeys.add" : {
+      "comment" : "Button: adds a passkey for this device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add a passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить ключ входа"
+          }
+        }
+      }
+    },
+    "passkeys.added" : {
+      "comment" : "Short confirmation after a passkey was added.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey added"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ добавлен"
+          }
+        }
+      }
+    },
+    "passkeys.exists" : {
+      "comment" : "This device already has a passkey for the hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device already has a passkey."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом устройстве уже есть ключ."
+          }
+        }
+      }
+    },
+    "passkeys.footer" : {
+      "comment" : "Footer under the list of passkeys.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A passkey is the Face ID or Touch ID of a device. Add one for every device you sign in from."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ входа — это Face ID или Touch ID устройства. Добавьте ключ для каждого устройства, с которого входите."
+          }
+        }
+      }
+    },
+    "passkeys.last" : {
+      "comment" : "Footnote under the disabled delete button: it is the only passkey.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It's your only passkey — you can't sign in without it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это единственный ключ — без него не войти."
+          }
+        }
+      }
+    },
+    "passkeys.meta" : {
+      "comment" : "A passkey's subtitle. Placeholders: the creation date, a relative time of the last use.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Created %1$@ · used %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создан %1$@ · вход %2$@"
+          }
+        }
+      }
+    },
+    "passkeys.meta_new" : {
+      "comment" : "A passkey's subtitle when it was never used. Placeholder: the creation date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Created %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создан %@"
+          }
+        }
+      }
+    },
+    "passkeys.name" : {
+      "comment" : "Field label: the passkey's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название"
+          }
+        }
+      }
+    },
+    "passkeys.remove.confirm" : {
+      "comment" : "Dialog title before removing a passkey. Placeholder: the passkey's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove the passkey “%@”? You won't be able to sign in with it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить ключ «%@»? С ним больше не войти."
+          }
+        }
+      }
+    },
+    "passkeys.remove.text" : {
+      "comment" : "Dialog text before removing a passkey.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other devices you're signed in on will be signed out. This one stays signed in."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другие устройства, где вы вошли, выйдут из хаба. Это устройство останется."
+          }
+        }
+      }
+    },
+    "passkeys.removed" : {
+      "comment" : "Short confirmation after a passkey was removed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey removed; other devices are signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ удалён, другие устройства вышли из хаба"
+          }
+        }
+      }
+    },
+    "passkeys.title" : {
+      "comment" : "Row and page title: the person's sign-in keys (passkeys).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkeys"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключи входа"
+          }
+        }
+      }
+    },
+    "recovery.consequence.hand" : {
+      "comment" : "One of the consequences of a recovery link: hand it over in person. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hand it over in person: whoever opens it signs in as %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передайте её лично: кто её откроет, тот войдёт как %@."
+          }
+        }
+      }
+    },
+    "recovery.consequence.once" : {
+      "comment" : "One of the consequences of a recovery link: it works once and for 24 hours.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link works once, for 24 hours. A new link replaces the previous one."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка сработает один раз и действует 24 часа. Новая ссылка заменяет прежнюю."
+          }
+        }
+      }
+    },
+    "recovery.create" : {
+      "comment" : "Button: makes a recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a recovery link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать ссылку восстановления"
+          }
+        }
+      }
+    },
+    "recovery.footnote" : {
+      "comment" : "Footnote under the recovery link. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Single-use. Hand it over in person: whoever opens it signs in as %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка одноразовая. Передайте её лично: кто её откроет, тот войдёт как %@."
+          }
+        }
+      }
+    },
+    "recovery.link" : {
+      "comment" : "Label of a recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления"
+          }
+        }
+      }
+    },
+    "recovery.live" : {
+      "comment" : "Explains that a recovery link is already waiting. Placeholders: a relative time, the name of who made it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A link is waiting already: it expires %1$@, made by %2$@. A new one replaces it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка уже есть: истекает %1$@, выдал(а) %2$@. Новая заменит её."
+          }
+        }
+      }
+    },
+    "recovery.live.row" : {
+      "comment" : "A live recovery link's row subtitle. Placeholders: a relative time, the name of who made the link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Expires %1$@ · made by %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Истекает %1$@ · выдал(а) %2$@"
+          }
+        }
+      }
+    },
+    "recovery.notice.connections" : {
+      "comment" : "Header over the person's assistant connections in the access-restored notice.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your assistant connections"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши подключения ассистентов"
+          }
+        }
+      }
+    },
+    "recovery.notice.connections.text" : {
+      "comment" : "Text under the assistant connections in the access-restored notice.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connections stay after a restore, including any made by someone else while they had access. They stay until ended."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключения остаются и после восстановления доступа, в том числе сделанные кем-то другим, пока у него был доступ. Они остаются, пока их не отключат."
+          }
+        }
+      }
+    },
+    "recovery.notice.disconnect_all" : {
+      "comment" : "Button: disconnects every assistant of the person.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnect all"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить все"
+          }
+        }
+      }
+    },
+    "recovery.notice.disconnect_all.confirm" : {
+      "comment" : "Dialog title before disconnecting every assistant.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnect all your assistants?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить всех ваших ассистентов?"
+          }
+        }
+      }
+    },
+    "recovery.notice.disconnect_all.text" : {
+      "comment" : "Dialog text before disconnecting every assistant.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "They lose access at once. You can connect them again at any time."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Они сразу потеряют доступ. Подключить снова можно в любой момент."
+          }
+        }
+      }
+    },
+    "recovery.notice.disconnected" : {
+      "comment" : "Confirmation after every assistant was disconnected.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All connections disconnected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все подключения отключены"
+          }
+        }
+      }
+    },
+    "recovery.pending.text" : {
+      "comment" : "A banner: another person made a link that restores this person's access. Placeholders: who made it, the time it stops working.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ created a link to restore your access (until %2$@). If you didn't ask for it, tell %3$@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ создал(а) ссылку для восстановления вашего доступа (до %2$@). Если вы не просили, скажите %3$@."
+          }
+        }
+      }
+    },
+    "recovery.qr" : {
+      "comment" : "VoiceOver label of the recovery link's QR code.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link QR code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-код ссылки восстановления"
+          }
+        }
+      }
+    },
+    "recovery.ready" : {
+      "comment" : "Text above the recovery link and its QR code. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hand the link over in person or show the QR code: %@ opens it on their own device."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передайте ссылку лично или покажите QR-код: %@ откроет её на своём устройстве."
+          }
+        }
+      }
+    },
+    "recovery.replace" : {
+      "comment" : "Button: makes a new recovery link that replaces the one waiting.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a new link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать новую ссылку"
+          }
+        }
+      }
+    },
+    "recovery.revoke" : {
+      "comment" : "Button: revokes the recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ссылку"
+          }
+        }
+      }
+    },
+    "recovery.revoke.label" : {
+      "comment" : "VoiceOver: revokes the recovery link of a person. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the recovery link: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ссылку восстановления: %@"
+          }
+        }
+      }
+    },
+    "recovery.revoked" : {
+      "comment" : "Short confirmation after a recovery link was revoked.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления отозвана"
+          }
+        }
+      }
+    },
+    "recovery.row.footer" : {
+      "comment" : "Footer under the restore-access row. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If %@ lost every passkey, a one-time link gives the access back."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если %@ потерял(а) все ключи входа, одноразовая ссылка вернёт доступ."
+          }
+        }
+      }
+    },
+    "recovery.share_text" : {
+      "comment" : "The message that goes with the recovery link when it is shared. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@, here is your link to sign in again. It works once."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, это ссылка, чтобы снова войти. Она сработает один раз."
+          }
+        }
+      }
+    },
+    "recovery.text" : {
+      "comment" : "Text above the list of what a recovery link does. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ gets a new sign-in link. When it's opened:"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ получит новую ссылку для входа. Когда её откроют:"
+          }
+        }
+      }
+    },
+    "recovery.title" : {
+      "comment" : "Title of the sheet and the row that restores a person's access with a one-time link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановить доступ"
+          }
+        }
+      }
+    },
+    "recovery.until" : {
+      "comment" : "A person's row subtitle while a recovery link made for them is live. Placeholder: a relative time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link · expires %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления · истекает %@"
+          }
+        }
+      }
+    },
+    "sessions.confirm" : {
+      "comment" : "Dialog title before signing out every other device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out of all other devices?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти на всех других устройствах?"
+          }
+        }
+      }
+    },
+    "sessions.confirm.action" : {
+      "comment" : "Dialog action that signs out every other device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти"
+          }
+        }
+      }
+    },
+    "sessions.confirm.text" : {
+      "comment" : "Dialog text before signing out every other device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device stays signed in. The others will need a passkey to sign in again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это устройство останется в хабе. На других понадобится снова войти ключом."
+          }
+        }
+      }
+    },
+    "sessions.done" : {
+      "comment" : "Short confirmation after every other device was signed out.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other devices are signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другие устройства вышли из хаба"
+          }
+        }
+      }
+    },
+    "sessions.kind.app" : {
+      "comment" : "A session of an app whose name is unknown. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "App"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложение"
+          }
+        }
+      }
+    },
+    "sessions.kind.browser" : {
+      "comment" : "A session of a browser whose name is unknown. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Browser"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Браузер"
+          }
+        }
+      }
+    },
+    "sessions.label" : {
+      "comment" : "A session's title. Placeholders: the app or browser (\"Chrome\"), the device (\"Mac\").",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ on %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ на %2$@"
+          }
+        }
+      }
+    },
+    "sessions.list.footer" : {
+      "comment" : "Footer under the list of sessions.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A lost phone, or you signed in on someone else's computer? Sign out there."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потерялся телефон или входили на чужом компьютере — выйдите там."
+          }
+        }
+      }
+    },
+    "sessions.list.title" : {
+      "comment" : "Row and page title: the devices and browsers the person is signed in on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Where you're signed in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Где выполнен вход"
+          }
+        }
+      }
+    },
+    "sessions.revoke" : {
+      "comment" : "Red row: signs out every other device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out other devices"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти на других устройствах"
+          }
+        }
+      }
+    },
+    "sessions.revoke.footer" : {
+      "comment" : "Footer under the row that signs out every other device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Every other device signs out; your passkeys stay. Remove a passkey you no longer use on the Passkeys page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйдут все другие устройства, ключи входа останутся. Ненужный ключ удалите на странице «Ключи входа»."
+          }
+        }
+      }
+    },
+    "sessions.seen" : {
+      "comment" : "A session's subtitle: when it was last active. Placeholder: a relative time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "active %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "активность %@"
+          }
+        }
+      }
+    },
+    "sessions.signout" : {
+      "comment" : "Button on a session: signs that device out. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти"
+          }
+        }
+      }
+    },
+    "sessions.signout.confirm" : {
+      "comment" : "Dialog title before signing a device out. Placeholder: the device's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out of “%@”?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти на «%@»?"
+          }
+        }
+      }
+    },
+    "sessions.signout.done" : {
+      "comment" : "Short confirmation after a device was signed out. Placeholder: the device's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out of “%@”"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход на «%@» завершён"
+          }
+        }
+      }
+    },
+    "sessions.signout.label" : {
+      "comment" : "VoiceOver: signs a device out. Placeholder: the device's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти: %@"
+          }
+        }
+      }
+    },
+    "sessions.signout.text" : {
+      "comment" : "Dialog text before signing a device out.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A passkey will be needed to sign in there again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Там понадобится снова войти ключом входа."
+          }
+        }
+      }
+    },
+    "sessions.since" : {
+      "comment" : "A session's subtitle: since when. Placeholder: a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "sessions.this" : {
+      "comment" : "Marks this iPhone's own session in the list. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это устройство"
+          }
+        }
+      }
+    },
+    "stepup.action.delete_all" : {
+      "comment" : "An action in lowercase, in the Face ID reason: delete everything.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "delete everything"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить всё"
+          }
+        }
+      }
+    },
+    "stepup.action.device_link" : {
+      "comment" : "An action in lowercase, in the Face ID reason: connect a device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "connect a device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "подключить устройство"
+          }
+        }
+      }
+    },
+    "stepup.action.disconnect_all" : {
+      "comment" : "An action in lowercase, in the Face ID reason: disconnect all of the person's assistants.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "disconnect all your assistants"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "отключить всех ваших ассистентов"
+          }
+        }
+      }
+    },
+    "stepup.action.invite" : {
+      "comment" : "An action in lowercase after \"To ...\" in the Face ID reason: invite a person.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "invite someone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "пригласить человека"
+          }
+        }
+      }
+    },
+    "stepup.action.invite_revoke" : {
+      "comment" : "An action in lowercase, in the Face ID reason: revoke an invite.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "revoke an invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "отозвать приглашение"
+          }
+        }
+      }
+    },
+    "stepup.action.passkey_add" : {
+      "comment" : "An action in lowercase, in the Face ID reason: add a passkey.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "add a passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "добавить ключ входа"
+          }
+        }
+      }
+    },
+    "stepup.action.passkey_remove" : {
+      "comment" : "An action in lowercase, in the Face ID reason: remove a passkey.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "remove a passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить ключ входа"
+          }
+        }
+      }
+    },
+    "stepup.action.recovery" : {
+      "comment" : "An action in lowercase, in the Face ID reason: restore a person's access. Placeholder: their name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "restore access (%@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "восстановить доступ (%@)"
+          }
+        }
+      }
+    },
+    "stepup.action.remove_member" : {
+      "comment" : "An action in lowercase, in the Face ID reason: remove a person from the family. Placeholder: their name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "remove %@ from the family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить %@ из семьи"
+          }
+        }
+      }
+    },
+    "stepup.action.session_revoke" : {
+      "comment" : "An action in lowercase, in the Face ID reason: sign out on another device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "sign out on another device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "завершить вход на другом устройстве"
+          }
+        }
+      }
+    },
+    "stepup.action.sessions_revoke" : {
+      "comment" : "An action in lowercase, in the Face ID reason: sign out on all other devices.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "sign out your other devices"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "выйти на других устройствах"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

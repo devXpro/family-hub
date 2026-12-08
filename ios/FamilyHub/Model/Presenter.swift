@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// Alerts and questions the app raises by itself (a failed step-up, the recovery notice, "continue with this link?"),
@@ -12,6 +13,19 @@ protocol Presenter {
     func confirm(title: String, message: String?, action: String, destructive: Bool) async -> Bool
     /// A choice among options (an action sheet); the index chosen, nil when cancelled.
     func choose(title: String?, options: [String]) async -> Int?
+    /// The recovery notice (O10): `message` under `title`, and the person's own assistant connections with «Отключить
+    /// все» when there are any (they survive a recovery). Returns when the person closes it. Without connections it is
+    /// the plain alert.
+    func recoveryNotice(title: String, message: String, button: String, connections: [NoticeConnection],
+                        disconnectAll: @escaping @MainActor () async throws -> Void) async
+}
+
+extension Presenter {
+    /// A presenter that cannot list connections shows the words alone.
+    func recoveryNotice(title: String, message: String, button: String, connections: [NoticeConnection],
+                        disconnectAll: @escaping @MainActor () async throws -> Void) async {
+        await alert(title: title, message: message, button: button)
+    }
 }
 
 /// The real presenter: `UIAlertController` on the topmost view controller of the key window.
@@ -49,6 +63,24 @@ struct UIKitPresenter: Presenter {
                 done.resume(returning: nil)
             })
             guard present(sheet) else { return done.resume(returning: nil) }
+        }
+    }
+
+    func recoveryNotice(title: String, message: String, button: String, connections: [NoticeConnection],
+                        disconnectAll: @escaping @MainActor () async throws -> Void) async {
+        guard !connections.isEmpty else { return await alert(title: title, message: message, button: button) }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            final class Host { var controller: UIViewController? }
+            let host = Host()
+            let sheet = RecoveryNoticeSheet(title: title, message: message, button: button, connections: connections,
+                                            disconnectAll: disconnectAll) {
+                host.controller?.dismiss(animated: true) { done.resume() }
+            }
+            let controller = UIHostingController(rootView: sheet)
+            controller.isModalInPresentation = true
+            controller.sheetPresentationController?.detents = [.medium(), .large()]
+            host.controller = controller
+            guard present(controller) else { return done.resume() }
         }
     }
 
