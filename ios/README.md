@@ -4,21 +4,109 @@ The native iPhone app of Family Hub: "Family Hub" under its icon ("AI Family Hub
 Liquid Glass, light and dark, iOS 26 or later, iPhone only, bundle `com.devxpro.familyhub`. One app works with any
 hub; it signs in two ways, picked by the hub's host (see [Built-in domains](#built-in-domains)).
 
-This folder is the entry point for everything iOS. Today it holds the project skeleton: the app shows a placeholder
-screen.
+This folder is the entry point for everything iOS. Today the app has its foundation: onboarding and sign-in on both
+paths, links, the tab shell with placeholder tab roots, and the hub's settings. The screens of the three tabs come
+next.
 
 ## Layout
 
 | Path | What lives there |
 |---|---|
 | `project.yml` | The XcodeGen spec. `FamilyHub.xcodeproj` is generated from it and ignored by git |
-| `FamilyHub/` | The app: `App/` (entry point, placeholder root view, built-in domains), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
+| `FamilyHub/` | The app (see [The app's code](#the-apps-code)), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
-| `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes (only the sealed fields so far; [HubKit/README.md](HubKit/README.md)) |
+| `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
 | `signing/` | `AppStore.xcconfig`, `ExportOptions.plist` and the built-in domains' xcconfig files. No secrets |
 | `store/` | The App Store listing per language and the review notes (not yet) |
 | `design/` | Design documents and `icon/` (the icon's source artwork in `icon/source/`) |
+
+## The app's code
+
+| Folder | What lives there |
+|---|---|
+| `App/` | The entry point (`onOpenURL`, universal links), `RootView` (O1, the active hub's state, the onboardings over the tabs), `BuiltInDomains`, `DebugLaunch` (the fake launch arguments) |
+| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the two Face ID paths behind one protocol), `Onboarding` (O2b–O7 flows), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
+| `UI/Onboarding/` | O1 welcome, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
+| `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
+| `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
+| `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+
+### Calling the hub: the one helper
+
+Every screen calls the hub through `ActiveHub.call`, never through a client of its own. The active hub is in the
+environment while the tabs show (`@Environment(ActiveHub.self) private var hub`).
+
+```swift
+// A read: re-signs in (one system prompt) on 401 no_session, then repeats once.
+let account = try await hub.call { try await $0.account() }
+
+// A write that may need a step-up: Face ID with `stepup.text` filled with the action's words, then repeats once.
+let link = try await hub.call(stepUp: L.stepUpActionInvite) { try await $0.createInvite(request) }
+```
+
+- `403 step_up_required` → the step-up ceremony (the system passkey sheet on a built-in domain, Face ID with the
+  app's key elsewhere), then the call once more. Concurrent calls share one ceremony.
+- `401 no_session` → sign in again with one prompt, then the call once more. When that is cancelled or fails, the
+  hub's sign-in screen (O7) replaces the tabs with the capsule «Сеанс истёк — войдите снова».
+- Any other `HubError` is thrown to the caller: show it with `.errorAlert($error)` (the web's words, IA §8.1).
+- `CancellationError` means the action was dropped: the person cancelled Face ID, or the helper already said why
+  (`stepup.failed`, `ios.login.no_key`), or signing in again did not happen. Say nothing; undo what the screen showed
+  (a switch flips back).
+
+```swift
+do {
+    try await hub.call(stepUp: L.stepUpActionRemoveMember(name)) { try await $0.removeMember(id: id) }
+    model.showToast(L.memberRemoved(name))          // the success capsule
+    await hub.refreshBadges()                       // after a write that changes the badges
+} catch is CancellationError {
+} catch {
+    self.error = error                              // `.errorAlert($error)` shows it
+}
+```
+
+The `stepup.action.*` words are each package's own strings (`L` extensions in its folder). Also on the active hub:
+`me`, `isOwner`, `isSuperadmin`, `document` (discovery: `name`, `version`, `gatekeeper.device_links`,
+`gatekeeper.recovery`), `refreshMe()`, `refreshBadges()`, `signOut()`. On the model (`@Environment(AppModel.self)`):
+`showToast(_:symbol:)`, `tab`, `addHub()`.
+
+A sheet closes when a link arrives: put `.closesOnLink($isPresented)` on the view that presents it.
+
+### Sign-in paths
+
+`AppModel.signInPath(origin:document:)` gives the platform's passkeys only for the exact pair of an origin
+`https://<built-in domain>` (default port) and a discovery `rp_id` equal to that host; every other hub uses the app's
+own key, whatever its `rp_id` names. Discovery whose `rp_id` is neither the origin's host nor a parent domain of it is
+"not a hub". The app key's pending state follows the finish (NATIVE.md "Registration"): kept on success, deleted on a
+4xx refusal, left pending without an answer.
+
+A token link enters the app only from the app's own scanner, the system paste control (after
+`familyhub://open?hub=X`, only a link of X), or a universal link of a built-in domain; the pasted clipboard item is
+cleared once the link is used.
+
+### Running on a fake hub
+
+Debug builds take launch arguments that run the app on `FakeHub` (HubKit) instead of real hubs; Release builds ignore
+them. The full list is in `App/DebugLaunch.swift`; the main ones:
+
+```sh
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default            # Alice, owner and superadmin, signed in
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out         # O1, no saved hub
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeLink invite -fakeStep passkey
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeState hub-too-old
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeOrigin https://family.example.com   # app-key path
+```
+
+`-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
+`-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
+`-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
+`-fakeKnown YES`, `-fakeLatency <s>`, `-screen scan|builtin|family|hub|admin`, `-appearance light|dark`. Add
+`-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
+touch the Keychain.
+
+The unit tests build their own models on FakeHub (`FamilyHubTests/Support/AppTestSupport.swift`; `ScriptedHub`
+scripts a failure of any call).
 
 ## Requirements
 
