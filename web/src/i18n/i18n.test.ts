@@ -53,7 +53,7 @@ describe('translations', () => {
  * The 12 languages besides English and Russian are not translated yet: their values are "" (English shows). The
  * translation round removes this flag; from then on an empty value fails here as it does in ru and en.
  */
-const ALLOW_EMPTY_TRANSLATIONS = true
+const ALLOW_EMPTY_TRANSLATIONS = false
 
 const PLURAL = /_(zero|one|two|few|many|other)$/
 const ORDER: PluralForm[] = ['zero', 'one', 'two', 'few', 'many', 'other']
