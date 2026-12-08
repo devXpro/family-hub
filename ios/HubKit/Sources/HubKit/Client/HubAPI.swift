@@ -1,0 +1,167 @@
+import Foundation
+
+/// Everything the app asks a hub, typed. `HubClient` implements it over HTTP; `FakeHub` in memory, for previews and
+/// tests. Every method throws `HubError` (or `CancellationError`).
+///
+/// Sessions: a sign-in or registration finish keeps the session it gets (`SessionStore`), a rotation replaces it,
+/// a logout or `no_session` drops it. The token itself never leaves the implementation.
+///
+/// WebAuthn ceremonies stay opaque here: a begin answers the hub's `options` as raw JSON (`WebAuthnOptions`), and a
+/// finish takes the credential as raw JSON, built by the platform passkey API or the app authenticator.
+public protocol HubAPI: Sendable {
+    // MARK: Discovery and the session
+
+    /// `GET /.well-known/family-hub` of this hub.
+    func discovery() async throws -> DiscoveryFetch
+    /// The signed-in person and the session, if the implementation holds one.
+    func currentSession() async -> StoredSession?
+    /// Forgets the session on this device, without asking the hub (the hub's session ends by itself).
+    func forgetSession() async
+
+    // MARK: Auth (gatekeeper `auth`)
+
+    /// `POST /api/auth/token`: what a link is.
+    func tokenInfo(token: String) async throws -> TokenInfo
+    /// `POST /api/auth/register/begin`. `name` and `accountName` matter for invites only.
+    func registerBegin(token: String, name: String?, accountName: String?) async throws -> WebAuthnOptions
+    /// `POST /api/auth/register/finish` with the header transport: signed in, the session kept.
+    func registerFinish(credential: Data) async throws -> SignedIn
+    /// `POST /api/auth/login/begin`.
+    func loginBegin() async throws -> WebAuthnOptions
+    /// `POST /api/auth/login/finish` with the header transport: signed in, the session kept.
+    func loginFinish(credential: Data) async throws -> SignedIn
+    /// `POST /api/auth/stepup/begin`.
+    func stepUpBegin() async throws -> WebAuthnOptions
+    /// `POST /api/auth/stepup/finish`.
+    func stepUpFinish(credential: Data) async throws -> StepUp
+    /// `POST /api/auth/logout`. The session on this device is forgotten whatever the hub answers.
+    func logout() async throws
+
+    // MARK: Me
+
+    /// `GET /api/me`.
+    func me() async throws -> Me
+    /// `DELETE /api/me/recovery-notice`.
+    func acknowledgeRecoveryNotice() async throws
+    /// `GET /api/me/passkeys`.
+    func passkeys() async throws -> [Passkey]
+    /// `POST /api/me/passkeys/begin` (step-up).
+    func passkeyBegin() async throws -> WebAuthnOptions
+    /// `POST /api/me/passkeys/finish`: the new passkey.
+    func passkeyFinish(credential: Data, name: String?) async throws -> Passkey
+    /// `PATCH /api/me/passkeys/{id}`.
+    func renamePasskey(id: String, name: String) async throws -> Passkey
+    /// `DELETE /api/me/passkeys/{id}` (step-up): every other session ends; this one continues in a new session.
+    func deletePasskey(id: String) async throws
+    /// `POST /api/me/sessions/revoke` (step-up), "sign out on other devices": this one continues in a new session.
+    func revokeOtherSessions() async throws
+    /// `GET /api/me/sessions`.
+    func sessions() async throws -> [SessionInfo]
+    /// `DELETE /api/me/sessions/{id}`: another one needs step-up; the current one signs this device out.
+    func deleteSession(id: String) async throws
+    /// `GET /api/me/device-links`.
+    func deviceLinks() async throws -> [DeviceLink]
+    /// `POST /api/me/device-links` (step-up).
+    func createDeviceLink() async throws -> CreatedLink
+    /// `DELETE /api/me/device-links/{id}`.
+    func deleteDeviceLink(id: String) async throws
+
+    // MARK: Account (gatekeeper `people`)
+
+    /// `GET /api/account`, with the hub's modules.
+    func account() async throws -> Account
+    /// `DELETE /api/account` (owner, step-up): deletes everything; `confirm` is the account's name.
+    func deleteAccount(confirm: String) async throws
+    /// `POST /api/account/invites` (owner, step-up).
+    func createInvite(_ request: InviteRequest) async throws -> CreatedLink
+    /// `DELETE /api/account/invites/{id}` (owner).
+    func deleteInvite(id: String) async throws
+    /// `DELETE /api/account/members/{id}` (owner, step-up).
+    func removeMember(id: String) async throws
+    /// `POST /api/account/members/{id}/recovery` (owner, step-up).
+    func createMemberRecovery(personID: String) async throws -> CreatedRecoveryLink
+    /// `DELETE /api/account/members/{id}/recovery` (owner).
+    func deleteMemberRecovery(personID: String) async throws
+    /// `GET /api/account/connections`.
+    func connections() async throws -> [Connection]
+    /// `DELETE /api/account/connections/{id}`.
+    func revokeConnection(id: String) async throws
+    /// `GET /api/account/audit?before=&limit=`: newest first, pages by the last entry's id.
+    func accountAudit(before: String?, limit: Int) async throws -> [AuditEntry]
+
+    // MARK: The family's modules (the hub's `internal/admin`)
+
+    /// `POST /api/account/modules/{id}/enable` or `/disable` (owner, step-up).
+    func setModuleEnabled(id: String, enabled: Bool) async throws
+    /// `GET /api/account/modules/{id}/setup`.
+    func setup(moduleID: String) async throws -> SetupState
+    /// `PUT /api/account/modules/{id}/setup` (step-up): every key "" signs out of a personal setup.
+    func putSetup(moduleID: String, values: [String: String]) async throws -> SetupState
+    /// `GET /api/account/modules/{id}/status`.
+    func moduleStatus(id: String) async throws -> ModuleStatus
+    /// `GET /api/account/icons`: module id → the icon's hash, for the modules with an icon whose tiles the viewer
+    /// sees.
+    func moduleIcons() async throws -> [String: String]
+    /// `GET /api/account/icons/{id}?v=<hash>`: the PNG's bytes, unchecked (see `ModuleIcons`).
+    func moduleIcon(id: String, hash: String) async throws -> Data
+
+    // MARK: Superadmin: families (gatekeeper `people`)
+
+    /// `GET /api/admin/accounts`.
+    func adminAccounts() async throws -> [AdminAccount]
+    /// `POST /api/admin/accounts` (step-up): a new family and its owner's invite.
+    func createAdminAccount(name: String, ownerName: String) async throws -> AdminAccountCreated
+    /// `DELETE /api/admin/accounts/{id}` (step-up); `confirm` is the account's name.
+    func deleteAdminAccount(id: String, confirm: String) async throws
+    /// `POST /api/admin/owners/{id}/recovery` (step-up).
+    func createOwnerRecovery(personID: String) async throws -> CreatedRecoveryLink
+    /// `DELETE /api/admin/owners/{id}/recovery`.
+    func deleteOwnerRecovery(personID: String) async throws
+    /// `GET /api/admin/audit?before=&limit=`: the system's log.
+    func adminAudit(before: String?, limit: Int) async throws -> [AuditEntry]
+
+    // MARK: Superadmin: modules (the hub's `internal/admin`)
+
+    /// `GET /api/admin/modules`.
+    func adminModules() async throws -> [AdminModule]
+    /// `GET /api/admin/modules/kept`.
+    func keptModules() async throws -> [KeptModule]
+    /// `GET /api/admin/modules/{id}/release[?refresh=1]`.
+    func release(moduleID: String, refresh: Bool) async throws -> ModuleRelease
+    /// `POST /api/admin/modules/plan`: may take minutes.
+    func plan(_ request: PlanRequest) async throws -> PlanResponse
+    /// `POST /api/admin/modules/{id}/deploy` (step-up).
+    func deploy(moduleID: String, _ request: DeployRequest) async throws -> Job
+    /// `POST /api/admin/modules/{id}/rollback` (step-up).
+    func rollback(moduleID: String) async throws -> Job
+    /// `POST /api/admin/modules/{id}/start` (step-up).
+    func start(moduleID: String) async throws -> Job
+    /// `POST /api/admin/modules/{id}/stop` (step-up).
+    func stop(moduleID: String) async throws -> Job
+    /// `DELETE /api/admin/modules/{id}?data=keep|wipe` (step-up). Wiping the kept data of a module that is not
+    /// installed needs `confirm` = its id. Nil when nothing was left to do (`204`).
+    func removeModule(id: String, data: ModuleDataChoice, confirm: String?) async throws -> Job?
+    /// `PUT /api/admin/modules/{id}/secrets` (step-up).
+    func setSecrets(moduleID: String, values: [String: String]) async throws
+    /// `PUT /api/admin/modules/{id}/visibility` (step-up).
+    func setVisibility(moduleID: String, _ visibility: Visibility) async throws -> AdminModule
+    /// `GET /api/admin/jobs/{id}`.
+    func job(id: String) async throws -> Job
+    /// `GET /api/admin/allowlist`.
+    func allowlist() async throws -> Allowlist
+    /// `GET /api/admin/alerts`.
+    func alerts() async throws -> [ModuleAlert]
+    /// `GET /api/admin/alerts/telegram`.
+    func telegramSettings() async throws -> TelegramSettings
+    /// `PUT /api/admin/alerts/telegram` (step-up).
+    func updateTelegramSettings(_ update: TelegramUpdate) async throws -> TelegramSettings
+    /// `POST /api/admin/alerts/telegram/test`.
+    func testTelegram() async throws
+}
+
+extension HubAPI {
+    /// The first page of the account's log (50 entries, as the web reads it).
+    public func accountAudit() async throws -> [AuditEntry] { try await accountAudit(before: nil, limit: 50) }
+    /// The first page of the system's log.
+    public func adminAudit() async throws -> [AuditEntry] { try await adminAudit(before: nil, limit: 50) }
+}
