@@ -17,7 +17,9 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
 - the shared screens of the gatekeeper's UI package `@devxpro/mcp-gatekeeper-ui` (`ui/src/features`, `lib/api.ts`,
   `lib/queries.ts`, `i18n/en.json`, `i18n/ru.json`, `docs/UI.md`);
 - the hub's routes (`internal/admin/admin.go`, `internal/web/web.go`) and the gatekeeper's (`auth/auth.go`,
-  `people/account.go`, `oauth/oauth.go`).
+  `people/account.go`, `oauth/oauth.go`);
+- the gatekeeper's `docs/NATIVE.md` (v0.5.0: the native session transport, sessions, device links, recovery links,
+  the recovery notice, the app authenticator, discovery, links); its "Decisions on the open points" are binding here.
 
 ## 0. How to read this file
 
@@ -31,9 +33,9 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
   focused task; its own navigation bar with Cancel/Done), `full screen` (outside the tabs), `dialog` (a confirmation
   dialog attached to the tapped control), `alert` (errors and events the person did not start), `in-app browser`
   (SFSafariViewController or WKWebView: spike S0 decides; this file says "in-app browser").
-- **Calls:** method and path as the hub answers them, `/api` included. `{id}` is a path segment. **`(G0)`** marks a call
-  that the gatekeeper's `docs/NATIVE.md` (package G0) is specifying now; it is named by what it does, and the
-  coordinator fills in the path once G0 is approved.
+- **Calls:** method and path as the hub answers them, `/api` included. `{id}` is a path segment. The calls new in
+  gatekeeper v0.5.0 are as the gatekeeper's `docs/NATIVE.md` gives them; **N "<section>"** points to the section of
+  NATIVE.md with the full JSON and rules.
 - **Copy keys:** the web's i18n keys, reused wherever the native text is the same: the gatekeeper's
   (`ui/src/i18n/{en,ru}.json`) and the hub's (`web/src/i18n/{en,ru}.json`). The app's `Localizable.xcstrings` uses the
   same key names, the same `{{placeholders}}` (as `%@` / named arguments in the catalogue) and the same plural forms.
@@ -98,12 +100,24 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
 - One HubKit client per hub. GETs are cached for 10 s and read again when the app comes to the foreground, on pull to
   refresh, and after a write that changes them. Errors that the hub words (`{"error","message"}`) are not retried.
 - **Pull to refresh** on every list the web refetches: C1, C2, F1, F5, F8, F11, A1, A6, A11, A12, A13.
-- Every write sends the CSRF header `X-Family-Hub: 1` and JSON, plus the native session transport of G0 (an
-  `Authorization` scheme instead of the cookie) `(G0)`.
+- **The native session transport** (N "Native session transport"):
+  - every request carries `Authorization: Session <token>` and the User-Agent `FamilyHub/<version> (iPhone; iOS
+    <version>)`; the client keeps no cookies;
+  - every write also sends the CSRF header named by discovery (`gatekeeper.csrf_header`, `X-Family-Hub` in Family
+    Hub) with the value `1`, and JSON;
+  - the token comes from `POST /api/auth/login/finish` or `POST /api/auth/register/finish` sent with
+    `"session_transport": "header"`, whose `200` answer adds `"session": {"id", "token", "kind": "app", "expires_at",
+    "idle_timeout_seconds"}` to `{"person", "account"}`; it is kept in the Keychain, this device only;
+  - **rotations:** `POST /api/me/sessions/revoke` and `DELETE /api/me/passkeys/{id}` answer a header request with
+    `200 {"session": {…}}`; the app replaces its token at once (the old one stops working). Losing that answer means
+    signing in again;
+  - lifetimes as the web's: 12 hours idle, 7 days in all (`expires_at`); `POST /api/auth/stepup/finish` hands over no
+    new token.
 - Optimistic only for switches (a service on/off, a watched module); everything else waits with its button in a
   loading state.
-- `401 no_session` → G5. `403 step_up_required` → G7, then the call runs once more. A network error or a proxy's
-  non-JSON 502/503/504/520–524/530 → G3.
+- Errors: the table of §8.1 (N "What a native client must handle"). In short: `401 no_session` → G5 (sign in again,
+  then repeat once); `403 step_up_required` → G7 (then repeat once); a network error or a non-JSON answer (a proxy's
+  502/503/504/520–524/530 page) → G3.
 - Times: relative ("через 20 ч", "2 мин назад") and dates through the system formatters in the app's language.
 
 ### 1.4 Step-up (Face ID before a sensitive action)
@@ -117,15 +131,25 @@ app goes straight to the system prompt: a custom sheet in front of Face ID is no
    with the action's `stepup.action.*` words) as the reason shown with the passcode fallback.
 4. `POST /api/auth/stepup/finish {credential}` → the original call once more.
 
-Cancel drops the action silently (a switch flips back). A failed ceremony shows `stepup.failed` as an alert. Where the
+Cancel drops the action silently (a switch flips back). A failed ceremony shows `stepup.failed` as an alert. On the
+app-held path, when `allowCredentials` does not list the app's key for this hub, the app signs nothing and says
+`ios.login.no_key` (the key was removed on the web). Where the
 web asks "are you sure" before the step-up (an action sheet), the app asks with its dialog first, then Face ID.
 
 ### 1.5 The hub's people options
 
 The web is built with `configure({...})` defaults: **no permission catalog** (so no access pickers, terms or
-`MemberSheet` in Family Hub today), **co-owners off**, «Удалить всё» on, several families. The app follows the same
-values. Rows that only exist with co-owners are specified below and marked `{coOwners}`; they stay hidden unless the
-hub says it has co-owners (a discovery field, if G0 adds one; else never).
+`MemberSheet` in Family Hub today), **co-owners off**, «Удалить всё» on, several families. Discovery carries no flags
+for these, so the app keeps the same fixed values. Rows that only exist with co-owners are specified below and marked
+`{coOwners}`; they stay hidden.
+
+Discovery does carry three switches of the gatekeeper (`gatekeeper.*` of `GET /.well-known/family-hub`):
+
+| Flag | When `false` |
+|---|---|
+| `native_sessions` | the app cannot work with this hub at all: G4c "not allowed here" |
+| `device_links` | no «Подключить устройство» and no pending device links (F5, F7) |
+| `recovery` | no «Восстановить доступ», no recovery rows (F1, F3, F4, A3) |
 
 ### 1.6 The in-app browser (ChatGPT, Claude)
 
@@ -144,7 +168,8 @@ is never typed: it arrives with a link (O3).
 ```
 ONBOARDING (no hub, or a link opened)                          full screen
 ├─ O1 Welcome ─ «Сканировать QR» (O2) · «У меня уже есть вход» (built-in hubs, hubs found in the iCloud Keychain)
-├─ O3 Link check ─ any link or QR → discovery → O4 / O5 / O6 / O9
+├─ O2b Paste the link ─ after `familyhub://open?hub=…` (no token in it): a paste control → O3
+├─ O3 Link check ─ any /join link (universal link, QR, paste) → discovery → token info → O4 / O5 / O6
 ├─ O4 Join (invite: member, owner, co-owner) ─ welcome → name → family → passkey → done
 ├─ O5 Device link ─ welcome → passkey → done
 ├─ O6 Recovery ─ welcome (consequences) → passkey → done → O10
@@ -163,14 +188,15 @@ ONBOARDING (no hub, or a link opened)                          full screen
 ├─ Люди: members · invites · «Пригласить в семью» (O)          → F2 Invite (sheet) · F3 Person (sheet) → F4 Recovery
 ├─ Вход: Ключи входа [n]                                       → F5 → F6 Passkey (sheet)
 │                                                                    · F7 Подключить устройство (sheet)
-│        Где выполнен вход [n]                                 → F8
+│                                                                    · pending device links [Отозвать]
+│        Где выполнен вход [n]                                 → F8 [Выйти · Выйти на других устройствах]
 ├─ Язык и оформление: Язык [Русский] (F9) · Оформление [Как в системе] (F10)
 ├─ Журнал семьи / Мой журнал                                   → F11 → entry (sheet)
 ├─ Выйти
 └─ Удалить всё (O)                                             → F12 → F13 Farewell (full screen)
 
 УПРАВЛЕНИЕ (A1, SA)                                            tab root
-├─ Семьи: rows · «Создать семью»                               → A2 (sheet) · A3 Family (sheet) → F4 Recovery (owner)
+├─ Семьи: rows · «Создать семью»                               → A2 (sheet) · A3 Family (sheet) → F4 Recovery (owners)
 ├─ Модули: rows [state · version · in n families] · «Установить модуль»  → A6 Module · A5 Install
 ├─ Не установлены, данные сохранены (when any)                 → A4 Erase (sheet)
 └─ Система: Оповещения [n] (A11) · Разрешённые репозитории [n] (A12) · Журнал хаба (A13)
@@ -185,25 +211,40 @@ Depth: the deepest page is three levels below a tab root (Семья › Клю�
 
 ### 3.1 Entry points
 
-The app learns a hub's address only from a link. Every entry point becomes one `HubLink` (K2: hub URL, kind, token):
+The app learns a hub's address only from a link. Every one-time link (an invite, a device link, a recovery link) is
+the same web link, `https://<hub>/join#t=<token>`; the kind comes from `POST /api/auth/token` (N "One-time links").
+One parser (K2, N "One parser in the app") turns every entry point into a `HubLink`:
 
-| Entry point | Shape | Where it comes from |
-|---|---|---|
-| Universal link (built-in domains only) | `https://hub.example.org/join#t=<token>`, and the device-link and recovery-link paths `(G0)` | an invite sent in a message; the AASA file of H1 claims these paths |
-| `familyhub://` link | `familyhub://…?hub=<url>&kind=<kind>&t=<token>` (exact form: G0/K2) | «Открыть в приложении» on any hub's `/join` or device-link page (G2, H1), when the site is open on the same iPhone |
-| QR code | any of the two forms above | the invite sheet, «Подключить устройство», «Восстановить доступ», read with O2 |
-| Built-in hubs | their addresses are in the app | O1 «У меня уже есть вход» |
-| Hubs found in the iCloud Keychain | the app-held keys of other hubs, synced from another iPhone with the same Apple ID (K2: each key item carries its hub's address and name) | O1 «Ваши хабы» |
+| Entry point | Shape | Gives | Where it comes from |
+|---|---|---|---|
+| Universal link (built-in domains only) | `https://hub.example.org/join#t=<token>` | origin + token | an invite, device or recovery link opened from a message; the hub's AASA claims `/join` only (no other path, `/connect` included) |
+| QR code (O2) | exactly the web link, byte mode | origin + token | the invite sheet, «Подключить устройство», «Восстановить доступ» |
+| Paste (O2b) | the web link, from the clipboard through a paste control | origin + token | «Открыть в приложении» on a hub's page copied it |
+| `familyhub://` link | `familyhub://open?hub=<percent-encoded origin>[&kind=invite\|device\|recovery]` | origin + a kind hint, **never a token** (a `t` parameter is ignored) | «Открыть в приложении» on any hub's `/join` or device-link page (G2, H1): it copies the web link, then opens this |
+| Built-in hubs | their addresses are in the app | origin | O1 «У меня уже есть вход» |
+| Hubs found in the iCloud Keychain | the app-held keys of other hubs, synced from another iPhone with the same Apple ID (K2: each key item keeps its RP ID and origin) | origin | O1 «Ваши хабы» |
+
+The parser accepts only these: `https`, no userinfo, path exactly `/join`, a fragment whose `&`-separated pairs hold `t`
+with 43 base64url characters; or the app's own scheme with `open`, an `https` origin in `hub`, and `kind` absent or one
+of the three. Anything else is refused (`ios.scan.not_hub` in the scanner, `ios.paste.not_link` after a paste). A
+`/setup#t=` link is never handled by the app (O9).
+
+On a built-in domain, a universal link opens the app directly and nothing needs pasting. On every other hub, linking on
+the same iPhone is: tap «Открыть в приложении» on the hub's page → the app opens on O2b → tap «Вставить».
 
 A link opened while the app runs is handled at once:
 
-- **A hub the app does not know** → O3.
+- **A hub the app does not know** → O3. It is saved only after the flow's passkey step succeeds; until then its
+  address is shown on every step (the person's confirmation is the flow's first button).
 - **A hub the app knows and is signed in to:**
   - an invite or a recovery link → a dialog `ios.link.replace.title` / `ios.link.replace.text`: continuing signs out of
     this hub on this iPhone first (one person per hub on an iPhone);
-  - a device link for the person already signed in → `ios.link.same_person`, nothing else happens.
+  - a device link for the person already signed in → `ios.link.same_person`, nothing else happens (the app's key is
+    in `excludeCredentials` of `register/begin`, so the hub would refuse it anyway).
 - **A link while another onboarding flow is open** → the same dialog; continuing drops the open flow.
 - **A link inside an open sheet or the in-app browser** → the sheet or browser closes first.
+- **`familyhub://open?hub=…` without `kind`** for a saved hub → switch to it; for an unknown hub → O2b with the general
+  wording.
 
 ### O1 Welcome
 
@@ -216,6 +257,7 @@ A link opened while the app runs is handled at once:
 | Title | large title | `app.name` |
 | Text | callout, secondary | `ios.welcome.text` |
 | «Сканировать QR» | filled button → O2 | `ios.scan.title` |
+| «Вставить» | the system paste control (`PasteButton`, its own label, no paste prompt), for a link copied on a hub's page → O3 with the pasted link; a wrong paste says `ios.paste.not_link` | (system label), `ios.paste.not_link` |
 | «У меня уже есть вход» | plain button → a dialog listing the built-in hubs by name; picking one → O7 for it | `ios.welcome.signin` |
 | «Ваши хабы» | a section, only when the iCloud Keychain holds app-held keys: one row per hub (name, address) → O7 for it | `ios.welcome.found` |
 | Footnote | "a link someone sent you? Just tap it" | `ios.welcome.footnote` |
@@ -232,30 +274,58 @@ States: none of its own (it calls nothing until a hub is picked). After «Доб
 | Title | inline | `ios.scan.title` |
 | Hint | under the viewfinder | `ios.scan.hint` |
 | Not a hub link | inline note, the scanner keeps running | `ios.scan.not_hub` |
+| A setup link (`/setup#t=`) | inline note with «Открыть в Safari»: the URL goes to Safari unchanged; the app neither parses nor keeps it | `ios.link.setup.text`, `ios.link.open_safari` |
 | Recognised | haptic `.success`, the sheet closes → O3 | |
 
 States: **camera denied or restricted** → `ios.scan.camera_denied.title`, `ios.scan.camera_denied.text`, button
 `ios.scan.open_settings` (the app's page in iOS Settings). **No camera** (the simulator) → the same text without the
 button. Usage string: `NSCameraUsageDescription` = `ios.permission.camera`.
 
+### O2b Paste the link
+
+- **Web:** the other half of «Открыть в приложении» (G2's `appLinks`): the page copied `https://<hub>/join#t=<token>`
+  and opened `familyhub://open?hub=<hub>&kind=<kind>`. **Who:** anyone linking on the same iPhone to a hub that is not
+  built in. **Form:** full screen (a step of the onboarding flow; a close button back to where the person was).
+
+| Part | Native | Calls | Copy keys |
+|---|---|---|---|
+| App icon in its halo | `Halo`, 72 pt | | |
+| Title, by `kind` | invite: «Вставьте приглашение»; device: «Вставьте ссылку для входа»; recovery: «Вставьте ссылку восстановления»; none: «Вставьте ссылку» | | `ios.paste.title.invite`, `ios.paste.title.device`, `ios.paste.title.recovery`, `ios.paste.title` |
+| Text | the hub page copied the link; paste it here | | `ios.paste.text` |
+| Hub address | footnote, monospace: the `hub` of the link | | `ios.link.hub` |
+| «Вставить» | the system `PasteButton` (no "allow paste" prompt) → O3 with the pasted text | | (system label) |
+| Wrong paste | inline red note: not a `/join` link → `ios.paste.not_link`; a link of another hub than `hub` → `ios.paste.other_hub` | | |
+
+After the link is used, the app clears the clipboard item it pasted (only if the clipboard still holds it). Nothing is
+called before the paste: discovery runs in O3.
+
 ### O3 Link check
 
 - **Web:** the `checking` and `problem` steps of `Onboarding.tsx`. **Who:** anyone with a link. **Form:** full screen
   (a step of the onboarding flow; a back chevron returns to O1).
 
-1. **Discovery** `GET /.well-known/family-hub` on the link's hub `(G0, H1)`: is it a Family Hub, its name, version and
-   API level, its public URL. Mismatch of the link's host and the public URL → refused.
-2. **Token info** `POST /api/auth/token {token}` → `{kind, name, account_name?, co_owner?}`; kinds `setup`, `owner`,
-   `member`, and the new `device` and `recovery` `(G0)`.
-3. Route: `member`/`owner` → O4; `device` → O5; `recovery` → O6; `setup` → O9.
+1. **Discovery** `GET /.well-known/family-hub` on the link's origin (N "Discovery"; the fields and rules in §8.2): a
+   `404` → G4; a level too low → G4, too high → G4b; `native_sessions: false` → G4c; the link's origin must equal
+   `gatekeeper.public_url`, else refused (`ios.link.mismatch`).
+2. **Token info** `POST /api/auth/token {"token"}` (20 a minute per address):
+
+   | `kind` | Answer | Goes to |
+   |---|---|---|
+   | `member` | `{"kind", "name", "account_name"}` | O4 |
+   | `owner` | `{"kind", "name", "account_name"?, "co_owner"?}` | O4 |
+   | `device` | `{"kind": "device", "name", "account_name"}`: `name` is the person the link belongs to | O5 |
+   | `recovery` | `{"kind": "recovery", "name", "account_name", "issued_by"}`: `issued_by` is who made the link | O6 |
+   | `setup` | (a `/setup` link reaching this call by mistake) | O9 |
 
 | State | Native | Copy keys |
 |---|---|---|
 | Checking | spinner + text | `onboarding.checking` |
-| Not a Family Hub (discovery fails or answers something else) | `ContentUnavailableView`, «Закрыть» | `ios.link.not_hub.title`, `ios.link.not_hub.text`, `common.close` |
+| Not a Family Hub (discovery answers something that is not the document: an HTML page, a redirect, another JSON) | `ContentUnavailableView`, «Закрыть» | `ios.link.not_hub.title`, `ios.link.not_hub.text`, `common.close` |
+| Origin mismatch | the same layout | `ios.link.not_hub.title`, `ios.link.mismatch` |
 | Hub unreachable | G3 full screen, «Повторить» re-runs O3 | `offline.title`, `offline.text`, `offline.retry` |
-| Hub too old / app too old | G4 | `ios.hub.too_old.*`, `ios.app.too_old.*` |
-| Dead link (4xx from token info, 404 later) | `link.slash` glyph in warning colour | `onboarding.invalid`, `onboarding.invalid.join` (invite, device, recovery) |
+| Hub too old / app too old / not allowed | G4, G4b, G4c | `ios.hub.too_old.*`, `ios.app.too_old.*`, `ios.hub.not_allowed.*` |
+| Dead link: `404 not_found` (unknown, used, withdrawn, expired, or its rules no longer hold) | `link.slash` glyph in warning colour | `onboarding.invalid`, `onboarding.invalid.join` |
+| Rate-limited (`429`) | the same layout, «Повторить» after `Retry-After` | `error.rate_limited` |
 | Other error (5xx) | the same layout | `error.generic`, `onboarding.invalid.join` |
 
 The hub's name and address are shown small under every later title of the flow (`ios.link.hub`), so the person sees
@@ -278,12 +348,14 @@ where they are joining.
 | welcome | `Halo` + app icon; title; text; «Начать» | | `onboarding.welcome.{member,owner,co_owner}.title`, `….text`, `onboarding.start` |
 | name | title, text, one field (1–40 characters, `.givenName` content type), «Далее» | | `onboarding.name.title`, `onboarding.name.text`, `onboarding.name.label`, `onboarding.name.placeholder`, `common.next`, `form.required`, `form.maxLength` |
 | family | title, text, one field, the preview line under it | | `onboarding.family.title`, `onboarding.family.text`, `onboarding.family.label`, `onboarding.family.placeholder`, `onboarding.family.preview` |
-| passkey | the Face ID glyph in its halo, title, text, the passkey button | `POST /api/auth/register/begin {token, name, account_name?}` → the ceremony (O8) → `POST /api/auth/register/finish {credential}` → the session `(G0: how finish hands a native client its token)` | `onboarding.passkey.title.{faceid,touchid,passkey}`, `onboarding.passkey.text` (built-in path) or `ios.onboarding.passkey.text.app` (app-held key), `onboarding.passkey.button` |
+| passkey | the Face ID glyph in its halo, title, text, the passkey button | `POST /api/auth/register/begin {"token", "name", "account_name"?}` → `{"options"}` → the ceremony (O8) → `POST /api/auth/register/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` | `onboarding.passkey.title.{faceid,touchid,passkey}`, `onboarding.passkey.text` (built-in path) or `ios.onboarding.passkey.text.app` (app-held key), `onboarding.passkey.button` |
 | done | `SuccessCheck` in a green halo, title, text, «Открыть сервисы» → C1 | | `onboarding.done.title`, `onboarding.done.{member,owner,co_owner}`, `onboarding.done.button` |
 
-Passkey step notes (as the web): cancelled → `onboarding.passkey.cancelled`; already has one (`409 conflict` or the
-authenticator says so) → `onboarding.passkey.exists`; refused at finish (`400 invalid`) → `onboarding.passkey.failed`
-in red; `404` → the dead-link state; anything else → its `error.<code>` words in red; offline → G3.
+Passkey step notes (as the web, and N "What a native client must handle"): cancelled → `onboarding.passkey.cancelled`;
+already has one (`409 conflict`, or the authenticator finds its key in `excludeCredentials`) →
+`onboarding.passkey.exists`; `400 invalid` (the ceremony expired or did not verify) → `onboarding.passkey.failed` in
+red, the button starts the ceremony again from `begin`; `404 not_found` → the dead-link state; `429` → wait
+`Retry-After`; anything else → its `error.<code>` words in red; unreachable → G3.
 
 After done, the hub is saved and becomes the active one. The name field never takes the focus by itself (the keyboard
 would cover the step); the family field does the same.
@@ -295,24 +367,30 @@ would cover the step); the family field does the same.
 
 | Step | Parts | Calls | Copy keys |
 |---|---|---|---|
-| welcome | app icon in its halo; title «Войти как {{name}}»; text: this iPhone joins the person's sign-in keys, the link is single-use; «Начать» | (token info from O3) | `onboarding.welcome.device.title`, `onboarding.welcome.device.text` (G2) |
-| passkey | as O4's passkey step | redeem the device link: the registration ceremony that adds a passkey to the same person `(G0)` → the session | as O4 |
+| welcome | app icon in its halo; title «Войти как {{name}}» (`name` from token info); text: this iPhone gets a sign-in key for {{name}} in the family {{family}} (`account_name`), the link is single-use; «Начать» | (token info from O3) | `onboarding.welcome.device.title`, `onboarding.welcome.device.text` (G2) |
+| passkey | as O4's passkey step; nothing is renamed | `POST /api/auth/register/begin {"token"}` (`excludeCredentials` = the person's passkeys) → the ceremony (O8) → `POST /api/auth/register/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` | as O4 |
 | done | check, title, text, «Открыть сервисы» | | `onboarding.done.title`, `onboarding.done.device` (G2), `onboarding.done.button` |
 
-States as O3 and O4. A device link for a built-in hub still works the same way (the system sheet saves a new passkey
-into Passwords); O1's «У меня уже есть вход» is the shorter path there when the person's passkey is already synced.
+States as O3 and O4. `404` at finish: the link was used meanwhile, withdrawn, or the person left the family → the
+dead-link state. The new passkey is named «AI Family Hub» on the app-held path (its AAGUID) and after the platform on
+the built-in path. A device link for a built-in hub works the same way (the system sheet saves a new passkey into
+Passwords); O1's «У меня уже есть вход» is the shorter path there when the person's passkey is already synced.
 
 ### O6 Recovery (redeeming «Восстановить доступ»)
 
 - **Web:** `/join#t=` with kind `recovery` (G2 adds its texts). **Who:** a person whose access someone restored (a
-  member by their owner; an owner by a co-owner `{coOwners}` or by the superadmin). **Form:** full screen, steps with
-  dots.
+  member by their owner; an owner by another owner of the family `{coOwners}` or by the superadmin). **Form:** full
+  screen, steps with dots.
 
 | Step | Parts | Calls | Copy keys |
 |---|---|---|---|
-| welcome | `key.fill` glyph in a warning halo; title «Восстановление доступа к семье «X»»; the consequences spelled out: every old sign-in key and session of {{name}} is deleted; the account, the role and the ChatGPT/Claude connections stay; who restored it is written in the family's log; «Продолжить» | (token info from O3) | `onboarding.welcome.recovery.title`, `onboarding.welcome.recovery.text` (G2), `common.next` |
-| passkey | as O4's passkey step | redeem the recovery link: wipe the old keys and sessions, register the new passkey, write the audit, set the notice `(G0)` → the session | as O4 |
-| done | check, title, text, «Открыть сервисы» → C1, then O10 | | `onboarding.done.title`, `onboarding.done.recovery` (G2), `onboarding.done.button` |
+| welcome | `key.fill` glyph in a warning halo; title «{{issued_by}} восстанавливает доступ {{name}} к семье «X»» (`name`, `issued_by`, `account_name` from token info); the consequences spelled out: every old sign-in key and session of {{name}} is deleted, on every device; the account, the role and the ChatGPT/Claude connections stay; the recovery is written in the family's log; «Продолжить» | (token info from O3) | `onboarding.welcome.recovery.title`, `onboarding.welcome.recovery.text` (G2), `common.next` |
+| passkey | as O4's passkey step | `POST /api/auth/register/begin {"token"}` (empty `excludeCredentials`) → the ceremony (O8) → `POST /api/auth/register/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}`; the hub wipes the old passkeys, sessions and pending links in the same step | as O4 |
+| done | check, title, text, «Открыть сервисы» → C1, then O10 | `GET /api/me` (`recovery_notice`) | `onboarding.done.title`, `onboarding.done.recovery` (G2), `onboarding.done.button` |
+
+`404` at begin or finish: the link was used, withdrawn or expired, or the chain no longer allows it (a role changed) →
+the dead-link state. On the app-held path, when the app already holds a key for this hub and person (an old one), it
+makes a new key and deletes the old one only after the finish succeeded (N "Registration").
 
 ### O7 Sign in
 
@@ -322,10 +400,10 @@ into Passwords); O1's «У меня уже есть вход» is the shorter pa
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
 | App icon in its halo | `Halo`, 72 pt | | |
-| Title | the hub's name from discovery, else the app's name | `GET /.well-known/family-hub` `(G0)` | `app.name` |
+| Title | the hub's `name` from discovery, else the app's name | `GET /.well-known/family-hub` | `app.name` |
 | Hub address | footnote, monospace | | `ios.link.hub` |
 | Subtitle | by the device's biometry | | `login.subtitle.{faceid,touchid,passkey}` |
-| «Войти» | the passkey button | `POST /api/auth/login/begin {}` → the ceremony (O8) → `POST /api/auth/login/finish {credential}` → the session `(G0)` → `GET /api/me` | `login.button`, `login.waiting` (while waiting) |
+| «Войти» | the passkey button | `POST /api/auth/login/begin {}` → `{"options"}` (no `allowCredentials`: discoverable) → the ceremony (O8) → `POST /api/auth/login/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` → `GET /api/me` | `login.button`, `login.waiting` (while waiting) |
 | Footnote | grey; replaced by the state's words | | `login.footnote` |
 | «Другой хаб» | plain button, only when other hubs are saved → S1's list as a dialog | | `ios.login.other_hub` |
 
@@ -339,22 +417,24 @@ into Passwords); O1's «У меня уже есть вход» is the shorter pa
 | other error | red, its words | `error.<code>` |
 | hub unreachable | G3 | |
 
-After sign-in: back to where the person was (the web's `next`), else C1. The sign-in also opens O10 when the hub has a
-recovery notice for the person.
+After sign-in: back to where the person was (the web's `next`), else C1. When `GET /api/me` carries
+`recovery_notice`, O10 follows.
 
 ### O8 The two sign-in paths (the Face ID step)
 
-Picked by the hub's address. Both show only the system's own UI; there is no web sheet anywhere.
+Picked by discovery's `gatekeeper.rp_id`: a built-in domain uses the platform API, any other hub the app's own key.
+Both show only the system's own UI; there is no web sheet anywhere. Both send the same credential JSON to the same
+endpoints with `"session_transport": "header"` (N "The app authenticator").
 
 | | Built-in domain (`hub.example.org`) | Any other hub (`demo.example.net`) |
 |---|---|---|
-| Authenticator | the person's passkey in the Passwords app (iCloud Keychain), the same as on the website | a P-256 key per hub, made and kept by the app in the iCloud Keychain (synchronizable), acting as a WebAuthn authenticator with "none" attestation (K2) |
-| What the person sees | the system passkey sheet («Войти с помощью ключа входа…», Face ID) | Face ID (LocalAuthentication, passcode fallback); the reason string is the screen's own text |
-| Registration (O4, O5, O6, F5 «Добавить ключ входа») | `ASAuthorizationPlatformPublicKeyCredentialProvider` registration; the new passkey lands in Passwords | Face ID, then the app makes the key and answers the registration options itself |
-| Login (O7) | discoverable assertion | Face ID, then the app signs the challenge for this hub only |
-| Step-up (G7) | assertion | Face ID, then the app signs |
-| Name in Ключи входа | as the system names it ("iPhone") | the AAGUID's name «AI Family Hub» `(G0)` |
-| Leaves this iPhone | never (Passwords owns it) | stays in the iCloud Keychain when the hub is removed from the app (S3); deleted only after «Удалить всё» (F13) |
+| Authenticator | the person's passkey in the Passwords app (iCloud Keychain), the same as on the website | a P-256 key per (RP ID, person), made and kept by the app in the iCloud Keychain (synchronizable), acting as a WebAuthn authenticator with "none" attestation, BE = BS = 0, sign count 0, the app's AAGUID (K2, N "The app authenticator") |
+| What the person sees | the system passkey sheet («Войти с помощью ключа входа…», Face ID) | Face ID (device-owner authentication, passcode fallback) before every signature; the reason string is the screen's own text |
+| Registration (O4, O5, O6, F5 «Добавить ключ входа») | `ASAuthorizationPlatformPublicKeyCredentialProvider` registration; the new passkey lands in Passwords | Face ID, then the app makes the key and answers the registration options itself; it refuses when `excludeCredentials` lists its key ("already connected") |
+| Login (O7) | discoverable assertion | Face ID, then the app signs the challenge for this hub's origin only; with keys of several people for one hub it asks which person |
+| Step-up (G7) | assertion | Face ID, then the app signs if `allowCredentials` lists its key |
+| Name in Ключи входа | after the platform ("iPhone") | «AI Family Hub» (the passkey row's `app` field) |
+| Leaves this iPhone | never (Passwords owns it) | stays in the iCloud Keychain when the hub is removed from the app (S3); deleted after «Удалить всё» (F13), after the app's passkey is deleted on the hub (F6), and replaced at a recovery (O6) |
 
 Errors of the ceremony map as the web's `ceremonyError`: the person cancelled → "cancelled"; a key already exists →
 "exists"; anything else → "failed".
@@ -363,17 +443,20 @@ Errors of the ceremony map as the web's `ceremonyError`: the person cancelled �
 
 | Page | When the app meets it | What it does |
 |---|---|---|
-| `/setup#t=` (a `setup` token) | a setup link opened or scanned | `ios.link.setup.title`, `ios.link.setup.text`, filled button `ios.link.open_safari` → Safari at the hub's `/setup#t=<token>`; afterwards the new superadmin adds the hub to the app with a device link (F7 on the web) |
-| `/consent?txn=` | never in the app's own navigation: it opens inside the in-app browser as part of an assistant's connector flow (C4), and is not claimed by the app's links | nothing; the page runs in the browser |
+| `/setup#t=` (a setup link) | the scanner reads one; the parser never accepts it (N: "web only; never handled by an app") | O2's note: `ios.link.setup.text`, «Открыть в Safari» (`ios.link.open_safari`) hands the URL to Safari unchanged; afterwards the new superadmin connects the app with a device link (F7 on the web) |
+| `/consent?txn=` | never in the app's own navigation: it opens inside the in-app browser as part of an assistant's connector flow (C4), and the AASA does not claim it | nothing; the page runs in the browser |
 
 ### O10 «Доступ восстановлен: кем и когда»
 
 - **Web:** the notice G2 adds after sign-in. **Who:** a person after a recovery. **Form:** alert (an event the person
   did not start on this screen).
+- Source: `GET /api/me` answers `"recovery_notice": {"at", "by": {"id", "name"}}` while the person has one (absent
+  otherwise).
 - Title `recovery.notice.title` «Доступ восстановлен»; text `recovery.notice.text` «{{who}} восстановил(а) ваш доступ
-  {{when}}. Старые ключи входа и сеансы удалены.»; «ОК».
-- Calls: read the notice (with `GET /api/me` or its own call) and acknowledge it, so it shows once `(G0)`.
-- Shown once, after the first sign-in or the O6 done step, over whatever screen is open.
+  {{when}}. Старые ключи входа и сеансы удалены.» (`who` = `by.name`, `when` = `at`, formatted); «ОК».
+- «ОК» → `DELETE /api/me/recovery-notice` (`204`, also when there is none). Until then every session of the person sees
+  it, so it shows once per person, on whichever device comes first; a failed acknowledgement shows it again next time.
+- Checked after every sign-in and after O6's done step, over whatever screen is open.
 
 ## 4. Сервисы
 
@@ -464,8 +547,12 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
 - ChatGPT: copy `mcp_url` (capsule `connect.copied` with «ChatGPT»), then open `https://chatgpt.com/plugins`. Claude:
   copy `mcp_url` (no capsule: the link fills it in), then open Claude's add-connector link with the service's name and
   address.
-- The assistant's connector window then reaches the hub's `/consent` inside the same browser (O9). See open question
-  Q1 (§11): a person whose only key is the app's own has no passkey that the browser can use there.
+- The assistant's connector window then reaches the hub's `/consent` inside the same browser (O9), which signs in
+  there with a passkey the browser can use. Open question Q1 (§11): a person whose only key is the app's own has none.
+  The recommended answer, if the owner picks it: before the first connection on a hub that is not built in, C2 offers
+  «Подготовить браузер» once; it issues a device link (`POST /api/me/device-links`, step-up) and opens its `url` in the
+  same in-app browser, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then
+  on `/consent` signs in with that passkey, in the in-app browser, in Safari and on the person's Mac.
 
 ## 5. Семья
 
@@ -477,13 +564,14 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
 | Section | Row | Native | Calls | Copy keys | Who |
 |---|---|---|---|---|---|
 | (top) | You | 44 pt avatar, name (headline), subtitle: role, plus «Администратор хаба» | `GET /api/me` | `role.member`, `role.owner`, `role.superadmin` | everyone |
-| (top) | Хаб | app-icon tile, the hub's name, address (monospace, one line) → S1 | discovery `(G0)` | `ios.hub.title` | everyone |
+| (top) | Хаб | app-icon tile, the hub's name, address (monospace, one line) → S1 | `GET /.well-known/family-hub` (`name`) | `ios.hub.title` | everyone |
 | Люди | a member | 30 pt avatar, «Алиса (вы)» for you, subtitle «Владелец семьи · с {{date}}»; tap → F3 | `GET /api/account` (`members`) | `account.people`, `account.member.you`, `account.member.since`, `role.*` | everyone sees the list; `O` taps someone else |
+| Люди | a member's live recovery link | the member's subtitle gains «Ссылка восстановления · истекает {{time}}» (from the row's `recovery`: `{"id", "created_at", "expires_at", "created_by": {"id", "name"}}`, sent to an owner only, `null` without one); withdrawn in F3/F4 | `GET /api/account` (`members[].recovery`) | `recovery.pending` (G2) | `O`, with discovery's `recovery` |
 | Люди | an open invite | `envelope.fill` gray tile, the name, subtitle «Приглашение · истекает {{time}}» (and «Совладелец» for a co-owner's `{coOwners}`); tap → dialog «Отозвать» | `GET /api/account` (`invites`) | `account.invite.until`, `invite.role.owner` | everyone sees; `O` revokes |
 | Люди | «Пригласить в семью» | accent row with `person.badge.plus` tile → F2 | | `account.invite` | `O` |
 | Люди | footer | | | `account.people.footer` (§9.3: G2 changes it now that a tap opens the person) | `O` |
 | Вход | Ключи входа | `key.fill` tile, value = count → F5 | `GET /api/me/passkeys` | `account.security`, `passkeys.title` | everyone |
-| Вход | Где выполнен вход | `iphone.and.arrow.forward` tile, value = count → F8 | list own sessions `(G0)` | `sessions.list.title` (G2) | everyone |
+| Вход | Где выполнен вход | `iphone.and.arrow.forward` tile, value = count → F8 | `GET /api/me/sessions` | `sessions.list.title` (G2) | everyone |
 | Язык и оформление | Язык | `globe` indigo tile, value = the app's language in its own name → F9 | | `account.appearance`, `language.title` | everyone |
 | Язык и оформление | Оформление | `paintpalette.fill` purple tile, value → F10 | | `appearance.title`, `appearance.{dark,light,system}` | everyone |
 | (log) | Журнал семьи / Мой журнал | `clock.arrow.circlepath` teal tile → F11 | | `audit.account.title` (`O`), `audit.mine.title` (`M`) | everyone |
@@ -516,26 +604,37 @@ An error stays under the name field (as the web without a catalog). After «Го
 | Part | Native | Calls | Copy keys | When |
 |---|---|---|---|---|
 | Header | avatar, name, role, «с {{date}}» | (from `GET /api/account`) | `role.*`, `account.member.since` | |
-| «Восстановить доступ» | accent row with `key.fill` → F4 | | `recovery.title` (G2) | the viewer may recover this person: `O` for a member; `CO` for an owner `{coOwners}`; never for the superadmin (the hub refuses; the row is hidden when G0's data marks the person) |
+| «Восстановить доступ» | accent row with `key.fill` → F4; with a live link the row's value says «ссылка до {{time}}» | | `recovery.title` (G2) | discovery's `recovery` is on, and the chain allows it (N "Who may recover whom"): `O` (the superadmin included, in their own family) for a member; `O` for another owner of the family `{coOwners}`; never yourself, never the superadmin, never an inactive person. Members carry no superadmin flag, so a refusal arrives as `403 recovery_refused` (F4) |
 | «Удалить из семьи» | red row → dialog → step-up → `DELETE /api/account/members/{id}` → capsule; connections are read again | `DELETE /api/account/members/{id}` | `account.member.remove`, `account.member.remove.confirm`, `account.member.remove.text`, `account.member.removed`, `stepup.action.remove_member` | |
 | With a catalog only | what they may use, the term, their connections, «Изменить доступ», «Закрыть доступ», «Продлить» | `PATCH /api/account/members/{id}`, `GET /api/account/permissions`, `GET /api/account/connections`, `DELETE /api/account/connections/{id}` | `access.*` | not in Family Hub (§1.5); listed for completeness |
 
-**This needs G2:** the web's `MemberSheet` renders only with a permission catalog, which Family Hub does not have, so
-G2 must give the no-catalog case a person sheet too, or the web has no place for «Восстановить доступ». See §11.
+**Assigned to G2:** the web's `MemberSheet` renders only with a permission catalog, which Family Hub does not have, so
+G2 gives the no-catalog case a person sheet too (Q2, §11). The app's F3 mirrors what G2 builds.
 
 ### F4 «Восстановить доступ» (sheet)
 
-- **Web:** new in G2 (from the person's sheet; and from the admin's family sheet for the owner). **Who:** `O` for a
-  member (from F3), `CO` for an owner (from F3) `{coOwners}`, `SA` for a family's owner (from A3). **Form:** sheet,
-  title `recovery.title`.
+- **Web:** new in G2 (from the person's sheet; and from the superadmin's family sheet for its owners). **Who:** `O`
+  for a member or `{coOwners}` another owner (from F3), `SA` for an owner of any family (from A3). **Form:** sheet,
+  title `recovery.title`. Only with discovery's `recovery`.
+
+The two routes (N "Recovery links"); both take an empty body:
+
+| From | Issue (session, step-up) | Withdraw (session) |
+|---|---|---|
+| F3 (the family's people) | `POST /api/account/members/{id}/recovery` | `DELETE /api/account/members/{id}/recovery` |
+| A3 (the superadmin, an owner) | `POST /api/admin/owners/{id}/recovery` | `DELETE /api/admin/owners/{id}/recovery` |
 
 | Step | Parts | Calls | Copy keys |
 |---|---|---|---|
-| explain | a warning card: «{{name}} получит новую ссылку для входа»; the consequences, spelled out: every old sign-in key and session of {{name}} stops working when the link is opened; the account, the role and the ChatGPT/Claude connections stay; the recovery is written in the log; {{name}} will see who restored it and when; filled «Создать ссылку восстановления» | step-up → issue a recovery link for the person `(G0)` (for `SA`: for the family's owner `(G0)`) | `recovery.text`, `recovery.consequences.*`, `recovery.create`, `stepup.action.recovery` (G2) |
-| link | `InviteLink`: QR, the link, «Отправить» (share text), the expiry; footnote: pass it to {{name}} in person, whoever opens it signs in as them; «Готово» | | `recovery.ready`, `recovery.share_text`, `recovery.footnote` (G2), `invite.qr`, `invite.link`, `invite.share`, `common.done` |
+| pending (a live link exists: the row's `recovery` is not `null`) | «Ссылка создана {{created_by.name}} · истекает {{expires_at}}»; its URL is never shown again; red «Отозвать ссылку» → dialog → the withdraw route → `204` (`404 not_found`: gone already, refresh); tinted «Создать новую» → explain | withdraw route | `recovery.pending`, `recovery.withdraw`, `recovery.withdraw.confirm`, `recovery.withdrawn`, `recovery.new` (G2) |
+| explain | a warning card: «{{name}} получит новую ссылку для входа»; the consequences, spelled out: when the link is opened, every old sign-in key and session of {{name}} stops working, on every device, and their pending links go; the account, the role and the ChatGPT/Claude connections stay; the recovery is written in the family's log; {{name}} will see who restored it and when; a new link replaces any older one; filled «Создать ссылку восстановления» | step-up → issue route → `201 {"id", "url", "expires_at", "person": {"id", "name"}}` | `recovery.text`, `recovery.consequences.*`, `recovery.create`, `stepup.action.recovery` (G2) |
+| link | `InviteLink` with `url`: QR, the link, «Отправить» (share text), the expiry (`expires_at`, 24 h); footnote: pass it to {{name}} in person, whoever opens it signs in as them; the URL is shown this once; «Готово» | | `recovery.ready`, `recovery.share_text`, `recovery.footnote` (G2), `invite.qr`, `invite.link`, `invite.share`, `common.done` |
 
-Errors: `403 forbidden` (the chain does not allow it) → `error.forbidden` under the button; others → their words. If G0
-lists open recovery links, they show in F1's people list like invites, with «Отозвать» `(G0)`.
+Errors (N "What a native client must handle"): `403 recovery_refused` (yourself, a superadmin, an inactive person, a
+role the chain does not allow) → `error.recovery_refused` under the button, no retry; `404 not_found` (the person left
+the family, or is not an owner on the admin route) → `error.not_found`, the sheet closes and the list is read again;
+`403 step_up_required` → G7; others → their words. After any change, `GET /api/account` (or `GET
+/api/admin/accounts`) is read again.
 
 ### F5 Ключи входа
 
@@ -544,13 +643,14 @@ lists open recovery links, they show in F1's people list like invites, with «О
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
-| A passkey | gray tile: `faceid` for a name with iPhone/iPad, `touchid` for Mac, `key.fill` else; the app's own keys under «AI Family Hub» `(G0)`; name; subtitle «Создан {{date}} · использовался {{time}}» or «Создан {{date}}»; → F6 | `GET /api/me/passkeys` | `passkeys.meta`, `passkeys.meta_new` |
+| A passkey | gray tile: the app's tile when the row's `app` is set (its name, «AI Family Hub»), else `faceid` for a name with iPhone/iPad, `touchid` for Mac, `key.fill`; name; subtitle «Создан {{date}} · использовался {{time}}» or «Создан {{date}}»; → F6 | `GET /api/me/passkeys` (rows `{"id", "name", "created_at", "last_used_at", "app"}`) | `passkeys.meta`, `passkeys.meta_new` |
 | Footer | | | `passkeys.footer` |
 | «Добавить ключ входа» | tinted button → step-up → `POST /api/me/passkeys/begin` → the ceremony (O8) → `POST /api/me/passkeys/finish {credential}` (step-up again if the window ran out) → capsule | `POST /api/me/passkeys/begin`, `…/finish` | `passkeys.add`, `passkeys.added`, `passkeys.exists`, `stepup.action.passkey_add`, `stepup.failed` |
 | «Подключить устройство» | tinted button with `qrcode` → F7 | | `device.link.title` (G2) |
-| «Выйти на других устройствах» | red centred row, footer → dialog → step-up → `POST /api/me/sessions/revoke` → capsule | `POST /api/me/sessions/revoke` | `sessions.revoke`, `sessions.footer`, `sessions.confirm`, `sessions.confirm.text`, `sessions.confirm.action`, `sessions.done`, `stepup.action.sessions_revoke` |
+| Ожидают подключения | a section, only while the person has live device links: one row per link, «Ссылка от {{created_at}} · истекает {{expires_at}}»; trailing «Отозвать» (and swipe) → `DELETE /api/me/device-links/{id}` → `204`, the row goes (`404 not_found`: used or expired meanwhile, the list is read again) | `GET /api/me/device-links` (`[{"id", "created_at", "expires_at"}]`), `DELETE /api/me/device-links/{id}` | `device.link.pending`, `device.link.pending.row`, `device.link.withdraw`, `device.link.withdrawn` (G2) |
 
-If G2 moves «Выйти на других устройствах» to «Где выполнен вход», the app moves it to F8 the same way.
+«Подключить устройство» and Ожидают подключения appear only with discovery's `device_links`. «Выйти на других
+устройствах» is not here any more: it lives in F8 (G2 moves it there on the web too).
 
 On the app-held path, «Добавить ключ входа» on this iPhone answers `passkeys.exists` (the app holds one key per hub); it
 is for adding a Passwords passkey on a built-in hub, and the web uses it for other devices.
@@ -566,8 +666,13 @@ States: loading (2 redacted rows), error (`ErrorState` + «Повторить»)
 | Name | text field (40), «Сохранить» in the nav bar, on when changed and not empty | `PATCH /api/me/passkeys/{id} {name}` | `passkeys.name`, `common.save`, `common.saved` |
 | «Удалить» | red button, off for the only passkey (with the footnote) → dialog → step-up → `DELETE /api/me/passkeys/{id}` → capsule | `DELETE /api/me/passkeys/{id}` | `common.delete`, `passkeys.last`, `passkeys.remove.confirm`, `passkeys.remove.text`, `passkeys.removed`, `stepup.action.passkey_remove` |
 
-Removing the app's own key on this iPhone signs this iPhone out of the hub too (the hub ends the other sessions, and
-this one has no key left): after the capsule, O7 with `ios.login.no_key`.
+`DELETE /api/me/passkeys/{id}` rotates the session: every other session of the person ends (the app on other iPhones
+included), and the answer `200 {"session": {…}}` carries this iPhone's new token, which the app stores at once.
+
+Removing the app's own key (the row whose `app` is set) needs its own words in the dialog: `ios.passkey.remove.app`
+(every iPhone of the person loses this sign-in key; this one stays signed in until the session ends; a device link
+connects them again). After it, the app deletes its local key for this hub; the next sign-in or step-up shows
+`ios.login.no_key`.
 
 ### F7 «Подключить устройство» (sheet)
 
@@ -576,11 +681,13 @@ this one has no key left): after the capsule, O7 with `ios.login.no_key`.
 
 | Step | Parts | Calls | Copy keys |
 |---|---|---|---|
-| (opening) | the sheet opens and issues the link at once; step-up first when the hub asks (it always does: G0) | step-up → issue a device link `(G0)` → `{url, expires_at}` | `stepup.action.device_link` (G2) |
-| link | text: open the code with the other device's camera, or send the link to it; the QR; the link (`CopyField`); «Отправить» (share sheet); the time left, counting down («Действует ещё 23 ч 59 мин»); footnote: single-use, adds a sign-in key for {{name}}; «Готово» | | `device.link.text`, `device.link.left`, `device.link.footnote` (G2), `invite.qr`, `invite.link`, `invite.share`, `common.done` |
-| expired | the QR dims; «Ссылка истекла»; tinted «Создать новую» → issue again | issue a device link `(G0)` | `device.link.expired`, `device.link.new` (G2) |
+| (opening) | the sheet opens and issues the link at once; the hub always asks for a step-up first | `POST /api/me/device-links` (`403 step_up_required` → G7) → `201 {"id", "url", "expires_at"}` | `stepup.action.device_link` (G2) |
+| link | text: open the code with the other device's camera, or send the link to it; the QR (`url`, `https://<hub>/join#t=…`); the link (`CopyField`); «Отправить» (share sheet); the time left until `expires_at` (24 h), counting down («Действует ещё 23 ч 59 мин»); footnote: single-use, adds a sign-in key for {{name}}; the URL is shown this once; «Готово» | | `device.link.text`, `device.link.left`, `device.link.footnote` (G2), `invite.qr`, `invite.link`, `invite.share`, `common.done` |
+| expired | the QR dims; «Ссылка истекла»; tinted «Создать новую» → issue again | `POST /api/me/device-links` | `device.link.expired`, `device.link.new` (G2) |
+| too many | `409 conflict`: five links are pending already; text and a button back to F5's Ожидают подключения to withdraw one | | `device.link.too_many` (G2) |
 
-Closing the sheet does not revoke the link (unless G0 says otherwise). Cancelling the step-up closes the sheet.
+Closing the sheet keeps the link: it stays in F5's Ожидают подключения until used, withdrawn or expired. Cancelling
+the step-up closes the sheet.
 
 ### F8 «Где выполнен вход»
 
@@ -588,12 +695,15 @@ Closing the sheet does not revoke the link (unless G0 says otherwise). Cancellin
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
-| A session | tile by kind: `iphone` for the app, `safari` for a browser (`laptopcomputer` for a desktop browser, from the label); the label built by the hub from the user agent ("Safari на iPhone", "AI Family Hub на iPhone"); subtitle «Это устройство» (bold, accent) for the current one, else «активность {{time}}» · «с {{date}}» | list own sessions `(G0)`: id, label, kind, created, last seen, current | `sessions.list.this`, `sessions.list.seen`, `sessions.list.since`, `sessions.kind.app`, `sessions.kind.browser` (G2) |
-| «Выйти» | trailing capsule button on every row but the current one → dialog «Выйти на «{{label}}»?» → (step-up if asked) → end one session `(G0)` → the row goes, capsule | end one own session `(G0)` | `sessions.list.signout`, `sessions.list.signout.confirm`, `sessions.list.signout.text`, `sessions.list.signout.done` (G2), `stepup.action.session_revoke` (G2) |
+| A session | tile by `kind` and `platform`: `iphone`/`ipad` for an app or a phone, `laptopcomputer` for Mac, Windows, Linux, ChromeOS, `globe` without a platform; the title built by the app from `client` and `platform` («AI Family Hub на iPhone», «Chrome на Mac»; without `client`: «Браузер на Mac» / «Приложение на iPhone»; `label` is the English fallback); subtitle «Это устройство» (bold, accent) for `current`, else «активность {{last_seen_at}}» · «с {{created_at}}» | `GET /api/me/sessions` → `[{"id", "kind": "app"\|"browser", "label", "client", "platform", "created_at", "last_seen_at", "expires_at", "current"}]`, current first, then the most recent | `sessions.list.this`, `sessions.list.seen`, `sessions.list.since`, `sessions.list.on`, `sessions.kind.app`, `sessions.kind.browser` (G2) |
+| «Выйти» | trailing capsule button on every row but the current one → dialog «Выйти на «{{title}}»?» → step-up (always, for another session) → `204`, the row goes, capsule; `404 not_found`: ended meanwhile, the list is read again | `DELETE /api/me/sessions/{id}` | `sessions.list.signout`, `sessions.list.signout.confirm`, `sessions.list.signout.text`, `sessions.list.signout.done`, `stepup.action.session_revoke` (G2) |
+| «Выйти на других устройствах» | red centred row under the list, with the footer → dialog → step-up → `200 {"session": {…}}`: this iPhone's new token, stored at once; every other session ends; the list is read again; capsule | `POST /api/me/sessions/revoke` | `sessions.revoke`, `sessions.footer`, `sessions.confirm`, `sessions.confirm.text`, `sessions.confirm.action`, `sessions.done`, `stepup.action.sessions_revoke` |
 | Footer | what a session is, and that a lost phone is cut off here | | `sessions.list.footer` (G2) |
 
-The current session is the app's own (its label names the app). States: loading (redacted), error (`ErrorState` +
-«Повторить»), offline. There is no empty state: the current session is always listed.
+The current session is the app's own; it has no «Выйти» here (F1's «Выйти» ends it: `POST /api/auth/logout`, or
+`DELETE /api/me/sessions/{id}` of the current one, both `204`). `last_seen_at` moves at most once a minute. States:
+loading (redacted), error (`ErrorState` + «Повторить»), offline. There is no empty state: the current session is
+always listed.
 
 ### F9 Язык
 
@@ -657,9 +767,9 @@ link, recovery, session end) get `audit.action.*` keys from G2.
 
 | Section | Row | Native | Calls | Copy keys |
 |---|---|---|---|---|
-| This hub | Название | value | discovery `(G0)` | `ios.hub.name` |
-| This hub | Адрес | value in monospace; context menu Copy | (saved with the hub) | `ios.hub.address`, `common.copy`, `common.copied` |
-| This hub | Версия | value («1.5.0») | discovery `(G0)` | `ios.hub.version` |
+| This hub | Название | value | `GET /.well-known/family-hub` (`name`) | `ios.hub.name` |
+| This hub | Адрес | value in monospace (`gatekeeper.public_url`, as saved); context menu Copy | (saved with the hub) | `ios.hub.address`, `common.copy`, `common.copied` |
+| This hub | Версия | value («1.5.0»: `version`, shown, never compared) | `GET /.well-known/family-hub` (`version`) | `ios.hub.version` |
 | This hub | «Открыть сайт хаба» | accent row → Safari at the hub's address | | `ios.hub.open_web` |
 | Хабы на этом iPhone | one row per saved hub: app-icon tile, name, address; a checkmark on the active one; a hub without a session says «Вход не выполнен» | | `ios.hub.hubs`, `ios.hub.signed_out` |
 | Хабы на этом iPhone | tap another hub | switch: the tabs, stacks, caches and badges of that hub; its O7 if it has no session | | |
@@ -685,7 +795,7 @@ Sign out of the active hub is F1's «Выйти» (one home per function).
 
 | Section | Row | Native | Calls | Copy keys |
 |---|---|---|---|---|
-| Семьи | a family | tile `person.2.fill` on a colour hashed from its id; name; subtitle «n человек · n сервисов · с {{date}}» → A3 | `GET /api/admin/accounts` | `admin.families`, `admin.family.people`, `admin.family.services`, `admin.family.since` |
+| Семьи | a family | tile `person.2.fill` on a colour hashed from its id; name; subtitle «n человек · n сервисов · с {{date}}» → A3 | `GET /api/admin/accounts` (with recovery on, each row adds `"owners": [{"id", "name", "recovery"}]`: the non-superadmin owners, oldest first) | `admin.families`, `admin.family.people`, `admin.family.services`, `admin.family.since` |
 | Семьи | «Создать семью» | accent row with `plus` tile → A2 | | `admin.family.create` |
 | Семьи | footer | | | `admin.families.footer` |
 | Модули | a module | 44 pt module tile; name; subtitle with a dot: alert words or the state, «v{{version}}», «в n семьях» → A6 | `GET /api/admin/modules`, `GET /api/admin/alerts` | `admin.modules`, `module.state.*`, `admin.module.down`, `admin.module.alerts`, `admin.module.enabled_in` |
@@ -716,7 +826,7 @@ never sees the tab; a deep link into it → G6.
 |---|---|---|---|---|
 | Facts | Люди [n], Сервисов включено [n], Создана [date] | (from the list) | `admin.family.people.title`, `admin.family.services.title`, `admin.family.created_at` | |
 | Privacy line | footnote | | `admin.family.private` | |
-| «Восстановить доступ владельцу» | accent row → F4 for the family's owner | issue a recovery link for the family's owner `(G0)` | `recovery.owner` (G2) | not your own family |
+| Владельцы | one row per entry of the row's `owners`: avatar, name, and with a live link («Ссылка восстановления · истекает {{time}}», from its `recovery`); accent «Восстановить доступ» → F4 for that owner | `POST` / `DELETE /api/admin/owners/{id}/recovery` (F4) | `recovery.owners`, `recovery.owner`, `recovery.pending` (G2) | discovery's `recovery` on; `owners` not empty (your own family lists only co-owners, since the superadmin is not listed; your own members are recovered from F3) |
 | Own family | footnote instead of the delete | | `admin.family.own` | your own family |
 | Delete | type the name, then destructive «Удалить семью и все её данные» → step-up → `DELETE /api/admin/accounts/{id} {confirm}` → capsule | `DELETE /api/admin/accounts/{id}` | `admin.family.delete.type`, `admin.family.delete`, `admin.family.deleted`, `stepup.action.family_delete` | not your own family |
 
@@ -793,8 +903,9 @@ tinted button back to Управление), offline.
 - **Web:** `RemoveSheet`. Title `module.remove`.
 - Text `module.remove.text`; Данные модуля: a single checkmark list with nothing picked: «Оставить данные»
   (`module.remove.keep`, `module.remove.keep.text`) / «Стереть данные» (`module.remove.wipe`,
-  `module.remove.wipe.text`); destructive filled `module.remove.button` / `module.remove.button.wipe`, off until a choice → step-up → `DELETE
-  /api/admin/modules/{id}?data=keep|wipe` → A10; success → capsule `module.removed`, back to A1.
+  `module.remove.wipe.text`); destructive filled `module.remove.button` / `module.remove.button.wipe`, off until a
+  choice → step-up → `DELETE /api/admin/modules/{id}?data=keep|wipe` → A10; success → capsule `module.removed`, back
+  to A1.
   `module.remove.data`, `stepup.action.remove`.
 
 ### A10 A job (sheet, or in place on A4 and A5)
@@ -845,16 +956,65 @@ F11's page with the admin scope: `GET /api/admin/audit`, title `audit.admin.titl
 | G1 | Loading | a screen's first read | redacted rows after 150 ms; nothing before | | |
 | G2 | Device offline | the system reports no network | a banner under the nav bar on every tab; the content dims and stops taking taps; onboarding and O7 show it full screen | waits; retries the moment the network is back | `ios.offline.device.title`, `ios.offline.device.text` |
 | G3 | Hub unreachable | the network is there but the hub does not answer (network error, or a proxy's HTML 502–504/52x/530) | the same banner (or full screen before anything is cached: O3, O7, the first launch) | «Повторить»; retries at 2, 5, 10 s, then every 30 s, at once on a network change and when the app comes back to the foreground; when back, everything on screen is read again | `offline.title`, `offline.text`, `offline.retry` |
-| G4 | Hub too old | discovery `(G0)` says the hub's API level is below the app's minimum, or the hub has no discovery document | full screen for that hub (O3 for a new link; instead of the tabs for a saved hub) | the hub's address and version; «Повторить»; «Другой хаб» when others are saved | `ios.hub.too_old.title`, `ios.hub.too_old.text`, `offline.retry`, `ios.login.other_hub` |
-| G4b | App too old | discovery says the hub needs a newer app | the same place | «Открыть App Store» | `ios.app.too_old.title`, `ios.app.too_old.text`, `ios.app.update` |
-| G5 | Signed out | no session for the active hub: after «Выйти», a removed passkey, or `401 no_session` from any call | O7 for that hub, full screen over the tabs; after `401` with a session before, the capsule «Сеанс истёк — войдите снова» | sign in; then back to the same screen (the web's `next`) | `session.expired`, `error.no_session`, O7's keys |
-| G6 | No access | a superadmin-only screen reached by someone else (a deep link; a lost role); a family-owner screen reached by a member (F12) | the screen's place: `ContentUnavailableView` | «На главную» → C1 | `noaccess.title`, `noaccess.text`, `error.forbidden`, `common.home` |
+| G4 | Hub too old | §8.2: discovery answers `404`, or `api_level` or `gatekeeper.native_level` is below the app's minimum | full screen for that hub (O3 for a new link; instead of the tabs for a saved hub) | the hub's address and `version`; «Повторить»; «Другой хаб» when others are saved | `ios.hub.too_old.title`, `ios.hub.too_old.text`, `offline.retry`, `ios.login.other_hub` |
+| G4b | App too old | §8.2: `api_level` or `gatekeeper.native_level` is above the highest level this app knows | the same place | «Открыть App Store»; «Другой хаб» | `ios.app.too_old.title`, `ios.app.too_old.text`, `ios.app.update` |
+| G4c | App not allowed here | §8.2: `gatekeeper.native_sessions` is `false` (the operator has not switched native sessions on) | the same place | the hub's website in Safari; «Другой хаб» | `ios.hub.not_allowed.title`, `ios.hub.not_allowed.text`, `ios.hub.open_web` |
+| G5 | Signed out | no session for the active hub: after «Выйти», after the session's 12 h idle or 7 days, after the person's sessions were ended elsewhere, or `401 no_session` from any call | with a session before: the sign-in ceremony starts at once (one system prompt: the passkey sheet or Face ID), then the failed request runs once more; cancelled or failed → O7 for that hub, full screen over the tabs, with the capsule «Сеанс истёк — войдите снова». Without a session: O7 | sign in; then back to the same screen (the web's `next`) | `session.expired`, `error.no_session`, O7's keys |
+| G6 | No access | a superadmin-only screen reached by someone else (a lost role while it is open); a family-owner screen reached by a member (F12); `403 forbidden` on a screen's first read | the screen's place: `ContentUnavailableView` | «На главную» → C1 | `noaccess.title`, `noaccess.text`, `error.forbidden`, `common.home` |
 | G6b | Access ended | `403 access_ended` (only with a permission catalog) | O7's footnote | ask the owner | `login.ended`, `error.access_ended` |
 | G7 | Step-up | `403 step_up_required` | the system prompt (§1.4) | the action runs once more; cancel drops it | `stepup.text`, `stepup.action.*`, `stepup.failed`, `error.step_up_required` |
-| G8 | Not found | a link to a page that does not exist (an unknown path in a `familyhub://` link) | `ContentUnavailableView` | «На главную» | `notfound.title`, `common.home` |
-| G9 | Errors | any other API error | where the web shows it: under the field, in the sheet, or as an alert (§1.1) | | `error.<code>`: `conflict`, `forbidden`, `generic`, `internal`, `invalid`, `module_off`, `no_session`, `not_found`, `offline`, `rate_limited`, `step_up_required`, `upstream`; title `error.title` |
+| G8 | Not found | the destination is gone (a module, a service, a person removed while its page was open) | `ContentUnavailableView` | «На главную» | `notfound.title`, `common.home` |
+| G9 | Errors | any other API error | §8.1 | | `error.<code>`; title `error.title` |
 
-Order when several apply: G2 → G3 → G4/G4b → G5 → the screen's own states.
+Order when several apply: G2 → G3 → G4/G4b/G4c → G5 → the screen's own states.
+
+### 8.1 Errors (N "What a native client must handle")
+
+| Code | Status | The app does | Where | Copy keys |
+|---|---|---|---|---|
+| `no_session` | 401 | G5: sign in again (one system prompt), then repeat the request once | everywhere | `session.expired` |
+| `step_up_required` | 403 | G7: `stepup/begin`, the prompt, `stepup/finish`, then repeat the request once | every step-up write | `stepup.*` |
+| `forbidden` | 403 | stop; on a first read G6, on an action an alert. (A missing CSRF header also answers it: a client bug, logged) | everywhere | `error.forbidden` |
+| `access_ended` | 403 | at sign-in: the term has ended; ask the owner | O7 | `login.ended` |
+| `recovery_refused` | 403 | explain under the button; no retry | F4 | `error.recovery_refused` (G2) |
+| `module_off` | 403 | a sign-in to a switched-off service | C2 | `error.module_off` |
+| `not_found` | 404 | for a one-time link: the dead-link state, «this link is not valid any more»; for a device or recovery link withdrawn meanwhile, a session ended meanwhile: refresh the list; otherwise refresh the screen, G8 if the thing is gone | O3–O6, F4, F5, F8, A3, A6 | `onboarding.invalid`, `onboarding.invalid.join`, `error.not_found` |
+| `conflict` | 409 | the hub's message says what: a passkey already registered (`onboarding.passkey.exists`, `passkeys.exists`), the last passkey, five device links pending (`device.link.too_many`) | O4–O6, F5, F6, F7 | `error.conflict` and those |
+| `invalid` | 400 | for a ceremony: start it again from `begin`; otherwise the message names the field | O4–O7, F5, forms | `onboarding.passkey.failed`, `login.failed`, `error.invalid` |
+| `rate_limited` | 429 | wait `Retry-After` seconds (the button stays off, 60 s without the header) | O3, O7, step-ups, ceremonies | `error.rate_limited` |
+| `upstream` | 502 | a module failed; the body may name `module` and `reason` (F12's `delete.upstream`, `delete.not_deployed`) | C2, C3, F12, A5–A10 | `error.upstream` |
+| `internal` | 500 | "something went wrong" | everywhere | `error.internal` |
+| not JSON, or no answer | any | the hub is unreachable (a proxy's error page counts): G3 | everywhere | `offline.*` |
+
+### 8.2 Discovery and the level rules
+
+`GET /.well-known/family-hub` (no session, `GET` only, `Cache-Control: no-store`), read in O3 for every new link, in O7,
+and when a saved hub becomes active or the app comes to the foreground after a while:
+
+```json
+{"name": "Family Hub", "version": "1.5.0", "api_level": 1,
+ "gatekeeper": {"native_level": 1, "public_url": "https://hub.example.org", "rp_id": "hub.example.org",
+   "csrf_header": "X-Family-Hub", "session_scheme": "Session", "native_sessions": true, "device_links": true,
+   "recovery": true},
+ "app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id0000000000"}}
+```
+
+| Field | The app uses it for |
+|---|---|
+| `name` | O7's title, S1, F1's Хаб row |
+| `version` | S1, G4's text; shown, never compared |
+| `api_level`, `gatekeeper.native_level` | the level rules below; the app has a minimum and a maximum for each (`1` and `1` in the first release) |
+| `gatekeeper.public_url` | the origin: a link's origin must equal it (O3); the app authenticator's `clientDataJSON` origin; the saved address |
+| `gatekeeper.rp_id` | which sign-in path (O8): a built-in domain → the platform passkey API; else the app's key |
+| `gatekeeper.csrf_header` | the header sent with `1` on every write |
+| `gatekeeper.session_scheme` | `Session` in `Authorization` |
+| `gatekeeper.native_sessions` | `false` → G4c |
+| `gatekeeper.device_links`, `gatekeeper.recovery` | show or hide those features (§1.5) |
+| `app` | not used by the app (it is for the web's «Открыть в приложении») |
+
+Rules, in order: `404` → G4 "too old" (a hub from before v0.5.0); any other answer that is not this document (an HTML
+page, a redirect, another JSON) → `ios.link.not_hub`; a level below the app's minimum → G4; a level above the app's
+maximum → G4b; `native_sessions: false` → G4c; the link's origin is not `public_url` → refused (`ios.link.mismatch`).
 
 ## 9. Copy
 
@@ -880,6 +1040,14 @@ come in L2.
 | `ios.link.hub` | Hub {{hub}} | Хаб {{hub}} |
 | `ios.link.not_hub.title` | This isn't a Family Hub | Это не Family Hub |
 | `ios.link.not_hub.text` | The link leads to {{address}}, which doesn't answer as a Family Hub. | Ссылка ведёт на {{address}}, но там нет Family Hub. |
+| `ios.link.mismatch` | The link's address doesn't match the hub it leads to, so the app won't open it. | Адрес ссылки не совпадает с адресом хаба, поэтому приложение её не откроет. |
+| `ios.paste.title` | Paste the Link | Вставьте ссылку |
+| `ios.paste.title.invite` | Paste the Invite | Вставьте приглашение |
+| `ios.paste.title.device` | Paste the Sign-In Link | Вставьте ссылку для входа |
+| `ios.paste.title.recovery` | Paste the Recovery Link | Вставьте ссылку восстановления |
+| `ios.paste.text` | The hub's page copied the link for you. Tap Paste. | Страница хаба уже скопировала ссылку. Нажмите «Вставить». |
+| `ios.paste.not_link` | That isn't a Family Hub link. Copy the link on the hub's page again. | Это не ссылка Family Hub. Скопируйте ссылку на странице хаба ещё раз. |
+| `ios.paste.other_hub` | That link is for another hub, {{hub}}. | Эта ссылка от другого хаба: {{hub}}. |
 | `ios.link.setup.title` | Set up the hub in Safari | Настройте хаб в Safari |
 | `ios.link.setup.text` | A new hub's first run happens on its website. When you're done, connect this iPhone under Family → Passkeys. | Первый запуск нового хаба проходит на его сайте. Потом подключите этот iPhone: Семья → Ключи входа. |
 | `ios.link.open_safari` | Open in Safari | Открыть в Safari |
@@ -907,6 +1075,9 @@ come in L2.
 | `ios.app.too_old.title` | Update the app | Обновите приложение |
 | `ios.app.too_old.text` | This hub is newer than the app. Update Family Hub in the App Store. | Хаб новее приложения. Обновите Family Hub в App Store. |
 | `ios.app.update` | Open the App Store | Открыть App Store |
+| `ios.hub.not_allowed.title` | This hub doesn't allow the app | Этот хаб не принимает приложение |
+| `ios.hub.not_allowed.text` | Its administrator hasn't switched on sign-in from apps. Use the hub's website, or ask them to switch it on. | Администратор не включил вход из приложений. Пользуйтесь сайтом хаба или попросите его включить вход. |
+| `ios.passkey.remove.app` | Every iPhone of yours loses this key. This one stays signed in until the session ends; a device link connects them again. | Этот ключ пропадёт на всех ваших iPhone. Здесь вход сохранится до конца сеанса; снова подключить их поможет ссылка для входа. |
 | `ios.offline.device.title` | No internet connection | Нет подключения к интернету |
 | `ios.offline.device.text` | Connect to Wi-Fi or mobile data. The app reconnects by itself. | Подключитесь к Wi-Fi или мобильной сети. Приложение переподключится само. |
 | `ios.language.footer` | The app's language is chosen in the iPhone's Settings. | Язык приложения выбирается в Настройках iPhone. |
@@ -942,7 +1113,15 @@ These texts are the same on the web and in the app, so they belong to the gateke
 | `onboarding.welcome.recovery.title` / `.text` | Восстановление доступа к семье {{family}} · the consequences, as `recovery.text` |
 | `onboarding.done.device`, `onboarding.done.recovery` | Готово: это устройство подключено · Доступ восстановлен |
 | `stepup.action.device_link`, `stepup.action.recovery`, `stepup.action.session_revoke` | подключить устройство · восстановить доступ {{name}} · завершить вход на другом устройстве |
-| `audit.action.<G1's actions>` | the words of G1's new audit actions (device link issued/used, recovery issued/used, a session ended) |
+| `sessions.list.on` | {{client}} на {{platform}} (and the "Браузер/Приложение на {{platform}}" forms) |
+| `device.link.pending`, `device.link.pending.row` | Ожидают подключения · Ссылка от {{date}} · истекает {{time}} |
+| `device.link.withdraw`, `device.link.withdrawn` | Отозвать · Ссылка отозвана |
+| `device.link.too_many` | Уже есть пять неиспользованных ссылок. Отзовите одну из них. |
+| `recovery.pending` | Ссылка восстановления · истекает {{time}} (with «создал(а) {{name}}» in F4) |
+| `recovery.withdraw`, `recovery.withdraw.confirm`, `recovery.withdrawn`, `recovery.new` | Отозвать ссылку · Отозвать ссылку восстановления для {{name}}? · Ссылка отозвана · Создать новую |
+| `recovery.owners` | Владельцы (A3's section) |
+| `error.recovery_refused` | Восстановить доступ этому человеку нельзя: себе, администратору хаба и тому, чей доступ закрыт, — нельзя никогда, а владельцу — только администратору хаба или другому владельцу. |
+| `audit.action.*` of v0.5.0 | `auth.device-link.create`, `auth.device-link.revoke`, `auth.device`, `auth.session.revoke`, `account.recovery.create`, `account.recovery.revoke`, `auth.recover`, `admin.issue-link` |
 
 ### 9.3 Web keys whose meaning shifts
 
@@ -964,7 +1143,7 @@ Every route of `DESIGN.md` §2.2 and every route the web's router has (`gatekeep
 |---|---|---|---|---|---|
 | `/login?next=` | yes | yes | anyone | O7 (full screen); `next` = return to the same screen | §3 O7, G5 |
 | `/setup#t=` | yes | yes | the first superadmin | **web only**: Safari | §3 O9 |
-| `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2) | O3 → O4 / O5 / O6 | §3 |
+| `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2: the same path for every one-time link) | O3 → O4 / O5 / O6, reached by a universal link (built-in domains), the QR scanner or a paste (O2b) | §3 |
 | `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs inside the in-app browser of C4 | §3 O9, §4 C4 |
 | `/` | yes | yes (→ `/connect`) | everyone | C1 | §4 |
 | `/connect` | yes | yes | everyone | C1 | §4 C1 |
@@ -1004,7 +1183,7 @@ The families "page" is not a route: it is the Семьи section of `/admin` wit
 | You, people, invites, invite sheet with QR/share, revoke invite, remove member | `/account` | F1, F2, F3 | §5 |
 | Co-owner invites `{coOwners}` | `/account` invite sheet | F2 | §5 |
 | Permission catalog: access, term, extend, end (`MemberSheet`) | `/account` | F3 (not in Family Hub) | §5, §1.5 |
-| Passkeys: list, rename, remove, add; sign out other devices | `/account/passkeys` | F5, F6 | §5 |
+| Passkeys: list, rename, remove, add; sign out other devices | `/account/passkeys` | F5, F6; sign out other devices: F8 | §5 |
 | Language | `/account/language` | F9 | §5 |
 | Appearance | `/account/appearance` | F10 | §5 |
 | Family log / my log, entry detail, paging | `/account/audit` | F11 | §5 |
@@ -1026,7 +1205,7 @@ The families "page" is not a route: it is the Семьи section of `/admin` wit
 | **New:** «Подключить устройство» | (G2) | F7, O5 | §5, §3 |
 | **New:** «Где выполнен вход» | (G2) | F8 | §5 |
 | **New:** «Восстановить доступ», the notice | (G2) | F3, F4, A3, O6, O10 | §5, §3, §7 |
-| **New, app only:** link-first onboarding, QR scanner, the hub switcher, hub info | — | O1–O3, S1, S3 | §3, §6 |
+| **New, app only:** link-first onboarding, QR scanner, pasting a copied link, the hub switcher, hub info, discovery states | — | O1–O3 (O2b), S1, S3, G4–G4c | §3, §6, §8 |
 
 **Left to the web on purpose:** `/setup` and `/consent`. Nothing else.
 
@@ -1037,7 +1216,7 @@ Every call the web makes, and the native screens that make it.
 | Call | Screens |
 |---|---|
 | `POST /api/auth/token` | O3 |
-| `POST /api/auth/register/begin`, `…/finish` | O4 (O5, O6 through G0's redeem calls, if G0 reuses them) |
+| `POST /api/auth/register/begin`, `…/finish` (`"session_transport": "header"`) | O4, O5, O6 |
 | `POST /api/auth/login/begin`, `…/finish` | O7 |
 | `POST /api/auth/stepup/begin`, `…/finish` | G7 (every step-up) |
 | `POST /api/auth/logout` | F1 «Выйти», S3 |
@@ -1046,7 +1225,7 @@ Every call the web makes, and the native screens that make it.
 | `POST /api/me/passkeys/begin`, `…/finish` | F5 |
 | `PATCH /api/me/passkeys/{id}` | F6 |
 | `DELETE /api/me/passkeys/{id}` | F6 |
-| `POST /api/me/sessions/revoke` | F5 (or F8, after G2) |
+| `POST /api/me/sessions/revoke` (answers a new token) | F8 |
 | `GET /api/account` | C1, C2, F1, F3, F12, badges |
 | `DELETE /api/account` | F12 |
 | `POST /api/account/invites` | F2 |
@@ -1081,13 +1260,17 @@ Every call the web makes, and the native screens that make it.
 | `POST /api/admin/alerts/telegram/test` | A11 |
 | `GET /api/oauth/txn/{txn}`, `POST …/approve`, `…/deny` | none (consent: web only) |
 | `/oauth/*`, `/.well-known/oauth-*`, `/mcp/{id}` | none (the assistants' endpoints) |
-| `(G0)` discovery `GET /.well-known/family-hub` | O3, O7, S1, G4 |
-| `(G0)` native session transport (the token from the finish calls; the `Authorization` scheme) | every call |
-| `(G0)` token info for `device` and `recovery` | O3 |
-| `(G0)` issue a device link; redeem it | F7; O5 |
-| `(G0)` issue a recovery link (a member; an owner by a co-owner; an owner by the superadmin); redeem it | F4 (from F3, A3); O6 |
-| `(G0)` read and acknowledge the recovery notice | O10 |
-| `(G0)` list own sessions; end one | F8 |
+| **New in v0.5.0 (N):** | |
+| `GET /.well-known/family-hub` (discovery) | O3, O7, S1, F1, G4–G4c, §1.5 |
+| `Authorization: Session <token>`; `"session_transport": "header"` on `login/finish` and `register/finish`; the `session` object | every call; O4–O7 |
+| `POST /api/auth/token` answers for `device` (`name`, `account_name`) and `recovery` (+ `issued_by`) | O3, O5, O6 |
+| `GET /api/me/sessions`; `DELETE /api/me/sessions/{id}` | F1 (count), F8 |
+| `POST /api/me/device-links`; `GET /api/me/device-links`; `DELETE /api/me/device-links/{id}` | F7; F5 |
+| `POST` / `DELETE /api/account/members/{id}/recovery`; `members[].recovery` of `GET /api/account` | F4 (from F3); F1, F3 |
+| `POST` / `DELETE /api/admin/owners/{id}/recovery`; `owners[]` of `GET /api/admin/accounts` | F4 (from A3); A1, A3 |
+| `recovery_notice` of `GET /api/me`; `DELETE /api/me/recovery-notice` | O10 |
+| the `app` field of `GET /api/me/passkeys` rows | F5, F6 |
+| rotations: `POST /api/me/sessions/revoke` and `DELETE /api/me/passkeys/{id}` answer `{"session"}` | F8, F6 |
 
 ## 11. Decisions made here, and open questions
 
@@ -1104,34 +1287,47 @@ Decisions this file makes that the plan did not (each small; the coordinator may
    signs out (§3.1).
 8. **Removing a hub keeps the app-held key** in the iCloud Keychain; **«Удалить всё» deletes it** (S3, F13).
 9. **A person sheet exists in the app without a permission catalog** (F3), to host «Восстановить доступ».
-10. **An "app too old" state** (G4b) besides "hub too old", read from the same discovery document.
+10. **An "app too old" state** (G4b) besides "hub too old": a discovery level above the highest the app knows. Discovery
+    has no field for it; NATIVE.md's levels grow only on a breaking change, so a higher level means this app may break.
 11. **O1 offers built-in hubs and hubs found in the iCloud Keychain** («У меня уже есть вход», «Ваши хабы»), so a
-    member of a built-in hub, or a person on a new iPhone, signs in without a link.
+    member of a built-in hub, or a person on a new iPhone, signs in without a link; and a paste control for a link
+    copied by hand.
+12. **A setup link read by the scanner is handed to Safari unchanged** (O2, O9): the app never parses or keeps it.
+13. **On `401 no_session` the app signs in again at once** (one system prompt) and repeats the request (G5), and shows
+    O7 only when that is cancelled or fails.
 
-Open questions and dependencies:
+Open:
 
-- **Q1 (S0, G0; loud):** `/consent` runs in the in-app browser, which has no hub session, so the person must sign in
-  there with a passkey the browser can use. On a built-in domain that is the Passwords passkey. On any other hub, a
-  person who joined through the app has only the app's own key, which Safari and SFSafariViewController cannot use, so
-  they cannot finish connecting ChatGPT or Claude (on the phone or on a computer). Options:
+- **Q1 (with the owner, undecided; loud):** `/consent` runs in the in-app browser, which has no hub session, so the
+  person must sign in there with a passkey the browser can use. On a built-in domain that is the Passwords passkey. On
+  any other hub, a person who joined through the app has only the app's own key, which Safari and
+  SFSafariViewController cannot use, so they cannot finish connecting ChatGPT or Claude (on the phone or on a
+  computer). Options:
+  - **recommended:** a one-time browser passkey through a device link opened in the in-app browser (C4's
+    «Подготовить браузер»: `POST /api/me/device-links` with step-up, then the link's `url` in the in-app browser,
+    where `/join` saves a Passwords passkey for the same person). It needs nothing new on the hub, works whichever
+    browser S0 picks, and the passkey then also serves Safari and the person's Mac;
   - make the app a passkey provider (a Credential Provider Extension, as password managers are), so Safari and nearby
-    devices can use its keys;
-  - a one-time handoff from the app's session to a browser session `(G0)`, possible only if WKWebView wins S0 (the app
-    sets the cookie);
-  - tell the person to add a browser passkey with «Подключить устройство» opened in Safari (the weakest).
-- **Q2 (G2; loud):** `MemberSheet` renders only with a permission catalog, which Family Hub has not, so the web needs a
-  no-catalog person sheet (or another entry) for «Восстановить доступ» (F3).
-- **Q3 (G0):** how the app knows the hub's people options (co-owners, catalog, «Удалить всё»): a discovery field, or
-  fixed Family Hub values (this file assumes the latter, §1.5). Also whether a person is the superadmin (to hide
-  «Восстановить доступ» for them in F3).
-- **Q4 (G0):** whether open device and recovery links are listed (and revocable), and whether closing F7 revokes its
-  link.
-- **Q5 (K4; loud):** module icons are PNGs now (`icon.png`, served by `GET /api/account/icons/{id}?v=<hash>`, per
-  `DESIGN.md` §3.1), not the SVG subset K4 plans to render. The app loads the picture and falls back to the blocks
-  tile; K4's SVG renderer looks unnecessary.
-- **Q6 (G2):** where «Выйти на других устройствах» lives once «Где выполнен вход» exists (F5 or F8).
-- **Q7 (H1):** whether the AASA claims `/connect` (so a module's "connect it in the Family Hub" link opens C2 in the
-  app) or only `/join` and the link paths. This file maps `/connect#<id>` either way.
+    devices can use its keys (large; a new extension and its review);
+  - a handoff from the app's session to a browser session: nothing in v0.5.0 provides it, and it would need WKWebView.
+
+Settled by `docs/NATIVE.md` and the coordinator (kept for the record):
+
+- **Q2 → G2:** `MemberSheet` renders only with a permission catalog; G2 gives Family Hub's web a no-catalog person
+  sheet for «Восстановить доступ», and F3 mirrors it.
+- **Q3 → fixed values:** discovery carries `device_links`, `recovery` and `native_sessions` (§1.5), but no co-owner,
+  catalog or «Удалить всё» flags, so the app keeps Family Hub's fixed values. Whether a person is the superadmin is not
+  sent either: a refused recovery answers `403 recovery_refused`.
+- **Q4 → listed and withdrawable:** device links via `GET` / `DELETE /api/me/device-links` (at most 5 pending; F5);
+  recovery links on the member rows (`recovery`) and the admin's `owners` rows, withdrawn with `DELETE …/recovery`
+  (F4); closing F7 keeps the link.
+- **Q5 → PNG icons:** module icons are PNGs (`GET /api/account/icons`, `GET /api/account/icons/{id}?v=<hash>`); K4 is
+  folded into K1 (the icons API and its cache) and A2 (the tile view).
+- **Q6 → F8:** «Выйти на других устройствах» lives in «Где выполнен вход» (G2 moves it on the web too).
+- **Q7 → `/join` only:** the AASA claims `/join` alone; `/connect` is not claimed, so a module's "connect it in the
+  Family Hub" link opens the website. Inside the app, `/connect#<id>` still maps to C2.
+- **Links:** every one-time link is `/join#t=`; `familyhub://open?hub=<origin>[&kind=…]` never carries a token (§3.1,
+  O2b).
 
 Things `DESIGN.md` does not describe that the web has (for the coordinator):
 
