@@ -68,6 +68,8 @@ npm --prefix web ci && npm --prefix web test
 Integration tests, the web smoke test and the module kit are described in [docs/TESTING.md](docs/TESTING.md). The web
 app's design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
+The native iPhone app lives in [ios/](ios/README.md); it is built and tested on a Mac, not in CI.
+
 ## License
 
 [MIT](LICENSE).

@@ -1,0 +1,11 @@
+// The built-in domains for every build of the app target (project.yml, configFiles). The committed placeholders come
+// first; the gitignored local file, when present, overrides them.
+#include "Domains.example.xcconfig"
+#include? "Domains.xcconfig"
+
+// Associated Domains cannot drop an empty array entry, so there is one entitlements file per number of domains:
+// FamilyHub/FamilyHub-1.entitlements and FamilyHub/FamilyHub-2.entitlements. FH_BUILTIN_DOMAIN_COUNT is 1 when the
+// second slot is empty (FH_SLOT2_EMPTY_ is the only name the lookup can hit then) and 2 otherwise.
+FH_SLOT2_EMPTY_ = 1
+FH_BUILTIN_DOMAIN_COUNT = $(FH_SLOT2_EMPTY_$(FH_BUILTIN_DOMAIN_2):default=2)
+CODE_SIGN_ENTITLEMENTS = FamilyHub/FamilyHub-$(FH_BUILTIN_DOMAIN_COUNT).entitlements

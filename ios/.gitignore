@@ -1,0 +1,29 @@
+# The iOS app (ios/README.md).
+
+# The real built-in domains are the operator's own: only the example file is committed.
+/signing/Domains.xcconfig
+
+# Generated Xcode project: XcodeGen builds it from project.yml.
+*.xcodeproj/
+*.xcworkspace/
+
+# Build output and caches
+/build/
+.build/
+.swiftpm/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM/
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+
+# Secrets never live in this repository
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.key
+*.pem

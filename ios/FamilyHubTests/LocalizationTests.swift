@@ -1,0 +1,158 @@
+import Foundation
+import Testing
+@testable import FamilyHub
+
+/// The 14 languages of the app: the catalogues declare them all, English and Russian are complete, and every
+/// translation that exists is finished, has its language's plural forms and keeps the source's placeholders.
+@Suite("Localization")
+struct LocalizationTests {
+    /// Every language besides English, the source.
+    static let languages = ["ru", "uk", "de", "pl", "es", "fr", "it", "pt-BR", "nl", "tr", "ar", "zh-Hans", "zh-Hant"]
+
+    /// The app's strings are written in English and Russian from the first build.
+    static let writtenLanguages = ["ru"]
+
+    /// THE FLAG: while it is true, the 12 languages besides English and Russian may lack translations (whatever they
+    /// have must still pass every check). The translation package (L2) fills them and deletes this flag, so that from
+    /// then on all 14 languages must be complete.
+    static let untranslatedLanguagesAllowed = true
+
+    static var requiredLanguages: [String] {
+        untranslatedLanguagesAllowed ? writtenLanguages : languages
+    }
+
+    static var optionalLanguages: [String] {
+        languages.filter { !requiredLanguages.contains($0) }
+    }
+
+    /// A source catalogue, read from the repository: the app bundle holds only the compiled tables.
+    static func catalogue(_ name: String) throws -> CatalogueCheck.Entries {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "FamilyHub/Resources/\(name).xcstrings")
+        return try CatalogueCheck.entries(Data(contentsOf: url))
+    }
+
+    // MARK: The app's catalogues
+
+    @Test(arguments: ["Localizable", "InfoPlist"])
+    func everyStringIsTranslated(table: String) throws {
+        let strings = try Self.catalogue(table)
+        #expect(!strings.isEmpty)
+        let problems = CatalogueCheck.completeness(strings, required: Self.requiredLanguages,
+                                                   optional: Self.optionalLanguages)
+        #expect(problems.isEmpty, "\(problems.count) problems: \(problems.prefix(20))")
+    }
+
+    @Test(arguments: ["Localizable", "InfoPlist"])
+    func pluralFormsFollowEachLanguage(table: String) throws {
+        let problems = CatalogueCheck.pluralForms(try Self.catalogue(table))
+        #expect(problems.isEmpty, "\(problems)")
+    }
+
+    @Test(arguments: ["Localizable", "InfoPlist"])
+    func translationsKeepTheirPlaceholders(table: String) throws {
+        let problems = CatalogueCheck.placeholders(try Self.catalogue(table))
+        #expect(problems.isEmpty, "\(problems)")
+    }
+
+    /// The display name declares all 14 languages (each gets its `.lproj`, so iOS offers the app in it) and stays
+    /// "Family Hub" in every one of them.
+    @Test func theDisplayNameIsFamilyHubInEveryLanguage() throws {
+        let entry = try #require(try Self.catalogue("InfoPlist")["CFBundleDisplayName"])
+        let localizations = try #require(entry["localizations"] as? [String: Any])
+        #expect(Set(localizations.keys) == Set(["en"] + Self.languages))
+        for language in ["en"] + Self.languages {
+            let value = CatalogueCheck.units(localizations[language])[""]?["value"] as? String
+            #expect(value == "Family Hub", "\(language)")
+        }
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Family Hub")
+    }
+
+    @Test func theAppBundleHasEveryLanguage() {
+        let bundled = Set(Bundle.main.localizations)
+        #expect(bundled.isSuperset(of: ["en"] + Self.languages), "\(bundled.sorted())")
+    }
+
+    @Test func usageStringsAreWritten() throws {
+        let strings = try Self.catalogue("InfoPlist")
+        for key in ["NSFaceIDUsageDescription", "NSCameraUsageDescription"] {
+            let localizations = try #require(strings[key]?["localizations"] as? [String: Any], "\(key)")
+            for language in ["en"] + Self.writtenLanguages {
+                let value = CatalogueCheck.units(localizations[language])[""]?["value"] as? String ?? ""
+                #expect(!value.isEmpty, "\(key) [\(language)]")
+            }
+            // The catalogue's English matches the Info.plist's own text, which iOS shows without a translation.
+            let english = CatalogueCheck.units(localizations["en"])[""]?["value"] as? String
+            #expect(Bundle.main.object(forInfoDictionaryKey: key) as? String == english, "\(key)")
+        }
+    }
+
+    @Test func russianResolvesAtRuntime() {
+        var resource = LocalizedStringResource("Signing in to your hub comes in the next build.")
+        resource.locale = Locale(identifier: "ru_RU")
+        #expect(String(localized: resource) == "Вход в ваш хаб появится в следующей сборке.")
+        resource.locale = Locale(identifier: "de_DE")
+        #expect(String(localized: resource) == "Signing in to your hub comes in the next build.")
+    }
+
+    // MARK: The checks themselves, on small broken catalogues
+
+    static func fixture(_ json: String) throws -> CatalogueCheck.Entries {
+        try CatalogueCheck.entries(Data(json.utf8))
+    }
+
+    static func plain(_ value: String, state: String = "translated") -> String {
+        #"{ "stringUnit" : { "state" : "\#(state)", "value" : "\#(value)" } }"#
+    }
+
+    @Test func completenessCatchesMissingAndUnfinishedStrings() throws {
+        let strings = try Self.fixture(#"""
+        { "strings" : {
+            "Hello" : { "localizations" : { "ru" : \#(Self.plain("Привет")), "de" : \#(Self.plain("Hallo", state: "new")) } },
+            "Bye" : { "localizations" : { } },
+            "Old" : { "extractionState" : "stale", "localizations" : { "ru" : \#(Self.plain("Старое")) } },
+            "Brand" : { "shouldTranslate" : false }
+        } }
+        """#)
+        #expect(CatalogueCheck.completeness(strings, required: ["ru"], optional: ["de", "pl"])
+            == ["Bye [ru]: missing", "Hello [de]: new", "Old: stale"])
+        #expect(CatalogueCheck.completeness(strings, required: ["ru", "pl"], optional: [])
+            == ["Bye [pl]: missing", "Bye [ru]: missing", "Hello [pl]: missing", "Old [pl]: missing", "Old: stale"])
+    }
+
+    @Test func pluralCheckWantsEachLanguagesCategories() throws {
+        let strings = try Self.fixture(#"""
+        { "strings" : { "%lld days" : { "localizations" : {
+            "ru" : { "variations" : { "plural" : {
+                "one" : \#(Self.plain("%lld день")), "few" : \#(Self.plain("%lld дня")), "other" : \#(Self.plain("%lld дней"))
+            } } },
+            "de" : { "variations" : { "plural" : {
+                "one" : \#(Self.plain("%lld Tag")), "other" : \#(Self.plain("%lld Tage"))
+            } } }
+        } } } }
+        """#)
+        #expect(CatalogueCheck.pluralForms(strings)
+            == [#"%lld days [ru]: ["few", "one", "other"], expected ["few", "many", "one", "other"]"#])
+    }
+
+    @Test func placeholderCheckComparesWithTheSource() throws {
+        let strings = try Self.fixture(#"""
+        { "strings" : {
+            "%@ joined %@" : { "localizations" : {
+                "ru" : \#(Self.plain("%2$@ — новый участник %1$@")),
+                "de" : \#(Self.plain("%@ ist beigetreten"))
+            } },
+            "%lld days" : { "localizations" : { "ar" : { "variations" : { "plural" : {
+                "two" : \#(Self.plain("يومان")), "other" : \#(Self.plain("%lld يوم %@"))
+            } } } } },
+            "100%% sure" : { "localizations" : { "ru" : \#(Self.plain("Уверен на 100%%")) } }
+        } }
+        """#)
+        #expect(CatalogueCheck.placeholders(strings) == [
+            #"%@ joined %@ [de]: ["%@#1"], expected ["%@#1", "%@#2"]"#,
+            #"%lld days [ar plural.other]: ["%@#1", "%lld#1"], expected ["%lld#1"]"#,
+        ])
+    }
+}

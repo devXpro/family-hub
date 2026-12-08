@@ -1,0 +1,98 @@
+# AI Family Hub: the native iPhone app of Family Hub (ios/README.md).
+# Generate the project with `xcodegen generate` in this folder (FamilyHub.xcodeproj is generated and ignored).
+# The core lives in the local Swift package HubKit (ios/HubKit); the app uses only its public API.
+name: FamilyHub
+options:
+  bundleIdPrefix: com.devxpro
+  deploymentTarget:
+    # Liquid Glass comes with the iOS 26 SDK.
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  fileTypes:
+    # The app icon is an Icon Composer document (FamilyHub/Resources/AppIcon.icon): one file, compiled by actool.
+    icon:
+      file: true
+      buildPhase: resources
+packages:
+  HubKit:
+    path: HubKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: V79UBK43S9
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  FamilyHub:
+    type: application
+    platform: iOS
+    sources:
+      - path: FamilyHub
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    dependencies:
+      - package: HubKit
+        product: HubKit
+    # The built-in domains and the entitlements file that matches their number (signing/BuiltInDomains.xcconfig).
+    configFiles:
+      Debug: signing/BuiltInDomains.xcconfig
+      Release: signing/BuiltInDomains.xcconfig
+    info:
+      path: FamilyHub/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        # The hosts whose passkeys come from the Passwords app; the app picks the sign-in path by the hub's host.
+        # An empty slot arrives as an empty string and is ignored (FamilyHub/App/BuiltInDomains.swift).
+        FHBuiltInDomains: [$(FH_BUILTIN_DOMAIN_1), $(FH_BUILTIN_DOMAIN_2)]
+        # familyhub:// links: invites, device links and recovery links from any hub's page.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.devxpro.familyhub
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [familyhub]
+        NSFaceIDUsageDescription: Family Hub asks for Face ID to confirm it's you before it signs you in to a hub.
+        NSCameraUsageDescription: Family Hub uses the camera to scan a hub's QR code.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # The app signs in with passkeys and talks HTTPS only: no export compliance question per build.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHub
+        # iPhone only (XcodeGen's iOS preset would add iPad at target level).
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_EMIT_LOC_STRINGS: YES
+    scheme:
+      testTargets:
+        - FamilyHubTests
+  FamilyHubTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FamilyHubTests
+    dependencies:
+      - target: FamilyHub
+      - package: HubKit
+        product: HubKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.tests
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic

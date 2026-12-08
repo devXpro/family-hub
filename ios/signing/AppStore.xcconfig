@@ -1,0 +1,10 @@
+// Manual signing for a TestFlight / App Store archive (ios/scripts/testflight.sh).
+// Used only on the command line: xcodebuild archive -xcconfig signing/AppStore.xcconfig ...
+// It names the identity and the profile; the key and the profile themselves live in the login keychain and
+// ~/Library/Developer/Xcode/UserData/Provisioning Profiles, never in this folder.
+DEVELOPMENT_TEAM = V79UBK43S9
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Distribution
+// One App Store profile per target, picked by the target's name (empty for HubKit's package targets).
+PROVISIONING_PROFILE_SPECIFIER = $(FH_APPSTORE_PROFILE_$(TARGET_NAME))
+FH_APPSTORE_PROFILE_FamilyHub = FamilyHub AppStore

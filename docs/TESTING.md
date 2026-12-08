@@ -3,6 +3,8 @@
 How to run every test suite of the hub. All commands run from the repository root. CI (`.github/workflows/ci.yml`) runs
 the same commands.
 
+The iPhone app in `ios/` has its own tests, run on a Mac with Xcode and not in CI: see [ios/README.md](../ios/README.md).
+
 ## Quick reference
 
 ```sh

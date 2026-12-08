@@ -1,0 +1,6 @@
+// The app's built-in domains: the hubs whose passkeys come from the Passwords app (ios/README.md, "Built-in domains").
+// This committed file holds placeholders only. A build uses them unless ios/signing/Domains.xcconfig (gitignored)
+// exists: copy this file there and put the real hosts in. Set both variables in it; leave FH_BUILTIN_DOMAIN_2 empty
+// for a build with one domain. Hosts only: no scheme, no port, no path.
+FH_BUILTIN_DOMAIN_1 = hub.example.org
+FH_BUILTIN_DOMAIN_2 = demo.example.net

@@ -1,0 +1,17 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Signing in to your hub comes in the next build." : {
+      "comment" : "The placeholder screen of the first builds, under the app's name. One sentence.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход в ваш хаб появится в следующей сборке."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
