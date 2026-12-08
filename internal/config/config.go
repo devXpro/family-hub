@@ -66,6 +66,13 @@ type Config struct {
 	// native app can register, and the app API refuses every token.
 	NativeAppList string `env:"NATIVE_APPS"`
 
+	// The iPhone app's links (core.AppLinks), each optional. AppleAppIDs are the comma-separated
+	// <TEAMID>.<bundle id> of /.well-known/apple-app-site-association (empty: that path is 404); AppScheme is the
+	// app's custom URI scheme, e.g. familyhub; AppStoreURL is its https://apps.apple.com/…/id<number> page.
+	AppleAppIDs string `env:"APPLE_APP_IDS"`
+	AppScheme   string `env:"APP_SCHEME"`
+	AppStoreURL string `env:"APP_STORE_URL"`
+
 	// TunnelDir holds the cloudflared config and credentials (data/tunnel of the stack), at the same path in the
 	// hub and in the cloudflared container, so the paths inside config.yml work in both.
 	TunnelDir string `env:"TUNNEL_DIR" envDefault:"/etc/cloudflared"`
@@ -84,6 +91,8 @@ type Config struct {
 	modulePool []netip.Prefix
 	// apps is NativeAppList parsed.
 	apps core.NativeApps
+	// appLinks are AppleAppIDs, AppScheme and AppStoreURL checked.
+	appLinks core.AppLinks
 }
 
 // Load reads Config from environ, or from the process environment when environ is nil, and checks it.
@@ -151,6 +160,15 @@ func (c *Config) check() error {
 	}
 	if c.apps, err = core.ParseNativeApps(c.NativeAppList); err != nil {
 		return fmt.Errorf("%sNATIVE_APPS %w", Prefix, err)
+	}
+	if c.appLinks.AppleAppIDs, err = core.ParseAppleAppIDs(c.AppleAppIDs); err != nil {
+		return fmt.Errorf("%sAPPLE_APP_IDS %w", Prefix, err)
+	}
+	if c.appLinks.Scheme, err = core.CheckAppScheme(c.AppScheme); err != nil {
+		return fmt.Errorf("%sAPP_SCHEME %w", Prefix, err)
+	}
+	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(c.AppStoreURL); err != nil {
+		return fmt.Errorf("%sAPP_STORE_URL %w", Prefix, err)
 	}
 	if strings.TrimSpace(c.Store.URIFile) == "" {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)
@@ -228,6 +246,9 @@ func (c Config) Level() zapcore.Level { return c.level }
 
 // NativeApps are the native apps FH_NATIVE_APPS declares, none by default.
 func (c Config) NativeApps() core.NativeApps { return c.apps }
+
+// AppLinks are the iPhone app's links, none by default.
+func (c Config) AppLinks() core.AppLinks { return c.appLinks }
 
 // Identity is identity.Config: the keys live in <DataDir>/keys.
 func (c Config) Identity() identity.Config { return identity.Config{DataDir: c.DataDir} }

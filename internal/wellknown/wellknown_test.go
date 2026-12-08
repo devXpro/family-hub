@@ -1,0 +1,188 @@
+package wellknown
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/httpx"
+)
+
+var (
+	appIDs = []string{"ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"}
+	links  = core.AppLinks{AppleAppIDs: appIDs, Scheme: "familyhub",
+		AppStoreURL: "https://apps.apple.com/app/id1234567890"}
+	gkPart = &Gatekeeper{NativeLevel: 1, PublicURL: "https://hub.example.com", RPID: "hub.example.com",
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true}
+)
+
+// engine is the hub's real engine (its middlewares, its JSON 404 and Gin's trailing-slash rule) with rt's routes.
+func engine(t *testing.T, rt core.RouteRegistrar) *gin.Engine {
+	t.Helper()
+	return httpx.NewEngine([]core.RouteRegistrar{rt}, core.Site{PublicURL: "https://hub.example.com",
+		RPID: "hub.example.com", ClientIP: core.ClientIPRemote}, httpx.Config{}, nil, nil)
+}
+
+func routes(t *testing.T, o Options) *gin.Engine {
+	t.Helper()
+	rt, err := New(o)
+	require.NoError(t, err)
+	return engine(t, rt)
+}
+
+func do(h http.Handler, method, target string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+	return rec
+}
+
+// notServed is the engine's JSON 404 for a route it does not have.
+func notServed(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.JSONEq(t, `{"error":"not_found","message":"no such route"}`, rec.Body.String())
+}
+
+func TestAASA(t *testing.T) {
+	h := routes(t, Options{Name: "Family Hub", Links: links})
+	rec := do(h, http.MethodGet, AASAPath)
+	require.Equal(t, http.StatusOK, rec.Code, "the exact path answers at once: Apple's CDN follows no redirect")
+	assert.Empty(t, rec.Header().Get("Location"))
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "public, max-age=300", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.JSONEq(t, `{
+		"applinks": {"details": [{
+			"appIDs": ["ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"],
+			"components": [{"/": "/join", "comment": "invites, device links and recovery links"}]
+		}]},
+		"webcredentials": {"apps": ["ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"]}
+	}`, rec.Body.String())
+
+	// Exactly one component, the /join path with any fragment: no "#" or "?" key narrows it.
+	var doc struct {
+		AppLinks struct {
+			Details []struct {
+				Components []map[string]string `json:"components"`
+			} `json:"details"`
+		} `json:"applinks"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+	require.Len(t, doc.AppLinks.Details, 1)
+	require.Len(t, doc.AppLinks.Details[0].Components, 1)
+	assert.NotContains(t, doc.AppLinks.Details[0].Components[0], "#")
+	assert.NotContains(t, doc.AppLinks.Details[0].Components[0], "?")
+
+	head := do(h, http.MethodHead, AASAPath)
+	assert.Equal(t, http.StatusOK, head.Code)
+	assert.Equal(t, "application/json", head.Header().Get("Content-Type"))
+
+	// Nothing but GET and HEAD.
+	notServed(t, do(h, http.MethodPost, AASAPath))
+}
+
+func TestAASANotConfigured(t *testing.T) {
+	for name, l := range map[string]core.AppLinks{
+		"nothing set":       {},
+		"links without ids": {Scheme: "familyhub", AppStoreURL: "https://apps.apple.com/app/id1234567890"},
+		"an empty id list":  {AppleAppIDs: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := routes(t, Options{Name: "Family Hub", Links: l})
+			notServed(t, do(h, http.MethodGet, AASAPath))
+			notServed(t, do(h, http.MethodHead, AASAPath))
+		})
+	}
+}
+
+// TestDiscoveryNeedsTheGatekeeperPart: until the gatekeeper's part is there, the document is not served at all, so
+// an app reads the hub as too old instead of trusting half a document.
+func TestDiscoveryNeedsTheGatekeeperPart(t *testing.T) {
+	h := routes(t, Options{Name: "Family Hub", Links: links})
+	notServed(t, do(h, http.MethodGet, DiscoveryPath))
+}
+
+func TestDiscovery(t *testing.T) {
+	h := routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart})
+	rec := do(h, http.MethodGet, DiscoveryPath)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.JSONEq(t, `{
+		"name": "Family Hub",
+		"version": "`+Version+`",
+		"api_level": 1,
+		"gatekeeper": {
+			"native_level": 1,
+			"public_url": "https://hub.example.com",
+			"rp_id": "hub.example.com",
+			"csrf_header": "X-Family-Hub",
+			"session_scheme": "Session",
+			"native_sessions": true,
+			"device_links": true,
+			"recovery": true
+		},
+		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"}
+	}`, rec.Body.String())
+
+	// GET only.
+	notServed(t, do(h, http.MethodPost, DiscoveryPath))
+	notServed(t, do(h, http.MethodHead, DiscoveryPath))
+}
+
+func TestDiscoveryApp(t *testing.T) {
+	for name, tt := range map[string]struct {
+		links core.AppLinks
+		app   string
+	}{
+		"none":                      {core.AppLinks{}, `null`},
+		"app ids alone are no link": {core.AppLinks{AppleAppIDs: appIDs}, `null`},
+		"the scheme alone":          {core.AppLinks{Scheme: "familyhub"}, `{"scheme":"familyhub","app_store_url":null}`},
+		"the App Store alone": {core.AppLinks{AppStoreURL: "https://apps.apple.com/app/id1"},
+			`{"scheme":null,"app_store_url":"https://apps.apple.com/app/id1"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := do(routes(t, Options{Name: "Family Hub", Links: tt.links, Gatekeeper: gkPart}), http.MethodGet,
+				DiscoveryPath)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var doc map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+			assert.JSONEq(t, tt.app, string(doc["app"]))
+		})
+	}
+}
+
+// TestModule wires the package the way cmd/hub does. Without the gatekeeper's part (phase 1 of the native work)
+// only the AASA is served; with nothing supplied, nothing is.
+func TestModule(t *testing.T) {
+	collect := func(opts ...fx.Option) *gin.Engine {
+		var rs []core.RouteRegistrar
+		app := fxtest.New(t, Module, fx.Options(opts...),
+			fx.Invoke(fx.Annotate(func(got []core.RouteRegistrar) { rs = got }, fx.ParamTags(`group:"routes"`))))
+		app.RequireStart()
+		t.Cleanup(app.RequireStop)
+		require.Len(t, rs, 1)
+		return engine(t, rs[0])
+	}
+
+	h := collect(fx.Supply(links))
+	assert.Equal(t, http.StatusOK, do(h, http.MethodGet, AASAPath).Code)
+	notServed(t, do(h, http.MethodGet, DiscoveryPath))
+
+	h = collect()
+	notServed(t, do(h, http.MethodGet, AASAPath))
+	notServed(t, do(h, http.MethodGet, DiscoveryPath))
+
+	h = collect(fx.Supply(links, gkPart))
+	rec := do(h, http.MethodGet, DiscoveryPath)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"name":"Family Hub"`, "the name is the gatekeeper brand's product")
+}

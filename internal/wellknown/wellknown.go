@@ -1,0 +1,178 @@
+// Package wellknown serves the hub's public documents for its iPhone app, by MCP Gatekeeper's docs/NATIVE.md:
+//
+//   - GET /.well-known/apple-app-site-association: the app ids of FH_APPLE_APP_IDS, for universal links on /join
+//     (invites, device links and recovery links) and for shared web credentials (passkeys). Without app ids the path
+//     is not served (the engine's JSON 404).
+//   - GET /.well-known/family-hub: the discovery document an app reads before signing in: the hub's name, release,
+//     API level and app-link settings, and the gatekeeper's part. Without the gatekeeper's part the path is not
+//     served: a half document would tell an app the hub is ready for it.
+//
+// Both hold nothing secret, need no session, are answered on the hub's one listener and never redirect.
+package wellknown
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/fx"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/gatekeeper"
+)
+
+// The paths.
+const (
+	AASAPath      = "/.well-known/apple-app-site-association"
+	DiscoveryPath = "/.well-known/family-hub"
+)
+
+// Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
+// never compared. Bump it with every release tag; a build may set it with
+// -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
+var Version = "1.5.0-dev"
+
+// APILevel is the level of the hub's own API for apps: 1 at the first release with an app. It grows only on a change
+// that breaks an existing app.
+const APILevel = 1
+
+// aasaCache is the AASA's Cache-Control: short, so a change of FH_APPLE_APP_IDS reaches the clients soon. Apple's
+// CDN keeps its own copy on its own schedule.
+const aasaCache = "public, max-age=300"
+
+// joinComponent is the only universal-link path: invites, device links and recovery links are all /join#t=<token>.
+// No "#" key: any fragment matches, and the app gets the whole URL.
+var joinComponent = map[string]string{"/": "/join", "comment": "invites, device links and recovery links"}
+
+// Discovery is the document of GET /.well-known/family-hub.
+type Discovery struct {
+	// Name is the gatekeeper's Brand.Product.
+	Name string `json:"name"`
+	// Version is the hub's release (Version).
+	Version string `json:"version"`
+	// APILevel is APILevel.
+	APILevel int `json:"api_level"`
+	// Gatekeeper is the gatekeeper's part.
+	Gatekeeper *Gatekeeper `json:"gatekeeper"`
+	// App is the app-link settings; null when the operator set none.
+	App *App `json:"app"`
+}
+
+// Gatekeeper is the gatekeeper's part of the discovery document (NATIVE.md, "Discovery": the fields of
+// auth.Discovery, with Recovery set by the hub when it turns recovery links on).
+type Gatekeeper struct {
+	NativeLevel    int    `json:"native_level"`
+	PublicURL      string `json:"public_url"`
+	RPID           string `json:"rp_id"`
+	CSRFHeader     string `json:"csrf_header"`
+	SessionScheme  string `json:"session_scheme"`
+	NativeSessions bool   `json:"native_sessions"`
+	DeviceLinks    bool   `json:"device_links"`
+	Recovery       bool   `json:"recovery"`
+}
+
+// App is the app-link settings of the discovery document. Each is null when its setting is empty.
+type App struct {
+	// Scheme is FH_APP_SCHEME, without "://".
+	Scheme *string `json:"scheme"`
+	// AppStoreURL is FH_APP_STORE_URL.
+	AppStoreURL *string `json:"app_store_url"`
+}
+
+// Options build Routes.
+type Options struct {
+	// Name is the discovery document's name: the gatekeeper's Brand.Product.
+	Name string
+	// Links are the app-link settings (config.Config.AppLinks).
+	Links core.AppLinks
+	// Gatekeeper is the gatekeeper's part of the discovery document; nil leaves the document unserved.
+	Gatekeeper *Gatekeeper
+}
+
+// Routes serves the documents; it is a core.RouteRegistrar.
+type Routes struct {
+	aasa      []byte // nil: no app ids, the path is not served
+	discovery []byte // nil: no gatekeeper part, the path is not served
+}
+
+// New renders the documents once: they change only with the configuration, which a restart applies.
+func New(o Options) (*Routes, error) {
+	rt := &Routes{}
+	if ids := o.Links.AppleAppIDs; len(ids) > 0 {
+		aasa := map[string]any{
+			"applinks": map[string]any{"details": []any{map[string]any{
+				"appIDs": ids, "components": []any{joinComponent},
+			}}},
+			"webcredentials": map[string]any{"apps": ids},
+		}
+		b, err := json.Marshal(aasa)
+		if err != nil {
+			return nil, fmt.Errorf("wellknown: %w", err)
+		}
+		rt.aasa = b
+	}
+	if o.Gatekeeper != nil {
+		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
+			App: appOf(o.Links)})
+		if err != nil {
+			return nil, fmt.Errorf("wellknown: %w", err)
+		}
+		rt.discovery = b
+	}
+	return rt, nil
+}
+
+// appOf is the document's "app": nil when neither setting is set.
+func appOf(l core.AppLinks) *App {
+	if l.Scheme == "" && l.AppStoreURL == "" {
+		return nil
+	}
+	app := &App{}
+	if l.Scheme != "" {
+		app.Scheme = &l.Scheme
+	}
+	if l.AppStoreURL != "" {
+		app.AppStoreURL = &l.AppStoreURL
+	}
+	return app
+}
+
+// RegisterRoutes adds the documents that are configured. The routes have no trailing slash, so the exact paths
+// answer at once, without a redirect.
+func (rt *Routes) RegisterRoutes(r *gin.Engine) {
+	if rt.aasa != nil {
+		serve := document(rt.aasa, aasaCache)
+		r.GET(AASAPath, serve)
+		r.HEAD(AASAPath, serve)
+	}
+	if rt.discovery != nil {
+		r.GET(DiscoveryPath, document(rt.discovery, "no-store"))
+	}
+}
+
+// document answers body as application/json with the Cache-Control cache.
+func document(body []byte, cache string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", cache)
+		c.Data(http.StatusOK, "application/json", body)
+	}
+}
+
+type params struct {
+	fx.In
+
+	Links      core.AppLinks `optional:"true"`
+	Gatekeeper *Gatekeeper   `optional:"true"`
+}
+
+// Module provides the documents' routes to the hub (group "routes"). core.AppLinks and the gatekeeper's part
+// (*Gatekeeper) are optional: without them nothing is served.
+var Module = fx.Module("wellknown",
+	fx.Provide(fx.Annotate(
+		func(p params) (core.RouteRegistrar, error) {
+			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper})
+		},
+		fx.ResultTags(`group:"routes"`),
+	)),
+)

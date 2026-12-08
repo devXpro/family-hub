@@ -941,6 +941,28 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   Mongo connection string lives only in a file (`FH_MONGO_URI_FILE`).
 - The `store` is decorated so every audit entry carries its actor's name as it was (also inside transactions).
 
+### Public documents for the iPhone app
+
+`internal/wellknown`, `internal/web`, `internal/core/applinks.go`. Settings in INSTALL.md, "The iPhone app".
+
+| Endpoint or page | Reveals | Notes |
+|---|---|---|
+| `GET /.well-known/apple-app-site-association` (only with `FH_APPLE_APP_IDS`) | the app ids (`<TEAMID>.<bundle id>`) the operator chose, and that `/join` opens the app | public by design (Apple's CDN fetches it); no session, no cookie, nothing per person; `404` when unset; the exact path answers `200` without a redirect, `Cache-Control: public, max-age=300` |
+| `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; not served (`404`) until the gatekeeper's part of it exists, so an app never trusts half a document |
+| `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme and App Store page | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
+
+- Every value is checked at start: app ids are `[A-Z0-9]{10}.` and a bundle id; the scheme is an RFC 3986 scheme in
+  lower case and never one a browser or the system handles (`http`, `https`, `javascript`, `data`, `file`, `mailto`,
+  `tel`, …), so "Open in the app" can never run script or leave for a web page; the App Store URL is `https` on
+  `apps.apple.com` exactly, with no credentials, port or fragment, and its path ends in `id<number>`.
+- **Custom-scheme hijacking.** Any app may claim the same scheme. The hub never puts a token into a custom-scheme link
+  (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): such a link carries only the hub's public address; the
+  token travels in the `https` link alone, through a QR code, a universal link (bound to the app by this AASA), or the
+  clipboard after a tap.
+- **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
+  could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in
+  `.env`; leave it empty unless you build the app with this hub's domain built in.
+
 ### Admin commands
 
 All run over the admin socket (so whoever runs them is the operator). `rotate-identity` publishes before

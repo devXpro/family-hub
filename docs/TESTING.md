@@ -39,7 +39,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -83,6 +83,9 @@ Packages worth knowing:
   full flows to prove that no secret reaches them.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon.
+- `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
+  and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
+  `FH_APPLE_APP_IDS`, `FH_APP_SCHEME` and `FH_APP_STORE_URL`; `internal/web` also checks their meta tags in the page.
 
 ## Integration tests
 
@@ -149,6 +152,10 @@ appears in no log line, no document of the hub's database (the audit included) a
 
 `TestEndToEndReleases` walks a module's update by release tags with the hub's real deployer client against local
 fixture repos with annotated tags.
+
+`TestEndToEndAppLinks` starts the hub with the iPhone app's settings and checks, over TLS, the
+apple-app-site-association (`200`, JSON, no redirect), the app-link meta tags in the built page, and that no discovery
+document is served yet.
 
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the

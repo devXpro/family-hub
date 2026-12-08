@@ -6,6 +6,10 @@
 // web/public (theme.js, the icons, the manifest) revalidate by ETag. Every other path is left to the packages that
 // own it (/api, /oauth, /mcp, /.well-known, /healthz).
 //
+// The iPhone app's links (core.AppLinks) reach the SPA as meta tags in the head of index.html, added when the hub
+// starts: fh-app-scheme (FH_APP_SCHEME) and fh-app-store-url (FH_APP_STORE_URL), and with the App Store URL the
+// Smart App Banner, apple-itunes-app. Without the settings index.html is the build's, byte for byte.
+//
 // Every answer carries a strict CSP (csp.txt: no inline scripts or styles, no eval), HSTS, frame-ancestors 'none' and
 // Referrer-Policy: no-referrer (§5.11). Cross-Origin-Opener-Policy is same-origin everywhere except /consent: that
 // page runs inside an assistant's connector window, and COOP would cut the window's tie to the assistant's page.
@@ -57,10 +61,17 @@ var noOpener = []string{"/consent"}
 // and the handler agree on every file.
 var publicName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+$`)
 
-// Module provides the SPA's routes to the hub (group "routes"). It needs a *zap.Logger.
+type params struct {
+	fx.In
+
+	Log   *zap.Logger
+	Links core.AppLinks `optional:"true"`
+}
+
+// Module provides the SPA's routes to the hub (group "routes"). It needs a *zap.Logger; core.AppLinks are optional.
 var Module = fx.Module("web",
 	fx.Provide(fx.Annotate(
-		func(log *zap.Logger) (core.RouteRegistrar, error) { return embedded(slogzap.New(log)) },
+		func(p params) (core.RouteRegistrar, error) { return embedded(slogzap.New(p.Log), p.Links) },
 		fx.ResultTags(`group:"routes"`),
 	)),
 )
@@ -74,7 +85,7 @@ type Routes struct {
 // New serves the build embedded in the binary. Before `make web` it answers 503 with a short hint, and says so in the
 // log once.
 func New(log *zap.Logger) *Routes {
-	rt, err := embedded(slogzap.New(log))
+	rt, err := embedded(slogzap.New(log), core.AppLinks{})
 	if err != nil {
 		panic(err) // the routes are the hub's own: only a programming error gets here
 	}
@@ -90,10 +101,13 @@ func NewFS(fsys fs.FS) *Routes {
 	return rt
 }
 
-func embedded(log *slog.Logger) (*Routes, error) {
+func embedded(log *slog.Logger, links core.AppLinks) (*Routes, error) {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err) // the embed pattern guarantees the directory
+	}
+	if sub, err = withAppLinks(sub, links); err != nil {
+		return nil, err
 	}
 	return newRoutes(sub, log)
 }

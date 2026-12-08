@@ -1,6 +1,8 @@
 package web
 
 import (
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -214,4 +216,141 @@ func TestModule(t *testing.T) {
 	require.Len(t, routes, 1)
 	rec := do(t, engine(t, routes[0]), http.MethodGet, "/consent")
 	assert.Contains(t, []int{http.StatusOK, http.StatusServiceUnavailable}, rec.Code)
+}
+
+var appLinks = core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.familyhub"}, Scheme: "familyhub",
+	AppStoreURL: "https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&mt=8"}
+
+// withLinks serves testFS with links, as Module does.
+func withLinks(t *testing.T, fsys fstest.MapFS, links core.AppLinks) *gin.Engine {
+	t.Helper()
+	patched, err := withAppLinks(fsys, links)
+	require.NoError(t, err)
+	rt, err := newRoutes(patched, nil)
+	require.NoError(t, err)
+	return engine(t, rt)
+}
+
+// TestAppLinksMeta: the settings reach the SPA as meta tags at the end of the head, with the Smart App Banner, on
+// every client route; the rest of the build is untouched.
+func TestAppLinksMeta(t *testing.T) {
+	h := withLinks(t, testFS(), appLinks)
+	want := `<meta name="fh-app-scheme" content="familyhub" />` +
+		`<meta name="fh-app-store-url" content="https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&amp;mt=8" />` +
+		`<meta name="apple-itunes-app" content="app-id=1234567890" />`
+	for _, p := range []string{"/", "/join", "/consent", "/account/passkeys"} {
+		rec := do(t, h, http.MethodGet, p)
+		require.Equal(t, http.StatusOK, rec.Code, p)
+		body := rec.Body.String()
+		assert.Contains(t, body, `</script>`+want+`</head>`, p)
+		assert.Equal(t, strconv.Itoa(len(body)), rec.Header().Get("Content-Length"), p)
+	}
+	// The ETag is the patched page's: a page cached before the settings changed is fetched again.
+	plain := do(t, engine(t, NewFS(testFS())), http.MethodGet, "/join")
+	patched := do(t, h, http.MethodGet, "/join")
+	assert.NotEqual(t, plain.Header().Get("ETag"), patched.Header().Get("ETag"))
+	// Assets and public files are the build's.
+	assert.Equal(t, bigJS, do(t, h, http.MethodGet, "/assets/index-abc.js").Body.String())
+	assert.Equal(t, `document.documentElement.dataset.theme='dark'`, do(t, h, http.MethodGet, "/theme.js").Body.String())
+}
+
+func TestAppLinksMetaEach(t *testing.T) {
+	for name, tt := range map[string]struct {
+		links      core.AppLinks
+		has, hasNo []string
+	}{
+		"the scheme alone": {core.AppLinks{Scheme: "familyhub"},
+			[]string{`<meta name="fh-app-scheme" content="familyhub" />`},
+			[]string{"fh-app-store-url", "apple-itunes-app"}},
+		"the App Store alone": {core.AppLinks{AppStoreURL: "https://apps.apple.com/app/id42"},
+			[]string{`<meta name="fh-app-store-url" content="https://apps.apple.com/app/id42" />`,
+				`<meta name="apple-itunes-app" content="app-id=42" />`},
+			[]string{"fh-app-scheme"}},
+		"app ids are not the page's business": {core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.app"}},
+			nil, []string{"<meta", "ABCDE12345"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := do(t, withLinks(t, testFS(), tt.links), http.MethodGet, "/").Body.String()
+			for _, s := range tt.has {
+				assert.Contains(t, body, s)
+			}
+			for _, s := range tt.hasNo {
+				assert.NotContains(t, body, s)
+			}
+		})
+	}
+}
+
+// TestAppLinksNone: without a setting index.html is the build's, byte for byte.
+func TestAppLinksNone(t *testing.T) {
+	fsys := testFS()
+	got, err := withAppLinks(fsys, core.AppLinks{})
+	require.NoError(t, err)
+	assert.Equal(t, fs.FS(fsys), got)
+	rec := do(t, withLinks(t, fsys, core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.app"}}),
+		http.MethodGet, "/")
+	assert.Equal(t, string(fsys["index.html"].Data), rec.Body.String())
+}
+
+func TestAppLinksMetaEscapes(t *testing.T) {
+	// The settings are checked at start and hold nothing to escape but the URL's "&"; escaping is kept anyway, so a
+	// value can never end the attribute.
+	assert.Equal(t, `<meta name="fh-app-scheme" content="a&#34;&gt;&lt;script&gt;" />`,
+		appMeta(core.AppLinks{Scheme: `a"><script>`}))
+}
+
+func TestAppLinksBuilds(t *testing.T) {
+	// A hub that is not built keeps its 503.
+	h := withLinks(t, fstest.MapFS{".gitkeep": {Data: nil}}, appLinks)
+	assert.Equal(t, http.StatusServiceUnavailable, do(t, h, http.MethodGet, "/join").Code)
+
+	// A build without a head is a programming error, found at start.
+	_, err := withAppLinks(fstest.MapFS{"index.html": {Data: []byte(`<html><body></body></html>`)}}, appLinks)
+	require.ErrorContains(t, err, "no </head>")
+
+	// The patched file reads the same through Open and Stat as through ReadFile.
+	patched, err := withAppLinks(testFS(), appLinks)
+	require.NoError(t, err)
+	viaRead, err := fs.ReadFile(patched, "index.html")
+	require.NoError(t, err)
+	f, err := patched.Open("index.html")
+	require.NoError(t, err)
+	viaOpen, err := io.ReadAll(f)
+	require.NoError(t, err)
+	info, err := f.Stat()
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	assert.Equal(t, viaRead, viaOpen)
+	assert.Equal(t, int64(len(viaRead)), info.Size())
+	assert.Contains(t, string(viaRead), "apple-itunes-app")
+}
+
+// TestEmbeddedWithLinks: the real build, when there is one, has a head for the meta tags.
+func TestEmbeddedWithLinks(t *testing.T) {
+	rt, err := embedded(nil, appLinks)
+	require.NoError(t, err)
+	rec := do(t, engine(t, rt), http.MethodGet, "/join")
+	if rec.Code == http.StatusServiceUnavailable {
+		t.Skip("the SPA is not built (make web)")
+	}
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `<meta name="apple-itunes-app" content="app-id=1234567890" /></head>`)
+}
+
+// TestModuleWithLinks: Module reads core.AppLinks from the graph.
+func TestModuleWithLinks(t *testing.T) {
+	var routes []core.RouteRegistrar
+	app := fxtest.New(t,
+		fx.Supply(zap.NewNop(), core.AppLinks{Scheme: "familyhub"}),
+		Module,
+		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
+	)
+	app.RequireStart()
+	defer app.RequireStop()
+	require.Len(t, routes, 1)
+	rec := do(t, engine(t, routes[0]), http.MethodGet, "/join")
+	if rec.Code == http.StatusServiceUnavailable {
+		t.Skip("the SPA is not built (make web)")
+	}
+	assert.Contains(t, rec.Body.String(), `<meta name="fh-app-scheme" content="familyhub" />`)
 }

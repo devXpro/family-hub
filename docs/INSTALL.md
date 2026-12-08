@@ -308,6 +308,44 @@ get 403 and it cannot connect again until it is back; at every start the hub log
 connections, with the app's id and how many clients, connections and accounts it has
 (`docker compose logs hub | grep FH_NATIVE_APPS`).
 
+## The iPhone app
+
+The iPhone app ("AI Family Hub") is another way into the same hub: it signs in with a passkey like the web, and works
+with any hub. "Native apps" above is something else (OAuth clients of the modules' app API) and needs nothing here.
+Three optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
+
+```sh
+FH_APP_SCHEME=familyhub
+FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890
+FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with this hub's domain built in, see below
+```
+
+- `FH_APP_SCHEME`: the app's custom URI scheme, without `://` (lower case: a letter, then letters, digits, `+`, `-`
+  or `.`; not `http`, `https`, `javascript` and the like). With it, the join page and the device-link page offer
+  "Open in the app": a tap copies the page's link and opens `<scheme>://open?hub=<this hub>`. Such a link never
+  carries a token, because any app may claim a scheme; the app offers to paste the copied link.
+- `FH_APP_STORE_URL`: the app's App Store page, `https://apps.apple.com/…/id<number>` (a country and a name in the
+  path are fine). With it, those pages offer "Get the app", and Safari on an iPhone shows Apple's Smart App Banner
+  for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on every page of the hub.
+- `FH_APPLE_APP_IDS`: the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
+  `https://<host>/.well-known/apple-app-site-association` for universal links (`/join`, so an invite, device link or
+  recovery link opens the app at once) and shared web credentials (the app uses the system's passkeys of this
+  domain). It is only for an operator who builds the app with this hub's domain in its Associated Domains
+  (`applinks:<host>`, `webcredentials:<host>`). A published app lists its own domains: for any other hub this stays
+  empty, the path answers 404, and the app signs in with its own key instead.
+
+The hub checks each value at start and refuses to start on a wrong one, naming the variable. `docker compose up -d`
+applies a change. The two links reach the web app as `<meta name="fh-app-scheme">` and `<meta name="fh-app-store-url">`
+in its page.
+
+Apple's CDN, not the iPhone, fetches the association file, over https, and follows no redirect: the hub answers the
+exact path with `200` and `application/json` itself, and the edge must not redirect it either (a Cloudflare rule that
+redirects the host, or a proxy that adds a path). The Cache Rule above already covers `/.well-known/*`; if bot
+protection blocks Apple's fetcher, the WAF skip rule for `/.well-known/*` lets it through. Check with
+`curl -sI https://hub.example.com/.well-known/apple-app-site-association` (expect `200` and
+`content-type: application/json`). Apple's CDN keeps its copy for a while, so a change of `FH_APPLE_APP_IDS` reaches
+the phones late.
+
 ## Upgrades
 
 ```sh
@@ -398,6 +436,9 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_OAUTH_TXN_BINDING` | `on` | `on`: a consent transaction is bound to the browser that started it (the `__Host-fh_txn` cookie), so an authorize link sent to someone else's browser cannot be approved there. `off` drops the binding (only if an assistant window that loses the cookie cannot connect) |
 | `FH_OAUTH_CONNECTOR_CALLBACK` | `refuse` | `refuse` or `allow`: whether ChatGPT's per-connector callback `/connector/oauth/<id>` is accepted. It applies to every client, the ones registered before included, at registration, in client metadata documents and on every authorize request. ChatGPT's and Claude's connectors use `/connector_platform_oauth_redirect` and `/api/mcp/auth_callback`, so `refuse` keeps them working. `allow` is an opt-in only for a ChatGPT connector that offers nothing else, and it reopens a known risk: a client anybody registers may name the callback of someone else's connector, so an approval can end up with a connector the person never chose |
 | `FH_NATIVE_APPS` | empty | the native apps the hub accepts, `;`-separated `<id>:<name>[:<ports>[:<schemes>]]` (see Native apps); empty declares none |
+| `FH_APP_SCHEME` | empty | the iPhone app's custom URI scheme without `://`, e.g. `familyhub`, for "Open in the app" (see The iPhone app) |
+| `FH_APP_STORE_URL` | empty | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner |
+| `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`
 (proxy mode), `FH_SOCKET_GID`, `FH_MODULE_POOL` and the two Mongo passwords; compose reads them.

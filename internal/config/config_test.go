@@ -66,6 +66,39 @@ func TestNativeApps(t *testing.T) {
 	require.ErrorContains(t, err, `FH_NATIVE_APPS has the port "99999"`)
 }
 
+func TestAppLinks(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{}, c.AppLinks(), "no app links by default")
+
+	c, err = Load(with(
+		"FH_APPLE_APP_IDS", "ABCDE12345.com.example.familyhub, Z9Y8X7W6V5.com.example.familyhub",
+		"FH_APP_SCHEME", " familyhub ",
+		"FH_APP_STORE_URL", "https://apps.apple.com/app/id1234567890",
+	))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{
+		AppleAppIDs: []string{"ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"},
+		Scheme:      "familyhub",
+		AppStoreURL: "https://apps.apple.com/app/id1234567890",
+	}, c.AppLinks())
+
+	// Each is optional on its own.
+	c, err = Load(with("FH_APP_SCHEME", "familyhub"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{Scheme: "familyhub"}, c.AppLinks())
+
+	for _, tt := range []struct{ key, value, want string }{
+		{"FH_APPLE_APP_IDS", "com.example.familyhub", `FH_APPLE_APP_IDS has "com.example.familyhub", which is not <TEAMID>.<bundle id>`},
+		{"FH_APP_SCHEME", "familyhub://", `FH_APP_SCHEME "familyhub://" is not a URI scheme`},
+		{"FH_APP_SCHEME", "https", `FH_APP_SCHEME "https" is a scheme the browser or the system handles itself`},
+		{"FH_APP_STORE_URL", "https://example.com/app/id1", `FH_APP_STORE_URL "https://example.com/app/id1" is not an App Store URL`},
+	} {
+		_, err := Load(with(tt.key, tt.value))
+		require.ErrorContains(t, err, tt.want, tt.key)
+	}
+}
+
 func prefixes(cidrs ...string) []netip.Prefix {
 	var out []netip.Prefix
 	for _, c := range cidrs {
