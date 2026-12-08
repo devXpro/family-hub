@@ -1,0 +1,378 @@
+import Foundation
+import HubKit
+import Observation
+
+// The data of the Сервисы tab (C1, C2), read through `ActiveHub.call`: the family's services and the ones the person
+// can only leave, the person's connections, their own setup of each personal service and why a service is unwell. The
+// rules are the web's (`web/src/lib/setup.ts`, `lib/status.ts`, `features/connect/slots.tsx`, and the gatekeeper UI's
+// `ConnectPage.tsx`).
+
+/// How the viewer sees one of the family's services (the web's `serviceLook`).
+enum ServiceLook: Equatable, Sendable {
+    case off, setup, down, ok
+
+    init(enabled: Bool, configured: Bool, healthy: Bool) {
+        if !enabled {
+            self = .off
+        } else if !configured {
+            self = .setup
+        } else if !healthy {
+            self = .down
+        } else {
+            self = .ok
+        }
+    }
+
+    /// The status capsule's words.
+    var words: LocalizedStringResource {
+        switch self {
+        case .off: L.Services.statusOff
+        case .setup: L.Services.statusSetup
+        case .down: L.Services.statusDown
+        case .ok: L.Services.statusOK
+        }
+    }
+}
+
+/// A service of C1 and C2: one of the family's modules (with `leaving` while the viewer is still signed in to its
+/// switched-off personal setup), or a bare card: a personal service the account no longer lists that the viewer is
+/// still signed in to, which only offers «Выйти» (the web's `serviceCards`).
+struct ServiceCard: Identifiable, Hashable, Sendable {
+    /// The family's module; nil for a bare card.
+    var module: AccountModule?
+    var leaving: LeavingModule?
+
+    var id: String { module?.id ?? leaving?.id ?? "" }
+    var name: String { module?.name ?? leaving?.name ?? "" }
+    var description: String { module?.description ?? "" }
+    var isBare: Bool { module == nil }
+    var enabled: Bool { module?.enabled ?? false }
+    /// Every person has their own setup of it (a bare card is always a personal service).
+    var isPersonal: Bool { module?.isPersonal ?? true }
+    var mcpURL: String { module?.mcpURL ?? "" }
+    /// The viewer can only sign out of it: a personal service switched off or hidden that they are still signed in to.
+    var canOnlyLeave: Bool { leaving != nil && !enabled }
+
+    /// The cards of an account: its modules, then the bare cards of what it no longer lists.
+    static func cards(_ account: Account) -> [ServiceCard] {
+        let listed = account.modules.map { m in
+            ServiceCard(module: m, leaving: account.leaving.first { $0.id == m.id })
+        }
+        let bare = account.leaving.filter { l in !account.modules.contains { $0.id == l.id } }
+            .map { ServiceCard(module: nil, leaving: $0) }
+        return listed + bare
+    }
+
+    /// What C1 lists: a member sees what the owner switched on and the bare cards, the owner everything the hub offers
+    /// the family; the enabled ones first, then by name (as the web sorts them).
+    static func shown(_ cards: [ServiceCard], owner: Bool) -> [ServiceCard] {
+        cards.filter { owner || $0.enabled || $0.isBare }
+            .sorted { a, b in
+                if a.enabled != b.enabled { return a.enabled }
+                return a.name.localizedCompare(b.name) == .orderedAscending
+            }
+    }
+}
+
+/// The words of an empty C1 (the gatekeeper's `ConnectPage` with the hub's `connect.empty`).
+enum ServicesEmpty: Equatable {
+    /// The superadmin: install the first module.
+    case admin
+    /// The owner, or a family the hub offers nothing.
+    case nothingOffered
+    /// A member whose owner switched nothing on.
+    case member
+
+    init(superadmin: Bool, owner: Bool, offered: Int) {
+        if superadmin {
+            self = .admin
+        } else if owner || offered == 0 {
+            self = .nothingOffered
+        } else {
+            self = .member
+        }
+    }
+
+    var text: LocalizedStringResource {
+        switch self {
+        case .admin: L.Services.emptyAdmin
+        case .nothingOffered: L.Services.emptyText
+        case .member: L.Services.emptyMember
+        }
+    }
+}
+
+extension Connection {
+    /// A ChatGPT Site's standing key, listed among the connections and revoked by the owner only.
+    var isSite: Bool { assistant == "site" }
+
+    /// The name shown: the assistant's ("ChatGPT", "Claude"), a Site key's label.
+    var displayName: String {
+        if isSite {
+            if let label, !label.isEmpty { return label }
+            return clientName.isEmpty ? String(localized: L.Services.siteFallback) : clientName
+        }
+        return Assistant.name(assistant, fallback: clientName)
+    }
+
+    /// The viewer may revoke it: their own grant, or any as the owner; a Site's key, the owner only.
+    func canRevoke(viewer: String, owner: Bool) -> Bool {
+        isSite ? owner : person.id == viewer || owner
+    }
+}
+
+/// The assistants a connection can be.
+enum Assistant {
+    static func name(_ assistant: String, fallback: String = "") -> String {
+        switch assistant {
+        case "chatgpt": "ChatGPT"
+        case "claude": "Claude"
+        default: fallback.isEmpty ? assistant : fallback
+        }
+    }
+}
+
+/// The Сервисы tab's data for the active hub.
+@Observable
+@MainActor
+final class ServicesModel {
+    let hub: ActiveHub
+    private weak var app: AppModel?
+
+    /// `GET /api/account`; nil before the first answer.
+    private(set) var account: Account?
+    /// The first read failed (shown in place of the list while there is no account).
+    private(set) var loadError: (any Error)?
+    /// `GET /api/account/connections`; nil while it loads.
+    private(set) var connections: [Connection]?
+    private(set) var connectionsError: (any Error)?
+    /// The viewer's own setup of each switched-on personal service; a failed read makes the service "down".
+    private(set) var ownSetup: [String: OwnSetup] = [:]
+    /// Why a service is unwell (`GET …/status` `detail`), for the services that are not `ok`.
+    private(set) var details: [String: String] = [:]
+    /// The services whose switch is being written.
+    private(set) var switching: Set<String> = []
+    /// An action's error, for `errorAlert`.
+    var error: (any Error)?
+
+    private var loadedAt: Date?
+
+    /// The viewer's own setup of a personal service.
+    enum OwnSetup: Equatable {
+        case state(SetupState)
+        case failed
+    }
+
+    init(hub: ActiveHub, app: AppModel?) {
+        self.hub = hub
+        self.app = app
+    }
+
+    private var owner: Bool { hub.isOwner }
+    private var viewerID: String { hub.me?.person.id ?? "" }
+
+    // MARK: What the screens show
+
+    /// Every card of the account, in the account's order.
+    var allCards: [ServiceCard] { account.map(ServiceCard.cards) ?? [] }
+
+    /// C1's rows.
+    var cards: [ServiceCard] { ServiceCard.shown(allCards, owner: owner) }
+
+    /// The card of a service, nil when the account no longer has it.
+    func card(_ id: String) -> ServiceCard? { allCards.first { $0.id == id } }
+
+    /// What an empty C1 says.
+    var empty: ServicesEmpty {
+        ServicesEmpty(superadmin: hub.isSuperadmin, owner: owner, offered: allCards.count)
+    }
+
+    /// How the viewer sees a service; nil for a bare card, and while the viewer's own setup of a personal service loads.
+    func look(_ card: ServiceCard) -> ServiceLook? {
+        guard let m = card.module else { return nil }
+        guard m.isPersonal, m.enabled else {
+            return ServiceLook(enabled: m.enabled, configured: m.configured, healthy: m.healthy)
+        }
+        switch ownSetup[m.id] {
+        case .failed: return .down
+        case .state(let state): return ServiceLook(enabled: true, configured: state.configured, healthy: m.healthy)
+        case nil: return nil
+        }
+    }
+
+    /// Why a service is unwell, while it is enabled and not `ok`.
+    func detail(_ card: ServiceCard) -> String? {
+        guard let look = look(card), look != .ok, look != .off else { return nil }
+        return details[card.id]
+    }
+
+    /// The Setup row's state: whether it is set up (nil while unknown), and whether that wants attention.
+    func setupState(_ card: ServiceCard) -> (configured: Bool?, warns: Bool) {
+        guard let m = card.module else { return (nil, false) }
+        if m.isPersonal {
+            if case .state(let s) = ownSetup[m.id] { return (s.configured, !s.configured) }
+            return (nil, false)
+        }
+        return (m.configured, look(card) == .setup)
+    }
+
+    /// The service's connections the viewer sees.
+    func connections(of card: ServiceCard) -> [Connection]? {
+        connections?.filter { $0.resource.id == card.id }
+    }
+
+    /// The footnote under the Connect buttons: a member whose family's service is not set up hears so.
+    func hint(_ card: ServiceCard) -> LocalizedStringResource {
+        Self.hint(personal: card.isPersonal, look: look(card), owner: owner)
+    }
+
+    static func hint(personal: Bool, look: ServiceLook?, owner: Bool) -> LocalizedStringResource {
+        !personal && look == .setup && !owner ? L.Services.notConfiguredMember : L.Services.hint
+    }
+
+    /// Whether the viewer may revoke a connection.
+    func canRevoke(_ c: Connection) -> Bool { c.canRevoke(viewer: viewerID, owner: owner) }
+
+    /// The connection is someone else's (the owner sees everyone's).
+    func isOthers(_ c: Connection) -> Bool { c.person.id != viewerID }
+
+    // MARK: Reading
+
+    /// Reads everything again, unless the last read is under 10 s old (IA §1.3) and `force` is off.
+    func load(force: Bool = false) async {
+        if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 10, account != nil { return }
+        async let readAccount: Void = loadAccount()
+        async let readConnections: Void = loadConnections()
+        _ = await (readAccount, readConnections)
+    }
+
+    private func loadAccount() async {
+        do {
+            let fresh = try await hub.call { try await $0.account() }
+            account = fresh
+            loadError = nil
+            loadedAt = Date()
+        } catch is CancellationError {
+            return
+        } catch {
+            if account == nil { loadError = error }
+            return
+        }
+        await loadOwnSetups()
+        await loadDetails()
+    }
+
+    private func loadConnections() async {
+        do {
+            connections = try await hub.call { try await $0.connections() }
+            connectionsError = nil
+        } catch is CancellationError {
+        } catch {
+            if connections == nil { connectionsError = error }
+        }
+    }
+
+    /// The viewer's own setup of every switched-on personal service (the web's `useOwnSetup`), read side by side.
+    private func loadOwnSetups() async {
+        let personal = (account?.modules ?? []).filter { $0.isPersonal && $0.enabled }.map(\.id)
+        let reads = personal.map { id in (id, Task { try await hub.call { try await $0.setup(moduleID: id) } }) }
+        for (id, read) in reads {
+            do {
+                ownSetup[id] = .state(try await read.value)
+            } catch is CancellationError {
+            } catch {
+                ownSetup[id] = .failed
+            }
+        }
+    }
+
+    /// Why each unwell service is unwell (the web's `Detail`: only an enabled service that is not `ok`).
+    private func loadDetails() async {
+        let unwell = cards.filter { card in
+            guard card.enabled, let look = look(card) else { return false }
+            return look != .ok
+        }.map(\.id)
+        let reads = unwell.map { id in (id, Task { try? await hub.call { try await $0.moduleStatus(id: id) } }) }
+        for (id, read) in reads {
+            let detail = await read.value?.detail
+            details[id] = detail.flatMap { $0.isEmpty ? nil : $0 }
+        }
+    }
+
+    // MARK: Writing
+
+    /// The owner's switch (optimistic, as the web's): flips at once, rolls back on an error or a cancelled step-up.
+    func setEnabled(_ card: ServiceCard, _ on: Bool) async {
+        guard let index = account?.modules.firstIndex(where: { $0.id == card.id }) else { return }
+        let before = account?.modules[index].enabled ?? !on
+        account?.modules[index].enabled = on
+        switching.insert(card.id)
+        defer { switching.remove(card.id) }
+        let name = ServicesFormat.quote(card.name)
+        do {
+            try await hub.call(stepUp: on ? L.Services.stepUpEnable(name) : L.Services.stepUpDisable(name)) {
+                try await $0.setModuleEnabled(id: card.id, enabled: on)
+            }
+        } catch {
+            if let i = account?.modules.firstIndex(where: { $0.id == card.id }) { account?.modules[i].enabled = before }
+            if !(error is CancellationError) { self.error = error }
+        }
+        await load(force: true)
+        await hub.refreshBadges()
+    }
+
+    /// Revokes a connection: a grant at once; a Site's key with step-up when the hub asks.
+    func revoke(_ c: Connection) async {
+        do {
+            if c.isSite {
+                try await hub.call(stepUp: L.Services.stepUpSiteRevoke) { try await $0.revokeConnection(id: c.id) }
+            } else {
+                try await hub.call { try await $0.revokeConnection(id: c.id) }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error
+            return
+        }
+        connections?.removeAll { $0.id == c.id }
+        let name = c.displayName
+        app?.showToast(c.isSite ? L.Services.siteRevoked(ServicesFormat.quote(name)) : L.Services.revoked(name))
+    }
+
+    /// «Выйти» of a service the viewer can only leave (the web's card `SignOutRow`): reads the setup's keys, then
+    /// sends every one of them "" with step-up. True when it went through.
+    @discardableResult
+    func leave(_ card: ServiceCard) async -> Bool {
+        let name = ServicesFormat.quote(card.name)
+        do {
+            let state = try await hub.call { try await $0.setup(moduleID: card.id) }
+            let values = Dictionary(uniqueKeysWithValues: state.fields.map { ($0.key, "") })
+            let after = try await hub.call(stepUp: L.Services.stepUpSignOut(name)) {
+                try await $0.putSetup(moduleID: card.id, values: values)
+            }
+            ownSetup[card.id] = .state(after)
+        } catch is CancellationError {
+            return false
+        } catch {
+            self.error = error
+            return false
+        }
+        app?.showToast(L.Services.signOutDone(name))
+        await load(force: true)
+        await hub.refreshBadges()
+        return true
+    }
+
+    /// A setup sheet's answer: the caches follow it (a personal setup is the viewer's own, not the family's), then the
+    /// account is read again.
+    func setupChanged(_ card: ServiceCard, _ state: SetupState) async {
+        if card.isPersonal {
+            ownSetup[card.id] = .state(state)
+        } else if let i = account?.modules.firstIndex(where: { $0.id == card.id }) {
+            account?.modules[i].configured = state.configured
+        }
+        await load(force: true)
+        await hub.refreshBadges()
+    }
+}

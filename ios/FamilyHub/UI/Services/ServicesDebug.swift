@@ -1,0 +1,41 @@
+import Foundation
+
+/// DEBUG launch arguments of the Сервисы tab, for checks by hand and screenshots (Release ignores them), next to the
+/// app's own (`App/DebugLaunch.swift`):
+///
+/// - `-servicesOpen <module id>`: pushes that service's page (C2);
+/// - `-servicesSheet setup|browser-key`: on that page, opens the setup sheet (C3) or the browser-key step.
+enum ServicesDebug {
+    /// The tab's stack at launch.
+    static var path: [String] {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "servicesOpen").map { [$0] } ?? []
+        #else
+        []
+        #endif
+    }
+
+    #if DEBUG
+    /// Opens the sheet `-servicesSheet` names on the page `-servicesOpen` pushed, once the services are read.
+    @MainActor
+    static func stage(model: ServicesModel, id: String, connector: AssistantConnector?, openSetup: () -> Void) async {
+        guard UserDefaults.standard.string(forKey: "servicesOpen") == id,
+              let sheet = UserDefaults.standard.string(forKey: "servicesSheet") else { return }
+        for _ in 0..<100 where model.account == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let card = model.cards.first(where: { $0.id == id }) else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        switch sheet {
+        case "setup":
+            openSetup()
+        case "browser-key":
+            if let url = AssistantConnector.url(.claude, for: card) {
+                connector?.pending = AssistantConnector.Pending(assistant: .claude, url: url)
+            }
+        default:
+            break
+        }
+    }
+    #endif
+}

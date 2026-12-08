@@ -1,0 +1,273 @@
+import Foundation
+import HubKit
+import Observation
+
+// C3's logic: a module's setup form, built from the module's own fields exactly as the web's `SetupSheet.tsx` builds
+// it (docs/CONTRACT.md "Setup"). Values are never sent back by the hub, so every field starts empty; a field the
+// service keeps says so in its placeholder, and an empty field is left as it is. A module may split the form into
+// steps: it names the step to show, and only that step's filled fields are sent; once done it shows no form, only the
+// reset, and halfway through it can start over. A sealed field is encrypted on the phone to the module's key
+// (`Sealed.seal`); its plaintext leaves the form as it is sent, whatever happens next, and only its sealed form goes
+// out.
+
+/// The step a stepped setup shows, and where it stands among the module's steps (the web's `stepOf`).
+struct SetupStepAt: Equatable {
+    let step: SetupStep
+    let index: Int
+    let total: Int
+
+    /// The step the module names, else the first; nil for a form without steps.
+    init?(steps: [SetupStep], current: String?) {
+        guard !steps.isEmpty else { return nil }
+        let index = steps.firstIndex { $0.id == current } ?? 0
+        self.step = steps[index]
+        self.index = index
+        self.total = steps.count
+    }
+
+    var isLast: Bool { index == total - 1 }
+}
+
+@Observable
+@MainActor
+final class SetupForm {
+    /// What the form says by itself, above the module's own problem.
+    enum Notice: Equatable {
+        /// The module's key changed under a sealed value: type it again.
+        case keyExpired
+        /// The key can't be encrypted to: nothing was sent.
+        case badKey
+    }
+
+    /// How a submit ended.
+    enum Outcome: Equatable {
+        /// Saved and accepted: the sheet closes with `setup.saved`.
+        case saved
+        /// Nothing to send: the sheet closes.
+        case nothingToSend
+        /// The form stays: a next step, a problem, a cancelled step-up or an error.
+        case stays
+    }
+
+    /// The three ways to clear a setup (every key "").
+    enum Clearing {
+        case reset, signOut, startOver
+    }
+
+    let card: ServiceCard
+    let hub: ActiveHub
+    /// The services' caches follow every answer.
+    private let changed: (SetupState) async -> Void
+
+    /// `GET …/setup`; nil while it loads.
+    private(set) var state: SetupState?
+    private(set) var loadError: (any Error)?
+    /// What was typed, by field key.
+    var values: [String: String] = [:]
+    /// Required fields left empty, after a submit.
+    private(set) var missing: Set<String> = []
+    /// Sealed fields too long to seal, after a submit.
+    private(set) var tooLong: Set<String> = []
+    private(set) var notice: Notice?
+    private(set) var saving = false
+    private(set) var clearing = false
+    /// An error of the form's own action, for `errorAlert`.
+    var error: (any Error)?
+    /// The step shown before the last answer, to start a fresh form on a new step.
+    private var shownStep: String?
+
+    init(card: ServiceCard, hub: ActiveHub, changed: @escaping (SetupState) async -> Void) {
+        self.card = card
+        self.hub = hub
+        self.changed = changed
+    }
+
+    private var steps: [SetupStep] { card.module?.setupSteps ?? [] }
+    private var name: String { ServicesFormat.quote(card.name) }
+
+    /// The step to show, for a stepped setup.
+    var at: SetupStepAt? { state.flatMap { SetupStepAt(steps: steps, current: $0.step) } }
+
+    /// A finished stepped setup has no form, only the done card and the reset.
+    var isFinishedSteps: Bool {
+        guard let state, at != nil else { return false }
+        return state.configured && state.error == nil
+    }
+
+    /// This step's fields (all of them without steps).
+    var fields: [SetupField] {
+        let all = state?.fields ?? []
+        guard let at else { return all }
+        return all.filter { $0.step == at.step.id }
+    }
+
+    /// The configured setup offers the reset («Выйти» for a personal one); halfway through a stepped one, «Начать заново».
+    var offersReset: Bool { state?.configured == true }
+    var offersStartOver: Bool { state?.configured != true && (at?.index ?? 0) > 0 }
+
+    /// The label of a field in the app's language (its key when the manifest gives none).
+    static func label(_ field: SetupField, language: String = ServicesFormat.language) -> String {
+        let text = field.label.text(language)
+        return text.isEmpty ? field.key : text
+    }
+
+    /// The step's note: the freshest copy (the setup state's), else the manifest's.
+    var note: String? {
+        guard let at else { return nil }
+        let text = (state?.note ?? at.step.note)?.text(ServicesFormat.language) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// The problem card's words: the form's own notice, else the module's error code in the manifest's words, else the
+    /// hub's own words for it, else the generic ones (the web's `setupErrorText`).
+    var problem: String? {
+        if notice == .badKey { return String(localized: L.Services.sealedBadKey) }
+        let code = notice == .keyExpired ? "key_expired" : state?.error
+        guard let code, !code.isEmpty else { return nil }
+        let given = code == state?.error ? state?.errorText : nil
+        let manifest = (given ?? card.module?.setupErrors[code])?.text(ServicesFormat.language) ?? ""
+        if !manifest.isEmpty { return manifest }
+        switch code {
+        case "invalid_credentials":
+            return String(localized: L.Services.errorInvalidCredentials)
+        case "key_expired":
+            let sealed = fields.filter { $0.type == .sealed }.map { ServicesFormat.quote(Self.label($0)) }
+            return String(localized: L.Services.errorKeyExpired(sealed.joined(separator: ", ")))
+        default:
+            return String(localized: L.Services.errorGeneric)
+        }
+    }
+
+    // MARK: Reading
+
+    /// Reads the setup afresh (each time the sheet opens, and after a key problem).
+    func load() async {
+        do {
+            apply(try await hub.call { try await $0.setup(moduleID: card.id) })
+            loadError = nil
+        } catch is CancellationError {
+        } catch {
+            if state == nil { loadError = error }
+        }
+    }
+
+    /// A new state; a new step starts a fresh form.
+    private func apply(_ next: SetupState) {
+        state = next
+        let step = at?.step.id
+        if step != shownStep {
+            values = [:]
+            missing = []
+            tooLong = []
+            notice = nil
+            shownStep = step
+        }
+    }
+
+    // MARK: Saving
+
+    /// The values to send for this step, sealed where the field is sealed: only the filled fields, and a sealed one
+    /// only in its sealed form. Throws `SealError` (nothing is sent then).
+    static func payload(fields: [SetupField], values: [String: String], key: SealKey?, module: String,
+                        me: Me?) throws(SealError) -> [String: String] {
+        var out: [String: String] = [:]
+        for f in fields {
+            guard let value = values[f.key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                continue
+            }
+            if f.type == .sealed {
+                guard let me else { throw .key }
+                let target = SealTarget(module: module, account: me.account.id, person: me.person.id, field: f.key)
+                out[f.key] = try Sealed.seal(value, to: key, for: target)
+            } else {
+                out[f.key] = value
+            }
+        }
+        return out
+    }
+
+    /// «Сохранить» / «Далее».
+    func submit() async -> Outcome {
+        guard let state, !saving else { return .stays }
+        let fields = self.fields
+        let filled = { (f: SetupField) in !(self.values[f.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        missing = Set(fields.filter { $0.required && !$0.set && !filled($0) }.map(\.key))
+        tooLong = Set(fields.filter { $0.type == .sealed && Sealed.sealedBytes(values[$0.key] ?? "") > Sealed.maxSealedBytes }
+            .map(\.key))
+        guard missing.isEmpty, tooLong.isEmpty else { return .stays }
+        guard fields.contains(where: filled) else { return .nothingToSend }
+        notice = nil
+        let typed = values
+        // A sealed value's plaintext leaves the form here, whatever happens next; only its sealed form goes out.
+        for f in fields where f.type == .sealed { values[f.key] = nil }
+        let payload: [String: String]
+        do {
+            payload = try Self.payload(fields: fields, values: typed, key: state.key, module: card.id, me: hub.me)
+        } catch {
+            // No key, or one the app must not encrypt to: nothing is sent. A fresh state may bring a good one.
+            notice = .badKey
+            await load()
+            return .stays
+        }
+        saving = true
+        defer { saving = false }
+        let next: SetupState
+        do {
+            next = try await hub.call(stepUp: L.Services.stepUpSetup(name)) {
+                try await $0.putSetup(moduleID: card.id, values: payload)
+            }
+        } catch is CancellationError {
+            // The confirmation was cancelled: the form keeps what was typed (sealed values are gone already).
+            return .stays
+        } catch {
+            self.error = error
+            return .stays
+        }
+        // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
+        values = values.filter { key, value in typed[key] != value }
+        apply(next)
+        await changed(next)
+        if next.error == "key_expired" {
+            notice = .keyExpired
+            await load()
+            return .stays
+        }
+        return next.configured && next.error == nil ? .saved : .stays
+    }
+
+    // MARK: Clearing
+
+    /// Sends every setup key "" (step-up): the reset, «Выйти» of a personal setup, or «Начать заново». True when it
+    /// went through; then a reset or a sign-out closes the sheet with its capsule.
+    func clear(_ how: Clearing) async -> Bool {
+        guard let state, !clearing else { return false }
+        clearing = true
+        defer { clearing = false }
+        let action: LocalizedStringResource = switch how {
+        case .reset: L.Services.stepUpReset(name)
+        case .signOut: L.Services.stepUpSignOut(name)
+        case .startOver: L.Services.stepUpStartOver(name)
+        }
+        let values = Dictionary(uniqueKeysWithValues: state.fields.map { ($0.key, "") })
+        do {
+            let next = try await hub.call(stepUp: action) { try await $0.putSetup(moduleID: card.id, values: values) }
+            apply(next)
+            await changed(next)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            self.error = error
+            return false
+        }
+    }
+
+    /// The capsule after a reset or a sign-out.
+    func clearedWords(_ how: Clearing) -> LocalizedStringResource? {
+        switch how {
+        case .reset: L.Services.resetDone(name)
+        case .signOut: L.Services.signOutDone(name)
+        case .startOver: nil
+        }
+    }
+}

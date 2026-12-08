@@ -1,0 +1,1518 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "common.hide" : {
+      "comment" : "VoiceOver label of the eye button that hides a shown setup value. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hide"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть"
+          }
+        }
+      }
+    },
+    "common.home" : {
+      "comment" : "Button under a gone page: back to the services list. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Go home"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На главную"
+          }
+        }
+      }
+    },
+    "common.optional" : {
+      "comment" : "A small badge next to a setup field that may stay empty. Lowercase, short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "optional"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "необязательно"
+          }
+        }
+      }
+    },
+    "common.save" : {
+      "comment" : "Button of a setup form's last step. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранить"
+          }
+        }
+      }
+    },
+    "common.show" : {
+      "comment" : "VoiceOver label of the eye button that shows a hidden setup value. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Show"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать"
+          }
+        }
+      }
+    },
+    "connect.address" : {
+      "comment" : "Section header over a service's address (a URL) that an assistant connects to.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connection address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес для подключения"
+          }
+        }
+      }
+    },
+    "connect.chatgpt" : {
+      "comment" : "Button: copies the service's address and opens ChatGPT's page to add it. ChatGPT is a brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect in ChatGPT"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить в ChatGPT"
+          }
+        }
+      }
+    },
+    "connect.claude" : {
+      "comment" : "Button: opens Claude's page to add the service, with its address filled in. Claude is a brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect in Claude"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить в Claude"
+          }
+        }
+      }
+    },
+    "connect.connected_on" : {
+      "comment" : "A connection's subtitle: since when it exists. The placeholder is a date (\"3 December\"). Lowercase: it follows other words after a dot.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "connect.connections" : {
+      "comment" : "Section header: the assistants (ChatGPT, Claude) connected to this service.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connections"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключения"
+          }
+        }
+      }
+    },
+    "connect.connections.none" : {
+      "comment" : "In the Connections section when no assistant is connected to the service.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not connected to any assistant yet."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока не подключён ни к одному ассистенту."
+          }
+        }
+      }
+    },
+    "connect.copied" : {
+      "comment" : "Capsule after the service's address was copied for an assistant. The placeholder is the assistant's name (ChatGPT).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Address copied — paste it into %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес скопирован — вставьте его в %@"
+          }
+        }
+      }
+    },
+    "connect.empty.admin" : {
+      "comment" : "Text of the empty Services tab for the hub's administrator, who can install modules.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install the first module — the school diary, for example."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установите первый модуль — например, школьный дневник."
+          }
+        }
+      }
+    },
+    "connect.empty.install" : {
+      "comment" : "Button on the empty Services tab for the hub's administrator: opens the module installation.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install a module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить модуль"
+          }
+        }
+      }
+    },
+    "connect.empty.member" : {
+      "comment" : "Text of the empty Services tab for a family member: the owner has switched nothing on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your family's owner hasn't switched on any services yet."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владелец семьи ещё не включил ни одного сервиса."
+          }
+        }
+      }
+    },
+    "connect.empty.text" : {
+      "comment" : "Text of the empty Services tab when the hub offers the family nothing.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub's administrator hasn't opened any services to your family yet."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Администратор хаба ещё не открыл вашей семье ни одного сервиса."
+          }
+        }
+      }
+    },
+    "connect.empty.title" : {
+      "comment" : "Title of the empty Services tab.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No services yet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока нет сервисов"
+          }
+        }
+      }
+    },
+    "connect.enabled" : {
+      "comment" : "Switch on a service's page (the family's owner): the service is on for the whole family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On for the family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включён для семьи"
+          }
+        }
+      }
+    },
+    "connect.enabled.off" : {
+      "comment" : "Under the family switch while the service is off.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Switch it on so your family can connect it to their assistants."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите, чтобы семья могла подключить его к ассистентам."
+          }
+        }
+      }
+    },
+    "connect.hint" : {
+      "comment" : "Footnote under the two Connect buttons: how adding the service to an assistant goes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Claude opens its add dialog with the address filled in. For ChatGPT the address is copied for you: press “+”, add a custom MCP server and paste the address. Then confirm the sign-in here."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude откроет окно добавления с уже заполненным адресом. Для ChatGPT адрес скопируется сам: нажмите «+», добавьте свой MCP-сервер и вставьте адрес. Потом подтвердите вход здесь."
+          }
+        }
+      }
+    },
+    "connect.intro" : {
+      "comment" : "One line under the Services title, above the list of services.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect them to ChatGPT or Claude — every service has its own address."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключите их к ChatGPT или Claude — у каждого сервиса свой адрес."
+          }
+        }
+      }
+    },
+    "connect.leaving.hidden" : {
+      "comment" : "Under a service the person is still signed in to, though the hub's administrator took it away from the family: they can only sign out of it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This service is no longer available"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис больше недоступен"
+          }
+        }
+      }
+    },
+    "connect.leaving.off" : {
+      "comment" : "Under a service the person is still signed in to, though the owner switched it off: they can only sign out of it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This service is switched off"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис выключен"
+          }
+        }
+      }
+    },
+    "connect.not_configured.member" : {
+      "comment" : "Footnote under the Connect buttons for a member, when the family's service is not set up yet.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your family's owner hasn't set this service up yet: you can connect, but it won't answer until then."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владелец семьи ещё не настроил этот сервис: подключить можно, но ответит он позже."
+          }
+        }
+      }
+    },
+    "connect.revoke" : {
+      "comment" : "Button on a connection, and the action of its confirmation: the assistant loses access to the service. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnect"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить"
+          }
+        }
+      }
+    },
+    "connect.revoke.confirm" : {
+      "comment" : "Title of the confirmation before disconnecting an assistant. Placeholders: the assistant (ChatGPT), the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnect %1$@ from %2$@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить %1$@ от %2$@?"
+          }
+        }
+      }
+    },
+    "connect.revoke.label" : {
+      "comment" : "VoiceOver label of a connection's Disconnect button. Placeholders: the assistant, the person whose connection it is.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnect %1$@ (%2$@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "connect.revoke.other" : {
+      "comment" : "Text of the confirmation when the owner disconnects someone else's assistant. The placeholder is that person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ loses this access at once."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ сразу потеряет этот доступ."
+          }
+        }
+      }
+    },
+    "connect.revoke.text" : {
+      "comment" : "Text of the confirmation before disconnecting your own assistant.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The assistant loses access at once. You can connect it again at any time."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ассистент сразу потеряет доступ. Подключить снова можно в любой момент."
+          }
+        }
+      }
+    },
+    "connect.revoked" : {
+      "comment" : "Capsule after an assistant was disconnected. The placeholder is the assistant (Claude).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ disconnected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ отключён"
+          }
+        }
+      }
+    },
+    "connect.setup" : {
+      "comment" : "Row on a service's page (the family's owner): opens the service's setup form.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройка"
+          }
+        }
+      }
+    },
+    "connect.setup.done" : {
+      "comment" : "The value of the Setup row when the service is set up. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Done"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        }
+      }
+    },
+    "connect.setup.mine" : {
+      "comment" : "Row of a personal service, which every person sets up for themselves: opens the person's own setup. The placeholder is the service's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "My %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мой %@"
+          }
+        }
+      }
+    },
+    "connect.setup.needed" : {
+      "comment" : "The value of the Setup row when the service is not set up yet. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Needs setup"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужно настроить"
+          }
+        }
+      }
+    },
+    "connect.site" : {
+      "comment" : "Subtitle of a connection that is an old ChatGPT Site's standing key rather than an assistant.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Legacy ChatGPT Site"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Старый сайт ChatGPT"
+          }
+        }
+      }
+    },
+    "connect.site.fallback" : {
+      "comment" : "The name of a ChatGPT Site's key that has no label of its own.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ChatGPT Site"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сайт ChatGPT"
+          }
+        }
+      }
+    },
+    "connect.site.revoke" : {
+      "comment" : "Button on a ChatGPT Site's key, and the action of its confirmation: the key stops working. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать"
+          }
+        }
+      }
+    },
+    "connect.site.revoke.confirm" : {
+      "comment" : "Title of the confirmation before revoking a ChatGPT Site's key. The placeholder is the key's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the key %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ключ %@?"
+          }
+        }
+      }
+    },
+    "connect.site.revoke.label" : {
+      "comment" : "VoiceOver label of a Site key's Revoke button. Placeholders: the key's name, the person it belongs to.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the key %1$@ (%2$@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ключ %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "connect.site.revoke.text" : {
+      "comment" : "Text of the confirmation before revoking a ChatGPT Site's key.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The Site using this key stops getting data at once. A new key comes from the hub's admin."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сайт с этим ключом сразу перестанет получать данные. Новый ключ выдаёт администратор хаба."
+          }
+        }
+      }
+    },
+    "connect.site.revoked" : {
+      "comment" : "Capsule after a ChatGPT Site's key was revoked. The placeholder is the key's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Key %@ revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ %@ отозван"
+          }
+        }
+      }
+    },
+    "connect.title" : {
+      "comment" : "The large title of the Services tab: the family's services (modules) an assistant connects to.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервисы"
+          }
+        }
+      }
+    },
+    "connect.used" : {
+      "comment" : "A connection's subtitle: when the assistant last used it. The placeholder is a relative time (\"2 hr. ago\") or a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "last used %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "последний раз %@"
+          }
+        }
+      }
+    },
+    "form.required" : {
+      "comment" : "Under a required setup field left empty.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fill in this field"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заполните это поле"
+          }
+        }
+      }
+    },
+    "ios.services.browser_key.action" : {
+      "comment" : "Button of the browser-key step: opens a one-time sign-in link in the in-app browser, which saves a passkey in Passwords.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add a key for the browser"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить ключ для браузера"
+          }
+        }
+      }
+    },
+    "ios.services.browser_key.text" : {
+      "comment" : "The one sentence of the browser-key step: why a second passkey is needed before connecting an assistant.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ChatGPT and Claude ask you to sign in to the hub in a browser, and the key this app holds works only inside the app, so first add a passkey the browser can use."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT и Claude попросят войти в хаб в браузере, а ключ этого приложения работает только внутри него, поэтому сначала добавьте ключ входа, которым сможет пользоваться браузер."
+          }
+        }
+      }
+    },
+    "ios.services.browser_key.title" : {
+      "comment" : "Title of the step before connecting an assistant, on a hub whose key only this app holds: the browser needs a passkey of its own.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A key for the browser"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ для браузера"
+          }
+        }
+      }
+    },
+    "notfound.title" : {
+      "comment" : "Title shown when the service whose page was open is gone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This page doesn't exist"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Такой страницы нет"
+          }
+        }
+      }
+    },
+    "service.down" : {
+      "comment" : "A service's status capsule: it is set up but does not answer. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not responding"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не отвечает"
+          }
+        }
+      }
+    },
+    "service.off" : {
+      "comment" : "A service's status capsule: the family's owner switched it off. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Off"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выключен"
+          }
+        }
+      }
+    },
+    "service.ok" : {
+      "comment" : "A service's status capsule: it is on, set up and answers. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Working"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает"
+          }
+        }
+      }
+    },
+    "service.setup" : {
+      "comment" : "A service's status capsule: it is on but not set up yet. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Needs setup"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужна настройка"
+          }
+        }
+      }
+    },
+    "setup.done" : {
+      "comment" : "A finished stepped setup of the family's service: no form, only this and the reset.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service is set up. To change anything, reset the setup and set it up again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис настроен. Чтобы что-то поменять, сбросьте настройку и настройте его заново."
+          }
+        }
+      }
+    },
+    "setup.done.person" : {
+      "comment" : "A finished stepped personal setup: no form, only this and Sign out.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're signed in. To change anything, sign out and set it up again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы вошли. Чтобы что-то поменять, выйдите и настройте заново."
+          }
+        }
+      }
+    },
+    "setup.error.generic" : {
+      "comment" : "A setup form's problem: the service refused the values, for a reason it has no words for.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service didn't accept these. Check them and save again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис не принял эти данные. Проверьте их и сохраните ещё раз."
+          }
+        }
+      }
+    },
+    "setup.error.invalid_credentials" : {
+      "comment" : "A setup form's problem: the service could not sign in with the login and password.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service couldn't sign in with these. Check the login and password."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис не смог войти с этими данными. Проверьте логин и пароль."
+          }
+        }
+      }
+    },
+    "setup.error.key_expired" : {
+      "comment" : "A setup form's problem: the service's key changed, the encrypted fields must be typed again. The placeholder lists the fields' names in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The encryption key changed while you were typing. Enter again: %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ шифрования сменился, пока вы вводили данные. Введите ещё раз: %@."
+          }
+        }
+      }
+    },
+    "setup.footer" : {
+      "comment" : "Under a setup form's fields.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service checks them by itself once you save."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После сохранения сервис сам проверит данные."
+          }
+        }
+      }
+    },
+    "setup.placeholder.set" : {
+      "comment" : "Placeholder of a setup field whose value the service already keeps: an empty field changes nothing.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saved — leave empty to keep"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено — пусто значит не менять"
+          }
+        }
+      }
+    },
+    "setup.reset" : {
+      "comment" : "Red row of a setup form, and the action of its confirmation: the service forgets the family's settings.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reset setup"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить настройку"
+          }
+        }
+      }
+    },
+    "setup.reset.confirm" : {
+      "comment" : "Title of the confirmation before resetting a setup. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reset the setup of %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить настройку %@?"
+          }
+        }
+      }
+    },
+    "setup.reset.done" : {
+      "comment" : "Capsule after a setup was reset. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ setup reset"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройка %@ сброшена"
+          }
+        }
+      }
+    },
+    "setup.reset.text" : {
+      "comment" : "Text of the confirmation before resetting a setup.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service forgets these settings and stops working for the family until it's set up again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис забудет эти настройки и перестанет работать для семьи, пока его не настроят снова."
+          }
+        }
+      }
+    },
+    "setup.saved" : {
+      "comment" : "Capsule after a service's setup was saved and accepted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Settings saved"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки сохранены"
+          }
+        }
+      }
+    },
+    "setup.sealed.bad_key" : {
+      "comment" : "A setup form's problem: the service's encryption key could not be used, nothing was sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn't encrypt this: the service's key didn't fit. Try again a little later."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось зашифровать данные: ключ сервиса не подошёл. Попробуйте ещё раз чуть позже."
+          }
+        }
+      }
+    },
+    "setup.sealed.hint" : {
+      "comment" : "Under a setup field whose value is encrypted on the phone before it is sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Encrypted right on this device — the hub never sees it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шифруется прямо на этом устройстве — хаб его не видит."
+          }
+        }
+      }
+    },
+    "setup.sealed.long" : {
+      "comment" : "Under an encrypted setup field whose value is too long to encrypt.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Too long for this field"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком длинно для этого поля"
+          }
+        }
+      }
+    },
+    "setup.signout" : {
+      "comment" : "Red row of a personal service, and the action of its confirmation: the service forgets the person.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти"
+          }
+        }
+      }
+    },
+    "setup.signout.confirm" : {
+      "comment" : "Title of the confirmation before signing out of a personal service. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out of %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти из %@?"
+          }
+        }
+      }
+    },
+    "setup.signout.done" : {
+      "comment" : "Capsule after signing out of a personal service. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы вышли из %@"
+          }
+        }
+      }
+    },
+    "setup.signout.text" : {
+      "comment" : "Text of the confirmation before signing out of a personal service.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service forgets you: it signs out of your account and erases your data. You can set it up again any time."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Настроить заново можно в любой момент."
+          }
+        }
+      }
+    },
+    "setup.signout.text.off" : {
+      "comment" : "Text of the confirmation before signing out of a personal service that is switched off.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service forgets you: it signs out of your account and erases your data. While it is off, you can't sign in again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Пока он выключен, войти снова не получится."
+          }
+        }
+      }
+    },
+    "setup.start_over" : {
+      "comment" : "Row of a stepped setup halfway through: clears it and goes back to the first step.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start over"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать заново"
+          }
+        }
+      }
+    },
+    "setup.step" : {
+      "comment" : "Above a stepped setup form's fields. Placeholders: the step's number, the number of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld of %2$lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шаг %1$lld из %2$lld"
+          }
+        }
+      }
+    },
+    "setup.text" : {
+      "comment" : "Text at the top of a setup form (logins, passwords of a service).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the service gets these and keeps them encrypted. The hub never shows them — not even to you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти данные получит только сервис и сохранит их зашифрованными. Хаб их не показывает — даже вам."
+          }
+        }
+      }
+    },
+    "setup.title" : {
+      "comment" : "Title of the setup sheet of a service. The placeholder is the service's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройка: %@"
+          }
+        }
+      }
+    },
+    "stepup.action.device_link" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase: making a one-time link that adds a passkey for the browser.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "connect a device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "подключить устройство"
+          }
+        }
+      }
+    },
+    "stepup.action.disable" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "switch off %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "выключить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.enable" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "switch on %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "включить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.reset" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "reset the setup of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "сбросить настройку %@"
+          }
+        }
+      }
+    },
+    "stepup.action.setup" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "change the setup of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "поменять настройки %@"
+          }
+        }
+      }
+    },
+    "stepup.action.signout" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "sign out of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "выйти из %@"
+          }
+        }
+      }
+    },
+    "stepup.action.site_revoke" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase: revoking a ChatGPT Site's key.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "revoke a Site key"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "отозвать ключ сайта"
+          }
+        }
+      }
+    },
+    "stepup.action.start_over" : {
+      "comment" : "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "start the setup of %@ over"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "начать настройку %@ заново"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
