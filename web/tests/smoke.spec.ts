@@ -40,7 +40,12 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
   ])
   await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
   await expect(school.getByRole('link', { name: 'Подключить в ChatGPT' })).toHaveAttribute('href', 'https://chatgpt.com/plugins')
-  await expect(school.getByRole('link', { name: 'Подключить в Claude' })).toHaveAttribute('href', 'https://claude.ai/customize/connectors')
+  // Claude's button is its install link: the add-connector dialog opens with the service's name and address filled in.
+  const address = (await school.locator('code').textContent()) ?? ''
+  await expect(school.getByRole('link', { name: 'Подключить в Claude' })).toHaveAttribute(
+    'href',
+    `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('Школьный дневник')}&connectorUrl=${encodeURIComponent(address)}`,
+  )
 
   // ChatGPT's connector window lands on the consent screen; Allow sends it back with code, state and iss. It is a new
   // connection, but the person registered a minute ago, which counts as Face ID: one tap, no extra prompt.
