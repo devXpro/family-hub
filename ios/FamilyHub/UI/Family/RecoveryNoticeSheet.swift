@@ -102,15 +102,18 @@ struct RecoveryNoticeSheet: View {
                 Text(verbatim: title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Text(verbatim: message).font(.subheadline).foregroundStyle(.secondary)
                 connectionsBlock
-                Button(action: onClose) {
-                    Text(verbatim: button).font(.headline).frame(maxWidth: .infinity, minHeight: 30).onAccent()
-                }
-                .accentFilledButton()
-                .controlSize(.large)
-                .padding(.top, 8)
             }
             .multilineTextAlignment(.center)
             .padding(24)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: onClose) {
+                Text(verbatim: button).font(.headline).frame(maxWidth: .infinity, minHeight: 30).onAccent()
+            }
+            .accentFilledButton()
+            .controlSize(.large)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
         }
         .confirmationDialog(Text(L.Family.noticeDisconnectAllConfirm), isPresented: $confirms, titleVisibility: .visible) {
             Button(role: .destructive) { Task { await run() } } label: { Text(L.Family.noticeDisconnectAll) }

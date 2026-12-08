@@ -84,6 +84,7 @@ struct DeleteView: View {
             if family.account == nil { await family.load() }
             model.onDeleted = { [appModel] in await appModel.accountDeleted() }
             if FamilyDebug.has("delete-typed") || FamilyDebug.has("delete-error") { model.typed = model.familyName }
+            if FamilyDebug.has("delete-error") { await model.delete() }
         }
         .errorAlert($model.error)
     }

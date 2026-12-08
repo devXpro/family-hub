@@ -78,7 +78,7 @@ struct UIKitPresenter: Presenter {
             }
             let controller = UIHostingController(rootView: sheet)
             controller.isModalInPresentation = true
-            controller.sheetPresentationController?.detents = [.medium(), .large()]
+            controller.sheetPresentationController?.detents = [.large()]
             host.controller = controller
             guard present(controller) else { return done.resume() }
         }

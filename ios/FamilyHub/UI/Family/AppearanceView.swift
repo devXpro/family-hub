@@ -48,6 +48,7 @@ struct AppearanceView: View {
                         }
                         .contentShape(.rect)
                     }
+                    .foregroundStyle(.primary)
                     .accessibilityAddTraits(stored == setting.rawValue ? .isSelected : [])
                 }
             }

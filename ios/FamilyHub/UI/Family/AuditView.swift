@@ -148,11 +148,12 @@ struct AuditView: View {
     var body: some View {
         List {
             if model.isMine {
-                Section {
-                    Text(L.Family.auditMineIntro).font(.subheadline).foregroundStyle(.secondary)
+                Section {} header: {
+                    Text(L.Family.auditMineIntro)
+                        .font(.subheadline)
+                        .textCase(nil)
+                        .foregroundStyle(.secondary)
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             if let entries = model.entries {
                 if entries.isEmpty {

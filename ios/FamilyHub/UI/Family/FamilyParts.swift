@@ -23,10 +23,10 @@ enum FamilyFormat {
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
-    /// «23 ч 59 мин»: the time left, at most two units.
+    /// «23 ч 59 мин»: the time left, in hours and minutes.
     static func duration(_ seconds: TimeInterval) -> String {
         Duration.seconds(max(60, Int(seconds.rounded(.up)))).formatted(
-            .units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2))
+            .units(allowed: [.hours, .minutes], width: .abbreviated, maximumUnitCount: 2))
     }
 
     /// A joined subtitle: the parts that exist, with the web's middle dot.

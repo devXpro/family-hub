@@ -1,11 +1,13 @@
 import Foundation
+import HubKit
 
 /// DEBUG launch argument `-familyScreen <name>` for screenshots and UI checks of the Family tab (used with
 /// `-fakeHub <scenario> -screen family`). Release builds ignore it.
 ///
 /// Pushed pages: `passkeys`, `sessions`, `appearance`, `audit`, `delete`, `hub`. Sheets and states on them:
-/// `invite`, `invite-link`, `person`, `recovery`, `recovery-link`, `recovery-live`, `passkey`, `device-link`,
-/// `device-link-expired`, `audit-entry`, `session-signout`, `delete-typed`, `delete-error`, `notice`.
+/// `f1-bottom` (F1 scrolled to its end), `invite`, `invite-link`, `person`, `recovery`, `recovery-link`, `recovery-live`, `passkey`, `device-link`,
+/// `device-link-expired`, `audit-entry`, `session-signout`, `delete-typed`, `delete-error`, `notice`, `farewell`;
+/// `person-live` and `recovery-live` first make a recovery link for the first other person.
 enum FamilyDebug {
     /// The screen asked for, or nil.
     static var screen: String? {
@@ -39,5 +41,20 @@ enum FamilyDebug {
         case "invite", "invite-link": .invite
         default: nil
         }
+    }
+
+    /// Before the first read: the state a screenshot needs on the fake hub.
+    static func prepare(hub: ActiveHub) async {
+        #if DEBUG
+        guard has("person-live") || has("recovery-live") else { return }
+        if let account = try? await hub.api?.account(), let other = account.members.first(where: { !$0.you }) {
+            _ = try? await hub.api?.createMemberRecovery(personID: other.id)
+        }
+        #endif
+    }
+
+    /// Whether a person's sheet opens at launch, and over which person.
+    static var opensPerson: Bool {
+        ["person", "person-live", "recovery", "recovery-link", "recovery-live"].contains(screen ?? "")
     }
 }

@@ -99,8 +99,6 @@ struct InviteSheet: View {
                     .onChange(of: model.name) { _, new in
                         if new.count > InviteModel.maxLength { model.name = String(new.prefix(InviteModel.maxLength)) }
                     }
-            } header: {
-                Text(L.Family.inviteName)
             } footer: {
                 if let error = model.error {
                     Text(verbatim: error).foregroundStyle(.red)

@@ -38,6 +38,7 @@ struct FamilyRoot: View {
     @State private var person: Member?
     @State private var revoking: InviteRow?
     @State private var error: (any Error)?
+    @State private var debugNotice: [NoticeConnection]?
     @AppStorage(AppearanceSetting.key) private var appearance = AppearanceSetting.system.rawValue
 
     init(hub: ActiveHub) {
@@ -49,67 +50,77 @@ struct FamilyRoot: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if let pending = hub.livePendingRecovery {
-                    Section { PendingRecoveryBanner(pending: pending) }
-                }
-                Section {
-                    if let me = hub.me {
-                        PersonRow(me: me)
+            ScrollViewReader { proxy in
+                List {
+                    if let pending = hub.livePendingRecovery {
+                        Section { PendingRecoveryBanner(pending: pending) }
                     }
-                    NavigationLink(value: FamilyRoute.hub) {
-                        HubRow(name: hub.document?.name ?? hub.saved.name, origin: hub.origin)
-                    }
-                }
-                peopleSection
-                Section {
-                    NavigationLink(value: FamilyRoute.passkeys) {
-                        TileRow(symbol: "key.fill", title: L.Family.passkeys, value: family.passkeyCount.map(String.init))
-                    }
-                    NavigationLink(value: FamilyRoute.sessions) {
-                        TileRow(symbol: "iphone.and.arrow.forward", color: Color(tile: .blue), title: L.Family.sessions,
-                                value: family.sessionCount.map(String.init))
-                    }
-                } header: {
-                    Text(L.Family.security)
-                }
-                Section {
-                    Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
-                        HStack {
-                            TileRow(symbol: "globe", color: Color(tile: .indigo), title: L.Family.language,
-                                    value: Self.languageName)
-                            Image(systemName: "chevron.forward")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                    NavigationLink(value: FamilyRoute.appearance) {
-                        TileRow(symbol: "paintpalette.fill", color: Color(tile: .purple), title: L.Family.appearance,
-                                value: String(localized: AppearanceSetting(rawValue: appearance)?.title ?? L.Family.appearanceSystem))
-                    }
-                } header: {
-                    Text(L.Family.languageAndAppearance)
-                } footer: {
-                    Text(L.Family.languageFooter)
-                }
-                Section {
-                    NavigationLink(value: FamilyRoute.audit) {
-                        TileRow(symbol: "clock.arrow.circlepath", color: Color(tile: .teal),
-                                title: hub.isOwner ? L.Family.auditFamilyTitle : L.Family.auditMineTitle)
-                    }
-                }
-                Section {
-                    SignOutRow()
-                }
-                if hub.isOwner {
                     Section {
-                        NavigationLink(value: FamilyRoute.delete) {
-                            TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .red)
+                        if let me = hub.me {
+                            PersonRow(me: me)
                         }
+                        NavigationLink(value: FamilyRoute.hub) {
+                            HubRow(name: hub.document?.name ?? hub.saved.name, origin: hub.origin)
+                        }
+                    }
+                    peopleSection
+                    Section {
+                        NavigationLink(value: FamilyRoute.passkeys) {
+                            TileRow(symbol: "key.fill", title: L.Family.passkeys, value: family.passkeyCount.map(String.init))
+                        }
+                        NavigationLink(value: FamilyRoute.sessions) {
+                            TileRow(symbol: "iphone.and.arrow.forward", color: Color(tile: .blue), title: L.Family.sessions,
+                                    value: family.sessionCount.map(String.init))
+                        }
+                    } header: {
+                        Text(L.Family.security)
+                    }
+                    Section {
+                        Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
+                            HStack {
+                                TileRow(symbol: "globe", color: Color(tile: .indigo), title: L.Family.language,
+                                        value: Self.languageName)
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        NavigationLink(value: FamilyRoute.appearance) {
+                            TileRow(symbol: "paintpalette.fill", color: Color(tile: .purple), title: L.Family.appearance,
+                                    value: String(localized: AppearanceSetting(rawValue: appearance)?.title ?? L.Family.appearanceSystem))
+                        }
+                    } header: {
+                        Text(L.Family.languageAndAppearance)
                     } footer: {
-                        Text(L.Family.deleteFooter(family.title))
+                        Text(L.Family.languageFooter)
+                    }
+                    Section {
+                        NavigationLink(value: FamilyRoute.audit) {
+                            TileRow(symbol: "clock.arrow.circlepath", color: Color(tile: .teal),
+                                    title: hub.isOwner ? L.Family.auditFamilyTitle : L.Family.auditMineTitle)
+                        }
+                    }
+                    Section {
+                        SignOutRow()
+                    }
+                    .id(hub.isOwner ? "signout" : "bottom")
+                    if hub.isOwner {
+                        Section {
+                            NavigationLink(value: FamilyRoute.delete) {
+                                TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .red)
+                            }
+                        } footer: {
+                            Text(L.Family.deleteFooter(family.title))
+                        }
+                        .id("bottom")
+                    }
+                }
+                .task(id: family.account?.id) {
+                    if FamilyDebug.has("f1-bottom"), family.account != nil {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }
             }
@@ -136,7 +147,11 @@ struct FamilyRoot: View {
                 }
             }
         }
-        .task { await family.load() }
+        .task {
+            await FamilyDebug.prepare(hub: hub)
+            await family.load()
+            await stageForDebug()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await family.load() } }
         }
@@ -148,6 +163,28 @@ struct FamilyRoot: View {
             PersonSheet(hub: hub, family: family, member: member)
         }
         .errorAlert($error)
+        #if DEBUG
+        .sheet(isPresented: Binding(get: { debugNotice != nil }, set: { if !$0 { debugNotice = nil } })) {
+            RecoveryNoticeSheet(title: String(localized: L.recoveryNoticeTitle),
+                                message: String(localized: L.recoveryNoticeText("Alice", FamilyFormat.dateTime(.now))),
+                                button: String(localized: L.recoveryNoticeOK), connections: debugNotice ?? [],
+                                disconnectAll: {}, onClose: { debugNotice = nil })
+                .presentationDetents([.large])
+        }
+        #endif
+    }
+
+    /// DEBUG launch arguments: the sheet or state a screenshot asks for.
+    private func stageForDebug() async {
+        #if DEBUG
+        if FamilyDebug.opensPerson {
+            person = family.account?.members.first { !$0.you }
+        } else if FamilyDebug.has("notice") {
+            debugNotice = await hub.ownConnections()
+        } else if FamilyDebug.has("farewell") {
+            await appModel.accountDeleted()
+        }
+        #endif
     }
 
     // MARK: The people

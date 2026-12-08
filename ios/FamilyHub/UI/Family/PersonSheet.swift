@@ -10,7 +10,7 @@ struct PersonSheet: View {
     let member: Member
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var appModel
-    @State private var path: [Step] = FamilyDebug.has("recovery") || FamilyDebug.has("recovery-link") ? [.recovery] : []
+    @State private var path: [Step] = FamilyDebug.has("recovery") || FamilyDebug.has("recovery-link") || FamilyDebug.has("recovery-live") ? [.recovery] : []
     @State private var confirmsRemoval = false
     @State private var busy = false
     @State private var error: (any Error)?
