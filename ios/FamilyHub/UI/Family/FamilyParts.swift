@@ -22,13 +22,15 @@ struct IconTile: View {
     let symbol: String
     var color: Color = Color(tile: .gray)
     var size: CGFloat = 30
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
+        let side = size * tileScale.tileFactor
         Image(systemName: symbol)
-            .font(.system(size: size * 0.52, weight: .semibold))
+            .font(.system(size: side * 0.52, weight: .semibold))
             .foregroundStyle(Color.white)
-            .frame(width: size, height: size)
-            .background(color.gradient, in: .rect(cornerRadius: size * 0.23, style: .continuous))
+            .frame(width: side, height: side)
+            .background(color.gradient, in: .rect(cornerRadius: side * 0.23, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -38,12 +40,14 @@ struct AvatarView: View {
     let id: String
     let name: String
     var size: CGFloat = 30
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
+        let side = size * tileScale.tileFactor
         Text(verbatim: Self.initials(name))
-            .font(.system(size: size * 0.4, weight: .semibold))
+            .font(.system(size: side * 0.4, weight: .semibold))
             .foregroundStyle(Color.white)
-            .frame(width: size, height: size)
+            .frame(width: side, height: side)
             .background(Circle().fill(Color(tile: TilePalette.color(for: id)).gradient))
             .accessibilityHidden(true)
     }
@@ -64,7 +68,7 @@ struct TileRow: View {
     var titleColor: Color = .primary
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             IconTile(symbol: symbol, color: color)
             Text(title).foregroundStyle(titleColor)
             Spacer(minLength: 8)
@@ -157,10 +161,10 @@ struct OneTimeLinkView: View {
         VStack(spacing: 14) {
             QRCodeView(text: url, label: qrLabel)
                 .opacity(expired ? 0.2 : 1)
-                .animation(.smooth, value: expired)
+                .calmAnimation(value: expired)
             Group {
                 if expired {
-                    Text(L.Family.linkExpired).foregroundStyle(.red)
+                    Text(L.Family.linkExpired).foregroundStyle(Color.dangerText)
                 } else if showsCountdown {
                     Text(L.Family.linkLeft(AppFormat.duration(expiresAt.timeIntervalSince(now))))
                         .foregroundStyle(.secondary)

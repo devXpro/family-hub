@@ -79,7 +79,7 @@ struct ScannerSheet: View {
         case .notHub:
             Label { Text(L.scanNotHub) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warningText)
         case .setup(let url):
             VStack(spacing: 8) {
                 Text(L.setupTitle).font(.headline)

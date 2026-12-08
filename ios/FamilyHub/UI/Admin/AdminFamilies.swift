@@ -52,7 +52,7 @@ struct CreateFamilySheet: View {
                             if new.count > 40 { name = String(new.prefix(40)) }
                             nameError = false
                         }
-                    if nameError { Text(L.Admin.fieldRequired).font(.footnote).foregroundStyle(.red) }
+                    if nameError { Text(L.Admin.fieldRequired).font(.footnote).foregroundStyle(Color.dangerText) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L.Admin.familyOwner).font(.footnote).foregroundStyle(Color.secondary)
@@ -64,14 +64,14 @@ struct CreateFamilySheet: View {
                             if new.count > 40 { owner = String(new.prefix(40)) }
                             ownerError = false
                         }
-                    if ownerError { Text(L.Admin.fieldRequired).font(.footnote).foregroundStyle(.red) }
+                    if ownerError { Text(L.Admin.fieldRequired).font(.footnote).foregroundStyle(Color.dangerText) }
                 }
             } footer: {
                 Text(L.Admin.familyOwnerHint)
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             BottomBar {
                 PrimaryButton(title: L.Admin.familyCreateButton, busy: busy) { Task { await create() } }
             }
@@ -93,7 +93,7 @@ struct CreateFamilySheet: View {
             }
             .padding(20)
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             BottomBar { PrimaryButton(title: L.Admin.done) { dismiss() } }
         }
         .interactiveDismissDisabled()
@@ -181,7 +181,7 @@ struct FamilySheet: View {
             ForEach(owners) { owner in
                 HStack(spacing: 8) {
                     Button { recovering = owner } label: {
-                        HStack(spacing: 12) {
+                        AdaptiveHStack(spacing: 12) {
                             AvatarView(id: owner.id, name: owner.name)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: owner.name).foregroundStyle(Color.primary)
@@ -273,7 +273,7 @@ struct KeptSheet: View {
                             Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(Text(L.close))
                         }
                     }
-                    .safeAreaInset(edge: .bottom) {
+                    .pinnedBottomBar {
                         if succeeded { BottomBar { PrimaryButton(title: L.Admin.done) { dismiss() } } }
                     }
                     .id(job.id)
@@ -305,7 +305,7 @@ struct KeptSheet: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             BottomBar {
                 DestructiveFilledButton(title: L.Admin.keptWipeButton, busy: busy,
                                         disabled: typed.trimmingCharacters(in: .whitespaces) != moduleID) {

@@ -47,7 +47,7 @@ struct AlertsView: View {
     private var telegramSection: some View {
         Section {
             Button { editing = true } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "paperplane.fill", color: Color(tile: .blue))
                     Text(L.Admin.telegramTitle).foregroundStyle(Color.primary)
                     Spacer()
@@ -106,7 +106,7 @@ struct AlertsView: View {
 
     private func watchRow(id: String, name: String, missing: Bool, watched: [String]) -> some View {
         Toggle(isOn: Binding(get: { watched.contains(id) }, set: { on in Task { await watch(id, on: on) } })) {
-            HStack(spacing: 12) {
+            AdaptiveHStack(spacing: 12) {
                 ModuleTileView(id: id, size: .row)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: name)
@@ -129,7 +129,7 @@ struct AlertsView: View {
                 } else {
                     ForEach(alerts, id: \.self) { alert in
                         NavigationLink(value: AdminRoute.module(alert.module)) {
-                            HStack(spacing: 12) {
+                            AdaptiveHStack(spacing: 12) {
                                 ModuleTileView(id: alert.module, size: .row)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: store.name(of: alert.module))
@@ -223,11 +223,11 @@ struct TelegramSheet: View {
                     }
                 }
                 if let error {
-                    Section { Text(ErrorWords.text(for: error)).font(.footnote).foregroundStyle(.red) }
+                    Section { Text(ErrorWords.text(for: error)).font(.footnote).foregroundStyle(Color.dangerText) }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
+            .pinnedBottomBar {
                 BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
             }
         }
@@ -288,7 +288,7 @@ struct AllowlistView: View {
                                     }
                                 }
                                 if entry.wildcard {
-                                    Text(L.Admin.allowlistWildcard).font(.footnote).foregroundStyle(.orange)
+                                    Text(L.Admin.allowlistWildcard).font(.footnote).foregroundStyle(Color.warningText)
                                 }
                             }
                             .accessibilityElement(children: .combine)

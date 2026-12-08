@@ -101,7 +101,7 @@ struct DeleteView: View {
                         Text(L.Family.deleteTitle(model.familyName)).font(.headline)
                         Text(L.Family.deleteText).font(.subheadline).foregroundStyle(.secondary)
                         if hub.isSuperadmin {
-                            Text(L.Family.deleteSuperadmin).font(.subheadline).foregroundStyle(.orange)
+                            Text(L.Family.deleteSuperadmin).font(.subheadline).foregroundStyle(Color.warningText)
                         }
                     }
                 }
@@ -109,7 +109,7 @@ struct DeleteView: View {
             if !model.modules.isEmpty {
                 Section {
                     ForEach(model.modules) { module in
-                        HStack(spacing: 12) {
+                        AdaptiveHStack(spacing: 12) {
                             ModuleTileView(id: module.id, size: .row)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: module.name)

@@ -187,7 +187,7 @@ struct AuditView: View {
                             }
                             .disabled(model.loadingMore)
                         } footer: {
-                            if let error = model.moreError { Text(verbatim: ErrorWords.text(for: error)).foregroundStyle(.red) }
+                            if let error = model.moreError { Text(verbatim: ErrorWords.text(for: error)).foregroundStyle(Color.dangerText) }
                         }
                     }
                 }
@@ -212,20 +212,17 @@ struct AuditView: View {
 
     private func row(_ entry: AuditEntry) -> some View {
         let look = AuditModel.look(entry.action)
-        return HStack(spacing: 12) {
+        return AdaptiveHStack(spacing: 12) {
             IconTile(symbol: look.symbol, color: Color(tile: look.color))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: AuditModel.words(entry.action))
                 Text(verbatim: AppFormat.join([model.who(entry), AppFormat.time(entry.at), entry.target]))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .readableLineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            RowChevron()
         }
         .contentShape(.rect)
     }

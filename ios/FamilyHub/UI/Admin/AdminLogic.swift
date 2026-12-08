@@ -229,6 +229,16 @@ extension ModuleState {
         }
     }
 
+    /// The tone for words (`--*-text`).
+    var toneText: Color {
+        switch self {
+        case .deploying: .warningText
+        case .running: .successText
+        case .failed: .dangerText
+        default: .secondary
+        }
+    }
+
     var isRunning: Bool { self == .running || self == .deploying }
 }
 

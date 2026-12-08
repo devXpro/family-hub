@@ -1045,6 +1045,24 @@
         }
       }
     },
+    "ios.loading" : {
+      "comment" : "VoiceOver: what the placeholder rows of a list that is loading say.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Loading"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузка"
+          }
+        }
+      }
+    },
     "ios.login.choose" : {
       "comment" : "Title of the list of people to sign in as, when this iPhone holds keys of several people for one hub.",
       "extractionState" : "extracted_with_value",

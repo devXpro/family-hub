@@ -72,7 +72,7 @@ private struct ServicesList: View {
                 } header: {
                     Text(L.Services.intro)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(.secondaryLabel))
                         .textCase(nil)
                         .padding(.bottom, 4)
                 }
@@ -118,16 +118,13 @@ struct ServiceRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        // From the accessibility sizes on the row stacks: tile, texts, then the capsule.
+        AdaptiveHStack(spacing: 12) {
             ModuleTileView(id: card.id, size: .list, dimmed: !card.enabled)
             VStack(alignment: .leading, spacing: 2) {
-                if typeSize.isAccessibilitySize, let look = model.look(card) {
-                    // At the largest sizes the capsule goes above the name, so the name keeps the row's width.
-                    StatusCapsule(look: look)
-                }
                 Text(verbatim: card.name)
                     .font(.headline)
-                    .lineLimit(2)
+                    .nameText()
                 if card.isBare, let leaving = card.leaving {
                     Text(leaving.hidden ? L.Services.leavingHidden : L.Services.leavingOff)
                         .font(.subheadline)
@@ -136,17 +133,16 @@ struct ServiceRow: View {
                     Text(verbatim: card.description)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 }
                 if let detail = model.detail(card) {
                     Text(verbatim: detail)
                         .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .lineLimit(2)
+                        .foregroundStyle(Color.warningText)
                 }
             }
             Spacer(minLength: 8)
-            if !typeSize.isAccessibilitySize, let look = model.look(card) {
+            if let look = model.look(card) {
                 StatusCapsule(look: look)
             }
         }

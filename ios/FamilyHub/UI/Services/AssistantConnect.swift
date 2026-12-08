@@ -187,7 +187,7 @@ struct ConnectButtons: View {
             Button {
                 Task { await connector.connect(assistant, card: card) }
             } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     AssistantTile(assistant: assistant.rawValue)
                     Text(assistant == .chatGPT ? L.Services.chatGPT : L.Services.claude)
                         .fontWeight(.semibold)

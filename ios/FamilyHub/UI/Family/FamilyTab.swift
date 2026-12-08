@@ -79,10 +79,7 @@ struct FamilyRoot: View {
                             HStack {
                                 TileRow(symbol: "globe", color: Color(tile: .indigo), title: L.Family.language,
                                         value: Self.languageName)
-                                Image(systemName: "chevron.forward")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityHidden(true)
+                                RowChevron()
                             }
                         }
                         .foregroundStyle(.primary)
@@ -108,7 +105,7 @@ struct FamilyRoot: View {
                     if hub.isOwner {
                         Section {
                             NavigationLink(value: FamilyRoute.delete) {
-                                TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .red)
+                                TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .dangerText)
                             }
                         } footer: {
                             Text(L.Family.deleteFooter(family.title))
@@ -198,7 +195,7 @@ struct FamilyRoot: View {
                 }
                 if hub.isOwner {
                     Button { inviting = true } label: {
-                        HStack(spacing: 12) {
+                        AdaptiveHStack(spacing: 12) {
                             IconTile(symbol: "person.badge.plus", color: Color(tile: .blue))
                             Text(L.Family.invite)
                             Spacer(minLength: 0)
@@ -223,7 +220,7 @@ struct FamilyRoot: View {
 
     @ViewBuilder
     private func memberRow(_ member: Member) -> some View {
-        let content = HStack(spacing: 12) {
+        let content = AdaptiveHStack(spacing: 12) {
             AvatarView(id: member.id, name: member.name)
             VStack(alignment: .leading, spacing: 2) {
                 (member.you ? Text(L.Family.memberYou(member.name)) : Text(verbatim: member.name))
@@ -234,10 +231,7 @@ struct FamilyRoot: View {
             }
             Spacer(minLength: 0)
             if family.canManage(member) {
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                RowChevron()
             }
         }
         .contentShape(.rect)
@@ -259,7 +253,7 @@ struct FamilyRoot: View {
 
     @ViewBuilder
     private func inviteRow(_ invite: InviteRow) -> some View {
-        let content = HStack(spacing: 12) {
+        let content = AdaptiveHStack(spacing: 12) {
             IconTile(symbol: "envelope.fill", color: Color(tile: .gray))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: invite.name).foregroundStyle(.primary)
@@ -271,10 +265,7 @@ struct FamilyRoot: View {
             }
             Spacer(minLength: 0)
             if hub.isOwner {
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                RowChevron()
             }
         }
         .contentShape(.rect)
@@ -322,7 +313,7 @@ struct PersonRow: View {
     let me: Me
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             AvatarView(id: me.person.id, name: me.person.name, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: me.person.name).font(.headline)

@@ -18,7 +18,7 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
+        .calmAnimation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
         .overlay { ToastOverlay() }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)

@@ -2102,6 +2102,78 @@
         }
       }
     },
+    "ios.job.step.done" : {
+      "comment" : "VoiceOver: the state of a finished step of a job (read after the step's name).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Done"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        }
+      }
+    },
+    "ios.job.step.failed" : {
+      "comment" : "VoiceOver: the state of a step of a job that failed (read after the step's name).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Failed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось"
+          }
+        }
+      }
+    },
+    "ios.job.step.pending" : {
+      "comment" : "VoiceOver: the state of a step of a job that has not started (read after the step's name).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидает"
+          }
+        }
+      }
+    },
+    "ios.job.step.running" : {
+      "comment" : "VoiceOver: the state of the step of a job that is running now (read after the step's name).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In progress"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выполняется"
+          }
+        }
+      }
+    },
     "ios.recovery.revoke.confirm" : {
       "comment" : "Title of the confirmation dialog before a recovery link is cancelled. The placeholder is the person's name.",
       "extractionState" : "extracted_with_value",

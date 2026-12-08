@@ -110,10 +110,7 @@ struct ServiceView: View {
                             Text(configured ? L.Services.setupDone : L.Services.setupNeeded)
                                 .foregroundStyle(setup.warns ? Color.orange : Color.secondary)
                         }
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                        RowChevron()
                     }
                 }
             }
@@ -184,6 +181,7 @@ private struct ServiceHeader: View {
                 ModuleTileView(id: card.id, size: .header, dimmed: !card.enabled)
                 Text(verbatim: card.name)
                     .font(.title2.bold())
+                    .nameText()
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 if let look = model.look(card) {
@@ -203,7 +201,7 @@ private struct ServiceHeader: View {
                 if let detail = model.detail(card) {
                     Text(verbatim: detail)
                         .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningText)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -288,7 +286,7 @@ private struct ConnectionRow: View {
     @State private var busy = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             AssistantTile(assistant: connection.assistant)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: connection.displayName)
@@ -334,11 +332,11 @@ private struct ConnectionRow: View {
                     Image(systemName: site ? "key.fill" : "powerplug")
                 }
                 Text(site ? L.Services.siteRevoke : L.Services.revoke)
-                    .lineLimit(1)
+                    .readableLineLimit(1)
             }
             .fixedSize()
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.red)
+            .foregroundStyle(Color.dangerText)
             .padding(.horizontal, 12)
             .frame(minHeight: 32)
             .background(Capsule().fill(Color(.tertiarySystemFill)))

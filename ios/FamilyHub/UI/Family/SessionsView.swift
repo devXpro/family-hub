@@ -139,19 +139,26 @@ struct SessionsView: View {
         Binding(get: { ending != nil }, set: { if !$0 { ending = nil } })
     }
 
+    /// «Это устройство · с 7 дек.»: the first words in the accent colour, the rest secondary, one wrapping text.
+    private static func thisDeviceLine(_ since: String) -> AttributedString {
+        var this = AttributedString(String(localized: L.Family.sessionThis))
+        this.foregroundColor = Color.accentColor
+        this.inlinePresentationIntent = .stronglyEmphasized
+        var rest = AttributedString(" · \(since)")
+        rest.foregroundColor = Color.secondary
+        return this + rest
+    }
+
     private func row(_ session: SessionInfo) -> some View {
         let title = SessionsModel.title(session)
         let since = String(localized: L.Family.sessionSince(AppFormat.day(session.createdAt)))
-        return HStack(spacing: 12) {
+        return AdaptiveHStack(spacing: 12) {
             IconTile(symbol: SessionsModel.symbol(session), color: Color(tile: session.kind == .app ? .blue : .gray))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
                 if session.current {
-                    HStack(spacing: 4) {
-                        Text(L.Family.sessionThis).fontWeight(.semibold).foregroundStyle(Color.accentColor)
-                        Text(verbatim: "· \(since)").foregroundStyle(.secondary)
-                    }
-                    .font(.footnote)
+                    Text(Self.thisDeviceLine(since))
+                        .font(.footnote)
                 } else {
                     Text(verbatim: AppFormat.join([
                         String(localized: L.Family.sessionSeen(AppFormat.relative(session.lastSeenAt))), since,
@@ -166,7 +173,7 @@ struct SessionsView: View {
                 Button { ending = session } label: {
                     Text(L.Family.sessionSignOut)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.dangerText)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 32)
                         .background(Color(.tertiarySystemFill), in: .capsule)

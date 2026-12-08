@@ -29,7 +29,7 @@ struct LinkFlowView: View {
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.35), value: flow.step)
-        .animation(.smooth, value: flow.phase)
+        .calmAnimation(value: flow.phase)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(flow.phase == .redeem && (flow.index > 0 || flow.step == .done))
         .toolbar {
@@ -173,7 +173,7 @@ struct LinkFlowView: View {
             if let note = flow.note {
                 Text(noteText(note))
                     .font(.footnote)
-                    .foregroundStyle(note == .cancelled ? Color.secondary : Color.red)
+                    .foregroundStyle(note == .cancelled ? Color.secondary : Color.dangerText)
                     .multilineTextAlignment(.center)
             }
             PrimaryButton(title: L.passkeyButton, symbol: model.env.biometry.symbol, busy: flow.busy) {
@@ -209,7 +209,7 @@ struct LinkFlowView: View {
         let family = flow.signedIn?.account.name ?? flow.family
         return OnboardingPage {
             HaloIcon(size: 72, symbol: "checkmark.circle.fill", tint: .green)
-                .symbolEffect(.bounce, value: flow.step)
+                .symbolEffect(.bounce, value: reduceMotion ? nil : flow.step)
             OnboardingHeading(title: Text(L.doneTitle(flow.signedIn?.person.name ?? flow.trimmedName)),
                               text: Text(doneText(family)))
             HubAddressLine(origin: flow.origin)

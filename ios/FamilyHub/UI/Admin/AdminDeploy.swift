@@ -256,7 +256,7 @@ private struct DeployContent: View {
             case .planning: PlanningView(source: model.source, since: model.planStartedAt)
             case .planFailed(let error):
                 ErrorStateView(error: error) { Task { await model.retryPlan() } }
-                    .safeAreaInset(edge: .bottom) {
+                    .pinnedBottomBar {
                         BottomBar {
                             Button { model.editSource() } label: { Text(L.Admin.deployEdit).frame(maxWidth: .infinity, minHeight: 30) }
                                 .buttonStyle(.plain).foregroundStyle(Color.accentColor)
@@ -294,7 +294,7 @@ private struct SourceForm: View {
                         .keyboardType(.URL)
                         .submitLabel(.next)
                         .onChange(of: model.repo) { model.repoEdited() }
-                    if model.repoError { Text(L.Admin.deployRepoInvalid).font(.footnote).foregroundStyle(.red) }
+                    if model.repoError { Text(L.Admin.deployRepoInvalid).font(.footnote).foregroundStyle(Color.dangerText) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L.Admin.deployRef).font(.footnote).foregroundStyle(Color.secondary)
@@ -310,7 +310,7 @@ private struct SourceForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             BottomBar {
                 PrimaryButton(title: L.Admin.deployCheck) { Task { await model.submitSource() } }
                     .disabled(model.repo.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -420,12 +420,12 @@ private struct PlanView: View {
                 }
             }
             if let updating = model.start.module, manifest.id != updating, model.current != nil {
-                Section { Text(L.Admin.deployOtherID(manifest.id)).font(.footnote).foregroundStyle(.orange) }
+                Section { Text(L.Admin.deployOtherID(manifest.id)).font(.footnote).foregroundStyle(Color.warningText) }
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .debugOpen("install") { Task { await model.deploy(plan) } }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             BottomBar {
                 if !installed {
                     PrimaryButton(title: target != nil ? L.Admin.deployUpdateButton(quoted(manifest.name.isEmpty ? manifest.id : manifest.name))
@@ -451,7 +451,7 @@ private struct PlanView: View {
         let manifest = plan.manifest
         VStack(spacing: 6) {
             ModuleTileView(id: manifest.id, size: .header)
-            Text(verbatim: manifest.name.isEmpty ? manifest.id : manifest.name).font(.title2.bold())
+            Text(verbatim: manifest.name.isEmpty ? manifest.id : manifest.name).font(.title2.bold()).nameText()
             Text(verbatim: "\(manifest.id) · v\(manifest.version)").font(.footnote.monospaced()).foregroundStyle(Color.secondary)
             if !manifest.description.isEmpty {
                 Text(verbatim: manifest.description).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
@@ -541,7 +541,7 @@ private struct JobStepView: View {
                             .padding(.horizontal, 20).padding(.vertical, 8)
                     }
                 }
-                .safeAreaInset(edge: .bottom) {
+                .pinnedBottomBar {
                     if let end = model.jobEnd {
                         BottomBar {
                             if end == .succeeded {

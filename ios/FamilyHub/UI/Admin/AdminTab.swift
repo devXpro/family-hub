@@ -162,12 +162,12 @@ struct AdminHome: View {
             if let accounts = store.accounts {
                 ForEach(accounts) { account in
                     Button { nav.sheet = .family(account.id) } label: {
-                        HStack(spacing: 12) {
+                        AdaptiveHStack(spacing: 12) {
                             IconTile(symbol: "person.2.fill", color: Color(tile: TilePalette.color(for: account.id)), size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: account.name).foregroundStyle(Color.primary)
                                 Text(verbatim: Self.facts(account)).font(.subheadline).foregroundStyle(Color.secondary)
-                                    .lineLimit(2)
+                                    .readableLineLimit(2)
                             }
                         }
                     }
@@ -179,7 +179,7 @@ struct AdminHome: View {
                 PlaceholderRows()
             }
             Button { nav.sheet = .createFamily } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "plus", color: Color(tile: .blue), size: 30)
                     Text(L.Admin.familyCreate)
                 }
@@ -246,7 +246,7 @@ struct AdminHome: View {
             Section {
                 ForEach(store.kept) { kept in
                     Button { nav.sheet = .kept(kept.id) } label: {
-                        HStack(spacing: 12) {
+                        AdaptiveHStack(spacing: 12) {
                             ModuleTileView(id: kept.id, size: .list)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: kept.id).font(.body.monospaced()).foregroundStyle(Color.primary)
@@ -270,7 +270,7 @@ struct AdminHome: View {
     private var systemSection: some View {
         Section {
             NavigationLink(value: AdminRoute.alerts) {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "bell.fill", color: .red)
                     Text(L.Admin.alertsTitle)
                     Spacer()
@@ -283,7 +283,7 @@ struct AdminHome: View {
                 }
             }
             NavigationLink(value: AdminRoute.allowlist) {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "checklist", color: Color(tile: .green))
                     Text(L.Admin.allowlistTitle)
                     Spacer()
@@ -293,7 +293,7 @@ struct AdminHome: View {
                 }
             }
             NavigationLink(value: AdminRoute.audit) {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "clock.arrow.circlepath", color: Color(tile: .teal))
                     Text(L.Family.auditHubTitle)
                 }
@@ -311,7 +311,7 @@ struct ModuleRow: View {
     let alerts: ModuleAlerts
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             ModuleTileView(id: module.id, size: .list)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: module.name)

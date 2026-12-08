@@ -118,6 +118,26 @@ extension L {
                          comment: "Part of a module's subtitle: how many families have it switched on. The placeholder is the number.")
         }
 
+        static var stepDone: LocalizedStringResource {
+            .init("ios.job.step.done", defaultValue: "Done", table: "Admin",
+                  comment: "VoiceOver: the state of a finished step of a job (read after the step's name).")
+        }
+
+        static var stepFailed: LocalizedStringResource {
+            .init("ios.job.step.failed", defaultValue: "Failed", table: "Admin",
+                  comment: "VoiceOver: the state of a step of a job that failed (read after the step's name).")
+        }
+
+        static var stepRunning: LocalizedStringResource {
+            .init("ios.job.step.running", defaultValue: "In progress", table: "Admin",
+                  comment: "VoiceOver: the state of the step of a job that is running now (read after the step's name).")
+        }
+
+        static var stepPending: LocalizedStringResource {
+            .init("ios.job.step.pending", defaultValue: "Waiting", table: "Admin",
+                  comment: "VoiceOver: the state of a step of a job that has not started (read after the step's name).")
+        }
+
         static var kept: LocalizedStringResource {
             .init("admin.kept", defaultValue: "Not installed, data kept", table: "Admin",
                   comment: "Section header: modules that were removed but whose data is still stored.")

@@ -139,13 +139,13 @@ struct RecoveryView: View {
                 if let error = model.error {
                     Text(verbatim: ErrorWords.text(for: error))
                         .font(.footnote)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.dangerText)
                 }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             VStack(spacing: 10) {
                 PrimaryButton(title: model.live == nil ? L.Family.recoveryCreate : L.Family.recoveryReplace,
                               busy: model.busy) { Task { await model.create() } }
@@ -211,13 +211,13 @@ struct RecoveryView: View {
                 if let error = model.error {
                     Text(verbatim: ErrorWords.text(for: error))
                         .font(.footnote)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.dangerText)
                 }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             VStack(spacing: 10) {
                 Button(role: .destructive) {
                     Task { await model.revoke() }

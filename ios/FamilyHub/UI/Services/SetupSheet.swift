@@ -73,7 +73,7 @@ private struct SetupFormView: View {
                 }
             } else {
                 fieldsList
-                    .safeAreaInset(edge: .bottom) {
+                    .pinnedBottomBar {
                         PrimaryButton(title: (form.at?.isLast ?? true) ? L.Services.save : L.next,
                                       busy: form.saving) {
                             Task { await submit() }
@@ -84,7 +84,7 @@ private struct SetupFormView: View {
             }
         }
         .errorAlert($form.error)
-        .animation(.smooth, value: form.at?.index)
+        .calmAnimation(value: form.at?.index)
     }
 
     private var fieldsList: some View {
@@ -242,7 +242,7 @@ private struct SetupFieldRow: View {
                 }
             }
             if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
+                Text(error).font(.footnote).foregroundStyle(Color.dangerText)
             } else if field.type == .sealed {
                 Label { Text(L.Services.sealedHint) } icon: { Image(systemName: "lock.fill") }
                     .font(.footnote)

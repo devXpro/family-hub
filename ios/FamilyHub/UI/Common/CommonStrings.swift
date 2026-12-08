@@ -66,6 +66,11 @@ extension L {
               comment: "A capsule over the sign-in screen when the session ended and signing in again was cancelled or failed.")
     }
 
+    static var loading: LocalizedStringResource {
+        .init("ios.loading", defaultValue: "Loading",
+              comment: "VoiceOver: what the placeholder rows of a list that is loading say.")
+    }
+
     static var noAccessTitle: LocalizedStringResource {
         .init("noaccess.title", defaultValue: "No access",
               comment: "Title of a screen the person has no access to (the administrator's section reached by someone else). Short.")

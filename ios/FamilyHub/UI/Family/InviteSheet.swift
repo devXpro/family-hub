@@ -101,13 +101,13 @@ struct InviteSheet: View {
                     }
             } footer: {
                 if let error = model.error {
-                    Text(verbatim: error).foregroundStyle(.red)
+                    Text(verbatim: error).foregroundStyle(Color.dangerText)
                 } else {
                     Text(L.Family.inviteNameHint)
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             PrimaryButton(title: L.Family.inviteCreate, busy: model.busy) { Task { await model.create() } }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 8)
@@ -132,7 +132,7 @@ struct InviteSheet: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             PrimaryButton(title: L.Family.done) { dismiss() }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 8)

@@ -117,17 +117,14 @@ struct PasskeysView: View {
     }
 
     private func row(_ passkey: Passkey) -> some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             IconTile(symbol: Self.symbol(for: passkey))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: passkey.name)
                 Text(verbatim: subtitle(passkey)).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            RowChevron()
         }
         .contentShape(.rect)
     }
@@ -150,7 +147,7 @@ struct PasskeysView: View {
     }
 
     private func linkRow(_ link: DeviceLink) -> some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             IconTile(symbol: "link")
             VStack(alignment: .leading, spacing: 2) {
                 Text(L.Family.deviceLinkRow)
@@ -172,7 +169,7 @@ struct PasskeysView: View {
             } label: {
                 Text(L.Family.inviteRevoke)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.dangerText)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
                     .background(Color(.tertiarySystemFill), in: .capsule)
@@ -396,7 +393,7 @@ struct DeviceLinkSheet: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 16)
             }
-            .safeAreaInset(edge: .bottom) {
+            .pinnedBottomBar {
                 VStack(spacing: 10) {
                     if link.expiresAt <= now {
                         Button { Task { await model.make() } } label: {

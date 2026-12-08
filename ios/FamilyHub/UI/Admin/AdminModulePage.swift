@@ -75,7 +75,7 @@ struct ModuleView: View {
             manageSection(module)
             Section {
                 Button(role: .destructive) { removing = true } label: {
-                    HStack(spacing: 12) {
+                    AdaptiveHStack(spacing: 12) {
                         IconTile(symbol: "trash.fill", color: .red)
                         Text(L.Admin.moduleRemove(module.name))
                     }
@@ -112,8 +112,8 @@ struct ModuleView: View {
     private func header(_ module: AdminModule) -> some View {
         VStack(spacing: 8) {
             ModuleTileView(id: module.id, size: .header)
-            Text(verbatim: module.name).font(.title2.bold())
-            AdminStatusCapsule(words: module.state.words, color: module.state.tone)
+            Text(verbatim: module.name).font(.title2.bold()).nameText()
+            AdminStatusCapsule(words: module.state.words, color: module.state.tone, textColor: module.state.toneText)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
                  + String(localized: L.Admin.moduleSince(AppFormat.day(module.deployedAt))))
                 .font(.footnote).foregroundStyle(Color.secondary)
@@ -151,7 +151,7 @@ struct ModuleView: View {
     }
 
     private func alertRow(title: Text, since: Date) -> some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", color: .red)
             VStack(alignment: .leading, spacing: 2) {
                 title
@@ -192,7 +192,7 @@ struct ModuleView: View {
     private func accessSection(_ module: AdminModule) -> some View {
         Section {
             Button { editingVisibility = true } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "eye.fill", color: Color(tile: .indigo))
                     Text(L.Admin.moduleVisibility).foregroundStyle(Color.primary)
                     Spacer()
@@ -216,7 +216,7 @@ struct ModuleView: View {
         Section {
             updateRows(module)
             Button { editingSecrets = true } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "key.fill", color: Color(tile: .orange))
                     Text(L.Admin.moduleSecrets).foregroundStyle(Color.primary)
                     Spacer()
@@ -233,7 +233,7 @@ struct ModuleView: View {
                 }
             }
             Button { confirming = .rollback } label: {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "arrow.counterclockwise", color: Color(tile: .purple))
                     Text(L.Admin.moduleRollback).foregroundStyle(Color.primary)
                 }
@@ -249,7 +249,7 @@ struct ModuleView: View {
         switch UpdateLook(store.releases[module.id]) {
         case .update(let from, let to, let url):
             NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
                     Text(L.Admin.moduleUpdateTo(from, to))
                 }
@@ -264,7 +264,7 @@ struct ModuleView: View {
                 }
             }
         case .latest(let tag, let commit):
-            HStack(spacing: 12) {
+            AdaptiveHStack(spacing: 12) {
                 IconTile(symbol: "checkmark.circle.fill", color: Color(tile: .green))
                 Text(tag.map { L.Admin.moduleUpdateLatest($0) } ?? L.Admin.moduleUpdateLatestCommit(commit))
                 Spacer(minLength: 8)
@@ -277,7 +277,7 @@ struct ModuleView: View {
             }
         case .plain:
             NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
-                HStack(spacing: 12) {
+                AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
                     Text(L.Admin.moduleUpdate)
                     if store.releasesLoading.contains(module.id) {
@@ -381,7 +381,7 @@ struct RemoveSheet: View {
                     Text(L.Admin.moduleRemoveData)
                 }
             }
-            .safeAreaInset(edge: .bottom) {
+            .pinnedBottomBar {
                 BottomBar {
                     DestructiveFilledButton(title: wipe == true ? L.Admin.moduleRemoveButtonWipe : L.Admin.moduleRemoveButton,
                                             disabled: wipe == nil) {
@@ -458,7 +458,7 @@ struct VisibilitySheet: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
+            .pinnedBottomBar {
                 BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
             }
         }
@@ -549,11 +549,11 @@ struct SecretsSheet: View {
                     }
                 }
                 if let formError {
-                    Section { Text(formError).font(.footnote).foregroundStyle(.red) }
+                    Section { Text(formError).font(.footnote).foregroundStyle(Color.dangerText) }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
+            .pinnedBottomBar {
                 BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
             }
         }

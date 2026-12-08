@@ -110,7 +110,8 @@ struct PlaceholderRows: View {
             try? await Task.sleep(for: .milliseconds(150))
             shows = true
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L.loading))
     }
 }
 
@@ -150,7 +151,8 @@ struct LoadingRows: View {
             try? await Task.sleep(for: .milliseconds(150))
             shows = true
         }
-        .accessibilityHidden(!shows)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L.loading))
     }
 }
 
@@ -159,6 +161,7 @@ struct LoadingRows: View {
 /// The capsule over the tab bar for two seconds, announced to VoiceOver, with a success haptic.
 struct ToastOverlay: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -171,7 +174,7 @@ struct ToastOverlay: View {
                     .glassEffect(.regular, in: .capsule)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 96)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .task(id: toast.id) {
                         UIAccessibility.post(notification: .announcement, argument: toast.text)
                         try? await Task.sleep(for: .seconds(2))
@@ -181,7 +184,7 @@ struct ToastOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(false)
-        .animation(.smooth(duration: 0.3), value: model.toast)
+        .calmAnimation(.smooth(duration: 0.3), value: model.toast)
         .sensoryFeedback(trigger: model.toast?.id) { _, new in new == nil ? nil : model.toast?.haptic }
     }
 }
@@ -304,7 +307,7 @@ struct ProgressDots: View {
                     .frame(width: n == current ? 20 : 8, height: 8)
             }
         }
-        .animation(.smooth, value: current)
+        .calmAnimation(value: current)
         .accessibilityElement()
         .accessibilityLabel(Text(L.step(current, total)))
     }
@@ -314,27 +317,47 @@ struct ProgressDots: View {
 struct OnboardingPage<Content: View, Buttons: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                content
+        if typeSize.isAccessibilitySize {
+            // The buttons are too tall for a bar above the safe area: they scroll with the content.
+            ScrollView {
+                VStack(spacing: 16) {
+                    content
+                    buttonColumn.padding(.top, 8)
+                }
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.center)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
-                buttons
+            .scrollBounceBehavior(.basedOnSize)
+        } else {
+            ScrollView {
+                VStack(spacing: 16) {
+                    content
+                }
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center)
+            .safeAreaInset(edge: .bottom) {
+                buttonColumn
+                    .padding(.bottom, 8)
+            }
         }
+    }
+
+    private var buttonColumn: some View {
+        VStack(spacing: 12) {
+            buttons
+        }
+        .frame(maxWidth: 420)
+        .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : 24)
     }
 }
 

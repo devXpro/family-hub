@@ -106,7 +106,7 @@ struct RecoveryNoticeSheet: View {
             .multilineTextAlignment(.center)
             .padding(24)
         }
-        .safeAreaInset(edge: .bottom) {
+        .pinnedBottomBar {
             Button(action: onClose) {
                 Text(verbatim: button).font(.headline).frame(maxWidth: .infinity, minHeight: 30).onAccent()
             }

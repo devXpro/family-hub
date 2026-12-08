@@ -134,10 +134,11 @@ struct ModuleTileView: View {
 
     @Environment(ActiveHub.self) private var hub
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
         let store = ModuleIconStore.for(hub)
-        let shape = RoundedRectangle(cornerRadius: size.radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size.radius * tileScale.tileFactor, style: .continuous)
         Group {
             switch store.tile(id) {
             case .loading:
@@ -157,7 +158,7 @@ struct ModuleTileView: View {
                 BlocksTile(color: TilePalette.color(for: id), size: size)
             }
         }
-        .frame(width: size.side, height: size.side)
+        .frame(width: size.side * tileScale.tileFactor, height: size.side * tileScale.tileFactor)
         .opacity(dimmed ? 0.5 : 1)
         .accessibilityHidden(true)
         .task(id: store.hashes?[id]) {
@@ -171,16 +172,18 @@ struct ModuleTileView: View {
 struct BlocksTile: View {
     let color: TileColor
     let size: TileSize
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size.radius, style: .continuous)
+        let factor = tileScale.tileFactor
+        RoundedRectangle(cornerRadius: size.radius * factor, style: .continuous)
             .fill(color.swiftUI)
             .overlay {
                 Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: size.glyph * 0.8, weight: .semibold))
+                    .font(.system(size: size.glyph * 0.8 * factor, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .frame(width: size.side, height: size.side)
+            .frame(width: size.side * factor, height: size.side * factor)
             .accessibilityHidden(true)
     }
 }
@@ -189,22 +192,24 @@ struct BlocksTile: View {
 struct AssistantTile: View {
     let assistant: String
     var size: TileSize = .row
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
+        let factor = tileScale.tileFactor
         let look: (symbol: String, color: TileColor) = switch assistant {
         case "chatgpt": ("bubble.left.and.text.bubble.right.fill", .green)
         case "claude": ("sparkles", .orange)
         case "site": ("globe", .teal)
         default: ("message.fill", .gray)
         }
-        RoundedRectangle(cornerRadius: size.radius, style: .continuous)
+        RoundedRectangle(cornerRadius: size.radius * factor, style: .continuous)
             .fill(look.color.swiftUI)
             .overlay {
                 Image(systemName: look.symbol)
-                    .font(.system(size: size.glyph * 0.75, weight: .semibold))
+                    .font(.system(size: size.glyph * 0.75 * factor, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .frame(width: size.side, height: size.side)
+            .frame(width: size.side * factor, height: size.side * factor)
             .accessibilityHidden(true)
     }
 }
@@ -223,6 +228,7 @@ extension TileColor {
 /// A service's status capsule (the web's `StatusPill`): a dot in the status colour and the words, on the fill.
 struct StatusCapsule: View {
     let look: ServiceLook
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 6) {
@@ -230,11 +236,12 @@ struct StatusCapsule: View {
             Text(look.words)
         }
         .font(.caption.weight(.semibold))
-        .lineLimit(1)
+        .readableLineLimit(1)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Capsule().fill(Color(.tertiarySystemFill)))
-        .fixedSize()
+        .background(Color(.tertiarySystemFill),
+                    in: typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 14)) : AnyShape(Capsule()))
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
     }
 }
 

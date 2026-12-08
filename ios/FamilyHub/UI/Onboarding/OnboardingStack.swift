@@ -78,11 +78,11 @@ struct WelcomeView: View {
             if let pasteProblem {
                 Text(pasteProblem)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.dangerText)
                     .multilineTextAlignment(.center)
             }
             PrimaryButton(title: L.scanTitle, symbol: "qrcode.viewfinder") { onboarding.showsScanner = true }
-            HStack {
+            AdaptiveButtons {
                 PasteButton(payloadType: String.self) { strings in
                     Task { @MainActor in pasteProblem = model.paste(strings.first ?? "", expected: nil) }
                 }
@@ -123,13 +123,15 @@ struct HubRow: View {
     let name: String
     let origin: HubOrigin
     var subtitle: Text?
+    @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveHStack(spacing: 12) {
             Image("HubIcon")
                 .resizable()
-                .frame(width: 30, height: 30)
-                .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                .frame(width: 30 * tileScale.tileFactor, height: 30 * tileScale.tileFactor)
+                .clipShape(.rect(cornerRadius: 7 * tileScale.tileFactor, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: name)
@@ -137,7 +139,7 @@ struct HubRow: View {
                 Text(verbatim: origin.string)
                     .font(.footnote.monospaced())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.middle)
                 if let subtitle {
                     subtitle
@@ -170,7 +172,7 @@ struct PasteLinkView: View {
             if let problem {
                 Text(problem)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.dangerText)
                     .multilineTextAlignment(.center)
             }
             PasteButton(payloadType: String.self) { strings in

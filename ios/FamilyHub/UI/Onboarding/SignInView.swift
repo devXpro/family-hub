@@ -40,7 +40,7 @@ struct SignInView: View {
         } buttons: {
             Text(footnote)
                 .font(.footnote)
-                .foregroundStyle(footnoteIsError ? Color.red : Color.secondary)
+                .foregroundStyle(footnoteIsError ? Color.dangerText : Color.secondary)
                 .multilineTextAlignment(.center)
             PrimaryButton(title: flow.busy ? L.loginWaiting : L.loginButton, symbol: model.env.biometry.symbol,
                           busy: flow.busy) {

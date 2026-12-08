@@ -28,7 +28,7 @@ struct PersonSheet: View {
                 Section {
                     VStack(spacing: 8) {
                         AvatarView(id: member.id, name: member.name, size: 64)
-                        Text(verbatim: member.name).font(.title2.bold())
+                        Text(verbatim: member.name).font(.title2.bold()).nameText()
                         Text(verbatim: AppFormat.join([
                             String(localized: member.role == .owner ? L.roleOwner : L.roleMember),
                             String(localized: L.Family.memberSince(AppFormat.day(member.joinedAt))),
@@ -46,7 +46,7 @@ struct PersonSheet: View {
                             liveLinkRow(link)
                         }
                         NavigationLink(value: Step.recovery) {
-                            HStack(spacing: 12) {
+                            AdaptiveHStack(spacing: 12) {
                                 IconTile(symbol: "key.fill", color: Color(tile: .orange))
                                 Text(L.Family.recoveryTitle).foregroundStyle(.tint)
                             }
@@ -101,7 +101,7 @@ struct PersonSheet: View {
             Button { Task { await revokeLink() } } label: {
                 Text(L.Family.inviteRevoke)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.dangerText)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
                     .background(Color(.tertiarySystemFill), in: .capsule)

@@ -15,7 +15,7 @@ struct DotSubtitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(verbatim: text).lineLimit(2)
+            Text(verbatim: text).readableLineLimit(2)
         }
     }
 }
@@ -24,11 +24,13 @@ struct DotSubtitle: View {
 struct AdminStatusCapsule: View {
     let words: LocalizedStringResource
     let color: Color
+    /// The same tone for words: the web's `--*-text`, dark enough on the tint (WCAG AA).
+    let textColor: Color
 
     var body: some View {
         Text(words)
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(color)
+            .foregroundStyle(textColor)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(color.opacity(0.15), in: .capsule)
@@ -80,6 +82,9 @@ struct BottomBar<Content: View>: View {
         VStack(spacing: 8) {
             content
         }
+        // A pinned bar keeps most of the screen for the content: its buttons stop growing at the first accessibility
+        // size, and their words wrap.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 8)

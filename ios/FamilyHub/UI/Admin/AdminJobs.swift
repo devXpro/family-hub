@@ -64,6 +64,7 @@ final class JobModel {
 /// The steps, the outcome and the build log of a job.
 struct JobProgressView: View {
     @Environment(ActiveHub.self) private var hub
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: JobModel
     let kind: JobKind
     /// The module's name in quotes, for the success words.
@@ -97,7 +98,7 @@ struct JobProgressView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 56))
                         .foregroundStyle(.green)
-                        .symbolEffect(.bounce, value: job.state)
+                        .symbolEffect(.bounce, value: reduceMotion ? nil : job.state)
                         .accessibilityHidden(true)
                     Text(doneText ?? kind.done(moduleName))
                         .font(.title3.weight(.semibold))
@@ -177,6 +178,17 @@ private struct StepRowView: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(stateWords))
+    }
+
+    /// What the glyph says, for VoiceOver.
+    private var stateWords: LocalizedStringResource {
+        switch row.look {
+        case .done: L.Admin.stepDone
+        case .failed: L.Admin.stepFailed
+        case .running: L.Admin.stepRunning
+        case .pending: failedJob ? L.Admin.jobNotRun : L.Admin.stepPending
+        }
     }
 
     @ViewBuilder private var glyph: some View {
@@ -224,7 +236,7 @@ struct JobSheet: View {
                             .accessibilityLabel(Text(L.close))
                     }
                 }
-                .safeAreaInset(edge: .bottom) {
+                .pinnedBottomBar {
                     if succeeded {
                         BottomBar {
                             PrimaryButton(title: L.Admin.done) { dismiss() }

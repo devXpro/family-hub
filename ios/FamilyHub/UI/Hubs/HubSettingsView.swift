@@ -21,7 +21,7 @@ struct HubSettingsView: View {
                 LabeledContent {
                     Text(verbatim: hub.origin.string)
                         .font(.body.monospaced())
-                        .lineLimit(1)
+                        .readableLineLimit(1)
                         .truncationMode(.middle)
                 } label: {
                     Text(L.hubAddress)
