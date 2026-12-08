@@ -109,6 +109,24 @@
         }
       }
     },
+    "common.home" : {
+      "comment" : "Button under a no-access or gone screen: back to the services list. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Go home"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На главную"
+          }
+        }
+      }
+    },
     "common.next" : {
       "comment" : "Button: goes to the next step of a flow. Short.",
       "extractionState" : "extracted_with_value",
@@ -1653,6 +1671,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ждём подтверждения…"
+          }
+        }
+      }
+    },
+    "noaccess.text" : {
+      "comment" : "Text under the no-access title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This section is for the hub's administrator only."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот раздел только для администратора хаба."
+          }
+        }
+      }
+    },
+    "noaccess.title" : {
+      "comment" : "Title of a screen the person has no access to (the administrator's section reached by someone else). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет доступа"
           }
         }
       }

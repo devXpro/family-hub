@@ -90,6 +90,46 @@ struct ErrorStateView: View {
     }
 }
 
+/// Redacted placeholder rows inside a list or a section, shown only after 150 ms of loading (G1).
+struct PlaceholderRows: View {
+    var count = 2
+    @State private var shows = false
+
+    var body: some View {
+        Group {
+            if shows {
+                ForEach(0..<count, id: \.self) { _ in
+                    Label { Text(verbatim: "Placeholder row title") } icon: { Image(systemName: "square.fill") }
+                }
+                .redacted(reason: .placeholder)
+            } else {
+                Color.clear.frame(height: 44)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(150))
+            shows = true
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// G6: the person has no access to this section (a first read answered `forbidden`).
+struct NoAccessView: View {
+    let home: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(L.noAccessTitle) } icon: { Image(systemName: "lock.fill") }
+        } description: {
+            Text(L.noAccessText)
+        } actions: {
+            Button(action: home) { Text(L.goHome) }
+                .buttonStyle(.glass)
+        }
+    }
+}
+
 // MARK: Loading
 
 /// A screen's first read (G1): nothing for 150 ms, then redacted placeholder rows.
@@ -142,7 +182,7 @@ struct ToastOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(false)
         .animation(.smooth(duration: 0.3), value: model.toast)
-        .sensoryFeedback(.success, trigger: model.toast?.id) { _, new in new != nil }
+        .sensoryFeedback(trigger: model.toast?.id) { _, new in new == nil ? nil : model.toast?.haptic }
     }
 }
 

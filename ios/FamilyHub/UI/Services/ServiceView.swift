@@ -243,7 +243,7 @@ struct CopyFieldRow: View {
     private func copy() {
         UIPasteboard.general.string = value
         copies += 1
-        app.showToast(L.copied, symbol: "doc.on.doc.fill")
+        app.showToast(L.copied, symbol: "doc.on.doc.fill", haptic: nil)
     }
 }
 

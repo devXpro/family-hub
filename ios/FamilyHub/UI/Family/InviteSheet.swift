@@ -125,7 +125,7 @@ struct InviteSheet: View {
                 TimelineView(.periodic(from: .now, by: 10)) { context in
                     OneTimeLinkView(url: link.url, expiresAt: link.expiresAt, now: context.date,
                                     shareText: String(localized: L.Family.inviteShareText(hub.me?.account.name ?? "")),
-                                    footnote: String(localized: L.Family.inviteFootnote(FamilyFormat.dateTime(link.expiresAt))),
+                                    footnote: String(localized: L.Family.inviteFootnote(AppFormat.dateTime(link.expiresAt))),
                                     qrLabel: L.Family.inviteQR, showsCountdown: false)
                 }
             }

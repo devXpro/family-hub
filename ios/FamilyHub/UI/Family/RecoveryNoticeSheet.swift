@@ -138,9 +138,9 @@ struct RecoveryNoticeSheet: View {
                             assistantTile(connection.assistant)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: connection.assistantName).font(.subheadline)
-                                Text(verbatim: FamilyFormat.join([
+                                Text(verbatim: AppFormat.join([
                                     connection.service,
-                                    connection.since.map { String(localized: L.Family.connectedOn(FamilyFormat.day($0))) },
+                                    connection.since.map { String(localized: L.Family.connectedOn(AppFormat.day($0))) },
                                 ]))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)

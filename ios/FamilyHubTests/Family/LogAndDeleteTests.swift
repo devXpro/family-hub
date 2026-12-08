@@ -68,6 +68,23 @@ struct AuditModelTests {
         #expect(String(localized: russian) == "Доступ восстановлен")
     }
 
+    @Test func theHubLogShowsWordsForModuleAlertAndPersonActions() throws {
+        let web = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "web/src/i18n/en.json"), encoding: .utf8)
+        let words = try #require(try JSONSerialization.jsonObject(with: Data(web.utf8)) as? [String: String])
+        let actions = words.keys.filter { $0.hasPrefix("audit.action.") }.map { String($0.dropFirst("audit.action.".count)) }
+        #expect(actions.count >= 20)
+        for action in actions {
+            var resource = try #require(L.Family.auditAction(action), "\(action)")
+            resource.locale = Locale(identifier: "en")
+            #expect(String(localized: resource) == words["audit.action.\(action)"], "\(action)")
+        }
+        var russian = try #require(L.Family.auditAction("module.deploy"))
+        russian.locale = Locale(identifier: "ru")
+        #expect(String(localized: russian) == "Модуль установлен")
+    }
+
     @Test func tilesFollowTheActionsPrefix() {
         #expect(AuditModel.look("auth.login").symbol == "key.fill")
         #expect(AuditModel.look("oauth.grant.create").color == .green)
@@ -82,7 +99,7 @@ struct AuditModelTests {
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12)))
         #expect(AuditModel.day(now.addingTimeInterval(-3600), now: now, calendar: calendar) == String(localized: L.Family.auditToday))
         #expect(AuditModel.day(now.addingTimeInterval(-86_400), now: now, calendar: calendar) == String(localized: L.Family.auditYesterday))
-        #expect(AuditModel.day(now.addingTimeInterval(-3 * 86_400), now: now, calendar: calendar) == FamilyFormat.day(now.addingTimeInterval(-3 * 86_400)))
+        #expect(AuditModel.day(now.addingTimeInterval(-3 * 86_400), now: now, calendar: calendar) == AppFormat.day(now.addingTimeInterval(-3 * 86_400)))
     }
 }
 

@@ -35,30 +35,6 @@ struct AdminStatusCapsule: View {
     }
 }
 
-/// Redacted placeholder rows, shown only after 150 ms of loading (G1).
-struct PlaceholderRows: View {
-    var count = 2
-    @State private var shows = false
-
-    var body: some View {
-        Group {
-            if shows {
-                ForEach(0..<count, id: \.self) { _ in
-                    Label { Text(verbatim: "Placeholder row title") } icon: { Image(systemName: "square.fill") }
-                }
-                .redacted(reason: .placeholder)
-            } else {
-                Color.clear.frame(height: 44)
-            }
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(150))
-            shows = true
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The words of a footer or intro with `code` spans in monospace (the web's `Rich`).
 func richText(_ string: String, base: Font = .footnote) -> Text {
     var result = AttributedString()
@@ -141,19 +117,4 @@ struct SheetFrame<Content: View>: View {
                 }
         }
     }
-}
-
-// MARK: Dates
-
-enum Words {
-    /// "in 20 hours", "2 minutes ago".
-    static func relative(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: .now)
-    }
-
-    static func date(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
-
-    static func dateTime(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
 }

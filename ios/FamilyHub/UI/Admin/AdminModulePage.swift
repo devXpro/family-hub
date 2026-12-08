@@ -115,7 +115,7 @@ struct ModuleView: View {
             Text(verbatim: module.name).font(.title2.bold())
             AdminStatusCapsule(words: module.state.words, color: module.state.tone)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
-                 + String(localized: L.Admin.moduleSince(Words.date(module.deployedAt))))
+                 + String(localized: L.Admin.moduleSince(AppFormat.day(module.deployedAt))))
                 .font(.footnote).foregroundStyle(Color.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -155,7 +155,7 @@ struct ModuleView: View {
             IconTile(symbol: "exclamationmark.triangle.fill", color: .red)
             VStack(alignment: .leading, spacing: 2) {
                 title
-                Text(L.Admin.alertsSince(Words.dateTime(since))).font(.subheadline).foregroundStyle(Color.secondary)
+                Text(L.Admin.alertsSince(AppFormat.dateTime(since))).font(.subheadline).foregroundStyle(Color.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -183,7 +183,7 @@ struct ModuleView: View {
                 LabeledContent { Text(verbatim: module.path).font(.body.monospaced()) } label: { Text(L.Admin.modulePath) }
             }
             LabeledContent { Text(verbatim: shortCommit(module.commit)).font(.body.monospaced()) } label: { Text(L.Admin.moduleCommit) }
-            LabeledContent { Text(verbatim: Words.relative(module.deployedAt)) } label: { Text(L.Admin.moduleDeployed) }
+            LabeledContent { Text(verbatim: AppFormat.relativeLong(module.deployedAt)) } label: { Text(L.Admin.moduleDeployed) }
         } header: {
             Text(L.Admin.moduleSource)
         }

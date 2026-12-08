@@ -237,7 +237,7 @@ struct JobSheet: View {
                 await store.jobEnded()
                 succeeded = job.state == .succeeded
                 if succeeded, run.kind == .remove {
-                    app.showToast(L.Admin.moduleRemoved(quoted(moduleName)))
+                    app.showToast(L.Admin.moduleRemoved(quoted(moduleName)), haptic: .warning)
                     dismiss()
                     onSucceeded?()
                 }

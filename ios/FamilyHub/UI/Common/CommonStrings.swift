@@ -66,6 +66,21 @@ extension L {
               comment: "A capsule over the sign-in screen when the session ended and signing in again was cancelled or failed.")
     }
 
+    static var noAccessTitle: LocalizedStringResource {
+        .init("noaccess.title", defaultValue: "No access",
+              comment: "Title of a screen the person has no access to (the administrator's section reached by someone else). Short.")
+    }
+
+    static var noAccessText: LocalizedStringResource {
+        .init("noaccess.text", defaultValue: "This section is for the hub's administrator only.",
+              comment: "Text under the no-access title.")
+    }
+
+    static var goHome: LocalizedStringResource {
+        .init("common.home", defaultValue: "Go home",
+              comment: "Button under a no-access or gone screen: back to the services list. Short.")
+    }
+
     static var offlineTitle: LocalizedStringResource {
         .init("offline.title", defaultValue: "The hub is offline",
               comment: "Title of the full screen shown when the hub does not answer (the internet is there).")

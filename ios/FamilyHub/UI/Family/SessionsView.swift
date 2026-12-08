@@ -110,7 +110,7 @@ struct SessionsView: View {
             } else if let error = model.loadError {
                 Section { CompactError(error: error) { Task { await model.load() } } }
             } else {
-                Section { DelayedPlaceholderRows(count: 2) }
+                Section { PlaceholderRows(count: 2) }
             }
         }
         .navigationTitle(Text(L.Family.sessions))
@@ -141,7 +141,7 @@ struct SessionsView: View {
 
     private func row(_ session: SessionInfo) -> some View {
         let title = SessionsModel.title(session)
-        let since = String(localized: L.Family.sessionSince(FamilyFormat.day(session.createdAt)))
+        let since = String(localized: L.Family.sessionSince(AppFormat.day(session.createdAt)))
         return HStack(spacing: 12) {
             IconTile(symbol: SessionsModel.symbol(session), color: Color(tile: session.kind == .app ? .blue : .gray))
             VStack(alignment: .leading, spacing: 2) {
@@ -153,8 +153,8 @@ struct SessionsView: View {
                     }
                     .font(.footnote)
                 } else {
-                    Text(verbatim: FamilyFormat.join([
-                        String(localized: L.Family.sessionSeen(FamilyFormat.relative(session.lastSeenAt))), since,
+                    Text(verbatim: AppFormat.join([
+                        String(localized: L.Family.sessionSeen(AppFormat.relative(session.lastSeenAt))), since,
                     ]))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -181,7 +181,7 @@ struct SessionsView: View {
         let title = SessionsModel.title(session)
         do {
             try await model.signOut(session)
-            appModel.showToast(L.Family.sessionSignOutDone(title))
+            appModel.showToast(L.Family.sessionSignOutDone(title), haptic: .warning)
             onChange()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {
@@ -196,7 +196,7 @@ struct SessionsView: View {
         defer { busy = false }
         do {
             try await model.signOutOthers()
-            appModel.showToast(L.Family.sessionsDone)
+            appModel.showToast(L.Family.sessionsDone, haptic: .warning)
             onChange()
         } catch is CancellationError {
         } catch {

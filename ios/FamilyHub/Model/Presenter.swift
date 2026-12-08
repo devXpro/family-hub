@@ -37,6 +37,8 @@ struct UIKitPresenter: Presenter {
                 done.resume()
             })
             guard present(alert) else { return done.resume() }
+            // The alert tells of something that failed (a refused ceremony, a missing key).
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }
 

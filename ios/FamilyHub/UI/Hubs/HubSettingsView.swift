@@ -29,7 +29,7 @@ struct HubSettingsView: View {
                 .contextMenu {
                     Button {
                         UIPasteboard.general.string = hub.origin.string
-                        model.showToast(L.copied, symbol: "doc.on.doc.fill")
+                        model.showToast(L.copied, symbol: "doc.on.doc.fill", haptic: nil)
                     } label: {
                         Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") }
                     }

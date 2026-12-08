@@ -87,7 +87,7 @@ struct CreateFamilySheet: View {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     OneTimeLinkView(url: created.invite.url, expiresAt: created.invite.expiresAt, now: context.date,
                                     shareText: String(localized: L.Admin.familyShareText(family)),
-                                    footnote: String(localized: L.Admin.inviteFootnote(Words.dateTime(created.invite.expiresAt))),
+                                    footnote: String(localized: L.Admin.inviteFootnote(AppFormat.dateTime(created.invite.expiresAt))),
                                     qrLabel: L.Admin.inviteQR, showsCountdown: false)
                 }
             }
@@ -159,7 +159,7 @@ struct FamilySheet: View {
             Section {
                 LabeledContent { Text(verbatim: account.members.formatted()).monospacedDigit() } label: { Text(L.Admin.familyPeopleTitle) }
                 LabeledContent { Text(verbatim: account.modules.formatted()).monospacedDigit() } label: { Text(L.Admin.familyServicesTitle) }
-                LabeledContent { Text(verbatim: Words.date(account.createdAt)) } label: { Text(L.Admin.familyCreatedAt) }
+                LabeledContent { Text(verbatim: AppFormat.day(account.createdAt)) } label: { Text(L.Admin.familyCreatedAt) }
             } footer: {
                 Text(L.Admin.familyPrivate)
             }
@@ -185,7 +185,7 @@ struct FamilySheet: View {
                             AvatarView(id: owner.id, name: owner.name)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: owner.name).foregroundStyle(Color.primary)
-                                Text(owner.recovery.link.map { L.Admin.recoveryUntil(Words.relative($0.expiresAt)) } ?? L.Admin.recoveryOwner)
+                                Text(owner.recovery.link.map { L.Admin.recoveryUntil(AppFormat.relativeLong($0.expiresAt)) } ?? L.Admin.recoveryOwner)
                                     .font(.subheadline).foregroundStyle(Color.secondary)
                             }
                             Spacer(minLength: 0)
@@ -229,7 +229,7 @@ struct FamilySheet: View {
         defer { busy = false }
         do {
             try await store.deleteFamily(account, typed: typed.trimmingCharacters(in: .whitespaces))
-            app.showToast(L.Admin.familyDeleted(quoted(account.name)))
+            app.showToast(L.Admin.familyDeleted(quoted(account.name)), haptic: .warning)
             dismiss()
         } catch is CancellationError {
         } catch {
@@ -240,7 +240,7 @@ struct FamilySheet: View {
     private func revoke(_ owner: AdminOwner) async {
         do {
             try await store.withdrawRecovery(for: owner)
-            app.showToast(L.Admin.recoveryRevoked)
+            app.showToast(L.Admin.recoveryRevoked, haptic: .warning)
         } catch is CancellationError {
         } catch {
             self.error = error
@@ -333,7 +333,7 @@ struct KeptSheet: View {
                     await store.jobEnded()
                     if ended.state == .succeeded {
                         succeeded = true
-                        app.showToast(L.Admin.keptWiped(quoted(moduleID)))
+                        app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning)
                     }
                 }
                 self.model = model
@@ -341,7 +341,7 @@ struct KeptSheet: View {
             } else {
                 // Nothing was kept any more: the families are free at once.
                 await store.jobEnded()
-                app.showToast(L.Admin.keptWiped(quoted(moduleID)))
+                app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning)
                 dismiss()
             }
         } catch is CancellationError {

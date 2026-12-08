@@ -84,8 +84,8 @@ struct FamilyPartsTests {
         let russian = Duration.seconds(23 * 3600 + 59 * 60 + 10).formatted(
             .units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2).locale(Locale(identifier: "ru")))
         #expect(russian.contains("23") && russian.contains("59"))
-        #expect(FamilyFormat.duration(30).contains("1"), "never less than a minute")
-        #expect(FamilyFormat.join(["a", nil, "", "b"]) == "a · b")
+        #expect(AppFormat.duration(30).contains("1"), "never less than a minute")
+        #expect(AppFormat.join(["a", nil, "", "b"]) == "a · b")
     }
 
     @Test func appearanceKeepsTheThreeChoicesAndOnlySystemFollowsTheIPhone() {

@@ -337,7 +337,7 @@ final class ServicesModel {
         }
         connections?.removeAll { $0.id == c.id }
         let name = c.displayName
-        app?.showToast(c.isSite ? L.Services.siteRevoked(ServicesFormat.quote(name)) : L.Services.revoked(name))
+        app?.showToast(c.isSite ? L.Services.siteRevoked(ServicesFormat.quote(name)) : L.Services.revoked(name), haptic: .warning)
     }
 
     /// «Выйти» of a service the viewer can only leave (the web's card `SignOutRow`): reads the setup's keys, then
@@ -358,7 +358,7 @@ final class ServicesModel {
             self.error = error
             return false
         }
-        app?.showToast(L.Services.signOutDone(name))
+        app?.showToast(L.Services.signOutDone(name), haptic: .warning)
         await load(force: true)
         await hub.refreshBadges()
         return true

@@ -1,6 +1,7 @@
 import Foundation
 import HubKit
 import Observation
+import SwiftUI
 
 /// The app's tabs.
 enum AppTab: Hashable {
@@ -12,6 +13,9 @@ struct Toast: Equatable, Identifiable {
     let id = UUID()
     let text: String
     let symbol: String
+    /// What the iPhone feels when it appears: success by default, a warning for a revoke or a removal, nothing for a
+    /// copy (which taps lightly by itself).
+    let haptic: SensoryFeedback?
 }
 
 /// The app's state: the saved hubs, the active one, the onboarding flows and links, the capsule.
@@ -56,8 +60,9 @@ final class AppModel {
 
     // MARK: The capsule
 
-    func showToast(_ text: LocalizedStringResource, symbol: String = "checkmark.circle.fill") {
-        toast = Toast(text: String(localized: text), symbol: symbol)
+    func showToast(_ text: LocalizedStringResource, symbol: String = "checkmark.circle.fill",
+                   haptic: SensoryFeedback? = .success) {
+        toast = Toast(text: String(localized: text), symbol: symbol, haptic: haptic)
     }
 
     // MARK: Hubs

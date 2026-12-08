@@ -29,9 +29,9 @@ struct PersonSheet: View {
                     VStack(spacing: 8) {
                         AvatarView(id: member.id, name: member.name, size: 64)
                         Text(verbatim: member.name).font(.title2.bold())
-                        Text(verbatim: FamilyFormat.join([
+                        Text(verbatim: AppFormat.join([
                             String(localized: member.role == .owner ? L.roleOwner : L.roleMember),
-                            String(localized: L.Family.memberSince(FamilyFormat.day(member.joinedAt))),
+                            String(localized: L.Family.memberSince(AppFormat.day(member.joinedAt))),
                         ]))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -93,7 +93,7 @@ struct PersonSheet: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L.Family.recoveryLink)
-                Text(L.Family.recoveryLiveRow(FamilyFormat.relative(link.expiresAt), link.createdBy.name))
+                Text(L.Family.recoveryLiveRow(AppFormat.relative(link.expiresAt), link.createdBy.name))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -121,7 +121,7 @@ struct PersonSheet: View {
             } catch let error as HubError where error.code == .notFound {
                 // gone already: the list is read again either way
             }
-            appModel.showToast(L.Family.recoveryRevoked)
+            appModel.showToast(L.Family.recoveryRevoked, haptic: .warning)
         } catch is CancellationError {
         } catch {
             self.error = error
@@ -135,7 +135,7 @@ struct PersonSheet: View {
         do {
             try await hub.call(stepUp: L.Family.stepUpRemoveMember(member.name)) { try await $0.removeMember(id: member.id) }
             dismiss()
-            appModel.showToast(L.Family.memberRemoved(member.name))
+            appModel.showToast(L.Family.memberRemoved(member.name), haptic: .warning)
             await family.load()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {

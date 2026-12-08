@@ -163,7 +163,7 @@ struct FamilyRoot: View {
         #if DEBUG
         .sheet(isPresented: Binding(get: { debugNotice != nil }, set: { if !$0 { debugNotice = nil } })) {
             RecoveryNoticeSheet(title: String(localized: L.recoveryNoticeTitle),
-                                message: String(localized: L.recoveryNoticeText("Alice", FamilyFormat.dateTime(.now))),
+                                message: String(localized: L.recoveryNoticeText("Alice", AppFormat.dateTime(.now))),
                                 button: String(localized: L.recoveryNoticeOK), connections: debugNotice ?? [],
                                 disconnectAll: {}, onClose: { debugNotice = nil })
                 .presentationDetents([.large])
@@ -210,7 +210,7 @@ struct FamilyRoot: View {
             } else if let error = family.accountError {
                 CompactError(error: error) { Task { await family.load() } }
             } else {
-                DelayedPlaceholderRows()
+                PlaceholderRows()
             }
         } header: {
             Text(L.Family.people)
@@ -252,9 +252,9 @@ struct FamilyRoot: View {
     private func memberSubtitle(_ member: Member) -> String {
         let role = String(localized: member.role == .owner ? L.roleOwner : L.roleMember)
         if hub.isOwner, let link = member.recovery.link, link.expiresAt > .now {
-            return FamilyFormat.join([role, String(localized: L.Family.recoveryUntil(FamilyFormat.relative(link.expiresAt)))])
+            return AppFormat.join([role, String(localized: L.Family.recoveryUntil(AppFormat.relative(link.expiresAt)))])
         }
-        return FamilyFormat.join([role, String(localized: L.Family.memberSince(FamilyFormat.day(member.joinedAt)))])
+        return AppFormat.join([role, String(localized: L.Family.memberSince(AppFormat.day(member.joinedAt)))])
     }
 
     @ViewBuilder
@@ -263,8 +263,8 @@ struct FamilyRoot: View {
             IconTile(symbol: "envelope.fill", color: Color(tile: .gray))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: invite.name).foregroundStyle(.primary)
-                Text(verbatim: FamilyFormat.join([
-                    String(localized: L.Family.inviteUntil(FamilyFormat.relative(invite.expiresAt))),
+                Text(verbatim: AppFormat.join([
+                    String(localized: L.Family.inviteUntil(AppFormat.relative(invite.expiresAt))),
                 ]))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -293,7 +293,7 @@ struct FamilyRoot: View {
     private func revoke(_ invite: InviteRow) async {
         do {
             try await family.revokeInvite(invite)
-            appModel.showToast(L.Family.inviteRevoked)
+            appModel.showToast(L.Family.inviteRevoked, haptic: .warning)
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {
             await family.load()

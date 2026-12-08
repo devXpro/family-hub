@@ -110,7 +110,7 @@ struct DeleteView: View {
                 Section {
                     ForEach(model.modules) { module in
                         HStack(spacing: 12) {
-                            ModuleStandInTile(id: module.id)
+                            ModuleTileView(id: module.id, size: .row)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: module.name)
                                 Text(L.Family.deleteModuleData).font(.footnote).foregroundStyle(.secondary)
@@ -153,15 +153,6 @@ struct DeleteView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-    }
-}
-
-/// A service's tile until the Services tab's icon tile lands: its colour from the web's palette and a blocks glyph.
-struct ModuleStandInTile: View {
-    let id: String
-
-    var body: some View {
-        IconTile(symbol: "square.grid.2x2.fill", color: Color(tile: TilePalette.color(for: id)))
     }
 }
 

@@ -81,7 +81,7 @@ struct PasskeysView: View {
             } else if let error = model.loadError {
                 Section { CompactError(error: error) { Task { await model.load() } } }
             } else {
-                Section { DelayedPlaceholderRows(count: 2) }
+                Section { PlaceholderRows(count: 2) }
             }
         }
         .navigationTitle(Text(L.Family.passkeys))
@@ -144,9 +144,9 @@ struct PasskeysView: View {
 
     private func subtitle(_ passkey: Passkey) -> String {
         let meta = passkey.lastUsedAt.map {
-            String(localized: L.Family.passkeyMeta(FamilyFormat.day(passkey.createdAt), FamilyFormat.relative($0)))
-        } ?? String(localized: L.Family.passkeyMetaNew(FamilyFormat.day(passkey.createdAt)))
-        return FamilyFormat.join([passkey.app.flatMap { $0 == passkey.name ? nil : $0 }, meta])
+            String(localized: L.Family.passkeyMeta(AppFormat.day(passkey.createdAt), AppFormat.relative($0)))
+        } ?? String(localized: L.Family.passkeyMetaNew(AppFormat.day(passkey.createdAt)))
+        return AppFormat.join([passkey.app.flatMap { $0 == passkey.name ? nil : $0 }, meta])
     }
 
     private func linkRow(_ link: DeviceLink) -> some View {
@@ -154,7 +154,7 @@ struct PasskeysView: View {
             IconTile(symbol: "link")
             VStack(alignment: .leading, spacing: 2) {
                 Text(L.Family.deviceLinkRow)
-                Text(L.Family.deviceLinkUntil(FamilyFormat.relative(link.expiresAt)))
+                Text(L.Family.deviceLinkUntil(AppFormat.relative(link.expiresAt)))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -163,7 +163,7 @@ struct PasskeysView: View {
                 Task {
                     do {
                         try await model.revoke(link)
-                        appModel.showToast(L.Family.deviceLinkRevoked)
+                        appModel.showToast(L.Family.deviceLinkRevoked, haptic: .warning)
                     } catch is CancellationError {
                     } catch {
                         await model.load()
@@ -178,7 +178,7 @@ struct PasskeysView: View {
                     .background(Color(.tertiarySystemFill), in: .capsule)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(L.Family.deviceLinkRevokeLabel(FamilyFormat.relative(link.expiresAt))))
+            .accessibilityLabel(Text(L.Family.deviceLinkRevokeLabel(AppFormat.relative(link.expiresAt))))
         }
         .swipeActions {
             Button(role: .destructive) { Task { try? await model.revoke(link) } } label: { Text(L.Family.inviteRevoke) }
@@ -281,7 +281,7 @@ struct PasskeySheet: View {
         do {
             try await model.remove(passkey)
             dismiss()
-            appModel.showToast(L.Family.passkeyRemoved)
+            appModel.showToast(L.Family.passkeyRemoved, haptic: .warning)
             onChange()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {

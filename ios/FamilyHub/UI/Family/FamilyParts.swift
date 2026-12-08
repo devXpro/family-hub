@@ -6,35 +6,6 @@ import UniformTypeIdentifiers
 
 // The small parts of the Family tab's screens: tiles, avatars, the one-time link (QR, copy, share), formats.
 
-// MARK: Formats
-
-/// Dates and times in the app's language, as the web's `fmtDate`, `fmtRelative` and `fmtDuration` write them.
-enum FamilyFormat {
-    /// «через 20 ч», «2 мин назад».
-    static func relative(_ date: Date, now: Date = .now) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: date, relativeTo: now)
-    }
-
-    static func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
-
-    static func dateTime(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
-
-    static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
-
-    /// «23 ч 59 мин»: the time left, in hours and minutes.
-    static func duration(_ seconds: TimeInterval) -> String {
-        Duration.seconds(max(60, Int(seconds.rounded(.up)))).formatted(
-            .units(allowed: [.hours, .minutes], width: .abbreviated, maximumUnitCount: 2))
-    }
-
-    /// A joined subtitle: the parts that exist, with the web's middle dot.
-    static func join(_ parts: [String?]) -> String {
-        parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
 // MARK: Tiles
 
 extension Color {
@@ -102,27 +73,6 @@ struct TileRow: View {
             }
         }
         .contentShape(.rect)
-    }
-}
-
-/// A placeholder row of a list that loads (G1): nothing for 150 ms, then redacted rows.
-struct DelayedPlaceholderRows: View {
-    var count = 3
-    @State private var shows = false
-
-    var body: some View {
-        Group {
-            if shows {
-                ForEach(0..<count, id: \.self) { _ in
-                    Label { Text(verbatim: "Placeholder row text") } icon: { Image(systemName: "square.fill") }
-                        .redacted(reason: .placeholder)
-                }
-            }
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(150))
-            shows = true
-        }
     }
 }
 
@@ -212,7 +162,7 @@ struct OneTimeLinkView: View {
                 if expired {
                     Text(L.Family.linkExpired).foregroundStyle(.red)
                 } else if showsCountdown {
-                    Text(L.Family.linkLeft(FamilyFormat.duration(expiresAt.timeIntervalSince(now))))
+                    Text(L.Family.linkLeft(AppFormat.duration(expiresAt.timeIntervalSince(now))))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -278,7 +228,7 @@ struct PendingRecoveryBanner: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(L.Family.pendingRecovery(pending.createdBy.name, FamilyFormat.dateTime(pending.expiresAt)))
+            Text(L.Family.pendingRecovery(pending.createdBy.name, AppFormat.dateTime(pending.expiresAt)))
                 .font(.subheadline)
         }
         .accessibilityElement(children: .combine)

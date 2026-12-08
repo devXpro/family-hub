@@ -145,7 +145,7 @@ final class AssistantConnector {
     func connect(_ assistant: AssistantKind, card: ServiceCard) async {
         guard !checking, let url = Self.url(assistant, for: card) else { return }
         copy(card.mcpURL)
-        if assistant == .chatGPT { app?.showToast(L.Services.copiedFor(assistant.name), symbol: "doc.on.doc.fill") }
+        if assistant == .chatGPT { app?.showToast(L.Services.copiedFor(assistant.name), symbol: "doc.on.doc.fill", haptic: nil) }
         checking = true
         let needsKey = await BrowserKeyStep.isNeeded(hub)
         checking = false

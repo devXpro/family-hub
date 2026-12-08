@@ -115,7 +115,7 @@ struct RecoveryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.finished) { _, finished in
             guard finished else { return }
-            if model.outcome == .revoked { appModel.showToast(L.Family.recoveryRevoked) }
+            if model.outcome == .revoked { appModel.showToast(L.Family.recoveryRevoked, haptic: .warning) }
             onFinish()
         }
         .task {
@@ -132,7 +132,7 @@ struct RecoveryView: View {
                     .font(.callout)
                 consequences
                 if let live = model.live {
-                    Text(L.Family.recoveryLive(FamilyFormat.relative(live.expiresAt), live.createdBy.name))
+                    Text(L.Family.recoveryLive(AppFormat.relative(live.expiresAt), live.createdBy.name))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

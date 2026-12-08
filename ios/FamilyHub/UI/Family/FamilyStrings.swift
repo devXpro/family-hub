@@ -883,6 +883,66 @@ extension L {
             case "oauth.refresh.reuse":
                 .init("audit.action.oauth.refresh.reuse", defaultValue: "Old token reused — connection revoked", table: "Family",
                       comment: "The log's words for the event \"oauth.refresh.reuse\". Short.")
+            case "account.legacy-key.revoke":
+                .init("audit.action.account.legacy-key.revoke", defaultValue: "Site key revoked", table: "Family",
+                      comment: "The log's words for the event \"account.legacy-key.revoke\". Short.")
+            case "admin.legacy-key.import":
+                .init("audit.action.admin.legacy-key.import", defaultValue: "Site key added", table: "Family",
+                      comment: "The log's words for the event \"admin.legacy-key.import\". Short.")
+            case "admin.legacy-key.revoke":
+                .init("audit.action.admin.legacy-key.revoke", defaultValue: "Site key revoked", table: "Family",
+                      comment: "The log's words for the event \"admin.legacy-key.revoke\". Short.")
+            case "alerts.telegram":
+                .init("audit.action.alerts.telegram", defaultValue: "Telegram settings changed", table: "Family",
+                      comment: "The log's words for the event \"alerts.telegram\". Short.")
+            case "alerts.watched":
+                .init("audit.action.alerts.watched", defaultValue: "Watched modules changed", table: "Family",
+                      comment: "The log's words for the event \"alerts.watched\". Short.")
+            case "module.consent.reset":
+                .init("audit.action.module.consent.reset", defaultValue: "Connections reset after an update", table: "Family",
+                      comment: "The log's words for the event \"module.consent.reset\". Short.")
+            case "module.deploy":
+                .init("audit.action.module.deploy", defaultValue: "Module deployed", table: "Family",
+                      comment: "The log's words for the event \"module.deploy\". Short.")
+            case "module.disable":
+                .init("audit.action.module.disable", defaultValue: "Service switched off", table: "Family",
+                      comment: "The log's words for the event \"module.disable\". Short.")
+            case "module.enable":
+                .init("audit.action.module.enable", defaultValue: "Service switched on", table: "Family",
+                      comment: "The log's words for the event \"module.enable\". Short.")
+            case "module.remove":
+                .init("audit.action.module.remove", defaultValue: "Module removed", table: "Family",
+                      comment: "The log's words for the event \"module.remove\". Short.")
+            case "module.remove.done":
+                .init("audit.action.module.remove.done", defaultValue: "Module data erased", table: "Family",
+                      comment: "The log's words for the event \"module.remove.done\". Short.")
+            case "module.remove.fail":
+                .init("audit.action.module.remove.fail", defaultValue: "Module removal failed", table: "Family",
+                      comment: "The log's words for the event \"module.remove.fail\". Short.")
+            case "module.rollback":
+                .init("audit.action.module.rollback", defaultValue: "Module rolled back", table: "Family",
+                      comment: "The log's words for the event \"module.rollback\". Short.")
+            case "module.secrets":
+                .init("audit.action.module.secrets", defaultValue: "Module secrets changed", table: "Family",
+                      comment: "The log's words for the event \"module.secrets\". Short.")
+            case "module.setup":
+                .init("audit.action.module.setup", defaultValue: "Service setup changed", table: "Family",
+                      comment: "The log's words for the event \"module.setup\". Short.")
+            case "module.start":
+                .init("audit.action.module.start", defaultValue: "Module started", table: "Family",
+                      comment: "The log's words for the event \"module.start\". Short.")
+            case "module.stop":
+                .init("audit.action.module.stop", defaultValue: "Module stopped", table: "Family",
+                      comment: "The log's words for the event \"module.stop\". Short.")
+            case "module.visibility":
+                .init("audit.action.module.visibility", defaultValue: "Module access changed", table: "Family",
+                      comment: "The log's words for the event \"module.visibility\". Short.")
+            case "person.erase":
+                .init("audit.action.person.erase", defaultValue: "Person's data erased from the services", table: "Family",
+                      comment: "The log's words for the event \"person.erase\". Short.")
+            case "person.erase.fail":
+                .init("audit.action.person.erase.fail", defaultValue: "Erasing a person's data failed; retrying", table: "Family",
+                      comment: "The log's words for the event \"person.erase.fail\". Short.")
             default:
                 nil
             }

@@ -118,7 +118,7 @@ final class AuditModel {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return String(localized: L.Family.auditYesterday)
         }
-        return FamilyFormat.day(date)
+        return AppFormat.day(date)
     }
 
     /// The entries grouped by local day, in order.
@@ -194,7 +194,7 @@ struct AuditView: View {
             } else if let error = model.loadError {
                 Section { CompactError(error: error) { Task { await model.load() } } }
             } else {
-                Section { DelayedPlaceholderRows(count: 6) }
+                Section { PlaceholderRows(count: 6) }
             }
         }
         .navigationTitle(Text(model.title))
@@ -216,7 +216,7 @@ struct AuditView: View {
             IconTile(symbol: look.symbol, color: Color(tile: look.color))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: AuditModel.words(entry.action))
-                Text(verbatim: FamilyFormat.join([model.who(entry), FamilyFormat.time(entry.at), entry.target]))
+                Text(verbatim: AppFormat.join([model.who(entry), AppFormat.time(entry.at), entry.target]))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -242,7 +242,7 @@ struct AuditEntrySheet: View {
             List {
                 Section {
                     LabeledContent { Text(verbatim: who) } label: { Text(L.Family.auditWho) }
-                    LabeledContent { Text(verbatim: FamilyFormat.dateTime(entry.at)).monospacedDigit() } label: { Text(L.Family.auditWhen) }
+                    LabeledContent { Text(verbatim: AppFormat.dateTime(entry.at)).monospacedDigit() } label: { Text(L.Family.auditWhen) }
                     if let target = entry.target, !target.isEmpty {
                         LabeledContent { mono(target) } label: { Text(L.Family.auditTarget) }
                     }

@@ -523,6 +523,24 @@
         }
       }
     },
+    "audit.action.account.legacy-key.revoke" : {
+      "comment" : "The log's words for the event \"account.legacy-key.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта отозван"
+          }
+        }
+      }
+    },
     "audit.action.account.member.remove" : {
       "comment" : "The log's words for the event \"account.member.remove\". Short.",
       "extractionState" : "extracted_with_value",
@@ -595,6 +613,42 @@
         }
       }
     },
+    "audit.action.admin.legacy-key.import" : {
+      "comment" : "The log's words for the event \"admin.legacy-key.import\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key added"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта добавлен"
+          }
+        }
+      }
+    },
+    "audit.action.admin.legacy-key.revoke" : {
+      "comment" : "The log's words for the event \"admin.legacy-key.revoke\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта отозван"
+          }
+        }
+      }
+    },
     "audit.action.admin.reset-access" : {
       "comment" : "The log's words for the event \"admin.reset-access\". Short.",
       "extractionState" : "extracted_with_value",
@@ -627,6 +681,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Создана ссылка первого запуска"
+          }
+        }
+      }
+    },
+    "audit.action.alerts.telegram" : {
+      "comment" : "The log's words for the event \"alerts.telegram\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Telegram settings changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки Telegram изменены"
+          }
+        }
+      }
+    },
+    "audit.action.alerts.watched" : {
+      "comment" : "The log's words for the event \"alerts.watched\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Watched modules changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверяемые модули изменены"
           }
         }
       }
@@ -883,6 +973,240 @@
         }
       }
     },
+    "audit.action.module.consent.reset" : {
+      "comment" : "The log's words for the event \"module.consent.reset\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connections reset after an update"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключения сброшены после обновления"
+          }
+        }
+      }
+    },
+    "audit.action.module.deploy" : {
+      "comment" : "The log's words for the event \"module.deploy\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module deployed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль установлен"
+          }
+        }
+      }
+    },
+    "audit.action.module.disable" : {
+      "comment" : "The log's words for the event \"module.disable\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service switched off"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис выключен"
+          }
+        }
+      }
+    },
+    "audit.action.module.enable" : {
+      "comment" : "The log's words for the event \"module.enable\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service switched on"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис включён"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove" : {
+      "comment" : "The log's words for the event \"module.remove\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль удалён"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove.done" : {
+      "comment" : "The log's words for the event \"module.remove.done\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module data erased"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные модуля стёрты"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove.fail" : {
+      "comment" : "The log's words for the event \"module.remove.fail\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module removal failed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаление модуля не удалось"
+          }
+        }
+      }
+    },
+    "audit.action.module.rollback" : {
+      "comment" : "The log's words for the event \"module.rollback\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module rolled back"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль откачен"
+          }
+        }
+      }
+    },
+    "audit.action.module.secrets" : {
+      "comment" : "The log's words for the event \"module.secrets\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module secrets changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменены секреты модуля"
+          }
+        }
+      }
+    },
+    "audit.action.module.setup" : {
+      "comment" : "The log's words for the event \"module.setup\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service setup changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменена настройка сервиса"
+          }
+        }
+      }
+    },
+    "audit.action.module.start" : {
+      "comment" : "The log's words for the event \"module.start\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module started"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль запущен"
+          }
+        }
+      }
+    },
+    "audit.action.module.stop" : {
+      "comment" : "The log's words for the event \"module.stop\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module stopped"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль остановлен"
+          }
+        }
+      }
+    },
+    "audit.action.module.visibility" : {
+      "comment" : "The log's words for the event \"module.visibility\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module access changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменён доступ к модулю"
+          }
+        }
+      }
+    },
     "audit.action.oauth.client.register" : {
       "comment" : "The log's words for the event \"oauth.client.register\". Short.",
       "extractionState" : "extracted_with_value",
@@ -951,6 +1275,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Повтор старого токена — подключение отозвано"
+          }
+        }
+      }
+    },
+    "audit.action.person.erase" : {
+      "comment" : "The log's words for the event \"person.erase\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Person's data erased from the services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные человека стёрты из сервисов"
+          }
+        }
+      }
+    },
+    "audit.action.person.erase.fail" : {
+      "comment" : "The log's words for the event \"person.erase.fail\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erasing a person's data failed; retrying"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось стереть данные человека; повторим"
           }
         }
       }

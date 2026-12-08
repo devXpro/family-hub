@@ -125,7 +125,24 @@ struct AdminHome: View {
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
 
+    @Environment(AppModel.self) private var app
+
+    /// G6: the hub says this person is not its administrator (a role lost while the tab was open).
+    private var noAccess: Bool {
+        (store.modulesError as? HubError)?.code == .forbidden && store.modules == nil
+    }
+
     var body: some View {
+        Group {
+            if noAccess {
+                NoAccessView { app.tab = .services }
+            } else {
+                list
+            }
+        }
+    }
+
+    private var list: some View {
         List {
             familiesSection
             modulesSection
@@ -178,7 +195,7 @@ struct AdminHome: View {
     static func facts(_ account: AdminAccount) -> String {
         [String(localized: L.Admin.familyPeople(account.members)),
          String(localized: L.Admin.familyServices(account.modules)),
-         String(localized: L.Admin.familySince(Words.date(account.createdAt)))].joined(separator: " · ")
+         String(localized: L.Admin.familySince(AppFormat.day(account.createdAt)))].joined(separator: " · ")
     }
 
     // MARK: Модули

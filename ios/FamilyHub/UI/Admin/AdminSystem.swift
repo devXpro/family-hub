@@ -141,7 +141,7 @@ struct AlertsView: View {
                                             Text(L.Admin.alertsDown).font(.subheadline)
                                         }
                                         Text(verbatim: "·").accessibilityHidden(true)
-                                        Text(L.Admin.alertsSince(Words.dateTime(alert.since))).font(.subheadline)
+                                        Text(L.Admin.alertsSince(AppFormat.dateTime(alert.since))).font(.subheadline)
                                     }
                                     .foregroundStyle(Color.secondary)
                                 }
