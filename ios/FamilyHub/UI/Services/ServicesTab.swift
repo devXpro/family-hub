@@ -37,15 +37,12 @@ private struct ServicesList: View {
     let model: ServicesModel
     @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var model = model
         content
             .refreshable { await refresh() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await model.load() } }
-            }
+            .onHubRefresh { await model.load() }
             .errorAlert($model.error)
     }
 

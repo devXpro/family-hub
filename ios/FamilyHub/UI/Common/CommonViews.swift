@@ -38,17 +38,30 @@ extension View {
 
 private struct ErrorAlertModifier: ViewModifier {
     @Binding var error: (any Error)?
+    @Environment(ActiveHub.self) private var hub: ActiveHub?
 
     func body(content: Content) -> some View {
-        content.alert(Text(L.errorTitle), isPresented: shown) {
-            Button(role: .cancel) {} label: { Text(L.ok) }
-        } message: {
-            Text(ErrorWords.text(for: error))
-        }
+        content
+            .alert(Text(L.errorTitle), isPresented: shown) {
+                Button(role: .cancel) {} label: { Text(L.ok) }
+            } message: {
+                Text(ErrorWords.text(for: error))
+            }
+            // An error becomes visible: the failure haptic (a swallowed one stays silent).
+            .sensoryFeedback(.error, trigger: shown.wrappedValue) { _, isShown in isShown }
+            // A hub that does not answer is the banner's to say (G2, G3), not an alert's.
+            .onChange(of: bannerSaysIt) { _, says in
+                if says { error = nil }
+            }
+    }
+
+    private var bannerSaysIt: Bool {
+        (error as? HubError)?.isConnectivity == true && hub?.connection.problem != nil
     }
 
     private var shown: Binding<Bool> {
-        Binding(get: { error != nil && !(error is CancellationError) }, set: { if !$0 { error = nil } })
+        Binding(get: { error != nil && !(error is CancellationError) && !bannerSaysIt },
+                set: { if !$0 { error = nil } })
     }
 }
 

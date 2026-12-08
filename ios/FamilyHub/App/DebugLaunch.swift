@@ -12,6 +12,8 @@ import SwiftUI
 /// - `-fakeSaved signed-out`: the saved hub's session is gone (O7 over the tabs); `signed-out-second`: the second
 ///   hub's.
 /// - `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`: the hub's global state.
+/// - `-fakeBreak offline|unreachable` with `-fakeBreakAfter <s>` (default 4) and `-fakeHealAfter <s>` (default never):
+///   the hub breaks after the tabs showed (the banners of G2 and G3), and mends again.
 /// - `-fakeLink invite|owner|device|recovery|dead|paste|paste-invite|paste-device|paste-recovery`: the app starts with
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
@@ -84,6 +86,7 @@ enum DebugLaunch {
             model.restartFromSavedHubs()
             await model.start()
         }
+        breakLater(hub, model)
         switch arg("screen") {
         case "scan": model.currentOnboarding?.showsScanner = true
         case "builtin":
@@ -93,6 +96,23 @@ enum DebugLaunch {
         case "family", "hub": model.tab = .family
         case "admin": model.tab = .admin
         default: break
+        }
+    }
+
+    /// `-fakeBreak`: after a while the hub (or the network) goes, and later comes back.
+    @MainActor private static func breakLater(_ hub: FakeHub, _ model: AppModel) {
+        guard let kind = arg("fakeBreak") else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
+            var c = FakeHub.Conditions()
+            if kind == "offline" { c.offline = true } else { c.unreachable = true }
+            await hub.setConditions(c)
+            if kind == "offline" { model.env.network.set(online: false) }
+            await model.active?.refreshBadges()
+            guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
+            try? await Task.sleep(for: .seconds(heal))
+            await hub.setConditions(FakeHub.Conditions())
+            model.env.network.set(online: true)
         }
     }
 

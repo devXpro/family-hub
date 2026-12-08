@@ -20,7 +20,7 @@ struct LinkFlowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .problem(let problem):
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
-                               retry: retryable(problem) ? { Task { await flow.start() } } : nil,
+                               retry: retryable(problem) ? { await flow.start(quiet: true) } : nil,
                                close: { onboarding.drop(.link(flow)) })
             case .redeem:
                 step
@@ -235,13 +235,62 @@ struct HubProblemView: View {
     let problem: LinkProblem
     let origin: HubOrigin
     var document: DiscoveryDocument?
-    var retry: (() -> Void)?
+    /// Tries again; the full-screen "hub offline" also calls it by itself on the retry schedule (IA G3).
+    var retry: (() async -> Void)?
     var close: (() -> Void)?
     /// «Другой хаб», when other hubs are saved.
     var otherHub: (() -> Void)?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var model
+    @State private var retrying = false
+    /// Restarts the schedule; `retryAtOnce` makes its first try immediate (the network came back, the app returned).
+    @State private var restarts = 0
+    @State private var retryAtOnce = false
+
+    private var isOffline: Bool {
+        if case .offline = problem { true } else { false }
+    }
 
     var body: some View {
+        content
+            .task(id: [restarts, isOffline ? 1 : 0]) {
+                guard isOffline, retry != nil else { return }
+                var attempt = 0
+                var waits = !retryAtOnce
+                retryAtOnce = false
+                while !Task.isCancelled {
+                    if waits {
+                        try? await Task.sleep(for: RetrySchedule.delay(attempt: attempt))
+                        attempt += 1
+                    }
+                    waits = true
+                    if Task.isCancelled { return }
+                    await tryAgain()
+                }
+            }
+            .onChange(of: model.env.network.isOnline) { _, online in
+                if online { restartAtOnce() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { restartAtOnce() }
+            }
+    }
+
+    private func restartAtOnce() {
+        guard isOffline else { return }
+        retryAtOnce = true
+        restarts += 1
+    }
+
+    private func tryAgain() async {
+        guard let retry, !retrying else { return }
+        retrying = true
+        await retry()
+        retrying = false
+    }
+
+    private var content: some View {
         ContentUnavailableView {
             Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
         } description: {
@@ -254,8 +303,16 @@ struct HubProblemView: View {
         } actions: {
             VStack(spacing: 12) {
                 actionButton
-                if let retry {
-                    Button(action: retry) { Text(L.retry).onAccent() }.accentFilledButton()
+                if retry != nil {
+                    Button { Task { await tryAgain() } } label: {
+                        HStack(spacing: 8) {
+                            if retrying { ProgressView() }
+                            Text(L.retry)
+                        }
+                        .onAccent()
+                    }
+                    .accentFilledButton()
+                    .disabled(retrying)
                 }
                 if let otherHub {
                     Button(action: otherHub) { Text(L.otherHub) }.buttonStyle(.glass)

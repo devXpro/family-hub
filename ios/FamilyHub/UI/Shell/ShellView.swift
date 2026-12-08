@@ -6,10 +6,28 @@ struct ShellView: View {
     @Environment(AppModel.self) private var model
     @Environment(ActiveHub.self) private var hub
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// When the app left the foreground.
+    @State private var leftAt: Date?
 
     var body: some View {
+        let problem = hub.connection.problem
+        tabs
+            .connectionAccessory(problem, isRetrying: hub.connection.isRetrying) { hub.connection.retryNow() }
+            // G2: nothing takes taps while the iPhone has no network. G3 leaves the content alone: the next call may
+            // work, and the banner offers «Повторить».
+            .disabled(problem == .deviceOffline)
+            .opacity(problem == .deviceOffline ? 0.55 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: problem)
+            .sensoryFeedback(.warning, trigger: problem) { _, new in new != nil }
+            .onChange(of: model.env.network.isOnline, initial: true) { _, online in
+                hub.connection.networkChanged(online: online)
+            }
+    }
+
+    private var tabs: some View {
         @Bindable var model = model
-        TabView(selection: $model.tab) {
+        return TabView(selection: $model.tab) {
             Tab(value: AppTab.services) {
                 ServicesTab()
             } label: {
@@ -40,7 +58,21 @@ struct ShellView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await hub.refreshBadges() } }
+            switch phase {
+            case .background:
+                leftAt = Date()
+            case .active:
+                // Only a real return: the system's Face ID sheet and the control centre make the scene inactive only.
+                guard let left = leftAt else { break }
+                let away = Duration.seconds(Date().timeIntervalSince(left))
+                leftAt = nil
+                Task {
+                    await hub.sceneBecameActive(awayFor: away)
+                    await hub.refreshBadges()
+                }
+            default:
+                break
+            }
         }
         .onChange(of: hub.isSuperadmin) { _, isSuperadmin in
             if !isSuperadmin, model.tab == .admin { model.tab = .services }

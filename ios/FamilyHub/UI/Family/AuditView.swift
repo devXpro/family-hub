@@ -200,6 +200,7 @@ struct AuditView: View {
         .navigationTitle(Text(model.title))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load() }
+        .onHubRefresh { await model.load() }
         .task {
             await model.load()
             if FamilyDebug.has("audit-entry") { opened = model.entries?.first }

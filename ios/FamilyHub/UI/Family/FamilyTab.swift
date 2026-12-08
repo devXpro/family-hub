@@ -30,7 +30,6 @@ enum FamilyRoute: Hashable {
 struct FamilyRoot: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var appModel
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var family: FamilyModel
     @State private var path: [FamilyRoute]
@@ -152,9 +151,7 @@ struct FamilyRoot: View {
             await family.load()
             await stageForDebug()
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await family.load() } }
-        }
+        .onHubRefresh { await family.load() }
         .sheet(isPresented: $inviting) {
             InviteSheet(hub: hub) { Task { await family.load() } }
                 .closesOnLink($inviting)

@@ -87,6 +87,7 @@ struct PasskeysView: View {
         .navigationTitle(Text(L.Family.passkeys))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load() }
+        .onHubRefresh { await model.load() }
         .task {
             await model.load()
             if FamilyDebug.has("passkey") { opened = model.passkeys?.first }

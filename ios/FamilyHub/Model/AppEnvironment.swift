@@ -110,6 +110,8 @@ struct AppEnvironment {
     /// Deletes the app's own sign-in keys for a hub from the Keychain (F6 removing the app's key, F13 after «Удалить
     /// всё»); a no-op where there are none to forget.
     var forgetKeys: @MainActor (_ origin: HubOrigin, _ document: DiscoveryDocument?) -> Void = { _, _ in }
+    /// What the system says about the network (G2). Fakes and tests drive it by hand.
+    var network = NetworkMonitor()
 
     /// The real thing: HTTPS, the Keychain, the platform's passkeys and Face ID.
     static func live() -> AppEnvironment {
@@ -144,7 +146,8 @@ struct AppEnvironment {
                 guard let document, let party = try? AppAuthenticator.RelyingParty(discovery: document),
                       party.origin == origin else { return }
                 try? AppAuthenticator(relyingParty: party, store: KeychainAppKeyStore()).forgetKeys()
-            })
+            },
+            network: .live())
     }
 }
 

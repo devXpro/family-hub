@@ -100,9 +100,7 @@ struct AdminTab: View {
             }
             #endif
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.refreshAll() } }
-        }
+        .onHubRefresh { await store.refreshAll() }
         .onChange(of: app.opensInstall, initial: true) { _, wanted in
             // Services' empty list sends the administrator here to install the first module.
             guard wanted else { return }

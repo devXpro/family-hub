@@ -18,7 +18,7 @@ struct SignInView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .problem(let problem):
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
-                               retry: { Task { await flow.start() } },
+                               retry: { await flow.start(quiet: true) },
                                otherHub: otherHubs.isEmpty ? nil : { choosesHub = true })
             case .ready:
                 ready

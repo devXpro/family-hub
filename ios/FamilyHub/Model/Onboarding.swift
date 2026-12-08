@@ -188,9 +188,10 @@ final class LinkFlow: Hashable, Identifiable {
     // MARK: O3
 
     /// Discovery, then what the link is. Asks first when this iPhone is signed in to the hub (IA §3.1).
-    func start() async {
+    /// - Parameter quiet: a retry of the "hub offline" screen, which stays until there is an answer.
+    func start(quiet: Bool = false) async {
         guard let model else { return }
-        phase = .checking
+        if !quiet { phase = .checking }
         let verdict: DiscoveryVerdict
         do {
             verdict = try await model.discover(origin)
@@ -388,9 +389,10 @@ final class SignInFlow: Hashable, Identifiable {
     var title: String? { document?.name }
 
     /// Discovery, unless the active hub has it.
-    func start() async {
+    /// - Parameter quiet: a retry of the "hub offline" screen, which stays until there is an answer.
+    func start(quiet: Bool = false) async {
         guard let model, phase != .ready else { return }
-        phase = .checking
+        if !quiet { phase = .checking }
         do {
             let verdict = try await model.discover(origin)
             guard case .ok(let document) = verdict else {

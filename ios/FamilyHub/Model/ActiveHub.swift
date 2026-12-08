@@ -54,6 +54,11 @@ final class ActiveHub: Identifiable {
     /// The signed-in person.
     private(set) var me: Me?
     private(set) var badges = Badges()
+    /// Whether the hub can be reached (G2, G3), and the retries when it cannot.
+    let connection = HubConnection()
+    /// Grows when the screens should read their data again: the app came back to the foreground, or the hub answers
+    /// again after a problem. Screens react with `onHubRefresh`.
+    private(set) var refreshEpoch = 0
 
     nonisolated var id: HubOrigin { origin }
 
@@ -78,6 +83,8 @@ final class ActiveHub: Identifiable {
         self.model = model
         self.document = document
         self.api = api
+        connection.probe = { [weak self] in await self?.hubAnswers() ?? false }
+        connection.onRecovery = { [weak self] in self?.refreshEpoch += 1 }
     }
 
     // MARK: Calling the hub (for every screen)
@@ -104,7 +111,13 @@ final class ActiveHub: Identifiable {
         var signedInAgain = false
         while true {
             do {
-                return try await body(api)
+                let value = try await body(api)
+                connection.succeeded()
+                return value
+            } catch let error as HubError where error.isConnectivity {
+                // Before the tabs show, the full screen and its own retries say it (`connect(quiet:)`).
+                if state == .ready { connection.failed(error) }
+                throw error
             } catch let error as HubError where error.code == .stepUpRequired && !steppedUp {
                 steppedUp = true
                 try await stepUp(action)
@@ -137,12 +150,37 @@ final class ActiveHub: Identifiable {
         }
     }
 
-    // MARK: Connecting
+    // MARK: Connecting, and the foreground
+
+    /// The hub answers discovery (which needs no session): the probe of the retry schedule.
+    private func hubAnswers() async -> Bool {
+        guard let model else { return false }
+        return (try? await model.discover(origin)) != nil
+    }
+
+    /// The app came back to the foreground (IA §1.3): a retry now when something was wrong, discovery again after a
+    /// long time away (§8.2: the hub may have been updated meanwhile), and every screen reads again.
+    func sceneBecameActive(awayFor away: Duration = .zero) async {
+        connection.retryNow()
+        refreshEpoch += 1
+        guard away >= Self.revalidateAfter, state == .ready, let model else { return }
+        do {
+            let verdict = try await model.discover(origin)
+            if case .ok(let fresh) = verdict { document = fresh } else { state = .blocked(verdict) }
+        } catch let error as HubError {
+            connection.failed(error)
+        } catch {}
+    }
+
+    /// How long away the app is before discovery is read again.
+    static let revalidateAfter: Duration = .seconds(300)
 
     /// Discovery, then the first read of the person. Ends in `ready`, `signedOut`, or a state the root shows.
-    func connect() async {
+    ///
+    /// - Parameter quiet: a retry of the full-screen "hub offline": the screen stays until there is an answer.
+    func connect(quiet: Bool = false) async {
         guard let model else { return }
-        state = .connecting
+        if !quiet { state = .connecting }
         let verdict: DiscoveryVerdict
         do {
             verdict = try await model.discover(origin)

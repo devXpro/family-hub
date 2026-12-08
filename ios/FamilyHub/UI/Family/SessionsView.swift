@@ -116,6 +116,7 @@ struct SessionsView: View {
         .navigationTitle(Text(L.Family.sessions))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load() }
+        .onHubRefresh { await model.load() }
         .task {
             await model.load()
             if FamilyDebug.has("session-signout") { ending = model.sessions?.first { !$0.current } }

@@ -83,7 +83,7 @@ struct ActiveHubView: View {
     private func problem(_ problem: LinkProblem, document: DiscoveryDocument? = nil) -> some View {
         let others = model.hubs.contains { $0.origin != hub.origin }
         return HubProblemView(problem: problem, origin: hub.origin, document: document,
-                              retry: { Task { await hub.connect() } },
+                              retry: { await hub.connect(quiet: true) },
                               otherHub: others ? { choosesHub = true } : nil)
     }
 }
