@@ -13,10 +13,10 @@ import Foundation
 ///   other parameter, and the fragment) is ignored, never read. `hub` is `https://host[:port]` and nothing after it.
 ///
 /// Everything else is refused, the setup link (`/setup#t=`, web only) included. The input must be visible ASCII, and
-/// a host must be a plain DNS name (ASCII letters, digits and hyphens, the last label starting with a letter, no
-/// `xn--` label): a look-alike written in another script or in punycode, an IP address or a userinfo trick never
-/// parses as a hub. The origin given is always the host the link really points at, in canonical form (lowercase, no
-/// port 443); the app shows it and asks before it saves a hub it does not know.
+/// the host follows `HubOrigin`'s one rule: a plain ASCII DNS name (nothing decoded, so a look-alike in another
+/// script never parses, and one in punycode stays the `xn--` text it is), no IP address, no userinfo trick. The origin
+/// given is always the host the link really points at, in canonical form (lowercase, no port 443); the app shows it
+/// and asks before it saves a hub it does not know.
 public enum HubLink: Hashable, Sendable {
     /// A one-time link (`/join#t=`): an invite, a device link or a recovery link. The kind comes from
     /// `POST /api/auth/token`.
@@ -70,7 +70,7 @@ public enum HubLink: Hashable, Sendable {
     }
 
     /// Parses an origin strictly: `https://host[:port]` and nothing more (no path, not even `/`, no query, fragment or
-    /// userinfo), the host a plain DNS name. The scheme and host may be in any case; the result is canonical.
+    /// userinfo), the host as `HubOrigin` reads it. The scheme and host may be in any case; the result is canonical.
     public static func origin(_ text: String) throws(ParseError) -> HubOrigin {
         let bytes = Array(text.utf8)
         guard bytes.allSatisfy(LinkASCII.isVisible) else { throw .invalidCharacters }
@@ -85,13 +85,11 @@ public enum HubLink: Hashable, Sendable {
         return try origin(authority: authority)
     }
 
-    /// Whether `host` is a DNS name as links accept it: 1 to 253 characters of dot-separated labels, each 1 to 63
-    /// ASCII letters, digits or hyphens, neither starting nor ending with a hyphen; the last label starts with a
-    /// letter, so no IP address (dotted, hexadecimal or a bare number) passes, and no trailing dot. Lowercase only.
-    /// No internationalized label (`xn--…`): Foundation shows such a host decoded, which is how a look-alike of
-    /// another domain hides.
+    /// Whether `host` is a hub host as `HubOrigin` accepts it, already in canonical form: lowercase ASCII, two or more
+    /// labels of letters, digits and hyphens, 253 characters at most, no IP address, no trailing dot. An
+    /// internationalized label is only ever its `xn--…` form.
     static func isDNSName(_ host: String) -> Bool {
-        dnsName(ArraySlice(host.utf8)) == host
+        HubOrigin.dnsName(ArraySlice(host.utf8)) == host
     }
 
     // MARK: The forms
@@ -172,47 +170,17 @@ public enum HubLink: Hashable, Sendable {
 
     // MARK: Origins
 
-    /// `host[:port]`, nothing else.
+    /// `host[:port]`, nothing else. The rule is `HubOrigin`'s; this only names why it said no.
     private static func origin(authority: ArraySlice<UInt8>) throws(ParseError) -> HubOrigin {
-        guard !authority.contains(LinkASCII.at) else { throw .userInfo }
-        guard !authority.contains(where: { $0 == UInt8(ascii: "[") || $0 == UInt8(ascii: "]") }) else {
-            throw .badHost // an IP literal
+        do {
+            return try HubOrigin(authority: authority)
+        } catch {
+            switch error {
+            case .userInfo: throw .userInfo
+            case .badHost: throw .badHost
+            case .badPort: throw .badPort
+            }
         }
-        var hostBytes = authority
-        var port: Int?
-        if let colon = authority.lastIndex(of: LinkASCII.colon) {
-            hostBytes = authority[..<colon]
-            port = try self.port(authority[(colon + 1)...])
-        }
-        guard let host = dnsName(hostBytes),
-              let origin = HubOrigin(port.map { "https://\(host):\($0)" } ?? "https://\(host)"),
-              origin.host == host, origin.port == port
-        else { throw .badHost }
-        return origin
-    }
-
-    /// The host in lowercase if it is a DNS name as `isDNSName` describes, else nil.
-    private static func dnsName(_ bytes: ArraySlice<UInt8>) -> String? {
-        guard (1...253).contains(bytes.count) else { return nil }
-        let lower = bytes.map(LinkASCII.lowercased)
-        let labels = lower.split(separator: LinkASCII.dot, omittingEmptySubsequences: false)
-        for label in labels {
-            guard (1...63).contains(label.count),
-                  label.allSatisfy({ LinkASCII.isLetter($0) || LinkASCII.isDigit($0) || $0 == LinkASCII.hyphen }),
-                  label.first != LinkASCII.hyphen, label.last != LinkASCII.hyphen,
-                  !label.starts(with: "xn--".utf8)
-            else { return nil }
-        }
-        guard let last = labels.last?.first, LinkASCII.isLetter(last) else { return nil }
-        return String(decoding: lower, as: UTF8.self)
-    }
-
-    /// 1 to 65535, written without a leading zero; nil for 443.
-    private static func port(_ bytes: ArraySlice<UInt8>) throws(ParseError) -> Int? {
-        guard (1...5).contains(bytes.count), bytes.allSatisfy(LinkASCII.isDigit), bytes.first != LinkASCII.zero,
-              let value = Int(String(decoding: bytes, as: UTF8.self)), (1...65535).contains(value)
-        else { throw .badPort }
-        return value == 443 ? nil : value
     }
 }
 
@@ -245,7 +213,8 @@ extension HubLink {
         case notHTTPS
         /// `user[:password]@` before the host.
         case userInfo
-        /// The host is not a plain DNS name (an IP address, an empty label, a trailing dot, a bad character).
+        /// The host is not a plain ASCII DNS name (an IP address, a single label, an empty label, a trailing dot, a bad
+        /// character, an escape).
         case badHost
         /// The port is empty, not a number from 1 to 65535, or has a leading zero.
         case badPort

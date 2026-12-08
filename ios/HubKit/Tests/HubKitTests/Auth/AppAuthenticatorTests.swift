@@ -491,7 +491,7 @@ struct AppAuthenticatorTests {
         ("hub.example.org", "https://hub.example.org"),
         ("example.org", "https://hub.example.org"),
         ("hub.example.org", "https://hub.example.org:8443"),
-        ("localhost", "https://localhost:8443"),
+        ("xn--80ak6aa92e.com", "https://xn--80ak6aa92e.com"), // punycode stays punycode
     ])
     func aRelyingPartyIsAnRPIDAndAnOriginUnderIt(id: String, origin: String) throws {
         let relyingParty = try AppAuthenticator.RelyingParty(id: id, origin: try #require(HubOrigin(origin)))
@@ -506,8 +506,11 @@ struct AppAuthenticatorTests {
         ("HUB.EXAMPLE.ORG", "https://hub.example.org"),
         ("", "https://hub.example.org"),
         ("hub.example.org.", "https://hub.example.org"),
-        ("192.168.1.10", "https://192.168.1.10"),
-        ("hub_1.example.org", "https://hub_1.example.org"),
+        ("192.168.1.10", "https://hub.example.org"),
+        ("hub_1.example.org", "https://hub.example.org"),
+        ("example", "https://hub.example"), // one label
+        ("hub.exаmple.org", "https://hub.example.org"), // Cyrillic a
+        ("hub.example.org", "https://xn--80ak6aa92e.com"),
     ])
     func aRelyingPartyIsRefusedWhenTheyDoNotFit(id: String, origin: String) throws {
         let parsed = try #require(HubOrigin(origin))

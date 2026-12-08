@@ -28,7 +28,7 @@ struct HubLinkTests {
         ("https://hub.example.org/join#&&t=\(token)&", "https://hub.example.org"),
         ("https://hub.example.org/join?utm_source=chat#t=\(token)", "https://hub.example.org"),
         ("  https://hub.example.org/join#t=\(token)\n", "https://hub.example.org"),
-        ("https://localhost:8443/join#t=\(token)", "https://localhost:8443"),
+        ("https://demo.example.net:8443/join#t=\(token)", "https://demo.example.net:8443"),
         // A look-alike that is plain ASCII is read as the host it really is, which the app shows before saving.
         ("https://hub.example.org.evil.example/join#t=\(token)", "https://hub.example.org.evil.example"),
     ])
@@ -136,9 +136,13 @@ struct HubLinkTests {
         ("https://-hub.example.org/join#t=\(token)", .badHost),
         ("https://hub-.example.org/join#t=\(token)", .badHost),
         ("https://hub_1.example.org/join#t=\(token)", .badHost),
-        // Internationalized labels: Foundation would show them decoded, a look-alike's usual disguise.
-        ("https://xn--hb-1ka.example.org/join#t=\(token)", .badHost),
-        ("https://hub.XN--e1afmkfd.org/join#t=\(token)", .badHost),
+        ("https://hub%22x.example.org/join#t=\(token)", .badHost),
+        ("https://hub.example.org%22x/join#t=\(token)", .badHost),
+        ("https://hub.example.org%/join#t=\(token)", .badHost),
+        ("https://hub.example.org..:8443/join#t=\(token)", .badHost),
+        ("https://hub.example.org.:8443/join#t=\(token)", .badHost),
+        ("https://localhost/join#t=\(token)", .badHost), // one label
+        ("https://hub/join#t=\(token)", .badHost),
         ("https://hub.example.org%2eevil.example/join#t=\(token)", .badHost),
         ("https://hub.example.org\\.evil.example/join#t=\(token)", .badHost),
         ("https://192.168.1.10/join#t=\(token)", .badHost),
@@ -257,8 +261,8 @@ struct HubLinkTests {
         #expect(throws: HubLink.ParseError.unsupported) { try HubLink(parsing: appLink, appScheme: "") }
         #expect(throws: HubLink.ParseError.unsupported) { try HubLink(parsing: appLink, appScheme: "family hub") }
         #expect(throws: HubLink.ParseError.unsupported) { try HubLink(parsing: appLink, appScheme: "1familyhub") }
-        // https is never the app's scheme: an https link is always a web link.
-        #expect(throws: HubLink.ParseError.wrongPath) {
+        // https is never the app's scheme: an https link is always a web link (`open` is no host).
+        #expect(throws: HubLink.ParseError.badHost) {
             try HubLink(parsing: "https://open?hub=https%3A%2F%2Fhub.example.org", appScheme: "https")
         }
         #expect(try HubLink(parsing: "fh.app-1+x://open?hub=https%3A%2F%2Fhub.example.org", appScheme: "fh.app-1+x")
@@ -276,6 +280,72 @@ struct HubLinkTests {
         #expect(throws: HubLink.ParseError.invalidCharacters) { try Self.parse("Alice's hub: \(web)") }
     }
 
+    /// An internationalized host is kept as the `xn--` text it was written in: Foundation's `host` would decode it into
+    /// the letters it imitates, so the app never asks Foundation.
+    @Test(arguments: [
+        ("https://xn--80ak6aa92e.com/join#t=\(token)", "https://xn--80ak6aa92e.com"), // a look-alike of apple.com
+        ("https://XN--80AK6AA92E.COM:8443/join#t=\(token)", "https://xn--80ak6aa92e.com:8443"),
+        ("https://xn--hb-1ka.example.org/join#t=\(token)", "https://xn--hb-1ka.example.org"),
+        ("https://hub.XN--e1afmkfd.org/join#t=\(token)", "https://hub.xn--e1afmkfd.org"),
+        ("familyhub://open?hub=https%3A%2F%2Fxn--80ak6aa92e.com", "https://xn--80ak6aa92e.com"),
+    ])
+    func punycodeStaysPunycode(text: String, canonical: String) throws {
+        let hub = try Self.parse(text).hub
+        #expect(hub.string == canonical)
+        #expect(hub.host.utf8.allSatisfy { $0 < 0x80 })
+        #expect(hub.url.absoluteString == canonical)
+        #expect(hub != HubOrigin("https://apple.com"))
+    }
+
+    @Test(arguments: [
+        "familyhub://open?hub=https%3A%2F%2Fhub.example.org%2522x",
+        "familyhub://open?hub=https%3A%2F%2Fhub.example.org%252e",
+        "familyhub://open?hub=https%3A%2F%2Fhub.example.org%22x",
+    ])
+    func anEscapedHostInAnAppLinkIsRefused(text: String) {
+        #expect(throws: HubLink.ParseError.self, "\(text)") { try Self.parse(text) }
+    }
+
+    @Test func aLinkAndDiscoveryAgreeOnlyOnTheCanonicalOrigin() throws {
+        func published(_ publicURL: String) throws -> HubOrigin? {
+            try DiscoveryTests.doc(DiscoveryTests.native.replacingOccurrences(
+                of: "\"https://hub.example.org\"", with: "\"\(publicURL)\"")).origin
+        }
+        let link = try Self.parse("HTTPS://Hub.Example.ORG:443/join#t=\(Self.token)").hub
+        #expect(try published("https://hub.example.org") == link)
+        #expect(try published("https://HUB.example.org:443/") == link)
+        // Another hub, or an origin that is no origin: never equal to a link's.
+        #expect(try published("https://hub.example.org:8443") != link)
+        #expect(try published("https://hub.example.org.") == nil)
+        #expect(try published("https://hub.example.org%22x") == nil)
+        #expect(try published("https://127.0.0.1") == nil)
+        #expect(try published("https://[::1]") == nil)
+        // Punycode matches punycode and only that: the Unicode spelling is no origin to compare with.
+        let punycode = try Self.parse("https://xn--80ak6aa92e.com/join#t=\(Self.token)").hub
+        #expect(try published("https://xn--80ak6aa92e.com") == punycode)
+        #expect(try published("https://XN--80AK6AA92E.com/") == punycode)
+        #expect(try published("https://\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}.com") == nil)
+    }
+
+    /// Whatever the link parser accepts, `HubOrigin(_:)` accepts in the same form, and the other way round: one rule.
+    @Test(arguments: [
+        "https://hub.example.org", "HTTPS://HUB.EXAMPLE.ORG:443", "https://hub.example.org:8443",
+        "https://xn--80ak6aa92e.com", "https://a.b", "https://%68ub.example.org", "https://hub.example.org%22x",
+        "https://127.0.0.1", "https://[::1]", "https://hub.example.org.", "https://hub", "https://a_b.example.org",
+        "https://hub.example.org:0", "https://hub.example.org:65536", "https://u@hub.example.org",
+        "http://hub.example.org", "https://hub.example.org/x", "https://",
+    ])
+    func theLinkParserAndHubOriginAgree(text: String) {
+        #expect((try? HubLink.origin(text)) == HubOrigin(text), "\(text)")
+    }
+
+    /// The one difference, on purpose: `HubOrigin(_:)` takes a single trailing `/` (a stored or published origin), the
+    /// link parser's origin means no path at all.
+    @Test func onlyATrailingSlashSetsThemApart() throws {
+        #expect(HubOrigin("https://hub.example.org/") == HubOrigin("https://hub.example.org"))
+        #expect(throws: HubLink.ParseError.notAnOrigin) { try HubLink.origin("https://hub.example.org/") }
+    }
+
     // MARK: Origins
 
     @Test(arguments: [
@@ -283,6 +353,9 @@ struct HubLinkTests {
         ("HTTPS://HUB.EXAMPLE.ORG", "https://hub.example.org"),
         ("https://hub.example.org:443", "https://hub.example.org"),
         ("https://hub.example.org:8443", "https://hub.example.org:8443"),
+        ("HtTpS://HuB.ExAmPlE.OrG:8443", "https://hub.example.org:8443"),
+        ("https://xn--80ak6aa92e.com", "https://xn--80ak6aa92e.com"),
+        ("https://XN--80AK6AA92E.COM:443", "https://xn--80ak6aa92e.com"),
     ])
     func anOriginIsReadStrictly(text: String, canonical: String) throws {
         let origin = try HubLink.origin(text)
@@ -302,6 +375,27 @@ struct HubLinkTests {
         ("https://hub.example.org:", .badPort),
         ("https://10.0.0.1", .badHost),
         ("https://hub.exаmple.org", .invalidCharacters),
+        ("https://[::1]", .badHost),
+        ("https://[::1]:8443", .badHost),
+        ("https://127.0.0.1:8443", .badHost),
+        ("https://hub.example.org.", .badHost),
+        ("https://hub..example.org", .badHost),
+        ("https://hub.example.org%22x", .badHost),
+        ("https://hub.example.org%2e", .badHost),
+        ("https://hub%2eexample.org", .badHost),
+        ("https://hub.example.org:%34%34%33", .badPort),
+        ("https://hub.example.org:0", .badPort),
+        ("https://hub.example.org:08443", .badPort),
+        ("https://hub.example.org:65536", .badPort),
+        ("https://hub.example.org:443/", .notAnOrigin),
+        ("https://alice:pw@hub.example.org", .userInfo),
+        ("https://hub.example.org@evil.example", .userInfo),
+        (" https://hub.example.org", .invalidCharacters),
+        ("https://hub.example.org ", .invalidCharacters),
+        ("https://hub.example.org\n", .invalidCharacters),
+        ("https://\(String(repeating: "a", count: 64)).example.org", .badHost),
+        ("https://hub.example.org/?", .notAnOrigin),
+        ("HTTP://hub.example.org", .notHTTPS),
     ])
     func anOriginWithAnythingElseIsRefused(text: String, error: HubLink.ParseError) {
         #expect(throws: error, "\(text)") { try HubLink.origin(text) }

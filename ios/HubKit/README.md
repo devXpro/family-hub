@@ -39,7 +39,7 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 
 | Folder | What lives there |
 |---|---|
-| `Client/` | `HubAPI` (every call the app makes, typed), `HubClient` (it, over HTTPS), `HubError` and `HubErrorText`, `ClientIdentity` (the User-Agent), `HubOrigin`, the session store and the saved hubs |
+| `Client/` | `HubAPI` (every call the app makes, typed), `HubClient` (it, over HTTPS), `HubError` and `HubErrorText`, `ClientIdentity` (the User-Agent), `HubOrigin` (the one rule for a hub's address, below), the session store and the saved hubs |
 | `Models/` | Codable models of every answer and request body, keys spelled out (no key strategy: setup values and secret names pass unchanged) |
 | `Discovery/` | `GET /.well-known/family-hub` and the app's verdict on it |
 | `Icons/` | `PNGCheck`, `IconCache`, `ModuleIcons` and `TilePalette` |
@@ -100,9 +100,17 @@ out as `Data`.
   `/join`, `t` exactly once in the fragment with 43 base64url characters; a query is ignored.
 - `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery]` gives `.open(hub:kind:)` and **never a token**: a
   `t`, any other parameter and the fragment are ignored. `hub` is `https://host[:port]` and nothing more.
-- Everything else throws `HubLink.ParseError`. Input must be visible ASCII, and a host a plain DNS name (no IP
-  address, no `xn--` label, no trailing dot), so a look-alike never parses as another hub. The hub comes back as the
-  canonical `HubOrigin`; `HubLink.origin(_:)` applies the same rules to one origin. `HubLink.Token` prints redacted.
+- Everything else throws `HubLink.ParseError`. Input must be visible ASCII, and the host follows `HubOrigin`'s rule
+  (below). The hub comes back as the canonical `HubOrigin`; `HubLink.origin(_:)` applies the same rule to one origin
+  (no path at all, not even `/`). `HubLink.Token` prints redacted.
+
+**`HubOrigin`** is the one rule for a hub's address (a link's, discovery's `public_url`, a saved hub, a key's origin),
+read byte by byte: **nothing is decoded**, no percent-escape and no punycode. `https` only; a host of 2 or more ASCII
+DNS labels (`[a-z0-9-]`, 1-63 each, no leading or trailing hyphen, at most 253 bytes, the last starting with a letter),
+lowercased; no IP address (dotted, hex, a bare number, `[...]`), no `%`, no trailing dot, no user info; an optional
+port of 1-65535 without a leading zero (`:443` is dropped); after it nothing, or one `/`. An internationalized host
+stays its `xn--` text (the app shows and compares the ASCII form only, so a look-alike can't hide as the letters it
+imitates). `url` is built at construction, never force-unwrapped.
 
 **`SignInPath(rpID:builtInDomains:)`** picks the path from the hub's RP ID and the hosts the app passes in (its
 Info.plist `FHBuiltInDomains`): `.platformPasskeys` for a built-in domain, `.appAuthenticator` for any other hub.

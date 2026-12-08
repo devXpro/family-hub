@@ -172,23 +172,3 @@ struct SavedHubsTests {
         #expect(!raw.contains("token"))
     }
 }
-
-@Suite("HubOrigin")
-struct HubOriginTests {
-    @Test(arguments: [
-        ("https://hub.example.org", "https://hub.example.org"),
-        ("https://Hub.Example.ORG/", "https://hub.example.org"),
-        ("HTTPS://hub.example.org:443", "https://hub.example.org"),
-        ("https://hub.example.org:8443", "https://hub.example.org:8443"),
-    ])
-    func accepted(input: String, normal: String) throws {
-        #expect(try #require(HubOrigin(input)).string == normal)
-    }
-
-    @Test(arguments: ["http://hub.example.org", "https://hub.example.org/join", "https://u:p@hub.example.org",
-                      "https://hub.example.org?x=1", "https://hub.example.org#t=abc", "https://", "hub.example.org",
-                      "familyhub://open?hub=x", ""])
-    func refused(input: String) {
-        #expect(HubOrigin(input) == nil)
-    }
-}
