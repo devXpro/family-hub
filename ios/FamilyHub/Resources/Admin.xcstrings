@@ -1,165 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld families" : {
-      "comment" : "Value of the access row: the module is open to this many families. The placeholder is the number.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld family"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld families"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld семье"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld семьям"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld семьям"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld семьи"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld people" : {
-      "comment" : "Part of a family's subtitle: how many people it has. The placeholder is the number.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld person"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld people"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld человек"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld человека"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld человек"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld человека"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld services" : {
-      "comment" : "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld service"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "%lld services"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld сервис"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld сервиса"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld сервисов"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld сервиса"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "account.invite.revoke" : {
       "comment" : "Short button on an owner's row that cancels the live recovery link.",
       "extractionState" : "extracted_with_value",
@@ -430,6 +271,59 @@
         }
       }
     },
+    "admin.family.people" : {
+      "comment" : "Part of a family's subtitle: how many people it has. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld person"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld people"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человек"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человека"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человек"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человека"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "admin.family.people.title" : {
       "comment" : "Row in a family's sheet: the number of people. Short.",
       "extractionState" : "extracted_with_value",
@@ -462,6 +356,59 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Данные семьи вам не видны: так устроен хаб."
+          }
+        }
+      }
+    },
+    "admin.family.services" : {
+      "comment" : "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld service"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld services"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервис"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервиса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервисов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервиса"
+                }
+              }
+            }
           }
         }
       }
@@ -592,6 +539,59 @@
         }
       }
     },
+    "admin.kept.row" : {
+      "comment" : "Subtitle of a removed module whose data is kept. The placeholder is how many families' data.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "data of %lld family is kept"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "data of %lld families is kept"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семьи"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семей"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семей"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "admin.kept.wipe.button" : {
       "comment" : "Destructive button that erases a removed module's data.",
       "extractionState" : "extracted_with_value",
@@ -682,6 +682,59 @@
         }
       }
     },
+    "admin.module.alerts_count" : {
+      "comment" : "A module's subtitle: it does not work for this many families. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "Not working for %lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "Not working for %lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семьи"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семей"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семей"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "admin.module.down" : {
       "comment" : "A module's subtitle: it does not answer any family. Short.",
       "extractionState" : "extracted_with_value",
@@ -696,6 +749,59 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не отвечает"
+          }
+        }
+      }
+    },
+    "admin.module.enabled_in" : {
+      "comment" : "Part of a module's subtitle: how many families have it switched on. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "on in %lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "on in %lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семье"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьях"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьях"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьи"
+                }
+              }
+            }
           }
         }
       }
@@ -1218,59 +1324,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сохранено"
-          }
-        }
-      }
-    },
-    "data of %lld families is kept" : {
-      "comment" : "Subtitle of a removed module whose data is kept. The placeholder is how many families' data.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "data of %lld family is kept"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "data of %lld families is kept"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "хранятся данные %lld семьи"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "хранятся данные %lld семей"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "хранятся данные %lld семей"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "хранятся данные %lld семьи"
-                }
-              }
-            }
           }
         }
       }
@@ -3507,6 +3560,59 @@
         }
       }
     },
+    "module.visibility.some" : {
+      "comment" : "Value of the access row: the module is open to this many families. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семье"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьям"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьям"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "module.visibility.some_zero" : {
       "comment" : "Value of the access row: the module is open to this many families. The placeholder is the number. Used when the number is zero.",
       "extractionState" : "extracted_with_value",
@@ -3521,112 +3627,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "никому"
-          }
-        }
-      }
-    },
-    "Not working for %lld families" : {
-      "comment" : "A module's subtitle: it does not work for this many families. The placeholder is the number.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "Not working for %lld family"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "Not working for %lld families"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не работает у %lld семьи"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не работает у %lld семей"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не работает у %lld семей"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не работает у %lld семьи"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "on in %lld families" : {
-      "comment" : "Part of a module's subtitle: how many families have it switched on. The placeholder is the number.",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "on in %lld family"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "new",
-                  "value" : "on in %lld families"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "в %lld семье"
-                }
-              },
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "в %lld семьях"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "в %lld семьях"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "в %lld семьи"
-                }
-              }
-            }
           }
         }
       }

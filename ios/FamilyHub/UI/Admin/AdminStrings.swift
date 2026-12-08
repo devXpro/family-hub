@@ -36,7 +36,7 @@ extension L {
         }
 
         static func familyPeople(_ count: Int) -> LocalizedStringResource {
-            return .init(String.LocalizationValue("\(count) people"), table: "Admin",
+            return .init("admin.family.people", defaultValue: "\(count) people", table: "Admin",
                          comment: "Part of a family's subtitle: how many people it has. The placeholder is the number.")
         }
 
@@ -45,7 +45,7 @@ extension L {
                 return .init("admin.family.services_zero", defaultValue: "no services", table: "Admin",
                              comment: "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number. Used when the number is zero.")
             }
-            return .init(String.LocalizationValue("\(count) services"), table: "Admin",
+            return .init("admin.family.services", defaultValue: "\(count) services", table: "Admin",
                          comment: "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number.")
         }
 
@@ -105,7 +105,7 @@ extension L {
         }
 
         static func moduleAlerts(_ count: Int) -> LocalizedStringResource {
-            return .init(String.LocalizationValue("Not working for \(count) families"), table: "Admin",
+            return .init("admin.module.alerts_count", defaultValue: "Not working for \(count) families", table: "Admin",
                          comment: "A module's subtitle: it does not work for this many families. The placeholder is the number.")
         }
 
@@ -114,7 +114,7 @@ extension L {
                 return .init("admin.module.enabled_in_zero", defaultValue: "not on anywhere", table: "Admin",
                              comment: "Part of a module's subtitle: how many families have it switched on. The placeholder is the number. Used when the number is zero.")
             }
-            return .init(String.LocalizationValue("on in \(count) families"), table: "Admin",
+            return .init("admin.module.enabled_in", defaultValue: "on in \(count) families", table: "Admin",
                          comment: "Part of a module's subtitle: how many families have it switched on. The placeholder is the number.")
         }
 
@@ -124,7 +124,7 @@ extension L {
         }
 
         static func keptRow(_ count: Int) -> LocalizedStringResource {
-            return .init(String.LocalizationValue("data of \(count) families is kept"), table: "Admin",
+            return .init("admin.kept.row", defaultValue: "data of \(count) families is kept", table: "Admin",
                          comment: "Subtitle of a removed module whose data is kept. The placeholder is how many families' data.")
         }
 
@@ -768,7 +768,7 @@ extension L {
                 return .init("module.visibility.some_zero", defaultValue: "no one", table: "Admin",
                              comment: "Value of the access row: the module is open to this many families. The placeholder is the number. Used when the number is zero.")
             }
-            return .init(String.LocalizationValue("\(count) families"), table: "Admin",
+            return .init("module.visibility.some", defaultValue: "\(count) families", table: "Admin",
                          comment: "Value of the access row: the module is open to this many families. The placeholder is the number.")
         }
 

@@ -85,10 +85,7 @@ enum CatalogueCheck {
         var problems: [String] = []
         for (key, entry) in entries {
             let localizations = entry["localizations"] as? [String: Any] ?? [:]
-            let sourceUnits = units(localizations[sourceLanguage])
-            // The key is the English text unless the source localization says otherwise.
-            let source = sourceUnits[""]?["value"] as? String ?? key
-            let expected = specifiers(source)
+            let expected = sourceSpecifiers(key: key, localization: localizations[sourceLanguage])
             for (language, localization) in localizations where language != sourceLanguage {
                 for (name, unit) in units(localization) {
                     let found = specifiers(unit["value"] as? String ?? "")
@@ -101,6 +98,17 @@ enum CatalogueCheck {
             }
         }
         return problems.sorted()
+    }
+
+    /// The specifiers a translation of an entry may carry. A plain English text gives its own; English with plural
+    /// forms gives the union of its forms' (an explicit key says nothing about them); without an English text the key
+    /// is the source.
+    static func sourceSpecifiers(key: String, localization: Any?) -> Set<String> {
+        let sourceUnits = units(localization)
+        if let value = sourceUnits[""]?["value"] as? String { return specifiers(value) }
+        let forms = sourceUnits.filter { $0.key.hasPrefix("plural.") }.compactMap { $0.value["value"] as? String }
+        if !forms.isEmpty { return forms.reduce(into: Set<String>()) { $0.formUnion(specifiers($1)) } }
+        return specifiers(key)
     }
 
     /// The format specifiers of a string, without their positions: `%1$@` and `%@` are the same `%@`. Each one is

@@ -182,4 +182,21 @@ struct LocalizationTests {
             #"%lld days [ar plural.other]: ["%@#1", "%lld#1"], expected ["%lld#1"]"#,
         ])
     }
+
+    /// A plural entry may have an explicit key: the source's placeholders are those of English's own plural forms.
+    @Test func placeholderCheckReadsEnglishPluralForms() throws {
+        let strings = try Self.fixture(#"""
+        { "strings" : { "module.days" : { "localizations" : {
+            "en" : { "variations" : { "plural" : {
+                "one" : \#(Self.plain("%lld day")), "other" : \#(Self.plain("%lld days"))
+            } } },
+            "ru" : { "variations" : { "plural" : {
+                "one" : \#(Self.plain("%lld день")), "few" : \#(Self.plain("%lld дня")),
+                "many" : \#(Self.plain("%lld дней")), "other" : \#(Self.plain("%lld дня %@"))
+            } } },
+            "de" : \#(Self.plain("%lld Tage"))
+        } } } }
+        """#)
+        #expect(CatalogueCheck.placeholders(strings) == [#"module.days [ru plural.other]: ["%@#1", "%lld#1"], expected ["%lld#1"]"#])
+    }
 }
