@@ -483,9 +483,9 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
 - The account of every `/api/account*` route comes from the session; the only account ids a client sends are the
   superadmin's delete target and a module's visibility list. Lookups by id check the record's account and answer 404
   for another account.
-- A module hidden from the family answers every account route (enable, disable, setup, status) with the same 404 as a
-  module that does not exist, and leaves no switch row or audit entry behind, so a family cannot learn which modules
-  other families have. The one exception is a person-scoped setup the hub records the viewer as connected to: they
+- A module hidden from the family answers every account route (enable, disable, setup, status, its icon) with the
+  same 404 as a module that does not exist, and leaves no switch row or audit entry behind, so a family cannot learn
+  which modules other families have. The one exception is a person-scoped setup the hub records the viewer as connected to: they
   still read their own setup state and sign out of it (above), and it is a module they were already shown.
 - Module calls (setup, status) are made with the viewer, so `acc` is the viewer's account; the superadmin's own
   account works like anyone's. For a person-scoped setup `sub` is the viewer too, and no route takes a person id, so
@@ -594,6 +594,17 @@ label binds the ciphertext to the module, the account, the person, the field and
 - **New write tools reset consent**: a sync that stores a new version whose manifest has a tool
   with `access` other than `read` that the stored one lacked (new, read turned write, unknown) revokes every grant
   of the module before storing the record, and audits `module.consent.reset` with the tool names.
+  Nothing else does: a version whose only change is its icon keeps every grant (`TestSyncIconChangeKeepsGrants`).
+- **Module icons** (CONTRACT.md "Icon"). The deployer keeps a module's `icon.png` only when `contract.ValidateIcon`
+  passes (a PNG decoded in full, square, 64 to 512 px, at most 128 KiB, the header's size checked before the pixels
+  are decoded) and passes it to the hub in the version's manifest (`Manifest.Icon`, never read from the YAML). Any
+  signed-in person gets `GET /api/account/icons`, `{"<module id>": "<hash>"}` (the first 8 bytes of the icon's
+  sha256, in hex), for the modules visible to their family, and the superadmin for every installed module, whose
+  tiles the admin pages show; `GET /api/account/icons/{id}` is the PNG under the same rule, and the same 404 for a
+  module that is hidden, unknown or has no icon. The hub checks the bytes again before it lists or serves them (the
+  result is kept per hash) and serves them as `image/png` with `nosniff` and no other type, so a module cannot get
+  markup or a script rendered from the hub's origin. `?v=<hash>` equal to the current hash makes the answer
+  `private, max-age=31536000, immutable`; any other is `no-store`, like the rest of the account API.
 - **Families see when the code holding their data changes**: a new commit, repo or path, or a
   return after vanishing, appends an account entry `module.deploy` to every account with a switch row, with no actor
   and no address; the owner reads it, a member's view leaves it out. It names the release tag too.

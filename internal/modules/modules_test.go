@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -777,6 +778,35 @@ func TestSyncResetsConsentOnNewWriteTools(t *testing.T) {
 			}
 			assert.Equal(t, 1, n)
 		})
+	}
+}
+
+// An icon is no consent matter: a version whose only change is its icon.png (added, replaced, dropped) is stored
+// with the new icon, and every grant stays.
+func TestSyncIconChangeKeepsGrants(t *testing.T) {
+	s, st, dep := newService(t, modules.Options{})
+	ctx := t.Context()
+	tools := []contract.Tool{{Name: "list", Access: "read"}, {Name: "send", Access: "write"}}
+	v := info("school", strings.Repeat("1", 40), "running")
+	v.Manifest.Tools = tools
+	dep.SetInfo(v)
+	require.NoError(t, s.Sync(ctx))
+	require.NoError(t, st.OAuth().PutGrant(ctx, core.Grant{ID: "grt_a", AccountID: "acc_a", ResourceID: "school"}))
+
+	for i, icon := range [][]byte{[]byte("first icon"), []byte("second icon"), nil} {
+		v := info("school", strings.Repeat(strconv.Itoa(i+2), 40), "running")
+		v.Manifest.Tools, v.Manifest.Icon = tools, icon
+		dep.SetInfo(v)
+		require.NoError(t, s.Sync(ctx))
+		_, man, err := s.Get(ctx, "school")
+		require.NoError(t, err)
+		assert.Equal(t, icon, man.Icon, "the new icon is stored")
+		g, err := st.OAuth().GetGrant(ctx, "grt_a")
+		require.NoError(t, err)
+		assert.Nil(t, g.RevokedAt, "an icon change keeps the grants")
+	}
+	for _, en := range st.AuditEntries() {
+		assert.NotEqual(t, modules.ActionConsentReset, en.Action)
 	}
 }
 

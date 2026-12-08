@@ -43,6 +43,8 @@ type Handler struct {
 	log *zap.Logger
 	now core.Clock
 	lim limits
+
+	iconChecks iconChecks
 }
 
 var (
@@ -107,6 +109,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	acc.GET("/modules/:id/setup", h.getSetup)
 	acc.PUT("/modules/:id/setup", h.setupWriter(owner), step, h.putSetup)
 	acc.GET("/modules/:id/status", h.moduleStatus)
+	acc.GET("/icons", h.icons)
+	acc.GET("/icons/:id", h.icon)
 
 	adm := r.Group("/api/admin", append(viewer, super)...)
 	adm.GET("/modules", h.listModules)

@@ -53,6 +53,7 @@ import (
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/deployer/check"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
@@ -184,10 +185,10 @@ func startHub(t *testing.T) *hub {
 		func(h *hub, cfg config.Config) {
 			// The keys exist once the graph is built: start hello on them and report it deployed.
 			upstream := runHello(t, filepath.Join(cfg.Identity().KeysDir(), "identity.jwks"), h.url)
-			manifest, err := os.ReadFile(filepath.Join(repoRoot(), "examples", "hello", "hub-module.yaml"))
-			require.NoError(t, err)
-			man, err := contract.Parse(manifest)
-			require.NoError(t, err)
+			// The deployer's own read of the module: the manifest and, in it, the icon.png next to it.
+			man, problems := check.Inspect(filepath.Join(repoRoot(), "examples", "hello"), "")
+			require.Empty(t, problems)
+			require.NotEmpty(t, man.Icon, "examples/hello ships an icon.png")
 			dep.SetInfo(deployapi.ModuleInfo{ID: "hello", Repo: "github.com/devXpro/family-hub", Path: "examples/hello",
 				Commit: strings.Repeat("ab", 20), State: string(core.ModuleRunning), Upstream: upstream, Manifest: man,
 				Since: time.Now().UTC()})
@@ -618,6 +619,18 @@ func TestEndToEnd(t *testing.T) {
 	require.Len(t, acc.Modules, 1)
 	assert.True(t, acc.Modules[0].Enabled)
 	assert.Equal(t, h.url+"/mcp/hello", acc.Modules[0].MCPURL)
+
+	// hello's icon.png came through the deployer's read, the registry sync and the store to its tile.
+	var icons map[string]string
+	alice.json(http.MethodGet, "/api/account/icons", nil, http.StatusOK, &icons)
+	require.Contains(t, icons, "hello")
+	code, header, body := alice.do(http.MethodGet, "/api/account/icons/hello?v="+icons["hello"], nil)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "image/png", header.Get("Content-Type"))
+	assert.Contains(t, header.Get("Cache-Control"), "immutable")
+	icon, err := os.ReadFile(filepath.Join(repoRoot(), "examples", "hello", contract.IconFile))
+	require.NoError(t, err)
+	assert.Equal(t, icon, body)
 
 	// 2. ChatGPT connects: DCR → authorize → consent → token.
 	chatgpt := alice.connect("hello", chatgptReturn, "ChatGPT")
