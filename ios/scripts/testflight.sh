@@ -206,6 +206,8 @@ echo "$PROFILE_NAME ($PROFILE_ID): ok"
 
 # --- 5. archive and export -------------------------------------------------------------------------------------
 step "archive (log: $WORK/archive.log)"
+# Generate again: step 1 may have just written a new build number into project.yml.
+xcodegen generate --quiet --spec "$PROJECT_YML"
 ARCHIVE_BUILD=()
 [ "$DRY_RUN" = yes ] && ARCHIVE_BUILD=(CURRENT_PROJECT_VERSION="$BUILD")
 xcodebuild archive -project "$PROJECT" -scheme "$TARGET" -configuration Release \
