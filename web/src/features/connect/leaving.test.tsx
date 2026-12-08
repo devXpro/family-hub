@@ -115,7 +115,7 @@ function page(role: 'owner' | 'member') {
           <AppProvider
             resources={(a) => serviceCards(a as FHAccount)}
             ResourceTile={ModuleTile}
-            connect={{ Badge: ServiceStatus, Note: ServiceDetail, BodyEnd: ServiceSetup, End: ServiceEnd }}
+            connect={{ Badge: ServiceStatus, Note: ServiceDetail, BodyEnd: ServiceSetup, End: ServiceEnd, collapsible: true }}
           >
             <ConnectPage />
           </AppProvider>
@@ -123,6 +123,13 @@ function page(role: 'owner' | 'member') {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+/** opened finds the card of a service and opens it with a tap on its header, as App's collapsed cards need. */
+async function opened(name: string) {
+  const card = await screen.findByRole('region', { name })
+  await userEvent.click(within(card).getByRole('button', { name: `${name}: подробнее` }))
+  return card
 }
 
 const toasts = () => toastStore.getSnapshot().map((t) => t.text)
@@ -181,11 +188,32 @@ describe('a bare card', () => {
   })
 })
 
+describe('/connect with collapsed cards', () => {
+  it('a closed card shows the status and why it is there; the switch and «Выйти» wait for the tap', async () => {
+    hub('owner', [family([diary, notes], [off])])
+    page('owner')
+    const card = await screen.findByRole('region', { name: 'Notes' })
+    expect(within(card).getByText('Выключен')).toBeInTheDocument()
+    expect(within(card).queryByRole('switch')).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Выйти' })).toBeNull()
+    const toggle = within(card).getByRole('button', { name: 'Notes: подробнее' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(card).getByRole('switch', { name: /Включён для семьи/ })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    // The other card stays closed.
+    const diaryCard = screen.getByRole('region', { name: 'Diary' })
+    expect(within(diaryCard).getByText('Работает')).toBeInTheDocument()
+    expect(within(diaryCard).queryByLabelText('Адрес для подключения')).toBeNull()
+  })
+})
+
 describe('/connect while a personal service is off', () => {
   it('the owner’s card of a switched-off one has the switch, then «Выйти», and no «Мой …» row', async () => {
     hub('owner', [family([diary, notes], [off])])
     page('owner')
-    const card = await screen.findByRole('region', { name: 'Notes' })
+    const card = await opened('Notes')
     expect(within(card).getByText('Выключен')).toBeInTheDocument()
     const sw = within(card).getByRole('switch', { name: /Включён для семьи/ })
     const out = within(card).getByRole('button', { name: 'Выйти' })
@@ -197,7 +225,7 @@ describe('/connect while a personal service is off', () => {
   it('the owner not signed in to it gets the switch alone', async () => {
     hub('owner', [family([diary, notes])])
     page('owner')
-    const card = await screen.findByRole('region', { name: 'Notes' })
+    const card = await opened('Notes')
     expect(within(card).getByRole('switch', { name: /Включён для семьи/ })).toBeInTheDocument()
     expect(within(card).queryByRole('button', { name: 'Выйти' })).toBeNull()
   })
@@ -205,7 +233,7 @@ describe('/connect while a personal service is off', () => {
   it('a hidden one is a bare card for the owner too: the footnote and «Выйти», no switch', async () => {
     hub('owner', [family([diary], [hidden])])
     page('owner')
-    const card = await screen.findByRole('region', { name: 'Notes' })
+    const card = await opened('Notes')
     expect(card).toHaveTextContent('Сервис больше недоступен')
     expect(within(card).getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
     expect(within(card).queryByRole('switch')).toBeNull()
@@ -224,7 +252,7 @@ describe('/connect while a personal service is off', () => {
     const user = userEvent.setup()
     const { calls, puts } = hub('owner', [family([diary], [hidden]), family([diary])])
     page('owner')
-    const card = await screen.findByRole('region', { name: 'Notes' })
+    const card = await opened('Notes')
     await user.click(within(card).getByRole('button', { name: 'Выйти' }))
     const ask = await screen.findByRole('alertdialog', { name: 'Выйти из «Notes»?' })
     expect(ask).toHaveTextContent('Пока он выключен, войти снова не получится.')
@@ -242,7 +270,7 @@ describe('/connect while a personal service is off', () => {
     const user = userEvent.setup()
     hub('owner', [family([diary, notes], [off])], () => json({ error: 'module_off', message: 'the module is switched off for the account' }, 403))
     page('owner')
-    const card = await screen.findByRole('region', { name: 'Notes' })
+    const card = await opened('Notes')
     await user.click(within(card).getByRole('button', { name: 'Выйти' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Выйти' }))
     await waitFor(() => expect(toasts()).toContain('Сервис выключен: войти в него сейчас нельзя.'))

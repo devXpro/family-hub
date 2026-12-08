@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * open loads a mock scenario (src/mocks/data.ts SCENARIOS). The mock state lives in the tab's sessionStorage, so a
@@ -90,4 +90,25 @@ export async function expireStepUp(page: Page) {
     db.stepUpUntil = 0
     sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
   })
+}
+
+/** The button of a service card's header on /connect: the cards start collapsed, and it opens and closes one. */
+export const cardToggle = (card: Locator, name: string) => card.getByRole('button', { name: `${name}: подробнее` })
+
+/** openCard opens the card of service `name` on /connect with a tap on its header and returns the card. */
+export async function openCard(page: Page, name: string) {
+  const card = page.getByRole('region', { name })
+  await cardToggle(card, name).click()
+  await expect(cardToggle(card, name)).toHaveAttribute('aria-expanded', 'true')
+  return card
+}
+
+/** openAllCards opens every collapsed card on /connect, for checks that span the whole page. */
+export async function openAllCards(page: Page) {
+  const toggles = page.getByRole('button', { name: /: подробнее$/ })
+  await expect(toggles.first()).toBeVisible()
+  for (const toggle of await toggles.all()) {
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  }
 }

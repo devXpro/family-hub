@@ -46,6 +46,8 @@ const connect: ConnectSlots = {
   hintKey: (m, owner) =>
     !isPersonal(m as AccountModule) && serviceLook(m as AccountModule) === 'setup' && !owner ? 'connect.not_configured.member' : undefined,
   empty: (me) => (me?.person.superadmin ? { textKey: 'connect.empty.admin', action: <InstallModule /> } : undefined),
+  // A family has many services: each card shows its header and status, and opens on a tap (/connect#<id> opens one).
+  collapsible: true,
 }
 
 /** useBadges marks Сервисы when a service needs the owner or is unwell, and Управление when a module failed or an

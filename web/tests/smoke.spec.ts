@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { assistantAnswers, expireStepUp, guardCSP, open, useRealWebAuthn } from './helpers'
+import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCards, openCard, useRealWebAuthn } from './helpers'
 
 // Smoke tests against the mock API: the first
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
@@ -32,7 +32,7 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
 
   // The owner switches the school diary on for the new family and sees its address.
   await page.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Сервисы' }).click()
-  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const school = await openCard(page, 'Школьный дневник')
   // The switch flips at once (optimistic); the walk goes on once the hub has answered.
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/account/modules/school/enable') && r.ok()),
@@ -57,7 +57,7 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
 
   // /connect shows the new connection, and it can be revoked.
   await page.goto('/connect')
-  const card = page.getByRole('region', { name: 'Школьный дневник' })
+  const card = await openCard(page, 'Школьный дневник')
   const revoke = card.getByRole('button', { name: 'Отключить ChatGPT (Алиса)' })
   await expect(revoke).toBeVisible()
   await revoke.click()
@@ -220,14 +220,71 @@ test('passkeys: sign out other devices, and removing a passkey says they were si
 test('connections: only OAuth grants are listed; a member ends her own connection', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
-  await expect(page.getByText('Адрес для подключения').first()).toBeVisible()
-  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const school = await openCard(page, 'Школьный дневник')
+  await expect(school.getByText('Адрес для подключения')).toBeVisible()
   await expect(school.getByText(/Старый сайт ChatGPT/)).toHaveCount(0)
   await expect(school.getByRole('button', { name: /^Отозвать ключ/ })).toHaveCount(0)
 
   await open(page, '/connect', 'member')
-  const hers = page.getByRole('region', { name: 'Школьный дневник' })
+  const hers = await openCard(page, 'Школьный дневник')
   await expect(hers.getByRole('button', { name: 'Отключить Claude (Боб)' })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('services start collapsed with their status; the header opens and closes one; #<id> opens one and scrolls to it', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'trouble')
+  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const toggle = cardToggle(school, 'Школьный дневник')
+  // Closed: the header with the status, nothing of the body or the switch.
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(school.getByText('Нужна настройка')).toBeVisible()
+  await expect(page.getByText('Адрес для подключения')).toHaveCount(0)
+  await expect(page.getByRole('switch')).toHaveCount(0)
+
+  // A tap anywhere on the header opens it; the others stay closed.
+  await school.getByText('Школьный дневник: оценки, расписание и сообщения от учителей.').click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
+  await expect(school.getByRole('switch', { name: 'Включён для семьи' })).toBeChecked()
+  await expect(page.getByText('Адрес для подключения')).toHaveCount(1)
+  const photos = await openCard(page, 'Фотоальбом')
+  await expect(photos.locator('code')).toHaveText(/\/mcp\/photos$/)
+  await expect(page.getByText('Адрес для подключения')).toHaveCount(2)
+
+  // The keyboard: Enter and Space on the focused header.
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(school.locator('code')).toHaveCount(0)
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+  // Nothing is remembered: a new load starts closed.
+  await page.reload()
+  await expect(cardToggle(school, 'Школьный дневник')).toHaveAttribute('aria-expanded', 'false')
+
+  // A deep link on a phone opens its card alone and scrolls it under the nav bar.
+  await page.setViewportSize({ width: 390, height: 640 })
+  await open(page, '/connect#school')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(cardToggle(photos, 'Фотоальбом')).toHaveAttribute('aria-expanded', 'false')
+  await expect(school.locator('code')).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  const top = (await school.boundingBox())?.y ?? -1
+  expect(top).toBeGreaterThanOrEqual(44)
+  expect(top).toBeLessThan(120)
+
+  // A hash that changes on the page opens its card too, and scrolls to it once the card has opened.
+  await open(page, '/connect', 'trouble')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await page.evaluate(() => {
+    window.location.hash = 'school'
+  })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await expect.poll(async () => (await school.boundingBox())?.y ?? -1).toBeLessThan(120)
+  expect((await school.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(44)
   await csp.expectClean()
 })
 
@@ -260,6 +317,7 @@ test('join by invite as a member', async ({ page }) => {
   await page.getByRole('button', { name: 'Открыть сервисы' }).click()
   await expect(page.getByRole('heading', { name: 'Сервисы', level: 1 })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Школьный дневник' })).toBeVisible()
+  await openAllCards(page)
   // A member gets the addresses but neither the switches nor the setup forms.
   await expect(page.getByRole('switch')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Настройка' })).toHaveCount(0)
@@ -297,6 +355,7 @@ test('the owner sets a service up: a refused password, then a good one', async (
   await open(page, '/connect', 'trouble')
   const school = page.getByRole('region', { name: 'Школьный дневник' })
   await expect(school.getByText('Нужна настройка')).toBeVisible()
+  await cardToggle(school, 'Школьный дневник').click()
   await school.getByRole('button', { name: /Настройка/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Настройка: Школьный дневник' })
   await expect(sheet.getByText('Сервис не смог войти с этими данными. Проверьте логин и пароль.')).toBeVisible()
@@ -324,6 +383,7 @@ test('a personal setup: everyone signs in to their own in steps, the password se
   const notes = page.getByRole('region', { name: 'Блокнот' })
   // The family's flag means nothing here: the owner sees her own setup, which she has not done yet.
   await expect(notes.getByText('Нужна настройка')).toBeVisible()
+  await cardToggle(notes, 'Блокнот').click()
   await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Нужно настроить')
   await notes.getByRole('button', { name: /Мой Блокнот/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Настройка: Блокнот' })
@@ -398,7 +458,7 @@ test('a personal setup: everyone signs in to their own in steps, the password se
   await expect(notes.getByText('Нужна настройка')).toBeVisible()
   await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Нужно настроить')
   // The family's setup of another service is the owner's, as before.
-  await expect(page.getByRole('region', { name: 'Школьный дневник' }).getByRole('button', { name: /^Настройка/ })).toBeVisible()
+  await expect((await openCard(page, 'Школьный дневник')).getByRole('button', { name: /^Настройка/ })).toBeVisible()
   await csp.expectClean()
 })
 
@@ -406,6 +466,7 @@ test('a personal setup: a member has a row of their own and nothing of the famil
   const csp = await guardCSP(page)
   await open(page, '/connect', 'personal-member')
   const notes = page.getByRole('region', { name: 'Блокнот' })
+  await openAllCards(page)
   await expect(notes.getByText('Работает')).toBeVisible()
   await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toContainText('Готово')
   await expect(page.getByRole('button', { name: /^Настройка/ })).toHaveCount(0)
@@ -439,6 +500,7 @@ test('a personal service switched off: a member still signed in gets a bare card
   await open(page, '/connect', 'personal-off')
   const notes = page.getByRole('region', { name: 'Блокнот' })
   await expect(notes.getByText('Сервис выключен')).toBeVisible()
+  await cardToggle(notes, 'Блокнот').click()
   await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toHaveCount(0)
   await expect(notes.getByRole('switch')).toHaveCount(0)
   await expect(notes.getByText('Адрес для подключения')).toHaveCount(0)
@@ -456,6 +518,7 @@ test('a personal service switched off: the owner signed in to it gets «Выйт
   await open(page, '/connect', 'personal-off-owner')
   const notes = page.getByRole('region', { name: 'Блокнот' })
   await expect(notes.getByText('Выключен', { exact: true })).toBeVisible()
+  await cardToggle(notes, 'Блокнот').click()
   await expect(notes.getByRole('switch', { name: 'Включён для семьи' })).not.toBeChecked()
   await expect(notes.getByRole('button', { name: /Мой Блокнот/ })).toHaveCount(0)
   // A sign-in is refused before step-up (module_off), the owner's too; only every key "" goes through.
@@ -481,6 +544,7 @@ test('a personal service hidden from the family: a bare card for the owner too, 
   await open(page, '/connect', 'personal-hidden')
   const notes = page.getByRole('region', { name: 'Блокнот' })
   await expect(notes.getByText('Сервис больше недоступен')).toBeVisible()
+  await cardToggle(notes, 'Блокнот').click()
   await expect(notes.getByRole('switch')).toHaveCount(0)
   await expect(notes.getByText('Выключен', { exact: true })).toHaveCount(0)
   await expect(notes.getByText('Адрес для подключения')).toHaveCount(0)
@@ -495,7 +559,7 @@ test('a personal service hidden from the family: a bare card for the owner too, 
 test('the owner resets a family setup: a confirmation, step-up, and the service needs setting up again', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
-  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const school = await openCard(page, 'Школьный дневник')
   await school.getByRole('button', { name: /^Настройка/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Настройка: Школьный дневник' })
   // A setup without steps keeps its form, with «Сбросить настройку» under it.
@@ -516,7 +580,7 @@ test('the owner resets a family setup: a confirmation, step-up, and the service 
 test('the owner switches a service off: step-up first, and a cancel puts the switch back', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
-  const school = page.getByRole('region', { name: 'Школьный дневник' })
+  const school = await openCard(page, 'Школьный дневник')
   const toggle = school.getByRole('switch', { name: 'Включён для семьи' })
   await expect(toggle).toBeChecked()
   await toggle.click()
@@ -532,7 +596,7 @@ test('the owner switches a service off: step-up first, and a cancel puts the swi
   ])
   await expect(toggle).not.toBeChecked()
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Школьный дневник' }).getByRole('switch', { name: 'Включён для семьи' })).not.toBeChecked()
+  await expect((await openCard(page, 'Школьный дневник')).getByRole('switch', { name: 'Включён для семьи' })).not.toBeChecked()
   await csp.expectClean()
 })
 
@@ -715,7 +779,7 @@ for (const theme of ['dark', 'light'] as const) {
       ['/setup#t=setup-ok', 'not-set-up', 'Добро пожаловать в Family Hub'],
       ['/consent?txn=txn_school', 'default', 'Разрешить'],
       ['/consent?txn=txn_phish', 'default', 'Запрос открыт не из ChatGPT'],
-      ['/connect', 'default', 'Адрес для подключения'],
+      ['/connect#school', 'default', 'Адрес для подключения'],
       ['/account', 'default', 'Люди'],
       ['/account/passkeys', 'default', 'MacBook Pro'],
       ['/account/audit', 'member', 'Здесь только ваши записи'],
@@ -724,8 +788,8 @@ for (const theme of ['dark', 'light'] as const) {
       ['/admin/modules/photos', 'default', 'Установлена последняя версия v0.9.2'],
       ['/admin/deploy?module=school', 'default', 'v1.4.0 → v1.5.0'],
       ['/connect', 'trouble', 'Нужна настройка'],
-      ['/connect', 'personal', 'Мой Блокнот'],
-      ['/connect', 'personal-off-owner', 'Выйти'],
+      ['/connect#notes', 'personal', 'Мой Блокнот'],
+      ['/connect#notes', 'personal-off-owner', 'Выйти'],
       ['/connect', 'personal-hidden', 'Сервис больше недоступен'],
       ['/connect', 'personal-off', 'Сервис выключен'],
       ['/admin/alerts', 'trouble', 'acc_kowalscy'],
