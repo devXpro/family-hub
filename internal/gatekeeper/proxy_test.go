@@ -25,7 +25,7 @@ import (
 func TestProxyModeLimitsHold(t *testing.T) {
 	st := admintest.NewStore()
 	site := core.Site{PublicURL: publicURL, ClientIP: core.ClientIPForwarded}
-	a, err := auth.New(auth.Options{Site: site, Brand: Brand, Store: st})
+	a, err := auth.New(auth.Options{Site: site, Brand: Brand, Store: st, NativeSessions: true, DeviceLinks: true})
 	require.NoError(t, err)
 	routes, err := httpx.Mount(a, AuthRoutes...)
 	require.NoError(t, err)

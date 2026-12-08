@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -42,7 +43,19 @@ func TestAdminAccounts(t *testing.T) {
 	}
 	assert.Equal(t, row{ID: string(acc.ID), Name: "Kowalscy", Members: 2, Modules: 1, CreatedAt: k.CreatedAt}, k)
 	assert.NotContains(t, w.Body.String(), "Bob", "counts only, never the members")
-	assert.NotContains(t, w.Body.String(), "Alice")
+	// With recovery links on, a row names the account's owners (not superadmins): whom the superadmin may recover.
+	owners := decodeJSON[[]struct {
+		ID     string            `json:"id"`
+		Owners []json.RawMessage `json:"owners"`
+	}](t, w)
+	for _, r := range owners {
+		if r.ID == string(acc.ID) {
+			require.Len(t, r.Owners, 1)
+			assert.JSONEq(t, `{"id":"`+string(owner.ID)+`","name":"Alice","recovery":null}`, string(r.Owners[0]))
+		} else {
+			assert.Empty(t, r.Owners, "the superadmin's own account: no owner but the superadmin")
+		}
+	}
 
 	// Create an account: the superadmin gets the owner's invite and does not join it.
 	w = e.do(http.MethodPost, "/api/admin/accounts", map[string]string{"name": "Nowakowie", "owner_name": "Jan"}, tok)
@@ -398,6 +411,11 @@ func TestNoDataPath(t *testing.T) {
 	// Writes cannot reach the other account's things either.
 	assert.Equal(t, http.StatusNotFound, e.do(http.MethodDelete, "/api/account/connections/"+string(g.ID), nil, tok).Code)
 	assert.Equal(t, http.StatusNotFound, e.do(http.MethodDelete, "/api/account/members/"+string(bob.ID), nil, tok).Code)
+	// The superadmin recovers owners only: another family's member is not found, by either route.
+	assert.Equal(t, http.StatusNotFound,
+		e.do(http.MethodPost, "/api/admin/owners/"+string(bob.ID)+"/recovery", nil, tok).Code)
+	assert.Equal(t, http.StatusNotFound,
+		e.do(http.MethodPost, "/api/account/members/"+string(bob.ID)+"/recovery", nil, tok).Code)
 	invs, err := e.st.Invites().ListByAccount(t.Context(), acc.ID)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusNotFound, e.do(http.MethodDelete, "/api/account/invites/"+invs[0].ID, nil, tok).Code)

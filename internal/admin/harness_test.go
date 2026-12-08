@@ -75,7 +75,8 @@ func newEnvWith(t *testing.T, o modules.Options) *env {
 	log := zap.New(obs)
 	st := admintest.NewStore()
 	site := coreSite()
-	a, err := auth.New(auth.Options{Site: site, Brand: gatekeeper.Brand, Store: st, Logger: slogzap.New(log)})
+	a, err := auth.New(auth.Options{Site: site, Brand: gatekeeper.Brand, Store: st, Logger: slogzap.New(log),
+		NativeSessions: true, DeviceLinks: true, Apps: gatekeeper.Apps})
 	require.NoError(t, err)
 	dep, caller := admintest.NewDeployer(), admintest.NewCaller()
 	mods := modules.New(st, dep, log, nil, o)
@@ -86,7 +87,7 @@ func newEnvWith(t *testing.T, o modules.Options) *env {
 	h := admin.New(admin.Deps{Site: site, Sessions: a, Store: st, Modules: mods, Caller: caller, Alerts: watcher,
 		Log: log})
 	ppl, err := gkpeople.New(gkpeople.Options{Site: site, Brand: gatekeeper.Brand, Sessions: a, Store: st,
-		Inviter: gatekeeper.Inviter(a), Revoker: rev, NormalizeName: auth.NormalizeName,
+		Inviter: gatekeeper.Inviter(a), Recovery: gatekeeper.Recovery(a), Revoker: rev, NormalizeName: auth.NormalizeName,
 		Eraser: people.New(st, caller, mods, log, nil), Fields: h, Summaries: h,
 		Log: slogzap.New(log)})
 	require.NoError(t, err)

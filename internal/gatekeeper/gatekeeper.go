@@ -56,14 +56,15 @@ func CLI(socket string) adminsock.CLI {
 // adminCLI is how the operator runs an admin command.
 const adminCLI = "hub admin"
 
-// Module provides the gatekeeper's services and routes to the hub: *adminsock.Registry, *auth.Auth and
-// core.Sessions, *oauth.Server and core.TokenValidator, *gkpeople.Service, and their routes (group "routes"). It
-// serves the admin socket while the app runs. It needs core.Site, config.AdminSock, core.Store,
+// Module provides the gatekeeper's services and routes to the hub: *adminsock.Registry, *auth.Auth and its part of the
+// discovery document (*auth.Discovery), core.Sessions, *oauth.Server and core.TokenValidator, *gkpeople.Service, and
+// their routes (group "routes"). It serves the admin socket while the app runs. It needs core.Site, config.AdminSock, core.Store,
 // core.ModuleRegistry, *admin.Handler, *people.Eraser and a *zap.Logger; a core.Clock is optional.
 var Module = fx.Module("gatekeeper",
 	fx.Provide(
 		adminsock.NewRegistry,
 		newAuth,
+		discovery,
 		func(a *auth.Auth) core.Sessions { return a },
 		newOAuth,
 		func(s *oauth.Server) core.TokenValidator { return s },
@@ -96,12 +97,24 @@ type authParams struct {
 	Clock     core.Clock `optional:"true"`
 }
 
-// newAuth is sign-in with the hub's brand; it adds setup-link and reset-access to the admin socket and sweeps expired
-// sessions while the app runs. reset-access has no part of the hub's.
+// Apps are the hub's native apps of the account API (MCP Gatekeeper's docs/NATIVE.md): their passkeys are named by
+// AAGUID and their sessions by the product of the app's User-Agent. The AAGUID is compiled into the iPhone app.
+var Apps = []auth.App{
+	{Name: "AI Family Hub", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f", Product: "FamilyHub"},
+}
+
+// newAuth is sign-in with the hub's brand; it adds setup-link and reset-access (and issue-link with
+// FH_OPERATOR_LINKS=on) to the admin socket and sweeps expired sessions while the app runs. reset-access has no part
+// of the hub's. Native apps sign in with the session header and add devices with device links (docs/NATIVE.md).
 func newAuth(p authParams) (*auth.Auth, error) {
+	operatorLinks, err := parseAuthConfig(nil)
+	if err != nil {
+		return nil, err
+	}
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
+		NativeSessions: true, DeviceLinks: true, Apps: Apps, OperatorLinks: operatorLinks,
 	})
 	if err != nil {
 		return nil, err
@@ -160,8 +173,8 @@ type peopleParams struct {
 func newPeople(p peopleParams) (*gkpeople.Service, error) {
 	return gkpeople.New(gkpeople.Options{
 		Site: p.Site, Brand: Brand, Sessions: p.Sessions, Store: p.Store, Inviter: Inviter(p.Auth), Revoker: p.OAuth,
-		NormalizeName: auth.NormalizeName, Eraser: p.Eraser, Fields: p.Admin, Summaries: p.Admin,
-		Log: slogzap.New(p.Log.Named("people")), Clock: p.Clock,
+		Recovery: Recovery(p.Auth), NormalizeName: auth.NormalizeName, Eraser: p.Eraser, Fields: p.Admin,
+		Summaries: p.Admin, Log: slogzap.New(p.Log.Named("people")), Clock: p.Clock,
 	})
 }
 
@@ -190,3 +203,23 @@ func peopleRoutes(s *gkpeople.Service) (core.RouteRegistrar, error) {
 
 // Inviter is a as the people service's Inviter (tests build the service from its parts).
 func Inviter(a *auth.Auth) gkpeople.Inviter { return inviter{a} }
+
+// recoveryIssuer is *auth.Auth as the people service's RecoveryIssuer: recovery links along core.MayRecover.
+type recoveryIssuer struct{ a *auth.Auth }
+
+func (r recoveryIssuer) IssueRecovery(ctx context.Context, target, by core.PersonID) (gkpeople.IssuedInvite, error) {
+	inv, err := r.a.IssueRecovery(ctx, target, by)
+	return gkpeople.IssuedInvite(inv), err
+}
+
+// Recovery is a as the people service's RecoveryIssuer: it turns recovery links on (tests build the service from its
+// parts).
+func Recovery(a *auth.Auth) gkpeople.RecoveryIssuer { return recoveryIssuer{a} }
+
+// discovery is the gatekeeper's part of the hub's discovery document (/.well-known/family-hub, internal/wellknown):
+// recovery is on, since newPeople gives the people service a RecoveryIssuer.
+func discovery(a *auth.Auth) *auth.Discovery {
+	d := a.Discovery()
+	d.Recovery = true
+	return &d
+}

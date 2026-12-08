@@ -409,6 +409,22 @@ func (r people) Disable(ctx context.Context, id core.PersonID, at time.Time) err
 	return nil
 }
 
+func (r people) SetRecoveryNotice(ctx context.Context, id core.PersonID, n *core.RecoveryNotice) error {
+	defer r.s.lock(ctx)()
+	p, ok := r.s.d.people[id]
+	if !ok {
+		return notFound("person")
+	}
+	if n != nil {
+		c := *n
+		c.At = ms(c.At)
+		n = &c
+	}
+	p.RecoveryNotice = n
+	r.s.d.people[id] = p
+	return nil
+}
+
 func (r people) SetAccess(ctx context.Context, id core.PersonID, until *time.Time, permissions []string) error {
 	defer r.s.lock(ctx)()
 	p, ok := r.s.d.people[id]
@@ -540,6 +556,17 @@ func (r sessions) Get(ctx context.Context, idHash []byte) (core.Session, error) 
 		return core.Session{}, notFound("session")
 	}
 	return s, nil
+}
+
+func (r sessions) ListByPerson(ctx context.Context, p core.PersonID) ([]core.Session, error) {
+	defer r.s.lock(ctx)()
+	var out []core.Session
+	for _, s := range r.s.d.sessions {
+		if s.PersonID == p {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func (r sessions) Touch(ctx context.Context, idHash []byte, at time.Time) error {

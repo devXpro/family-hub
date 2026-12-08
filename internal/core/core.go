@@ -68,7 +68,7 @@ type (
 	Person = gk.Person
 	// Passkey is a stored WebAuthn credential.
 	Passkey = gk.Passkey
-	// Session is a browser session. Only the sha256 of the cookie value is stored.
+	// Session is a browser or app session (Session.Kind). Only the sha256 of its token is stored.
 	Session = gk.Session
 	// Invite is a one-time link. Only the sha256 of the token is stored.
 	Invite = gk.Invite
@@ -83,6 +83,8 @@ type (
 	Token = gk.Token
 	// AuditEntry is one line of the audit log. Detail never holds secrets or module data.
 	AuditEntry = gk.AuditEntry
+	// RecoveryNotice tells a person once who restored their access with a recovery link, and when.
+	RecoveryNotice = gk.RecoveryNotice
 )
 
 // InviteKind says what redeeming an invite creates.
@@ -90,9 +92,11 @@ type InviteKind = gk.InviteKind
 
 // Invite kinds.
 const (
-	InviteSetup  = gk.InviteSetup  // the first superadmin and their account (CLI only)
-	InviteOwner  = gk.InviteOwner  // the owner of a new account, made by the superadmin
-	InviteMember = gk.InviteMember // a member of an existing account, made by its owner
+	InviteSetup    = gk.InviteSetup    // the first superadmin and their account (CLI only)
+	InviteOwner    = gk.InviteOwner    // the owner of a new account, made by the superadmin
+	InviteMember   = gk.InviteMember   // a member of an existing account, made by its owner
+	InviteDevice   = gk.InviteDevice   // a passkey of another device for the person who made it
+	InviteRecovery = gk.InviteRecovery // new passkeys for a person who lost theirs, made per core.MayRecover
 )
 
 // Assistant is the AI product behind an OAuth client.

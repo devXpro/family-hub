@@ -3,8 +3,9 @@
 # Both must name the same commit, and the tag must still resolve to it on the public repo. A mismatch means the UI
 # the hub serves is not the UI of the gatekeeper release it embeds.
 #
-# go.mod must name a release tag (vX.Y.Z) and must not replace the module: a pseudo-version or a replace can point
-# at a commit that only exists in a fork, while a tag can only be created on the public repo itself.
+# go.mod must name a release tag (vX.Y.Z, or a pre-release such as vX.Y.Z-rc.1) and must not replace the module: a
+# pseudo-version or a replace can point at a commit that only exists in a fork, while a tag can only be created on the
+# public repo itself.
 #
 # Usage: check-gatekeeper-pin.sh [repo-root]
 # GATEKEEPER_REPO overrides the remote (the test points it at a local repository).
@@ -23,8 +24,10 @@ if [ "$replaced" != "0" ]; then
   echo "check-gatekeeper-pin: go.mod replaces $module; pin a release tag instead" >&2
   exit 1
 fi
-if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "check-gatekeeper-pin: go.mod names $module $version; only a release tag vX.Y.Z is accepted" >&2
+if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] ||
+  [[ "$version" =~ [.-](0\.)?[0-9]{14}-[0-9a-f]{12}$ ]]; then
+  echo "check-gatekeeper-pin: go.mod names $module $version; only a release tag (vX.Y.Z or a pre-release" \
+    "vX.Y.Z-rc.1) is accepted, never a pseudo-version" >&2
   exit 1
 fi
 

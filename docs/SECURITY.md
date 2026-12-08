@@ -24,6 +24,9 @@ brand (`__Host-fh_session`, `X-Family-Hub`, "Family Hub").
 | The session cookie `__Host-fh_session` | the browser; only its sha256 in `sessions` | the hub as that person for 12 h idle / 7 days, step-up for its first 5 minutes |
 | A setup link `<hub>/setup#t=...` | printed once on the admin socket; only its sha256 in `invites` | the superadmin: the first account, or a new passkey after `reset-access`. One use, 15 minutes |
 | An invite `<hub>/join#t=...` | shown once to whoever made it; only its sha256 in `invites` | a new person in one account, as owner or member. One use, 24 hours |
+| An app session token (`Authorization: Session ...`) | the iPhone app's Keychain, this device only; only its sha256 in `sessions` (kind `app`) | the same as the cookie, for an app; never works as a cookie, and the cookie never works as a token |
+| A device link `<hub>/join#t=...` | shown once to the person who made it (step-up) | a new passkey for that person. One use, 24 hours, at most 5 pending |
+| A recovery link `<hub>/join#t=...` | shown once to the owner or superadmin who made it (step-up) | becoming the person it names: their passkeys and sessions are replaced. One use, 24 hours, one live per person |
 | The admin socket `data/hub/admin.sock` | the hub's data dir (0600, peer uid checked) | setup links, `reset-access` and the other `hub admin` commands, without a passkey |
 
 ### Passkeys
@@ -57,6 +60,18 @@ brand (`__Host-fh_session`, `X-Family-Hub`, "Family Hub").
   rotating never extends a life or grants a step-up; the old cookie is dead. A session that another device ended
   meanwhile answers 401 and is never revived.
 - Logout deletes the session and clears the cookie; it answers 204 also without a session.
+- **Native sessions** (the iPhone app, MCP Gatekeeper's docs/NATIVE.md): `login/finish` and `register/finish` with
+  `"session_transport": "header"` answer the token in JSON instead of a cookie; the app sends it as
+  `Authorization: Session <token>`. Such a session is of kind `app`: a Session header decides alone (the cookie is not
+  read), the token never works as a cookie and a browser session's cookie value never works as a token. Lifetimes,
+  step-up, CSRF checks (the app sends `X-Family-Hub: 1` too) and the write limits are the browser's. Every hub route
+  behind `RequireViewer` takes it unchanged. The MCP door reads only `Bearer`, and OAuth access tokens are not
+  sessions, so neither kind of token works on the other side.
+- **Where you are signed in** (`GET /api/me/sessions`, `DELETE /api/me/sessions/:id`): a person's own sessions with
+  their public ids (derived from the stored hash, never the hash), kind, device and times. Ending another session
+  needs a step-up (`auth.session.revoke`), so a stolen session cannot sign the real person out.
+- The hub names its app (`AI Family Hub`) by the AAGUID its passkeys carry and the product of its User-Agent: labels
+  only, never a check.
 
 ### Requests
 
@@ -80,7 +95,7 @@ Each class has its own buckets, so spending one never locks another. IPv6 counts
 | `auth/token`, `auth/register/begin`, `auth/register/finish` | 20 a minute per client address; **no shared total** |
 | `auth/login/begin`, `auth/login/finish` | per address: 30 begins and 10 failed finishes a minute |
 | `auth/stepup/*`; `me/passkeys/begin`, `me/passkeys/finish` | per session, each class its own: 30 begins and 10 failed finishes a minute |
-| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that removing a member, revoking a connection, signing out other devices and the superadmin's module stop and rollback take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
+| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, signing out other devices, acknowledging the recovery notice, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
 
 A failed finish is one whose passkey or ceremony did not verify; successes cost nothing. While a key's failures are
 spent its begins and finishes answer 429 with `Retry-After`. The write limits are far above what a person does by
@@ -88,6 +103,8 @@ hand: they bound the audit rows (kept 400 days) one person or family can make, s
 They run after the CSRF checks, so a request refused there costs nothing, and a write the route then refuses with
 401 or 403 (role or step-up) gets its tokens back; they answer 429 `rate_limited` with `Retry-After`. The remedies
 (`DELETE /api/account/members/:id`, `DELETE /api/account/connections/:id`, `POST /api/me/sessions/revoke`,
+`DELETE /api/me/sessions/:id`, `DELETE /api/me/device-links/:id`, `DELETE /api/me/recovery-notice`, the `DELETE`s of
+`/api/account/members/:id/recovery` and `/api/admin/owners/:id/recovery`,
 `POST /api/admin/modules/:id/stop` and `/rollback`) skip the account's buckets, so the rest of a family using them
 up cannot keep the owner from removing a member or revoking access.
 Their buckets live in memory; a restart refills them. At most 1000 public pending ceremonies (the oldest is
@@ -109,6 +126,20 @@ to some addresses, never lock one out.
   untouched; people who already joined through the superadmin's invites stay (the owner or superadmin decides after
   reading the audit). A failure anywhere rolls the whole reset back.
 - Owner and member invites (`auth.IssueInvite`) belong to one account, live 24 hours and work once.
+- **Device links** (`/api/me/device-links`, «Подключить устройство»): a signed-in person, after a step-up, makes a
+  link that adds a passkey of another device (the app or a browser) to themselves; at most 5 pending, withdrawable.
+  Redeeming it checks again that the person exists, is active and is still in the account.
+- **Recovery links** (`/api/account/members/:id/recovery`, `/api/admin/owners/:id/recovery`, «Восстановить доступ»):
+  an owner restores a member or a co-owner of their account, the superadmin an owner of any account; never the
+  superadmin (only `reset-access` does that) and never oneself (`core.MayRecover`, `403 recovery_refused`). Making one
+  needs a step-up; one live link per person. Redeeming it re-checks the chain with today's roles and, in one
+  transaction, deletes the person's passkeys and sessions and withdraws their pending links, then adds the new passkey;
+  account, role, term, permissions and AI connections stay. The person sees once who restored them and when. The cost
+  of turning it on, accepted for a family: an owner can become a member, the superadmin an owner of another family
+  (`auth.recover` in that family's audit names who did it).
+- **Operator links** (`FH_OPERATOR_LINKS=on`, off by default, for a demo server only): `hub admin issue-link device
+  <person-id>` makes a device link from a token the operator pipes in, so a nightly-reset demo can hand app reviewers
+  the same links again. Socket only; the token never reaches a log or the audit.
 - The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
   `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
   on the data dir refuses to start); a path that is not a socket is never removed. Whoever can use the socket is the
@@ -117,8 +148,9 @@ to some addresses, never lock one out.
 ### Audit
 
 `auth.register`, `auth.join`, `auth.login`, `auth.stepup(.fail)`, `auth.logout`, `auth.passkey.add|rename|delete`,
-`auth.sessions.revoke` (the person's account); `auth.login.fail`, `admin.setup-link`, `admin.reset-access` (system
-entries, never naming a person or a link). `auth.login.fail` is **coalesced**: one entry per
+`auth.sessions.revoke`, `auth.session.revoke`, `auth.device-link.create|revoke`, `auth.device`,
+`account.recovery.create|revoke`, `auth.recover` (the person's account); `auth.login.fail`, `admin.setup-link`,
+`admin.reset-access`, `admin.issue-link` (system entries, never naming a person or a link). `auth.login.fail` is **coalesced**: one entry per
 address group (IPv4 or IPv6 /64) a minute with a `count`; the first failure of a quiet group is written at once; past
 4096 groups in a minute the rest share one entry without an address. The hub caps those entries on top: 30 at
 once and 60 an hour after that get their own row; the failures of the rest are added up into one entry without an
@@ -127,7 +159,9 @@ address a minute (and at stop), so a flood from many /64s writes about two rows 
 ### Accepted or open
 
 - A stolen session cookie is a full step-up for 5 minutes after sign-in (by design).
-- There is still no list of signed-in devices; "sign out on other devices" is the tool.
+- A stolen app session token works like a stolen cookie (12 h idle, 7 days at most) but without a step-up, so it adds
+  no passkey, device link or recovery link; "Where you are signed in", "sign out on other devices" and deleting the
+  app's passkey end it.
 - A hub behind something other than its `FH_CLIENT_IP` mode sees every client as that proxy, and they share one
   bucket.
 - `reset-access` does not remove people who joined through the superadmin's invites; after a compromise, check
@@ -492,7 +526,10 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   nobody reaches another person's setup through the hub, the owner included. A person-scoped setup or status call
   never writes the account's `configured` flag, and the admin alerts do not watch such a module.
 - The superadmin's lists hold counts and module records only; the system audit resolves actor names only from the
-  viewer's own account. `TestNoDataPath` proves it.
+  viewer's own account. `TestNoDataPath` proves it. One addition since recovery links (below): each account row names
+  that account's owners who are not superadmins (`owners`: id, name, a live recovery link or `null`), the people the
+  superadmin may restore. Members are never named, and the superadmin's recovery routes answer 404 for anyone who is
+  not an owner.
 - **One exception: the admin alerts** (`internal/alerts`). The hub asks a watched module for the status of every
   family that has it on and configured, about once a minute, as itself (`clt` `hub`, scope `status`, `sub` the
   family's oldest active owner with no name or role; a family without an active owner is not asked). The superadmin
@@ -948,7 +985,7 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 | Endpoint or page | Reveals | Notes |
 |---|---|---|
 | `GET /.well-known/apple-app-site-association` (only with `FH_APPLE_APP_IDS`) | the app ids (`<TEAMID>.<bundle id>`) the operator chose, and that `/join` opens the app | public by design (Apple's CDN fetches it); no session, no cookie, nothing per person; `404` when unset; the exact path answers `200` without a redirect, `Cache-Control: public, max-age=300` |
-| `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; not served (`404`) until the gatekeeper's part of it exists, so an app never trusts half a document |
+| `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; served only together with the gatekeeper's part, never as half a document |
 | `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme and App Store page | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
 
 - Every value is checked at start: app ids are `[A-Z0-9]{10}.` and a bundle id; the scheme is an RFC 3986 scheme in

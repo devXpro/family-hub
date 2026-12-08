@@ -101,6 +101,17 @@ export interface MPasskey {
   last_used_at?: string
 }
 
+/** MSession is a session of a person other than this browser's own (which the handlers make up from db.session). */
+export interface MSession {
+  id: string
+  person: string
+  kind: 'browser' | 'app'
+  client: string | null
+  platform: string | null
+  created_at: string
+  last_seen_at: string
+}
+
 export interface MTxn {
   id: string
   module: string
@@ -159,6 +170,8 @@ export interface MockState {
   personal: MPersonal[]
   grants: MGrant[]
   passkeys: MPasskey[]
+  /** the people's other sessions (GET /api/me/sessions); this browser's own is made up from session */
+  sessions: MSession[]
   txns: MTxn[]
   jobs: MJob[]
   audit: MAudit[]
@@ -405,6 +418,11 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { id: 'pk_mac', person: 'per_alice', name: 'MacBook Pro', created_at: ago(38 * D), last_used_at: ago(2 * D) },
       { id: 'pk_bob', person: 'per_bob', name: 'iPhone', created_at: ago(39 * D), last_used_at: ago(5 * H) },
     ],
+    // Alice is also signed in on her iPhone, in the app and in Safari; this browser's own session is not listed here.
+    sessions: [
+      { id: 'ses_aliceapp22222222', person: 'per_alice', kind: 'app', client: 'AI Family Hub', platform: 'iPhone', created_at: ago(3 * D), last_seen_at: ago(40 * 60_000) },
+      { id: 'ses_alicesafari22222', person: 'per_alice', kind: 'browser', client: 'Safari', platform: 'iPhone', created_at: ago(5 * D), last_seen_at: ago(6 * H) },
+    ],
     txns: [
       // The ones the family meets every day: ChatGPT and Claude publish their clients (CIMD) and open the page themselves.
       { id: 'txn_school', module: 'school', assistant: 'chatgpt', client_name: 'ChatGPT', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', state: 'st_school', client_kind: 'cimd', started_from: 'assistant' },
@@ -461,6 +479,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.accounts = []
       s.people = []
       s.passkeys = []
+      s.sessions = []
       s.grants = []
       s.switches = []
       s.audit = s.audit.filter((a) => a.action === 'admin.setup-link')

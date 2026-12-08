@@ -13,11 +13,12 @@ import (
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/wellknown"
 )
 
 // TestEndToEndAppLinks: a hub configured for the iPhone app, over TLS through the real graph, answers the
 // apple-app-site-association at once (no redirect, JSON), puts the app links and the Smart App Banner into the SPA's
-// page, and serves no discovery document before the gatekeeper's part exists.
+// page, and serves the whole discovery document: the hub's part and the gatekeeper's, with every native feature on.
 func TestEndToEndAppLinks(t *testing.T) {
 	dep := admintest.NewDeployer()
 	h := startHubWith(t, map[string]string{
@@ -40,6 +41,24 @@ func TestEndToEndAppLinks(t *testing.T) {
 		`<meta name="fh-app-store-url" content="https://apps.apple.com/app/id1234567890" />`+
 		`<meta name="apple-itunes-app" content="app-id=1234567890" /></head>`)
 
-	code, _, _ = b.do(http.MethodGet, "/.well-known/family-hub", nil)
-	assert.Equal(t, http.StatusNotFound, code, "no half discovery document")
+	code, header, body = b.do(http.MethodGet, "/.well-known/family-hub", nil)
+	require.Equal(t, http.StatusOK, code, "%s", body)
+	assert.Equal(t, "application/json", header.Get("Content-Type"))
+	assert.Equal(t, "no-store", header.Get("Cache-Control"))
+	assert.JSONEq(t, `{
+		"name": "Family Hub",
+		"version": "`+wellknown.Version+`",
+		"api_level": 1,
+		"gatekeeper": {
+			"native_level": 1,
+			"public_url": "`+h.url+`",
+			"rp_id": "`+hubHost+`",
+			"csrf_header": "X-Family-Hub",
+			"session_scheme": "Session",
+			"native_sessions": true,
+			"device_links": true,
+			"recovery": true
+		},
+		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"}
+	}`, string(body))
 }

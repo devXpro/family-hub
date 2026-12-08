@@ -114,6 +114,10 @@ type hub struct {
 	st     *admintest.Store
 	engine *gin.Engine
 	socket string
+	// discovery is the gatekeeper's part of the discovery document, as the graph provides it.
+	discovery *auth.Discovery
+	// admin is the admin socket's registry.
+	admin *adminsock.Registry
 }
 
 // newHub starts the hub with the deployer reporting the running modules. The module service syncs with the deployer
@@ -143,6 +147,7 @@ func newHub(t *testing.T, running ...core.ModuleID) *hub {
 		),
 		Module, modules.Module, people.Module, alerts.Module, admin.Module,
 		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
+		fx.Populate(&h.discovery, &h.admin),
 	)
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)

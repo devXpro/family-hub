@@ -18,6 +18,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
 
+	"github.com/devXpro/mcp-gatekeeper/auth"
+
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
 )
@@ -59,18 +61,9 @@ type Discovery struct {
 	App *App `json:"app"`
 }
 
-// Gatekeeper is the gatekeeper's part of the discovery document (NATIVE.md, "Discovery": the fields of
-// auth.Discovery, with Recovery set by the hub when it turns recovery links on).
-type Gatekeeper struct {
-	NativeLevel    int    `json:"native_level"`
-	PublicURL      string `json:"public_url"`
-	RPID           string `json:"rp_id"`
-	CSRFHeader     string `json:"csrf_header"`
-	SessionScheme  string `json:"session_scheme"`
-	NativeSessions bool   `json:"native_sessions"`
-	DeviceLinks    bool   `json:"device_links"`
-	Recovery       bool   `json:"recovery"`
-}
+// Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery, with Recovery set by the hub
+// (internal/gatekeeper provides it).
+type Gatekeeper = auth.Discovery
 
 // App is the app-link settings of the discovery document. Each is null when its setting is empty.
 type App struct {

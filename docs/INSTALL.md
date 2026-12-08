@@ -346,6 +346,17 @@ protection blocks Apple's fetcher, the WAF skip rule for `/.well-known/*` lets i
 `content-type: application/json`). Apple's CDN keeps its copy for a while, so a change of `FH_APPLE_APP_IDS` reaches
 the phones late.
 
+The app needs nothing else from the operator. Every hub serves `https://<host>/.well-known/family-hub`, a small public
+document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
+anyway, and the two app links), and accepts the app's own session header. People connect the app themselves, through
+an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
+person who lost their passkeys. Where you are signed in lists the app's sessions next to the browsers'.
+
+**For a demo server only:** `FH_OPERATOR_LINKS=on` adds
+`printf '%s\n' "$TOKEN" | docker compose exec -T hub hub admin issue-link device <person-id>`, a device link made from a
+43-character base64url token you supply (empty input makes a random one), so a demo that is reset every night can hand
+app reviewers the same links again. It prints the link to you only. Leave it `off` (the default) on a real hub.
+
 ## Upgrades
 
 ```sh
@@ -439,6 +450,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APP_SCHEME` | empty | the iPhone app's custom URI scheme without `://`, e.g. `familyhub`, for "Open in the app" (see The iPhone app) |
 | `FH_APP_STORE_URL` | empty | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner |
 | `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
+| `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`
 (proxy mode), `FH_SOCKET_GID`, `FH_MODULE_POOL` and the two Mongo passwords; compose reads them.

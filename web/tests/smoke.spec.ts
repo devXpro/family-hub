@@ -196,11 +196,35 @@ test('consent started in another browser says to start again', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Разрешить' })).toHaveCount(0)
 })
 
-test('passkeys: sign out other devices, and removing a passkey says they were signed out', async ({ page }) => {
+test('where you are signed in: this browser, the app and Safari; the app is signed out after a step-up', async ({ page }) => {
   const csp = await guardCSP(page)
   const auth = await useRealWebAuthn(page)
   await auth.addPasskey()
-  await open(page, '/account/passkeys')
+  await open(page, '/account/sessions')
+  await expect(page.getByRole('heading', { name: 'Где выполнен вход' })).toBeVisible()
+  await expect(page.getByText('Это устройство')).toBeVisible()
+  await expect(page.getByText('Chrome на Mac', { exact: true })).toBeVisible()
+  await expect(page.getByText('Safari на iPhone', { exact: true })).toBeVisible()
+  const app = 'AI Family Hub на iPhone'
+  await expect(page.getByText(app, { exact: true })).toBeVisible()
+
+  const ended = page.waitForRequest((r) => r.url().endsWith('/api/me/sessions/ses_aliceapp22222222') && r.method() === 'DELETE')
+  await page.getByRole('button', { name: `Выйти: ${app}` }).click()
+  await page.getByRole('alertdialog', { name: `Выйти на «${app}»?` }).getByRole('button', { name: 'Выйти' }).click()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  expect((await ended).headers()['x-family-hub']).toBe('1')
+  await expect(toast(page, `Вход на «${app}» завершён`)).toHaveCount(1)
+  await expect(page.getByText(app, { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Safari на iPhone', { exact: true })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('sessions and passkeys: sign out other devices, and removing a passkey says they were signed out', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  // «Выйти на других устройствах» lives on «Где выполнен вход» once the hub lists sessions.
+  await open(page, '/account/sessions')
   const revoked = page.waitForRequest((r) => r.url().endsWith('/api/me/sessions/revoke') && r.method() === 'POST')
   await page.getByRole('button', { name: 'Выйти на других устройствах' }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Выйти на всех других устройствах?' })
@@ -211,7 +235,10 @@ test('passkeys: sign out other devices, and removing a passkey says they were si
   expect((await revoked).headers()['x-family-hub']).toBe('1')
   await expect(toast(page, 'Другие устройства вышли из хаба')).toHaveCount(1)
 
+  await expect(page.getByText('Safari на iPhone', { exact: true })).toHaveCount(0)
+
   // The step-up window is open now: removing a passkey goes straight through.
+  await open(page, '/account/passkeys')
   await page.getByRole('button', { name: /^MacBook Pro/ }).click()
   await page.getByRole('dialog', { name: 'MacBook Pro' }).getByRole('button', { name: 'Удалить' }).click()
   const sure = page.getByRole('alertdialog')

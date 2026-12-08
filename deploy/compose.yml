@@ -52,6 +52,7 @@ services:
       FH_APPLE_APP_IDS: ${FH_APPLE_APP_IDS:-}
       FH_APP_SCHEME: ${FH_APP_SCHEME:-}
       FH_APP_STORE_URL: ${FH_APP_STORE_URL:-}
+      FH_OPERATOR_LINKS: ${FH_OPERATOR_LINKS:-off} # on only for a demo server
       FH_TUNNEL_DIR: /etc/cloudflared
       FH_TUNNEL_SERVICE: http://fh-hub:8080
     volumes:

@@ -36,15 +36,21 @@ var writeRules = []writeRule{
 	{account: true, n: 3000, window: 24 * time.Hour},
 }
 
-// remedyWrites are the writes that undo access: removing a member, revoking sessions and connections (grants), and the
-// superadmin stopping or rolling back a module. They take only from the person's own buckets, so that the rest of the
-// family using up the account's budget can't hold them back.
+// remedyWrites are the writes that undo access: removing a member, revoking sessions, device links, recovery links and
+// connections (grants), and the superadmin stopping or rolling back a module; and acknowledging the recovery notice,
+// which a person must be able to do after someone else restored their access. They take only from the person's own
+// buckets, so that the rest of the family using up the account's budget can't hold them back.
 var remedyWrites = map[string]bool{
-	"DELETE /api/account/members/:id":      true,
-	"DELETE /api/account/connections/:id":  true,
-	"POST /api/me/sessions/revoke":         true,
-	"POST /api/admin/modules/:id/stop":     true,
-	"POST /api/admin/modules/:id/rollback": true,
+	"DELETE /api/account/members/:id":          true,
+	"DELETE /api/account/members/:id/recovery": true,
+	"DELETE /api/account/connections/:id":      true,
+	"DELETE /api/admin/owners/:id/recovery":    true,
+	"POST /api/me/sessions/revoke":             true,
+	"DELETE /api/me/sessions/:id":              true,
+	"DELETE /api/me/device-links/:id":          true,
+	"DELETE /api/me/recovery-notice":           true,
+	"POST /api/admin/modules/:id/stop":         true,
+	"POST /api/admin/modules/:id/rollback":     true,
 }
 
 // maxWriteBuckets bounds the buckets kept. Only signed-in people and their accounts have buckets, so there are few;

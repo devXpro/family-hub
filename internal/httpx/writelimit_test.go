@@ -52,7 +52,7 @@ func (fakeSessions) SameOrigin(next http.Handler) http.Handler {
 // start with "per_owner", and the step-up one always answers 401.
 type writeRoutes struct{}
 
-// remedyRoutes are the writes that take only from the person's own budget; all but the session revoke are owner-only
+// remedyRoutes are the writes that take only from the person's own budget; all but the ones of /api/me are owner-only
 // here.
 var remedyRoutes = []string{
 	"DELETE /api/account/members/per_bob",
@@ -60,6 +60,11 @@ var remedyRoutes = []string{
 	"POST /api/me/sessions/revoke",
 	"POST /api/admin/modules/notes/stop",
 	"POST /api/admin/modules/notes/rollback",
+	"DELETE /api/account/members/per_bob/recovery",
+	"DELETE /api/admin/owners/per_carol/recovery",
+	"DELETE /api/me/sessions/ses_other",
+	"DELETE /api/me/device-links/inv_device",
+	"DELETE /api/me/recovery-notice",
 }
 
 // limitedRoutes and freeRoutes are the writes the limits count and the ones they never count.
@@ -72,6 +77,9 @@ var (
 		"POST /api/account/invites",
 		"POST /api/admin/accounts",
 		"PUT /api/admin/alerts/telegram",
+		"POST /api/me/device-links",
+		"POST /api/account/members/per_bob/recovery",
+		"POST /api/admin/owners/per_carol/recovery",
 	}
 	freeRoutes = []string{
 		"POST /mcp/notes",
@@ -99,6 +107,8 @@ func (writeRoutes) RegisterRoutes(r *gin.Engine) {
 		"PUT /api/admin/alerts/telegram", "POST /mcp/:id", "POST /api/:id/*rest", "POST /oauth/token",
 		"POST /oauth/register", "POST /api/oauth/txn/:txn/approve", "POST /api/auth/login/finish",
 		"POST /api/auth/stepup/finish", "GET /api/account", "POST /api/me/sessions/revoke",
+		"DELETE /api/me/sessions/:id", "DELETE /api/me/device-links/:id", "DELETE /api/me/recovery-notice",
+		"POST /api/me/device-links", "POST /api/account/members/:id/recovery", "POST /api/admin/owners/:id/recovery",
 	} {
 		method, path, _ := strings.Cut(rt, " ")
 		r.Handle(method, path, who)
@@ -112,7 +122,8 @@ func (writeRoutes) RegisterRoutes(r *gin.Engine) {
 	for _, rt := range []string{
 		"POST /api/account/modules/:id/disable", "DELETE /api/account/members/:id",
 		"DELETE /api/account/connections/:id", "POST /api/admin/modules/:id/stop",
-		"POST /api/admin/modules/:id/rollback",
+		"POST /api/admin/modules/:id/rollback", "DELETE /api/account/members/:id/recovery",
+		"DELETE /api/admin/owners/:id/recovery",
 	} {
 		method, path, _ := strings.Cut(rt, " ")
 		r.Handle(method, path, owner, who)
@@ -211,7 +222,8 @@ func TestRefusedWritesTakeNothing(t *testing.T) {
 }
 
 // TestRemediesIgnoreTheAccountBudget: when the members have used up the family's minute budget, the owner's and the
-// superadmin's remedies (removing a member, revoking sessions and connections, stopping or rolling back a module)
+// superadmin's remedies (removing a member, revoking sessions, device links, recovery links and connections,
+// acknowledging the recovery notice, stopping or rolling back a module)
 // still pass; they take from the person's own budget only, and that one still stops them.
 func TestRemediesIgnoreTheAccountBudget(t *testing.T) {
 	e := newWriteEngine()

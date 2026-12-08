@@ -3,7 +3,7 @@
 // marks, step-up, invites that expire and are used once, one-time consent transactions, and deployer jobs that
 // move step by step.
 
-import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey } from '@devxpro/mcp-gatekeeper-ui'
+import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
@@ -46,6 +46,8 @@ const rand = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const randomB64 = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)))
 const nowIso = () => new Date().toISOString()
+/** THIS_SESSION is the public id of this browser's session in GET /api/me/sessions. */
+const THIS_SESSION = 'ses_thisbrowser22222'
 const auditId = () => (Date.now().toString(16) + rand(8)).padEnd(24, '0').slice(0, 24)
 
 // ---------------------------------------------------------------- answers
@@ -623,7 +625,45 @@ export const handlers = [
     await delay(ms(250))
     const g = guard(request, { stepUp: true })
     if (g) return g
+    db.sessions = (db.sessions ?? []).filter((s) => s.person !== db.session)
     audit('auth.sessions.revoke', { account: viewer()?.account })
+    save()
+    return noContent()
+  }),
+
+  // «Где выполнен вход»: this browser (made up from the mock's one session) first, then the person's others.
+  http.get('/api/me/sessions', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request)
+    if (g) return g
+    const expires = (from: string) => new Date(Date.parse(from) + 7 * 24 * 3_600_000).toISOString()
+    const others = (db.sessions ?? []).filter((s) => s.person === db.session)
+    const signedIn = new Date(Date.now() - 10 * 60_000).toISOString()
+    const list: Session[] = [
+      { id: THIS_SESSION, kind: 'browser', label: 'Chrome on Mac', client: 'Chrome', platform: 'Mac', created_at: signedIn, last_seen_at: nowIso(), expires_at: expires(signedIn), current: true },
+      ...others
+        .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
+        .map(({ person: _, ...s }) => ({ ...s, label: `${s.client ?? (s.kind === 'app' ? 'App' : 'Browser')} on ${s.platform}`, expires_at: expires(s.created_at), current: false })),
+    ]
+    return HttpResponse.json(list)
+  }),
+
+  // «Выйти» on one session: this one signs out; another one needs a step-up.
+  http.delete('/api/me/sessions/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    if (params.id === THIS_SESSION) {
+      const g = guard(request)
+      if (g) return g
+      db.session = null
+      save()
+      return noContent()
+    }
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    const mine = (db.sessions ?? []).find((s) => s.id === params.id && s.person === db.session)
+    if (!mine) return fail(404, 'not_found', 'no such session')
+    db.sessions = db.sessions.filter((s) => s !== mine)
+    audit('auth.session.revoke', { account: viewer()?.account, detail: { session: mine.id } })
     save()
     return noContent()
   }),
@@ -732,6 +772,7 @@ export const handlers = [
     db.people = db.people.filter((x) => x !== p)
     db.grants = db.grants.filter((x) => x.person !== p.id)
     db.passkeys = db.passkeys.filter((x) => x.person !== p.id)
+    db.sessions = (db.sessions ?? []).filter((x) => x.person !== p.id)
     db.personal = (db.personal ?? []).filter((x) => x.person !== p.id)
     audit('account.member.remove', { account: v.account, target: p.name })
     save()
@@ -890,6 +931,7 @@ export const handlers = [
     db.accounts = db.accounts.filter((x) => x !== a)
     db.people = db.people.filter((p) => p.account !== a.id)
     db.passkeys = db.passkeys.filter((k) => !people.includes(k.person))
+    db.sessions = (db.sessions ?? []).filter((s) => !people.includes(s.person))
     db.grants = db.grants.filter((x) => x.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
     db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)

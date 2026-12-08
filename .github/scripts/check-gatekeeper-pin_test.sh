@@ -9,6 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/gk"
 git -C "$tmp/gk" -c user.name=Alice -c user.email=alice@example.com commit -q --allow-empty -m one
 git -C "$tmp/gk" -c user.name=Alice -c user.email=alice@example.com tag -a v1.2.3 -m v1.2.3
+git -C "$tmp/gk" -c user.name=Alice -c user.email=alice@example.com tag -a v1.3.0-rc.1 -m v1.3.0-rc.1
 good="$(git -C "$tmp/gk" rev-parse HEAD)"
 other="$(printf 'b%.0s' $(seq 40))"
 
@@ -40,5 +41,8 @@ fixture v1.2.3 "$good" "$good" "$(printf '\nreplace example.com/y => example.com
 expect_ok "replace of another module"
 fixture v1.2.4-0.20261201000000-"${good:0:12}" "$good" "$good"; expect_fail "pseudo-version, even of the tagged commit"
 fixture v1.2.4-0.20261201000000-"${other:0:12}" "$good" "$good"; expect_fail "pseudo-version of another commit"
-fixture v1.2.3-rc.1 "$good" "$good"; expect_fail "pre-release version"
+fixture v1.3.0-rc.1 "$good" "$good"; expect_ok "pre-release tag"
+fixture v1.3.0-rc.2 "$good" "$good"; expect_fail "pre-release tag missing on the remote"
+fixture v1.3.0-rc.1 "$good" "$other"; expect_fail "pre-release tag, lockfile points at another commit"
+fixture v1.3.0-rc.1.0.20261201000000-"${good:0:12}" "$good" "$good"; expect_fail "pseudo-version after a pre-release"
 fixture v1.2.3+incompatible "$good" "$good"; expect_fail "build-suffixed version"

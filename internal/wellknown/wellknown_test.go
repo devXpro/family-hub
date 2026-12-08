@@ -160,7 +160,7 @@ func TestDiscoveryApp(t *testing.T) {
 	}
 }
 
-// TestModule wires the package the way cmd/hub does. Without the gatekeeper's part (phase 1 of the native work)
+// TestModule wires the package the way cmd/hub does. Without the gatekeeper's part (an application that gives none)
 // only the AASA is served; with nothing supplied, nothing is.
 func TestModule(t *testing.T) {
 	collect := func(opts ...fx.Option) *gin.Engine {
