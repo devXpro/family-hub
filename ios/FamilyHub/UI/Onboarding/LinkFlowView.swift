@@ -273,7 +273,13 @@ struct HubProblemView: View {
                 if online { restartAtOnce() }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { restartAtOnce() }
+                guard phase == .active else { return }
+                if isOffline {
+                    restartAtOnce()
+                } else if case .verdict = problem {
+                    // The operator may have updated the hub while the app was away (IA §8.2).
+                    Task { await tryAgain() }
+                }
             }
     }
 

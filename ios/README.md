@@ -101,12 +101,39 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeOrigin ht
 `-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
 `-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
 `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
-`-fakeKnown YES`, `-fakeLatency <s>`, `-screen scan|builtin|family|hub|admin`, `-appearance light|dark`. Add
+`-fakeKnown YES`, `-fakeLatency <s>`, `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
+or the network goes after the tabs showed, and comes back), `-screen scan|builtin|family|hub|admin`, `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 
 The unit tests build their own models on FakeHub (`FamilyHubTests/Support/AppTestSupport.swift`; `ScriptedHub`
 scripts a failure of any call).
+
+### Connection states, refreshing and accessibility
+
+- **The connection (IA §8, G2 and G3).** `ActiveHub.call` reports every answer and every network failure to
+  `ActiveHub.connection` (`Model/HubConnection.swift`). While the tabs show, a failure raises the bottom accessory of the
+  tab bar (`ConnectionBanner`): «Нет подключения» (the iPhone has no network: the content dims and takes no taps) or
+  «Хаб не отвечает» with «Повторить». Retries run at 2, 5 and 10 s, then every 30 s, at once when the network returns
+  (`NetworkMonitor`, an `NWPathMonitor`) and when the app comes back; nothing is probed without a network. The full
+  screens before the tabs (first launch, O3, O7) use the same schedule through `HubProblemView` and quiet retries
+  (`connect(quiet:)`, `start(quiet:)`: the screen stays until there is an answer). An error alert is never shown for a
+  failure the banner already says.
+- **Reading again.** `ActiveHub.refreshEpoch` grows when the app returns from the background and when the hub answers
+  again after a problem; a screen that loads data adds `.onHubRefresh { await model.load() }`. After more than five
+  minutes away, discovery is read again (`sceneBecameActive`); a hub that became too old, too new or not allowed shows
+  its full screen.
+- **Dynamic Type.** Rows that have a picture, texts and a trailing part are an `AdaptiveHStack`: side by side, stacked
+  from the accessibility sizes on. Tiles and avatars scale with the text (`tileFactor`, at most 1.8×). A name that may be
+  one long word takes `.nameText()`, a subtitle that may be cut takes `.readableLineLimit(n)`, a bar pinned above the
+  safe area is `.pinnedBottomBar { }` (its words stop growing at the first accessibility size). Never add a fixed height
+  or a one-line limit without one of these.
+- **Colour.** Words in a status colour use `Color.successText`, `.warningText` and `.dangerText` (the web's `--*-text`
+  tokens, AA on both backgrounds); the plain system colours stay for dots, glyphs and tiles.
+- **Motion.** `.calmAnimation(value:)` turns an animation into a short fade with Reduce Motion; bounce effects are off
+  then.
+- **Haptics.** `showToast` plays success by default, a warning for a revoke or a removal (`haptic: .warning`) and nothing
+  for a copy (`haptic: nil`); an error alert and the connection banner play error and warning.
 
 ## Colours
 

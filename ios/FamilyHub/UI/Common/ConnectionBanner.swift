@@ -31,6 +31,9 @@ struct ConnectionBanner: View {
             }
         }
         .padding(.horizontal, 16)
+        // The accessory has the tab bar's fixed height, like the tab bar's own words: its text stops growing here.
+        // VoiceOver reads it whatever the size, and `announcement` says it when it appears.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onAppear {
             UIAccessibility.post(notification: .announcement, argument: String(localized: title))
         }

@@ -11,7 +11,7 @@ import SwiftUI
 /// - `-fakeSecondHub YES`: a second saved hub (`https://demo.example.net`, Bob signed in) for the switcher.
 /// - `-fakeSaved signed-out`: the saved hub's session is gone (O7 over the tabs); `signed-out-second`: the second
 ///   hub's.
-/// - `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`: the hub's global state.
+/// - `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed|no-access`: the hub's global state.
 /// - `-fakeBreak offline|unreachable` with `-fakeBreakAfter <s>` (default 4) and `-fakeHealAfter <s>` (default never):
 ///   the hub breaks after the tabs showed (the banners of G2 and G3), and mends again.
 /// - `-fakeLink invite|owner|device|recovery|dead|paste|paste-invite|paste-device|paste-recovery`: the app starts with
@@ -124,6 +124,7 @@ enum DebugLaunch {
         case "hub-too-old": c.discovery = .missing
         case "app-too-old": c.discovery = .apiLevel(2)
         case "not-allowed": c.discovery = .nativeSessionsOff
+        case "no-access": c.noAccess = true
         default: return
         }
         await hub.setConditions(c)
