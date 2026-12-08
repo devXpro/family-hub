@@ -10,7 +10,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "HubKit"),
-        .testTarget(name: "HubKitTests", dependencies: ["HubKit"]),
+        .testTarget(
+            name: "HubKitTests",
+            dependencies: ["HubKit"],
+            // Go's known answers for the sealed fields' OAEP (Sealed/OAEPTests.swift says how they were made).
+            resources: [.copy("Sealed/Fixtures")]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

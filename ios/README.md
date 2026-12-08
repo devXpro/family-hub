@@ -14,7 +14,7 @@ screen.
 | `project.yml` | The XcodeGen spec. `FamilyHub.xcodeproj` is generated from it and ignored by git |
 | `FamilyHub/` | The app: `App/` (entry point, placeholder root view, built-in domains), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
-| `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in and fakes (a placeholder for now; [HubKit/README.md](HubKit/README.md)) |
+| `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes (only the sealed fields so far; [HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
 | `signing/` | `AppStore.xcconfig`, `ExportOptions.plist` and the built-in domains' xcconfig files. No secrets |
 | `store/` | The App Store listing per language and the review notes (not yet) |

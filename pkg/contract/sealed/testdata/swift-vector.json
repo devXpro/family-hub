@@ -1,0 +1,9 @@
+{
+  "module": "school",
+  "account": "acc_swift",
+  "person": "per_swift",
+  "field": "pin",
+  "kid": "test-only-key-1",
+  "plaintext": "sealed in Swift: zażółć gęślą jaźń ✓ 🔑",
+  "value": "sealed.v1.test-only-key-1.JF2OBwFMcANYHXIR0QcIYf1uFNAEA8JfqI_OSBOO_0dTMK439q9IWjTsnePtv_9EgCjzSYxi7tG2ov0xrvTXb7N5x_qSEnvwX77CAxyQ2mK7bT9bN05GaBl5qtdrczOlbC0_ikQ05P7ccwx4JzmmWZUfcz61iwC_MFDgaEe6ZudDUu8EH3m0KAP2KpCiTJvEyZmw-oI2bO-bLiu7kMv7sz0_8tH_K8-hiLA9V6Rxt8pOB5poVL-j3EJ8ntwxfUcQy0ES_EWVpua98vEJp6HG5YLV8GWyYzOM9pQ0fPdCiaYKN9c6yNanag5CrO6_RtOvs8dTvC6w7KxEojZBrKElzm3MA8uVnLfLYYFs6oLQP_bDNpfFNPO8_39QZhi7Hv04bDjOtp9tuu_mrRUHvVzqAAg0-jOgzlim_xjuGLmhskXKlBzR-Eo8OAOvO3EY0msmHXTc6nyel3U3eh9tdIVpoXCSnl7qxJ2hpcgSuZNMJiGzDCLrhM2_vcT859GFeXpJ"
+}
