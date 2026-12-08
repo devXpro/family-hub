@@ -143,7 +143,7 @@ struct FamilySheet: View {
         .debugOpen("recovery") { recovering = account?.owners?.first }
         .sheet(item: $recovering) { owner in
             RecoverySheet(model: RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub,
-                                               live: owner.recovery)) {
+                                               live: owner.recovery.link)) {
                 Task { await store.refreshAccounts() }
             }
         }
@@ -185,14 +185,14 @@ struct FamilySheet: View {
                             AvatarView(id: owner.id, name: owner.name)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: owner.name).foregroundStyle(Color.primary)
-                                Text(owner.recovery.map { L.Admin.recoveryUntil(Words.relative($0.expiresAt)) } ?? L.Admin.recoveryOwner)
+                                Text(owner.recovery.link.map { L.Admin.recoveryUntil(Words.relative($0.expiresAt)) } ?? L.Admin.recoveryOwner)
                                     .font(.subheadline).foregroundStyle(Color.secondary)
                             }
                             Spacer(minLength: 0)
                         }
                     }
                     .accessibilityLabel(Text(L.Admin.recoveryOpenLabel(owner.name)))
-                    if owner.recovery != nil {
+                    if owner.recovery.link != nil {
                         Button { revoking = owner } label: { Text(L.Admin.recoveryRevokeShort) }
                             .buttonStyle(.glass)
                             .tint(.red)

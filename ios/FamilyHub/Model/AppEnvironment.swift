@@ -131,18 +131,19 @@ struct AppEnvironment {
                     return AppKeyCeremony(authenticator: authenticator, chooser: chooser)
                 }
             },
-            // HubKit's AppKeyStore lists keys by RP ID only, so the hubs of synced keys cannot be listed yet
-            // (reported to the coordinator: it needs an "every key" read in HubKit).
-            knownHubs: { [] },
+            // The hubs the iCloud Keychain holds keys for, newest first (no Face ID: the store is only read).
+            knownHubs: {
+                var seen = Set<HubOrigin>()
+                let keys = (try? AppAuthenticator.allKeys(in: KeychainAppKeyStore())) ?? []
+                return keys.map(\.origin).filter { seen.insert($0).inserted }
+            },
             pasteboard: SystemPasteboard(),
             presenter: UIKitPresenter(),
             biometry: .current,
             forgetKeys: { origin, document in
-                guard let document, let party = try? AppAuthenticator.RelyingParty(discovery: document) else { return }
-                let store = KeychainAppKeyStore()
-                for key in (try? store.keys(rpID: party.id)) ?? [] where key.origin == origin {
-                    try? store.delete(key)
-                }
+                guard let document, let party = try? AppAuthenticator.RelyingParty(discovery: document),
+                      party.origin == origin else { return }
+                try? AppAuthenticator(relyingParty: party, store: KeychainAppKeyStore()).forgetKeys()
             })
     }
 }

@@ -55,7 +55,7 @@ struct WelcomeView: View {
         OnboardingPage {
             HaloIcon(size: 88)
             OnboardingHeading(title: Text(L.appName), text: Text(L.welcomeText))
-            let known = model.env.knownHubs()
+            let known = model.env.knownHubs().filter { origin in !model.hubs.contains { $0.origin == origin } }
             if !known.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L.welcomeFound)

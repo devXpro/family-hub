@@ -123,16 +123,16 @@ struct AdminStoreTests {
     @Test func anOwnersRecoveryLinkShowsInTheListAndIsWithdrawnWithoutError() async throws {
         await store.refreshAccounts()
         let owner = try #require(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first)
-        #expect(owner.recovery == nil)
+        #expect(owner.recovery.link == nil)
         // The Family tab's sheet makes the link on the hub's route; this tab reads the list again afterwards.
         let model = RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub)
         await model.create()
         guard case .link = model.phase else { Issue.record("expected the link"); return }
         await store.refreshAccounts()
-        #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery != nil)
+        #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery.link != nil)
         try await store.withdrawRecovery(for: owner)
         try await Task.sleep(for: .milliseconds(200))
-        #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery == nil)
+        #expect(store.accounts?.first { $0.id == "acc_kowalscy" }?.owners?.first?.recovery.link == nil)
         // Withdrawing a link that is gone already is not an error.
         try await store.withdrawRecovery(for: owner)
     }

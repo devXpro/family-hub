@@ -59,11 +59,10 @@ final class FamilyModel {
         hub.isOwner && !member.you
     }
 
-    /// «Восстановить доступ» is offered for this person: the hub restores access (discovery), and the viewer, an
-    /// owner, may recover someone else. HubKit's `Member` cannot tell an absent `recovery` key (the hub says "not
-    /// this person") from `null` (no live link), so the hub's `403 recovery_refused` is the last word.
+    /// «Восстановить доступ» is offered for this person: the hub restores access (discovery) and the row says the
+    /// viewer may recover them (the hub sends `recovery` only then; absent is "not allowed").
     func canRecover(_ member: Member) -> Bool {
-        recoveryOn && canManage(member) && member.active != false
+        recoveryOn && member.recovery.isAllowed
     }
 
     // MARK: Invites

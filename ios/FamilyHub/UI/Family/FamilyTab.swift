@@ -254,7 +254,7 @@ struct FamilyRoot: View {
 
     private func memberSubtitle(_ member: Member) -> String {
         let role = String(localized: member.role == .owner ? L.roleOwner : L.roleMember)
-        if hub.isOwner, let link = member.recovery, link.expiresAt > .now {
+        if hub.isOwner, let link = member.recovery.link, link.expiresAt > .now {
             return FamilyFormat.join([role, String(localized: L.Family.recoveryUntil(FamilyFormat.relative(link.expiresAt)))])
         }
         return FamilyFormat.join([role, String(localized: L.Family.memberSince(FamilyFormat.day(member.joinedAt)))])

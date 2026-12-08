@@ -17,7 +17,7 @@ struct RecoveryModelTests {
         #expect(link.person.name == "Боб")
         #expect(link.url.contains("/join#t="))
         #expect(app.ceremony.reasons.first?.contains("Боб") == true)
-        let live = try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery
+        let live = try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery.link
         #expect(live?.id == link.id, "the family's list now shows the live link")
     }
 
@@ -29,7 +29,7 @@ struct RecoveryModelTests {
         await second.create()
         guard case .link(let a) = first.phase, case .link(let b) = second.phase else { Issue.record("no links"); return }
         #expect(a.id != b.id)
-        #expect(try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery?.id == b.id)
+        #expect(try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery.link?.id == b.id)
     }
 
     @Test func oneselfIsRefusedAndNeverRetried() async throws {
@@ -58,7 +58,7 @@ struct RecoveryModelTests {
         await model.revoke()
         #expect(model.finished)
         #expect(model.outcome == .revoked)
-        #expect(try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery == nil)
+        #expect(try await app.fake.account().members.first { $0.id == "per_bob" }?.recovery.link == nil)
         let again = RecoveryModel(hub: app.hub, person: bob())
         await again.revoke()
         #expect(again.finished, "404 counts as done, as on the web")
@@ -82,7 +82,7 @@ struct RecoveryModelTests {
         guard case .link(let link) = model.phase else { Issue.record("no link: \(String(describing: model.error))"); return }
         #expect(link.person.id == "per_marek")
         let owners = try await app.fake.adminAccounts().flatMap { $0.owners ?? [] }
-        #expect(owners.first { $0.id == "per_marek" }?.recovery?.id == link.id)
+        #expect(owners.first { $0.id == "per_marek" }?.recovery.link?.id == link.id)
         await model.revoke()
         #expect(model.outcome == .revoked)
     }

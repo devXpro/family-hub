@@ -42,7 +42,7 @@ struct PersonSheet: View {
                 }
                 if family.canRecover(member) {
                     Section {
-                        if let link = current.recovery, link.expiresAt > .now {
+                        if let link = current.recovery.link, link.expiresAt > .now {
                             liveLinkRow(link)
                         }
                         NavigationLink(value: Step.recovery) {
@@ -75,7 +75,7 @@ struct PersonSheet: View {
             }
             .navigationDestination(for: Step.self) { _ in
                 RecoveryView(model: RecoveryModel(hub: hub, person: PersonRef(id: member.id, name: member.name),
-                                                  live: current.recovery),
+                                                  live: current.recovery.link),
                              onFinish: { Task { await family.load() }; dismiss() })
             }
             .confirmationDialog(Text(L.Family.memberRemoveConfirm(member.name)), isPresented: $confirmsRemoval,
