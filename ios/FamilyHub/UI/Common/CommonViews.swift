@@ -12,6 +12,24 @@ extension Text {
     }
 }
 
+// MARK: The accent's buttons
+
+extension View {
+    /// The words on a filled accent button: white on the light theme's amber, black on the dark theme's bright yellow,
+    /// so they stay readable.
+    func onAccent() -> some View {
+        modifier(OnAccent())
+    }
+}
+
+private struct OnAccent: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+    }
+}
+
 // MARK: Errors
 
 extension View {
@@ -212,6 +230,7 @@ struct PrimaryButton: View {
             }
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 30)
+            .onAccent()
         }
         .buttonStyle(.glassProminent)
         .controlSize(.large)

@@ -58,6 +58,7 @@ struct HubSettingsView: View {
                             }
                         }
                     }
+                    .foregroundStyle(.primary)
                     .accessibilityAddTraits(saved.origin == hub.origin ? .isSelected : [])
                     .swipeActions {
                         Button(role: .destructive) { removing = saved } label: { Text(L.hubRemove) }

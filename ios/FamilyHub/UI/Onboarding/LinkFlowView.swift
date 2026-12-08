@@ -255,7 +255,7 @@ struct HubProblemView: View {
             VStack(spacing: 12) {
                 actionButton
                 if let retry {
-                    Button(action: retry) { Text(L.retry) }.buttonStyle(.glassProminent)
+                    Button(action: retry) { Text(L.retry).onAccent() }.buttonStyle(.glassProminent)
                 }
                 if let otherHub {
                     Button(action: otherHub) { Text(L.otherHub) }.buttonStyle(.glass)
@@ -271,10 +271,10 @@ struct HubProblemView: View {
         switch problem {
         case .verdict(.appTooOld(let doc)):
             if let store = doc.app?.appStoreURL.flatMap(URL.init(string:)) {
-                Button { openURL(store) } label: { Text(L.appUpdate) }.buttonStyle(.glassProminent)
+                Button { openURL(store) } label: { Text(L.appUpdate).onAccent() }.buttonStyle(.glassProminent)
             }
         case .verdict(.notAllowed):
-            Button { openURL(origin.url) } label: { Text(L.openWeb) }.buttonStyle(.glassProminent)
+            Button { openURL(origin.url) } label: { Text(L.openWeb).onAccent() }.buttonStyle(.glassProminent)
         default:
             EmptyView()
         }

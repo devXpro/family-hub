@@ -67,7 +67,7 @@ struct ScannerSheet: View {
                 Text(L.cameraDeniedText)
             } actions: {
                 if access == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
-                    Button { openURL(settings) } label: { Text(L.openSettings) }
+                    Button { openURL(settings) } label: { Text(L.openSettings).onAccent() }
                         .buttonStyle(.glassProminent)
                 }
             }
@@ -84,7 +84,7 @@ struct ScannerSheet: View {
             VStack(spacing: 8) {
                 Text(L.setupTitle).font(.headline)
                 Text(L.setupText).font(.callout).multilineTextAlignment(.center)
-                Button { openURL(url) } label: { Text(L.openSafari) }
+                Button { openURL(url) } label: { Text(L.openSafari).onAccent() }
                     .buttonStyle(.glassProminent)
             }
         case nil:
