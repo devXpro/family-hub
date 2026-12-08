@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the app says about itself in its User-Agent, which the hub turns into a session's label
-/// ("AI Family Hub on iPhone"). NATIVE.md's grammar: `<Product>/<version> (<model>; <system> <system version>)`.
+/// ("Family Hub AI on iPhone"). NATIVE.md's grammar: `<Product>/<version> (<model>; <system> <system version>)`.
 /// HubKit reads nothing from the app's bundle or the device: the app passes the values in.
 public struct ClientIdentity: Sendable, Hashable {
     /// The product name the hub knows the app by (`auth.App.Product`), "FamilyHub".

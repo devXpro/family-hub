@@ -1,6 +1,6 @@
 # Family Hub for iPhone
 
-The native iPhone app of Family Hub: "Family Hub" under its icon ("AI Family Hub" in the App Store). SwiftUI with
+The native iPhone app of Family Hub: "Family Hub" under its icon ("Family Hub AI" in the App Store). SwiftUI with
 Liquid Glass, light and dark, iOS 26 or later, iPhone only, bundle `com.devxpro.familyhub`. One app works with any
 hub; it signs in two ways, picked by the hub's host (see [Built-in domains](#built-in-domains)).
 

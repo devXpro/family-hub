@@ -1,4 +1,4 @@
-# AI Family Hub: the native iPhone app of Family Hub (ios/README.md).
+# Family Hub AI: the native iPhone app of Family Hub (ios/README.md).
 # Generate the project with `xcodegen generate` in this folder (FamilyHub.xcodeproj is generated and ignored).
 # The core lives in the local Swift package HubKit (ios/HubKit); the app uses only its public API.
 name: FamilyHub

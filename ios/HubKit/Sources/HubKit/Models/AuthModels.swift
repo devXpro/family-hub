@@ -267,7 +267,7 @@ public struct Passkey: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var createdAt: Date
     public var lastUsedAt: Date?
-    /// The app's name when the passkey's AAGUID is a known app's ("AI Family Hub"); nil otherwise.
+    /// The app's name when the passkey's AAGUID is a known app's ("Family Hub AI"); nil otherwise.
     public var app: String?
 
     enum CodingKeys: String, CodingKey {

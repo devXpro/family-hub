@@ -192,7 +192,7 @@ public actor FakeHub: HubAPI {
     /// Opens an app session for `person` and answers it.
     private func openSession(for person: MPerson) -> SessionToken {
         let t = now()
-        let s = MSession(id: newID("ses"), person: person.id, kind: .app, client: "AI Family Hub", platform: "iPhone",
+        let s = MSession(id: newID("ses"), person: person.id, kind: .app, client: "Family Hub AI", platform: "iPhone",
                          createdAt: t, lastSeenAt: t, expiresAt: t.addingTimeInterval(7 * 86400))
         db.sessions.append(s)
         db.viewer = person.id
@@ -209,7 +209,7 @@ public actor FakeHub: HubAPI {
     private func rotate(_ v: MPerson) {
         let old = db.sessions.first { $0.id == db.sessionID }
         db.sessions.removeAll { $0.person == v.id }
-        var s = old ?? MSession(id: "", person: v.id, kind: .app, client: "AI Family Hub", platform: "iPhone",
+        var s = old ?? MSession(id: "", person: v.id, kind: .app, client: "Family Hub AI", platform: "iPhone",
                                 createdAt: now(), lastSeenAt: now(), expiresAt: now().addingTimeInterval(7 * 86400))
         s.id = newID("ses")
         db.sessions.append(s)
@@ -300,8 +300,8 @@ public actor FakeHub: HubAPI {
         case .device:
             guard let target = linkTarget(inv) else { throw fail(404, "not_found", "invalid or expired token") }
             person = target
-            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "AI Family Hub", createdAt: t,
-                                        lastUsedAt: t, app: "AI Family Hub"))
+            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "Family Hub AI", createdAt: t,
+                                        lastUsedAt: t, app: "Family Hub AI"))
             audit("auth.device", account: person.account, target: person.id)
         case .recovery:
             guard let target = linkTarget(inv), let by = inv.createdBy,
@@ -314,8 +314,8 @@ public actor FakeHub: HubAPI {
                 && (db.invites[j].personID == person.id || db.invites[j].createdBy == person.id) {
                 db.invites[j].used = true
             }
-            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "AI Family Hub", createdAt: t,
-                                        lastUsedAt: t, app: "AI Family Hub"))
+            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "Family Hub AI", createdAt: t,
+                                        lastUsedAt: t, app: "Family Hub AI"))
             if let k = db.people.firstIndex(where: { $0.id == person.id }) {
                 db.people[k].notice = RecoveryNotice(at: t, by: PersonRef(id: issuer.id, name: issuer.name))
             }
@@ -332,8 +332,8 @@ public actor FakeHub: HubAPI {
             person = MPerson(id: newID("per"), account: accountID, name: p.name,
                              role: inv.kind == .member ? .member : .owner, superadmin: inv.kind == .setup, joinedAt: t)
             db.people.append(person)
-            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "AI Family Hub", createdAt: t,
-                                        lastUsedAt: t, app: "AI Family Hub"))
+            db.passkeys.append(MPasskey(id: newID("pk"), person: person.id, name: "Family Hub AI", createdAt: t,
+                                        lastUsedAt: t, app: "Family Hub AI"))
             audit(inv.kind == .member ? "auth.join" : "auth.register", account: accountID)
         }
         let session = openSession(for: person)

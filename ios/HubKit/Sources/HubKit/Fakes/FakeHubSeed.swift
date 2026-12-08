@@ -347,7 +347,7 @@ enum FakeData {
         func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
         func ahead(_ s: TimeInterval) -> Date { now.addingTimeInterval(s) }
         let fam = "acc_family", friends = "acc_kowalscy", nowak = "acc_nowak"
-        let app = "AI Family Hub"
+        let app = "Family Hub AI"
         var s = FakeHub.State(
             scenario: scenario,
             viewer: "per_alice",

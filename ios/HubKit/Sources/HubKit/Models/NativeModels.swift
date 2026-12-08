@@ -4,10 +4,10 @@ import Foundation
 public struct SessionInfo: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var kind: SessionKind
-    /// English, for logs: "AI Family Hub on iPhone". A localized UI builds its own text from `client`, `platform`
+    /// English, for logs: "Family Hub AI on iPhone". A localized UI builds its own text from `client`, `platform`
     /// and `kind`.
     public var label: String
-    /// The browser or the app ("Chrome", "AI Family Hub"); nil when unknown.
+    /// The browser or the app ("Chrome", "Family Hub AI"); nil when unknown.
     public var client: String?
     /// "iPhone", "Mac", ...; nil when unknown.
     public var platform: String?

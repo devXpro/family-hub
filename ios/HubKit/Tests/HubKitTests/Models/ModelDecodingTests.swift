@@ -61,7 +61,7 @@ struct ModelDecodingTests {
     @Test func theSessionsList() throws {
         let list = try decode([SessionInfo].self, """
         [
-          {"id": "ses_phone22222222222", "kind": "app", "label": "AI Family Hub on iPhone", "client": "AI Family Hub",
+          {"id": "ses_phone22222222222", "kind": "app", "label": "Family Hub AI on iPhone", "client": "Family Hub AI",
             "platform": "iPhone", "created_at": "2026-12-08T16:40:00.000Z", "last_seen_at": "2026-12-08T17:02:00.000Z",
             "expires_at": "2026-12-15T16:40:00.000Z", "current": true},
           {"id": "ses_laptop2222222222", "kind": "browser", "label": "Chrome on Mac", "client": "Chrome", "platform": "Mac",
@@ -73,7 +73,7 @@ struct ModelDecodingTests {
         ]
         """)
         #expect(list.map(\.kind) == [.app, .browser, .browser])
-        #expect(list[0].current && list[0].client == "AI Family Hub")
+        #expect(list[0].current && list[0].client == "Family Hub AI")
         #expect(list[2].client == nil && list[2].platform == nil)
     }
 
@@ -158,10 +158,10 @@ struct ModelDecodingTests {
 
     @Test func passkeysWithTheAppName() throws {
         let list = try decode([Passkey].self, """
-        [{"id":"pk_a","name":"AI Family Hub","created_at":"2026-12-08T16:40:00.000Z","last_used_at":null,"app":"AI Family Hub"},
+        [{"id":"pk_a","name":"Family Hub AI","created_at":"2026-12-08T16:40:00.000Z","last_used_at":null,"app":"Family Hub AI"},
          {"id":"pk_b","name":"iPhone","created_at":"2026-12-08T16:40:00.000Z","last_used_at":"2026-12-08T16:41:00.000Z"}]
         """)
-        #expect(list[0].app == "AI Family Hub" && list[0].lastUsedAt == nil)
+        #expect(list[0].app == "Family Hub AI" && list[0].lastUsedAt == nil)
         #expect(list[1].app == nil && list[1].lastUsedAt != nil)
     }
 

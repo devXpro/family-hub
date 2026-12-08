@@ -1,4 +1,4 @@
-# AI Family Hub for iOS: information architecture and screen specs
+# Family Hub AI for iOS: information architecture and screen specs
 
 What the native iPhone app ("Family Hub" under the icon) shows, screen by screen: every page of the hub's web app
 mapped to a native screen, with who sees it, its form, its states, the API calls behind it and its copy keys; the
@@ -372,7 +372,7 @@ would cover the step); the family field does the same.
 | done | check, title, text, «Открыть сервисы» | | `onboarding.done.title`, `onboarding.done.device` (G2), `onboarding.done.button` |
 
 States as O3 and O4. `404` at finish: the link was used meanwhile, withdrawn, or the person left the family → the
-dead-link state. The new passkey is named «AI Family Hub» on the app-held path (its AAGUID) and after the platform on
+dead-link state. The new passkey is named «Family Hub AI» on the app-held path (its AAGUID) and after the platform on
 the built-in path. A device link for a built-in hub works the same way (the system sheet saves a new passkey into
 Passwords); O1's «У меня уже есть вход» is the shorter path there when the person's passkey is already synced.
 
@@ -438,7 +438,7 @@ endpoints with `"session_transport": "header"` (N "The app authenticator").
 | Registration (O4, O5, O6, F5 «Добавить ключ входа») | `ASAuthorizationPlatformPublicKeyCredentialProvider` registration; the new passkey lands in Passwords | Face ID, then the app makes the key and answers the registration options itself; it refuses when `excludeCredentials` lists its key ("already connected") |
 | Login (O7) | discoverable assertion | Face ID, then the app signs the challenge for this hub's origin only; with keys of several people for one hub it asks which person |
 | Step-up (G7) | assertion | Face ID, then the app signs if `allowCredentials` lists its key |
-| Name in Ключи входа | after the platform ("iPhone") | «AI Family Hub» (the passkey row's `app` field) |
+| Name in Ключи входа | after the platform ("iPhone") | «Family Hub AI» (the passkey row's `app` field) |
 | Leaves this iPhone | never (Passwords owns it) | stays in the iCloud Keychain when the hub is removed from the app (S3); deleted after «Удалить всё» (F13), after the app's passkey is deleted on the hub (F6), and replaced at a recovery (O6) |
 
 Errors of the ceremony map as the web's `ceremonyError`: the person cancelled → "cancelled"; a key already exists →
@@ -648,7 +648,7 @@ the family, or is not an owner on the admin route) → `error.not_found`, the sh
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
-| A passkey | gray tile: the app's tile when the row's `app` is set (its name, «AI Family Hub»), else `faceid` for a name with iPhone/iPad, `touchid` for Mac, `key.fill`; name; subtitle «Создан {{date}} · использовался {{time}}» or «Создан {{date}}»; → F6 | `GET /api/me/passkeys` (rows `{"id", "name", "created_at", "last_used_at", "app"}`) | `passkeys.meta`, `passkeys.meta_new` |
+| A passkey | gray tile: the app's tile when the row's `app` is set (its name, «Family Hub AI»), else `faceid` for a name with iPhone/iPad, `touchid` for Mac, `key.fill`; name; subtitle «Создан {{date}} · использовался {{time}}» or «Создан {{date}}»; → F6 | `GET /api/me/passkeys` (rows `{"id", "name", "created_at", "last_used_at", "app"}`) | `passkeys.meta`, `passkeys.meta_new` |
 | Footer | | | `passkeys.footer` |
 | «Добавить ключ входа» | tinted button → step-up → `POST /api/me/passkeys/begin` → the ceremony (O8) → `POST /api/me/passkeys/finish {credential}` (step-up again if the window ran out) → capsule | `POST /api/me/passkeys/begin`, `…/finish` | `passkeys.add`, `passkeys.added`, `passkeys.exists`, `stepup.action.passkey_add`, `stepup.failed` |
 | «Подключить устройство» | tinted button with `qrcode` → F7 | | `device.link.title` (G2) |
@@ -700,7 +700,7 @@ the step-up closes the sheet.
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
-| A session | tile by `kind` and `platform`: `iphone`/`ipad` for an app or a phone, `laptopcomputer` for Mac, Windows, Linux, ChromeOS, `globe` without a platform; the title built by the app from `client` and `platform` («AI Family Hub на iPhone», «Chrome на Mac»; without `client`: «Браузер на Mac» / «Приложение на iPhone»; `label` is the English fallback); subtitle «Это устройство» (bold, accent) for `current`, else «активность {{last_seen_at}}» · «с {{created_at}}» | `GET /api/me/sessions` → `[{"id", "kind": "app"\|"browser", "label", "client", "platform", "created_at", "last_seen_at", "expires_at", "current"}]`, current first, then the most recent | `sessions.list.this`, `sessions.list.seen`, `sessions.list.since`, `sessions.list.on`, `sessions.kind.app`, `sessions.kind.browser` (G2) |
+| A session | tile by `kind` and `platform`: `iphone`/`ipad` for an app or a phone, `laptopcomputer` for Mac, Windows, Linux, ChromeOS, `globe` without a platform; the title built by the app from `client` and `platform` («Family Hub AI на iPhone», «Chrome на Mac»; without `client`: «Браузер на Mac» / «Приложение на iPhone»; `label` is the English fallback); subtitle «Это устройство» (bold, accent) for `current`, else «активность {{last_seen_at}}» · «с {{created_at}}» | `GET /api/me/sessions` → `[{"id", "kind": "app"\|"browser", "label", "client", "platform", "created_at", "last_seen_at", "expires_at", "current"}]`, current first, then the most recent | `sessions.list.this`, `sessions.list.seen`, `sessions.list.since`, `sessions.list.on`, `sessions.kind.app`, `sessions.kind.browser` (G2) |
 | «Выйти» | trailing capsule button on every row but the current one → dialog «Выйти на «{{title}}»?» → step-up (always, for another session) → `204`, the row goes, capsule; `404 not_found`: ended meanwhile, the list is read again | `DELETE /api/me/sessions/{id}` | `sessions.list.signout`, `sessions.list.signout.confirm`, `sessions.list.signout.text`, `sessions.list.signout.done`, `stepup.action.session_revoke` (G2) |
 | «Выйти на других устройствах» | red centred row under the list, with the footer → dialog → step-up → `200 {"session": {…}}`: this iPhone's new token, stored at once; every other session ends; the list is read again; capsule | `POST /api/me/sessions/revoke` | `sessions.revoke`, `sessions.footer`, `sessions.confirm`, `sessions.confirm.text`, `sessions.confirm.action`, `sessions.done`, `stepup.action.sessions_revoke` |
 | Footer | what a session is, and that a lost phone is cut off here | | `sessions.list.footer` (G2) |

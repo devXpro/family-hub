@@ -59,7 +59,7 @@ struct AssistantConnectTests {
     // MARK: The browser-key step's rule
 
     @Test func theStepAppliesOnlyToAnAppKeyHubWithoutABrowserKey() {
-        let appKey = Passkey(id: "pk_app", name: "AI Family Hub", createdAt: Date(), app: "AI Family Hub")
+        let appKey = Passkey(id: "pk_app", name: "Family Hub AI", createdAt: Date(), app: "Family Hub AI")
         let browserKey = Passkey(id: "pk_mac", name: "Mac", createdAt: Date())
         let builtIn = SignInPath(origin: TestOrigins.builtIn, rpID: "hub.example.org", builtInDomains: ["hub.example.org"])
         #expect(BrowserKeyStep.applies(path: .appAuthenticator, deviceLinks: true, passkeys: [appKey]))

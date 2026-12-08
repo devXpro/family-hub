@@ -17,13 +17,13 @@ struct PasskeysModelTests {
         let app = try await FamilyApp.make()
         let model = app.passkeysModel()
         await model.load()
-        #expect(model.passkeys?.map(\.name) == ["iPhone", "MacBook Pro", "AI Family Hub"])
+        #expect(model.passkeys?.map(\.name) == ["iPhone", "MacBook Pro", "Family Hub AI"])
         #expect(model.offersDeviceLinks)
         #expect(model.deviceLinks.isEmpty)
     }
 
     @Test func theAppsKeyGetsTheGenericKeyGlyphNotTheApps() {
-        let app = Passkey(id: "a", name: "AI Family Hub", createdAt: .now, app: "AI Family Hub")
+        let app = Passkey(id: "a", name: "Family Hub AI", createdAt: .now, app: "Family Hub AI")
         let iphone = Passkey(id: "b", name: "Bella's iPhone", createdAt: .now)
         let mac = Passkey(id: "c", name: "MacBook Pro", createdAt: .now)
         let other = Passkey(id: "d", name: "Security key", createdAt: .now)
@@ -91,7 +91,7 @@ struct PasskeysModelTests {
         let mac = try #require(model.passkeys?.first { $0.name == "MacBook Pro" })
         try await model.remove(mac)
         #expect(app.ceremony.count == 1)
-        #expect(model.passkeys?.map(\.name) == ["iPhone", "AI Family Hub"])
+        #expect(model.passkeys?.map(\.name) == ["iPhone", "Family Hub AI"])
         #expect(app.hub.state == .ready)
         #expect(await app.fake.currentSession() != nil)
         #expect(app.forgotten.origins.isEmpty, "not the app's own key")
@@ -210,7 +210,7 @@ struct SessionsModelTests {
         #expect(String(localized: russian) == "Chrome на Mac")
         #expect(SessionsModel.title(session("Chrome", nil, .browser)) == "Chrome")
         #expect(SessionsModel.symbol(session("Chrome", "Mac", .browser)) == "laptopcomputer")
-        #expect(SessionsModel.symbol(session("AI Family Hub", "iPhone", .app)) == "iphone")
+        #expect(SessionsModel.symbol(session("Family Hub AI", "iPhone", .app)) == "iphone")
         #expect(SessionsModel.symbol(session(nil, "iPad", .browser)) == "ipad")
         #expect(SessionsModel.symbol(session("Safari", nil, .browser)) == "globe")
         #expect(SessionsModel.symbol(session(nil, nil, .app)) == "iphone")

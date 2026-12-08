@@ -47,7 +47,7 @@ final class SessionsModel {
 
     // MARK: The row's words
 
-    /// «AI Family Hub на iPhone», «Chrome на Mac»; without a client «Приложение на iPhone» / «Браузер на Mac». The hub's
+    /// «Family Hub AI на iPhone», «Chrome на Mac»; without a client «Приложение на iPhone» / «Браузер на Mac». The hub's
     /// English `label` is never shown.
     static func title(_ session: SessionInfo) -> String {
         let client = session.client.flatMap { $0.isEmpty ? nil : $0 }
