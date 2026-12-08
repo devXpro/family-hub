@@ -143,6 +143,9 @@ type Manifest struct {
 	// PersonDelete declares DELETE /hub/v1/person/{person} (PathPerson): the hub calls it when a person is removed or
 	// deactivated, and conformance checks it. A module without it keeps a removed person's data until the account goes.
 	PersonDelete bool `yaml:"person_delete,omitempty" json:"person_delete,omitempty"`
+	// Icon is the module's optional icon.png (IconFile, next to hub-module.yaml), never a field of the YAML: the
+	// deployer reads the file, keeps it only when ValidateIcon passes, and the manifest carries the bytes to the hub.
+	Icon []byte `yaml:"-" json:"icon,omitempty"`
 }
 
 // HTTP is where the module's main process listens.

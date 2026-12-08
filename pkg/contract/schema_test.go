@@ -48,6 +48,9 @@ func TestSchemaMatchesManifest(t *testing.T) {
 		var fields []string
 		for f := range typ.Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if name == "-" {
+				continue // not in the YAML (Manifest.Icon comes from icon.png)
+			}
 			fields = append(fields, name)
 			sub, _ := props[name].(map[string]any)
 			require.NotNil(t, sub, "%s.%s is missing from schema.json", path, name)

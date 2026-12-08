@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -124,7 +125,8 @@ func (c *checker) static(dir string) (contract.Manifest, bool, error) {
 	for _, p := range problems {
 		c.printf("FAIL %s\n", p)
 	}
-	if len(problems) > 0 {
+	iconOK := c.icon(dir)
+	if len(problems) > 0 || !iconOK {
 		return m, false, nil
 	}
 	c.printf("PASS %s and %s\n", contract.ManifestFile, contract.DockerfileName)
@@ -132,6 +134,37 @@ func (c *checker) static(dir string) (contract.Manifest, bool, error) {
 		c.printf("NOTE processes are not started by hubctl; only the main process is checked\n")
 	}
 	return m, true, nil
+}
+
+// icon checks the optional icon.png next to the manifest as the deployer does (a regular file, contract.ValidateIcon).
+// The deployer only warns and drops a bad icon; here it fails, so that a module's CI catches it.
+func (c *checker) icon(dir string) bool {
+	path := filepath.Join(dir, contract.IconFile)
+	fi, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		c.printf("NOTE no %s: the hub shows its own tile for the module\n", contract.IconFile)
+		return true
+	case err != nil:
+		c.printf("FAIL %s: %v\n", contract.IconFile, err)
+		return false
+	case !fi.Mode().IsRegular():
+		c.printf("FAIL %s: not a regular file\n", contract.IconFile)
+		return false
+	case fi.Size() > contract.MaxIconBytes:
+		c.printf("FAIL %s: larger than %d KiB\n", contract.IconFile, contract.MaxIconBytes>>10)
+		return false
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the author's own module directory
+	if err == nil {
+		err = contract.ValidateIcon(data)
+	}
+	if err != nil {
+		c.printf("FAIL %s: %v\n", contract.IconFile, err)
+		return false
+	}
+	c.printf("PASS %s\n", contract.IconFile)
+	return true
 }
 
 // imageInfo is the part of `docker image inspect` the checks read.

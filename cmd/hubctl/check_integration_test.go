@@ -19,5 +19,6 @@ func TestCheckHello(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run(ctx, []string{"module", "check", filepath.Join("..", "..", "examples", "hello")}, &out, &errOut)
 	assert.Equal(t, exitOK, code, "stdout:\n%s\nstderr:\n%s", out.String(), errOut.String())
+	assert.Contains(t, out.String(), "PASS icon.png\n", "examples/hello ships its icon")
 	assert.Contains(t, out.String(), "24 passed, 0 failed")
 }

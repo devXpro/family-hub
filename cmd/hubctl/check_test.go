@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -220,6 +223,59 @@ func TestCheckFails(t *testing.T) {
 			if tt.noDocker {
 				assert.Empty(t, f.calls)
 			}
+		})
+	}
+}
+
+// iconPNG is a flat side×side PNG.
+func iconPNG(t *testing.T, side int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, side, side))
+	for y := range side {
+		for x := range side {
+			img.SetNRGBA(x, y, color.NRGBA{R: 0xaf, G: 0x52, B: 0xde, A: 0xff})
+		}
+	}
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, img))
+	return b.Bytes()
+}
+
+// The optional icon.png next to the manifest: none is a note, a valid one passes, a bad one fails the check before
+// anything is built (the deployer only drops it with a warning; a module's CI should still hear of it).
+func TestCheckIcon(t *testing.T) {
+	dir := moduleDir(t, testManifest, testDockerfile)
+	ok, out, err := check(t, &fakeDocker{t: t, inspect: goodInspect}, dir)
+	require.NoError(t, err)
+	assert.True(t, ok, out)
+	assert.Contains(t, out, "NOTE no icon.png")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, contract.IconFile), iconPNG(t, 256), 0o600))
+	ok, out, err = check(t, &fakeDocker{t: t, inspect: goodInspect}, dir)
+	require.NoError(t, err)
+	assert.True(t, ok, out)
+	assert.Contains(t, out, "PASS icon.png\n")
+
+	for name, tc := range map[string]struct {
+		write func(path string)
+		want  string
+	}{
+		"not a PNG":   {func(p string) { require.NoError(t, os.WriteFile(p, []byte("nope"), 0o600)) }, "FAIL icon.png: icon: not a PNG"},
+		"too small":   {func(p string) { require.NoError(t, os.WriteFile(p, iconPNG(t, 32), 0o600)) }, "outside 64 to 512"},
+		"too large":   {func(p string) { require.NoError(t, os.WriteFile(p, make([]byte, contract.MaxIconBytes+1), 0o600)) }, "larger than 128 KiB"},
+		"a symlink":   {func(p string) { require.NoError(t, os.Symlink("/etc/hosts", p)) }, "FAIL icon.png: not a regular file"},
+		"a directory": {func(p string) { require.NoError(t, os.Mkdir(p, 0o750)) }, "FAIL icon.png: not a regular file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := moduleDir(t, testManifest, testDockerfile)
+			tc.write(filepath.Join(dir, contract.IconFile))
+			f := &fakeDocker{t: t, inspect: goodInspect}
+			ok, out, err := check(t, f, dir)
+			require.NoError(t, err)
+			assert.False(t, ok)
+			assert.Contains(t, out, tc.want)
+			assert.NotContains(t, out, "PASS hub-module.yaml")
+			assert.Empty(t, f.calls, "nothing is built")
 		})
 	}
 }

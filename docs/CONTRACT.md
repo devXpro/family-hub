@@ -16,7 +16,8 @@ native app ──OAuth token──▶ hub /api/<id>/… ──X-Hub-Identity (sc
 anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <http.api>/public/…                   (optional)
 ```
 
-Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [releases](#releases) ·
+Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [icon](#icon-iconpng) ·
+[releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
 [app API](#app-api-httpapi) · [tools](#tools) · [isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
@@ -27,6 +28,7 @@ At the repository's root:
 
 - `Dockerfile`
 - `hub-module.yaml`, the manifest
+- `icon.png`, optional: the module's [icon](#icon-iconpng)
 
 One repository is one module. The deployer builds the root as the Docker build context, at an exact commit, without
 build secrets, submodules or LFS. Everything the build needs must be in the repository or fetched publicly during the
@@ -131,6 +133,36 @@ setup_errors:
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
+
+## Icon (`icon.png`)
+
+A module may ship its own icon: an `icon.png` next to `hub-module.yaml` (the repository's root; a module an earlier
+hub deployed from a directory keeps it in that directory, next to its manifest). The hub shows it as the module's
+tile on every page: the services of `/connect`, the consent screen and the superadmin's pages. Without one the tile is
+the hub's own, a white glyph on a colour picked from the module's id. The manifest does not mention the file.
+
+| Rule | |
+|---|---|
+| Format | PNG (`contract.IconFile`) that Go's `image/png` decodes in full; RGB or RGBA, any bit depth it reads |
+| Size | square, 64 to 512 px per side (`contract.MinIconSide`, `contract.MaxIconSide`) |
+| File | at most 128 KiB (`contract.MaxIconBytes`), a regular file (no symlink) |
+
+Recommended: 256 × 256, opaque, full-bleed, with the artwork reaching the edges. The hub rounds the corners itself
+(30, 44 and 64 px tiles with the radii of the design) and draws a hairline edge, so do not round or frame the picture;
+transparency is allowed but shows the card behind it. `contract.ValidateIcon` is the check.
+
+What happens to it:
+
+- The deployer reads the file at the commit it deploys, with the manifest. A valid icon travels with that version: a
+  rollback shows the previous version's icon, and a version without the file shows the hub's tile.
+- An invalid icon (not a PNG, not square, out of size, too large, a symlink) is a **warning**, `icon.invalid`, in the
+  plan and in the deploy's log: the module is deployed without it and shows the hub's tile. A bad icon never stops a
+  deploy. `hubctl module check` fails on it, so that a module's CI catches it.
+- A new icon is no consent matter: the people's connections stay (only a version that gains a write tool revokes
+  them, see [tools](#tools)).
+- The hub serves the icon to the signed-in people whose family sees the module, and to the superadmin, at
+  `/api/account/icons/<id>` (SECURITY.md §4), and checks the bytes again before it does.
+- A module deployed before the hub knew icons gets its icon with its next deploy.
 
 ## Releases
 
@@ -474,7 +506,8 @@ go -C /path/to/family-hub run ./cmd/hubctl module check /path/to/module
 
 `hubctl module check <dir>` (`make build` writes `bin/hubctl`) needs Docker and runs, in order:
 
-1. the static checks: `contract.Parse`, `contract.Validate`, `contract.ValidateDockerfile`;
+1. the static checks: `contract.Parse`, `contract.Validate`, `contract.ValidateDockerfile`, and
+   `contract.ValidateIcon` of an `icon.png` next to the manifest (none is fine: a `NOTE` line);
 2. `docker build` of the directory, then the image checks (numeric non-zero user, at most 4 GB, the port exposed);
 3. a run with an approximation of the runtime profile: read-only, tmpfs `/tmp`, no capabilities, the limits, a
    throwaway JWKS, KEK, placeholder secrets and `/data`, and the managed database when declared. Unlike the
@@ -519,7 +552,7 @@ The suite calls as account `acc_conformance` (person `per_conformance`) and dele
 ## Problem codes
 
 `contract.Validate` and `contract.ValidateDockerfile` return `[]contract.Problem{Code, Field, Message}`. The codes
-are stable:
+are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning for an [icon](#icon-iconpng) it drops):
 
 | Code | Field |
 |---|---|

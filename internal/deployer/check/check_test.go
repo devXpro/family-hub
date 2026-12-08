@@ -1,9 +1,13 @@
 package check
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -287,6 +291,82 @@ func TestInspect(t *testing.T) {
 			for _, p := range ps {
 				assert.True(t, p.Fatal)
 			}
+		})
+	}
+}
+
+// iconPNG is a valid side×side icon.
+func iconPNG(t *testing.T, side int) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, side, side))
+	for y := range side {
+		for x := range side {
+			img.SetNRGBA(x, y, color.NRGBA{R: 0x30, G: 0xd1, B: 0x58, A: 0xff})
+		}
+	}
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, img))
+	return b.Bytes()
+}
+
+// An icon.png next to the manifest travels in the manifest; a bad one is a warning and is dropped, never a fatal
+// problem. A module recorded with a directory reads the icon from that directory, as its manifest.
+func TestInspectIcon(t *testing.T) {
+	good := string(iconPNG(t, 256))
+	base := map[string]string{"hub-module.yaml": manifest, "Dockerfile": dockerfile}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	tests := []struct {
+		name    string
+		files   map[string]string
+		links   map[string]string
+		path    string
+		icon    string
+		problem string
+	}{
+		{"no icon", base, nil, "", "", ""},
+		{"a valid icon", with(map[string]string{"icon.png": good}), nil, "", good, ""},
+		{"not a PNG", with(map[string]string{"icon.png": "not a png"}), nil, "", "", "not a PNG"},
+		{"truncated", with(map[string]string{"icon.png": string(iconPNG(t, 256)[:60])}), nil, "", "", "does not decode"},
+		{"too small", with(map[string]string{"icon.png": string(iconPNG(t, 32))}), nil, "", "", "outside 64 to 512"},
+		{"too many bytes", with(map[string]string{"icon.png": strings.Repeat("x", contract.MaxIconBytes+1)}), nil, "", "",
+			"larger than 128 KiB"},
+		{"a symlink", base, map[string]string{"icon.png": "/etc/hosts"}, "", "", "not a regular file"},
+		{"a directory", with(map[string]string{"icon.png/x": "x"}), nil, "", "", "not a regular file"},
+		{"a recorded directory: the icon next to its manifest", map[string]string{"app/hub-module.yaml": manifest,
+			"app/Dockerfile": dockerfile, "app/icon.png": good, "icon.png": "the root's is not read"}, nil, "app", good, ""},
+		{"a recorded directory: none at the root is read", map[string]string{"app/hub-module.yaml": manifest,
+			"app/Dockerfile": dockerfile, "icon.png": good}, nil, "app", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "src")
+			_, err := (&fakeFetcher{files: tt.files, links: tt.links}).Fetch(t.Context(), allow.Repo{}, "main", root, nil)
+			require.NoError(t, err)
+			m, ps := Inspect(root, tt.path)
+			assert.Equal(t, "hello", m.ID)
+			if tt.icon == "" {
+				assert.Nil(t, m.Icon)
+			} else {
+				assert.Equal(t, []byte(tt.icon), m.Icon)
+			}
+			assert.False(t, HasFatal(ps))
+			if tt.problem == "" {
+				assert.Empty(t, ps)
+				return
+			}
+			require.Len(t, ps, 1)
+			assert.Equal(t, "icon.invalid", ps[0].Code)
+			assert.Contains(t, ps[0].Message, tt.problem)
+			assert.Contains(t, ps[0].Message, "deployed without its icon")
 		})
 	}
 }

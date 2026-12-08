@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -223,6 +224,8 @@ func Inspect(root, path string) (contract.Manifest, []deployapi.Problem) {
 	if !HasFatal(problems) {
 		problems = append(problems, backstop(m)...)
 	}
+	icon, iconProblem := readIcon(dir)
+	m.Icon = icon
 
 	dockerfile, err := readRegular(filepath.Join(dir, contract.DockerfileName), maxDockerfileBytes)
 	if err != nil {
@@ -232,7 +235,30 @@ func Inspect(root, path string) (contract.Manifest, []deployapi.Problem) {
 	if !HasFatal(dps) {
 		dps = append(dps, build.CheckDockerfile(dockerfile)...)
 	}
-	return m, append(problems, dps...)
+	problems = append(problems, dps...)
+	if iconProblem != nil {
+		problems = append(problems, *iconProblem)
+	}
+	return m, problems
+}
+
+// readIcon reads the module's optional icon.png from dir, the directory of its manifest. No file is no icon and no
+// problem; a file that is no regular file, too large or no valid icon (contract.ValidateIcon) is dropped with a
+// warning: a bad icon never stops a deploy, the module only shows the hub's own tile.
+func readIcon(dir string) ([]byte, *deployapi.Problem) {
+	path := filepath.Join(dir, contract.IconFile)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	data, err := readRegular(path, contract.MaxIconBytes)
+	if err == nil {
+		err = contract.ValidateIcon(data)
+	}
+	if err != nil {
+		return nil, &deployapi.Problem{Code: "icon.invalid", Fatal: false,
+			Message: err.Error() + "; the module is deployed without its icon"}
+	}
+	return data, nil
 }
 
 // ModuleDir returns root/path after checking that every segment of path is a real directory, not a symlink, so
