@@ -7,10 +7,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-// AppLinks are the settings of the hub's iPhone app ("AI Family Hub"), from FH_APPLE_APP_IDS, FH_APP_SCHEME and
-// FH_APP_STORE_URL. Each is optional and the zero value sets none: no apple-app-site-association, no "Open in the
+// AppLinks are the settings of the hub's iPhone app ("AI Family Hub"), from FH_APPLE_APP_IDS, FH_APP_SCHEME,
+// FH_APP_STORE_URL and FH_APP_NAME. Each is optional and the zero value sets none: no apple-app-site-association, no "Open in the
 // app" and no App Store banner. The rules are MCP Gatekeeper's docs/NATIVE.md, "Links, QR codes and app links".
 type AppLinks struct {
 	// AppleAppIDs are the apps, "<TEAMID>.<bundle id>", that /.well-known/apple-app-site-association names for
@@ -23,6 +25,9 @@ type AppLinks struct {
 	// AppStoreURL is the app's page, https://apps.apple.com/…/id<number>: "Get the app" and the Smart App Banner.
 	// "" is none.
 	AppStoreURL string
+	// Name is the app's name for the web's hint, "paste the link into <name>" (FH_APP_NAME); the web page falls back
+	// to a generic wording without it. "" is none.
+	Name string
 }
 
 // AppStoreID is the numeric App Store id at the end of AppStoreURL, e.g. "1234567890"; "" without a URL.
@@ -45,6 +50,7 @@ const (
 	maxAppleAppID  = 10 + 1 + 155 // a Team ID, the dot and the longest bundle id App Store Connect takes
 	maxURIScheme   = 64
 	maxAppStoreURL = 512
+	maxAppName     = 40
 	appStoreHost   = "apps.apple.com"
 )
 
@@ -83,6 +89,27 @@ func CheckAppScheme(s string) (string, error) {
 			"at most %d, without \"://\" (e.g. familyhub)", s, maxURIScheme)
 	case slices.Contains(reservedSchemes, s):
 		return "", fmt.Errorf("%q is a scheme the browser or the system handles itself, not an app's", s)
+	}
+	return s, nil
+}
+
+// CheckAppName checks FH_APP_NAME: 1 to 40 characters (runes) with none of "/", ":", "@", "<" and ">", so that the
+// name cannot pass for an address or a tag in the sentence the web builds around it. Surrounding blanks are cut; blank
+// is none.
+func CheckAppName(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		return "", nil
+	case utf8.RuneCountInString(s) > maxAppName:
+		return "", fmt.Errorf("is longer than %d characters", maxAppName)
+	case strings.ContainsAny(s, "/:@<>"):
+		return "", fmt.Errorf("%q has one of / : @ < >, which an app's name may not", s)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return "", fmt.Errorf("%q has a control character", s)
+		}
 	}
 	return s, nil
 }

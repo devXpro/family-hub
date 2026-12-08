@@ -106,6 +106,8 @@ export interface MPasskey {
   name: string
   created_at: string
   last_used_at?: string
+  /** the application's app this passkey claims (auth.Options.Apps, by AAGUID): a hint, not proof */
+  app?: string
 }
 
 /** MSession is a session of a person other than this browser's own (which the handlers make up from db.session). */
@@ -425,7 +427,7 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { grant_id: 'grt_alice_photos', account: fam, person: 'per_alice', module: 'photos', assistant: 'claude', client_name: 'Claude', created_at: ago(6 * D), last_used_at: ago(26 * H) },
     ],
     passkeys: [
-      { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000) },
+      { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000), app: 'AI Family Hub' },
       { id: 'pk_mac', person: 'per_alice', name: 'MacBook Pro', created_at: ago(38 * D), last_used_at: ago(2 * D) },
       { id: 'pk_bob', person: 'per_bob', name: 'iPhone', created_at: ago(39 * D), last_used_at: ago(5 * H) },
     ],

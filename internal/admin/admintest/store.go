@@ -425,6 +425,16 @@ func (r people) SetRecoveryNotice(ctx context.Context, id core.PersonID, n *core
 	return nil
 }
 
+// Lock implements core.PersonStore: the fake's one lock already serializes every transaction, so it only checks that the
+// person exists.
+func (r people) Lock(ctx context.Context, id core.PersonID) error {
+	defer r.s.lock(ctx)()
+	if _, ok := r.s.d.people[id]; !ok {
+		return notFound("person")
+	}
+	return nil
+}
+
 func (r people) SetAccess(ctx context.Context, id core.PersonID, until *time.Time, permissions []string) error {
 	defer r.s.lock(ctx)()
 	p, ok := r.s.d.people[id]
@@ -577,6 +587,15 @@ func (r sessions) Touch(ctx context.Context, idHash []byte, at time.Time) error 
 	}
 	s.LastSeenAt = ms(at)
 	r.s.d.sessions[string(idHash)] = s
+	return nil
+}
+
+// Lock implements core.SessionStore: like people.Lock, it only checks that the session exists.
+func (r sessions) Lock(ctx context.Context, idHash []byte) error {
+	defer r.s.lock(ctx)()
+	if _, ok := r.s.d.sessions[string(idHash)]; !ok {
+		return notFound("session")
+	}
 	return nil
 }
 

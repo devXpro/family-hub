@@ -25,6 +25,7 @@ func TestEndToEndAppLinks(t *testing.T) {
 		"FH_APPLE_APP_IDS": "ABCDE12345.com.example.familyhub",
 		"FH_APP_SCHEME":    "familyhub",
 		"FH_APP_STORE_URL": "https://apps.apple.com/app/id1234567890",
+		"FH_APP_NAME":      "AI Family Hub",
 	}, fx.Decorate(func(core.Deployer) core.Deployer { return dep }), func(*hub, config.Config) {})
 	b := h.browser() // follows no redirect
 
@@ -39,7 +40,8 @@ func TestEndToEndAppLinks(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "the SPA is built (make web) before the e2e tests")
 	assert.Contains(t, string(body), `<meta name="fh-app-scheme" content="familyhub" />`+
 		`<meta name="fh-app-store-url" content="https://apps.apple.com/app/id1234567890" />`+
-		`<meta name="apple-itunes-app" content="app-id=1234567890" /></head>`)
+		`<meta name="apple-itunes-app" content="app-id=1234567890" />`+
+		`<meta name="fh-app-name" content="AI Family Hub" /></head>`)
 
 	code, header, body = b.do(http.MethodGet, "/.well-known/family-hub", nil)
 	require.Equal(t, http.StatusOK, code, "%s", body)

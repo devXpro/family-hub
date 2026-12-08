@@ -15,6 +15,7 @@ import (
 const (
 	MetaAppScheme   = "fh-app-scheme"
 	MetaAppStoreURL = "fh-app-store-url"
+	MetaAppName     = "fh-app-name"
 )
 
 const indexName = "index.html"
@@ -32,6 +33,9 @@ func appMeta(links core.AppLinks) string {
 	if links.AppStoreURL != "" {
 		meta(MetaAppStoreURL, links.AppStoreURL)
 		meta("apple-itunes-app", "app-id="+links.AppStoreID())
+	}
+	if links.Name != "" {
+		meta(MetaAppName, links.Name)
 	}
 	return b.String()
 }

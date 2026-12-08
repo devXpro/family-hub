@@ -379,6 +379,7 @@ func (personStore) Delete(context.Context, core.PersonID) error { panic("not use
 func (personStore) SetRecoveryNotice(context.Context, core.PersonID, *core.RecoveryNotice) error {
 	panic("not used")
 }
+func (personStore) Lock(context.Context, core.PersonID) error { panic("not used") }
 
 // The 401 codes of the gatekeeper's access check (mcpguard), which the assistants act on by the WWW-Authenticate
 // header.

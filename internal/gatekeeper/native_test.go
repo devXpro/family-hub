@@ -95,7 +95,7 @@ func TestRecoveryIssuer(t *testing.T) {
 	require.NoError(t, st.People().Create(ctx, member))
 
 	a, err := auth.New(auth.Options{Site: core.Site{PublicURL: publicURL, RPID: "hub.example.com",
-		ClientIP: core.ClientIPRemote}, Brand: Brand, Store: st})
+		ClientIP: core.ClientIPRemote}, Brand: Brand, Store: st, Recovery: true})
 	require.NoError(t, err)
 	inv, err := Recovery(a).IssueRecovery(ctx, member.ID, owner.ID)
 	require.NoError(t, err)

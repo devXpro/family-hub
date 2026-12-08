@@ -85,7 +85,7 @@ Packages worth knowing:
   profile and the firewall over an in-memory Docker daemon.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
-  `FH_APPLE_APP_IDS`, `FH_APP_SCHEME` and `FH_APP_STORE_URL`; `internal/web` also checks their meta tags in the page.
+  `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.
 
 ## Integration tests
 
@@ -253,8 +253,10 @@ npx --prefix web playwright install chromium
   resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
   after a step-up, «Выйти на других устройствах»), device links (step-up, QR code, withdrawing, the limit of five),
   recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
-  shown once), the join pages for device and recovery links, the app links from the hub's meta tags (the test adds the
-  tags to the page it is served), admin stop and visibility, the allowlist, a member kept out of the
+  shown once, listing the person's connections with «Отключить все»; the read-only banner of a pending link), a passkey
+  that only claims the app (the generic key icon), the join pages for device and recovery links, the app links from the
+  hub's meta tags (the test adds the tags to the page it is served; «Открыть в приложении» never copies and is absent
+  for recovery links), admin stop and visibility, the allowlist, a member kept out of the
   admin, the language switch, the two languages on offer and the dev override that offers 14 (Arabic: `dir="rtl"`, the
   sidebar on the right), module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
   hub's tile for a module without one, in dark and light), and axe (WCAG 2.1 AA) on the main screens in dark and

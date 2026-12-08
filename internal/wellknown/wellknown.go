@@ -33,7 +33,7 @@ const (
 // Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
 // never compared. Bump it with every release tag; a build may set it with
 // -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
-var Version = "1.5.0-dev"
+var Version = "1.5.0"
 
 // APILevel is the level of the hub's own API for apps: 1 at the first release with an app. It grows only on a change
 // that breaks an existing app.
@@ -61,8 +61,8 @@ type Discovery struct {
 	App *App `json:"app"`
 }
 
-// Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery, with Recovery set by the hub
-// (internal/gatekeeper provides it).
+// Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
+// it).
 type Gatekeeper = auth.Discovery
 
 // App is the app-link settings of the discovery document. Each is null when its setting is empty.

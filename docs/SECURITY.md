@@ -95,7 +95,7 @@ Each class has its own buckets, so spending one never locks another. IPv6 counts
 | `auth/token`, `auth/register/begin`, `auth/register/finish` | 20 a minute per client address; **no shared total** |
 | `auth/login/begin`, `auth/login/finish` | per address: 30 begins and 10 failed finishes a minute |
 | `auth/stepup/*`; `me/passkeys/begin`, `me/passkeys/finish` | per session, each class its own: 30 begins and 10 failed finishes a minute |
-| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, signing out other devices, acknowledging the recovery notice, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
+| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, removing a passkey, signing out other devices, acknowledging the recovery notice, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
 
 A failed finish is one whose passkey or ceremony did not verify; successes cost nothing. While a key's failures are
 spent its begins and finishes answer 429 with `Retry-After`. The write limits are far above what a person does by
@@ -103,7 +103,8 @@ hand: they bound the audit rows (kept 400 days) one person or family can make, s
 They run after the CSRF checks, so a request refused there costs nothing, and a write the route then refuses with
 401 or 403 (role or step-up) gets its tokens back; they answer 429 `rate_limited` with `Retry-After`. The remedies
 (`DELETE /api/account/members/:id`, `DELETE /api/account/connections/:id`, `POST /api/me/sessions/revoke`,
-`DELETE /api/me/sessions/:id`, `DELETE /api/me/device-links/:id`, `DELETE /api/me/recovery-notice`, the `DELETE`s of
+`DELETE /api/me/sessions/:id`, `DELETE /api/me/device-links/:id`, `DELETE /api/me/passkeys/:id`,
+`DELETE /api/me/recovery-notice`, the `DELETE`s of
 `/api/account/members/:id/recovery` and `/api/admin/owners/:id/recovery`,
 `POST /api/admin/modules/:id/stop` and `/rollback`) skip the account's buckets, so the rest of a family using them
 up cannot keep the owner from removing a member or revoking access.
@@ -134,12 +135,19 @@ to some addresses, never lock one out.
   superadmin (only `reset-access` does that) and never oneself (`core.MayRecover`, `403 recovery_refused`). Making one
   needs a step-up; one live link per person. Redeeming it re-checks the chain with today's roles and, in one
   transaction, deletes the person's passkeys and sessions and withdraws their pending links, then adds the new passkey;
-  account, role, term, permissions and AI connections stay. The person sees once who restored them and when. The cost
+  account, role, term, permissions and AI connections stay, so the notice the person sees once (who restored them and
+  when) lists their AI connections with «Отключить все»: a connection that someone else made while holding the person's
+  identity survives the recovery, and the person ends it there. While a link for them is pending, a person who can still
+  sign in sees a read-only banner on the account and passkeys pages (`pending_recovery` on their own `GET /api/me`: who
+  made it and until when); they cannot withdraw it, because the holder of a stolen key could otherwise cancel the
+  recovery meant to evict them. The cost
   of turning it on, accepted for a family: an owner can become a member, the superadmin an owner of another family
   (`auth.recover` in that family's audit names who did it).
 - **Operator links** (`FH_OPERATOR_LINKS=on`, off by default, for a demo server only): `hub admin issue-link device
   <person-id>` makes a device link from a token the operator pipes in, so a nightly-reset demo can hand app reviewers
-  the same links again. Socket only; the token never reaches a log or the audit.
+  the same links again. Socket only; the token never reaches a log or the audit. A token holder joins as that person,
+  and the person on a demo is the superadmin, so the link gives the superadmin's full role: a demo server must hold
+  nothing else (no real family, no real module data).
 - The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
   `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
   on the data dir refuses to start); a path that is not a socket is never removed. Whoever can use the socket is the
@@ -526,8 +534,8 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   nobody reaches another person's setup through the hub, the owner included. A person-scoped setup or status call
   never writes the account's `configured` flag, and the admin alerts do not watch such a module.
 - The superadmin's lists hold counts and module records only; the system audit resolves actor names only from the
-  viewer's own account. `TestNoDataPath` proves it. One addition since recovery links (below): each account row names
-  that account's owners who are not superadmins (`owners`: id, name, a live recovery link or `null`), the people the
+  viewer's own account. `TestNoDataPath` proves it. One addition since recovery links (below): the superadmin sees
+  the names of other families' owners: each account row names that account's owners who are not superadmins (`owners`: id, name, a live recovery link or `null`), the people the
   superadmin may restore. Members are never named, and the superadmin's recovery routes answer 404 for anyone who is
   not an owner.
 - **One exception: the admin alerts** (`internal/alerts`). The hub asks a watched module for the status of every
@@ -986,16 +994,21 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 |---|---|---|
 | `GET /.well-known/apple-app-site-association` (only with `FH_APPLE_APP_IDS`) | the app ids (`<TEAMID>.<bundle id>`) the operator chose, and that `/join` opens the app | public by design (Apple's CDN fetches it); no session, no cookie, nothing per person; `404` when unset; the exact path answers `200` without a redirect, `Cache-Control: public, max-age=300` |
 | `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; served only together with the gatekeeper's part, never as half a document |
-| `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme and App Store page | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
+| `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="fh-app-name">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme, App Store page and name | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
 
 - Every value is checked at start: app ids are `[A-Z0-9]{10}.` and a bundle id; the scheme is an RFC 3986 scheme in
   lower case and never one a browser or the system handles (`http`, `https`, `javascript`, `data`, `file`, `mailto`,
   `tel`, …), so "Open in the app" can never run script or leave for a web page; the App Store URL is `https` on
-  `apps.apple.com` exactly, with no credentials, port or fragment, and its path ends in `id<number>`.
+  `apps.apple.com` exactly, with no credentials, port or fragment, and its path ends in `id<number>`; the app's name
+  is 1 to 40 characters with none of `/ : @ < >`, so it cannot pass for an address or a tag in the sentence that
+  names the app to paste the link into.
 - **Custom-scheme hijacking.** Any app may claim the same scheme. The hub never puts a token into a custom-scheme link
   (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): such a link carries only the hub's public address; the
   token travels in the `https` link alone, through a QR code, a universal link (bound to the app by this AASA), or the
-  clipboard after a tap.
+  clipboard after the person's own tap on «Копировать ссылку» (or on the link's «Скопировать»). «Открыть в приложении»
+  never touches the clipboard, and a recovery link, the most valuable token, is not offered to it at all (its QR code
+  is scanned from another screen). A passkey that only claims the app by its AAGUID shows the app's name with the
+  generic key icon: the AAGUID is a hint, not proof.
 - **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
   could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in
   `.env`; leave it empty unless you build the app with this hub's domain built in.

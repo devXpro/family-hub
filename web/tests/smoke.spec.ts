@@ -4,8 +4,8 @@ import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCard
 
 // Smoke tests against the mock API: the first
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
-// and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links and the
-// join pages for both, the iPhone app's links (the hub's meta tags), the languages on offer and right to left,
+// and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links (the notice with the person's connections, the pending-recovery
+// banner) and the join pages for both, the iPhone app's links (the hub's meta tags: «Открыть в приложении» never copies), the languages on offer and right to left,
 // «Удалить всё» and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
@@ -626,6 +626,11 @@ test('join by a recovery link: who made it, the consequences, and the notice onc
   await page.getByRole('button', { name: 'Открыть сервисы' }).click()
   const notice = page.getByRole('dialog', { name: 'Доступ восстановлен' })
   await expect(notice.getByText('Алиса восстановил(а) ваш доступ', { exact: false })).toBeVisible()
+  // A recovery keeps Bob's AI connections, so the notice lists them (the ones he has: Claude on the school diary).
+  const connections = notice.getByRole('region', { name: 'Ваши подключения ассистентов' })
+  await expect(connections.getByText('Claude', { exact: true })).toBeVisible()
+  await expect(connections.getByText(/Школьный дневник/)).toBeVisible()
+  await expect(connections.getByRole('listitem')).toHaveCount(1)
   const acknowledged = page.waitForRequest((r) => r.url().endsWith('/api/me/recovery-notice') && r.method() === 'DELETE')
   await notice.getByRole('button', { name: 'Понятно' }).click()
   await acknowledged
@@ -636,13 +641,66 @@ test('join by a recovery link: who made it, the consequences, and the notice onc
   await csp.expectClean()
 })
 
+test('the recovery notice: «Отключить все» ends the person’s connections that the recovery kept', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await useRealWebAuthn(page)
+  await open(page, '/join#t=recovery-ok', 'signed-out')
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await page.getByRole('button', { name: 'Открыть сервисы' }).click()
+  const notice = page.getByRole('dialog', { name: 'Доступ восстановлен' })
+  const connections = notice.getByRole('region', { name: 'Ваши подключения ассистентов' })
+  await expect(connections.getByRole('listitem')).toHaveCount(1)
+  const ended = page.waitForRequest((r) => /\/api\/account\/connections\/grt_bob_school$/.test(r.url()) && r.method() === 'DELETE')
+  await connections.getByRole('button', { name: 'Отключить все' }).click()
+  const sure = page.getByRole('alertdialog', { name: 'Отключить всех ваших ассистентов?' })
+  await expect(sure.getByText('Они сразу потеряют доступ.')).toBeVisible()
+  await sure.getByRole('button', { name: 'Отключить все' }).click()
+  // Registering counts as a fresh passkey, so no step-up is asked.
+  expect((await ended).headers()['x-family-hub']).toBe('1')
+  await expect(toast(page, 'Все подключения отключены')).toHaveCount(1)
+  await expect(connections).toHaveCount(0)
+  await notice.getByRole('button', { name: 'Понятно' }).click()
+  await expect(notice).toBeHidden()
+  await csp.expectClean()
+})
+
+test('a recovery link made for you shows as a read-only banner on the account and passkeys pages', async ({ page }) => {
+  const csp = await guardCSP(page)
+  // Bob has a live recovery link that Alice made for him; he can still sign in.
+  await open(page, '/account', 'member')
+  const banner = page.getByRole('note')
+  await expect(banner).toContainText('Алиса создал(а) ссылку для восстановления вашего доступа')
+  await expect(banner).toContainText('Если вы не просили, скажите Алиса.')
+  // Read only: nothing in it to tap, and no way to withdraw the link.
+  await expect(banner.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Отозвать ссылку восстановления/ })).toHaveCount(0)
+  await open(page, '/account/passkeys', 'member')
+  await expect(page.getByRole('note')).toContainText('Алиса создал(а) ссылку для восстановления вашего доступа')
+
+  // Alice made it, so she has no banner.
+  await open(page, '/account/passkeys')
+  await expect(page.getByRole('heading', { name: 'Ключи входа', level: 1 })).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('a passkey that only claims the app shows its name and the generic key icon', async ({ page }) => {
+  await open(page, '/account/passkeys')
+  const claims = page.getByRole('button', { name: /^iPhone/ })
+  await expect(claims).toContainText('AI Family Hub')
+  await expect(claims.locator('svg.lucide-key-round')).toHaveCount(1)
+  // A key that claims nothing keeps the glyph of its device.
+  await expect(page.getByRole('button', { name: /^MacBook Pro/ }).locator('svg.lucide-key-round')).toHaveCount(0)
+})
+
 test('an expired device link says what to do', async ({ page }) => {
   await open(page, '/join#t=expired', 'signed-out')
   await expect(page.getByRole('heading', { name: 'Ссылка не работает' })).toBeVisible()
 })
 
-// The meta tags the hub writes into index.html when it knows its iPhone app (internal/web: fh-app-scheme and
-// fh-app-store-url, with the Smart App Banner); the mock page has none, so the test adds them to the page it is served.
+// The meta tags the hub writes into index.html when it knows its iPhone app (internal/web: fh-app-scheme, fh-app-store-url
+// and fh-app-name, with the Smart App Banner); the mock page has none, so the test adds them to the page it is served.
 const APP_STORE = 'https://apps.apple.com/us/app/ai-family-hub/id1234567890'
 async function hubKnowsTheApp(page: Page, tags: string) {
   await page.route('**/*', async (route) => {
@@ -652,18 +710,72 @@ async function hubKnowsTheApp(page: Page, tags: string) {
   })
 }
 
-test('app links: the scheme and the App Store page from the hub’s meta tags reach the join page', async ({ page }) => {
+const ALL_APP_TAGS = `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="fh-app-name" content="AI Family Hub" /><meta name="apple-itunes-app" content="app-id=1234567890" />`
+
+/** clipboardWrites records what the page copies, so a test can tell a tap that copies from one that must not. */
+async function recordClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copied: string[] }
+    w.__copied = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (w.__copied.push(t), Promise.resolve()) } })
+  })
+  return () => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
+}
+
+test('app links: the scheme, the App Store page and the app’s name from the hub’s meta tags reach the join page', async ({ page }) => {
   const csp = await guardCSP(page)
-  await hubKnowsTheApp(
-    page,
-    `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="apple-itunes-app" content="app-id=1234567890" />`,
-  )
+  const copied = await recordClipboard(page)
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
   await open(page, '/join#t=member-ok', 'signed-out')
   await expect(page.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
-  // Not tapped: «Открыть в приложении» hands a custom-scheme link to the system.
-  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
+  // The hint names the one app to paste the link into.
+  await expect(page.getByText(/скопируйте ссылку и вставьте её только в приложение AI Family Hub/)).toBeVisible()
+
+  // «Открыть в приложении» never copies: it only opens <scheme>://open?hub=…, which has no token. Copying is its own tap.
+  await page.getByRole('button', { name: 'Открыть в приложении' }).click()
+  expect(await copied()).toEqual([])
+  await expect(toast(page, 'Ссылка скопирована')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Копировать ссылку' }).click()
+  await expect(toast(page, 'Ссылка скопирована: вставляйте её только в приложение')).toHaveCount(1)
+  expect(await copied()).toEqual([`http://localhost:4175/join#t=member-ok`])
   await csp.expectClean()
+})
+
+test('app links: the device-link sheet opens the app without copying, and a recovery link is never offered to it', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  const copied = await recordClipboard(page)
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
+  await open(page, '/account/passkeys')
+  await page.getByRole('button', { name: 'Подключить устройство' }).click()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Подключить устройство' })
+  await expect(sheet.getByRole('img', { name: 'QR-код для устройства' })).toBeVisible()
+  await expect(sheet.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
+  await sheet.getByRole('button', { name: 'Открыть в приложении' }).click()
+  expect(await copied()).toEqual([])
+  await sheet.getByRole('button', { name: 'Готово' }).click()
+
+  // The recovery link's sheet (step-up window is open) offers no app button, whatever the hub says about the app.
+  await open(page, '/account')
+  await page.getByRole('button', { name: /^Боб/ }).click()
+  await page.getByRole('dialog', { name: 'Боб' }).getByRole('button', { name: 'Восстановить доступ' }).click()
+  const recovery = page.getByRole('dialog', { name: 'Восстановить доступ' })
+  await recovery.getByRole('button', { name: 'Создать новую ссылку' }).click()
+  await expect(recovery.getByRole('img', { name: 'QR-код ссылки восстановления' })).toBeVisible()
+  await expect(recovery.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('app links: the join page of a recovery link has no «Открыть в приложении», only the App Store page', async ({ page }) => {
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
+  await open(page, '/join#t=recovery-ok', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Восстановление доступа' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Копировать ссылку' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
 })
 
 test('app links: a TestFlight-only app passes the scheme alone, and a scheme that is no custom one is ignored', async ({ page }) => {

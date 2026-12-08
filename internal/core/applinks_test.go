@@ -74,6 +74,28 @@ func TestCheckAppScheme(t *testing.T) {
 	}
 }
 
+func TestCheckAppName(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"AI Family Hub", "AI Family Hub"},
+		{"  Family Hub  ", "Family Hub"},
+		{"Семейный хаб", "Семейный хаб"},
+		{strings.Repeat("я", 40), strings.Repeat("я", 40)},
+		{"a", "a"},
+		{"", ""},
+		{" \t", ""},
+	} {
+		got, err := CheckAppName(tt.in)
+		require.NoError(t, err, tt.in)
+		assert.Equal(t, tt.want, got, tt.in)
+	}
+	for _, bad := range []string{
+		strings.Repeat("я", 41), "Hub/App", "Hub: App", "me@hub", "<b>Hub</b>", "Hub>", "a\nb", "a\x00b",
+	} {
+		_, err := CheckAppName(bad)
+		assert.Error(t, err, bad)
+	}
+}
+
 func TestCheckAppStoreURL(t *testing.T) {
 	for _, tt := range []struct{ in, id string }{
 		{"https://apps.apple.com/app/id1234567890", "1234567890"},

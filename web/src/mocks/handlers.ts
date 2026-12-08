@@ -95,7 +95,17 @@ function me(v: MPerson): Me {
     account: { id: v.account, name: a?.name ?? '' },
     step_up_until: db.stepUpUntil > Date.now() ? new Date(db.stepUpUntil).toISOString() : null,
     ...(v.notice ? { recovery_notice: v.notice } : {}),
+    // A live recovery link made for the person themselves: read only, so someone who can still sign in knows it exists.
+    ...(pendingFor(v) ? { pending_recovery: pendingFor(v) } : {}),
   }
+}
+
+/** pendingFor is GET /api/me "pending_recovery": who made the live recovery link of person v, and until when. */
+function pendingFor(v: MPerson) {
+  const inv = db.invites.find((i) => i.kind === 'recovery' && i.person === v.id && pending(i))
+  if (!inv) return undefined
+  const by = db.people.find((p) => p.id === inv.issued_by)
+  return { created_by: { id: by?.id ?? '', name: by?.name ?? '' }, expires_at: inv.expires_at }
 }
 
 const pending = (i: MInvite) => !i.used && new Date(i.expires_at).getTime() > Date.now()
@@ -625,7 +635,7 @@ export const handlers = [
     if (g) return g
     const list: Passkey[] = db.passkeys
       .filter((k) => k.person === db.session)
-      .map((k) => ({ id: k.id, name: k.name, created_at: k.created_at, last_used_at: k.last_used_at ?? null }))
+      .map((k) => ({ id: k.id, name: k.name, created_at: k.created_at, last_used_at: k.last_used_at ?? null, ...(k.app ? { app: k.app } : {}) }))
     return HttpResponse.json(list)
   }),
 

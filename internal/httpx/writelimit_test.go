@@ -65,6 +65,7 @@ var remedyRoutes = []string{
 	"DELETE /api/me/sessions/ses_other",
 	"DELETE /api/me/device-links/inv_device",
 	"DELETE /api/me/recovery-notice",
+	"DELETE /api/me/passkeys/pk_1",
 }
 
 // limitedRoutes and freeRoutes are the writes the limits count and the ones they never count.
@@ -108,6 +109,7 @@ func (writeRoutes) RegisterRoutes(r *gin.Engine) {
 		"POST /oauth/register", "POST /api/oauth/txn/:txn/approve", "POST /api/auth/login/finish",
 		"POST /api/auth/stepup/finish", "GET /api/account", "POST /api/me/sessions/revoke",
 		"DELETE /api/me/sessions/:id", "DELETE /api/me/device-links/:id", "DELETE /api/me/recovery-notice",
+		"DELETE /api/me/passkeys/:id",
 		"POST /api/me/device-links", "POST /api/account/members/:id/recovery", "POST /api/admin/owners/:id/recovery",
 	} {
 		method, path, _ := strings.Cut(rt, " ")
@@ -223,7 +225,7 @@ func TestRefusedWritesTakeNothing(t *testing.T) {
 
 // TestRemediesIgnoreTheAccountBudget: when the members have used up the family's minute budget, the owner's and the
 // superadmin's remedies (removing a member, revoking sessions, device links, recovery links and connections,
-// acknowledging the recovery notice, stopping or rolling back a module)
+// removing a passkey, acknowledging the recovery notice, stopping or rolling back a module)
 // still pass; they take from the person's own budget only, and that one still stops them.
 func TestRemediesIgnoreTheAccountBudget(t *testing.T) {
 	e := newWriteEngine()

@@ -37,7 +37,8 @@ var writeRules = []writeRule{
 }
 
 // remedyWrites are the writes that undo access: removing a member, revoking sessions, device links, recovery links and
-// connections (grants), and the superadmin stopping or rolling back a module; and acknowledging the recovery notice,
+// connections (grants), and removing a passkey (a family that spent its shared budget must still be able to take a lost
+// device's key away), and the superadmin stopping or rolling back a module; and acknowledging the recovery notice,
 // which a person must be able to do after someone else restored their access. They take only from the person's own
 // buckets, so that the rest of the family using up the account's budget can't hold them back.
 var remedyWrites = map[string]bool{
@@ -48,6 +49,7 @@ var remedyWrites = map[string]bool{
 	"POST /api/me/sessions/revoke":             true,
 	"DELETE /api/me/sessions/:id":              true,
 	"DELETE /api/me/device-links/:id":          true,
+	"DELETE /api/me/passkeys/:id":              true,
 	"DELETE /api/me/recovery-notice":           true,
 	"POST /api/admin/modules/:id/stop":         true,
 	"POST /api/admin/modules/:id/rollback":     true,

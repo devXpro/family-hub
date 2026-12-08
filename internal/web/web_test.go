@@ -219,7 +219,7 @@ func TestModule(t *testing.T) {
 }
 
 var appLinks = core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.familyhub"}, Scheme: "familyhub",
-	AppStoreURL: "https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&mt=8"}
+	AppStoreURL: "https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&mt=8", Name: "AI Family Hub"}
 
 // withLinks serves testFS with links, as Module does.
 func withLinks(t *testing.T, fsys fstest.MapFS, links core.AppLinks) *gin.Engine {
@@ -237,7 +237,8 @@ func TestAppLinksMeta(t *testing.T) {
 	h := withLinks(t, testFS(), appLinks)
 	want := `<meta name="fh-app-scheme" content="familyhub" />` +
 		`<meta name="fh-app-store-url" content="https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&amp;mt=8" />` +
-		`<meta name="apple-itunes-app" content="app-id=1234567890" />`
+		`<meta name="apple-itunes-app" content="app-id=1234567890" />` +
+		`<meta name="fh-app-name" content="AI Family Hub" />`
 	for _, p := range []string{"/", "/join", "/consent", "/account/passkeys"} {
 		rec := do(t, h, http.MethodGet, p)
 		require.Equal(t, http.StatusOK, rec.Code, p)
@@ -266,6 +267,9 @@ func TestAppLinksMetaEach(t *testing.T) {
 			[]string{`<meta name="fh-app-store-url" content="https://apps.apple.com/app/id42" />`,
 				`<meta name="apple-itunes-app" content="app-id=42" />`},
 			[]string{"fh-app-scheme"}},
+		"the name alone": {core.AppLinks{Name: "AI Family Hub"},
+			[]string{`<meta name="fh-app-name" content="AI Family Hub" />`},
+			[]string{"fh-app-scheme", "fh-app-store-url", "apple-itunes-app"}},
 		"app ids are not the page's business": {core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.app"}},
 			nil, []string{"<meta", "ABCDE12345"}},
 	} {
@@ -334,7 +338,8 @@ func TestEmbeddedWithLinks(t *testing.T) {
 		t.Skip("the SPA is not built (make web)")
 	}
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `<meta name="apple-itunes-app" content="app-id=1234567890" /></head>`)
+	assert.Contains(t, rec.Body.String(), `<meta name="fh-app-name" content="AI Family Hub" /></head>`)
+	assert.Contains(t, rec.Body.String(), `<meta name="apple-itunes-app" content="app-id=1234567890" />`)
 }
 
 // TestModuleWithLinks: Module reads core.AppLinks from the graph.

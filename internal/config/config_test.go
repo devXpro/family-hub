@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,12 +76,14 @@ func TestAppLinks(t *testing.T) {
 		"FH_APPLE_APP_IDS", "ABCDE12345.com.example.familyhub, Z9Y8X7W6V5.com.example.familyhub",
 		"FH_APP_SCHEME", " familyhub ",
 		"FH_APP_STORE_URL", "https://apps.apple.com/app/id1234567890",
+		"FH_APP_NAME", " AI Family Hub ",
 	))
 	require.NoError(t, err)
 	assert.Equal(t, core.AppLinks{
 		AppleAppIDs: []string{"ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"},
 		Scheme:      "familyhub",
 		AppStoreURL: "https://apps.apple.com/app/id1234567890",
+		Name:        "AI Family Hub",
 	}, c.AppLinks())
 
 	// Each is optional on its own.
@@ -92,6 +95,8 @@ func TestAppLinks(t *testing.T) {
 		{"FH_APPLE_APP_IDS", "com.example.familyhub", `FH_APPLE_APP_IDS has "com.example.familyhub", which is not <TEAMID>.<bundle id>`},
 		{"FH_APP_SCHEME", "familyhub://", `FH_APP_SCHEME "familyhub://" is not a URI scheme`},
 		{"FH_APP_SCHEME", "https", `FH_APP_SCHEME "https" is a scheme the browser or the system handles itself`},
+		{"FH_APP_NAME", "Hub/App", `FH_APP_NAME "Hub/App" has one of / : @ < >`},
+		{"FH_APP_NAME", strings.Repeat("a", 41), `FH_APP_NAME is longer than 40 characters`},
 		{"FH_APP_STORE_URL", "https://example.com/app/id1", `FH_APP_STORE_URL "https://example.com/app/id1" is not an App Store URL`},
 	} {
 		_, err := Load(with(tt.key, tt.value))

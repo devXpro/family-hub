@@ -312,21 +312,27 @@ connections, with the app's id and how many clients, connections and accounts it
 
 The iPhone app ("AI Family Hub") is another way into the same hub: it signs in with a passkey like the web, and works
 with any hub. "Native apps" above is something else (OAuth clients of the modules' app API) and needs nothing here.
-Three optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
+Four optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
 
 ```sh
 FH_APP_SCHEME=familyhub
 FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890
+FH_APP_NAME=AI Family Hub
 FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with this hub's domain built in, see below
 ```
 
 - `FH_APP_SCHEME`: the app's custom URI scheme, without `://` (lower case: a letter, then letters, digits, `+`, `-`
-  or `.`; not `http`, `https`, `javascript` and the like). With it, the join page and the device-link page offer
-  "Open in the app": a tap copies the page's link and opens `<scheme>://open?hub=<this hub>`. Such a link never
-  carries a token, because any app may claim a scheme; the app offers to paste the copied link.
+  or `.`; not `http`, `https`, `javascript` and the like). With it, the join page and the device-link sheet offer
+  "Open in the app": a tap only opens `<scheme>://open?hub=<this hub>`, and never copies anything. Such a link never
+  carries a token, because any app may claim a scheme. The person copies the page's link with a tap of their own
+  («Копировать ссылку» on the join page, «Скопировать» beside the link in the device-link sheet) and pastes it into the
+  app. A recovery link is never offered to "Open in the app" (the most valuable link; scan its QR code from another
+  screen); its page offers only the App Store page.
 - `FH_APP_STORE_URL`: the app's App Store page, `https://apps.apple.com/…/id<number>` (a country and a name in the
   path are fine). With it, those pages offer "Get the app", and Safari on an iPhone shows Apple's Smart App Banner
   for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on every page of the hub.
+- `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The hint
+  beside "Open in the app" names it: "paste the link only into the AI Family Hub app". Without it the hint says "the app".
 - `FH_APPLE_APP_IDS`: the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
   `https://<host>/.well-known/apple-app-site-association` for universal links (`/join`, so an invite, device link or
   recovery link opens the app at once) and shared web credentials (the app uses the system's passkeys of this
@@ -335,8 +341,8 @@ FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with thi
   empty, the path answers 404, and the app signs in with its own key instead.
 
 The hub checks each value at start and refuses to start on a wrong one, naming the variable. `docker compose up -d`
-applies a change. The two links reach the web app as `<meta name="fh-app-scheme">` and `<meta name="fh-app-store-url">`
-in its page.
+applies a change. The settings reach the web app as `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">` and
+`<meta name="fh-app-name">` in its page.
 
 Apple's CDN, not the iPhone, fetches the association file, over https, and follows no redirect: the hub answers the
 exact path with `200` and `application/json` itself, and the edge must not redirect it either (a Cloudflare rule that
@@ -350,12 +356,16 @@ The app needs nothing else from the operator. Every hub serves `https://<host>/.
 document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
 anyway, and the two app links), and accepts the app's own session header. People connect the app themselves, through
 an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
-person who lost their passkeys. Where you are signed in lists the app's sessions next to the browsers'.
+person who lost their passkeys (the person's AI connections stay, and the notice they see once afterwards lists them with
+«Отключить все»; while the link is pending, they see a read-only banner). Where you are signed in lists the app's sessions
+next to the browsers'.
 
 **For a demo server only:** `FH_OPERATOR_LINKS=on` adds
 `printf '%s\n' "$TOKEN" | docker compose exec -T hub hub admin issue-link device <person-id>`, a device link made from a
 43-character base64url token you supply (empty input makes a random one), so a demo that is reset every night can hand
-app reviewers the same links again. It prints the link to you only. Leave it `off` (the default) on a real hub.
+app reviewers the same links again. It prints the link to you only. Leave it `off` (the default) on a real hub. Whoever
+holds a token becomes that person: on a demo that is the superadmin, with the superadmin's full role, so **a demo server
+must hold nothing else** (no real family, no real module data).
 
 ## Upgrades
 
@@ -449,6 +459,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_NATIVE_APPS` | empty | the native apps the hub accepts, `;`-separated `<id>:<name>[:<ports>[:<schemes>]]` (see Native apps); empty declares none |
 | `FH_APP_SCHEME` | empty | the iPhone app's custom URI scheme without `://`, e.g. `familyhub`, for "Open in the app" (see The iPhone app) |
 | `FH_APP_STORE_URL` | empty | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner |
+| `FH_APP_NAME` | empty | the iPhone app's name for the web's hint "paste the link only into the … app": 1 to 40 characters, none of `/ : @ < >` |
 | `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 

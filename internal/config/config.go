@@ -72,6 +72,8 @@ type Config struct {
 	AppleAppIDs string `env:"APPLE_APP_IDS"`
 	AppScheme   string `env:"APP_SCHEME"`
 	AppStoreURL string `env:"APP_STORE_URL"`
+	// AppName is the app's name in the web's "paste the link into <name>" hint, 1 to 40 characters without / : @ < >.
+	AppName string `env:"APP_NAME"`
 
 	// TunnelDir holds the cloudflared config and credentials (data/tunnel of the stack), at the same path in the
 	// hub and in the cloudflared container, so the paths inside config.yml work in both.
@@ -91,7 +93,7 @@ type Config struct {
 	modulePool []netip.Prefix
 	// apps is NativeAppList parsed.
 	apps core.NativeApps
-	// appLinks are AppleAppIDs, AppScheme and AppStoreURL checked.
+	// appLinks are AppleAppIDs, AppScheme, AppStoreURL and AppName checked.
 	appLinks core.AppLinks
 }
 
@@ -169,6 +171,9 @@ func (c *Config) check() error {
 	}
 	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(c.AppStoreURL); err != nil {
 		return fmt.Errorf("%sAPP_STORE_URL %w", Prefix, err)
+	}
+	if c.appLinks.Name, err = core.CheckAppName(c.AppName); err != nil {
+		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
 	}
 	if strings.TrimSpace(c.Store.URIFile) == "" {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)

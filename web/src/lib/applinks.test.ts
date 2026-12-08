@@ -18,6 +18,14 @@ describe('readAppLinks', () => {
     })
   })
 
+  it('passes the app name for the hint, and a name alone offers nothing', () => {
+    expect(readAppLinks(page('<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-name" content="AI Family Hub" />'))).toEqual({
+      scheme: 'familyhub',
+      name: 'AI Family Hub',
+    })
+    expect(readAppLinks(page('<meta name="fh-app-name" content="AI Family Hub" />'))).toBeUndefined()
+  })
+
   it('passes nothing without a tag or with an empty one (the mock build, a hub without the app)', () => {
     expect(readAppLinks(page(''))).toBeUndefined()
     expect(readAppLinks(page('<meta name="fh-app-scheme" content="  " /><meta name="fh-app-store-url" content="" />'))).toBeUndefined()

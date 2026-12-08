@@ -114,7 +114,7 @@ func newAuth(p authParams) (*auth.Auth, error) {
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
-		NativeSessions: true, DeviceLinks: true, Apps: Apps, OperatorLinks: operatorLinks,
+		NativeSessions: true, DeviceLinks: true, Recovery: true, Apps: Apps, OperatorLinks: operatorLinks,
 	})
 	if err != nil {
 		return nil, err
@@ -216,10 +216,10 @@ func (r recoveryIssuer) IssueRecovery(ctx context.Context, target, by core.Perso
 // parts).
 func Recovery(a *auth.Auth) gkpeople.RecoveryIssuer { return recoveryIssuer{a} }
 
-// discovery is the gatekeeper's part of the hub's discovery document (/.well-known/family-hub, internal/wellknown):
-// recovery is on, since newPeople gives the people service a RecoveryIssuer.
+// discovery is the gatekeeper's part of the hub's discovery document (/.well-known/family-hub, internal/wellknown). Its
+// recovery flag comes from auth.Options.Recovery, which newAuth sets (and newPeople gives the people service a
+// RecoveryIssuer).
 func discovery(a *auth.Auth) *auth.Discovery {
 	d := a.Discovery()
-	d.Recovery = true
 	return &d
 }
