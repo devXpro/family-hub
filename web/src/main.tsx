@@ -4,20 +4,24 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/index.css'
 import { App } from './App'
-import en from './i18n/en.json'
-import ru from './i18n/ru.json'
-import { startLanguage } from './lib/lang'
+import { strings } from './i18n'
+import { enabledLanguages, startLanguage } from './lib/lang'
 
 // The brand: core.Brand.CSRFHeader of the Go side, the localStorage prefix ("fh.theme", "fh.lang", as public/theme.js
-// reads them) and the app icon's glyph; Family Hub's strings go on top of the package's. configure() also applies
-// the saved appearance.
-configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
+// reads them) and the app icon's glyph; Family Hub's strings go on top of the package's. The languages on offer are
+// lib/languages.ts's one list (a dev override turns all 14 on). configure() also applies the saved appearance, and its
+// promise resolves once the starting language is loaded, so the first render is already in it.
+await configure({
+  brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart },
+  strings,
+  languages: enabledLanguages(),
+})
 
 // The language before the first render: a choice made in Семья → Язык, else the phone's, read as lib/lang.ts says (an
-// iPhone home-screen app reports English whatever the phone speaks). Not saved: it is no choice.
+// iPhone home-screen app reports English whatever the phone speaks). Not saved: it is no choice. i18next sets
+// <html lang> and <html dir> when the language is there.
 const lang = startLanguage()
-if (i18n.language !== lang) void i18n.changeLanguage(lang)
-document.documentElement.lang = lang
+if (i18n.language !== lang) await i18n.changeLanguage(lang)
 
 // The mock API runs only in `--mode mock` builds; MODE is a build-time constant, so production drops this branch.
 if (import.meta.env.MODE === 'mock') {

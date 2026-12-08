@@ -37,7 +37,7 @@ export function AllowlistPage() {
         <Section footer={<Footer />}>
           {patterns.map((p) => {
             const e = parseEntry(p)
-            return <Row key={p} title={e.repo} titleClassName="font-mono text-[15px]" subtitle={<Refs entry={e} />} />
+            return <Row key={p} title={<span dir="ltr">{e.repo}</span>} titleClassName="font-mono text-[15px]" subtitle={<Refs entry={e} />} />
           })}
         </Section>
       )}
@@ -53,7 +53,7 @@ function Refs({ entry: e }: { entry: Entry }) {
         <span className="inline-flex flex-wrap items-center gap-1.5">
           <span>{t('allowlist.refs')}</span>
           {e.refs.map((r) => (
-            <span key={r} className="rounded-sm bg-fill px-1.5 font-mono text-[13px] leading-5 text-label">
+            <span key={r} dir="ltr" className="rounded-sm bg-fill px-1.5 font-mono text-[13px] leading-5 text-label">
               {r}
             </span>
           ))}

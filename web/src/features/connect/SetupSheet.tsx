@@ -6,6 +6,7 @@ import {
   CardDivider,
   ErrorState,
   errorText,
+  inlineSign,
   label,
   quote,
   Row,
@@ -191,7 +192,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
       }}
     >
       <p className="mb-5 px-1 type-subheadline text-label-2">{t('setup.text')}</p>
-      <motion.div initial={slide ? { opacity: 0, x: 24 * slide } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
+      <motion.div initial={slide ? { opacity: 0, x: 24 * slide * inlineSign() } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
         {at && (
           <div className="mb-5 px-1">
             <p className="type-footnote font-semibold text-label-2">{t('setup.step', { n: at.index + 1, total: at.total })}</p>

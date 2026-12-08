@@ -5,6 +5,7 @@ import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { InstallModule, ServiceDetail, ServiceEnd, ServiceSetup, ServiceStatus } from '@/features/connect/slots'
 import { adminBadge } from '@/lib/alerts'
+import { readAppLinks } from '@/lib/applinks'
 import { qk, useAlerts } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
@@ -35,6 +36,10 @@ const routes: RouteObject[] = [
   admin('admin/audit', 'AdminAudit', { page: 'admin/audit', tab: 'admin', depth: 1 }),
   admin('admin/alerts', 'AdminAlerts', { page: 'admin/alerts', tab: 'admin', depth: 1 }),
 ]
+
+// The iPhone app's settings, from the meta tags the hub writes into index.html; none without the app (and in the mock
+// build), and then the package shows nothing about an app.
+const appLinks = readAppLinks()
 
 const connect: ConnectSlots = {
   Badge: ServiceStatus,
@@ -79,6 +84,7 @@ export function App() {
       useBadges={useBadges}
       connect={connect}
       setupDoneTo="/admin"
+      {...(appLinks && { appLinks })}
     />
   )
 }

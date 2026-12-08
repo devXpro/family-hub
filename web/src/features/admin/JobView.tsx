@@ -78,7 +78,7 @@ export function JobView({ jobId, doneText, onEnd }: { jobId: string; doneText: s
       {j.log_tail && (
         <div className="mt-5">
           <Disclosure label={t('job.log')} defaultOpen={j.state === 'failed'}>
-            <pre className="max-h-64 overflow-auto rounded-md bg-fill p-3 font-mono text-[12px] leading-4 break-words whitespace-pre-wrap text-label-2">
+            <pre dir="ltr" className="max-h-64 overflow-auto rounded-md bg-fill p-3 font-mono text-[12px] leading-4 break-words whitespace-pre-wrap text-label-2">
               {j.log_tail}
             </pre>
           </Disclosure>

@@ -169,17 +169,17 @@ export function ModulePage() {
           subtitle={
             github ? (
               <a href={github} target="_blank" rel="noreferrer noopener" className="inline-flex max-w-full items-center gap-1 text-accent-text hover:underline">
-                <span className="truncate font-mono text-[14px]">{m.repo}</span>
+                <span dir="ltr" className="truncate font-mono text-[14px]">{m.repo}</span>
                 <ExternalLink aria-hidden className="size-3.5 shrink-0" />
               </a>
             ) : (
-              <span className="font-mono text-[14px]">{m.repo}</span>
+              <span dir="ltr" className="font-mono text-[14px]">{m.repo}</span>
             )
           }
         />
         {/* A module deployed from a folder by an earlier version runs from it until its next update, which builds the root. */}
-        {m.path && <Row title={t('module.path')} trailing={<span className="truncate font-mono text-[15px]">{m.path}</span>} />}
-        <Row title={t('module.commit')} trailing={<span className="font-mono text-[15px]">{shortCommit(m.commit)}</span>} />
+        {m.path && <Row title={t('module.path')} trailing={<span dir="ltr" className="truncate font-mono text-[15px]">{m.path}</span>} />}
+        <Row title={t('module.commit')} trailing={<span dir="ltr" className="font-mono text-[15px]">{shortCommit(m.commit)}</span>} />
         <Row title={t('module.deployed')} trailing={<span className="truncate">{fmtRelative(m.deployed_at, lang, now)}</span>} />
       </Section>
 
@@ -332,7 +332,7 @@ function AlertRows({ alerts }: { alerts: ModuleAlerts }) {
           key={a.account}
           iconInset
           leading={<IconTile icon={TriangleAlert} color="red" />}
-          title={a.account}
+          title={<span dir="ltr">{a.account}</span>}
           titleClassName="font-mono text-[15px]"
           subtitle={t('alerts.since', { time: fmtDateTime(a.since, lang) })}
         />

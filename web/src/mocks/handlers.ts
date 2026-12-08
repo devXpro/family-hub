@@ -3,10 +3,10 @@
 // marks, step-up, invites that expire and are used once, one-time consent transactions, and deployer jobs that
 // move step by step.
 
-import type { AdminAccount, AuditEntry, Connection, ConsentTxn, Me, Passkey, Session } from '@devxpro/mcp-gatekeeper-ui'
+import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
-import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MJob, type MockState, type MPerson, type Scenario } from './data'
+import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
 import { personalPut, sealedForm, sealingKey, signOut } from './personal'
 
@@ -94,7 +94,18 @@ function me(v: MPerson): Me {
     person: { id: v.id, name: v.name, role: v.role, superadmin: v.superadmin },
     account: { id: v.account, name: a?.name ?? '' },
     step_up_until: db.stepUpUntil > Date.now() ? new Date(db.stepUpUntil).toISOString() : null,
+    ...(v.notice ? { recovery_notice: v.notice } : {}),
   }
+}
+
+const pending = (i: MInvite) => !i.used && new Date(i.expires_at).getTime() > Date.now()
+
+/** liveRecovery is the person's live recovery link, as member rows show it (never its URL). */
+function liveRecovery(personId: string): RecoveryLink | null {
+  const inv = db.invites.find((i) => i.kind === 'recovery' && i.person === personId && pending(i))
+  if (!inv) return null
+  const by = db.people.find((p) => p.id === inv.issued_by)
+  return { id: inv.id, created_at: inv.created_at ?? nowIso(), expires_at: inv.expires_at, created_by: { id: by?.id ?? '', name: by?.name ?? '' } }
 }
 
 function visibleTo(accountId: string) {
@@ -183,7 +194,15 @@ function account(accountId: string): FHAccount {
     name: a?.name ?? '',
     members: db.people
       .filter((p) => p.account === accountId)
-      .map((p) => ({ id: p.id, name: p.name, role: p.role, joined_at: p.joined_at, you: p.id === v?.id })),
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        joined_at: p.joined_at,
+        you: p.id === v?.id,
+        // people.Options.Recovery: an owner's view of the others carries the live link, or null (never on their own row).
+        ...(v?.role === 'owner' && p.id !== v.id ? { recovery: liveRecovery(p.id) } : {}),
+      })),
     invites: db.invites
       .filter((i) => i.account === accountId && i.kind === 'member' && !i.used && new Date(i.expires_at).getTime() > Date.now())
       .map((i) => ({ id: i.id, name: i.name, expires_at: i.expires_at })),
@@ -458,10 +477,20 @@ export const handlers = [
     const g = guard(request, { session: false })
     if (g) return g
     const { token } = await body<{ token?: string }>(request)
-    const inv = db.invites.find((i) => i.token === token && !i.used && new Date(i.expires_at).getTime() > Date.now())
+    const inv = db.invites.find((i) => i.token === token && pending(i))
     if (!inv) return fail(404, 'not_found', 'invalid or expired token')
-    const accountName = inv.account ? db.accounts.find((a) => a.id === inv.account)?.name : undefined
-    return HttpResponse.json({ kind: inv.kind, name: inv.name, ...(accountName ? { account_name: accountName } : {}) })
+    // A device or recovery link is a person's: the name is theirs, today's, and a recovery link says who made it.
+    const owner = inv.person ? db.people.find((p) => p.id === inv.person) : undefined
+    if (inv.person && !owner) return fail(404, 'not_found', 'invalid or expired token')
+    const issuer = inv.kind === 'recovery' ? db.people.find((p) => p.id === inv.issued_by) : undefined
+    const accountId = inv.account ?? owner?.account
+    const accountName = accountId ? db.accounts.find((a) => a.id === accountId)?.name : undefined
+    return HttpResponse.json({
+      kind: inv.kind,
+      name: owner?.name ?? inv.name,
+      ...(accountName ? { account_name: accountName } : {}),
+      ...(issuer ? { issued_by: issuer.name } : {}),
+    })
   }),
 
   http.post('/api/auth/register/begin', async ({ request }) => {
@@ -469,13 +498,17 @@ export const handlers = [
     const g = guard(request, { session: false })
     if (g) return g
     const b = await body<{ token?: string; name?: string; account_name?: string }>(request)
-    const inv = db.invites.find((i) => i.token === b.token && !i.used && new Date(i.expires_at).getTime() > Date.now())
+    const inv = db.invites.find((i) => i.token === b.token && pending(i))
     if (!inv) return fail(404, 'not_found', 'invalid or expired token')
-    if (!b.name?.trim()) return fail(400, 'invalid', 'name is required')
-    if (inv.kind !== 'member' && !b.account_name?.trim()) return fail(400, 'invalid', 'account_name is required')
-    db.pending = { token: inv.token, name: b.name.trim(), account_name: b.account_name?.trim() }
+    // A device or recovery link belongs to a person who exists: the token alone, no name.
+    const owner = inv.person ? db.people.find((p) => p.id === inv.person) : undefined
+    if (inv.person && !owner) return fail(404, 'not_found', 'invalid or expired token')
+    if (!owner && !b.name?.trim()) return fail(400, 'invalid', 'name is required')
+    if (!owner && inv.kind !== 'member' && !b.account_name?.trim()) return fail(400, 'invalid', 'account_name is required')
+    const name = owner?.name ?? (b.name ?? '').trim()
+    db.pending = { token: inv.token, name, account_name: b.account_name?.trim() }
     save()
-    return HttpResponse.json({ options: creationOptions(b.name.trim()) })
+    return HttpResponse.json({ options: creationOptions(name) })
   }),
 
   http.post('/api/auth/register/finish', async ({ request }) => {
@@ -485,6 +518,28 @@ export const handlers = [
     const p = db.pending
     const inv = p && db.invites.find((i) => i.token === p.token && !i.used)
     if (!p || !inv) return fail(404, 'not_found', 'invalid or expired token')
+    const owner = inv.person ? db.people.find((x) => x.id === inv.person) : undefined
+    if (owner) {
+      // A device link adds a passkey of this device to the person. A recovery link replaces them all: the old passkeys,
+      // sessions and pending device links go, and the person sees the notice once.
+      const device = inv.kind === 'device'
+      if (!device) {
+        db.passkeys = db.passkeys.filter((k) => k.person !== owner.id)
+        db.sessions = (db.sessions ?? []).filter((s) => s.person !== owner.id)
+        db.invites = db.invites.filter((i) => !(i.kind === 'device' && i.person === owner.id))
+        const by = db.people.find((x) => x.id === inv.issued_by)
+        owner.notice = { at: nowIso(), by: { id: by?.id ?? '', name: by?.name ?? '' } }
+      }
+      db.passkeys.push({ id: `pk_${rand()}`, person: owner.id, name: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Mac', created_at: nowIso(), last_used_at: nowIso() })
+      inv.used = true
+      db.pending = undefined
+      db.session = owner.id
+      db.stepUpUntil = Date.now() + STEP_UP_MS
+      audit(device ? 'auth.device' : 'auth.recover', { account: owner.account })
+      save()
+      const m = me(owner)
+      return HttpResponse.json({ person: m.person, account: m.account })
+    }
     let accountId = inv.account
     if (inv.kind === 'setup') {
       accountId = `acc_${rand()}`
@@ -668,6 +723,57 @@ export const handlers = [
     return noContent()
   }),
 
+  // «Подключить устройство» (auth.Options.DeviceLinks): the person's pending links, one-time links of at most 24 hours.
+  http.get('/api/me/device-links', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request)
+    if (g) return g
+    const list: DeviceLink[] = db.invites
+      .filter((i) => i.kind === 'device' && i.person === db.session && pending(i))
+      .map((i) => ({ id: i.id, created_at: i.created_at ?? nowIso(), expires_at: i.expires_at }))
+    return HttpResponse.json(list)
+  }),
+
+  http.post('/api/me/device-links', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    if (db.invites.filter((i) => i.kind === 'device' && i.person === v.id && pending(i)).length >= 5) {
+      return fail(409, 'conflict', 'five device links are pending already')
+    }
+    const token = rand(24)
+    const inv: MInvite = { id: `inv_${rand()}`, token, kind: 'device', person: v.id, name: v.name, created_at: nowIso(), expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() }
+    db.invites.push(inv)
+    audit('auth.device-link.create', { account: v.account })
+    save()
+    const made: CreatedDeviceLink = { id: inv.id, url: `${window.location.origin}/join#t=${token}`, expires_at: inv.expires_at }
+    return HttpResponse.json(made, { status: 201 })
+  }),
+
+  http.delete('/api/me/device-links/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const inv = db.invites.find((i) => i.id === params.id && i.kind === 'device' && i.person === db.session && pending(i))
+    if (!inv) return fail(404, 'not_found', 'no such device link')
+    db.invites = db.invites.filter((i) => i !== inv)
+    audit('auth.device-link.revoke', { account: viewer()?.account })
+    save()
+    return noContent()
+  }),
+
+  // The notice «Доступ восстановлен» is acknowledged.
+  http.delete('/api/me/recovery-notice', async ({ request }) => {
+    await delay(ms(100))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    v.notice = undefined
+    save()
+    return noContent()
+  }),
+
   // ------------------------------------------------ consent
   http.get('/api/oauth/txn/:txn', async ({ request, params }) => {
     await delay(ms(300))
@@ -773,8 +879,53 @@ export const handlers = [
     db.grants = db.grants.filter((x) => x.person !== p.id)
     db.passkeys = db.passkeys.filter((x) => x.person !== p.id)
     db.sessions = (db.sessions ?? []).filter((x) => x.person !== p.id)
+    db.invites = db.invites.filter((x) => x.person !== p.id)
     db.personal = (db.personal ?? []).filter((x) => x.person !== p.id)
     audit('account.member.remove', { account: v.account, target: p.name })
+    save()
+    return noContent()
+  }),
+
+  // «Восстановить доступ» (people.Options.Recovery): an owner makes a one-time link for another person of the family;
+  // it replaces the person's live link, and redeeming it replaces their passkeys.
+  http.post('/api/account/members/:id/recovery', async ({ request, params }) => {
+    await delay(ms(300))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const p = db.people.find((x) => x.id === params.id && x.account === v.account)
+    if (!p) return fail(404, 'not_found', 'no such member')
+    if (p.id === v.id) return fail(403, 'recovery_refused', 'you cannot restore your own access')
+    db.invites = db.invites.filter((i) => !(i.kind === 'recovery' && i.person === p.id))
+    const token = rand(24)
+    const inv: MInvite = {
+      id: `inv_${rand()}`,
+      token,
+      kind: 'recovery',
+      account: v.account,
+      person: p.id,
+      name: p.name,
+      issued_by: v.id,
+      created_at: nowIso(),
+      expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+    }
+    db.invites.push(inv)
+    audit('account.recovery.create', { account: v.account, target: p.name })
+    save()
+    const made: CreatedRecovery = { id: inv.id, url: `${window.location.origin}/join#t=${token}`, expires_at: inv.expires_at, person: { id: p.id, name: p.name } }
+    return HttpResponse.json(made, { status: 201 })
+  }),
+
+  http.delete('/api/account/members/:id/recovery', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { owner: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const p = db.people.find((x) => x.id === params.id && x.account === v.account)
+    const inv = p && db.invites.find((i) => i.kind === 'recovery' && i.person === p.id && pending(i))
+    if (!p || !inv) return fail(404, 'not_found', 'no live recovery link')
+    db.invites = db.invites.filter((i) => i !== inv)
+    audit('account.recovery.revoke', { account: v.account, target: p.name })
     save()
     return noContent()
   }),
@@ -935,7 +1086,7 @@ export const handlers = [
     db.grants = db.grants.filter((x) => x.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
     db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)
-    db.invites = db.invites.filter((x) => x.account !== a.id)
+    db.invites = db.invites.filter((x) => x.account !== a.id && !(x.person && people.includes(x.person)))
     db.audit = db.audit.filter((x) => x.account !== a.id)
     db.audit.unshift({ id: auditId(), at: nowIso(), action: 'account.delete', target: a.id })
     db.session = null

@@ -222,8 +222,11 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in). No hub and no network are needed
-after `npm ci`. Node 22 or later. Once:
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in). The mock also holds the one-time links
+of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
+passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
+routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
+needed after `npm ci`. Node 22 or later. Once:
 
 ```sh
 npm --prefix web ci
@@ -231,7 +234,9 @@ npx --prefix web playwright install chromium
 ```
 
 - **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
-  admin pages, key and plural parity of the RU and EN strings, sealing (`src/lib/sealed.test.ts`: a value sealed with
+  admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; the 12 other than RU and EN may
+  be empty), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
+  hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
   limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
@@ -246,13 +251,18 @@ npx --prefix web playwright install chromium
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
   bare card through the gatekeeper UI's `Resource.listed`),
   resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
-  after a step-up, «Выйти на других устройствах»), admin stop and visibility, the allowlist, a member kept out of the
-  admin, the language switch, module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
+  after a step-up, «Выйти на других устройствах»), device links (step-up, QR code, withdrawing, the limit of five),
+  recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
+  shown once), the join pages for device and recovery links, the app links from the hub's meta tags (the test adds the
+  tags to the page it is served), admin stop and visibility, the allowlist, a member kept out of the
+  admin, the language switch, the two languages on offer and the dev override that offers 14 (Arabic: `dir="rtl"`, the
+  sidebar on the right), module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
   hub's tile for a module without one, in dark and light), and axe (WCAG 2.1 AA) on the main screens in dark and
   light. It serves the mock build on port 4175, one run at a time. With `FH_SHOTS_DIR=<dir>` the icon test also saves
   full-page pictures of /connect (`e2e-connect-dark.png`, `e2e-connect-light.png`) there for a look by eye.
 - By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
-  passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`.
+  passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`. `localStorage['fh.languages'] = 'all'`
+  turns on all 14 languages (not in a production build): set `fh.lang` to `ar` for right to left.
 
 `internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
 sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.

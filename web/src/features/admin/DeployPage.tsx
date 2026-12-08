@@ -5,6 +5,7 @@ import {
   ErrorState,
   errorText,
   fade,
+  inlineSign,
   label,
   Page,
   quote,
@@ -71,7 +72,7 @@ export function DeployPage() {
   return (
     <Page title={title} back={current ? { to: `/admin/modules/${encodeURIComponent(current.id)}`, label: current.name } : { to: '/admin', label: t('tab.admin') }}>
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={waiting ? 'waiting' : step.kind} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={spring.smooth}>
+        <motion.div key={waiting ? 'waiting' : step.kind} initial={{ opacity: 0, x: 16 * inlineSign() }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={spring.smooth}>
           {waiting && <Skeleton className="h-48 w-full rounded-lg" />}
           {!waiting && step.kind === 'source' && (
             <SourceForm initial={step.source ?? (current ? { repo: current.repo, ref: 'main' } : undefined)} onPlan={(source) => go({ kind: 'plan', source })} />
@@ -276,7 +277,7 @@ export function PlanView({
           <ModuleTile id={m.id} size="lg" />
         </motion.span>
         <h2 className="mt-3 type-title-2">{m.name || m.id}</h2>
-        <p className="mt-0.5 font-mono text-[13px] text-label-2">
+        <p dir="ltr" className="mt-0.5 font-mono text-[13px] text-label-2">
           {m.id} · v{m.version}
         </p>
         {m.description && <p className="mt-2 max-w-sm type-subheadline text-label-2">{m.description}</p>}
@@ -293,7 +294,7 @@ export function PlanView({
                 x.fatal ? <CircleX aria-hidden className="mx-[3px] size-6 text-danger" /> : <TriangleAlert aria-hidden className="mx-[3px] size-6 text-warning" />
               }
               title={x.message}
-              subtitle={<span className="font-mono text-[12px]">{x.code}</span>}
+              subtitle={<span dir="ltr" className="font-mono text-[12px]">{x.code}</span>}
             />
           ))}
         </Section>
@@ -302,7 +303,7 @@ export function PlanView({
       <Section header={t('deploy.inside')} className="mt-8">
         <Row
           title={t('deploy.commit')}
-          trailing={<span className="font-mono text-[15px]">{shortCommit(p.commit)}</span>}
+          trailing={<span dir="ltr" className="font-mono text-[15px]">{shortCommit(p.commit)}</span>}
         />
         <Row title={t('deploy.tools')} subtitle={t('deploy.tools.split', { reads, writes })} trailing={<span className="tabular-nums">{(m.tools ?? []).length}</span>} />
         <Fact title={t('deploy.storage')}>
@@ -361,11 +362,11 @@ export function PlanView({
 function FromTo({ from, to, fromCommit, toCommit }: { from: string; to: string; fromCommit: string; toCommit: string }) {
   return (
     <div className="mt-4">
-      <p className="type-headline">
+      <p dir="ltr" className="type-headline">
         {from} → {to}
       </p>
       {(from !== fromCommit || to !== toCommit) && (
-        <p className="mt-0.5 font-mono text-[13px] text-label-2">
+        <p dir="ltr" className="mt-0.5 font-mono text-[13px] text-label-2">
           {fromCommit} → {toCommit}
         </p>
       )}
@@ -382,7 +383,7 @@ function Installed({ name, commit }: { name: string; commit: string }) {
         <CircleCheck aria-hidden className="size-5 text-success" />
         {t('deploy.installed')}
       </p>
-      <p className="font-mono text-[13px] text-label-2">{name === commit ? commit : `${name} · ${commit}`}</p>
+      <p dir="ltr" className="font-mono text-[13px] text-label-2">{name === commit ? commit : `${name} · ${commit}`}</p>
     </div>
   )
 }
@@ -400,7 +401,7 @@ function Planning({ source }: { source: Source }) {
     <div className="flex flex-col items-center gap-4 pt-10 pb-6 text-center" role="status">
       <Spinner size="lg" />
       <p className="type-headline">{t('deploy.planning')}</p>
-      <p className="font-mono text-[13px] text-label-2">
+      <p dir="ltr" className="font-mono text-[13px] text-label-2">
         {source.repo}@{source.ref}
       </p>
       <p className="type-footnote text-label-2 tabular-nums" aria-live="off">

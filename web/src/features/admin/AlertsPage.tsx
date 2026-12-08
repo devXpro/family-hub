@@ -66,7 +66,7 @@ export function AlertsPage() {
           iconInset
           leading={<IconTile icon={Send} color="blue" />}
           title={t('telegram.title')}
-          trailing={<RowValue className="font-mono">{ready ? telegram.data?.chat_id : t('alerts.telegram.off')}</RowValue>}
+          trailing={<RowValue className="font-mono">{ready ? <span dir="ltr">{telegram.data?.chat_id}</span> : t('alerts.telegram.off')}</RowValue>}
           chevron
         />
         <Row
@@ -99,7 +99,7 @@ export function AlertsPage() {
               subtitle={
                 <span className="inline-flex items-center gap-1.5">
                   <StatusDot tone="danger" />
-                  <span className={a.account ? 'font-mono' : undefined}>{a.account ?? t('alerts.down')}</span>
+                  <span className={a.account ? 'font-mono' : undefined} dir={a.account ? 'ltr' : undefined}>{a.account ?? t('alerts.down')}</span>
                   <span>· {t('alerts.since', { time: fmtDateTime(a.since, lang) })}</span>
                 </span>
               }

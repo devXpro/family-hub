@@ -63,7 +63,7 @@ export function KeptModules() {
             onClick={() => setOpen(k.id)}
             className="min-h-[68px] [--row-inset:72px]"
             leading={<ModuleTile id={k.id} size="md" />}
-            title={<span className="font-mono">{k.id}</span>}
+            title={<span dir="ltr" className="font-mono">{k.id}</span>}
             subtitle={
               <span className="inline-flex items-center gap-1.5">
                 <StatusDot tone="warning" />

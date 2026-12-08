@@ -34,6 +34,8 @@ export interface MPerson {
   role: Role
   superadmin: boolean
   joined_at: string
+  /** the notice «Доступ восстановлен», until GET /api/me shows it once and it is acknowledged */
+  notice?: { at: string; by: { id: string; name: string } }
 }
 
 export interface MInvite {
@@ -44,6 +46,11 @@ export interface MInvite {
   name: string
   expires_at: string
   used?: boolean
+  /** a device or recovery link belongs to a person who exists */
+  person?: string
+  /** a recovery link: the person who made it */
+  issued_by?: string
+  created_at?: string
 }
 
 export interface MModule {
@@ -366,6 +373,10 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
     invites: [
       { id: 'inv_grandma', token: 'member-ok', kind: 'member', account: fam, name: 'Бабушка', expires_at: ahead(20 * H) },
       { id: 'inv_anna', token: 'owner-ok', kind: 'owner', account: nowak, name: 'Анна', expires_at: ahead(22 * H) },
+      // The one-time links of docs/NATIVE.md: Alice's pending device link (passkeys page), and Bob's recovery link that
+      // Alice made (his row on /account). Neither is a family invite: they have their own routes.
+      { id: 'inv_device_alice', token: 'device-ok', kind: 'device', person: 'per_alice', name: 'Алиса', created_at: ago(4 * H), expires_at: ahead(20 * H) },
+      { id: 'inv_recovery_bob', token: 'recovery-ok', kind: 'recovery', account: fam, person: 'per_bob', name: 'Боб', issued_by: 'per_alice', created_at: ago(2 * H), expires_at: ahead(22 * H) },
     ],
     modules: [
       {

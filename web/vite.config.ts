@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import { msw } from 'msw/vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
+import { ALL_LANGUAGES, ENABLED_LANGUAGES } from './src/lib/languages.ts'
 
 // The production CSP lives with the Go handler that sends it (internal/web/csp.txt); the mock preview sends the same
 // one, so the browser tests run under the real policy. The one difference: production registers no worker
@@ -26,13 +27,26 @@ function keepGitkeep(): Plugin {
   }
 }
 
+// languageMeta writes the languages the hub offers into index.html (src/lib/languages.ts), where public/theme.js reads
+// them before the first paint, so the bundle and the pre-paint script cannot disagree. Outside a production build the
+// list of all of them follows, for the dev override (localStorage fh.languages = all).
+function languageMeta(mode: string): Plugin {
+  return {
+    name: 'family-hub-language-meta',
+    transformIndexHtml() {
+      const tag = (name: string, list: readonly string[]) => ({ tag: 'meta', attrs: { name, content: list.join(',') }, injectTo: 'head-prepend' as const })
+      return [tag('fh-languages', ENABLED_LANGUAGES), ...(mode === 'production' ? [] : [tag('fh-languages-dev', ALL_LANGUAGES)])]
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const mock = mode === 'mock'
   return {
     // The SPA lives at the root of the hub; Vite's SPA fallback serves index.html for its routes.
     base: '/',
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    plugins: [react(), tailwindcss(), mock && msw({ mode: 'worker-only' }), !mock && keepGitkeep()],
+    plugins: [react(), tailwindcss(), languageMeta(mode), mock && msw({ mode: 'worker-only' }), !mock && keepGitkeep()],
     build: {
       outDir: mock ? '.mock-dist' : outDir,
       emptyOutDir: true,

@@ -4,7 +4,8 @@ import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCard
 
 // Smoke tests against the mock API: the first
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
-// and signing out of one that is switched off or hidden,
+// and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links and the
+// join pages for both, the iPhone app's links (the hub's meta tags), the languages on offer and right to left,
 // «Удалить всё» and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
@@ -249,6 +250,76 @@ test('sessions and passkeys: sign out other devices, and removing a passkey says
   await csp.expectClean()
 })
 
+test('the account page counts where you are signed in and opens the list', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/account')
+  // This browser and the two sessions of Alice's iPhone.
+  const row = page.getByRole('link', { name: /Где выполнен вход/ })
+  await expect(row).toContainText('3')
+  await row.click()
+  await expect(page).toHaveURL(/\/account\/sessions$/)
+  await expect(page.getByRole('heading', { name: 'Где выполнен вход', level: 1 })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('device links: step-up, the one-time link with its QR code, a pending one withdrawn; the mock has no app', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account/passkeys')
+  // Alice has one link waiting already.
+  await expect(page.getByText('Ждут подключения')).toBeVisible()
+  const pending = page.getByRole('button', { name: /^Отозвать ссылку для устройства, которая истекает/ })
+  await expect(pending).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Подключить устройство' }).click()
+  await expect(stepUpDialog(page).getByText('Чтобы подключить устройство, нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Подключить устройство' })
+  await expect(sheet.getByRole('img', { name: 'QR-код для устройства' })).toBeVisible()
+  await expect(sheet.locator('code')).toContainText('/join#t=')
+  await expect(sheet.getByText('Ссылка одноразовая: кто её откроет, тот войдёт как Алиса.')).toBeVisible()
+  // The hub is not told about an app (no meta tags in the mock page): nothing about one shows.
+  await expect(sheet.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(sheet.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Готово' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(pending).toHaveCount(2)
+
+  // Withdrawing needs no step-up.
+  const withdrawn = page.waitForRequest((r) => /\/api\/me\/device-links\/inv_/.test(r.url()) && r.method() === 'DELETE')
+  await pending.first().click()
+  expect((await withdrawn).headers()['x-family-hub']).toBe('1')
+  await expect(toast(page, 'Ссылка для устройства отозвана')).toHaveCount(1)
+  await expect(pending).toHaveCount(1)
+  await csp.expectClean()
+})
+
+test('device links: the sixth pending link is refused and explained', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account/passkeys')
+  const pending = page.getByRole('button', { name: /^Отозвать ссылку для устройства, которая истекает/ })
+  await expect(pending).toHaveCount(1)
+  for (let n = 2; n <= 5; n++) {
+    await page.getByRole('button', { name: 'Подключить устройство' }).click()
+    if (n === 2) await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Подключить устройство' })
+    await expect(sheet.getByRole('img', { name: 'QR-код для устройства' })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Готово' }).click()
+    await expect(sheet).toBeHidden()
+    await expect(pending).toHaveCount(n)
+  }
+  await page.getByRole('button', { name: 'Подключить устройство' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Подключить устройство' })
+  await expect(sheet.getByText('Уже ждут пять ссылок для устройств. Сначала отзовите одну из них.')).toBeVisible()
+  // The sheet's own «Закрыть» is the last of the two (the first is the round one in its header).
+  await sheet.getByRole('button', { name: 'Закрыть' }).last().click()
+  await expect(pending).toHaveCount(5)
+  await csp.expectClean()
+})
+
 test('connections: only OAuth grants are listed; a member ends her own connection', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect')
@@ -327,6 +398,46 @@ async function expectIcon(scope: Page | Locator, id: string) {
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0))).toBeGreaterThan(0)
   return img
 }
+
+test('the language page offers Russian and English only, and the hub says so in <html>', async ({ page }) => {
+  await open(page, '/account/language')
+  await expect(page.getByRole('radio')).toHaveText([/Русский/, /English/])
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  // A saved language the hub does not offer is not used.
+  await page.evaluate(() => localStorage.setItem('fh.lang', 'ar'))
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+})
+
+test('the dev override offers all 14 languages; Arabic turns the page right to left and stays so', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await page.addInitScript(() => localStorage.setItem('fh.languages', 'all'))
+  await open(page, '/account/language')
+  await expect(page.getByRole('radio')).toHaveCount(14)
+  await expect(page.getByRole('radio', { name: 'Українська' })).toBeVisible()
+  await page.getByRole('radio', { name: 'العربية' }).click()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('lang', 'ar')
+  await expect(html).toHaveAttribute('dir', 'rtl')
+  // The choice is saved, and the next page load is right to left from the start.
+  await page.reload()
+  await expect(html).toHaveAttribute('lang', 'ar')
+  await expect(html).toHaveAttribute('dir', 'rtl')
+
+  // The hub's own pages mirror: on a desktop the sidebar moves to the right edge.
+  await page.goto('/admin')
+  const nav = page.getByRole('navigation').first()
+  await expect(nav).toBeVisible()
+  const box = await nav.boundingBox()
+  expect(box && box.x > 640).toBe(true)
+  // Switching back to Russian turns it round.
+  await page.goto('/account/language')
+  await page.getByRole('radio', { name: 'Русский' }).click()
+  await expect(html).toHaveAttribute('dir', 'ltr')
+  await csp.expectClean()
+})
 
 for (const theme of ['dark', 'light'] as const) {
   test(`module icons: a module's own icon.png on its tile, the hub tile without one (${theme})`, async ({ page }) => {
@@ -417,6 +528,156 @@ test('invite someone: step-up, then the link and its QR code', async ({ page }) 
   await expect(sheet).toBeHidden()
   await expect(page.getByRole('button', { name: /^Дедушка/ })).toBeVisible()
   await csp.expectClean()
+})
+
+test('recovery: the owner withdraws a live link, makes a new one after a step-up and withdraws that too', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account')
+  // Bob has a live link that Alice made; Alice's own row has none, and offers none.
+  const bobsLink = page.getByRole('button', { name: 'Отозвать ссылку восстановления: Боб' })
+  await expect(bobsLink).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Отозвать ссылку восстановления/ })).toHaveCount(1)
+  await expect(page.getByText(/Ссылка восстановления · истекает/)).toBeVisible()
+
+  // The person's sheet: the live link and «Восстановить доступ».
+  await page.getByRole('button', { name: /^Боб/ }).click()
+  const person = page.getByRole('dialog', { name: 'Боб' })
+  await expect(person.getByText('Ссылка восстановления', { exact: true })).toBeVisible()
+  await person.getByRole('button', { name: 'Восстановить доступ' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Восстановить доступ' })
+  await expect(sheet.getByText('Ссылка уже есть: истекает', { exact: false })).toBeVisible()
+  await expect(sheet.getByText('Боб: все старые ключи входа и сеансы удалятся на всех устройствах.')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Создать новую ссылку' }).click()
+  await expect(stepUpDialog(page).getByText('Чтобы восстановить доступ (Боб), нужен Face ID или Touch ID.')).toBeVisible()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(sheet.getByRole('img', { name: 'QR-код ссылки восстановления' })).toBeVisible()
+  await expect(sheet.locator('code')).toContainText('/join#t=')
+  await expect(sheet.getByText('Ссылка одноразовая. Передайте её лично: кто её откроет, тот войдёт как Боб.')).toBeVisible()
+
+  // «Отозвать ссылку» withdraws it; the sheet closes and the row has no link any more.
+  await sheet.getByRole('button', { name: 'Отозвать ссылку' }).click()
+  await expect(toast(page, 'Ссылка восстановления отозвана')).toHaveCount(1)
+  await expect(sheet).toBeHidden()
+  await expect(page.getByRole('button', { name: /^Отозвать ссылку восстановления/ })).toHaveCount(0)
+
+  // Without a live link the sheet offers to make one, and nothing to withdraw.
+  await page.getByRole('button', { name: /^Боб/ }).click()
+  await page.getByRole('dialog', { name: 'Боб' }).getByRole('button', { name: 'Восстановить доступ' }).click()
+  await expect(sheet.getByRole('button', { name: 'Создать ссылку восстановления' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Отозвать ссылку' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('recovery: the live link on the row is withdrawn with one tap', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/account')
+  const revoked = page.waitForRequest((r) => /\/api\/account\/members\/per_bob\/recovery$/.test(r.url()) && r.method() === 'DELETE')
+  await page.getByRole('button', { name: 'Отозвать ссылку восстановления: Боб' }).click()
+  expect((await revoked).headers()['x-family-hub']).toBe('1')
+  await expect(toast(page, 'Ссылка восстановления отозвана')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /^Отозвать ссылку восстановления/ })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('recovery: a member never sees it on anyone', async ({ page }) => {
+  await open(page, '/account', 'member')
+  await expect(page.getByRole('heading', { name: 'Семья', level: 1 })).toBeVisible()
+  await expect(page.getByRole('button', { name: /восстановить/i })).toHaveCount(0)
+  await expect(page.getByText(/Ссылка восстановления/)).toHaveCount(0)
+})
+
+test('join by a device link: whose it is, no name asked, and the passkey of this device', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await open(page, '/join#t=device-ok', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Подключить это устройство' })).toBeVisible()
+  await expect(page.getByText('Вы войдёте как Алиса в семью «Наша семья».')).toBeVisible()
+  await expect(page.getByText(/Остальные ключи и устройства не изменятся/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Начать' }).click()
+  // No name step: the passkey comes next.
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Алиса!' })).toBeVisible()
+  await expect(page.getByText('Это устройство подключено к «Наша семья».')).toBeVisible()
+  expect(await auth.credentials()).toHaveLength(1)
+  await csp.expectClean()
+})
+
+test('join by a recovery link: who made it, the consequences, and the notice once the person is back', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await open(page, '/join#t=recovery-ok', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Восстановление доступа' })).toBeVisible()
+  await expect(page.getByText('Ссылку выдал(а) Алиса')).toBeVisible()
+  await expect(page.getByText('Боб: все старые ключи входа и сеансы удалятся на всех устройствах.')).toBeVisible()
+  await expect(page.getByText('Если вы не Боб, закройте страницу: ссылка не для вас.')).toBeVisible()
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Боб!' })).toBeVisible()
+  await expect(page.getByText('Доступ к «Наша семья» восстановлен. Старые ключи входа больше не работают.')).toBeVisible()
+  expect(await auth.credentials()).toHaveLength(1)
+
+  // In the hub the shell tells Bob who restored his access, once.
+  await page.getByRole('button', { name: 'Открыть сервисы' }).click()
+  const notice = page.getByRole('dialog', { name: 'Доступ восстановлен' })
+  await expect(notice.getByText('Алиса восстановил(а) ваш доступ', { exact: false })).toBeVisible()
+  const acknowledged = page.waitForRequest((r) => r.url().endsWith('/api/me/recovery-notice') && r.method() === 'DELETE')
+  await notice.getByRole('button', { name: 'Понятно' }).click()
+  await acknowledged
+  await expect(notice).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Сервисы', level: 1 })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Доступ восстановлен' })).toHaveCount(0)
+  await csp.expectClean()
+})
+
+test('an expired device link says what to do', async ({ page }) => {
+  await open(page, '/join#t=expired', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Ссылка не работает' })).toBeVisible()
+})
+
+// The meta tags the hub writes into index.html when it knows its iPhone app (internal/web: fh-app-scheme and
+// fh-app-store-url, with the Smart App Banner); the mock page has none, so the test adds them to the page it is served.
+const APP_STORE = 'https://apps.apple.com/us/app/ai-family-hub/id1234567890'
+async function hubKnowsTheApp(page: Page, tags: string) {
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback()
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('</head>', `${tags}</head>`) })
+  })
+}
+
+test('app links: the scheme and the App Store page from the hub’s meta tags reach the join page', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await hubKnowsTheApp(
+    page,
+    `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="apple-itunes-app" content="app-id=1234567890" />`,
+  )
+  await open(page, '/join#t=member-ok', 'signed-out')
+  await expect(page.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
+  // Not tapped: «Открыть в приложении» hands a custom-scheme link to the system.
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
+  await csp.expectClean()
+})
+
+test('app links: a TestFlight-only app passes the scheme alone, and a scheme that is no custom one is ignored', async ({ page }) => {
+  await hubKnowsTheApp(page, '<meta name="fh-app-scheme" content="familyhub" />')
+  await open(page, '/join#t=member-ok', 'signed-out')
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+
+  const other = await page.context().newPage()
+  await hubKnowsTheApp(other, '<meta name="fh-app-scheme" content="https" />')
+  await open(other, '/join#t=member-ok', 'signed-out')
+  await expect(other.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
+  await expect(other.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(other.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
 })
 
 test('the owner sets a service up: a refused password, then a good one', async ({ page }) => {
@@ -851,6 +1112,8 @@ for (const theme of ['dark', 'light'] as const) {
       ['/connect#school', 'default', 'Адрес для подключения'],
       ['/account', 'default', 'Люди'],
       ['/account/passkeys', 'default', 'MacBook Pro'],
+      ['/account/sessions', 'default', 'Это устройство'],
+      ['/join#t=device-ok', 'signed-out', 'Подключить это устройство'],
       ['/account/audit', 'member', 'Здесь только ваши записи'],
       ['/admin', 'default', 'Семьи'],
       ['/admin/modules/school', 'default', 'Источник'],
@@ -863,6 +1126,7 @@ for (const theme of ['dark', 'light'] as const) {
       ['/connect', 'personal-off', 'Сервис выключен'],
       ['/admin/alerts', 'trouble', 'acc_kowalscy'],
       ['/admin/modules/school', 'trouble', 'Не работает у семей'],
+      ['/join#t=recovery-ok', 'signed-out', 'Восстановление доступа'],
     ]
     for (const [path, scenario, text] of screens) {
       await open(page, path, scenario)
