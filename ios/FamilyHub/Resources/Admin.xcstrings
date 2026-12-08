@@ -1,0 +1,5742 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld families" : {
+      "comment" : "Value of the access row: the module is open to this many families. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семье"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьям"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьям"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld people" : {
+      "comment" : "Part of a family's subtitle: how many people it has. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld person"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld people"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человек"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человека"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человек"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld человека"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld services" : {
+      "comment" : "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld service"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld services"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервис"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервиса"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервисов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld сервиса"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "account.invite.revoke" : {
+      "comment" : "Short button on an owner's row that cancels the live recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать"
+          }
+        }
+      }
+    },
+    "admin.families" : {
+      "comment" : "Section header on the Admin screen: the list of families on this hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семьи"
+          }
+        }
+      }
+    },
+    "admin.families.footer" : {
+      "comment" : "Footer under the list of families on the Admin screen.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only names and counts here — the administrator never sees families' data."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь только названия и счётчики — данных семей администратор не видит."
+          }
+        }
+      }
+    },
+    "admin.family.create" : {
+      "comment" : "Row and sheet title: creates a new family and gives its owner an invite link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать семью"
+          }
+        }
+      }
+    },
+    "admin.family.create.button" : {
+      "comment" : "Button that creates the family and shows the invite link for its owner.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create and get the link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать и получить ссылку"
+          }
+        }
+      }
+    },
+    "admin.family.created" : {
+      "comment" : "Shown above the invite link after a family was created. Placeholders: the family's name in quotes, the owner's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is created. Send the link — %2$@ becomes its owner."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья %1$@ создана. Отправьте ссылку — %2$@ станет её владельцем."
+          }
+        }
+      }
+    },
+    "admin.family.created_at" : {
+      "comment" : "Row in a family's sheet: when the family was created. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана"
+          }
+        }
+      }
+    },
+    "admin.family.delete" : {
+      "comment" : "Destructive button that deletes a family with everything in it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete the family and all its data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить семью и все её данные"
+          }
+        }
+      }
+    },
+    "admin.family.delete.type" : {
+      "comment" : "Label of the field where the administrator types the family's name to confirm deleting it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To delete, type the name: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы удалить, введите название: %@"
+          }
+        }
+      }
+    },
+    "admin.family.deleted" : {
+      "comment" : "Confirmation capsule after a family was deleted. The placeholder is the family's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ deleted"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья %@ удалена"
+          }
+        }
+      }
+    },
+    "admin.family.name" : {
+      "comment" : "Label of the field with the new family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название семьи"
+          }
+        }
+      }
+    },
+    "admin.family.own" : {
+      "comment" : "Footnote shown instead of the delete button for the administrator's own family. Names the Family tab and its Delete everything row.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This is your own family. Delete it from inside: Family → Delete everything."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это ваша семья. Удалить её можно только изнутри: «Семья» → «Удалить всё»."
+          }
+        }
+      }
+    },
+    "admin.family.owner" : {
+      "comment" : "Label of the field with the name of the new family's owner.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Owner"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владелец"
+          }
+        }
+      }
+    },
+    "admin.family.owner.hint" : {
+      "comment" : "Hint under the owner's name field.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "They get the link and become this family's owner."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Он получит ссылку и станет владельцем этой семьи."
+          }
+        }
+      }
+    },
+    "admin.family.owners" : {
+      "comment" : "Section header in a family's sheet: the people who own the family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Owners"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владельцы"
+          }
+        }
+      }
+    },
+    "admin.family.people.title" : {
+      "comment" : "Row in a family's sheet: the number of people. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "People"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Людей"
+          }
+        }
+      }
+    },
+    "admin.family.private" : {
+      "comment" : "Footnote in a family's sheet.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can't see the family's data: that's by design."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные семьи вам не видны: так устроен хаб."
+          }
+        }
+      }
+    },
+    "admin.family.services.title" : {
+      "comment" : "Row in a family's sheet: the number of services switched on. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Services on"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включённых сервисов"
+          }
+        }
+      }
+    },
+    "admin.family.services_zero" : {
+      "comment" : "Part of a family's subtitle: how many services (modules) it has switched on. The placeholder is the number. Used when the number is zero.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "no services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "без сервисов"
+          }
+        }
+      }
+    },
+    "admin.family.share_text" : {
+      "comment" : "Text that goes with the invite link when it is shared. The placeholder is the family's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your family %@ on Family Hub is ready — open the link to join."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваша семья %@ в Family Hub готова — откройте ссылку, чтобы войти."
+          }
+        }
+      }
+    },
+    "admin.family.since" : {
+      "comment" : "Part of a family's subtitle: when it was created. The placeholder is a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "admin.kept" : {
+      "comment" : "Section header: modules that were removed but whose data is still stored.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not installed, data kept"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не установлены, данные сохранены"
+          }
+        }
+      }
+    },
+    "admin.kept.footer" : {
+      "comment" : "Footer under the list of removed modules whose data is kept.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "These modules were removed with their data kept. Their families can't delete everything until you erase the data or install the module again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти модули удалены с сохранёнными данными. Их семьи не смогут удалить всё, пока вы не сотрёте данные или не установите модуль снова."
+          }
+        }
+      }
+    },
+    "admin.kept.install" : {
+      "comment" : "Plain button that installs a removed module again instead of erasing its data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install again"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить снова"
+          }
+        }
+      }
+    },
+    "admin.kept.wipe.button" : {
+      "comment" : "Destructive button that erases a removed module's data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erase the data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стереть данные"
+          }
+        }
+      }
+    },
+    "admin.kept.wipe.text" : {
+      "comment" : "Explains what erasing a removed module's data does. The placeholder is the module's id in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ isn't installed any more, but the data of every family in it is still on the server. Erasing it lets those families delete everything; this can't be undone. To keep the data, install %2$@ again instead."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ больше не установлен, но данные всех семей в нём ещё лежат на сервере. Если их стереть, эти семьи смогут удалить всё; отменить это нельзя. Чтобы сохранить данные, лучше установите %2$@ снова."
+          }
+        }
+      }
+    },
+    "admin.kept.wipe.title" : {
+      "comment" : "Title of the sheet that erases the stored data of a removed module. The placeholder is the module's id in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erase the data of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стереть данные %@"
+          }
+        }
+      }
+    },
+    "admin.kept.wipe.type" : {
+      "comment" : "Label of the field where the administrator types the module's id to confirm. The placeholder is the id.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To erase, type the module's id: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы стереть, введите id модуля: %@"
+          }
+        }
+      }
+    },
+    "admin.kept.wiped" : {
+      "comment" : "Confirmation capsule after data was erased. The placeholder is the module's id in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The data of %@ is erased"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные %@ стёрты"
+          }
+        }
+      }
+    },
+    "admin.module.down" : {
+      "comment" : "A module's subtitle: it does not answer any family. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not answering"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не отвечает"
+          }
+        }
+      }
+    },
+    "admin.module.enabled_in_zero" : {
+      "comment" : "Part of a module's subtitle: how many families have it switched on. The placeholder is the number. Used when the number is zero.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "not on anywhere"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "нигде не включён"
+          }
+        }
+      }
+    },
+    "admin.modules" : {
+      "comment" : "Section header on the Admin screen: the installed modules (services).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Modules"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модули"
+          }
+        }
+      }
+    },
+    "admin.modules.empty.text" : {
+      "comment" : "Text shown when no module is installed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install the first one: the school diary, the photo album, or your own."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установите первый: школьный дневник, фотоальбом или свой."
+          }
+        }
+      }
+    },
+    "admin.modules.empty.title" : {
+      "comment" : "Title shown when no module is installed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No modules yet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модулей пока нет"
+          }
+        }
+      }
+    },
+    "admin.modules.install" : {
+      "comment" : "Row and button: opens the screen that installs a new module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install a module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить модуль"
+          }
+        }
+      }
+    },
+    "admin.system" : {
+      "comment" : "Section header on the Admin screen: alerts, allowed repositories and the log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "System"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Система"
+          }
+        }
+      }
+    },
+    "alerts.active" : {
+      "comment" : "Section header: the active alerts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not working now"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас не работает"
+          }
+        }
+      }
+    },
+    "alerts.down" : {
+      "comment" : "An alert's text: the module answers no family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The module does not answer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль не отвечает"
+          }
+        }
+      }
+    },
+    "alerts.empty" : {
+      "comment" : "Title shown when there are no active alerts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Everything works"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё работает"
+          }
+        }
+      }
+    },
+    "alerts.empty.text" : {
+      "comment" : "Text shown when there are no active alerts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub checks the watched modules every minute and writes to Telegram when one has not worked for a family for 15 minutes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб проверяет выбранные модули каждую минуту и напишет в Telegram, если модуль не работает у семьи 15 минут."
+          }
+        }
+      }
+    },
+    "alerts.footer" : {
+      "comment" : "Footer under the list of alerts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the module, the family's id and the time: the hub keeps no names and no details."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь только модуль, id семьи и время: ни имён, ни подробностей хаб не хранит."
+          }
+        }
+      }
+    },
+    "alerts.since" : {
+      "comment" : "Since when something does not work. The placeholder is a date and time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "alerts.telegram.footer" : {
+      "comment" : "Footer under the Telegram rows.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "One message when a module has not worked for a family for 15 minutes, and one when it works again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Одно сообщение, когда модуль не работает у семьи 15 минут, и одно, когда снова заработает."
+          }
+        }
+      }
+    },
+    "alerts.telegram.off" : {
+      "comment" : "Value of the Telegram row when it is not set up.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not set up"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не настроен"
+          }
+        }
+      }
+    },
+    "alerts.telegram.test" : {
+      "comment" : "Row that sends a test message to the Telegram chat.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Send a test message"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить тестовое сообщение"
+          }
+        }
+      }
+    },
+    "alerts.telegram.test.sent" : {
+      "comment" : "Confirmation capsule after the test message was sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Message sent"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сообщение отправлено"
+          }
+        }
+      }
+    },
+    "alerts.title" : {
+      "comment" : "Title of the screen with Telegram alerts and modules that do not work now; also a row.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Alerts"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оповещения"
+          }
+        }
+      }
+    },
+    "alerts.watched" : {
+      "comment" : "Section header: modules the hub checks for alerts.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Watched modules"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какие модули проверять"
+          }
+        }
+      }
+    },
+    "alerts.watched.footer" : {
+      "comment" : "Footer under the watched modules.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub checks a module only when it is switched on here: every minute, for each family that has the module on and set up."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб проверяет только включённые здесь модули: каждую минуту, у каждой семьи, где модуль включён и настроен."
+          }
+        }
+      }
+    },
+    "alerts.watched.missing" : {
+      "comment" : "Subtitle of a watched module that is no longer installed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not installed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не установлен"
+          }
+        }
+      }
+    },
+    "allowlist.default_ref" : {
+      "comment" : "Shown for a repository that is allowed on its default branch only.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the default branch"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только основная ветка"
+          }
+        }
+      }
+    },
+    "allowlist.empty" : {
+      "comment" : "Title shown when no repository is allowed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The list is empty"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список пуст"
+          }
+        }
+      }
+    },
+    "allowlist.footer.refs" : {
+      "comment" : "Footer of the allowed-repositories screen. The text between backticks is a command: keep it, backticks included.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the server changes this list: `docker compose exec deployer deployer allow add github.com/<owner>/<repo>@main,<branch>`. Protect every listed branch on GitHub so that only you can push to it: its history is what the hub will run."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список меняется только на сервере: `docker compose exec deployer deployer allow add github.com/<владелец>/<репозиторий>@main,<ветка>`. Защитите каждую ветку из списка на GitHub, чтобы пушить в неё могли только вы: хаб запускает именно её историю."
+          }
+        }
+      }
+    },
+    "allowlist.refs" : {
+      "comment" : "Before the list of branches a repository may be installed from.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Branches:"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ветки:"
+          }
+        }
+      }
+    },
+    "allowlist.title" : {
+      "comment" : "Title of the screen listing the repositories modules may be installed from; also a row.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allowed repositories"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешённые репозитории"
+          }
+        }
+      }
+    },
+    "allowlist.wildcard" : {
+      "comment" : "Warning under an allowed-repository entry that uses a wildcard.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Any repository of this owner. Safer: exact repos with their branches."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Любой репозиторий этого владельца. Надёжнее — точные репозитории с ветками."
+          }
+        }
+      }
+    },
+    "audit.action" : {
+      "comment" : "Row in a log entry: the technical event name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Event"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Событие"
+          }
+        }
+      }
+    },
+    "audit.action.account.create" : {
+      "comment" : "The name of an event in the hub's log (\"Family created\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана семья"
+          }
+        }
+      }
+    },
+    "audit.action.account.delete" : {
+      "comment" : "The name of an event in the hub's log (\"Family deleted\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family deleted"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья удалена"
+          }
+        }
+      }
+    },
+    "audit.action.account.invite.create" : {
+      "comment" : "The name of an event in the hub's log (\"Invite created\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создано приглашение"
+          }
+        }
+      }
+    },
+    "audit.action.account.invite.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Invite revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашение отозвано"
+          }
+        }
+      }
+    },
+    "audit.action.account.legacy-key.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Site key revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта отозван"
+          }
+        }
+      }
+    },
+    "audit.action.account.member.remove" : {
+      "comment" : "The name of an event in the hub's log (\"Person removed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Person removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Человек удалён из семьи"
+          }
+        }
+      }
+    },
+    "audit.action.account.recovery.create" : {
+      "comment" : "The name of an event in the hub's log (\"Recovery link created\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка восстановления"
+          }
+        }
+      }
+    },
+    "audit.action.account.recovery.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Recovery link revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления отозвана"
+          }
+        }
+      }
+    },
+    "audit.action.admin.issue-link" : {
+      "comment" : "The name of an event in the hub's log (\"Device link issued on the server\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link issued on the server"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства выдана на сервере"
+          }
+        }
+      }
+    },
+    "audit.action.admin.legacy-key.import" : {
+      "comment" : "The name of an event in the hub's log (\"Site key added\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key added"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта добавлен"
+          }
+        }
+      }
+    },
+    "audit.action.admin.legacy-key.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Site key revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Site key revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ сайта отозван"
+          }
+        }
+      }
+    },
+    "audit.action.admin.reset-access" : {
+      "comment" : "The name of an event in the hub's log (\"Admin access reset\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Admin access reset"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ администратора сброшен"
+          }
+        }
+      }
+    },
+    "audit.action.admin.setup-link" : {
+      "comment" : "The name of an event in the hub's log (\"Setup link created\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка первого запуска"
+          }
+        }
+      }
+    },
+    "audit.action.alerts.telegram" : {
+      "comment" : "The name of an event in the hub's log (\"Telegram settings changed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Telegram settings changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки Telegram изменены"
+          }
+        }
+      }
+    },
+    "audit.action.alerts.watched" : {
+      "comment" : "The name of an event in the hub's log (\"Watched modules changed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Watched modules changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверяемые модули изменены"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device" : {
+      "comment" : "The name of an event in the hub's log (\"Device connected\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device connected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключено устройство"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device-link.create" : {
+      "comment" : "The name of an event in the hub's log (\"Device link created\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link created"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создана ссылка для устройства"
+          }
+        }
+      }
+    },
+    "audit.action.auth.device-link.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Device link revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Device link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка для устройства отозвана"
+          }
+        }
+      }
+    },
+    "audit.action.auth.join" : {
+      "comment" : "The name of an event in the hub's log (\"Joined by invite\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Joined by invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход в семью по приглашению"
+          }
+        }
+      }
+    },
+    "audit.action.auth.login" : {
+      "comment" : "The name of an event in the hub's log (\"Signed in\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.login.fail" : {
+      "comment" : "The name of an event in the hub's log (\"Failed sign-in\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Failed sign-in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неудачный вход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.logout" : {
+      "comment" : "The name of an event in the hub's log (\"Signed out\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выход"
+          }
+        }
+      }
+    },
+    "audit.action.auth.passkey.add" : {
+      "comment" : "The name of an event in the hub's log (\"Passkey added\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey added"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлен ключ входа"
+          }
+        }
+      }
+    },
+    "audit.action.auth.passkey.delete" : {
+      "comment" : "The name of an event in the hub's log (\"Passkey removed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passkey removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалён ключ входа"
+          }
+        }
+      }
+    },
+    "audit.action.auth.recover" : {
+      "comment" : "The name of an event in the hub's log (\"Access restored\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Access restored"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ восстановлен"
+          }
+        }
+      }
+    },
+    "audit.action.auth.register" : {
+      "comment" : "The name of an event in the hub's log (\"Registered\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Registered"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Регистрация"
+          }
+        }
+      }
+    },
+    "audit.action.auth.session.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Signed out on a device\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Signed out on a device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершён вход на устройстве"
+          }
+        }
+      }
+    },
+    "audit.action.auth.sessions.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Other devices signed out\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other devices signed out"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выход на других устройствах"
+          }
+        }
+      }
+    },
+    "audit.action.auth.stepup" : {
+      "comment" : "The name of an event in the hub's log (\"Identity confirmed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Identity confirmed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтверждение личности"
+          }
+        }
+      }
+    },
+    "audit.action.module.consent.reset" : {
+      "comment" : "The name of an event in the hub's log (\"Connections reset after an update\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connections reset after an update"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключения сброшены после обновления"
+          }
+        }
+      }
+    },
+    "audit.action.module.deploy" : {
+      "comment" : "The name of an event in the hub's log (\"Module deployed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module deployed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль установлен"
+          }
+        }
+      }
+    },
+    "audit.action.module.disable" : {
+      "comment" : "The name of an event in the hub's log (\"Service switched off\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service switched off"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис выключен"
+          }
+        }
+      }
+    },
+    "audit.action.module.enable" : {
+      "comment" : "The name of an event in the hub's log (\"Service switched on\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service switched on"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис включён"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove" : {
+      "comment" : "The name of an event in the hub's log (\"Module removed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль удалён"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove.done" : {
+      "comment" : "The name of an event in the hub's log (\"Module data erased\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module data erased"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные модуля стёрты"
+          }
+        }
+      }
+    },
+    "audit.action.module.remove.fail" : {
+      "comment" : "The name of an event in the hub's log (\"Module removal failed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module removal failed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаление модуля не удалось"
+          }
+        }
+      }
+    },
+    "audit.action.module.rollback" : {
+      "comment" : "The name of an event in the hub's log (\"Module rolled back\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module rolled back"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль откачен"
+          }
+        }
+      }
+    },
+    "audit.action.module.secrets" : {
+      "comment" : "The name of an event in the hub's log (\"Module secrets changed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module secrets changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменены секреты модуля"
+          }
+        }
+      }
+    },
+    "audit.action.module.setup" : {
+      "comment" : "The name of an event in the hub's log (\"Service setup changed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Service setup changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменена настройка сервиса"
+          }
+        }
+      }
+    },
+    "audit.action.module.start" : {
+      "comment" : "The name of an event in the hub's log (\"Module started\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module started"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль запущен"
+          }
+        }
+      }
+    },
+    "audit.action.module.stop" : {
+      "comment" : "The name of an event in the hub's log (\"Module stopped\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module stopped"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль остановлен"
+          }
+        }
+      }
+    },
+    "audit.action.module.visibility" : {
+      "comment" : "The name of an event in the hub's log (\"Module access changed\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module access changed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменён доступ к модулю"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.client.register" : {
+      "comment" : "The name of an event in the hub's log (\"Assistant registered\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant registered"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зарегистрирован ассистент"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.grant.create" : {
+      "comment" : "The name of an event in the hub's log (\"Assistant connected\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant connected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключён ассистент"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.grant.revoke" : {
+      "comment" : "The name of an event in the hub's log (\"Assistant disconnected\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant disconnected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ассистент отключён"
+          }
+        }
+      }
+    },
+    "audit.action.oauth.refresh.reuse" : {
+      "comment" : "The name of an event in the hub's log (\"Old token reused — connection revoked\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Old token reused — connection revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повтор старого токена — подключение отозвано"
+          }
+        }
+      }
+    },
+    "audit.action.person.erase" : {
+      "comment" : "The name of an event in the hub's log (\"Person's data erased from the services\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Person's data erased from the services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные человека стёрты из сервисов"
+          }
+        }
+      }
+    },
+    "audit.action.person.erase.fail" : {
+      "comment" : "The name of an event in the hub's log (\"Erasing a person's data failed; retrying\"). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erasing a person's data failed; retrying"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось стереть данные человека; повторим"
+          }
+        }
+      }
+    },
+    "audit.admin.title" : {
+      "comment" : "Title of the screen with the hub's administrative log; also a row.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub log"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал хаба"
+          }
+        }
+      }
+    },
+    "audit.detail" : {
+      "comment" : "Section header in a log entry: extra details.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Details"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подробности"
+          }
+        }
+      }
+    },
+    "audit.empty.admin" : {
+      "comment" : "Text shown when the hub log is empty.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module installs and other admin actions will show up here."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появятся установки модулей и другие действия администратора."
+          }
+        }
+      }
+    },
+    "audit.empty.title" : {
+      "comment" : "Title shown when the log is empty.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing here yet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока пусто"
+          }
+        }
+      }
+    },
+    "audit.ip" : {
+      "comment" : "Row in a log entry: the network address it came from.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "IP address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес"
+          }
+        }
+      }
+    },
+    "audit.more" : {
+      "comment" : "Button that loads older log entries.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Show more"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать ещё"
+          }
+        }
+      }
+    },
+    "audit.system" : {
+      "comment" : "Who did it: the hub itself, not a person.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "System"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Система"
+          }
+        }
+      }
+    },
+    "audit.target" : {
+      "comment" : "Row in a log entry: what it was done to.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Target"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что"
+          }
+        }
+      }
+    },
+    "audit.today" : {
+      "comment" : "Header of the day section with today's log entries.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Today"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня"
+          }
+        }
+      }
+    },
+    "audit.when" : {
+      "comment" : "Row in a log entry: when.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "When"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда"
+          }
+        }
+      }
+    },
+    "audit.who" : {
+      "comment" : "Row in a log entry: who did it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Who"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кто"
+          }
+        }
+      }
+    },
+    "audit.yesterday" : {
+      "comment" : "Header of the day section with yesterday's log entries.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Yesterday"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вчера"
+          }
+        }
+      }
+    },
+    "common.done" : {
+      "comment" : "Button that closes a sheet once its task is finished. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Done"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        }
+      }
+    },
+    "common.save" : {
+      "comment" : "Button that saves a form. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранить"
+          }
+        }
+      }
+    },
+    "common.saved" : {
+      "comment" : "A short confirmation in a capsule after a form was saved.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saved"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено"
+          }
+        }
+      }
+    },
+    "data of %lld families is kept" : {
+      "comment" : "Subtitle of a removed module whose data is kept. The placeholder is how many families' data.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "data of %lld family is kept"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "data of %lld families is kept"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семьи"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семей"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семей"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "хранятся данные %lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "deploy.blocked" : {
+      "comment" : "Shown under a disabled install button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fix the findings marked red first."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала исправьте замечания, отмеченные красным."
+          }
+        }
+      }
+    },
+    "deploy.check" : {
+      "comment" : "Button that makes the hub read and check the module's repository.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить"
+          }
+        }
+      }
+    },
+    "deploy.commit" : {
+      "comment" : "Row: the git commit that would be installed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Commit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коммит"
+          }
+        }
+      }
+    },
+    "deploy.edit" : {
+      "comment" : "Button that goes back to the repository form.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Change the source"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить источник"
+          }
+        }
+      }
+    },
+    "deploy.egress" : {
+      "comment" : "Row: which internet hosts the module may reach.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Internet access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выход в интернет"
+          }
+        }
+      }
+    },
+    "deploy.inside" : {
+      "comment" : "Section header: what the module contains.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What's inside"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что внутри"
+          }
+        }
+      }
+    },
+    "deploy.install.button" : {
+      "comment" : "Filled button that installs the module. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Install %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установить %@"
+          }
+        }
+      }
+    },
+    "deploy.installed" : {
+      "comment" : "Shown when the checked version is the one that already runs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The latest version is already installed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже стоит последняя версия"
+          }
+        }
+      }
+    },
+    "deploy.intro" : {
+      "comment" : "Intro text above the repository field. File names stay as they are.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A module is a repo with hub-module.yaml and a Dockerfile at its root. The hub builds and checks it before it runs."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль — это репозиторий с hub-module.yaml и Dockerfile в корне. Хаб соберёт его и проверит до запуска."
+          }
+        }
+      }
+    },
+    "deploy.job.installed" : {
+      "comment" : "Success message after an install. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is installed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ установлен"
+          }
+        }
+      }
+    },
+    "deploy.job.installing" : {
+      "comment" : "Shown while a module is being installed. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Installing %@. It takes a couple of minutes — you can close this page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Устанавливаем %@. Это займёт пару минут — страницу можно закрыть."
+          }
+        }
+      }
+    },
+    "deploy.job.next" : {
+      "comment" : "Hint under the Open the module button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check which families can use it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте, каким семьям он доступен."
+          }
+        }
+      }
+    },
+    "deploy.job.open" : {
+      "comment" : "Filled button shown after a successful install.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open the module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть модуль"
+          }
+        }
+      }
+    },
+    "deploy.job.updated" : {
+      "comment" : "Success message after an update. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is updated"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ обновлён"
+          }
+        }
+      }
+    },
+    "deploy.job.updating" : {
+      "comment" : "Shown while a module is being updated. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Updating %@. The old version keeps working until the new one passes its checks."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновляем %@. Старая версия работает, пока новая не пройдёт проверку."
+          }
+        }
+      }
+    },
+    "deploy.none" : {
+      "comment" : "Value of a row that has nothing to list. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "none"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "нет"
+          }
+        }
+      }
+    },
+    "deploy.not_allowed.text" : {
+      "comment" : "Explains the refusal. The text between backticks is a command: keep it exactly, backticks included.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub installs modules only from allowed repos. Add it on the server: `docker compose exec deployer deployer allow add %@`"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб ставит модули только из разрешённых репозиториев. Добавьте его на сервере: `docker compose exec deployer deployer allow add %@`"
+          }
+        }
+      }
+    },
+    "deploy.not_allowed.title" : {
+      "comment" : "Title when the hub refuses a repository that is not on its allowed list.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This repo isn't allowed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Репозиторий не разрешён"
+          }
+        }
+      }
+    },
+    "deploy.other_id" : {
+      "comment" : "Warning when the repository holds a module with another id. The placeholder is that id.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The manifest names another module: %@. That one gets installed, not this one."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В манифесте другой модуль: %@. Установится он, а не этот."
+          }
+        }
+      }
+    },
+    "deploy.planning" : {
+      "comment" : "Shown while the hub reads a repository.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reading the manifest and checking the Dockerfile…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Читаем манифест и проверяем Dockerfile…"
+          }
+        }
+      }
+    },
+    "deploy.planning.slow" : {
+      "comment" : "Shown when reading a repository takes more than ten seconds.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "the hub is fetching the repo; this can take a few minutes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "хаб скачивает репозиторий, это может занять несколько минут"
+          }
+        }
+      }
+    },
+    "deploy.problems" : {
+      "comment" : "Section header: problems the hub found in a module (red ones block the install).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Findings"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Замечания"
+          }
+        }
+      }
+    },
+    "deploy.processes" : {
+      "comment" : "Row: background processes the module runs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Background processes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фоновые процессы"
+          }
+        }
+      }
+    },
+    "deploy.ref" : {
+      "comment" : "Label of the field with the git branch, tag or commit.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Branch, tag or commit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ветка, тег или коммит"
+          }
+        }
+      }
+    },
+    "deploy.ref.hint" : {
+      "comment" : "Hint under the branch field.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub pins the exact commit."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб закрепит точный коммит."
+          }
+        }
+      }
+    },
+    "deploy.repo" : {
+      "comment" : "Label of the field with the GitHub repository.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Repository"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Репозиторий"
+          }
+        }
+      }
+    },
+    "deploy.repo.invalid" : {
+      "comment" : "Error under the repository field.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enter a GitHub repo: owner/name or a link."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Укажите репозиторий GitHub: владелец/имя или ссылку."
+          }
+        }
+      }
+    },
+    "deploy.secrets" : {
+      "comment" : "Section header: secret values the module needs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module secrets"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Секреты модуля"
+          }
+        }
+      }
+    },
+    "deploy.secrets.new" : {
+      "comment" : "Footer under the secret fields of a new module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the module gets them. You can set them later too."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Их получит только модуль. Можно задать и позже."
+          }
+        }
+      }
+    },
+    "deploy.secrets.update" : {
+      "comment" : "Footer under the secret fields when a module is updated.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "An empty field keeps the current value."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пустое поле оставит текущее значение."
+          }
+        }
+      }
+    },
+    "deploy.setup" : {
+      "comment" : "Row: what each family has to fill in to use the module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Setup for families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройка для семей"
+          }
+        }
+      }
+    },
+    "deploy.storage" : {
+      "comment" : "Row: where the module keeps its data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные"
+          }
+        }
+      }
+    },
+    "deploy.storage.db" : {
+      "comment" : "The module uses a database. The placeholder is the database's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "a %@ database"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "база %@"
+          }
+        }
+      }
+    },
+    "deploy.storage.volume" : {
+      "comment" : "The module keeps files in its own folder. /data stays as it is.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "its own /data folder"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "своя папка /data"
+          }
+        }
+      }
+    },
+    "deploy.title" : {
+      "comment" : "Title of the screen that installs a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "New module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый модуль"
+          }
+        }
+      }
+    },
+    "deploy.tools" : {
+      "comment" : "Row: how many tools the module gives to AI assistants.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Assistant tools"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Инструменты для ассистентов"
+          }
+        }
+      }
+    },
+    "deploy.tools.split" : {
+      "comment" : "Subtitle of the tools row: how many tools only read and how many change data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "read: %1$lld · change: %2$lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "смотрят: %1$lld · меняют: %2$lld"
+          }
+        }
+      }
+    },
+    "deploy.update.button" : {
+      "comment" : "Filled button that updates the module. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить %@"
+          }
+        }
+      }
+    },
+    "deploy.update.title" : {
+      "comment" : "Title of the screen that updates a module. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить %@"
+          }
+        }
+      }
+    },
+    "form.required" : {
+      "comment" : "Error under a text field that was left empty.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fill in this field"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заполните это поле"
+          }
+        }
+      }
+    },
+    "invite.footnote" : {
+      "comment" : "Footnote under an invite link. The placeholder is a date and time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Single-use link, valid until %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка одноразовая и работает до %@."
+          }
+        }
+      }
+    },
+    "invite.link" : {
+      "comment" : "Label of the field that shows an invite link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка-приглашение"
+          }
+        }
+      }
+    },
+    "invite.qr" : {
+      "comment" : "VoiceOver label of the QR code of an invite link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite QR code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-код приглашения"
+          }
+        }
+      }
+    },
+    "invite.share" : {
+      "comment" : "Button that opens the system share sheet with the link. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Share"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить"
+          }
+        }
+      }
+    },
+    "ios.admin.tile.module" : {
+      "comment" : "VoiceOver label of a module's icon. The placeholder is the module's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ icon"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Значок: %@"
+          }
+        }
+      }
+    },
+    "ios.recovery.revoke.confirm" : {
+      "comment" : "Title of the confirmation dialog before a recovery link is cancelled. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the recovery link for %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ссылку восстановления для %@?"
+          }
+        }
+      }
+    },
+    "job.done.deploy" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is installed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ установлен"
+          }
+        }
+      }
+    },
+    "job.done.remove" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ удалён"
+          }
+        }
+      }
+    },
+    "job.done.rollback" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is back on the previous version"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ вернулся на прежнюю версию"
+          }
+        }
+      }
+    },
+    "job.done.start" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is running"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ запущен"
+          }
+        }
+      }
+    },
+    "job.done.stop" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is stopped"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ остановлен"
+          }
+        }
+      }
+    },
+    "job.done.wipe" : {
+      "comment" : "Success message after a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The data of %@ is erased"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные %@ стёрты"
+          }
+        }
+      }
+    },
+    "job.failed" : {
+      "comment" : "Shown when a job failed and the step is unknown.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That didn't work."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось."
+          }
+        }
+      }
+    },
+    "job.failed.step" : {
+      "comment" : "Shown when a job failed. The placeholder is the name of the step that failed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Failed at “%@”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось на шаге «%@»."
+          }
+        }
+      }
+    },
+    "job.log" : {
+      "comment" : "Title of the collapsible technical log of a job.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Build log"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журнал сборки"
+          }
+        }
+      }
+    },
+    "job.not_run" : {
+      "comment" : "Under a step that never ran because an earlier step failed. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "not run"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "не выполнялся"
+          }
+        }
+      }
+    },
+    "job.queued" : {
+      "comment" : "Shown while a job waits for its turn.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting in line…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждём своей очереди…"
+          }
+        }
+      }
+    },
+    "job.step.build" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Building the image"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Собираем образ"
+          }
+        }
+      }
+    },
+    "job.step.check" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Checking the module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверяем модуль"
+          }
+        }
+      }
+    },
+    "job.step.fetch" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fetching the code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скачиваем код"
+          }
+        }
+      }
+    },
+    "job.step.health" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting for the module to answer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждём, пока модуль ответит"
+          }
+        }
+      }
+    },
+    "job.step.remove" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Removing"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаляем"
+          }
+        }
+      }
+    },
+    "job.step.resolve" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Finding the commit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Находим коммит"
+          }
+        }
+      }
+    },
+    "job.step.rollback" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restoring the previous version"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возвращаем прежнюю версию"
+          }
+        }
+      }
+    },
+    "job.step.sandbox" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Testing in a sandbox"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверяем в песочнице"
+          }
+        }
+      }
+    },
+    "job.step.start" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Starting"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запускаем"
+          }
+        }
+      }
+    },
+    "job.step.stop" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stopping"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Останавливаем"
+          }
+        }
+      }
+    },
+    "job.step.swap" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Switching to the new version"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переключаем на новую версию"
+          }
+        }
+      }
+    },
+    "job.step.wipe" : {
+      "comment" : "A step of an install, update or removal job, shown in a list of steps.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erasing the data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стираем данные"
+          }
+        }
+      }
+    },
+    "job.title.deploy" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Installing %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установка %@"
+          }
+        }
+      }
+    },
+    "job.title.remove" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Removing %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаление %@"
+          }
+        }
+      }
+    },
+    "job.title.rollback" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rolling back %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откат %@"
+          }
+        }
+      }
+    },
+    "job.title.start" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Starting %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запуск %@"
+          }
+        }
+      }
+    },
+    "job.title.stop" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stopping %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановка %@"
+          }
+        }
+      }
+    },
+    "job.title.wipe" : {
+      "comment" : "Title of the sheet that shows a job. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erasing the data of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стирание данных %@"
+          }
+        }
+      }
+    },
+    "job.waiting" : {
+      "comment" : "Shown before the first step of a job is known.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Starting…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запускаем…"
+          }
+        }
+      }
+    },
+    "link.expired" : {
+      "comment" : "Shown instead of the time left once a one-time link has expired.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link has expired"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка истекла"
+          }
+        }
+      }
+    },
+    "link.left" : {
+      "comment" : "Time left on a one-time link. The placeholder is a duration like \"23 hr 59 min\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Valid for %@ more"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Действует ещё %@"
+          }
+        }
+      }
+    },
+    "module.access" : {
+      "comment" : "Section header in a module: who may use it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ"
+          }
+        }
+      }
+    },
+    "module.alerts" : {
+      "comment" : "Section header in a module: the families it does not work for.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not working for families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не работает у семей"
+          }
+        }
+      }
+    },
+    "module.alerts.down" : {
+      "comment" : "Row: the module answers none of the families.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The module answers no family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль не отвечает ни одной семье"
+          }
+        }
+      }
+    },
+    "module.commit" : {
+      "comment" : "Row: the git commit that runs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Commit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коммит"
+          }
+        }
+      }
+    },
+    "module.deployed" : {
+      "comment" : "Row: when the module was installed or updated.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deployed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установлен"
+          }
+        }
+      }
+    },
+    "module.enabled_in" : {
+      "comment" : "Row: in how many families the module is switched on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On in families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включён в семьях"
+          }
+        }
+      }
+    },
+    "module.failed.text" : {
+      "comment" : "Text of the card shown when a module crashed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub can't reach it. Try starting it again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб не может до него достучаться. Попробуйте запустить его снова."
+          }
+        }
+      }
+    },
+    "module.failed.title" : {
+      "comment" : "Title of the card shown when a module crashed. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ has crashed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ упал"
+          }
+        }
+      }
+    },
+    "module.manage" : {
+      "comment" : "Section header in a module: update, secrets, stop, roll back.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Manage"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление"
+          }
+        }
+      }
+    },
+    "module.not_found" : {
+      "comment" : "Shown when a module no longer exists.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There's no such module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Такого модуля нет"
+          }
+        }
+      }
+    },
+    "module.path" : {
+      "comment" : "Row: the folder inside the repository a module was installed from (old installs only).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Folder"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Папка"
+          }
+        }
+      }
+    },
+    "module.remove" : {
+      "comment" : "Red row and sheet title: removes a module. The placeholder is its name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить %@"
+          }
+        }
+      }
+    },
+    "module.remove.button" : {
+      "comment" : "Destructive button that removes a module and keeps its data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove module"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить модуль"
+          }
+        }
+      }
+    },
+    "module.remove.button.wipe" : {
+      "comment" : "Destructive button that removes a module and erases its data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove and erase the data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить и стереть данные"
+          }
+        }
+      }
+    },
+    "module.remove.data" : {
+      "comment" : "Header of the choice between keeping and erasing the module's data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Module data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные модуля"
+          }
+        }
+      }
+    },
+    "module.remove.footer" : {
+      "comment" : "Footer under the remove row.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Families lose this service and all its connections."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семьи потеряют этот сервис и все подключения к нему."
+          }
+        }
+      }
+    },
+    "module.remove.keep" : {
+      "comment" : "Choice: keep the module's data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Keep the data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставить данные"
+          }
+        }
+      }
+    },
+    "module.remove.keep.text" : {
+      "comment" : "Explains the keep-the-data choice.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can install it again and carry on."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Можно будет установить снова и продолжить."
+          }
+        }
+      }
+    },
+    "module.remove.text" : {
+      "comment" : "Explains what removing a module does. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The module stops, and families lose it along with their assistants' connections. You can keep the data in case you bring %@ back."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль остановится, а семьи потеряют его вместе с подключениями ассистентов. Данные можно оставить на случай, если вы вернёте %@."
+          }
+        }
+      }
+    },
+    "module.remove.wipe" : {
+      "comment" : "Choice: erase the module's data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Erase the data"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стереть данные"
+          }
+        }
+      }
+    },
+    "module.remove.wipe.text" : {
+      "comment" : "Explains the erase-the-data choice.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All families' data in this module is gone for good."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все данные всех семей в этом модуле исчезнут навсегда."
+          }
+        }
+      }
+    },
+    "module.removed" : {
+      "comment" : "Confirmation capsule after a module was removed. The placeholder is its name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ removed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ удалён"
+          }
+        }
+      }
+    },
+    "module.repo" : {
+      "comment" : "Row: the module's repository.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Repository"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Репозиторий"
+          }
+        }
+      }
+    },
+    "module.rollback" : {
+      "comment" : "Row and button that brings back the previously installed version of a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Roll back to the previous version"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откатить на прошлую версию"
+          }
+        }
+      }
+    },
+    "module.rollback.confirm" : {
+      "comment" : "Title of a confirmation dialog. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Roll back %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откатить %@?"
+          }
+        }
+      }
+    },
+    "module.rollback.text" : {
+      "comment" : "Text of the confirmation dialog before rolling back a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The previously installed version comes back."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернётся предыдущая установленная версия."
+          }
+        }
+      }
+    },
+    "module.secrets" : {
+      "comment" : "Row that opens the module's secrets.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Secrets"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Секреты"
+          }
+        }
+      }
+    },
+    "module.since" : {
+      "comment" : "Header of a module: since when this version runs. The placeholder is a date.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "since %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "с %@"
+          }
+        }
+      }
+    },
+    "module.source" : {
+      "comment" : "Section header in a module: where it was installed from.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Source"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Источник"
+          }
+        }
+      }
+    },
+    "module.start" : {
+      "comment" : "Row and button that starts a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустить"
+          }
+        }
+      }
+    },
+    "module.start.confirm" : {
+      "comment" : "Title of a confirmation dialog. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустить %@?"
+          }
+        }
+      }
+    },
+    "module.start.text" : {
+      "comment" : "Text of the confirmation dialog before starting a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Families can use it again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семьи снова смогут им пользоваться."
+          }
+        }
+      }
+    },
+    "module.state.deploying" : {
+      "comment" : "A module's state: it is being installed or updated right now. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deploying"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Устанавливается"
+          }
+        }
+      }
+    },
+    "module.state.failed" : {
+      "comment" : "A module's state: it crashed. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Failed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбой"
+          }
+        }
+      }
+    },
+    "module.state.running" : {
+      "comment" : "A module's state: it works. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Running"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает"
+          }
+        }
+      }
+    },
+    "module.state.stopped" : {
+      "comment" : "A module's state: it was stopped by the administrator. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stopped"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановлен"
+          }
+        }
+      }
+    },
+    "module.stop" : {
+      "comment" : "Row and button that stops a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stop"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить"
+          }
+        }
+      }
+    },
+    "module.stop.confirm" : {
+      "comment" : "Title of a confirmation dialog. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stop %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить %@?"
+          }
+        }
+      }
+    },
+    "module.stop.text" : {
+      "comment" : "Text of the confirmation dialog before stopping a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "While it's stopped, the families' assistants can't use it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока модуль остановлен, ассистенты семей не смогут им пользоваться."
+          }
+        }
+      }
+    },
+    "module.update" : {
+      "comment" : "Row that opens the update screen of a module.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить"
+          }
+        }
+      }
+    },
+    "module.update.check" : {
+      "comment" : "Small button that asks the repository for new versions again.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check again"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить снова"
+          }
+        }
+      }
+    },
+    "module.update.latest" : {
+      "comment" : "Row: no update is needed. The placeholder is the version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The latest version, %@, is installed"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установлена последняя версия %@"
+          }
+        }
+      }
+    },
+    "module.update.latest_commit" : {
+      "comment" : "Row: no update is needed. The placeholder is the short commit.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The latest version is installed (commit %@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Установлена последняя версия (коммит %@)"
+          }
+        }
+      }
+    },
+    "module.update.news" : {
+      "comment" : "Link to the release notes of the new version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What's new"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что нового"
+          }
+        }
+      }
+    },
+    "module.update.to" : {
+      "comment" : "Row: an update is available. Placeholders: the installed and the new version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update: %1$@ → %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить: %1$@ → %2$@"
+          }
+        }
+      }
+    },
+    "module.version" : {
+      "comment" : "Header of a module: its version. The placeholder is the version number.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Версия %@"
+          }
+        }
+      }
+    },
+    "module.visibility" : {
+      "comment" : "Row and sheet title: which families may switch the module on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Who can use it"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кому доступен"
+          }
+        }
+      }
+    },
+    "module.visibility.all" : {
+      "comment" : "Value of the access row, and a switch: every family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всем семьям"
+          }
+        }
+      }
+    },
+    "module.visibility.families" : {
+      "comment" : "Section header: the list of families to choose from.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Families"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семьи"
+          }
+        }
+      }
+    },
+    "module.visibility.footer" : {
+      "comment" : "Footer under the All families switch.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Each family's owner still decides whether to switch it on."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владелец каждой семьи сам решает, включать ли модуль."
+          }
+        }
+      }
+    },
+    "module.visibility.some_zero" : {
+      "comment" : "Value of the access row: the module is open to this many families. The placeholder is the number. Used when the number is zero.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "no one"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "никому"
+          }
+        }
+      }
+    },
+    "Not working for %lld families" : {
+      "comment" : "A module's subtitle: it does not work for this many families. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "Not working for %lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "Not working for %lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семьи"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семей"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семей"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не работает у %lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "on in %lld families" : {
+      "comment" : "Part of a module's subtitle: how many families have it switched on. The placeholder is the number.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "on in %lld family"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "on in %lld families"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семье"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьях"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьях"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "в %lld семьи"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "onboarding.family.placeholder" : {
+      "comment" : "Placeholder in the family name field: an example name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "For example, The Smiths"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Например, Ивановы"
+          }
+        }
+      }
+    },
+    "recovery.consequence.hand" : {
+      "comment" : "A warning about the recovery link. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hand it over in person: whoever opens it signs in as %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передайте её лично: кто её откроет, тот войдёт как %@."
+          }
+        }
+      }
+    },
+    "recovery.consequence.keep" : {
+      "comment" : "A consequence of restoring access: what is kept.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The account, role, access term, permissions and ChatGPT and Claude connections stay."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аккаунт, роль, срок доступа, разрешения и подключения ChatGPT и Claude останутся."
+          }
+        }
+      }
+    },
+    "recovery.consequence.log" : {
+      "comment" : "A consequence of restoring access. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It goes into the family's log, and %@ will see who restored the access and when."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это попадёт в журнал семьи, а %@ увидит, кто и когда восстановил доступ."
+          }
+        }
+      }
+    },
+    "recovery.consequence.once" : {
+      "comment" : "A consequence of restoring access: how long the link lives.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link works once, for 24 hours. A new link replaces the previous one."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка сработает один раз и действует 24 часа. Новая ссылка заменяет прежнюю."
+          }
+        }
+      }
+    },
+    "recovery.consequence.wipe" : {
+      "comment" : "A consequence of restoring access. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@: every old passkey and session is removed, on every device."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: все старые ключи входа и сеансы удалятся на всех устройствах."
+          }
+        }
+      }
+    },
+    "recovery.consequences" : {
+      "comment" : "VoiceOver label of the list of consequences of a recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What happens"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что произойдёт"
+          }
+        }
+      }
+    },
+    "recovery.create" : {
+      "comment" : "Filled button that creates the recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a recovery link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать ссылку восстановления"
+          }
+        }
+      }
+    },
+    "recovery.footnote" : {
+      "comment" : "Footnote under the recovery link. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Single-use. Hand it over in person: whoever opens it signs in as %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка одноразовая. Передайте её лично: кто её откроет, тот войдёт как %@."
+          }
+        }
+      }
+    },
+    "recovery.link" : {
+      "comment" : "Label of the field that shows the recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления"
+          }
+        }
+      }
+    },
+    "recovery.live" : {
+      "comment" : "Shown when a recovery link already exists. Placeholders: a relative time, and the name of whoever made it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A link is waiting already: it expires %1$@, made by %2$@. A new one replaces it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка уже есть: истекает %1$@, выдал(а) %2$@. Новая заменит её."
+          }
+        }
+      }
+    },
+    "recovery.open.label" : {
+      "comment" : "VoiceOver label of an owner's row. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore access: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановить доступ: %@"
+          }
+        }
+      }
+    },
+    "recovery.owner" : {
+      "comment" : "Subtitle of an owner's row: tapping it restores the owner's access.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore the owner's access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановить доступ владельцу"
+          }
+        }
+      }
+    },
+    "recovery.owner.footer" : {
+      "comment" : "Footer under the list of a family's owners.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "For an owner who lost every passkey. The link signs in as that owner, and the family's log shows it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для владельца, который потерял все ключи входа. Ссылка даёт вход как этот владелец, и журнал семьи это покажет."
+          }
+        }
+      }
+    },
+    "recovery.qr" : {
+      "comment" : "VoiceOver label of the QR code of a recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link QR code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-код ссылки восстановления"
+          }
+        }
+      }
+    },
+    "recovery.ready" : {
+      "comment" : "Shown above the recovery link once it exists. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hand the link over in person or show the QR code: %@ opens it on their own device."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передайте ссылку лично или покажите QR-код: %@ откроет её на своём устройстве."
+          }
+        }
+      }
+    },
+    "recovery.replace" : {
+      "comment" : "Button that replaces a live recovery link with a new one.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a new link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать новую ссылку"
+          }
+        }
+      }
+    },
+    "recovery.revoke" : {
+      "comment" : "Red button that cancels a live recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revoke the link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать ссылку"
+          }
+        }
+      }
+    },
+    "recovery.revoked" : {
+      "comment" : "Confirmation capsule after a recovery link was cancelled.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link revoked"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления отозвана"
+          }
+        }
+      }
+    },
+    "recovery.share_text" : {
+      "comment" : "Text that goes with the recovery link when it is shared. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@, here is your link to sign in again. It works once."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, это ссылка, чтобы снова войти. Она сработает один раз."
+          }
+        }
+      }
+    },
+    "recovery.text" : {
+      "comment" : "Introduces the list of what happens when a recovery link is opened. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ gets a new sign-in link. When it's opened:"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ получит новую ссылку для входа. Когда её откроют:"
+          }
+        }
+      }
+    },
+    "recovery.title" : {
+      "comment" : "Title of the sheet that restores a person's access with a one-time link. Also its button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановить доступ"
+          }
+        }
+      }
+    },
+    "recovery.until" : {
+      "comment" : "Subtitle of an owner's row that has a live recovery link. The placeholder is a relative time like \"in 20 hours\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recovery link · expires %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка восстановления · истекает %@"
+          }
+        }
+      }
+    },
+    "secrets.add" : {
+      "comment" : "Button that adds one more secret.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add another"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ещё один"
+          }
+        }
+      }
+    },
+    "secrets.keep" : {
+      "comment" : "Placeholder of a secret field that already has a value. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "leave empty to keep"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "пусто — не менять"
+          }
+        }
+      }
+    },
+    "secrets.name" : {
+      "comment" : "Label of the field with a secret's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя"
+          }
+        }
+      }
+    },
+    "secrets.name.invalid" : {
+      "comment" : "Error under a secret's name. The example stays as it is.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A name is capital letters, digits and _, e.g. API_TOKEN."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя — заглавные латинские буквы, цифры и _, например API_TOKEN."
+          }
+        }
+      }
+    },
+    "secrets.none" : {
+      "comment" : "Shown when a module lists no secrets.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The module declares no secrets. If it still expects one, type its name."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль не объявляет секретов. Если он всё же ждёт какой-то, введите имя сами."
+          }
+        }
+      }
+    },
+    "secrets.saved" : {
+      "comment" : "Confirmation capsule after secrets were saved.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Secrets saved"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Секреты сохранены"
+          }
+        }
+      }
+    },
+    "secrets.text" : {
+      "comment" : "Explains the secrets sheet. The placeholder is the module's name in quotes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Keys and tokens %@ needs. The hub never shows them: an empty field keeps the current value."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключи и токены, которые нужны модулю %@. Хаб их не показывает: пустое поле оставляет значение как есть."
+          }
+        }
+      }
+    },
+    "secrets.title" : {
+      "comment" : "Title of the sheet with a module's secrets.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Secrets"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Секреты"
+          }
+        }
+      }
+    },
+    "secrets.value" : {
+      "comment" : "Label of the field with a secret's value.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Value"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Значение"
+          }
+        }
+      }
+    },
+    "stepup.action.family_create" : {
+      "comment" : "Words after \"To\" in the Face ID prompt (\"To create a family, confirm with Face ID\"). Lowercase, no full stop.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "create a family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "создать семью"
+          }
+        }
+      }
+    },
+    "stepup.action.family_delete" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. The placeholder is the family's name in quotes. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "delete the %@ family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить семью %@"
+          }
+        }
+      }
+    },
+    "stepup.action.install" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. The placeholder is the module's name in quotes. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "install %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "установить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.recovery" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. The placeholder is the person's name. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "restore access (%@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "восстановить доступ (%@)"
+          }
+        }
+      }
+    },
+    "stepup.action.remove" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "remove %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.rollback" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "roll back %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "откатить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.secrets" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "change the secrets of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "поменять секреты %@"
+          }
+        }
+      }
+    },
+    "stepup.action.start" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "start %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "запустить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.stop" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "stop %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "остановить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.telegram" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "change the Telegram settings"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "поменять настройки Telegram"
+          }
+        }
+      }
+    },
+    "stepup.action.unwatch" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "stop the alerts for %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "выключить оповещения о %@"
+          }
+        }
+      }
+    },
+    "stepup.action.update" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. The placeholder is the module's name in quotes. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "update %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "обновить %@"
+          }
+        }
+      }
+    },
+    "stepup.action.visibility" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "change who can use %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "поменять доступ к %@"
+          }
+        }
+      }
+    },
+    "stepup.action.watch" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "start the alerts for %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "включить оповещения о %@"
+          }
+        }
+      }
+    },
+    "stepup.action.wipe" : {
+      "comment" : "Words after \"To\" in the Face ID prompt. The placeholder is the module's name in quotes. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "erase the data of %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "стереть данные %@"
+          }
+        }
+      }
+    },
+    "telegram.chat" : {
+      "comment" : "Label of the field with the Telegram chat's id.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chat ID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID чата"
+          }
+        }
+      }
+    },
+    "telegram.saved" : {
+      "comment" : "Confirmation capsule after the Telegram settings were saved.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Telegram settings saved"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки Telegram сохранены"
+          }
+        }
+      }
+    },
+    "telegram.text" : {
+      "comment" : "Explains the Telegram sheet. @BotFather is Telegram's bot name: keep it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a bot with @BotFather, add it to the chat and paste the bot's token and the chat's id here. The hub never shows the token: an empty field keeps it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создайте бота у @BotFather, добавьте его в чат и вставьте сюда токен бота и id чата. Токен хаб не показывает: пустое поле оставляет его как есть."
+          }
+        }
+      }
+    },
+    "telegram.title" : {
+      "comment" : "Title of the Telegram settings. A brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Telegram"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telegram"
+          }
+        }
+      }
+    },
+    "telegram.token" : {
+      "comment" : "Label of the field with the Telegram bot's token.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bot token"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Токен бота"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -1,0 +1,247 @@
+import HubKit
+import Observation
+import SwiftUI
+
+// A10: a deployer job, shown in a sheet (a module's action), inside A4's sheet and in place on A5.
+
+/// A running deployer job, read every second until it ends (the web's `useJob`).
+@Observable
+@MainActor
+final class JobModel {
+    let id: String
+    private(set) var job: Job?
+    private(set) var error: (any Error)?
+    private(set) var ended = false
+
+    /// Called once, when the job ends, well or not.
+    var onEnd: ((Job) async -> Void)?
+
+    /// How long to wait between reads.
+    private let interval: Duration
+
+    init(id: String, initial: Job? = nil, interval: Duration = .seconds(1)) {
+        self.id = id
+        self.job = initial
+        self.interval = interval
+    }
+
+    convenience init(_ job: Job, interval: Duration = .seconds(1)) {
+        self.init(id: job.id, initial: job, interval: interval)
+    }
+
+    /// Reads the job until it ends; stops on an error (the screen offers «Повторить») and when its task is cancelled.
+    func run(on hub: ActiveHub) async {
+        error = nil
+        while !Task.isCancelled {
+            if let job, job.isDone {
+                await finish(job)
+                return
+            }
+            do {
+                let job = try await hub.call { try await $0.job(id: id) }
+                self.job = job
+                if job.isDone {
+                    await finish(job)
+                    return
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                self.error = error
+                return
+            }
+            try? await Task.sleep(for: interval)
+        }
+    }
+
+    private func finish(_ job: Job) async {
+        guard !ended else { return }
+        ended = true
+        await onEnd?(job)
+    }
+}
+
+/// The steps, the outcome and the build log of a job.
+struct JobProgressView: View {
+    @Environment(ActiveHub.self) private var hub
+    let model: JobModel
+    let kind: JobKind
+    /// The module's name in quotes, for the success words.
+    let moduleName: String
+    /// The words of success when they differ from the kind's (an install says «установлен»).
+    var doneText: LocalizedStringResource?
+    @State private var logOpen: Bool?
+
+    var body: some View {
+        List {
+            if let job = model.job {
+                content(job)
+            } else if let error = model.error {
+                Section { CompactError(error: error) { retry() } }
+            } else {
+                Section { PlaceholderRows(count: 4) }
+            }
+        }
+        .task(id: model.id) { await model.run(on: hub) }
+        .listSectionSpacing(.compact)
+    }
+
+    private func retry() {
+        Task { await model.run(on: hub) }
+    }
+
+    @ViewBuilder private func content(_ job: Job) -> some View {
+        if job.state == .succeeded {
+            Section {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 56))
+                        .foregroundStyle(.green)
+                        .symbolEffect(.bounce, value: job.state)
+                        .accessibilityHidden(true)
+                    Text(doneText ?? kind.done(moduleName))
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .listRowBackground(Color.clear)
+        }
+        if job.state == .queued {
+            Section { Text(L.Admin.jobQueued).foregroundStyle(Color.secondary) }
+        }
+        let rows = job.stepRows
+        if rows.isEmpty {
+            if job.state != .succeeded {
+                Section { Text(L.Admin.jobWaiting).foregroundStyle(Color.secondary) }
+            }
+        } else {
+            Section {
+                ForEach(rows) { row in
+                    StepRowView(row: row, failedJob: job.state == .failed)
+                }
+            }
+        }
+        if job.state == .failed {
+            Section {
+                let failed = rows.first { $0.look == .failed }
+                Label {
+                    Text(verbatim: failedWords(failed))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+        }
+        if !job.logTail.isEmpty {
+            Section {
+                DisclosureGroup(isExpanded: Binding(get: { logOpen ?? (job.state == .failed) }, set: { logOpen = $0 })) {
+                    ScrollView {
+                        Text(verbatim: job.logTail)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(Color.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 260)
+                } label: {
+                    Text(L.Admin.jobLog)
+                }
+            }
+        }
+    }
+
+    private func failedWords(_ failed: StepRow?) -> String {
+        guard let failed else { return String(localized: L.Admin.jobFailed) }
+        let base = String(localized: L.Admin.jobFailedStep(humanStepName(failed.step.name)))
+        guard let detail = failed.step.detail, !detail.isEmpty else { return base }
+        return base + " " + detail
+    }
+}
+
+private struct StepRowView: View {
+    let row: StepRow
+    let failedJob: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            glyph.frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: humanStepName(row.step.name))
+                    .foregroundStyle(row.look == .pending ? Color.secondary : Color.primary)
+                if failedJob && row.look == .pending {
+                    Text(L.Admin.jobNotRun).font(.footnote).foregroundStyle(Color.secondary.opacity(0.6))
+                } else if let detail = row.step.detail, !detail.isEmpty, row.look != .pending {
+                    Text(verbatim: detail).font(.footnote).foregroundStyle(Color.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        switch row.look {
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .running: ProgressView()
+        case .pending: Image(systemName: "circle").foregroundStyle(Color.secondary.opacity(0.6))
+        }
+    }
+}
+
+/// A job a module's action started, as a sheet item.
+struct JobRun: Identifiable, Equatable {
+    var job: Job
+    var kind: JobKind
+    var id: String { job.id }
+}
+
+/// A10 as a sheet: the title names the kind, closing never stops the job, and «Готово» comes after it worked.
+struct JobSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AdminStore.self) private var store
+    @Environment(AppModel.self) private var app
+    let run: JobRun
+    let moduleName: String
+    /// What to do once a removal ended well (leave the removed module's page).
+    var onSucceeded: (() -> Void)?
+    @State private var model: JobModel
+    @State private var succeeded = false
+
+    init(run: JobRun, moduleName: String, onSucceeded: (() -> Void)? = nil) {
+        self.run = run
+        self.moduleName = moduleName
+        self.onSucceeded = onSucceeded
+        _model = State(initialValue: JobModel(run.job))
+    }
+
+    var body: some View {
+        SheetFrame(title: Text(run.kind.title(quoted(moduleName))), cancel: false) {
+            JobProgressView(model: model, kind: run.kind, moduleName: quoted(moduleName))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel(Text(L.close))
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if succeeded {
+                        BottomBar {
+                            PrimaryButton(title: L.Admin.done) { dismiss() }
+                        }
+                    }
+                }
+        }
+        .onAppear {
+            model.onEnd = { job in
+                await store.jobEnded()
+                succeeded = job.state == .succeeded
+                if succeeded, run.kind == .remove {
+                    app.showToast(L.Admin.moduleRemoved(quoted(moduleName)))
+                    dismiss()
+                    onSucceeded?()
+                }
+            }
+        }
+    }
+}

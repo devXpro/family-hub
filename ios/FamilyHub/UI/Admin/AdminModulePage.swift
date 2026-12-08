@@ -1,0 +1,601 @@
+import HubKit
+import SafariServices
+import SwiftUI
+
+// A6: one module for the superadmin, with A7 (who can use it), A8 (secrets) and A9 (remove it).
+
+/// A page of the web in the in-app browser (a stand-in for the one package A2 builds; the coordinator swaps it).
+struct SafariSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+/// A web address as a sheet item.
+struct WebPage: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+struct ModuleView: View {
+    @Environment(ActiveHub.self) private var hub
+    @Environment(AdminStore.self) private var store
+    @Environment(AdminNav.self) private var nav
+    let id: String
+
+    @State private var confirming: AdminStore.Action?
+    @State private var removing = false
+    @State private var editingSecrets = false
+    @State private var editingVisibility = false
+    @State private var job: JobRun?
+    @State private var web: WebPage?
+    @State private var error: (any Error)?
+    @State private var checking = false
+
+    var body: some View {
+        Group {
+            if let module = store.module(id) {
+                page(module)
+            } else if let error = store.modulesError, store.modules == nil {
+                ErrorStateView(error: error) { Task { await store.refreshModules() } }
+            } else if store.modules == nil {
+                List { PlaceholderRows(count: 4) }
+            } else {
+                ContentUnavailableView {
+                    Label { Text(L.Admin.moduleNotFound) } icon: { Image(systemName: "questionmark.square.dashed") }
+                } actions: {
+                    Button { nav.popToRoot() } label: { Text(L.tabAdmin) }.buttonStyle(.glass)
+                }
+            }
+        }
+        .navigationTitle(Text(verbatim: store.module(id)?.name ?? ""))
+        .navigationBarTitleDisplayMode(.inline)
+        .errorAlert($error)
+        .task { await store.loadRelease(id) }
+        .debugOpen("secrets") { editingSecrets = true }
+        .debugOpen("visibility") { editingVisibility = true }
+        .debugOpen("remove") { removing = true }
+        .debugOpen("stop") { confirming = .stop }
+        .debugOpen("job") { if let m = store.module(id) { Task { await run(.stop, m) } } }
+    }
+
+    private func page(_ module: AdminModule) -> some View {
+        let name = quoted(module.name)
+        let alerts = store.alerts(of: module.id)
+        return List {
+            Section { header(module) }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if module.state == .failed { Section { failedCard(module, name: name) } }
+            if !alerts.isEmpty { alertsSection(alerts) }
+            sourceSection(module)
+            accessSection(module)
+            manageSection(module)
+            Section {
+                Button(role: .destructive) { removing = true } label: {
+                    HStack(spacing: 12) {
+                        IconTile("trash.fill", color: .red)
+                        Text(L.Admin.moduleRemove(module.name))
+                    }
+                }
+            } footer: {
+                Text(L.Admin.moduleRemoveFooter)
+            }
+        }
+        .refreshable {
+            await store.refreshModules()
+            await store.refreshAlerts()
+            try? await store.refreshRelease(module.id)
+        }
+        .confirmationDialog(confirming.map { Text(confirmTitle($0, name)) } ?? Text(verbatim: ""),
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { action in
+            Button(role: action == .start ? nil : .destructive) { Task { await run(action, module) } } label: {
+                Text(actionWords(action))
+            }
+        } message: { action in
+            Text(confirmText(action))
+        }
+        .sheet(isPresented: $removing) { RemoveSheet(module: module) { wipe in Task { await remove(module, wipe: wipe) } } }
+        .sheet(isPresented: $editingSecrets) { SecretsSheet(module: module) }
+        .sheet(isPresented: $editingVisibility) { VisibilitySheet(module: module) }
+        .sheet(item: $job) { run in
+            JobSheet(run: run, moduleName: module.name) { nav.popToRoot() }
+        }
+        .sheet(item: $web) { page in SafariSheet(url: page.url).ignoresSafeArea() }
+    }
+
+    // MARK: Parts
+
+    private func header(_ module: AdminModule) -> some View {
+        VStack(spacing: 8) {
+            AdminModuleTile(id: module.id, size: 64)
+            Text(verbatim: module.name).font(.title2.bold())
+            StatusCapsule(words: module.state.words, color: module.state.tone)
+            Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
+                 + String(localized: L.Admin.moduleSince(Words.date(module.deployedAt))))
+                .font(.footnote).foregroundStyle(Color.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func failedCard(_ module: AdminModule, name: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.red).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L.Admin.moduleFailedTitle(name)).font(.headline)
+                Text(L.Admin.moduleFailedText).font(.subheadline).foregroundStyle(Color.secondary)
+                Button { confirming = .start } label: { Text(L.Admin.moduleStart) }
+                    .buttonStyle(.glass).tint(.accentColor).controlSize(.small).padding(.top, 4)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func alertsSection(_ alerts: ModuleAlerts) -> some View {
+        Section {
+            if let whole = alerts.whole {
+                alertRow(title: Text(L.Admin.moduleAlertsDown), since: whole.since)
+            }
+            ForEach(alerts.accounts, id: \.account) { alert in
+                alertRow(title: Text(verbatim: alert.account ?? "").font(.body.monospaced()), since: alert.since)
+            }
+        } header: {
+            Text(L.Admin.moduleAlertsHeader)
+        } footer: {
+            Text(L.Admin.alertsFooter)
+        }
+    }
+
+    private func alertRow(title: Text, since: Date) -> some View {
+        HStack(spacing: 12) {
+            IconTile("exclamationmark.triangle.fill", color: .red)
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                Text(L.Admin.alertsSince(Words.dateTime(since))).font(.subheadline).foregroundStyle(Color.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sourceSection(_ module: AdminModule) -> some View {
+        Section {
+            if let url = RepoInput.githubURL(module.repo) {
+                Button { web = WebPage(url: url) } label: {
+                    LabeledContent {
+                        Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.secondary)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L.Admin.moduleRepo).foregroundStyle(Color.primary)
+                            Text(verbatim: module.repo).font(.subheadline.monospaced()).foregroundStyle(Color.accentColor)
+                        }
+                    }
+                }
+            } else {
+                LabeledContent {
+                    Text(verbatim: module.repo).font(.subheadline.monospaced())
+                } label: { Text(L.Admin.moduleRepo) }
+            }
+            if !module.path.isEmpty {
+                LabeledContent { Text(verbatim: module.path).font(.body.monospaced()) } label: { Text(L.Admin.modulePath) }
+            }
+            LabeledContent { Text(verbatim: shortCommit(module.commit)).font(.body.monospaced()) } label: { Text(L.Admin.moduleCommit) }
+            LabeledContent { Text(verbatim: Words.relative(module.deployedAt)) } label: { Text(L.Admin.moduleDeployed) }
+        } header: {
+            Text(L.Admin.moduleSource)
+        }
+    }
+
+    private func accessSection(_ module: AdminModule) -> some View {
+        Section {
+            Button { editingVisibility = true } label: {
+                HStack(spacing: 12) {
+                    IconTile("eye.fill", tile: .indigo)
+                    Text(L.Admin.moduleVisibility).foregroundStyle(Color.primary)
+                    Spacer()
+                    Text(module.visibility.all ? L.Admin.moduleVisibilityAll : L.Admin.moduleVisibilitySome(module.visibility.accounts.count))
+                        .foregroundStyle(Color.secondary)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.secondary.opacity(0.6))
+                }
+            }
+            LabeledContent { Text(verbatim: module.enabledIn.formatted()).monospacedDigit() } label: {
+                HStack(spacing: 12) {
+                    Color.clear.frame(width: 30, height: 1)
+                    Text(L.Admin.moduleEnabledInRow)
+                }
+            }
+        } header: {
+            Text(L.Admin.moduleAccess)
+        }
+    }
+
+    private func manageSection(_ module: AdminModule) -> some View {
+        Section {
+            updateRows(module)
+            Button { editingSecrets = true } label: {
+                HStack(spacing: 12) {
+                    IconTile("key.fill", tile: .orange)
+                    Text(L.Admin.moduleSecrets).foregroundStyle(Color.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.secondary.opacity(0.6))
+                }
+            }
+            if module.state.isRunning {
+                Button { confirming = .stop } label: {
+                    HStack(spacing: 12) { IconTile("stop.fill", tile: .gray); Text(L.Admin.moduleStop).foregroundStyle(Color.primary) }
+                }
+            } else {
+                Button { confirming = .start } label: {
+                    HStack(spacing: 12) { IconTile("play.fill", tile: .green); Text(L.Admin.moduleStart).foregroundStyle(Color.primary) }
+                }
+            }
+            Button { confirming = .rollback } label: {
+                HStack(spacing: 12) {
+                    IconTile("arrow.counterclockwise", tile: .purple)
+                    Text(L.Admin.moduleRollback).foregroundStyle(Color.primary)
+                }
+            }
+        } header: {
+            Text(L.Admin.moduleManage)
+        }
+    }
+
+    /// The update row: «Обновить: v1.0.0 → v1.1.0» with «Что нового», or that the latest version runs with «Проверить
+    /// снова», or the plain «Обновить» while the deployer is asked and when it cannot tell.
+    @ViewBuilder private func updateRows(_ module: AdminModule) -> some View {
+        switch UpdateLook(store.releases[module.id]) {
+        case .update(let from, let to, let url):
+            NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
+                HStack(spacing: 12) {
+                    IconTile("arrow.up.circle.fill", tile: .blue)
+                    Text(L.Admin.moduleUpdateTo(from, to))
+                }
+            }
+            if let url {
+                Button { web = WebPage(url: url) } label: {
+                    HStack(spacing: 12) {
+                        Color.clear.frame(width: 30, height: 1)
+                        Text(L.Admin.moduleUpdateNews)
+                        Image(systemName: "arrow.up.right").font(.footnote)
+                    }
+                }
+            }
+        case .latest(let tag, let commit):
+            HStack(spacing: 12) {
+                IconTile("checkmark.circle.fill", tile: .green)
+                Text(tag.map { L.Admin.moduleUpdateLatest($0) } ?? L.Admin.moduleUpdateLatestCommit(commit))
+                Spacer(minLength: 8)
+                Button { Task { await checkAgain(module) } } label: {
+                    if checking { ProgressView() } else { Text(L.Admin.moduleUpdateCheck) }
+                }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+                .disabled(checking)
+            }
+        case .plain:
+            NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
+                HStack(spacing: 12) {
+                    IconTile("arrow.up.circle.fill", tile: .blue)
+                    Text(L.Admin.moduleUpdate)
+                    if store.releasesLoading.contains(module.id) {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Words
+
+    private func confirmTitle(_ action: AdminStore.Action, _ name: String) -> LocalizedStringResource {
+        switch action {
+        case .start: L.Admin.moduleStartConfirm(name)
+        case .stop: L.Admin.moduleStopConfirm(name)
+        case .rollback: L.Admin.moduleRollbackConfirm(name)
+        }
+    }
+
+    private func confirmText(_ action: AdminStore.Action) -> LocalizedStringResource {
+        switch action {
+        case .start: L.Admin.moduleStartText
+        case .stop: L.Admin.moduleStopText
+        case .rollback: L.Admin.moduleRollbackText
+        }
+    }
+
+    private func actionWords(_ action: AdminStore.Action) -> LocalizedStringResource {
+        switch action {
+        case .start: L.Admin.moduleStart
+        case .stop: L.Admin.moduleStop
+        case .rollback: L.Admin.moduleRollback
+        }
+    }
+
+    // MARK: Actions
+
+    private func run(_ action: AdminStore.Action, _ module: AdminModule) async {
+        do {
+            let started = try await store.run(action, on: module)
+            let kind: JobKind = switch action {
+            case .start: .start
+            case .stop: .stop
+            case .rollback: .rollback
+            }
+            job = JobRun(job: started, kind: kind)
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+
+    private func remove(_ module: AdminModule, wipe: Bool) async {
+        do {
+            if let started = try await store.remove(module, wipe: wipe) {
+                job = JobRun(job: started, kind: .remove)
+            } else {
+                await store.jobEnded()
+                nav.popToRoot()
+            }
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+
+    private func checkAgain(_ module: AdminModule) async {
+        checking = true
+        defer { checking = false }
+        do {
+            try await store.refreshRelease(module.id, refresh: true)
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+}
+
+// MARK: A9
+
+struct RemoveSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let module: AdminModule
+    let onRemove: (Bool) -> Void
+    /// Nothing is picked until the superadmin picks it: the deployer needs an explicit choice.
+    @State private var wipe: Bool?
+
+    var body: some View {
+        SheetFrame(title: Text(L.Admin.moduleRemove(module.name))) {
+            List {
+                Section {
+                    Text(L.Admin.moduleRemoveText(quoted(module.name))).font(.subheadline)
+                }
+                .listRowBackground(Color.clear)
+                Section {
+                    choice(false, L.Admin.moduleRemoveKeep, L.Admin.moduleRemoveKeepText)
+                    choice(true, L.Admin.moduleRemoveWipe, L.Admin.moduleRemoveWipeText)
+                } header: {
+                    Text(L.Admin.moduleRemoveData)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomBar {
+                    DestructiveFilledButton(title: wipe == true ? L.Admin.moduleRemoveButtonWipe : L.Admin.moduleRemoveButton,
+                                            disabled: wipe == nil) {
+                        guard let wipe else { return }
+                        dismiss()
+                        onRemove(wipe)
+                    }
+                }
+            }
+        }
+    }
+
+    private func choice(_ value: Bool, _ title: LocalizedStringResource, _ text: LocalizedStringResource) -> some View {
+        Button { wipe = value } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: wipe == value ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(wipe == value ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.primary)
+                    Text(text).font(.footnote).foregroundStyle(Color.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityAddTraits(wipe == value ? .isSelected : [])
+    }
+}
+
+// MARK: A7
+
+struct VisibilitySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AdminStore.self) private var store
+    @Environment(AppModel.self) private var app
+    let module: AdminModule
+    @State private var all: Bool
+    @State private var chosen: Set<String>
+    @State private var busy = false
+    @State private var error: (any Error)?
+
+    init(module: AdminModule) {
+        self.module = module
+        _all = State(initialValue: module.visibility.all)
+        _chosen = State(initialValue: Set(module.visibility.accounts))
+    }
+
+    var body: some View {
+        SheetFrame(title: Text(L.Admin.moduleVisibility)) {
+            List {
+                Section {
+                    Toggle(isOn: $all.animation()) { Text(L.Admin.moduleVisibilityAll) }
+                } footer: {
+                    Text(L.Admin.moduleVisibilityFooter)
+                }
+                if !all {
+                    Section {
+                        if let accounts = store.accounts {
+                            ForEach(accounts) { account in
+                                Button { toggle(account.id) } label: {
+                                    HStack {
+                                        Text(verbatim: account.name).foregroundStyle(Color.primary)
+                                        Spacer()
+                                        if chosen.contains(account.id) { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                                    }
+                                }
+                                .accessibilityAddTraits(chosen.contains(account.id) ? .isSelected : [])
+                            }
+                        } else {
+                            PlaceholderRows()
+                        }
+                    } header: {
+                        Text(L.Admin.moduleVisibilityFamilies)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
+            }
+        }
+        .errorAlert($error)
+        .task { if store.accounts == nil { await store.refreshAccounts() } }
+    }
+
+    private func toggle(_ id: String) {
+        if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) }
+    }
+
+    private func save() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let accounts = all ? [] : (store.accounts ?? []).map(\.id).filter { chosen.contains($0) }
+            try await store.setVisibility(module, Visibility(all: all, accounts: accounts))
+            app.showToast(L.Admin.saved)
+            dismiss()
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+}
+
+// MARK: A8
+
+/// Secret names as the web checks them: capital letters, digits and `_`, never the hub's own two.
+enum SecretName {
+    static func isValid(_ name: String) -> Bool {
+        name.wholeMatch(of: /[A-Z][A-Z0-9_]{0,63}/) != nil && name != "HUB_KEK" && name != "HUB_DB_URL"
+    }
+}
+
+struct SecretsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AdminStore.self) private var store
+    @Environment(AppModel.self) private var app
+    let module: AdminModule
+    @State private var values: [String: String] = [:]
+    @State private var extra: [Extra] = [Extra()]
+    @State private var formError: LocalizedStringResource?
+    @State private var busy = false
+    @State private var error: (any Error)?
+
+    struct Extra: Identifiable {
+        let id = UUID()
+        var name = ""
+        var value = ""
+    }
+
+    private var free: Bool { module.secrets.isEmpty }
+
+    var body: some View {
+        SheetFrame(title: Text(L.Admin.secretsTitle)) {
+            List {
+                Section {
+                    Text(L.Admin.secretsText(quoted(module.name))).font(.subheadline)
+                }
+                .listRowBackground(Color.clear)
+                if !free {
+                    Section {
+                        ForEach(module.secrets, id: \.self) { name in
+                            field(name, binding: Binding(get: { values[name] ?? "" }, set: { values[name] = $0 }))
+                        }
+                    }
+                } else {
+                    Section {
+                        Text(L.Admin.secretsNone).font(.footnote).foregroundStyle(Color.secondary)
+                        ForEach($extra) { $row in
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField(text: $row.name, prompt: Text(verbatim: "API_TOKEN")) { Text(L.Admin.secretsName) }
+                                    .font(.body.monospaced())
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .onChange(of: row.name) { _, new in row.name = new.uppercased() }
+                                SecureField(text: $row.value) { Text(L.Admin.secretsValue) }
+                                    .font(.body.monospaced())
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .textContentType(.newPassword)
+                            }
+                        }
+                        Button { extra.append(Extra()) } label: {
+                            Label { Text(L.Admin.secretsAdd) } icon: { Image(systemName: "plus") }
+                        }
+                    }
+                }
+                if let formError {
+                    Section { Text(formError).font(.footnote).foregroundStyle(.red) }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
+            }
+        }
+        .errorAlert($error)
+    }
+
+    private func field(_ name: String, binding: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: name).font(.footnote.monospaced()).foregroundStyle(Color.secondary)
+            SecureField(text: binding, prompt: Text(L.Admin.secretsKeep)) { Text(verbatim: name) }
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textContentType(.newPassword)
+        }
+    }
+
+    private func save() async {
+        formError = nil
+        var all = values.filter { !$0.value.isEmpty }
+        if free {
+            for row in extra where !(row.name.isEmpty && row.value.isEmpty) {
+                guard SecretName.isValid(row.name) else {
+                    formError = L.Admin.secretsNameInvalid
+                    return
+                }
+                if !row.value.isEmpty { all[row.name] = row.value }
+            }
+        }
+        if all.isEmpty {
+            dismiss()
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            try await store.saveSecrets(module, values: all)
+            app.showToast(L.Admin.secretsSaved)
+            dismiss()
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+}
