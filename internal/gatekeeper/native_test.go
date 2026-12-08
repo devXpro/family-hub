@@ -32,7 +32,7 @@ func TestNativeWiring(t *testing.T) {
 	assert.Equal(t, auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
 		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true},
 		*h.discovery)
-	assert.Equal(t, []auth.App{{Name: "AI Family Hub", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f",
+	assert.Equal(t, []auth.App{{Name: "Family Hub AI", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f",
 		Product: "FamilyHub"}}, Apps)
 
 	// Every new route is mounted: without a session each answers the gatekeeper's 401 or 403, never the engine's 404.

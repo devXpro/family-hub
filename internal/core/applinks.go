@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// AppLinks are the settings of the hub's iPhone app ("AI Family Hub"), from FH_APPLE_APP_IDS, FH_APP_SCHEME,
+// AppLinks are the settings of the hub's iPhone app ("Family Hub AI"), from FH_APPLE_APP_IDS, FH_APP_SCHEME,
 // FH_APP_STORE_URL and FH_APP_NAME. Each is optional and the zero value sets none: no apple-app-site-association, no "Open in the
 // app" and no App Store banner. The rules are MCP Gatekeeper's docs/NATIVE.md, "Links, QR codes and app links".
 type AppLinks struct {

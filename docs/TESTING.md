@@ -159,7 +159,7 @@ document with the gatekeeper's part.
 
 `TestEndToEndNativeSession` is the iPhone app against the real hub: it registers the first passkey with
 `"session_transport": "header"`, then uses only `Authorization: Session <token>` (no cookies) on the gatekeeper's routes
-and the hub's own (modules, visibility, a switch, icons), lists its session as "AI Family Hub on iPhone", makes and
+and the hub's own (modules, visibility, a switch, icons), lists its session as "Family Hub AI on iPhone", makes and
 withdraws a device link, and checks that writes still need the CSRF header, that the token is no cookie and no MCP
 bearer, that logout ends it, and that no token reaches a log line.
 

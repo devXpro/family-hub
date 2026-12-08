@@ -76,14 +76,14 @@ func TestAppLinks(t *testing.T) {
 		"FH_APPLE_APP_IDS", "ABCDE12345.com.example.familyhub, Z9Y8X7W6V5.com.example.familyhub",
 		"FH_APP_SCHEME", " familyhub ",
 		"FH_APP_STORE_URL", "https://apps.apple.com/app/id1234567890",
-		"FH_APP_NAME", " AI Family Hub ",
+		"FH_APP_NAME", " Family Hub AI ",
 	))
 	require.NoError(t, err)
 	assert.Equal(t, core.AppLinks{
 		AppleAppIDs: []string{"ABCDE12345.com.example.familyhub", "Z9Y8X7W6V5.com.example.familyhub"},
 		Scheme:      "familyhub",
 		AppStoreURL: "https://apps.apple.com/app/id1234567890",
-		Name:        "AI Family Hub",
+		Name:        "Family Hub AI",
 	}, c.AppLinks())
 
 	// Each is optional on its own.

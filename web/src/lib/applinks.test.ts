@@ -6,9 +6,9 @@ const page = (head: string) => new DOMParser().parseFromString(`<!doctype html><
 describe('readAppLinks', () => {
   it('reads both settings from the meta tags the hub writes', () => {
     const doc = page(
-      '<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&amp;mt=8" /><meta name="apple-itunes-app" content="app-id=1234567890" />',
+      '<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="https://apps.apple.com/us/app/family-hub-ai/id1234567890?l=en&amp;mt=8" /><meta name="apple-itunes-app" content="app-id=1234567890" />',
     )
-    expect(readAppLinks(doc)).toEqual({ scheme: 'familyhub', appStoreUrl: 'https://apps.apple.com/us/app/ai-family-hub/id1234567890?l=en&mt=8' })
+    expect(readAppLinks(doc)).toEqual({ scheme: 'familyhub', appStoreUrl: 'https://apps.apple.com/us/app/family-hub-ai/id1234567890?l=en&mt=8' })
   })
 
   it('passes a part alone: a TestFlight-only app has a scheme and no store page', () => {
@@ -19,11 +19,11 @@ describe('readAppLinks', () => {
   })
 
   it('passes the app name for the hint, and a name alone offers nothing', () => {
-    expect(readAppLinks(page('<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-name" content="AI Family Hub" />'))).toEqual({
+    expect(readAppLinks(page('<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-name" content="Family Hub AI" />'))).toEqual({
       scheme: 'familyhub',
-      name: 'AI Family Hub',
+      name: 'Family Hub AI',
     })
-    expect(readAppLinks(page('<meta name="fh-app-name" content="AI Family Hub" />'))).toBeUndefined()
+    expect(readAppLinks(page('<meta name="fh-app-name" content="Family Hub AI" />'))).toBeUndefined()
   })
 
   it('passes nothing without a tag or with an empty one (the mock build, a hub without the app)', () => {

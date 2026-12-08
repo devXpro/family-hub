@@ -142,7 +142,7 @@ func TestEndToEndNativeSession(t *testing.T) {
 	require.Len(t, sessions, 1)
 	assert.Equal(t, signed.Session.ID, sessions[0].ID)
 	assert.Equal(t, "app", sessions[0].Kind)
-	assert.Equal(t, "AI Family Hub on iPhone", sessions[0].Label)
+	assert.Equal(t, "Family Hub AI on iPhone", sessions[0].Label)
 	assert.True(t, sessions[0].Current)
 	assert.NotContains(t, string(raw), phone.token)
 

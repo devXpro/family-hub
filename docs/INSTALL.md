@@ -310,14 +310,14 @@ connections, with the app's id and how many clients, connections and accounts it
 
 ## The iPhone app
 
-The iPhone app ("AI Family Hub") is another way into the same hub: it signs in with a passkey like the web, and works
+The iPhone app ("Family Hub AI") is another way into the same hub: it signs in with a passkey like the web, and works
 with any hub. "Native apps" above is something else (OAuth clients of the modules' app API) and needs nothing here.
 Four optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
 
 ```sh
 FH_APP_SCHEME=familyhub
 FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890
-FH_APP_NAME=AI Family Hub
+FH_APP_NAME=Family Hub AI
 FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with this hub's domain built in, see below
 ```
 
@@ -332,7 +332,7 @@ FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with thi
   path are fine). With it, those pages offer "Get the app", and Safari on an iPhone shows Apple's Smart App Banner
   for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on every page of the hub.
 - `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The hint
-  beside "Open in the app" names it: "paste the link only into the AI Family Hub app". Without it the hint says "the app".
+  beside "Open in the app" names it: "paste the link only into the Family Hub AI app". Without it the hint says "the app".
 - `FH_APPLE_APP_IDS`: the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
   `https://<host>/.well-known/apple-app-site-association` for universal links (`/join`, so an invite, device link or
   recovery link opens the app at once) and shared web credentials (the app uses the system's passkeys of this

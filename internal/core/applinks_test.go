@@ -76,7 +76,7 @@ func TestCheckAppScheme(t *testing.T) {
 
 func TestCheckAppName(t *testing.T) {
 	for _, tt := range []struct{ in, want string }{
-		{"AI Family Hub", "AI Family Hub"},
+		{"Family Hub AI", "Family Hub AI"},
 		{"  Family Hub  ", "Family Hub"},
 		{"Семейный хаб", "Семейный хаб"},
 		{strings.Repeat("я", 40), strings.Repeat("я", 40)},
@@ -100,7 +100,7 @@ func TestCheckAppStoreURL(t *testing.T) {
 	for _, tt := range []struct{ in, id string }{
 		{"https://apps.apple.com/app/id1234567890", "1234567890"},
 		{"\thttps://apps.apple.com/app/id1234567890\n", "1234567890"},
-		{"https://apps.apple.com/us/app/ai-family-hub/id1234567890", "1234567890"},
+		{"https://apps.apple.com/us/app/family-hub-ai/id1234567890", "1234567890"},
 		{"https://apps.apple.com/pl/app/id42?l=pl", "42"},
 		{"https://apps.apple.com/app/id1234567890/", "1234567890"},
 	} {
@@ -121,7 +121,7 @@ func TestCheckAppStoreURL(t *testing.T) {
 		"https://apps.apple.com:8443/app/id1234567890",    // a port
 		"https://user@apps.apple.com/app/id1234567890",    // credentials
 		"https://apps.apple.com/app/id1234567890#reviews", // a fragment
-		"https://apps.apple.com/app/ai-family-hub",        // no id
+		"https://apps.apple.com/app/family-hub-ai",        // no id
 		"https://apps.apple.com/app/idabc",                // not a number
 		"https://apps.apple.com/",                         // nothing
 		"apps.apple.com/app/id1234567890",                 // no scheme

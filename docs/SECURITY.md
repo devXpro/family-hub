@@ -70,7 +70,7 @@ brand (`__Host-fh_session`, `X-Family-Hub`, "Family Hub").
 - **Where you are signed in** (`GET /api/me/sessions`, `DELETE /api/me/sessions/:id`): a person's own sessions with
   their public ids (derived from the stored hash, never the hash), kind, device and times. Ending another session
   needs a step-up (`auth.session.revoke`), so a stolen session cannot sign the real person out.
-- The hub names its app (`AI Family Hub`) by the AAGUID its passkeys carry and the product of its User-Agent: labels
+- The hub names its app (`Family Hub AI`) by the AAGUID its passkeys carry and the product of its User-Agent: labels
   only, never a check.
 
 ### Requests

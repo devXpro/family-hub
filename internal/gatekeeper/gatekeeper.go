@@ -100,7 +100,7 @@ type authParams struct {
 // Apps are the hub's native apps of the account API (MCP Gatekeeper's docs/NATIVE.md): their passkeys are named by
 // AAGUID and their sessions by the product of the app's User-Agent. The AAGUID is compiled into the iPhone app.
 var Apps = []auth.App{
-	{Name: "AI Family Hub", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f", Product: "FamilyHub"},
+	{Name: "Family Hub AI", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f", Product: "FamilyHub"},
 }
 
 // newAuth is sign-in with the hub's brand; it adds setup-link and reset-access (and issue-link with

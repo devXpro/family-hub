@@ -427,13 +427,13 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { grant_id: 'grt_alice_photos', account: fam, person: 'per_alice', module: 'photos', assistant: 'claude', client_name: 'Claude', created_at: ago(6 * D), last_used_at: ago(26 * H) },
     ],
     passkeys: [
-      { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000), app: 'AI Family Hub' },
+      { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000), app: 'Family Hub AI' },
       { id: 'pk_mac', person: 'per_alice', name: 'MacBook Pro', created_at: ago(38 * D), last_used_at: ago(2 * D) },
       { id: 'pk_bob', person: 'per_bob', name: 'iPhone', created_at: ago(39 * D), last_used_at: ago(5 * H) },
     ],
     // Alice is also signed in on her iPhone, in the app and in Safari; this browser's own session is not listed here.
     sessions: [
-      { id: 'ses_aliceapp22222222', person: 'per_alice', kind: 'app', client: 'AI Family Hub', platform: 'iPhone', created_at: ago(3 * D), last_seen_at: ago(40 * 60_000) },
+      { id: 'ses_aliceapp22222222', person: 'per_alice', kind: 'app', client: 'Family Hub AI', platform: 'iPhone', created_at: ago(3 * D), last_seen_at: ago(40 * 60_000) },
       { id: 'ses_alicesafari22222', person: 'per_alice', kind: 'browser', client: 'Safari', platform: 'iPhone', created_at: ago(5 * D), last_seen_at: ago(6 * H) },
     ],
     txns: [

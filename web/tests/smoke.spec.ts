@@ -206,7 +206,7 @@ test('where you are signed in: this browser, the app and Safari; the app is sign
   await expect(page.getByText('Это устройство')).toBeVisible()
   await expect(page.getByText('Chrome на Mac', { exact: true })).toBeVisible()
   await expect(page.getByText('Safari на iPhone', { exact: true })).toBeVisible()
-  const app = 'AI Family Hub на iPhone'
+  const app = 'Family Hub AI на iPhone'
   await expect(page.getByText(app, { exact: true })).toBeVisible()
 
   const ended = page.waitForRequest((r) => r.url().endsWith('/api/me/sessions/ses_aliceapp22222222') && r.method() === 'DELETE')
@@ -688,7 +688,7 @@ test('a recovery link made for you shows as a read-only banner on the account an
 test('a passkey that only claims the app shows its name and the generic key icon', async ({ page }) => {
   await open(page, '/account/passkeys')
   const claims = page.getByRole('button', { name: /^iPhone/ })
-  await expect(claims).toContainText('AI Family Hub')
+  await expect(claims).toContainText('Family Hub AI')
   await expect(claims.locator('svg.lucide-key-round')).toHaveCount(1)
   // A key that claims nothing keeps the glyph of its device.
   await expect(page.getByRole('button', { name: /^MacBook Pro/ }).locator('svg.lucide-key-round')).toHaveCount(0)
@@ -701,7 +701,7 @@ test('an expired device link says what to do', async ({ page }) => {
 
 // The meta tags the hub writes into index.html when it knows its iPhone app (internal/web: fh-app-scheme, fh-app-store-url
 // and fh-app-name, with the Smart App Banner); the mock page has none, so the test adds them to the page it is served.
-const APP_STORE = 'https://apps.apple.com/us/app/ai-family-hub/id1234567890'
+const APP_STORE = 'https://apps.apple.com/us/app/family-hub-ai/id1234567890'
 async function hubKnowsTheApp(page: Page, tags: string) {
   await page.route('**/*', async (route) => {
     if (route.request().resourceType() !== 'document') return route.fallback()
@@ -710,7 +710,7 @@ async function hubKnowsTheApp(page: Page, tags: string) {
   })
 }
 
-const ALL_APP_TAGS = `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="fh-app-name" content="AI Family Hub" /><meta name="apple-itunes-app" content="app-id=1234567890" />`
+const ALL_APP_TAGS = `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="fh-app-name" content="Family Hub AI" /><meta name="apple-itunes-app" content="app-id=1234567890" />`
 
 /** clipboardWrites records what the page copies, so a test can tell a tap that copies from one that must not. */
 async function recordClipboard(page: Page) {
@@ -730,7 +730,7 @@ test('app links: the scheme, the App Store page and the app’s name from the hu
   await expect(page.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
   // The hint names the one app to paste the link into.
-  await expect(page.getByText(/скопируйте ссылку и вставьте её только в приложение AI Family Hub/)).toBeVisible()
+  await expect(page.getByText(/скопируйте ссылку и вставьте её только в приложение Family Hub AI/)).toBeVisible()
 
   // «Открыть в приложении» never copies: it only opens <scheme>://open?hub=…, which has no token. Copying is its own tap.
   await page.getByRole('button', { name: 'Открыть в приложении' }).click()
