@@ -30,6 +30,11 @@ struct ScannerSheet: View {
                 }
         }
         .task {
+            // A device without a camera scanner (the simulator) is not asked for the camera at all.
+            guard DataScannerViewController.isSupported else {
+                access = .unavailable
+                return
+            }
             if access == .notDetermined {
                 access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
             }
@@ -104,6 +109,8 @@ struct ScannerSheet: View {
 /// Whether the app may use the camera.
 enum CameraAccess: Equatable {
     case allowed, denied, restricted, notDetermined
+    /// No camera that can scan: the same words without the Settings button.
+    case unavailable
 
     static var current: CameraAccess {
         switch AVCaptureDevice.authorizationStatus(for: .video) {

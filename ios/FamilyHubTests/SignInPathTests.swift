@@ -20,7 +20,13 @@ struct SignInPathTests {
     }
 
     @Test func theExactBuiltInPairUsesThePlatform() async throws {
-        #expect(try await path(origin: "https://hub.example.org", rpID: "hub.example.org") == .platformPasskeys)
+        guard case .platformPasskeys(let relyingParty) = try await path(origin: "https://hub.example.org",
+                                                                       rpID: "hub.example.org") else {
+            Issue.record("not the platform path")
+            return
+        }
+        #expect(relyingParty.origin.string == "https://hub.example.org")
+        #expect(relyingParty.rpID == "hub.example.org")
     }
 
     @Test func anyOtherPairUsesTheAppsKey() async throws {
@@ -34,13 +40,10 @@ struct SignInPathTests {
         #expect(try await path(origin: "https://a.hub.example.org", rpID: "a.hub.example.org") == .appAuthenticator)
     }
 
-    @Test func anRPIDMustBeTheHostOrAParentAtALabelBoundary() throws {
-        let origin = try #require(HubOrigin("https://hub.example.org"))
-        #expect(AppModel.rpIDFits("hub.example.org", origin: origin))
-        #expect(AppModel.rpIDFits("example.org", origin: origin))
-        #expect(!AppModel.rpIDFits("ample.org", origin: origin))
-        #expect(!AppModel.rpIDFits("b.example.org", origin: origin))
-        #expect(!AppModel.rpIDFits("family.example.com", origin: origin))
-        #expect(!AppModel.rpIDFits("", origin: origin))
+    @Test func aHubWhoseRPIDIsNotItsHostOrAParentIsNotAHub() async throws {
+        let origin = try #require(HubOrigin("https://family.example.com"))
+        let verdict = Discovery.verdict(for: .document(document(rpID: "hub.example.org", publicURL: origin.string)),
+                                        linkOrigin: origin)
+        #expect(verdict == .notAHub)
     }
 }

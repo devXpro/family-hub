@@ -192,7 +192,8 @@ struct LinkFlowView: View {
 
     private var passkeyText: LocalizedStringResource {
         if flow.kind == .recovery { return L.passkeyTextRecovery }
-        return flow.path == .platformPasskeys ? L.passkeyText : L.passkeyTextApp
+        if case .platformPasskeys = flow.path { return L.passkeyText }
+        return L.passkeyTextApp
     }
 
     private func noteText(_ note: LinkFlow.PasskeyNote) -> LocalizedStringResource {

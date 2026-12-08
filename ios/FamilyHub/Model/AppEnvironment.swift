@@ -97,7 +97,7 @@ struct AppEnvironment {
     var savedHubs: SavedHubs
     var connector: any HubConnector
     /// The ceremony for a hub: the platform's passkeys for a verified built-in pair (`AppModel.signInPath`), the app's
-    /// own key elsewhere. The platform's RP ID is the origin's host, which the path check found equal to `rp_id`.
+    /// own key elsewhere. The platform path carries the checked origin and RP ID pair.
     var ceremony: (_ path: SignInPath, _ origin: HubOrigin, _ document: DiscoveryDocument,
                    _ chooser: @escaping AccountChooser) throws(PasskeyError) -> any PasskeyCeremony
     /// The hubs whose app keys the iCloud Keychain holds (O1 «Ваши хабы»).
@@ -119,8 +119,8 @@ struct AppEnvironment {
             connector: LiveConnector(identity: identity, sessions: sessions),
             ceremony: { path, origin, document, chooser throws(PasskeyError) in
                 switch path {
-                case .platformPasskeys:
-                    return PlatformCeremony(rpID: origin.host)
+                case .platformPasskeys(let relyingParty):
+                    return PlatformCeremony(relyingParty: relyingParty)
                 case .appAuthenticator:
                     let authenticator = AppAuthenticator(relyingParty: try .init(discovery: document),
                                                          store: KeychainAppKeyStore(),

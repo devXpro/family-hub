@@ -75,10 +75,10 @@ A sheet closes when a link arrives: put `.closesOnLink($isPresented)` on the vie
 
 ### Sign-in paths
 
-`AppModel.signInPath(origin:document:)` gives the platform's passkeys only for the exact pair of an origin
-`https://<built-in domain>` (default port) and a discovery `rp_id` equal to that host; every other hub uses the app's
-own key, whatever its `rp_id` names. Discovery whose `rp_id` is neither the origin's host nor a parent domain of it is
-"not a hub". The app key's pending state follows the finish (NATIVE.md "Registration"): kept on success, deleted on a
+`AppModel.signInPath(origin:document:)` (HubKit's `SignInPath`, from the origin discovery verified and its `rp_id`)
+gives the platform's passkeys only for the exact pair of an origin `https://<built-in domain>` (default port) and an
+`rp_id` equal to that host; every other hub uses the app's own key, whatever its `rp_id` names. Discovery whose
+`rp_id` is neither the origin's host nor a parent domain of it is "not a hub" (HubKit's verdict). The app key's pending state follows the finish (NATIVE.md "Registration"): kept on success, deleted on a
 4xx refusal, left pending without an answer.
 
 A token link enters the app only from the app's own scanner, the system paste control (after

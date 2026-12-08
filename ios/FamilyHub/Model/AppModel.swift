@@ -182,28 +182,17 @@ final class AppModel {
         }
     }
 
-    /// The sign-in path of a hub (IA O8, the security review's rule): the platform's passkeys only for the exact pair
-    /// of an origin `https://<built-in domain>` (default port) and a discovery `rp_id` equal to that host. Any other
-    /// hub, whatever its `rp_id` names, uses the app's own key: a hostile hub that puts a built-in domain into its
-    /// `rp_id` never gets the system sheet to offer that domain's passkeys.
+    /// The sign-in path of a hub (IA O8; HubKit's `SignInPath`): the platform's passkeys only for the exact pair of an
+    /// origin `https://<built-in domain>` (default port) and a discovery `rp_id` equal to that host. Any other hub,
+    /// whatever its `rp_id` names, uses the app's own key. `origin` is the one discovery verified.
     func signInPath(origin: HubOrigin, document: DiscoveryDocument) -> SignInPath {
-        let builtIn = isBuiltIn(origin) && document.gatekeeper.rpID == origin.host
-        return builtIn ? .platformPasskeys : .appAuthenticator
+        SignInPath(origin: origin, rpID: document.gatekeeper.rpID, builtInDomains: env.builtInDomains)
     }
 
-    /// Discovery for a hub reached through `origin`, with the app's own check on top of HubKit's verdict: an `rp_id`
-    /// that is neither the origin's host nor a parent domain of it (at a label boundary) is not a hub.
+    /// Discovery for a hub reached through `origin` and HubKit's verdict on it (which also refuses an `rp_id` that
+    /// is neither the origin's host nor a parent domain of it).
     func discover(_ origin: HubOrigin) async throws -> DiscoveryVerdict {
-        let verdict = try await env.connector.discover(origin)
-        if let document = verdict.document, !Self.rpIDFits(document.gatekeeper.rpID, origin: origin) {
-            return .notAHub
-        }
-        return verdict
-    }
-
-    /// `rpID` is `origin`'s host or a parent domain of it, at a label boundary.
-    nonisolated static func rpIDFits(_ rpID: String, origin: HubOrigin) -> Bool {
-        !rpID.isEmpty && (origin.host == rpID || origin.host.hasSuffix("." + rpID))
+        try await env.connector.discover(origin)
     }
 
     // MARK: Links (IA §3.1)

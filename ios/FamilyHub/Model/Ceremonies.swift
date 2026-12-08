@@ -70,8 +70,8 @@ final class AppKeyCeremony: PasskeyCeremony {
 final class PlatformCeremony: PasskeyCeremony {
     private let passkeys: PlatformPasskeys
 
-    init(rpID: String) {
-        passkeys = PlatformPasskeys(rpID: rpID)
+    init(relyingParty: BuiltInRelyingParty) {
+        passkeys = PlatformPasskeys(relyingParty)
     }
 
     func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
