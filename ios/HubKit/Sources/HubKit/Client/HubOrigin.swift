@@ -93,6 +93,13 @@ public struct HubOrigin: Sendable, Hashable, Codable, CustomStringConvertible {
         return value == 443 ? nil : value
     }
 
+    /// Whether `rpID` may be the WebAuthn RP ID of a hub at this origin: a canonical lowercase ASCII DNS name (two or
+    /// more labels, never an IP address) that is this origin's host or a parent domain of it at a label boundary
+    /// (`example.org` for `hub.example.org`; not `ample.org`, not `evil.net`, not a single label like `org`).
+    public func allows(rpID: String) -> Bool {
+        HubLink.isDNSName(rpID) && (host == rpID || host.hasSuffix("." + rpID))
+    }
+
     /// `https://host[:port]`, without a trailing slash.
     public var string: String { port.map { "https://\(host):\($0)" } ?? "https://\(host)" }
 

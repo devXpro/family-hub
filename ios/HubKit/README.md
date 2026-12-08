@@ -48,7 +48,7 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 **`HubClient`** is an actor, one per hub, on the `public_url` from discovery. Its URLSession keeps no cookies
 (`httpShouldSetCookies = false`, no cookie storage, no cache) and follows no redirect. Every write sends
 `<csrf_header>: 1`; an authenticated request sends `Authorization: Session <token>`; every request sends
-`FamilyHub/<version> (<model>; iOS <version>)`, which the app builds with `ClientIdentity` (HubKit reads nothing from
+`FamilyHub/<version> (<model>; iOS <version>)`, which the app builds with `ClientIdentity` (letters, digits, space, `.`, `,`, `_` and `-` only in the model and system parts: any other character becomes `-`; HubKit reads nothing from
 the bundle). Times are RFC 3339 (any fraction read, milliseconds written).
 
 **Sessions.** `loginFinish` and `registerFinish` send `"session_transport": "header"` and keep the answer's session;
@@ -56,7 +56,7 @@ the bundle). Times are RFC 3339 (any fraction read, milliseconds written).
 deleting the account and any `401 no_session` drop it. The token never leaves the client.
 
 - `KeychainSessionStore`: a generic password per (hub origin, person id), service `com.devxpro.familyhub.session`,
-  account `<origin> <person id>`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never synchronizable. Never
+  account `<origin> <person id>`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, `kSecUseDataProtectionKeychain`, never synchronizable. Never
   logged: `StoredSession` and `SessionToken` print without the token.
 - `SavedHubs`: the hub switcher's records (origin, name, person, last used), nothing secret, as one JSON value in
   `UserDefaults` under `fh.savedHubs`.
@@ -69,7 +69,7 @@ of the wrong shape). The caller handles `no_session` (sign in again) and `step_u
 the request once. `HubErrorText` maps a code to the web's string key and its English and Russian words.
 
 **Discovery.** `Discovery.check(linkOrigin:identity:)` fetches the document and decides, in this order:
-`.notAHub` (not a document, no https `public_url`, another session scheme), `.originMismatch` (the link's origin is not
+`.notAHub` (not a document, no https `public_url`, another session scheme, an `rp_id` that is neither the host of `public_url` nor a parent domain of it at a label boundary), `.originMismatch` (the link's origin is not
 `public_url`), `.hubTooOld` (`404`, or `api_level` / `native_level` below the app's minimum), `.appTooOld` (a level
 above the highest the app knows: the hub broke compatibility with this app), `.notAllowed` (`native_sessions` false),
 `.ok`. The levels the app knows are `DiscoveryRequirements` (1 and 1 today).
@@ -82,7 +82,7 @@ id's UTF-16 units into the same 8 colours (`TileColor.lightRGB`/`darkRGB`, the s
 
 **FakeHub** implements `HubAPI` in memory with the web mocks' data (`web/src/mocks`: the same scenarios by name, the
 same made-up families, modules, jobs and alerts) and the native additions (sessions, device and recovery links, the
-recovery notice). `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
+recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
 app too old, not allowed), access ended, no access; `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
 the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps.
 
@@ -112,10 +112,14 @@ port of 1-65535 without a leading zero (`:443` is dropped); after it nothing, or
 stays its `xn--` text (the app shows and compares the ASCII form only, so a look-alike can't hide as the letters it
 imitates). `url` is built at construction, never force-unwrapped.
 
-**`SignInPath(rpID:builtInDomains:)`** picks the path from the hub's RP ID and the hosts the app passes in (its
-Info.plist `FHBuiltInDomains`): `.platformPasskeys` for a built-in domain, `.appAuthenticator` for any other hub.
+**`SignInPath(origin:rpID:builtInDomains:)`** picks the path from the hub's verified `HubOrigin`, discovery's `rp_id` and
+the hosts the app passes in (its Info.plist `FHBuiltInDomains`). It is `.platformPasskeys(BuiltInRelyingParty)` only when
+the origin is exactly `https://<built-in domain>` (the default port) **and** `rp_id` is that host; every other hub,
+including one that merely declares a built-in domain as its RP ID, is `.appAuthenticator`. The `BuiltInRelyingParty`
+(`origin`, `rpID`) is made only by this check.
 
-**`PlatformPasskeys(rpID:)`** (main actor) wraps `ASAuthorizationPlatformPublicKeyCredentialProvider`:
+**`PlatformPasskeys(_ relyingParty: BuiltInRelyingParty)`** (main actor) wraps `ASAuthorizationPlatformPublicKeyCredentialProvider`,
+so it cannot be built from an RP ID a hub declared. Its methods are
 `register(options:anchor:)` (join, device and recovery links, a new passkey) and `assert(options:anchor:)` (the
 discoverable sign-in, or a step-up through `allowCredentials`). It sends `excludeCredentials` and
 `allowCredentials` on, and builds the same credential JSON as the app authenticator from the platform's raw fields,
@@ -124,11 +128,11 @@ with `authenticatorAttachment: "platform"`.
 **`AppAuthenticator`** is the app as its own WebAuthn authenticator, one per hub, for the hubs that are not built in:
 
 - `RelyingParty(discovery:)` (or `(id:origin:)`) is the hub: the RP ID and `public_url`, which must be canonical and
-  under the RP ID. The authenticator signs only for that RP ID and origin, and never with a key made for another one.
+  under the RP ID. The authenticator signs only for that RP ID and origin, and never with a key made for another one. A key's identity is (origin, RP ID, user handle): it never replaces, deletes or commits a key of another origin.
 - `register(options:reason:)` refuses another `rp.id`, no ES256 (`-7`) and an excluded credential it holds
   ("already connected") before asking anything; then Face ID; then a P-256 key, a 164-byte `authenticatorData`
   (flags `0x45`), the 77-byte COSE key and the 194-byte `attestationObject` (`fmt: none`), byte for byte as NATIVE.md
-  says. The new key is kept **pending**: `commit(_:)` once the finish succeeded (the person's other keys for the hub go
+  says. The new key is kept **pending**: `commit(_:)` once the finish succeeded (the person's other keys for the same origin go
   then), `discard(_:)` when the hub refused it; after a lost answer, neither, and sign-in prefers the newest key.
 - `signInCandidates(options:)` lists one key per person; `assert(options:key:reason:)` signs with the only one, or the
   one passed in: a 37-byte `authenticatorData` (flags `0x05`, count 0) and a DER ECDSA signature over
@@ -141,7 +145,7 @@ with `authenticatorAttachment: "platform"`.
 
 **`KeychainAppKeyStore`** keeps one generic password per key in the iCloud Keychain: service
 `com.devxpro.familyhub.app-authenticator`, account the credential id (base64url), the raw P-256 scalar as the secret,
-`kSecAttrSynchronizable`, `kSecAttrAccessibleAfterFirstUnlock`, and a JSON record of the RP ID, origin, user handle,
+`kSecAttrSynchronizable`, `kSecAttrAccessibleWhenUnlocked` (not readable while the phone is locked; it still syncs), and a JSON record of the RP ID, origin, user handle,
 names, creation time and pending state in `kSecAttrGeneric`. `InMemoryAppKeyStore` is for tests and previews.
 
 **Tests.** `swift test` cannot reach the iCloud Keychain on a Mac (the test runner has no Keychain entitlement:

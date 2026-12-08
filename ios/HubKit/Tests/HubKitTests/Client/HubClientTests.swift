@@ -296,6 +296,29 @@ struct ClientIdentityTests {
         #expect(id.userAgent.allSatisfy { $0.isASCII })
     }
 
+    /// The server takes only letters, digits, space, `.`, `,`, `_` and `-` in `<model>`, `<system>` and
+    /// `<system version>`: whatever the device reports, the app sends nothing else.
+    @Test(arguments: [
+        "iPhone; 17,1", "iPhone 18 Pro (Max)", "Айфон", "iPhone\tPro\r\nX", "a/b\\c:d*e?f\"g<h>i|j", "iPhone 😀", "é",
+        "iPhone%20Pro", "iPad_(7th gen), 10.2-inch",
+    ])
+    func theFreePartsUseOnlyTheSafeCharacters(value: String) {
+        let id = ClientIdentity(version: "1.0.0", model: value, system: value, systemVersion: value)
+        let safe = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,_-")
+        for part in [id.model, id.system, id.systemVersion] {
+            #expect(!part.isEmpty && part.count <= 40)
+            #expect(part.allSatisfy { safe.contains($0) }, "\(part)")
+        }
+        #expect(matches(id.userAgent), "\(id.userAgent)")
+        let inside = id.userAgent.drop { $0 != "(" }.dropFirst().dropLast()
+        #expect(inside.allSatisfy { safe.contains($0) || $0 == ";" }, "\(id.userAgent)")
+    }
+
+    @Test func aSafeValueIsKeptAsItIs() {
+        let id = ClientIdentity(version: "1.0.0", model: "iPad, 7th gen_2", system: "iPadOS", systemVersion: "26.1-beta.2")
+        #expect(id.userAgent == "FamilyHub/1.0.0 (iPad, 7th gen_2; iPadOS 26.1-beta.2)")
+    }
+
     @Test func aBadProductIsCleaned() {
         let id = ClientIdentity(product: "-Family Hub!", version: "1", model: "iPad", systemVersion: "26")
         #expect(matches(id.userAgent))

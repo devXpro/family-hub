@@ -86,8 +86,9 @@ public struct SystemKeychain: KeychainBackend {
 }
 
 /// The session tokens in the Keychain: a generic password per (hub origin, person id), service
-/// `<service>`, account `<origin> <person id>`, **this device only** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`,
-/// never synchronizable, so neither iCloud nor a backup carries it to another device). The secret is the
+/// `<service>`, account `<origin> <person id>`, **this device only** and readable only while the phone is unlocked
+/// (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never synchronizable, so neither iCloud nor a backup carries it to
+/// another device), in the data protection keychain (`kSecUseDataProtectionKeychain`). The secret is the
 /// `StoredSession` as JSON.
 public struct KeychainSessionStore: SessionStore {
     /// The default service name.
@@ -95,25 +96,36 @@ public struct KeychainSessionStore: SessionStore {
 
     public let service: String
     let keychain: any KeychainBackend
+    /// False only in the tests on a Mac, whose test runner has no Keychain entitlement: the login keychain then.
+    let usesDataProtectionKeychain: Bool
 
     /// - Parameters:
     ///   - service: the Keychain service; tests use their own and delete their items.
     ///   - keychain: the Keychain calls; the system's by default.
     public init(service: String = KeychainSessionStore.defaultService, keychain: any KeychainBackend = SystemKeychain()) {
+        self.init(service: service, keychain: keychain, usesDataProtectionKeychain: true)
+    }
+
+    init(service: String, keychain: any KeychainBackend, usesDataProtectionKeychain: Bool) {
         self.service = service
         self.keychain = keychain
+        self.usesDataProtectionKeychain = usesDataProtectionKeychain
     }
 
     /// The item's account attribute.
     static func account(origin: HubOrigin, personID: String) -> String { "\(origin.string) \(personID)" }
 
     func baseQuery(origin: HubOrigin, personID: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: Self.account(origin: origin, personID: personID),
             kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
         ]
+        if usesDataProtectionKeychain {
+            query[kSecUseDataProtectionKeychain as String] = true
+        }
+        return query
     }
 
     public func session(origin: HubOrigin, personID: String) throws -> StoredSession? {
@@ -138,7 +150,7 @@ public struct KeychainSessionStore: SessionStore {
         let q = baseQuery(origin: session.origin, personID: session.personID)
         let attrs: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
         var status = keychain.update(q, attrs)
         if status == errSecItemNotFound {

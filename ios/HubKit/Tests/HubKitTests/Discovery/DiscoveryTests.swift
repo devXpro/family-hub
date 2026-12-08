@@ -99,6 +99,51 @@ struct DiscoveryTests {
         }
     }
 
+    /// A hub cannot name a domain that is not its own: the RP ID is the host of `public_url` or a parent of it at a
+    /// label boundary. Otherwise the app would ask the system for the passkeys of another site on its behalf.
+    @Test(arguments: [
+        "evil.net", // another domain
+        "ample.org", // a suffix of the host that is not at a label boundary
+        "hub.example.org.evil.net", // longer than the host
+        "app.hub.example.org", // a child of the host
+        "org", // a single label
+        "", // empty
+        "192.0.2.1", // an IP address
+        "Example.org", // not canonical (upper case)
+        "example.org.", // a trailing dot
+        "hub.example.org:443", // not a domain name
+    ])
+    func anRPIDThatIsNotTheHostOrItsParentIsNotAHub(rpID: String) throws {
+        var d = try Self.doc()
+        d.gatekeeper.rpID = rpID
+        #expect(Discovery.verdict(for: .document(d), linkOrigin: hub) == .notAHub)
+    }
+
+    @Test(arguments: ["hub.example.org", "example.org"])
+    func theHostOrAParentDomainIsAnRPID(rpID: String) throws {
+        var d = try Self.doc()
+        d.gatekeeper.rpID = rpID
+        #expect(Discovery.verdict(for: .document(d), linkOrigin: hub) == .ok(d))
+    }
+
+    /// A hub on another origin that declares a built-in domain's RP ID is not a hub at all.
+    @Test func aHubCannotClaimAnotherDomainsRPID() throws {
+        let evil = try #require(HubOrigin("https://evil.example.net"))
+        var d = try Self.doc(Self.native.replacingOccurrences(of: "https://hub.example.org",
+                                                              with: "https://evil.example.net"))
+        d.gatekeeper.rpID = "hub.example.org"
+        #expect(Discovery.verdict(for: .document(d), linkOrigin: evil) == .notAHub)
+    }
+
+    @Test func aPortedHubMayUseItsHostOrAParent() throws {
+        let ported = try #require(HubOrigin("https://hub.example.org:8443"))
+        var d = try Self.doc(Self.native.replacingOccurrences(of: "https://hub.example.org",
+                                                              with: "https://hub.example.org:8443"))
+        #expect(Discovery.verdict(for: .document(d), linkOrigin: ported) == .ok(d))
+        d.gatekeeper.rpID = "example.org"
+        #expect(Discovery.verdict(for: .document(d), linkOrigin: ported) == .ok(d))
+    }
+
     func fetch(_ answer: StubURLProtocol.Outcome) async throws -> (DiscoveryFetch, URLRequest?) {
         let log = RequestLog()
         let (origin, config) = StubURLProtocol.register { r, b in
@@ -133,7 +178,7 @@ struct DiscoveryTests {
 
     @Test func checkAndAClientFromTheDocument() async throws {
         let (origin, config) = StubURLProtocol.register { _, _ in
-            .answer(.json(200, Self.native.replacingOccurrences(of: "https://hub.example.org", with: "https://other.example.org")))
+            .answer(.json(200, Self.native.replacingOccurrences(of: "hub.example.org", with: "other.example.org")))
         }
         let v = try await Discovery.check(linkOrigin: origin, identity: testIdentity, configuration: config)
         guard case .originMismatch = v else {

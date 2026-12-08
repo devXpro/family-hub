@@ -218,7 +218,10 @@ public actor FakeHub: HubAPI {
         let a = db.accounts.first { $0.id == v.account }
         return Me(person: MePerson(id: v.id, name: v.name, role: v.role, superadmin: v.superadmin),
                   account: AccountRef(id: v.account, name: a?.name ?? ""),
-                  stepUpUntil: db.stepUpUntil > now() ? db.stepUpUntil : nil, recoveryNotice: v.notice)
+                  stepUpUntil: db.stepUpUntil > now() ? db.stepUpUntil : nil, recoveryNotice: v.notice,
+                  pendingRecovery: liveRecovery(for: v).map {
+                      PendingRecovery(createdBy: $0.createdBy, expiresAt: $0.expiresAt)
+                  })
     }
 
     // MARK: Auth

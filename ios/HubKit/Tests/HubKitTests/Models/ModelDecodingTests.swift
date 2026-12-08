@@ -42,6 +42,22 @@ struct ModelDecodingTests {
         #expect(plain.stepUpUntil == nil && plain.recoveryNotice == nil)
     }
 
+    @Test func meWithAPendingRecovery() throws {
+        let me = try decode(Me.self, """
+        {
+          "person": {"id": "per_bella33333333333", "name": "Bella", "role": "member", "superadmin": false},
+          "account": {"id": "acc_family2222222222", "name": "The Example Family"},
+          "pending_recovery": {"created_by": {"id": "per_alice22222222222", "name": "Alice"},
+                               "expires_at": "2026-12-09T16:40:00.000Z"}
+        }
+        """)
+        #expect(me.pendingRecovery?.createdBy == PersonRef(id: "per_alice22222222222", name: "Alice"))
+        #expect(me.pendingRecovery?.expiresAt == t("2026-12-09T16:40:00.000Z"))
+        // Omitted when there is none.
+        let plain = try decode(Me.self, #"{"person":{"id":"p","name":"A","role":"owner","superadmin":true},"account":{"id":"a","name":"F"}}"#)
+        #expect(plain.pendingRecovery == nil)
+    }
+
     @Test func theSessionsList() throws {
         let list = try decode([SessionInfo].self, """
         [

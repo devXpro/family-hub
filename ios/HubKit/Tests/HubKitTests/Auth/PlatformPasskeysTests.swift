@@ -154,19 +154,56 @@ struct PlatformPasskeysTests {
 struct SignInPathTests {
     static let builtIn = ["hub.example.org", "demo.example.net", ""]
 
+    static func origin(_ s: String) -> HubOrigin { HubOrigin(s)! }
+
     @Test(arguments: ["hub.example.org", "demo.example.net", "Demo.Example.NET"])
-    func aBuiltInDomainUsesThePlatformsPasskeys(rpID: String) {
-        #expect(SignInPath(rpID: rpID, builtInDomains: Self.builtIn) == .platformPasskeys)
+    func aBuiltInDomainsOwnOriginUsesThePlatformsPasskeys(host: String) throws {
+        let origin = Self.origin("https://\(host)")
+        let path = SignInPath(origin: origin, rpID: origin.host, builtInDomains: Self.builtIn)
+        guard case .platformPasskeys(let relyingParty) = path else {
+            Issue.record("expected the platform path, got \(path)")
+            return
+        }
+        #expect(relyingParty.rpID == origin.host)
+        #expect(relyingParty.origin == origin)
+        // The explicit default port is the same origin.
+        #expect(SignInPath(origin: Self.origin("https://\(host):443"), rpID: origin.host,
+                           builtInDomains: Self.builtIn) == path)
     }
 
-    @Test(arguments: ["other.example", "app.hub.example.org", "example.org", "hub.example.org.evil.example", ""])
-    func everyOtherHubUsesTheAppsKey(rpID: String) {
-        #expect(SignInPath(rpID: rpID, builtInDomains: Self.builtIn) == .appAuthenticator)
+    /// A hostile hub that names a built-in domain as its RP ID must never get the platform's passkeys of that
+    /// domain: its origin is not the built-in domain's own.
+    @Test(arguments: [
+        "https://evil.example.net", // another host, the built-in RP ID declared
+        "https://app.hub.example.org", // a subdomain of the built-in host
+        "https://hub.example.org.evil.example", // the built-in host as a prefix
+        "https://hub.example.org:8443", // the built-in host on another port
+        "https://example.org",
+    ])
+    func aHubThatDeclaresABuiltInDomainFromAnotherOriginUsesTheAppsKey(hub: String) {
+        for rpID in ["hub.example.org", "demo.example.net", "example.org"] {
+            #expect(SignInPath(origin: Self.origin(hub), rpID: rpID, builtInDomains: Self.builtIn) == .appAuthenticator,
+                    "\(hub) with rp_id \(rpID)")
+        }
+    }
+
+    @Test func aBuiltInOriginWithAnotherRPIDUsesTheAppsKey() {
+        let origin = Self.origin("https://hub.example.org")
+        for rpID in ["example.org", "", "demo.example.net", "other.example", "Hub.Example.Org"] {
+            #expect(SignInPath(origin: origin, rpID: rpID, builtInDomains: Self.builtIn) == .appAuthenticator, Comment(rawValue: rpID))
+        }
+    }
+
+    @Test(arguments: ["other.example", "app.hub.example.org", "example.org", "hub.example.org.evil.example"])
+    func everyOtherHubUsesTheAppsKey(host: String) {
+        let origin = Self.origin("https://\(host)")
+        #expect(SignInPath(origin: origin, rpID: origin.host, builtInDomains: Self.builtIn) == .appAuthenticator)
     }
 
     @Test func withoutBuiltInDomainsEveryHubUsesTheAppsKey() {
-        #expect(SignInPath(rpID: "hub.example.org", builtInDomains: []) == .appAuthenticator)
-        #expect(SignInPath(rpID: "", builtInDomains: [""]) == .appAuthenticator)
+        let origin = Self.origin("https://hub.example.org")
+        #expect(SignInPath(origin: origin, rpID: "hub.example.org", builtInDomains: []) == .appAuthenticator)
+        #expect(SignInPath(origin: origin, rpID: "", builtInDomains: [""]) == .appAuthenticator)
     }
 }
 

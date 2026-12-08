@@ -15,7 +15,8 @@
 #  4. the App Store profile: kept when active, not expiring within 14 days, made for that certificate and carrying
 #     Associated Domains; otherwise deleted, created again and installed;
 #  5. xcodegen, archive (refused with any warning) and export with ios/signing;
-#  6. the .ipa: the distribution signature, the associated domains, no app groups or push, the version and build, the
+#  6. the .ipa: the distribution signature, the associated domains, no app groups or push, no get-task-allow, no Keychain
+#     access group but the app's own, the version and build, the
 #     URL scheme, iPhone only, the icon, the languages and the Info.plist keys;
 #  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build.
 # --dry-run stops after step 6: no upload, and project.yml keeps its build number. It works before the App Store
@@ -235,6 +236,16 @@ AD=$(printf '%s' "$ENT" | plutil -extract "com\.apple\.developer\.associated-dom
 [ "$AD" = "$EXPECTED_AD" ] || die "associated domains are $AD, expected $EXPECTED_AD"
 if printf '%s' "$ENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "unexpected app groups entitlement"; fi
 if printf '%s' "$ENT" | plutil -extract aps-environment raw -o - - >/dev/null 2>&1; then die "unexpected push entitlement"; fi
+# A debuggable build would let a debugger read the synced keys and the session tokens: get-task-allow is absent or false.
+GTA=$(printf '%s' "$ENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
+{ [ -z "$GTA" ] || [ "$GTA" = false ]; } || die "get-task-allow is $GTA, expected absent or false (a debuggable build)"
+# Keychain access groups: only the app's own default group (or none). A shared group would let other code read the keys.
+if KAG=$(printf '%s' "$ENT" | plutil -extract keychain-access-groups json -o - - 2>/dev/null); then
+  [ "$(jq -c 'sort' <<<"$KAG")" = "[\"$TEAM.$BUNDLE\"]" ] || die "keychain-access-groups is $KAG, expected only [\"$TEAM.$BUNDLE\"] or none"
+else
+  KAG="none"
+fi
+echo "entitlements checked: get-task-allow ${GTA:-absent}, keychain-access-groups $KAG, no app groups, no push"
 HOSTS=$(plutil -extract FHBuiltInDomains json -o - "$INFO" | jq -c '[.[] | select(. != "")]') \
   || die "no FHBuiltInDomains in the Info.plist"
 [ "$HOSTS" = "$EXPECTED_HOSTS" ] || die "FHBuiltInDomains is $HOSTS, expected $EXPECTED_HOSTS"

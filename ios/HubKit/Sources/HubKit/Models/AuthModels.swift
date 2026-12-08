@@ -56,6 +56,25 @@ public struct RecoveryNotice: Sendable, Hashable, Codable {
     }
 }
 
+/// A recovery link someone made for the signed-in person that is still live: the person is told, so a link they did
+/// not expect can be reported (`pending_recovery` of `GET /api/me`).
+public struct PendingRecovery: Sendable, Hashable, Codable {
+    /// Who made the link.
+    public var createdBy: PersonRef
+    /// When the link stops working.
+    public var expiresAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case createdBy = "created_by"
+        case expiresAt = "expires_at"
+    }
+
+    public init(createdBy: PersonRef, expiresAt: Date) {
+        self.createdBy = createdBy
+        self.expiresAt = expiresAt
+    }
+}
+
 /// `GET /api/me`.
 public struct Me: Sendable, Hashable, Codable {
     public var person: MePerson
@@ -64,18 +83,23 @@ public struct Me: Sendable, Hashable, Codable {
     public var stepUpUntil: Date?
     /// Present after a recovery, until acknowledged (`DELETE /api/me/recovery-notice`).
     public var recoveryNotice: RecoveryNotice?
+    /// Present while a recovery link made for this person is live; omitted by the hub when there is none.
+    public var pendingRecovery: PendingRecovery?
 
     enum CodingKeys: String, CodingKey {
         case person, account
         case stepUpUntil = "step_up_until"
         case recoveryNotice = "recovery_notice"
+        case pendingRecovery = "pending_recovery"
     }
 
-    public init(person: MePerson, account: AccountRef, stepUpUntil: Date? = nil, recoveryNotice: RecoveryNotice? = nil) {
+    public init(person: MePerson, account: AccountRef, stepUpUntil: Date? = nil, recoveryNotice: RecoveryNotice? = nil,
+                pendingRecovery: PendingRecovery? = nil) {
         self.person = person
         self.account = account
         self.stepUpUntil = stepUpUntil
         self.recoveryNotice = recoveryNotice
+        self.pendingRecovery = pendingRecovery
     }
 }
 

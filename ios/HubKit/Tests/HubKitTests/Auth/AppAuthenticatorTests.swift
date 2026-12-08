@@ -218,6 +218,49 @@ struct AppAuthenticatorTests {
         #expect(store.keys(rpID: AuthTestVector.rpID).allSatisfy { !$0.isPending })
     }
 
+    /// The same person's key for another origin under the same RP ID is never deleted by a commit here (and a commit
+    /// there never deletes this one): a key's identity is (origin, RP ID, user handle).
+    @Test func commitDeletesOnlyKeysOfItsOwnOrigin() async throws {
+        let store = InMemoryAppKeyStore()
+        let real = try Self.authenticator(store: store)
+        let first = try await real.register(options: Self.options(), reason: "Connect")
+        try real.commit(first.key)
+
+        // Another origin under the same RP ID, with the same user handle in its options.
+        let sibling = try AppAuthenticator(
+            relyingParty: AppAuthenticator.RelyingParty(id: AuthTestVector.rpID,
+                                                        origin: try #require(HubOrigin("https://app.hub.example.org"))),
+            store: store, verifier: AuthTestVerifier())
+        let other = try await sibling.register(options: Self.options(), reason: "Connect")
+        try sibling.commit(other.key)
+        #expect(Set(store.keys(rpID: AuthTestVector.rpID).map(\.credentialID))
+            == [first.key.credentialID, other.key.credentialID], "both origins keep their key")
+
+        // The replacement rule still works inside one origin.
+        let again = try await real.register(options: Self.options(), reason: "Connect")
+        try real.commit(again.key)
+        #expect(Set(store.keys(rpID: AuthTestVector.rpID).map(\.credentialID))
+            == [again.key.credentialID, other.key.credentialID])
+
+        // Neither authenticator can commit or discard the other origin's key.
+        #expect(throws: PasskeyError.unknownKey) { try real.commit(other.key) }
+        #expect(throws: PasskeyError.unknownKey) { try sibling.discard(again.key) }
+    }
+
+    @Test func anExcludedKeyOfAnotherOriginDoesNotMeanAlreadyConnected() async throws {
+        let store = InMemoryAppKeyStore()
+        let real = try Self.authenticator(store: store)
+        let first = try await real.register(options: Self.options(), reason: "Connect")
+        try real.commit(first.key)
+        let sibling = try AppAuthenticator(
+            relyingParty: AppAuthenticator.RelyingParty(id: AuthTestVector.rpID,
+                                                        origin: try #require(HubOrigin("https://app.hub.example.org"))),
+            store: store, verifier: AuthTestVerifier())
+        let other = try await sibling.register(options: Self.options(exclude: [first.key.credentialID]),
+                                               reason: "Connect")
+        #expect(other.key.credentialID != first.key.credentialID)
+    }
+
     @Test func commitAndDiscardRefuseKeysTheyDoNotHold() async throws {
         let store = InMemoryAppKeyStore()
         let authenticator = try Self.authenticator(store: store)

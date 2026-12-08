@@ -146,7 +146,7 @@ public enum DiscoveryVerdict: Sendable, Hashable {
     /// The document's `public_url` is not the origin the link came from: refused.
     case originMismatch(expected: HubOrigin, found: String)
     /// Not a Family Hub: the answer is not a discovery document, or an unusable one (no https `public_url`, another
-    /// session scheme, no CSRF header name).
+    /// session scheme, no CSRF header name, an `rp_id` that is neither the hub's host nor a parent domain of it).
     case notAHub
 
     /// The document, for the verdicts that have one.
@@ -176,7 +176,9 @@ public enum Discovery {
         case .document(let d): doc = d
         }
         let gk = doc.gatekeeper
-        guard let origin = doc.origin, gk.sessionScheme == "Session", isHeaderName(gk.csrfHeader), !gk.rpID.isEmpty
+        // The RP ID must be the hub's own host or a parent domain of it: a hub cannot name another site's domain.
+        guard let origin = doc.origin, gk.sessionScheme == "Session", isHeaderName(gk.csrfHeader),
+              origin.allows(rpID: gk.rpID)
         else { return .notAHub }
         guard origin == linkOrigin else { return .originMismatch(expected: linkOrigin, found: gk.publicURL) }
         if doc.apiLevel < requirements.minAPILevel || gk.nativeLevel < requirements.minNativeLevel {

@@ -4,7 +4,7 @@ import Foundation
 /// The app as its own WebAuthn authenticator and client, for a hub whose domain is not built into the app
 /// (`docs/NATIVE.md`, "The app authenticator"). One per hub: it signs only for that hub's RP ID and origin.
 ///
-/// - One P-256 key per (RP ID, user handle), kept by an `AppKeyStore` (the iCloud Keychain in the app) with its
+/// - One P-256 key per (origin, RP ID, user handle), kept by an `AppKeyStore` (the iCloud Keychain in the app) with its
 ///   credential id (`SHA-256(0x04 || X || Y)`), RP ID, origin and user handle.
 /// - Registration answers `register/begin` and `me/passkeys/begin`; assertion answers `login/begin` (discoverable) and
 ///   `stepup/begin` (`allowCredentials`). The options come in as the server sent them and the credential goes out as
@@ -17,7 +17,8 @@ import Foundation
 /// 1. `register` keeps the new key (pending) before it hands out the credential, so a lost answer never loses a key
 ///    the hub may have taken.
 /// 2. The finish succeeded: `commit(registration.key)`. The key stops being pending and every other key of the same
-///    (RP ID, user handle) is deleted: this is when a replaced key goes.
+///    (origin, RP ID, user handle) is deleted: this is when a replaced key goes. Keys for another origin are never
+///    touched, even under the same RP ID.
 /// 3. The finish was refused (an answer from the hub, such as `400`, `404` or `409`): `discard(registration.key)`.
 /// 4. No answer (offline, a timeout): neither. The key stays pending next to the old one, and sign-in prefers the
 ///    newest key of a person. A sign-in with a pending key (`assertion.key.isPending`) that the hub accepts ends with
@@ -41,9 +42,7 @@ public struct AppAuthenticator: Sendable {
         ///   - origin: the hub's origin, whose host is a DNS name (no IP address), equal to the RP ID or a subdomain
         ///     of it.
         public init(id: String, origin: HubOrigin) throws(PasskeyError) {
-            guard HubLink.isDNSName(id), HubLink.isDNSName(origin.host),
-                  origin.host == id || origin.host.hasSuffix("." + id)
-            else { throw .invalidRelyingParty }
+            guard origin.allows(rpID: id) else { throw .invalidRelyingParty }
             self.id = id
             self.origin = origin
         }
@@ -119,7 +118,7 @@ public struct AppAuthenticator: Sendable {
     ///   - reason: the localized reason shown with Face ID.
     public func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> Registration {
         let request = try WebAuthnWire.creationRequest(options, rpID: relyingParty.id)
-        let held = try store.keys(rpID: relyingParty.id)
+        let held = try ownKeys()
         guard !held.contains(where: { request.excludedCredentialIDs.contains($0.credentialID) }) else {
             throw .alreadyRegistered
         }
@@ -143,7 +142,8 @@ public struct AppAuthenticator: Sendable {
         return Registration(credential: credential, key: key)
     }
 
-    /// The finish took the key: it stops being pending, and every other key of its (RP ID, user handle) is deleted.
+    /// The finish took the key: it stops being pending, and every other key of its (origin, RP ID, user handle) is
+    /// deleted. A key of the same person for another origin under the same RP ID is never touched.
     public func commit(_ key: AppKey) throws(PasskeyError) {
         let held = try heldKeys(matching: key)
         guard var current = held.first(where: { $0.credentialID == key.credentialID }) else { throw .unknownKey }
@@ -151,7 +151,8 @@ public struct AppAuthenticator: Sendable {
             current.isPending = false
             try store.update(current)
         }
-        for other in held where other.userHandle == current.userHandle && other.credentialID != current.credentialID {
+        for other in held where other.origin == current.origin && other.userHandle == current.userHandle
+            && other.credentialID != current.credentialID {
             try store.delete(other)
         }
     }
@@ -165,9 +166,14 @@ public struct AppAuthenticator: Sendable {
         try store.delete(current)
     }
 
+    /// This hub's keys: the store's keys of its RP ID that were made for its origin.
     private func heldKeys(matching key: AppKey) throws(PasskeyError) -> [AppKey] {
-        guard key.rpID == relyingParty.id else { throw .unknownKey }
-        return try store.keys(rpID: relyingParty.id)
+        guard key.rpID == relyingParty.id, key.origin == relyingParty.origin else { throw .unknownKey }
+        return try ownKeys()
+    }
+
+    private func ownKeys() throws(PasskeyError) -> [AppKey] {
+        try store.keys(rpID: relyingParty.id).filter { $0.origin == relyingParty.origin }
     }
 
     // MARK: Assertion

@@ -1,17 +1,22 @@
 import AuthenticationServices
 import Foundation
 
-/// Apple's passkeys, from the Passwords app, for a hub whose RP ID is one of the app's built-in domains (Associated
-/// Domains `webcredentials:`; `docs/NATIVE.md`, "Domains built into the app"). The system shows its own sheet and
+/// Apple's passkeys, from the Passwords app, for the hub at a built-in domain's own origin (Associated Domains
+/// `webcredentials:`; `docs/NATIVE.md`, "Domains built into the app"). It can be made only from the pair
+/// `SignInPath` checked (`BuiltInRelyingParty`), never from an RP ID a hub declared. The system shows its own sheet and
 /// Face ID. The credential JSON is the app authenticator's, built from the platform's raw fields, with
 /// `authenticatorAttachment: "platform"`; it goes to the same finishes.
 @MainActor
 public final class PlatformPasskeys {
-    /// The hub's RP ID: a built-in domain.
+    /// The hub's RP ID: a built-in domain, the host of `origin`.
     public let rpID: String
+    /// The hub's origin: `https://<rpID>`.
+    public let origin: HubOrigin
 
-    public init(rpID: String) {
-        self.rpID = rpID
+    /// - Parameter relyingParty: from `SignInPath.platformPasskeys`.
+    public init(_ relyingParty: BuiltInRelyingParty) {
+        self.rpID = relyingParty.rpID
+        self.origin = relyingParty.origin
     }
 
     /// A new passkey for the person the options name: joining through an invite, a device link or a recovery link,

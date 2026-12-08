@@ -72,10 +72,13 @@ struct SessionStoreTests {
         #expect(item[kSecClass as String] as! CFString == kSecClassGenericPassword)
         #expect(item[kSecAttrService as String] as? String == "test.service")
         #expect(item[kSecAttrAccount as String] as? String == "https://hub.example.org per_alice22222222222")
-        #expect(item[kSecAttrAccessible as String] as! CFString == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        #expect(item[kSecAttrAccessible as String] as! CFString == kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
         #expect((item[kSecAttrSynchronizable as String] as? Bool) == false)
         // Every query names the item as not synchronizable.
         for q in kc.queries { #expect((q[kSecAttrSynchronizable as String] as? Bool) == false) }
+        // The data protection keychain, on every query and on the item.
+        #expect((item[kSecUseDataProtectionKeychain as String] as? Bool) == true)
+        for q in kc.queries { #expect((q[kSecUseDataProtectionKeychain as String] as? Bool) == true) }
 
         #expect(try store.session(origin: origin, personID: "per_alice22222222222") == session())
         #expect(try store.session(origin: origin, personID: "per_bob") == nil)
@@ -121,7 +124,7 @@ struct SessionStoreTests {
     @Test(.enabled(if: SessionStoreTests.realKeychainUsable()))
     func theRealKeychainRoundTrips() throws {
         let service = "com.devxpro.familyhub.session.test.\(UUID().uuidString)"
-        let store = KeychainSessionStore(service: service)
+        let store = KeychainSessionStore(service: service, keychain: SystemKeychain(), usesDataProtectionKeychain: false)
         defer { try? store.delete(origin: origin, personID: "per_alice22222222222") }
         try store.save(session(tokenA))
         try store.save(session(tokenB))
@@ -137,7 +140,7 @@ struct SessionStoreTests {
                                 kSecAttrSynchronizable as String: kCFBooleanFalse as Any]
         var add = q
         add[kSecValueData as String] = Data("x".utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(add as CFDictionary, nil)
         SecItemDelete(q as CFDictionary)
         return status == errSecSuccess

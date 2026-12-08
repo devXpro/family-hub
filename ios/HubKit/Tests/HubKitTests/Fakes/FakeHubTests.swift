@@ -340,6 +340,14 @@ struct FakeHubTests {
         #expect(owner.kind == .owner && owner.accountName == "Новаки")
     }
 
+    @Test func aLiveRecoveryLinkForTheViewerShowsAsPending() async throws {
+        let hub = FakeHub(scenario: .pendingRecovery)
+        let pending = try #require(try await hub.me().pendingRecovery)
+        #expect(pending.createdBy == PersonRef(id: "per_alice", name: "Алиса"))
+        #expect(try await FakeHub(scenario: .member).me().pendingRecovery == nil)
+        #expect(try await FakeHub().me().pendingRecovery == nil)
+    }
+
     @Test func everyScenarioSeeds() async throws {
         for s in FakeHub.Scenario.allCases {
             let hub = FakeHub(scenario: s)

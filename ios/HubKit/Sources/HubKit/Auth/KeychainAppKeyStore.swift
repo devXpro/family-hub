@@ -13,7 +13,7 @@ import Security
 /// | `kSecAttrGeneric` | the key's record, JSON, not secret: `v` (1), `credential_id`, `rp_id`, `origin`, `user_handle` (base64url), `user_name`, `user_display_name`, `created_at` (seconds since 1970), `pending` |
 /// | `kSecValueData` | the P-256 private key's raw scalar, 32 bytes: the only secret |
 /// | `kSecAttrSynchronizable` | `true`: iCloud Keychain |
-/// | `kSecAttrAccessible` | `kSecAttrAccessibleAfterFirstUnlock` (a `…ThisDeviceOnly` class would not sync) |
+/// | `kSecAttrAccessible` | `kSecAttrAccessibleWhenUnlocked`: unreadable while the phone is locked (a `…ThisDeviceOnly` class would not sync) |
 /// | `kSecUseDataProtectionKeychain` | `true`, on macOS too |
 ///
 /// The private key is a software key (a Secure Enclave key cannot sync); the Face ID gate before each signature is
@@ -118,7 +118,7 @@ public struct KeychainAppKeyStore: AppKeyStore {
     func addQuery(_ key: AppKey, privateKey: Data) -> [String: Any] {
         var query = itemQuery(key.credentialID)
         query[kSecAttrSynchronizable as String] = isSynchronizable
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         query[kSecAttrLabel as String] = Self.label(of: key)
         query[kSecAttrGeneric as String] = Self.record(of: key)
         query[kSecValueData as String] = privateKey

@@ -39,11 +39,13 @@ public struct ClientIdentity: Sendable, Hashable {
 
     /// The server's pattern (NATIVE.md "Kind and label"), for tests and checks.
     public static let serverPattern =
-        #"^([A-Za-z0-9][A-Za-z0-9._-]{0,39})/([0-9A-Za-z.+-]{1,20}) \(([^;()]{1,40}); ([^;()]{1,40})\)"#
+        #"^([A-Za-z0-9][A-Za-z0-9._-]{0,39})/([0-9A-Za-z.+-]{1,20}) \(([A-Za-z0-9 .,_-]{1,40}); ([A-Za-z0-9 .,_-]{1,40})\)"#
 
     private static let alnum = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
     private static let productChars = alnum.union("._-")
     private static let versionChars = alnum.union(".+-")
+    /// What the server accepts in `<model>`, `<system>` and `<system version>`.
+    private static let freeChars = alnum.union(" .,_-")
 
     private static func clean(_ s: String, limit: Int, allowed: Set<Character>, fallback: String,
                               replacement: Character, firstMustBeAlnum: Bool) -> String {
@@ -52,12 +54,12 @@ public struct ClientIdentity: Sendable, Hashable {
         return out.isEmpty ? fallback : out
     }
 
-    /// A free part (model, system, its version): printable ASCII without `;`, `(`, `)` (a header carries ASCII
-    /// only), trimmed, 1 to 40 characters.
+    /// A free part (model, system, its version): ASCII letters, digits, space, `.`, `,`, `_` and `-` only (any other
+    /// character becomes `-`), trimmed, 1 to 40 characters.
     private static func cleanFree(_ s: String, fallback: String) -> String {
         let mapped = s.unicodeScalars.map { u -> Character in
-            if u.value < 0x20 || u.value > 0x7E || u == ";" || u == "(" || u == ")" { return "-" }
-            return Character(u)
+            let c = Character(u)
+            return freeChars.contains(c) ? c : "-"
         }
         let out = String(String(mapped).trimmingCharacters(in: .whitespaces).prefix(40))
         return out.isEmpty ? fallback : out

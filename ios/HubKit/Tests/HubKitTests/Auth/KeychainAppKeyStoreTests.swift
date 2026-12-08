@@ -33,7 +33,7 @@ struct KeychainAppKeyStoreTests {
         #expect(add[kSecAttrService as String] as? String == "com.devxpro.familyhub.app-authenticator")
         #expect(add[kSecAttrAccount as String] as? String == WebAuthnWire.base64URL(key.credentialID))
         #expect(add[kSecAttrSynchronizable as String] as? Bool == true)
-        #expect(add[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlock as String)
+        #expect(add[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenUnlocked as String)
         #expect(add[kSecUseDataProtectionKeychain as String] as? Bool == true)
         #expect(add[kSecAttrLabel as String] as? String == "Hub sign-in key (hub.example.org)")
         #expect(add[kSecValueData as String] as? Data == privateKey.rawRepresentation)

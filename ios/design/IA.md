@@ -127,7 +127,7 @@ app goes straight to the system prompt: a custom sheet in front of Face ID is no
 
 1. The call answers `403 step_up_required`.
 2. `POST /api/auth/stepup/begin` → the options.
-3. The ceremony (O8): built-in domain: the system passkey sheet; any other hub: Face ID, with `stepup.text` (filled
+3. The ceremony (O8): the built-in domain's own origin: the system passkey sheet; any other hub: Face ID, with `stepup.text` (filled
    with the action's `stepup.action.*` words) as the reason shown with the passcode fallback.
 4. `POST /api/auth/stepup/finish {credential}` → the original call once more.
 
@@ -422,7 +422,12 @@ After sign-in: back to where the person was (the web's `next`), else C1. When `G
 
 ### O8 The two sign-in paths (the Face ID step)
 
-Picked by discovery's `gatekeeper.rp_id`: a built-in domain uses the platform API, any other hub the app's own key.
+Picked from the hub's verified origin (discovery's `public_url`, which must equal the link's origin) together with
+discovery's `gatekeeper.rp_id`: the platform API only when the origin is exactly `https://<built-in domain>` (no other
+port) **and** `rp_id` is that same host; every other hub, including one whose `rp_id` merely names a built-in domain,
+uses the app's own key. Discovery itself refuses (not a hub) a document whose `rp_id` is neither the host of `public_url`
+nor a parent domain of it at a label boundary. A hub's own declaration never picks the platform path: the system's
+passkeys of a domain must only be asked for by that domain's own origin.
 Both show only the system's own UI; there is no web sheet anywhere. Both send the same credential JSON to the same
 endpoints with `"session_transport": "header"` (N "The app authenticator").
 
@@ -1005,7 +1010,7 @@ and when a saved hub becomes active or the app comes to the foreground after a w
 | `version` | S1, G4's text; shown, never compared |
 | `api_level`, `gatekeeper.native_level` | the level rules below; the app has a minimum and a maximum for each (`1` and `1` in the first release) |
 | `gatekeeper.public_url` | the origin: a link's origin must equal it (O3); the app authenticator's `clientDataJSON` origin; the saved address |
-| `gatekeeper.rp_id` | which sign-in path (O8): a built-in domain → the platform passkey API; else the app's key |
+| `gatekeeper.rp_id` | the WebAuthn RP ID: must be the `public_url` host or a parent domain of it (else not a hub); the platform passkey API only when `public_url` is exactly `https://<built-in domain>` and `rp_id` is that host, else the app's key (O8) |
 | `gatekeeper.csrf_header` | the header sent with `1` on every write |
 | `gatekeeper.session_scheme` | `Session` in `Authorization` |
 | `gatekeeper.native_sessions` | `false` → G4c |

@@ -11,6 +11,8 @@ extension FakeHub {
         case `default`
         /// Bob, a member of Alice's family.
         case member
+        /// As `member`, and Alice has made a live recovery link for Bob: his `me` carries `pendingRecovery`.
+        case pendingRecovery = "pending-recovery"
         /// Nobody signed in.
         case signedOut = "signed-out"
         /// A hub with no family yet (its first run is web-only).
@@ -442,9 +444,14 @@ enum FakeData {
             if scenario == .deleteKept {
                 s.switches.append(.init(account: fam, module: "weather", enabled: true, set: [:], healthy: false))
             }
-        case .member:
+        case .member, .pendingRecovery:
             s.viewer = "per_bob"
             s.sessionID = "ses_bobphone22222222"
+            if scenario == .pendingRecovery {
+                s.invites.append(.init(id: "inv_recover_bob", token: "recover-bob", kind: .recovery, account: fam,
+                                       name: "Боб", createdAt: ago(10 * 60), expiresAt: ahead(23 * H),
+                                       personID: "per_bob", createdBy: "per_alice"))
+            }
         case .signedOut:
             s.viewer = nil
             s.sessionID = nil
