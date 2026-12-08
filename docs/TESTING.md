@@ -41,6 +41,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
 | End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
+| Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
 | Snippets (Python, Ruby) | see below | no | pip and gem installs |
 
@@ -70,8 +71,8 @@ Packages worth knowing:
 - `pkg/contract`: parsing and validation of the manifest, the Dockerfile rules, the identity-token verifier and signer,
   `schema.json` against the Go types, and `TestHelloVendorIsFresh`, which fails when `examples/hello/vendor` holds an old
   copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
-- `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector`, which opens a value sealed by WebCrypto (see
-  below).
+- `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector` and `TestSwiftVector`, which open values sealed
+  by WebCrypto and by the iPhone app's own code (see below).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks.
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
@@ -255,6 +256,23 @@ the committed vector the same way. The vector is committed; Node (20 or later) i
 ```sh
 node pkg/contract/sealed/testdata/webcrypto-seal.mjs            # seal again with the committed test key
 node pkg/contract/sealed/testdata/webcrypto-seal.mjs --new-key  # a new test key first
+```
+
+A new test key also needs the Swift vector and HubKit's known answers made again (below).
+
+### Sealed fields: the Swift vector
+
+The iPhone app seals with code of its own: Apple's frameworks have no RSA-OAEP that takes a label, so HubKit
+(`ios/HubKit/Sources/HubKit/Sealed`) writes out the EME-OAEP encoding itself and takes only raw RSA from
+Security.framework. `swift-vector.json`, next to the WebCrypto vector, is a value sealed by HubKit's `Sealed.seal` to
+the same test key, and `TestSwiftVector` opens it with `sealed.Open`, so Go and the app agree byte for byte. HubKit's
+own tests (`swift test --package-path ios/HubKit`, see [ios/README.md](../ios/README.md)) open the WebCrypto vector and
+the Swift one with the test key's private half, and compare their OAEP encoding and ciphertexts with known answers that
+Go's `rsa.EncryptOAEP` gave for fixed seeds (`ios/HubKit/Tests/HubKitTests/Sealed/Fixtures`; `OAEPTests.swift` there
+says how they were made). The vector is committed; a Mac with Xcode is only needed to make it again:
+
+```sh
+FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector
 ```
 
 ## Fixtures
