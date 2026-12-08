@@ -1,0 +1,289 @@
+import HubKit
+import SwiftUI
+
+// Small pieces every screen package uses (IA §1.1). Keep them small.
+
+// MARK: Text
+
+extension Text {
+    /// Localized words shown as they are: no Markdown, so an address in them is not turned into a link.
+    init(plain resource: LocalizedStringResource) {
+        self.init(verbatim: String(localized: resource))
+    }
+}
+
+// MARK: Errors
+
+extension View {
+    /// An error of the screen's own action as an alert titled «Не получилось» (IA §8.1): a `HubError` in the web's
+    /// words, anything else as the generic text. `CancellationError` is never shown (the action was dropped).
+    func errorAlert(_ error: Binding<(any Error)?>) -> some View {
+        modifier(ErrorAlertModifier(error: error))
+    }
+}
+
+private struct ErrorAlertModifier: ViewModifier {
+    @Binding var error: (any Error)?
+
+    func body(content: Content) -> some View {
+        content.alert(Text(L.errorTitle), isPresented: shown) {
+            Button(role: .cancel) {} label: { Text(L.ok) }
+        } message: {
+            Text(ErrorWords.text(for: error))
+        }
+    }
+
+    private var shown: Binding<Bool> {
+        Binding(get: { error != nil && !(error is CancellationError) }, set: { if !$0 { error = nil } })
+    }
+}
+
+/// The words for any error.
+enum ErrorWords {
+    static func text(for error: (any Error)?) -> String {
+        if let error = error as? HubError { return error.localizedText }
+        return String(localized: L.errorGeneric)
+    }
+}
+
+/// A screen's error in its own place (IA's `ErrorState`): the words and «Повторить».
+struct ErrorStateView: View {
+    let error: any Error
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(L.errorTitle) } icon: { Image(systemName: "exclamationmark.triangle") }
+        } description: {
+            Text(ErrorWords.text(for: error))
+        } actions: {
+            Button(action: retry) { Text(L.retry) }
+                .buttonStyle(.glass)
+        }
+    }
+}
+
+// MARK: Loading
+
+/// A screen's first read (G1): nothing for 150 ms, then redacted placeholder rows.
+struct LoadingRows: View {
+    var count = 3
+    @State private var shows = false
+
+    var body: some View {
+        List {
+            if shows {
+                ForEach(0..<count, id: \.self) { _ in
+                    Label { Text(verbatim: "Placeholder row text") } icon: { Image(systemName: "square.fill") }
+                }
+                .redacted(reason: .placeholder)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(150))
+            shows = true
+        }
+        .accessibilityHidden(!shows)
+    }
+}
+
+// MARK: The success capsule (IA decision 4)
+
+/// The capsule over the tab bar for two seconds, announced to VoiceOver, with a success haptic.
+struct ToastOverlay: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            if let toast = model.toast {
+                Label(toast.text, systemImage: toast.symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: toast.id) {
+                        UIAccessibility.post(notification: .announcement, argument: toast.text)
+                        try? await Task.sleep(for: .seconds(2))
+                        if model.toast?.id == toast.id { model.toast = nil }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
+        .animation(.smooth(duration: 0.3), value: model.toast)
+        .sensoryFeedback(.success, trigger: model.toast?.id) { _, new in new != nil }
+    }
+}
+
+// MARK: Links close sheets
+
+extension View {
+    /// Closes a sheet when a link arrives (IA §3.1: "a link inside an open sheet closes it first"). Put it on the
+    /// view that presents the sheet, with the sheet's flag.
+    func closesOnLink(_ isPresented: Binding<Bool>) -> some View {
+        modifier(ClosesOnLink(isPresented: isPresented))
+    }
+}
+
+private struct ClosesOnLink: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.linkEpoch) { isPresented = false }
+    }
+}
+
+// MARK: The onboarding's parts
+
+/// The app's icon in a soft glow (IA `Halo`): springs in, or fades with Reduce Motion.
+struct HaloIcon: View {
+    var size: CGFloat = 88
+    var symbol: String?
+    var tint: Color = .accentColor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [tint.opacity(0.45), tint.opacity(0)], center: .center,
+                                     startRadius: size * 0.2, endRadius: size * 1.1))
+                .frame(width: size * 2.2, height: size * 2.2)
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.5, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: size, height: size)
+                    .glassEffect(.regular, in: .circle)
+            } else {
+                Image("HubIcon")
+                    .resizable()
+                    .frame(width: size, height: size)
+                    .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            }
+        }
+        .frame(height: size * 1.6)
+        .scaleEffect(shown || reduceMotion ? 1 : 0.6)
+        .opacity(shown ? 1 : 0)
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.5, dampingFraction: 0.7)) {
+                shown = true
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The hub's address under a title (`ios.link.hub`), in monospace.
+struct HubAddressLine: View {
+    let origin: HubOrigin
+
+    var body: some View {
+        Text(plain: L.linkHub(origin.string))
+            .font(.footnote.monospaced())
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+    }
+}
+
+/// The filled button at the bottom of an onboarding screen.
+struct PrimaryButton: View {
+    let title: LocalizedStringResource
+    var symbol: String?
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if busy {
+                    ProgressView()
+                } else if let symbol {
+                    Image(systemName: symbol)
+                }
+                Text(title)
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .disabled(busy)
+    }
+}
+
+/// The progress dots of a joining flow.
+struct ProgressDots: View {
+    let current: Int
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(1...max(total, 1), id: \.self) { n in
+                Capsule()
+                    .fill(n == current ? Color.accentColor : Color.secondary.opacity(0.35))
+                    .frame(width: n == current ? 20 : 8, height: 8)
+            }
+        }
+        .animation(.smooth, value: current)
+        .accessibilityElement()
+        .accessibilityLabel(Text(L.step(current, total)))
+    }
+}
+
+/// An onboarding screen's column: the content centred, the buttons in a bar above the safe area.
+struct OnboardingPage<Content: View, Buttons: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                content
+            }
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.center)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                buttons
+            }
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+/// A title and text pair of an onboarding screen.
+struct OnboardingHeading: View {
+    let title: Text
+    var text: Text?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            title
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if let text {
+                text
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}

@@ -1,13 +1,2810 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Signing in to your hub comes in the next build." : {
-      "comment" : "The placeholder screen of the first builds, under the app's name. One sentence.",
+    "account.logout" : {
+      "comment" : "Red row in Family: signs out of this hub on this iPhone. Short.",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign out"
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вход в ваш хаб появится в следующей сборке."
+            "value" : "Выйти"
+          }
+        }
+      }
+    },
+    "app.name" : {
+      "comment" : "The app's and the product's name, a title on the welcome and sign-in screens. A brand: keep it in Latin letters.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family Hub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub"
+          }
+        }
+      }
+    },
+    "common.cancel" : {
+      "comment" : "Button: closes a dialog or a sheet without doing anything. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cancel"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отмена"
+          }
+        }
+      }
+    },
+    "common.close" : {
+      "comment" : "Button: closes a screen or a flow. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Close"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрыть"
+          }
+        }
+      }
+    },
+    "common.copied" : {
+      "comment" : "A short confirmation in a capsule after something was copied to the clipboard.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copied"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировано"
+          }
+        }
+      }
+    },
+    "common.copy" : {
+      "comment" : "Context menu item: copies a value (the hub's address). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировать"
+          }
+        }
+      }
+    },
+    "common.next" : {
+      "comment" : "Button: goes to the next step of a flow. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Next"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дальше"
+          }
+        }
+      }
+    },
+    "common.ok" : {
+      "comment" : "The button that closes an alert. Very short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OK"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ОК"
+          }
+        }
+      }
+    },
+    "error.access_ended" : {
+      "comment" : "Error text: the person's access term is over.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your access has ended. Ask the owner to extend it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш доступ закончился. Попросите владельца продлить его."
+          }
+        }
+      }
+    },
+    "error.conflict" : {
+      "comment" : "Error text: the thing already exists.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That already exists."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Такое уже есть."
+          }
+        }
+      }
+    },
+    "error.forbidden" : {
+      "comment" : "Error text: the person's role does not allow the action.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You don't have permission to do this."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На это у вас нет прав."
+          }
+        }
+      }
+    },
+    "error.generic" : {
+      "comment" : "An error alert's text when nothing more specific is known.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Something went wrong. Try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что-то пошло не так. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "error.internal" : {
+      "comment" : "Error text: the hub's server failed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Something broke on the hub. Try later."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ошибка на сервере хаба. Попробуйте позже."
+          }
+        }
+      }
+    },
+    "error.invalid" : {
+      "comment" : "Error text: a field is wrong.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check what you entered."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте введённые данные."
+          }
+        }
+      }
+    },
+    "error.invalid_permission" : {
+      "comment" : "Error text: a permission that no longer exists was chosen.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That is no longer offered — reload the page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этого больше нет — обновите страницу."
+          }
+        }
+      }
+    },
+    "error.module_off" : {
+      "comment" : "Error text: the family switched the service off.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This service is switched off: you can't sign in to it now."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис выключен: войти в него сейчас нельзя."
+          }
+        }
+      }
+    },
+    "error.no_session" : {
+      "comment" : "Error text: the session ended.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Session expired — please sign in again"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сеанс истёк — войдите снова"
+          }
+        }
+      }
+    },
+    "error.not_found" : {
+      "comment" : "Error text: the thing is gone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This no longer exists."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этого уже нет."
+          }
+        }
+      }
+    },
+    "error.offline" : {
+      "comment" : "Error text: the hub did not answer.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub can't be reached right now. Check your internet."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб сейчас недоступен. Проверьте интернет."
+          }
+        }
+      }
+    },
+    "error.rate_limited" : {
+      "comment" : "Error text: too many requests; the person waits a minute.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Too many tries. Wait a minute."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком много попыток. Подождите минуту."
+          }
+        }
+      }
+    },
+    "error.recovery_refused" : {
+      "comment" : "Error text: the recovery chain does not allow restoring this person's access.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This person's access can't be restored from here. Yours and the hub administrator's can't be restored this way, and a closed access must be extended first."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этому человеку нельзя восстановить доступ отсюда. Себе и администратору хаба доступ так не восстановить, а закрытый доступ сначала нужно продлить."
+          }
+        }
+      }
+    },
+    "error.step_up_required" : {
+      "comment" : "Error text: the action needs Face ID first.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Please confirm it's you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужно подтвердить, что это вы."
+          }
+        }
+      }
+    },
+    "error.title" : {
+      "comment" : "The title of an error alert. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That didn't work"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось"
+          }
+        }
+      }
+    },
+    "error.upstream" : {
+      "comment" : "Error text: a module of the hub failed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The service didn't answer. Try later."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис не ответил. Попробуйте позже."
+          }
+        }
+      }
+    },
+    "ios.app.too_old.text" : {
+      "comment" : "Text under 'Update the app'.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This hub is newer than the app. Update Family Hub in the App Store."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб новее приложения. Обновите Family Hub в App Store."
+          }
+        }
+      }
+    },
+    "ios.app.too_old.title" : {
+      "comment" : "Title when the hub is newer than the app understands.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update the app"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновите приложение"
+          }
+        }
+      }
+    },
+    "ios.app.update" : {
+      "comment" : "Button: opens the App Store. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open the App Store"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть App Store"
+          }
+        }
+      }
+    },
+    "ios.back" : {
+      "comment" : "VoiceOver: the back chevron of a joining flow's step.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Назад"
+          }
+        }
+      }
+    },
+    "ios.hub.add" : {
+      "comment" : "Hub settings: the row that adds another hub (scan, link). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add a hub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить хаб"
+          }
+        }
+      }
+    },
+    "ios.hub.address" : {
+      "comment" : "Hub settings: the row with the hub's web address. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес"
+          }
+        }
+      }
+    },
+    "ios.hub.footer" : {
+      "comment" : "Hub settings: footer under the list of hubs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A hub's address comes with the link you joined by."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес хаба приходит вместе со ссылкой, по которой вы вошли."
+          }
+        }
+      }
+    },
+    "ios.hub.hubs" : {
+      "comment" : "Hub settings: header of the list of saved hubs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hubs on this iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хабы на этом iPhone"
+          }
+        }
+      }
+    },
+    "ios.hub.name" : {
+      "comment" : "Hub settings: the row with the hub's name. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название"
+          }
+        }
+      }
+    },
+    "ios.hub.not_allowed.text" : {
+      "comment" : "Text under 'This hub doesn't allow the app'.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Its administrator hasn't switched on sign-in from apps. Use the hub's website, or ask them to switch it on."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Администратор не включил вход из приложений. Пользуйтесь сайтом хаба или попросите его включить вход."
+          }
+        }
+      }
+    },
+    "ios.hub.not_allowed.title" : {
+      "comment" : "Title when the hub has not switched sign-in from apps on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This hub doesn't allow the app"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот хаб не принимает приложение"
+          }
+        }
+      }
+    },
+    "ios.hub.open_web" : {
+      "comment" : "Button or row: opens the hub's website in Safari.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open the hub's website"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть сайт хаба"
+          }
+        }
+      }
+    },
+    "ios.hub.remove" : {
+      "comment" : "Swipe action and dialog button: removes a hub from this iPhone. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать"
+          }
+        }
+      }
+    },
+    "ios.hub.remove.confirm" : {
+      "comment" : "Dialog title before removing a hub. The placeholder is the hub's address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %@ from this iPhone?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать %@ с этого iPhone?"
+          }
+        }
+      }
+    },
+    "ios.hub.remove.text" : {
+      "comment" : "Dialog text before removing a hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll be signed out of it here. Your account on the hub stays; a device link brings it back."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы выйдете из него на этом iPhone. Ваш аккаунт в хабе останется; вернуть его поможет ссылка для входа."
+          }
+        }
+      }
+    },
+    "ios.hub.signed_out" : {
+      "comment" : "Hub settings: under a saved hub without a session. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not signed in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход не выполнен"
+          }
+        }
+      }
+    },
+    "ios.hub.title" : {
+      "comment" : "Title of the hub's settings page, and the row in Family that opens it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб"
+          }
+        }
+      }
+    },
+    "ios.hub.too_old.text" : {
+      "comment" : "Text under 'The hub needs an update'. Placeholders: the hub's address, its version (e.g. 1.4.0).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ runs Family Hub %2$@. This app needs a newer one: ask the hub's administrator to update it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %1$@ стоит Family Hub %2$@. Приложению нужна версия новее: попросите администратора хаба обновить его."
+          }
+        }
+      }
+    },
+    "ios.hub.too_old.text.unknown" : {
+      "comment" : "Text under 'The hub needs an update' when the hub does not say its version. The placeholder is the hub's address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ runs an older Family Hub. This app needs a newer one: ask the hub's administrator to update it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %@ стоит старая версия Family Hub. Приложению нужна версия новее: попросите администратора хаба обновить его."
+          }
+        }
+      }
+    },
+    "ios.hub.too_old.title" : {
+      "comment" : "Title when the hub is older than the app supports.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub needs an update"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб нужно обновить"
+          }
+        }
+      }
+    },
+    "ios.hub.version" : {
+      "comment" : "Hub settings: the row with the hub's version. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Версия"
+          }
+        }
+      }
+    },
+    "ios.link.hub" : {
+      "comment" : "A small line under the titles of the joining and sign-in screens: the hub's address (e.g. https://hub.example.org).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб %@"
+          }
+        }
+      }
+    },
+    "ios.link.mismatch" : {
+      "comment" : "Text when a link's address differs from the hub's own address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link's address doesn't match the hub it leads to, so the app won't open it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес ссылки не совпадает с адресом хаба, поэтому приложение её не откроет."
+          }
+        }
+      }
+    },
+    "ios.link.not_hub.text" : {
+      "comment" : "Text under 'This isn't a Family Hub'. The placeholder is the address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The link leads to %@, which doesn't answer as a Family Hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка ведёт на %@, но там нет Family Hub."
+          }
+        }
+      }
+    },
+    "ios.link.not_hub.title" : {
+      "comment" : "Title when a link's address does not answer as a hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This isn't a Family Hub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это не Family Hub"
+          }
+        }
+      }
+    },
+    "ios.link.open_safari" : {
+      "comment" : "Button: opens the link in Safari. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open in Safari"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть в Safari"
+          }
+        }
+      }
+    },
+    "ios.link.replace.action" : {
+      "comment" : "Alert button: goes on with the new link. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Continue"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить"
+          }
+        }
+      }
+    },
+    "ios.link.replace.flow" : {
+      "comment" : "Alert title when a link arrives while another link's steps are still open; continuing drops them.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open the new link?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть новую ссылку?"
+          }
+        }
+      }
+    },
+    "ios.link.replace.text" : {
+      "comment" : "Alert text under the 'You're signed in to …' title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Continue with this link? You'll be signed out of this hub on this iPhone first."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить с этой ссылкой? Сначала вы выйдете из этого хаба на этом iPhone."
+          }
+        }
+      }
+    },
+    "ios.link.replace.title" : {
+      "comment" : "Alert title when a link of a hub this iPhone is signed in to arrives. Placeholders: the hub's address, the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're signed in to %1$@ as %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы вошли в %1$@ как %2$@"
+          }
+        }
+      }
+    },
+    "ios.link.same_person" : {
+      "comment" : "Alert after opening a device link for the person this iPhone is already connected as.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This iPhone is already connected as %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone уже подключён как %@."
+          }
+        }
+      }
+    },
+    "ios.link.setup.text" : {
+      "comment" : "The camera sheet read a setup code: text. Family and Passkeys are the website's menu names.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A new hub's first run happens on its website. When you're done, connect this iPhone under Family → Passkeys."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Первый запуск нового хаба проходит на его сайте. Потом подключите этот iPhone: Семья → Ключи входа."
+          }
+        }
+      }
+    },
+    "ios.link.setup.title" : {
+      "comment" : "The camera sheet read a new hub's setup code, which only the website handles: title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Set up the hub in Safari"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройте хаб в Safari"
+          }
+        }
+      }
+    },
+    "ios.login.choose" : {
+      "comment" : "Title of the list of people to sign in as, when this iPhone holds keys of several people for one hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in as"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти как"
+          }
+        }
+      }
+    },
+    "ios.login.no_key" : {
+      "comment" : "The app holds no sign-in key for this hub (it was removed on the website). Names the website's menu path; keep it close to the web's words for Family, Passkeys and Connect a device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This iPhone has no key for this hub. On the hub's website open Family → Passkeys → Connect a device, and scan the code."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом iPhone нет ключа для этого хаба. На сайте хаба откройте Семья → Ключи входа → Подключить устройство и отсканируйте код."
+          }
+        }
+      }
+    },
+    "ios.login.other_hub" : {
+      "comment" : "Plain button: picks another saved hub. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another hub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другой хаб"
+          }
+        }
+      }
+    },
+    "ios.offline.device.text" : {
+      "comment" : "Text of the no-internet screen and of an error when the iPhone has no network.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect to Wi-Fi or mobile data. The app reconnects by itself."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключитесь к Wi-Fi или мобильной сети. Приложение переподключится само."
+          }
+        }
+      }
+    },
+    "ios.offline.device.title" : {
+      "comment" : "Title of the full screen shown when the iPhone itself has no network.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No internet connection"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет подключения к интернету"
+          }
+        }
+      }
+    },
+    "ios.onboarding.passkey.text.app" : {
+      "comment" : "The passkey step's text when the app keeps the key itself (any other hub).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There's no password. The key is kept by this app in your iCloud Keychain, so it's on every iPhone with your Apple ID."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пароля нет. Ключ хранит это приложение в связке ключей iCloud — он будет на всех ваших iPhone с этим Apple ID."
+          }
+        }
+      }
+    },
+    "ios.paste.not_link" : {
+      "comment" : "A red note after a paste that is not a hub's link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That isn't a Family Hub link. Copy the link on the hub's page again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это не ссылка Family Hub. Скопируйте ссылку на странице хаба ещё раз."
+          }
+        }
+      }
+    },
+    "ios.paste.other_hub" : {
+      "comment" : "A red note after pasting a link of another hub than the one the screen was opened for. The placeholder is that other hub's address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That link is for another hub, %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта ссылка от другого хаба: %@."
+          }
+        }
+      }
+    },
+    "ios.paste.text" : {
+      "comment" : "The paste screen, under the title. Paste is the system's paste button below.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy the link on the hub's page or from the message it came in, then tap Paste."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопируйте ссылку на странице хаба или в сообщении, где её прислали, и нажмите «Вставить»."
+          }
+        }
+      }
+    },
+    "ios.paste.title" : {
+      "comment" : "Title of the screen where a copied hub link is pasted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paste the Link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставьте ссылку"
+          }
+        }
+      }
+    },
+    "ios.paste.title.device" : {
+      "comment" : "Title of the paste screen when the link connects another device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paste the Sign-In Link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставьте ссылку для входа"
+          }
+        }
+      }
+    },
+    "ios.paste.title.invite" : {
+      "comment" : "Title of the paste screen when the link is an invite.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paste the Invite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставьте приглашение"
+          }
+        }
+      }
+    },
+    "ios.paste.title.recovery" : {
+      "comment" : "Title of the paste screen when the link restores access.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paste the Recovery Link"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставьте ссылку восстановления"
+          }
+        }
+      }
+    },
+    "ios.placeholder.text" : {
+      "comment" : "A tab whose screens are not built yet (test builds only). One sentence.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This section comes in the next build."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот раздел появится в следующей сборке."
+          }
+        }
+      }
+    },
+    "ios.reason.register" : {
+      "comment" : "The reason shown with Face ID when the app makes its own sign-in key for a hub. The placeholder is the hub's address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create a sign-in key for %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать ключ входа для %@"
+          }
+        }
+      }
+    },
+    "ios.reason.signin" : {
+      "comment" : "The reason shown with Face ID when the app signs in to a hub with its own key. The placeholder is the hub's address.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in to %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход в %@"
+          }
+        }
+      }
+    },
+    "ios.scan.camera_denied.text" : {
+      "comment" : "The camera sheet when the camera is not allowed: text under the title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow the camera in Settings to scan the code. Or just tap the link if someone sent it to you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешите доступ к камере в Настройках, чтобы сканировать код. Или просто нажмите на ссылку, если вам её прислали."
+          }
+        }
+      }
+    },
+    "ios.scan.camera_denied.title" : {
+      "comment" : "The camera sheet when the camera is not allowed or the device has none: title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No access to the camera"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет доступа к камере"
+          }
+        }
+      }
+    },
+    "ios.scan.hint" : {
+      "comment" : "The camera sheet, under the viewfinder.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Point the camera at the QR code on the hub's page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Наведите камеру на QR-код на странице хаба."
+          }
+        }
+      }
+    },
+    "ios.scan.not_hub" : {
+      "comment" : "The camera sheet, a note when the code read is not a hub's link; the camera keeps reading.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This QR code isn't a Family Hub link."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот QR-код — не ссылка Family Hub."
+          }
+        }
+      }
+    },
+    "ios.scan.open_settings" : {
+      "comment" : "Button: opens the app's page in the iPhone's Settings (to allow the camera). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open Settings"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть Настройки"
+          }
+        }
+      }
+    },
+    "ios.scan.title" : {
+      "comment" : "Welcome screen's main button and the title of the camera sheet that reads a hub's QR code. Title case in English.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Scan QR Code"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканировать QR"
+          }
+        }
+      }
+    },
+    "ios.welcome.footnote" : {
+      "comment" : "Welcome screen, footnote at the bottom.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Got a link in a message? Just tap it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылку прислали в сообщении? Просто нажмите на неё."
+          }
+        }
+      }
+    },
+    "ios.welcome.found" : {
+      "comment" : "Welcome screen, section header over the hubs whose sign-in keys this iPhone holds (synced through iCloud).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your hubs"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши хабы"
+          }
+        }
+      }
+    },
+    "ios.welcome.signin" : {
+      "comment" : "Welcome screen, plain button: lists the hubs built into the app to sign in to. Also the title of that list.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "I already have an account"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У меня уже есть вход"
+          }
+        }
+      }
+    },
+    "ios.welcome.text" : {
+      "comment" : "Welcome screen (the app's first screen), under the app's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open the invite link someone sent you, or scan the QR code on your hub's page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте ссылку-приглашение, которую вам прислали, или отсканируйте QR-код на странице вашего хаба."
+          }
+        }
+      }
+    },
+    "login.button" : {
+      "comment" : "The sign-in screen's button. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти"
+          }
+        }
+      }
+    },
+    "login.cancelled" : {
+      "comment" : "The sign-in screen's footnote after Face ID was cancelled. 'Sign in' is the button's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign-in cancelled. Tap Sign in to try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход отменён. Нажмите «Войти», чтобы попробовать снова."
+          }
+        }
+      }
+    },
+    "login.ended" : {
+      "comment" : "The sign-in screen's footnote when the person's access term is over.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your access has ended. Ask the owner to extend it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш доступ закончился. Попросите владельца продлить его."
+          }
+        }
+      }
+    },
+    "login.failed" : {
+      "comment" : "The sign-in screen's footnote when the hub refused the passkey.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This passkey doesn't open the hub. Try another one or ask your family for a new link."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот ключ не подходит. Попробуйте другой или попросите у семьи новую ссылку."
+          }
+        }
+      }
+    },
+    "login.footnote" : {
+      "comment" : "The sign-in screen's footnote.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No password — just Face ID or Touch ID. No passkey yet? Ask your family for an invite link."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пароля нет — только Face ID или Touch ID. Ещё нет ключа? Попросите у семьи ссылку-приглашение."
+          }
+        }
+      }
+    },
+    "login.subtitle.faceid" : {
+      "comment" : "The sign-in screen's subtitle on a Face ID iPhone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in with Face ID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите с Face ID"
+          }
+        }
+      }
+    },
+    "login.subtitle.passkey" : {
+      "comment" : "The sign-in screen's subtitle without biometrics.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in with your passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите с ключом входа"
+          }
+        }
+      }
+    },
+    "login.subtitle.touchid" : {
+      "comment" : "The sign-in screen's subtitle on a Touch ID iPhone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in with Touch ID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите с Touch ID"
+          }
+        }
+      }
+    },
+    "login.waiting" : {
+      "comment" : "The sign-in button while Face ID runs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting for confirmation…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждём подтверждения…"
+          }
+        }
+      }
+    },
+    "offline.retry" : {
+      "comment" : "Button under an error or the hub-offline screen: tries again. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Retry"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторить"
+          }
+        }
+      }
+    },
+    "offline.text" : {
+      "comment" : "Text of the hub-offline screen, under its title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server may be restarting, or the internet is down. Trying to reconnect."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможно, сервер перезапускается или пропал интернет. Пробуем переподключиться."
+          }
+        }
+      }
+    },
+    "offline.title" : {
+      "comment" : "Title of the full screen shown when the hub does not answer (the internet is there).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub is offline"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб не на связи"
+          }
+        }
+      }
+    },
+    "onboarding.checking" : {
+      "comment" : "Under a spinner while a link is checked.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Checking the link…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверяем ссылку…"
+          }
+        }
+      }
+    },
+    "onboarding.done.button" : {
+      "comment" : "Joining: the last step's button, opens the Services tab. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть сервисы"
+          }
+        }
+      }
+    },
+    "onboarding.done.co_owner" : {
+      "comment" : "Joining as a co-owner: the last step's text. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're a co-owner of %@. Now connect ChatGPT or Claude."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы совладелец %@. Осталось подключить ChatGPT или Claude."
+          }
+        }
+      }
+    },
+    "onboarding.done.device" : {
+      "comment" : "A device link: the last step's text. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device is connected to %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это устройство подключено к %@."
+          }
+        }
+      }
+    },
+    "onboarding.done.member" : {
+      "comment" : "Joining as a member: the last step's text. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're in %@. Now connect the services to ChatGPT or Claude."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы в семье %@. Осталось подключить сервисы к ChatGPT или Claude."
+          }
+        }
+      }
+    },
+    "onboarding.done.owner" : {
+      "comment" : "Joining as an owner: the last step's text. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ is yours. Switch on services and invite your people."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья %@ ваша. Включите сервисы и пригласите близких."
+          }
+        }
+      }
+    },
+    "onboarding.done.recovery" : {
+      "comment" : "A recovery link: the last step's text. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your access to %@ is back. The old passkeys no longer work."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ к %@ восстановлен. Старые ключи входа больше не работают."
+          }
+        }
+      }
+    },
+    "onboarding.done.title" : {
+      "comment" : "Joining: the last step's title. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All set, %@!"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово, %@!"
+          }
+        }
+      }
+    },
+    "onboarding.family.label" : {
+      "comment" : "Joining as an owner: the family field's label.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название семьи"
+          }
+        }
+      }
+    },
+    "onboarding.family.placeholder" : {
+      "comment" : "Joining as an owner: the family field's placeholder; use a common family name of the language.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "For example, The Smiths"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Например, Ивановы"
+          }
+        }
+      }
+    },
+    "onboarding.family.preview" : {
+      "comment" : "Under the family field: how the name looks. The placeholder is the typed name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invitees will see: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашённые увидят: %@"
+          }
+        }
+      }
+    },
+    "onboarding.family.text" : {
+      "comment" : "Joining as an owner: the family step's text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Everyone you invite will see this name."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это название увидят все, кого вы пригласите."
+          }
+        }
+      }
+    },
+    "onboarding.family.title" : {
+      "comment" : "Joining as an owner: the family step's title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What's your family called?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как назовём семью?"
+          }
+        }
+      }
+    },
+    "onboarding.invalid" : {
+      "comment" : "Title for a dead one-time link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This link doesn't work"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка не работает"
+          }
+        }
+      }
+    },
+    "onboarding.invalid.device" : {
+      "comment" : "Text under 'This link doesn't work' for a device link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It has expired or has already been used. Create a new one on a device where you're signed in: Passkeys → Connect a device."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Она устарела или ей уже воспользовались. Создайте новую на устройстве, где вы уже вошли: «Ключи входа» → «Подключить устройство»."
+          }
+        }
+      }
+    },
+    "onboarding.invalid.join" : {
+      "comment" : "Text under 'This link doesn't work' for an invite (or a link of unknown kind).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It has expired or has already been used. Ask whoever invited you for a new one."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Она устарела или ей уже воспользовались. Попросите того, кто вас пригласил, прислать новую."
+          }
+        }
+      }
+    },
+    "onboarding.invalid.recovery" : {
+      "comment" : "Text under 'This link doesn't work' for a recovery link.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It has expired, has already been used or was replaced by a newer one. Ask whoever restores your access for a new one."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Она устарела, ей уже воспользовались или её заменили новой. Попросите того, кто восстанавливает вам доступ, прислать новую."
+          }
+        }
+      }
+    },
+    "onboarding.name.label" : {
+      "comment" : "Joining: the name field's label.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваше имя"
+          }
+        }
+      }
+    },
+    "onboarding.name.placeholder" : {
+      "comment" : "Joining: the name field's placeholder.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "First name"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя"
+          }
+        }
+      }
+    },
+    "onboarding.name.text" : {
+      "comment" : "Joining: the name step's text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This is how your family will see you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Так вас увидит семья."
+          }
+        }
+      }
+    },
+    "onboarding.name.title" : {
+      "comment" : "Joining: the name step's title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What's your name?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как вас зовут?"
+          }
+        }
+      }
+    },
+    "onboarding.passkey.button" : {
+      "comment" : "The passkey step's button. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Create passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создать ключ"
+          }
+        }
+      }
+    },
+    "onboarding.passkey.cancelled" : {
+      "comment" : "Under the passkey button: Face ID was cancelled.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The passkey wasn't created. Try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось создать ключ. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "onboarding.passkey.exists" : {
+      "comment" : "Under the passkey button: this device already has a key for the hub.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device already has a passkey for the hub. Just sign in."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом устройстве уже есть ключ для хаба. Просто войдите."
+          }
+        }
+      }
+    },
+    "onboarding.passkey.failed" : {
+      "comment" : "Under the passkey button: the hub refused it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub didn't accept this passkey. Try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хаб не принял этот ключ. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "onboarding.passkey.text" : {
+      "comment" : "The passkey step's text when the passkey goes to the Passwords app (a hub built into the app).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There's no password. The passkey lives in your iCloud Keychain and shows up on all your devices."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пароля не будет. Ключ хранится в Связке ключей iCloud и сразу появится на ваших устройствах."
+          }
+        }
+      }
+    },
+    "onboarding.passkey.text.recovery" : {
+      "comment" : "The passkey step's text when restoring access.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There's no password. The new passkey replaces all the old ones."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пароля не будет. Новый ключ заменит все старые."
+          }
+        }
+      }
+    },
+    "onboarding.passkey.title.faceid" : {
+      "comment" : "The passkey step's title on a Face ID iPhone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in with Face ID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход по Face ID"
+          }
+        }
+      }
+    },
+    "onboarding.passkey.title.passkey" : {
+      "comment" : "The passkey step's title without biometrics.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your passkey"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ входа"
+          }
+        }
+      }
+    },
+    "onboarding.passkey.title.touchid" : {
+      "comment" : "The passkey step's title on a Touch ID iPhone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in with Touch ID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вход по Touch ID"
+          }
+        }
+      }
+    },
+    "onboarding.start" : {
+      "comment" : "Button on a joining flow's first step. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Get started"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать"
+          }
+        }
+      }
+    },
+    "onboarding.step" : {
+      "comment" : "VoiceOver label of the progress dots of a joining flow.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld of %2$lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шаг %1$lld из %2$lld"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.co_owner.text" : {
+      "comment" : "Joining as a co-owner, first step: text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll run it together with the owner: invite people and decide who can use what. It takes a minute."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы будете вести его вместе с владельцем: приглашать людей и решать, кому что доступно. Это займёт минуту."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.co_owner.title" : {
+      "comment" : "Joining as a co-owner, first step: title. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Join %@ as a co-owner"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вас зовут в %@ совладельцем"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.device.text" : {
+      "comment" : "Opening a device link, first step: text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This device gets its own passkey: Face ID, Touch ID or the screen lock. Your other passkeys and devices stay as they are. The link works once."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это устройство получит свой ключ входа — Face ID, Touch ID или блокировку экрана. Остальные ключи и устройства не изменятся. Ссылка сработает один раз."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.device.title" : {
+      "comment" : "Opening a device link, first step: title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect this device"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить это устройство"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.member.text" : {
+      "comment" : "Joining as a member, first step: text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "School diary, kindergarten and more — right in ChatGPT and Claude. It takes a minute."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Школьный дневник, садик и другое — прямо в ChatGPT и Claude. Это займёт минуту."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.member.title" : {
+      "comment" : "Joining as a member, first step: title. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're invited to the %@ family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вас зовут в семью %@"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.owner.text" : {
+      "comment" : "Joining as a family's owner, first step: text.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll be its owner: switch on services and invite your people. It takes a minute."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы станете её владельцем: включите сервисы и пригласите близких. Это займёт минуту."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.owner.title" : {
+      "comment" : "Joining as a family's owner, first step: title. The placeholder is the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The %@ family is waiting for you"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья %@ ждёт вас"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.recovery.by" : {
+      "comment" : "Opening a recovery link: who made the link. The placeholder is that person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Link from %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылку выдал(а) %@"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.recovery.title" : {
+      "comment" : "Opening a recovery link, first step: title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restore access"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановление доступа"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.who" : {
+      "comment" : "Opening a device or recovery link: who the person signs in as. Placeholders: the person's name, the family's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll sign in as %1$@ in %2$@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы войдёте как %1$@ в семью %2$@."
+          }
+        }
+      }
+    },
+    "recovery.consequence.keep" : {
+      "comment" : "A recovery's consequence.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The account, role, access term, permissions and ChatGPT and Claude connections stay."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аккаунт, роль, срок доступа, разрешения и подключения ChatGPT и Claude останутся."
+          }
+        }
+      }
+    },
+    "recovery.consequence.log" : {
+      "comment" : "A recovery's consequence. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It goes into the family's log, and %@ will see who restored the access and when."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это попадёт в журнал семьи, а %@ увидит, кто и когда восстановил доступ."
+          }
+        }
+      }
+    },
+    "recovery.consequence.notyou" : {
+      "comment" : "A recovery's consequence. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If you aren't %@, close this page: the link isn't meant for you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если вы не %@, закройте страницу: ссылка не для вас."
+          }
+        }
+      }
+    },
+    "recovery.consequence.wipe" : {
+      "comment" : "A recovery's consequence. The placeholder is the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@: every old passkey and session is removed, on every device."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: все старые ключи входа и сеансы удалятся на всех устройствах."
+          }
+        }
+      }
+    },
+    "recovery.consequences" : {
+      "comment" : "Header over the list of a recovery's consequences.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What happens"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что произойдёт"
+          }
+        }
+      }
+    },
+    "recovery.notice.ok" : {
+      "comment" : "The recovery alert's button. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OK"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Понятно"
+          }
+        }
+      }
+    },
+    "recovery.notice.text" : {
+      "comment" : "Alert text after a recovery. Placeholders: who restored the access, the date and time.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ restored your access on %2$@. Your old passkeys and sessions were removed."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ восстановил(а) ваш доступ %2$@. Старые ключи входа и сеансы удалены."
+          }
+        }
+      }
+    },
+    "recovery.notice.title" : {
+      "comment" : "Alert title after the person's access was restored.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Access restored"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ восстановлен"
+          }
+        }
+      }
+    },
+    "role.member" : {
+      "comment" : "A person's role, under their name. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family member"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Член семьи"
+          }
+        }
+      }
+    },
+    "role.owner" : {
+      "comment" : "A person's role, under their name. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family owner"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Владелец семьи"
+          }
+        }
+      }
+    },
+    "role.superadmin" : {
+      "comment" : "Added to the role of the hub's administrator. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub administrator"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Администратор хаба"
+          }
+        }
+      }
+    },
+    "session.expired" : {
+      "comment" : "A capsule over the sign-in screen when the session ended and signing in again was cancelled or failed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Session expired — please sign in again"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сеанс истёк — войдите снова"
+          }
+        }
+      }
+    },
+    "stepup.failed" : {
+      "comment" : "Alert text: confirming with Face ID failed (not cancelled).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn't confirm. Try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось подтвердить. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "stepup.text" : {
+      "comment" : "The reason shown with Face ID before a sensitive action. The placeholder is the action in lowercase, e.g. \"invite someone\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To %@, confirm with Face ID or Touch ID."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы %@, нужен Face ID или Touch ID."
+          }
+        }
+      }
+    },
+    "stepup.title" : {
+      "comment" : "The reason shown with Face ID before a sensitive action whose words are not known.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Confirm it's you"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердите, что это вы"
+          }
+        }
+      }
+    },
+    "tab.account" : {
+      "comment" : "Tab bar: the family tab. One short word.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Семья"
+          }
+        }
+      }
+    },
+    "tab.admin" : {
+      "comment" : "Tab bar: the hub administrator's tab. One short word.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Admin"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление"
+          }
+        }
+      }
+    },
+    "tab.connect" : {
+      "comment" : "Tab bar: the services tab. One short word.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Services"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервисы"
           }
         }
       }

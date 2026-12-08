@@ -1,0 +1,146 @@
+import Foundation
+import HubKit
+import LocalAuthentication
+import UIKit
+
+/// Where hubs are reached: discovery and the client of a hub. `LiveConnector` talks HTTPS; previews, tests and the
+/// `-fakeHub` launch use `FakeConnector` (FakeHub in memory).
+protocol HubConnector: Sendable {
+    /// Discovery for a hub reached through `origin`, and the app's verdict on it. Throws `HubError` (`offline`,
+    /// `unreachable`) when no answer came.
+    func discover(_ origin: HubOrigin) async throws -> DiscoveryVerdict
+    /// The client of a hub whose discovery passed. `personID` picks the session saved for that person.
+    func client(for document: DiscoveryDocument, origin: HubOrigin, personID: String?) -> any HubAPI
+    /// Whether a saved hub's person has a session on this device.
+    func hasSession(_ hub: SavedHub) async -> Bool
+    /// Deletes the session of a saved hub's person on this device (the hub is not asked).
+    func forgetSession(_ hub: SavedHub) async
+}
+
+/// The real hubs, over HTTPS, with the sessions in the Keychain.
+struct LiveConnector: HubConnector {
+    let identity: ClientIdentity
+    let sessions: any SessionStore
+
+    func discover(_ origin: HubOrigin) async throws -> DiscoveryVerdict {
+        try await Discovery.check(linkOrigin: origin, identity: identity)
+    }
+
+    func client(for document: DiscoveryDocument, origin: HubOrigin, personID: String?) -> any HubAPI {
+        HubClient(origin: origin, csrfHeader: document.gatekeeper.csrfHeader, identity: identity, store: sessions,
+                  personID: personID)
+    }
+
+    func hasSession(_ hub: SavedHub) async -> Bool {
+        ((try? sessions.session(origin: hub.origin, personID: hub.personID)) ?? nil) != nil
+    }
+
+    func forgetSession(_ hub: SavedHub) async {
+        try? sessions.delete(origin: hub.origin, personID: hub.personID)
+    }
+}
+
+/// The kind of biometry the device offers, for the words of the passkey step and the sign-in screen.
+enum Biometry: Sendable {
+    case faceID, touchID, none
+
+    /// What this device has enrolled (`none` without biometrics: the passcode alone).
+    static var current: Biometry {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return .none }
+        switch context.biometryType {
+        case .faceID: return .faceID
+        case .touchID: return .touchID
+        default: return .none
+        }
+    }
+
+    /// The SF Symbol of the passkey button and glyph.
+    var symbol: String {
+        switch self {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        case .none: "key.fill"
+        }
+    }
+}
+
+/// The clipboard, as far as the app touches it: it never reads it (the system `PasteButton` hands a paste over), it
+/// only clears the item it pasted, and only while the clipboard still holds it.
+@MainActor
+protocol PasteboardAccess {
+    /// The system's change count: the same number means the same content.
+    var changeCount: Int { get }
+    /// Empties the clipboard if its change count is still `changeCount`.
+    func clear(ifUnchangedSince changeCount: Int)
+}
+
+struct SystemPasteboard: PasteboardAccess {
+    var changeCount: Int { UIPasteboard.general.changeCount }
+
+    func clear(ifUnchangedSince changeCount: Int) {
+        guard UIPasteboard.general.changeCount == changeCount else { return }
+        UIPasteboard.general.items = []
+    }
+}
+
+/// Everything the app takes from the outside world, so previews, tests and the `-fakeHub` launch swap it.
+@MainActor
+struct AppEnvironment {
+    /// The User-Agent's parts.
+    var identity: ClientIdentity
+    /// The hosts whose passkeys come from the Passwords app (`FHBuiltInDomains`).
+    var builtInDomains: [String]
+    /// The app's own URL scheme, without `://`.
+    var appScheme = "familyhub"
+    /// The hub switcher's records.
+    var savedHubs: SavedHubs
+    var connector: any HubConnector
+    /// The ceremony for a hub: the platform's passkeys for a verified built-in pair (`AppModel.signInPath`), the app's
+    /// own key elsewhere. The platform's RP ID is the origin's host, which the path check found equal to `rp_id`.
+    var ceremony: (_ path: SignInPath, _ origin: HubOrigin, _ document: DiscoveryDocument,
+                   _ chooser: @escaping AccountChooser) throws(PasskeyError) -> any PasskeyCeremony
+    /// The hubs whose app keys the iCloud Keychain holds (O1 «Ваши хабы»).
+    var knownHubs: () -> [HubOrigin]
+    var pasteboard: any PasteboardAccess
+    /// Alerts and questions over whatever is on screen.
+    var presenter: any Presenter
+    var biometry: Biometry
+    var now: () -> Date = { Date() }
+
+    /// The real thing: HTTPS, the Keychain, the platform's passkeys and Face ID.
+    static func live() -> AppEnvironment {
+        let identity = AppIdentity.current
+        let sessions = KeychainSessionStore()
+        return AppEnvironment(
+            identity: identity,
+            builtInDomains: BuiltInDomains.hosts,
+            savedHubs: SavedHubs(),
+            connector: LiveConnector(identity: identity, sessions: sessions),
+            ceremony: { path, origin, document, chooser throws(PasskeyError) in
+                switch path {
+                case .platformPasskeys:
+                    return PlatformCeremony(rpID: origin.host)
+                case .appAuthenticator:
+                    let authenticator = AppAuthenticator(relyingParty: try .init(discovery: document),
+                                                         store: KeychainAppKeyStore(),
+                                                         verifier: DeviceOwnerVerifier())
+                    return AppKeyCeremony(authenticator: authenticator, chooser: chooser)
+                }
+            },
+            // HubKit's AppKeyStore lists keys by RP ID only, so the hubs of synced keys cannot be listed yet
+            // (reported to the coordinator: it needs an "every key" read in HubKit).
+            knownHubs: { [] },
+            pasteboard: SystemPasteboard(),
+            presenter: UIKitPresenter(),
+            biometry: .current)
+    }
+}
+
+/// What the app says about itself in its User-Agent.
+enum AppIdentity {
+    @MainActor static var current: ClientIdentity {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        return ClientIdentity(version: version, model: "iPhone", systemVersion: UIDevice.current.systemVersion)
+    }
+}

@@ -1,21 +1,102 @@
+import HubKit
 import SwiftUI
 
-/// The placeholder root of the first builds; the app's shell replaces it.
+/// O1 when the app has no hub; otherwise the active hub (its tabs, its sign-in, or a state that stops it). Onboardings
+/// over the tabs: a link's flow full screen, «Добавить хаб» in a sheet.
 struct RootView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        ContentUnavailableView {
-            Label {
-                Text(verbatim: "Family Hub")
-            } icon: {
-                Image(systemName: "house.fill")
+        ZStack {
+            if let root = model.rootOnboarding {
+                OnboardingStack(onboarding: root)
+                    .transition(.opacity)
+            } else if let hub = model.active {
+                ActiveHubView(hub: hub)
+                    .id(hub.origin)
+                    .transition(.opacity)
             }
-        } description: {
-            Text("Signing in to your hub comes in the next build.",
-                 comment: "The placeholder screen of the first builds, under the app's name. One sentence.")
         }
+        .animation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
+        .overlay { ToastOverlay() }
+        .sheet(item: presented(sheet: true)) { onboarding in
+            OnboardingStack(onboarding: onboarding)
+                .environment(model)
+        }
+        .fullScreenCover(item: presented(sheet: false)) { onboarding in
+            OnboardingStack(onboarding: onboarding)
+                .environment(model)
+                .overlay { ToastOverlay().environment(model) }
+        }
+    }
+
+    /// The onboarding over the tabs: O1 («Добавить хаб») as a sheet, a link's flow full screen.
+    private func presented(sheet: Bool) -> Binding<Onboarding?> {
+        Binding(get: {
+            guard let open = model.onboarding, (open.root == nil) == sheet else { return nil }
+            return open
+        }, set: { newValue in
+            if newValue == nil, let open = model.onboarding, (open.root == nil) == sheet { model.onboarding = nil }
+        })
     }
 }
 
-#Preview {
-    RootView()
+/// The active hub by its state.
+struct ActiveHubView: View {
+    let hub: ActiveHub
+    @Environment(AppModel.self) private var model
+    @State private var choosesHub = false
+
+    var body: some View {
+        Group {
+            switch hub.state {
+            case .connecting:
+                VStack(spacing: 16) {
+                    ProgressView().controlSize(.large)
+                    HubAddressLine(origin: hub.origin)
+                }
+            case .unreachable(let error):
+                problem(.offline(error))
+            case .blocked(let verdict):
+                problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
+            case .failed(let error):
+                problem(.failed(error))
+            case .signedOut:
+                ActiveSignInView(hub: hub)
+            case .ready:
+                ShellView()
+            }
+        }
+        .environment(hub)
+        .confirmationDialog(Text(L.otherHub), isPresented: $choosesHub, titleVisibility: .visible) {
+            ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
+                Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
+            }
+        }
+    }
+
+    private func problem(_ problem: LinkProblem, document: DiscoveryDocument? = nil) -> some View {
+        let others = model.hubs.contains { $0.origin != hub.origin }
+        return HubProblemView(problem: problem, origin: hub.origin, document: document,
+                              retry: { Task { await hub.connect() } },
+                              otherHub: others ? { choosesHub = true } : nil)
+    }
+}
+
+/// O7 for the active hub (G5): its sign-in screen in place of the tabs.
+struct ActiveSignInView: View {
+    let hub: ActiveHub
+    @Environment(AppModel.self) private var model
+    @State private var flow: SignInFlow?
+
+    var body: some View {
+        NavigationStack {
+            if let flow {
+                SignInView(flow: flow)
+            }
+        }
+        .onAppear {
+            if flow == nil { flow = SignInFlow(origin: hub.origin, hub: hub, model: model) }
+        }
+    }
 }

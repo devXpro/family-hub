@@ -1,0 +1,161 @@
+import AVFoundation
+import HubKit
+import SwiftUI
+import VisionKit
+
+/// O2: the camera reads a hub's QR code (VisionKit's data scanner, QR only). A hub link closes the sheet and opens
+/// the link's flow; a setup link offers Safari; anything else says so and the camera keeps reading.
+struct ScannerSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var access = CameraAccess.current
+    @State private var note: Note?
+    @State private var recognized = 0
+
+    enum Note: Equatable {
+        case notHub
+        case setup(URL)
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle(Text(L.scanTitle))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .cancel) { dismiss() } label: { Text(L.cancel) }
+                    }
+                }
+        }
+        .task {
+            if access == .notDetermined {
+                access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
+            }
+        }
+        .sensoryFeedback(.success, trigger: recognized)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch access {
+        case .allowed where DataScannerViewController.isSupported && DataScannerViewController.isAvailable:
+            ZStack(alignment: .bottom) {
+                QRScannerView(onCode: read)
+                    .ignoresSafeArea(edges: .bottom)
+                VStack(spacing: 12) {
+                    noteView
+                    Text(L.scanHint)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(16)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .padding(20)
+            }
+        case .notDetermined:
+            ProgressView()
+        default:
+            ContentUnavailableView {
+                Label { Text(L.cameraDeniedTitle) } icon: { Image(systemName: "camera.fill") }
+            } description: {
+                Text(L.cameraDeniedText)
+            } actions: {
+                if access == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button { openURL(settings) } label: { Text(L.openSettings) }
+                        .buttonStyle(.glassProminent)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var noteView: some View {
+        switch note {
+        case .notHub:
+            Label { Text(L.scanNotHub) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.orange)
+        case .setup(let url):
+            VStack(spacing: 8) {
+                Text(L.setupTitle).font(.headline)
+                Text(L.setupText).font(.callout).multilineTextAlignment(.center)
+                Button { openURL(url) } label: { Text(L.openSafari) }
+                    .buttonStyle(.glassProminent)
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func read(_ payload: String) {
+        switch LinkInput.read(payload, appScheme: model.env.appScheme, expected: nil) {
+        case .link(let link):
+            recognized += 1
+            dismiss()
+            model.open(link, pastedChangeCount: nil)
+        case .setup(let url):
+            note = .setup(url)
+        case .notLink, .otherHub:
+            note = .notHub
+        }
+    }
+}
+
+/// Whether the app may use the camera.
+enum CameraAccess: Equatable {
+    case allowed, denied, restricted, notDetermined
+
+    static var current: CameraAccess {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: .allowed
+        case .notDetermined: .notDetermined
+        case .restricted: .restricted
+        default: .denied
+        }
+    }
+}
+
+/// VisionKit's scanner, QR codes only.
+private struct QRScannerView: UIViewControllerRepresentable {
+    let onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                                qualityLevel: .balanced, recognizesMultipleItems: false,
+                                                isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        try? scanner.startScanning()
+        return scanner
+    }
+
+    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {
+        context.coordinator.onCode = onCode
+    }
+
+    static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Coordinator) {
+        controller.stopScanning()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+
+    @MainActor
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        var onCode: (String) -> Void
+        private var last: String?
+
+        init(onCode: @escaping (String) -> Void) {
+            self.onCode = onCode
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            for item in addedItems {
+                guard case .barcode(let code) = item, let payload = code.payloadStringValue, payload != last else {
+                    continue
+                }
+                last = payload
+                onCode(payload)
+            }
+        }
+    }
+}

@@ -90,11 +90,24 @@ struct LocalizationTests {
     }
 
     @Test func russianResolvesAtRuntime() {
-        var resource = LocalizedStringResource("Signing in to your hub comes in the next build.")
+        var resource = L.loginButton
         resource.locale = Locale(identifier: "ru_RU")
-        #expect(String(localized: resource) == "Вход в ваш хаб появится в следующей сборке.")
+        #expect(String(localized: resource) == "Войти")
         resource.locale = Locale(identifier: "de_DE")
-        #expect(String(localized: resource) == "Signing in to your hub comes in the next build.")
+        #expect(String(localized: resource) == "Sign in")
+        var placeholder = L.linkHub("https://hub.example.org")
+        placeholder.locale = Locale(identifier: "ru_RU")
+        #expect(String(localized: placeholder) == "Хаб https://hub.example.org")
+    }
+
+    /// Every key of the app's own words has its English text and a comment for the translator.
+    @Test func everyKeyHasEnglishAndAComment() throws {
+        let strings = try Self.catalogue("Localizable")
+        for (key, entry) in strings {
+            let english = CatalogueCheck.units((entry["localizations"] as? [String: Any])?["en"])[""]?["value"] as? String
+            #expect(!(english ?? "").isEmpty, "\(key): no English")
+            #expect(!(entry["comment"] as? String ?? "").isEmpty, "\(key): no comment")
+        }
     }
 
     // MARK: The checks themselves, on small broken catalogues

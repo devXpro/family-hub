@@ -1,0 +1,193 @@
+import HubKit
+import SwiftUI
+
+/// An onboarding's navigation stack: O1 at its root, or a link's flow over the tabs.
+struct OnboardingStack: View {
+    @Bindable var onboarding: Onboarding
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationStack(path: $onboarding.path) {
+            Group {
+                if let root = onboarding.root {
+                    OnboardingStepView(step: root)
+                } else {
+                    WelcomeView(onboarding: onboarding)
+                }
+            }
+            .toolbar {
+                if onboarding.isOverTabs {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(role: .close) { model.close(onboarding) }
+                    }
+                }
+            }
+            .navigationDestination(for: Onboarding.Step.self) { step in
+                OnboardingStepView(step: step)
+            }
+        }
+        .environment(onboarding)
+    }
+}
+
+/// One step of an onboarding.
+struct OnboardingStepView: View {
+    let step: Onboarding.Step
+
+    var body: some View {
+        switch step {
+        case .paste(let hub, let kind): PasteLinkView(hub: hub, kind: kind)
+        case .link(let flow): LinkFlowView(flow: flow)
+        case .signIn(let flow): SignInView(flow: flow)
+        }
+    }
+}
+
+// MARK: O1
+
+/// O1: the welcome screen.
+struct WelcomeView: View {
+    @Bindable var onboarding: Onboarding
+    @Environment(AppModel.self) private var model
+    @State private var pasteProblem: LocalizedStringResource?
+
+    var body: some View {
+        OnboardingPage {
+            HaloIcon(size: 88)
+            OnboardingHeading(title: Text(L.appName), text: Text(L.welcomeText))
+            let known = model.env.knownHubs()
+            if !known.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.welcomeFound)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(known, id: \.self) { origin in
+                        Button { onboarding.signIn(to: origin) } label: {
+                            HubRow(name: savedName(origin) ?? origin.host, origin: origin)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(12)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    }
+                }
+                .padding(.top, 8)
+            }
+        } buttons: {
+            if let pasteProblem {
+                Text(pasteProblem)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+            PrimaryButton(title: L.scanTitle, symbol: "qrcode.viewfinder") { onboarding.showsScanner = true }
+            HStack {
+                PasteButton(payloadType: String.self) { strings in
+                    Task { @MainActor in pasteProblem = model.paste(strings.first ?? "", expected: nil) }
+                }
+                .buttonBorderShape(.capsule)
+                if !model.env.builtInDomains.isEmpty {
+                    Button { onboarding.showsBuiltInHubs = true } label: { Text(L.welcomeSignIn) }
+                        .buttonStyle(.glass)
+                        .confirmationDialog(Text(L.welcomeSignIn), isPresented: $onboarding.showsBuiltInHubs,
+                                            titleVisibility: .visible) {
+                            ForEach(builtInOrigins, id: \.self) { origin in
+                                Button(origin.host) { onboarding.signIn(to: origin) }
+                            }
+                        }
+                }
+            }
+            Text(L.welcomeFootnote)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .sheet(isPresented: $onboarding.showsScanner) {
+            ScannerSheet()
+        }
+        .toolbar(onboarding.isOverTabs ? .visible : .hidden, for: .navigationBar)
+    }
+
+    private var builtInOrigins: [HubOrigin] {
+        model.env.builtInDomains.compactMap { HubOrigin("https://\($0)") }
+    }
+
+    private func savedName(_ origin: HubOrigin) -> String? {
+        model.hubs.first { $0.origin == origin }?.name
+    }
+}
+
+/// A hub as a row: the app's icon, its name, its address.
+struct HubRow: View {
+    let name: String
+    let origin: HubOrigin
+    var subtitle: Text?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image("HubIcon")
+                .resizable()
+                .frame(width: 30, height: 30)
+                .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name)
+                    .foregroundStyle(.primary)
+                Text(verbatim: origin.string)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let subtitle {
+                    subtitle
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+    }
+}
+
+// MARK: O2b
+
+/// O2b: paste the link the person copied on a hub's page (after `familyhub://open?hub=…`). Only a link of that hub is
+/// taken.
+struct PasteLinkView: View {
+    let hub: HubOrigin
+    let kind: HubLink.Kind?
+    @Environment(AppModel.self) private var model
+    @State private var problem: LocalizedStringResource?
+
+    var body: some View {
+        OnboardingPage {
+            HaloIcon(size: 72)
+            OnboardingHeading(title: Text(title), text: Text(L.pasteText))
+            HubAddressLine(origin: hub)
+        } buttons: {
+            if let problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in problem = model.paste(strings.first ?? "", expected: hub) }
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var title: LocalizedStringResource {
+        switch kind {
+        case .invite: L.pasteTitleInvite
+        case .device: L.pasteTitleDevice
+        case .recovery: L.pasteTitleRecovery
+        case nil: L.pasteTitle
+        }
+    }
+}
