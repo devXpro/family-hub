@@ -1,8 +1,8 @@
 import Foundation
 import HubKit
 
-/// Text from the app's scanner or the system paste control, read as a one-time link (`HubLink`): the only two ways a
-/// token link enters the app besides a universal link of a built-in domain.
+/// Text from the app's scanner or the system paste control (or typed into O1a), read as a one-time link (`HubLink`):
+/// the only ways a token link enters the app.
 enum LinkInput {
     enum Outcome: Equatable {
         /// A `/join` link.
