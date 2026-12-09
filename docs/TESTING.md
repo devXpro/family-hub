@@ -242,7 +242,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -253,7 +253,7 @@ npm --prefix web ci
 npx --prefix web playwright install chromium
 ```
 
-- **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
+- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
@@ -263,6 +263,7 @@ npx --prefix web playwright install chromium
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) «Выйти» of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's «Мой …» row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
+- **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; «Уведомления и звонки» (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and «Семья» in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup

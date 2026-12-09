@@ -37,7 +37,7 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 | 3 | Управление | Admin | `ShieldHalf` | `/admin` | the superadmin |
 
 Phones and tablets get a bottom tab bar; from 1024 px a sidebar with the family's name on top and the person with
-«Выйти» at the bottom. A red dot marks «Сервисы» when an enabled service is down (or, for the owner, not set up) and
+«Выйти» at the bottom. A module that declares a `tab` adds a tab of its own before «Сервисы» (§8.9). A red dot marks «Сервисы» when an enabled service is down (or, for the owner, not set up) and
 «Управление» when a module failed.
 
 ### 2.2 Routes
@@ -54,6 +54,8 @@ These are the SPA routes; `internal/web` answers index.html for each.
 | `/connect` | Сервисы | tabs | §8.4 |
 | `/account` | Семья | tabs | §8.5 |
 | `/account/passkeys` · `/language` · `/appearance` · `/audit` · `/delete` | Family sub-pages | tabs | §8.5 |
+| `/account/notifications` | Уведомления и звонки | tabs | §8.10 |
+| `/tab/:id` | A module's own tab | tabs | §8.9 |
 | `/account/deleted` | Farewell after «Удалить всё» | none | §8.5 |
 | `/admin` | Управление | tabs | §8.7 |
 | `/admin/deploy?module=` | Install or update a module | tabs | §8.7 |
@@ -397,6 +399,55 @@ with a small spinner, and when it cannot tell, the plain «Обновить» of
   «Подтвердить», «Отмена».
 - **Not found**, **no access** (a member on `/admin`): an error state with «На главную».
 
+
+### 8.9 A module's tab — `/tab/:id`
+
+A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family gets a tab before «Сервисы», for
+everyone who sees the service: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
+to lucide icons, and a test checks the map against that file) and its label in the language the person reads, else
+English (added to i18next at runtime as `moduletab.<id>`). With such tabs `/` opens the first of them. The tab bar of a
+phone shows four and «Ещё», the sidebar all.
+
+The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws the document the module wrote:
+
+- `title` as the large title (else the tab's label); the title wraps instead of ending in an ellipsis;
+- each section a grouped list with its `title` as the header and its `footer`; a section without rows is not drawn;
+- each row the design's own `Row`: the emoji in front, the title with its badge after it (tones `neutral`, `accent`,
+  `success`, `warning`, `danger` in the status colours, with the `--*-text` variants for the words), the subtitle under
+  it, the detail at the end;
+- **every string is a React text node.** Markup in a module's words is shown as it is; nothing is parsed or set as HTML;
+- a row with a `url` is a button with an «open» glyph: a tap opens an action sheet «Открыть ссылку?» that names the host
+  («example.com откроется в новой вкладке.»), and «Открыть» opens it once in a new tab (`noopener,noreferrer`). Only
+  `https` with a host is ever offered;
+- a row with `actions` has a «…» button: it opens a sheet that lists the actions (the destructive ones red). An action
+  with `confirm` asks its question first, in an action sheet (red for the destructive style), then runs;
+- an action is `POST …/tab/action?lang=` with `{section, row, action}`. 200: the document of the answer replaces the old
+  one (without one, the page reads the tab again) and `toast` is shown; 422 `action_refused`: the module's own sentence
+  as a warning toast; any other error: the hub's words (`error.<code>`), and a 403 or 404 reads the tab again.
+
+The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
+the background). States: skeleton after 150 ms; the module's `empty` state, else «Пока ничего нет», when no section has
+a row; an error with «Повторить» (502 `upstream` reads «Сервис не ответил»); the offline banner of §8.8. A module that is
+gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says «Сервис выключен»,
+and the tab leaves the bar with the account's next load.
+
+### 8.10 Уведомления и звонки — `/account/notifications`
+
+On «Семья», between «Вход» and «Язык и оформление», the gatekeeper's `AccountSection` slot shows one row, «Уведомления и
+звонки», only when `GET /api/me/notify` says `push: true` or the person has devices (docs/PUSH.md): a hub without a push
+relay shows nothing. The page:
+
+- an intro line: calls ring the phone and the watch, notifications arrive as ordinary banners (a different line when the
+  hub sends nothing);
+- one card per service of `modules`, named after it, with only the switches of the kinds it declared: «Уведомления» for
+  `alert`, «Звонки» for `call`. They are optimistic like the services' switch: `PUT /api/me/notify/{module}` with the one
+  kind that changed, and a refusal puts the switch back and says the hub's words. A switch never set reads on;
+- «Мои устройства»: one card per device (`iPhone`, `Apple Watch`, with «Последний раз …» and when it was added), with
+  «Звонить на это устройство» (`PATCH /api/me/devices/{id}`), «Тестовый звонок» and, for a device with an alert token,
+  «Тестовое уведомление» (`POST …/test`; the hub allows 5 in 10 minutes, then 429 reads «Слишком много попыток»), and
+  «Удалить» (an action sheet, then `DELETE`). The web registers no device: only the iPhone app does;
+- empty states: no device («Установите приложение Family Hub AI на iPhone, чтобы получать уведомления и звонки.»), and
+  no service that notifies. The large title wraps, as the title is long for a phone.
 
 ## 9. Glossary: states → words
 

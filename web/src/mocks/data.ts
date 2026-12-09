@@ -2,6 +2,7 @@
 // in sessionStorage: a test walks setup → consent → connect → admin across reloads in one tab.
 
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
+import type { NotifyDevice } from '@/lib/notify'
 import type { Manifest, ModuleState } from '@/lib/types'
 
 export const SCENARIOS = [
@@ -18,6 +19,8 @@ export const SCENARIOS = [
   'personal-off',
   'personal-off-owner',
   'personal-hidden',
+  'tabs',
+  'tabs-member',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -165,6 +168,25 @@ export interface MAudit {
   ip?: string
 }
 
+/** MChores is what the people did on the chores tab (the mock module keeps it): the rows' state, by row id. */
+export interface MChores {
+  done: string[]
+  gone: string[]
+  later: string[]
+  /** how many of the next reads of the tab fail with 502 upstream (the module does not answer); a test sets it */
+  fail?: number
+}
+
+/** MNotify is the push side of the mock hub: whether it can send, the viewer's devices and switches, and their tests. */
+export interface MNotify {
+  push: boolean
+  devices: NotifyDevice[]
+  /** module → kind → on; a switch never set is on */
+  switches: Record<string, Partial<Record<'alert' | 'call', boolean>>>
+  /** when the viewer asked for a test (ms), for the limit of 5 in 10 minutes */
+  tests: number[]
+}
+
 export interface MockState {
   scenario: Scenario
   slow: boolean
@@ -191,6 +213,10 @@ export interface MockState {
   telegram: { chat_id: string; token: string }
   /** the modules the alerts watch (hub_settings "alerts"): none until the superadmin picks them */
   watched: string[]
+  /** pushes and calls; without it the hub cannot send (the scenarios that have no app) */
+  notify?: MNotify
+  /** the chores module's tab: what was done to its rows */
+  chores?: MChores
   /** a registration between begin and finish */
   pending?: { token: string; name: string; account_name?: string }
   /** "delete-fails": the first delete of an account fails in this module */
@@ -308,6 +334,26 @@ export const NOTES: Manifest = {
     invalid_code: { ru: 'Код не подошёл. Проверьте письмо и введите код ещё раз.', en: "That code didn't work. Check the email and enter it again." },
     password_required: { ru: 'В Блокноте включён пароль: введите его вместе с кодом.', en: 'Your notebook has a password: enter it with the code.' },
   },
+}
+
+/**
+ * CHORES is a module with a tab and pushes: a document with every feature (sections with a header and a footer, rows
+ * with a subtitle, a detail, an emoji and a badge of each tone, a link and actions with and without a question).
+ */
+export const CHORES: Manifest = {
+  contract: 1,
+  id: 'chores',
+  name: 'Домашние дела',
+  description: 'Кто что делает по дому на этой неделе.',
+  version: '1.0.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [
+    { name: 'chore_list', title: 'Список дел', access: 'read' },
+    { name: 'chore_done', title: 'Отметить сделанным', access: 'write' },
+  ],
+  storage: { volume: false },
+  notify: ['alert', 'call'],
+  tab: { title: { en: 'Chores', ru: 'Дела', pl: 'Obowiązki' }, icon: 'checklist' },
 }
 
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
@@ -553,6 +599,35 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       if (scenario === 'personal-off-owner' || scenario === 'personal-hidden') {
         s.personal.push({ account: 'acc_family', person: 'per_alice', module: 'notes', set: { login: true }, configured: true })
       }
+      break
+    }
+    case 'tabs':
+    case 'tabs-member': {
+      // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
+      s.modules.push({
+        id: 'chores',
+        repo: 'github.com/example/chores-module',
+        path: '',
+        commit: commitOf('chores-1.0.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: ['acc_family'] },
+        manifest: CHORES,
+      })
+      s.allowlist.push('github.com/example/chores-module@main')
+      s.switches.push({ account: 'acc_family', module: 'chores', enabled: true, set: {}, healthy: true })
+      s.modules = s.modules.map((m) => (m.id === 'photos' ? { ...m, manifest: { ...PHOTOS, notify: ['alert'] } } : m))
+      s.chores = { done: [], gone: [], later: [] }
+      s.notify = {
+        push: true,
+        devices: [
+          { id: 'dev_iphone_0123456789', platform: 'ios', name: 'iPhone', ring: true, alerts: true, created_at: ago(9 * D), last_used_at: ago(20 * 60_000) },
+          { id: 'dev_watch_0123456789a', platform: 'watchos', name: 'Apple Watch', ring: true, alerts: false, created_at: ago(9 * D), last_used_at: ago(3 * H) },
+        ],
+        switches: {},
+        tests: [],
+      }
+      if (scenario === 'tabs-member') s.session = 'per_bob'
       break
     }
   }
