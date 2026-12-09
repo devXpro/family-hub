@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -146,4 +147,27 @@ func TestCapabilitiesAreStable(t *testing.T) {
 	assert.NotEqual(t, a, e.svc.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-Watch-0000001"))
 	assert.NotEqual(t, a, e.svc.capFor("ntf_bbbbbbbbbbbbbbbb", "dAlice-iPhone-000001"))
 	assert.False(t, bytes.Contains([]byte(a), []byte("=")), "base64url without padding")
+}
+
+// TestCredentialIsTheSessions: by default a device remembers the passkey of the session that registered it.
+func TestCredentialIsTheSessions(t *testing.T) {
+	s := New(Deps{}, Options{})
+	v := core.Viewer{Session: core.Session{CredentialID: []byte("cred-alice")}}
+	assert.Equal(t, []byte("cred-alice"), s.Credential(v))
+	assert.Nil(t, s.Credential(core.Viewer{}), "an older session says nothing: the check is skipped")
+}
+
+// TestRelayAddressErrors: a relay address that answers with no refusal of the relay's own (a proxy's page) is tried
+// again; the relay's 5xx too.
+func TestRelayAddressErrors(t *testing.T) {
+	e := newEnv(t)
+	phone := e.device("dAlice-iPhone-000001", alice, false)
+	e.relay.answer(phone.AlertToken, relayAnswer{err: &pushrelay.RefusalError{Status: 404}},
+		relayAnswer{err: &pushrelay.RefusalError{Status: 503, Refusal: pushrelay.Refusal{Error: "x"}}}, relayAnswer{})
+	ids := e.take(e.item("a1", contract.NotifyAlert, alice))
+	assert.Equal(t, StatePending, e.deliver(ids[0]).State)
+	e.clk.add(time.Minute)
+	assert.Equal(t, StatePending, e.deliver(ids[0]).State)
+	e.clk.add(time.Minute)
+	assert.Equal(t, StateDone, e.deliver(ids[0]).State)
 }

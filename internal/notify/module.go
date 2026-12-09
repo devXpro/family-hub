@@ -8,10 +8,11 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/people"
+	"github.com/devXpro/family-hub/internal/pushrelay"
 )
 
-// Params is what the fx module needs. Relay and Credential are optional: without a relay client every push fails
-// (and that is logged); without a credential hook no device remembers its passkey.
+// Params is what the fx module needs. Relay and Credential are optional: the relay is pushrelay.Client at
+// FH_PUSH_RELAY signed with the relay key, the credential the session's (tests give their own).
 type Params struct {
 	fx.In
 
@@ -50,8 +51,12 @@ func newFx(p Params) (Results, error) {
 	if !ok {
 		return Results{}, errNoModuleClient
 	}
+	relay := p.Relay
+	if relay == nil && p.Config.On() {
+		relay = pushrelay.NewClient(p.Config.Relay, p.Key.Private, nil)
+	}
 	s := New(Deps{Config: p.Config, Site: p.Site, Store: p.Store, Hub: p.Hub, Registry: p.Registry, Modules: mc,
-		Relay: p.Relay, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential, Log: p.Log.Named("notify")},
+		Relay: relay, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential, Log: p.Log.Named("notify")},
 		Options{})
 	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
 	return Results{Service: s, Routes: s, Eraser: s}, nil

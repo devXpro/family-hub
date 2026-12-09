@@ -493,7 +493,7 @@ func TestRelayRefusals(t *testing.T) {
 	e := newEnv(t)
 	phone := e.device("dAlice-iPhone-000001", alice, false)
 	e.relay.answer(phone.AlertToken,
-		relayAnswer{err: relayRefusal{code: pushrelay.RefusedRateLimited, wait: 30 * time.Second}},
+		relayAnswer{err: relayRefusal(pushrelay.RefusedRateLimited, 30*time.Second)},
 		relayAnswer{err: errBoom}, relayAnswer{})
 	ids := e.take(e.item("a1", contract.NotifyAlert, alice))
 	it := e.deliver(ids[0])
@@ -506,7 +506,7 @@ func TestRelayRefusals(t *testing.T) {
 	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
 
 	// refused: the hub stops sending for 10 minutes.
-	e.relay.answer(phone.VoIPToken, relayAnswer{err: relayRefusal{code: pushrelay.RefusedKey}})
+	e.relay.answer(phone.VoIPToken, relayAnswer{err: relayRefusal(pushrelay.RefusedKey, 0)})
 	ids = e.take(e.item("c1", contract.NotifyCall, alice), e.item("a2", contract.NotifyAlert, alice))
 	it = e.deliver(ids[0])
 	assert.Equal(t, StatePending, it.State)
@@ -521,7 +521,7 @@ func TestRelayRefusals(t *testing.T) {
 	assert.NotEmpty(t, e.logs.FilterMessageSnippet("refuses the hub's pushes").All())
 
 	// A refusal of the request itself fails.
-	e.relay.answer(phone.AlertToken, relayAnswer{err: relayRefusal{code: pushrelay.RefusedTopic}})
+	e.relay.answer(phone.AlertToken, relayAnswer{err: relayRefusal(pushrelay.RefusedTopic, 0)})
 	ids = e.take(e.item("a3", contract.NotifyAlert, alice))
 	assert.Equal(t, contract.ResultFailed, result(t, e.deliver(ids[0])))
 }

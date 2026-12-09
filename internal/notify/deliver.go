@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -22,8 +23,8 @@ const (
 	relayPause  = 10 * time.Minute // the relay refused the hub's pushes: nothing is sent for this long
 	callGrace   = 15 * time.Second // a call ends missed this long after it stops ringing
 	capsKeep    = time.Hour        // the capabilities of a call are kept this long after it ends
-	roundLease  = 30 * time.Second // a round that dies in the middle is tried again after this
-	sendTimeout = 15 * time.Second // one push through the relay
+	roundLease  = time.Minute      // a round that dies in the middle is tried again after this
+	sendTimeout = 35 * time.Second // one push through the relay, which may try Apple up to three times
 	itemMaxLife = 24 * time.Hour   // an item is tried at most this long after the hub took it
 	forgetAfter = 7 * 24 * time.Hour
 	retryFirst  = 2 * time.Second // the delay after the first round that sent nothing, doubled each time
@@ -324,28 +325,33 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	return outcome{status: TargetFailed}
 }
 
-// refused maps the relay's refusal of one push; an error that is no refusal is an unreachable relay.
+// refused maps the relay's refusal of one push (*pushrelay.RefusalError); any other error is an unreachable relay.
 func (s *Service) refused(log *zap.Logger, err error) outcome {
-	var r RelayRefusal
+	var r *pushrelay.RefusalError
 	if !errors.As(err, &r) {
 		log.Warn("notify: the push relay did not answer", zap.Error(err))
 		return outcome{status: TargetPending}
 	}
-	switch code := r.RefusalCode(); code {
-	case pushrelay.RefusedRateLimited:
-		log.Info("notify: the push relay limits the hub", zap.Duration("retry_after", r.RetryAfterHint()))
-		return outcome{status: TargetPending, retryAfter: r.RetryAfterHint()}
-	case pushrelay.RefusedKey:
+	code := r.Refusal.Error
+	switch {
+	case code == pushrelay.RefusedRateLimited || r.Status == http.StatusTooManyRequests:
+		log.Info("notify: the push relay limits the hub", zap.Duration("retry_after", r.RetryAfter))
+		return outcome{status: TargetPending, retryAfter: r.RetryAfter}
+	case code == pushrelay.RefusedKey:
 		return outcome{status: TargetPending, pause: true}
-	case pushrelay.RefusedUnreachable:
+	case code == pushrelay.RefusedUnreachable:
 		log.Warn("notify: the push relay cannot reach Apple")
 		return outcome{status: TargetPending}
-	case pushrelay.RefusedUnauthorized:
+	case code == pushrelay.RefusedUnauthorized:
 		// Most likely the hub's clock: it may be right again soon.
 		log.Error("notify: the push relay refuses the hub's signature; check the hub's clock")
 		return outcome{status: TargetPending}
+	case code == "" || r.Status >= http.StatusInternalServerError:
+		// Not the relay's own answer (a proxy's page), or a server error: tried again while the item lives.
+		log.Warn("notify: the push relay's address answers with an error", zap.Int("status", r.Status))
+		return outcome{status: TargetPending}
 	default:
-		log.Warn("notify: the push relay refused a push", zap.String("code", code))
+		log.Warn("notify: the push relay refused a push", zap.String("code", code), zap.Int("status", r.Status))
 		return outcome{status: TargetFailed}
 	}
 }

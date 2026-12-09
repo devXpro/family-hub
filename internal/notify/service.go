@@ -21,19 +21,11 @@ import (
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// Relay sends one push through the push relay: the answer is Apple's (pushrelay.Answer), an error is the relay's
-// refusal or no answer at all. The hub's client is internal/pushrelay's; tests use a fake. A refusal error that
-// implements RelayRefusal is told apart by its code; any other error counts as an unreachable relay.
+// Relay sends one push through the push relay: the answer is Apple's (pushrelay.Answer); an error is the relay's
+// refusal (*pushrelay.RefusalError) or no answer at all. The hub's client is internal/pushrelay's Client; tests use a
+// fake.
 type Relay interface {
 	Send(ctx context.Context, req pushrelay.SendRequest) (pushrelay.Answer, error)
-}
-
-// RelayRefusal is how a Relay's error carries the relay's own refusal (pushrelay.Refusal): its code (one of
-// pushrelay's Refused* codes) and the Retry-After of a 429 (zero when there was none).
-type RelayRefusal interface {
-	error
-	RefusalCode() string
-	RetryAfterHint() time.Duration
 }
 
 // ModuleClient makes the hub's signed calls of the notification contract to a module (internal/gateway's Caller).
@@ -47,8 +39,8 @@ type ModuleClient interface {
 }
 
 // CredentialOf returns the credential id of the passkey the viewer's session signed in with, or nil when the session
-// does not say (gatekeeper releases before core.Session carries it). A device remembers it, and is dropped once that
-// passkey is gone.
+// does not say (a session older than gatekeeper v0.7.0). A device remembers it, and is dropped once that passkey is
+// gone; a device registered without one skips that check.
 type CredentialOf func(core.Viewer) []byte
 
 // Options tune the service. The zero value is the production setting.
@@ -86,7 +78,7 @@ type Deps struct {
 	Relay    Relay // nil with pushes on: every send fails as unreachable, and that is logged
 	Key      RelayKey
 	Sessions core.Sessions
-	// Credential gives the passkey of the viewer's session; nil gives none.
+	// Credential gives the passkey of the viewer's session; nil is core.Session.CredentialID.
 	Credential CredentialOf
 	Log        *zap.Logger
 }
@@ -126,7 +118,7 @@ func New(d Deps, o Options) *Service {
 		d.Log = zap.NewNop()
 	}
 	if d.Credential == nil {
-		d.Credential = func(core.Viewer) []byte { return nil }
+		d.Credential = func(v core.Viewer) []byte { return v.Session.CredentialID }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(), tests: newWindows(),

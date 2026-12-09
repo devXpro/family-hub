@@ -510,15 +510,12 @@ type relayAnswer struct {
 	err error
 }
 
-// relayRefusal is a relay refusal as RelayRefusal.
-type relayRefusal struct {
-	code string
-	wait time.Duration
+// relayRefusal is the relay client's refusal of code, with Retry-After wait.
+func relayRefusal(code string, wait time.Duration) error {
+	status := map[string]int{pushrelay.RefusedRateLimited: 429, pushrelay.RefusedKey: 502,
+		pushrelay.RefusedUnreachable: 502, pushrelay.RefusedUnauthorized: 401, pushrelay.RefusedTopic: 403}[code]
+	return &pushrelay.RefusalError{Status: status, Refusal: pushrelay.Refusal{Error: code}, RetryAfter: wait}
 }
-
-func (r relayRefusal) Error() string                 { return "push relay refused: " + r.code }
-func (r relayRefusal) RefusalCode() string           { return r.code }
-func (r relayRefusal) RetryAfterHint() time.Duration { return r.wait }
 
 func (f *fakeRelay) answer(token string, a ...relayAnswer) {
 	f.mu.Lock()
