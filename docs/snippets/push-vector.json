@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "name": "call on an iPhone",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "nonce": "oKGio6Slpqeoqaqr",
+      "bundle": "com.devxpro.familyhub",
+      "device": "dAlice-iPhone-000001",
+      "aad": "fhpush1|com.devxpro.familyhub|dAlice-iPhone-000001",
+      "plain": {
+        "v": 1,
+        "hub": "https://hub.example.com",
+        "kind": "call",
+        "id": "ntf_k3v7q2m9x4b8c1d5",
+        "module": "notes",
+        "module_name": "Hello notes",
+        "title": "Таблетки 💊",
+        "speech": "Пора принять таблетки.",
+        "t0": 1765357200000,
+        "exp": 1765357245000,
+        "cap": "u8Vq0xKXh2l3eQ9mT1yZr7Wc4Bn6Ds5Fa0Gj2Hk8Lp_",
+        "api": "https://hub.example.com/api/notify/public/v1"
+      },
+      "plaintext": "eyJ2IjoxLCJodWIiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbSIsImtpbmQiOiJjYWxsIiwiaWQiOiJudGZfazN2N3EybTl4NGI4YzFkNSIsIm1vZHVsZSI6Im5vdGVzIiwibW9kdWxlX25hbWUiOiJIZWxsbyBub3RlcyIsInRpdGxlIjoi0KLQsNCx0LvQtdGC0LrQuCDwn5KKIiwic3BlZWNoIjoi0J/QvtGA0LAg0L/RgNC40L3Rj9GC0Ywg0YLQsNCx0LvQtdGC0LrQuC4iLCJ0MCI6MTc2NTM1NzIwMDAwMCwiZXhwIjoxNzY1MzU3MjQ1MDAwLCJjYXAiOiJ1OFZxMHhLWGgybDNlUTltVDF5WnI3V2M0Qm42RHM1RmEwR2oySGs4THBfIiwiYXBpIjoiaHR0cHM6Ly9odWIuZXhhbXBsZS5jb20vYXBpL25vdGlmeS9wdWJsaWMvdjEifQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "s": "oKGio6Slpqeoqaqrd4kOfXfX7o/IepE2xtiVj+kuoIVsRQjW1va+yRAPs2AJrnXlw+vTqK2lm9k/a1olK6gmGiUuAuUFbikuOEz6o4KNUD8KhKuIFpLq6jzUnFwsu2KMeMn6xVkSaO7huMXIvmtFzeA/GJnKHw4D+aU5z2qK1jk5P8rLx5jFIJC8kkoWWZCbq53ZE6dlb+3LZazJLAODOcz4snEO6BVjm6nEd+jfezEwvwdJfSRc/kkxvf3Xbl2MhE8JA4lMV7Kbm4k58wAotMBq2u2spR+ysZUhiq4Ka8zWo0vXTAep3Lk0/6iay/R/tpVXNsHjXkoMZeum7143t/OwdKb1gaG+8vMN/0mBDP1TO65dQg8Zt2zQimmH1bVgfg61nZsqrGntSUUJ9+ZiXELIvwjXx/IMeUbD62yOKdLIjFa4qOk7jmOXeDLr3LvM1xCgBGN0vp9Zx6OLcdBWeqY5gCUE7YjzbnTy5cSoPgindryVl718Rj9LWD5l/gNqmdVIiLWwlAgUOO0RoAl6IUJliPttCnua3ggFOSLLF2HHCsVk1YLT1LYrI4ltgbPL4sPGdZBoM8laoOGr5Apxt/AjekECPQFZa5bbqcmFmWaAqCh8pnblP3dbQMiExGrsQDrdKj/qRIFH7SQTL3UuNsJtg/yFDqErTane6dIx8PIlAkn08qeojK8vPl0iJDj4innG6Me0DK2GDK/m"
+    },
+    {
+      "name": "alert with a link",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "nonce": "sLGys7S1tre4ubq7",
+      "bundle": "com.devxpro.familyhub",
+      "device": "dAlice-iPhone-000001",
+      "aad": "fhpush1|com.devxpro.familyhub|dAlice-iPhone-000001",
+      "plain": {
+        "v": 1,
+        "hub": "https://hub.example.com",
+        "kind": "alert",
+        "id": "ntf_a1b2c3d4e5f6g7h8",
+        "module": "notes",
+        "module_name": "Hello notes",
+        "title": "Маршрут на завтра",
+        "subtitle": "от Беллы",
+        "body": "Открой, там пробки обходом.",
+        "url": "https://maps.example.org/route?id=42\u0026lang=ru",
+        "urgent": true
+      },
+      "plaintext": "eyJ2IjoxLCJodWIiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbSIsImtpbmQiOiJhbGVydCIsImlkIjoibnRmX2ExYjJjM2Q0ZTVmNmc3aDgiLCJtb2R1bGUiOiJub3RlcyIsIm1vZHVsZV9uYW1lIjoiSGVsbG8gbm90ZXMiLCJ0aXRsZSI6ItCc0LDRgNGI0YDRg9GCINC90LAg0LfQsNCy0YLRgNCwIiwic3VidGl0bGUiOiLQvtGCINCR0LXQu9C70YsiLCJib2R5Ijoi0J7RgtC60YDQvtC5LCDRgtCw0Lwg0L/RgNC+0LHQutC4INC+0LHRhdC+0LTQvtC8LiIsInVybCI6Imh0dHBzOi8vbWFwcy5leGFtcGxlLm9yZy9yb3V0ZT9pZD00Mlx1MDAyNmxhbmc9cnUiLCJ1cmdlbnQiOnRydWV9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "s": "sLGys7S1tre4ubq77F9XisfZpaUrA/SklWi7RFqwIZykylWxLTBnEJVvuk1udarIWo4vx8Zu62XeqMSzWNiphU2VH0hWw5Z4ypfPPszW08sdR+NzbQI06AnhmLkHjVnMcUba2YG00ddzl4JcntmVOxV+TBx3APd0voNB7P8dXuPrVGqyKm+WIwX9lU5O5Oxbq1EERYmJhNsmy/TueM5v/jq/tLLMiKJjLoX/QA18WhzPp3jcfDmViI+mLa/+9JibH5e3Ap2gkYU8ArnbGT8e43FBTRSb7UwE8nx/6TPlc50KtFxQure/xYXuoS7TFMHCvNARbbbGWya3FyMQzWsg021xP31AlGaIKSWwH8HoHvtzkqNgyJw1z1Ejj/b6U4+LF3qbWsUsU/gpa2TPE/6b7vx+sJ6LWtQoAOBaO16pY/C4L1OVDmQhbUMcvRPvOcvHU5go5ywP1M2etpJh31C51Xghz3blu3JSnrdiVK4rYGv9ZpYWZ/kpkrlN33YkLFEKuglWGI6wKvEOP7g3/pZa8w13h+a53pvImRflbbMjXtm7HJTierThvR240KuzJu86+Th+Gwss/9TTUOD/xOD0zRScIYmiAneRsYJZx5E5Zy6AwBv1Wm6Nvvx9IimEY7alm0A4gzlhKjUg+edRzMsXeaELyX4dQpPkpNE9NRRpxUxe0iH8WAY5K4Nyh8DtrWjnkiyAQYLzbixsVS3G"
+    },
+    {
+      "name": "test call on a watch",
+      "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "nonce": "wMHCw8TFxsfIycrL",
+      "bundle": "com.devxpro.familyhub.watchkitapp",
+      "device": "dAlice-Watch-0000001",
+      "aad": "fhpush1|com.devxpro.familyhub.watchkitapp|dAlice-Watch-0000001",
+      "plain": {
+        "v": 1,
+        "hub": "https://hub.example.com",
+        "kind": "test",
+        "id": "ntf_t0t1t2t3t4t5t6t7",
+        "t0": 1765357300000,
+        "exp": 1765357345000,
+        "cap": "Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe_Dc-Ba9Zy8X",
+        "api": "https://hub.example.com/api/notify/public/v1"
+      },
+      "plaintext": "eyJ2IjoxLCJodWIiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbSIsImtpbmQiOiJ0ZXN0IiwiaWQiOiJudGZfdDB0MXQydDN0NHQ1dDZ0NyIsInQwIjoxNzY1MzU3MzAwMDAwLCJleHAiOjE3NjUzNTczNDUwMDAsImNhcCI6Ilp4OVl3OFZ1N1RzNlJxNVBvNE5tM0xrMkppMUhnMEZlX0RjLUJhOVp5OFgiLCJhcGkiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbS9hcGkvbm90aWZ5L3B1YmxpYy92MSJ9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "s": "wMHCw8TFxsfIycrL8Ie8zb6r7zmkJBmXsM8/74y+H1K3hoXzDgHJKrkoGsc+nFXTDASBDvblvg2XM4hpt6LSGxx0yQMVxGrk4KuzJD83mz4rIo2cAW1e3GwCy0xAd8wlS8AE2CMX+GeGiJ6VGCnrkwsoB38xHGhhc0UEijN4qiqNvHlKaNPAtF2rpYNunn7PN17F9CYcweyXJqr3w4CBIl5m8uVTHaVFbmtpO0nR0UZYQu62BSlbANzy89uSP932Z6bguUMqA44w/vmN+msBuRTVTRhk00I0h+brHtF1RhMoVC8eHFP9BBEAf15wMlYX7aKfTCBL2H56WdynS2yQc/9KKN87k/9O5XvqGVoXTa/IQrDef0aeRQ/M4I0="
+    }
+  ],
+  "comment": "Vectors of the sealed push payload (docs/PUSH.md, \"The sealed payload\"): ChaCha20-Poly1305 (RFC 8439), associated data fhpush1|\u003cbundle\u003e|\u003cdevice\u003e, the JSON plaintext padded with zero bytes to a multiple of 256, s = standard base64 of nonce || ciphertext || tag. key, nonce and plaintext are standard base64. plain is the JSON the plaintext holds (informative: the bytes of plaintext are the vector). Every case must open to its plaintext; every refusal must fail to open.",
+  "refuse": [
+    {
+      "name": "the watch's bundle in the associated data",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "aad": "fhpush1|com.devxpro.familyhub.watchkitapp|dAlice-iPhone-000001",
+      "s": "oKGio6Slpqeoqaqrd4kOfXfX7o/IepE2xtiVj+kuoIVsRQjW1va+yRAPs2AJrnXlw+vTqK2lm9k/a1olK6gmGiUuAuUFbikuOEz6o4KNUD8KhKuIFpLq6jzUnFwsu2KMeMn6xVkSaO7huMXIvmtFzeA/GJnKHw4D+aU5z2qK1jk5P8rLx5jFIJC8kkoWWZCbq53ZE6dlb+3LZazJLAODOcz4snEO6BVjm6nEd+jfezEwvwdJfSRc/kkxvf3Xbl2MhE8JA4lMV7Kbm4k58wAotMBq2u2spR+ysZUhiq4Ka8zWo0vXTAep3Lk0/6iay/R/tpVXNsHjXkoMZeum7143t/OwdKb1gaG+8vMN/0mBDP1TO65dQg8Zt2zQimmH1bVgfg61nZsqrGntSUUJ9+ZiXELIvwjXx/IMeUbD62yOKdLIjFa4qOk7jmOXeDLr3LvM1xCgBGN0vp9Zx6OLcdBWeqY5gCUE7YjzbnTy5cSoPgindryVl718Rj9LWD5l/gNqmdVIiLWwlAgUOO0RoAl6IUJliPttCnua3ggFOSLLF2HHCsVk1YLT1LYrI4ltgbPL4sPGdZBoM8laoOGr5Apxt/AjekECPQFZa5bbqcmFmWaAqCh8pnblP3dbQMiExGrsQDrdKj/qRIFH7SQTL3UuNsJtg/yFDqErTane6dIx8PIlAkn08qeojK8vPl0iJDj4innG6Me0DK2GDK/m"
+    },
+    {
+      "name": "another device in the associated data",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "aad": "fhpush1|com.devxpro.familyhub|dBella-iPhone-000002",
+      "s": "oKGio6Slpqeoqaqrd4kOfXfX7o/IepE2xtiVj+kuoIVsRQjW1va+yRAPs2AJrnXlw+vTqK2lm9k/a1olK6gmGiUuAuUFbikuOEz6o4KNUD8KhKuIFpLq6jzUnFwsu2KMeMn6xVkSaO7huMXIvmtFzeA/GJnKHw4D+aU5z2qK1jk5P8rLx5jFIJC8kkoWWZCbq53ZE6dlb+3LZazJLAODOcz4snEO6BVjm6nEd+jfezEwvwdJfSRc/kkxvf3Xbl2MhE8JA4lMV7Kbm4k58wAotMBq2u2spR+ysZUhiq4Ka8zWo0vXTAep3Lk0/6iay/R/tpVXNsHjXkoMZeum7143t/OwdKb1gaG+8vMN/0mBDP1TO65dQg8Zt2zQimmH1bVgfg61nZsqrGntSUUJ9+ZiXELIvwjXx/IMeUbD62yOKdLIjFa4qOk7jmOXeDLr3LvM1xCgBGN0vp9Zx6OLcdBWeqY5gCUE7YjzbnTy5cSoPgindryVl718Rj9LWD5l/gNqmdVIiLWwlAgUOO0RoAl6IUJliPttCnua3ggFOSLLF2HHCsVk1YLT1LYrI4ltgbPL4sPGdZBoM8laoOGr5Apxt/AjekECPQFZa5bbqcmFmWaAqCh8pnblP3dbQMiExGrsQDrdKj/qRIFH7SQTL3UuNsJtg/yFDqErTane6dIx8PIlAkn08qeojK8vPl0iJDj4innG6Me0DK2GDK/m"
+    },
+    {
+      "name": "another device's key",
+      "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "aad": "fhpush1|com.devxpro.familyhub|dAlice-iPhone-000001",
+      "s": "oKGio6Slpqeoqaqrd4kOfXfX7o/IepE2xtiVj+kuoIVsRQjW1va+yRAPs2AJrnXlw+vTqK2lm9k/a1olK6gmGiUuAuUFbikuOEz6o4KNUD8KhKuIFpLq6jzUnFwsu2KMeMn6xVkSaO7huMXIvmtFzeA/GJnKHw4D+aU5z2qK1jk5P8rLx5jFIJC8kkoWWZCbq53ZE6dlb+3LZazJLAODOcz4snEO6BVjm6nEd+jfezEwvwdJfSRc/kkxvf3Xbl2MhE8JA4lMV7Kbm4k58wAotMBq2u2spR+ysZUhiq4Ka8zWo0vXTAep3Lk0/6iay/R/tpVXNsHjXkoMZeum7143t/OwdKb1gaG+8vMN/0mBDP1TO65dQg8Zt2zQimmH1bVgfg61nZsqrGntSUUJ9+ZiXELIvwjXx/IMeUbD62yOKdLIjFa4qOk7jmOXeDLr3LvM1xCgBGN0vp9Zx6OLcdBWeqY5gCUE7YjzbnTy5cSoPgindryVl718Rj9LWD5l/gNqmdVIiLWwlAgUOO0RoAl6IUJliPttCnua3ggFOSLLF2HHCsVk1YLT1LYrI4ltgbPL4sPGdZBoM8laoOGr5Apxt/AjekECPQFZa5bbqcmFmWaAqCh8pnblP3dbQMiExGrsQDrdKj/qRIFH7SQTL3UuNsJtg/yFDqErTane6dIx8PIlAkn08qeojK8vPl0iJDj4innG6Me0DK2GDK/m"
+    },
+    {
+      "name": "a flipped bit of the tag",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "aad": "fhpush1|com.devxpro.familyhub|dAlice-iPhone-000001",
+      "s": "oKGio6Slpqeoqaqrd4kOfXfX7o/IepE2xtiVj+kuoIVsRQjW1va+yRAPs2AJrnXlw+vTqK2lm9k/a1olK6gmGiUuAuUFbikuOEz6o4KNUD8KhKuIFpLq6jzUnFwsu2KMeMn6xVkSaO7huMXIvmtFzeA/GJnKHw4D+aU5z2qK1jk5P8rLx5jFIJC8kkoWWZCbq53ZE6dlb+3LZazJLAODOcz4snEO6BVjm6nEd+jfezEwvwdJfSRc/kkxvf3Xbl2MhE8JA4lMV7Kbm4k58wAotMBq2u2spR+ysZUhiq4Ka8zWo0vXTAep3Lk0/6iay/R/tpVXNsHjXkoMZeum7143t/OwdKb1gaG+8vMN/0mBDP1TO65dQg8Zt2zQimmH1bVgfg61nZsqrGntSUUJ9+ZiXELIvwjXx/IMeUbD62yOKdLIjFa4qOk7jmOXeDLr3LvM1xCgBGN0vp9Zx6OLcdBWeqY5gCUE7YjzbnTy5cSoPgindryVl718Rj9LWD5l/gNqmdVIiLWwlAgUOO0RoAl6IUJliPttCnua3ggFOSLLF2HHCsVk1YLT1LYrI4ltgbPL4sPGdZBoM8laoOGr5Apxt/AjekECPQFZa5bbqcmFmWaAqCh8pnblP3dbQMiExGrsQDrdKj/qRIFH7SQTL3UuNsJtg/yFDqErTane6dIx8PIlAkn08qeojK8vPl0iJDj4innG6Me0DK2GDK/n"
+    }
+  ]
+}
