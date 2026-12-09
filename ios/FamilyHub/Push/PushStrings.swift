@@ -4,6 +4,13 @@ import Foundation
 // table is `Push.xcstrings`; the alerts' fallback words (`PUSH_TITLE`, `PUSH_BODY`) are in `Localizable`, where an
 // alert's `loc-key` looks them up. The test alert's own words are read in `AlertWords` (shared with the extension).
 
+extension CallWords {
+    /// The iPhone's words on the call screen.
+    static func app() -> CallWords {
+        CallWords(testHandle: String(localized: L.Push.testCall), testSpeech: String(localized: L.Push.testCallSpeech))
+    }
+}
+
 extension L {
     /// Notifications and calls (table `Push`).
     enum Push {
@@ -142,6 +149,16 @@ extension L {
         static var thisPhoneOff: LocalizedStringResource {
             .init("push.thisphone.off", defaultValue: "This iPhone gets no notifications or calls from this hub.",
                   table: "Push", comment: "Footer under «Get them on this iPhone».")
+        }
+
+        static var watchOn: LocalizedStringResource {
+            .init("push.watch.on", defaultValue: "Get calls on Apple Watch", table: "Push",
+                  comment: "Row that registers the person's Apple Watch for the hub's calls again, after its device was removed on this page.")
+        }
+
+        static var watchOff: LocalizedStringResource {
+            .init("push.watch.off", defaultValue: "Your Apple Watch gets no calls from this hub.", table: "Push",
+                  comment: "Footer under «Get calls on Apple Watch».")
         }
 
         static var systemOff: LocalizedStringResource {

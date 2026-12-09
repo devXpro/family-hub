@@ -49,6 +49,8 @@ struct PushParts {
     var openURL: @MainActor (URL) -> Void
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
+    /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
+    var watchChannel: (any WatchChannel)?
 }
 
 /// The app's pushes and calls: the person's decision (the permission screen, once), the registration of this iPhone
@@ -79,7 +81,12 @@ final class PushCenter {
     @ObservationIgnored let registrar: PushRegistrar
     @ObservationIgnored let coordinator: CallCoordinator
     @ObservationIgnored let parts: PushParts
-    @ObservationIgnored weak var model: AppModel?
+    /// The paired watch's pushes, registered by this iPhone (nil without a watch line).
+    @ObservationIgnored private(set) var watch: WatchBridge?
+    /// The app's model: the watch line starts once it is there (the bridge reads the saved hubs).
+    @ObservationIgnored weak var model: AppModel? {
+        didSet { if oldValue == nil, model != nil { watch?.start() } }
+    }
 
     init(parts: PushParts) {
         self.parts = parts
@@ -96,6 +103,12 @@ final class PushCenter {
                                       timing: parts.callTiming)
         system.coordinator = coordinator
         system.onTokens = { [weak self] in self?.registrar.tokensChanged() }
+        if let channel = parts.watchChannel {
+            let watch = WatchBridge(channel: channel, store: parts.store, registrar: registrar,
+                                    defaults: parts.defaults, hubs: { [weak self] in self?.model?.hubs ?? [] })
+            registrar.onChange = { [weak watch] in watch?.entryChanged($0) }
+            self.watch = watch
+        }
         if decision == .allowed { system.start() }
     }
 
@@ -110,6 +123,7 @@ final class PushCenter {
         case .allowed?: if !isOff(hub.origin) { registrar.register(target) }
         case .notNow?: break
         }
+        watch?.sync()
     }
 
     /// This iPhone was removed from the hub on the settings page.
@@ -120,6 +134,19 @@ final class PushCenter {
     func turnOff(_ origin: HubOrigin) async {
         setOff(origin, true)
         await registrar.unregister(origin: origin, api: nil)
+        watch?.sync()
+    }
+
+    /// After the watch's device was removed on the settings page: its entry is forgotten, and the watch is not
+    /// registered there again until the person turns it on.
+    func turnOffWatch(_ origin: HubOrigin) {
+        watch?.turnOff(origin)
+    }
+
+    /// «Получать звонки на Apple Watch»: the watch makes a new entry, which this iPhone registers.
+    func turnOnWatch(_ origin: HubOrigin) async {
+        watch?.turnOn(origin)
+        await registrar.idle()
     }
 
     /// «Получать на этом iPhone»: after «Не сейчас» the whole «Разрешить»; else this hub only, registered now.
@@ -178,11 +205,14 @@ final class PushCenter {
             let api = model.env.connector.client(for: document, origin: saved.origin, personID: saved.personID)
             registrar.register(.init(origin: saved.origin, personID: saved.personID, api: api))
         }
+        watch?.sync()
     }
 
-    /// Signing out of a hub, or removing it: its devices are deleted there first, then forgotten here.
+    /// Signing out of a hub, or removing it: its devices (the watch's too) are deleted there, and forgotten here; the
+    /// watch is told to forget its entry.
     func forget(_ origin: HubOrigin, api: (any HubAPI)?) async {
         await registrar.unregister(origin: origin, api: api)
+        watch?.sync()
     }
 
     /// The device entry of this iPhone on a hub, if the app made one.
