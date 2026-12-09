@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -192,7 +193,13 @@ func (c *Caller) call(ctx context.Context, m core.ModuleID, who subject, scope, 
 
 // callAt is call that logs a successful request at lvl; failures are always Warn.
 func (c *Caller) callAt(ctx context.Context, lvl zapcore.Level, m core.ModuleID, who subject, scope, method,
-	path string, body []byte, timeout time.Duration, out any) (err error) {
+	path string, body []byte, timeout time.Duration, out any) error {
+	return c.callLimit(ctx, lvl, m, who, scope, method, path, body, timeout, maxAnswerBytes, out)
+}
+
+// callLimit is callAt that reads at most limit bytes of the answer.
+func (c *Caller) callLimit(ctx context.Context, lvl zapcore.Level, m core.ModuleID, who subject, scope, method,
+	path string, body []byte, timeout time.Duration, limit int64, out any) (err error) {
 	start, status := time.Now(), 0
 	defer func() {
 		fields := []zap.Field{
@@ -214,7 +221,8 @@ func (c *Caller) callAt(ctx context.Context, lvl zapcore.Level, m core.ModuleID,
 	if mod.State != core.ModuleRunning {
 		return &UpstreamError{Module: m, Err: fmt.Errorf("the module is %s", mod.State)}
 	}
-	u, err := upstreamURL(mod, path, "")
+	p, query, _ := strings.Cut(path, "?") // the outbox's ?wait=
+	u, err := upstreamURL(mod, p, query)
 	if err != nil {
 		return &UpstreamError{Module: m, Err: err}
 	}
@@ -246,7 +254,7 @@ func (c *Caller) callAt(ctx context.Context, lvl zapcore.Level, m core.ModuleID,
 	if out == nil {
 		return nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out); err != nil {
 		return &UpstreamError{Module: m, Status: resp.StatusCode, Err: fmt.Errorf("decode the answer: %w", err)}
 	}
 	return nil
