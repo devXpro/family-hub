@@ -51,6 +51,12 @@ struct PushParts {
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
     var watchChannel: (any WatchChannel)?
+    /// The alerts whose tap was acted on (`PushSeen`): the shared Keychain group in the app.
+    var seenTaps: any PushSeenStore = InMemoryPushSeenStore()
+    /// The calls that rang on this iPhone (`PushSeen`): the shared Keychain group in the app.
+    var seenCalls: any PushSeenStore = InMemoryPushSeenStore()
+    /// The clock of the taps' list.
+    var now: @Sendable () -> Date = { Date() }
 }
 
 /// The app's pushes and calls: the person's decision (the permission screen, once), the registration of this iPhone
@@ -100,7 +106,7 @@ final class PushCenter {
         coordinator = CallCoordinator(system: system,
                                       open: { try PushOpener(store: store, bundle: PushConfig.appBundle).open($0) },
                                       api: parts.publicAPI, speaker: parts.speaker, words: .app(),
-                                      timing: parts.callTiming)
+                                      timing: parts.callTiming, seen: parts.seenCalls)
         system.coordinator = coordinator
         system.onTokens = { [weak self] in self?.registrar.tokensChanged() }
         if let channel = parts.watchChannel {
@@ -228,26 +234,47 @@ final class PushCenter {
 
     // MARK: Taps
 
-    /// A tap on an alert: its link opens; else the module's service on its hub (switching hubs when it is another
-    /// saved one); a test alert, or one whose hub this iPhone no longer has, just opens the app. An alert the extension
-    /// could not open is opened here.
+    /// A notification's link waiting for the person's yes: its host is shown first, as a tab's links are.
+    struct PendingLink: Identifiable, Equatable {
+        let id = UUID()
+        /// The host in ASCII (`LinkHost`).
+        let host: String
+        let url: URL
+    }
+
+    /// A link of a tapped alert that goes outside its hub: the question is up (`RootView`).
+    var linking: PendingLink?
+
+    /// A tap on an alert. Its sealed payload (`r`, `s`) is opened again with the device entry, and only what it says
+    /// is used: no other key of `userInfo` is trusted, so a push that does not open, a test alert, or one already acted
+    /// on (`PushSeen`, the list `taps`) just opens the app. Then its link opens (at once on its own hub, else after the
+    /// person saw the host); else the module's service on its hub (switching hubs when it is another saved one).
     func openNotification(_ userInfo: [AnyHashable: Any]) async {
-        var info = userInfo.reduce(into: [String: String]()) { out, pair in
-            if let key = pair.key as? String, let value = pair.value as? String { out[key] = value }
-        }
-        if info[AlertContent.Key.kind] == nil,
-           let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo) {
-            info = AlertContent(opened, words: .fromApp()).info
-        }
-        if let text = info[AlertContent.Key.url], let url = URL(string: text), url.scheme?.lowercased() == "https" {
-            parts.openURL(url)
+        guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
+              opened.payload.kind != .test
+        else { return }
+        let now = parts.now()
+        guard parts.seenTaps.markFirst(opened.seenKey, until: now.addingTimeInterval(PushSeen.alertWindow), now: now)
+        else { return }
+        if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",
+           let host = LinkHost.ascii(url) {
+            if LinkHost.isOrigin(url, opened.origin) {
+                parts.openURL(url)
+            } else {
+                linking = PendingLink(host: host, url: url)
+            }
             return
         }
-        guard info[AlertContent.Key.kind] != "test", let module = info[AlertContent.Key.module], let model,
-              let origin = info[AlertContent.Key.hub].flatMap({ HubOrigin($0) }),
-              let saved = model.hubs.first(where: { $0.origin == origin })
+        guard let module = opened.payload.module, let model,
+              let saved = model.hubs.first(where: { $0.origin == opened.origin })
         else { return }
-        if model.active?.origin != origin { await model.activate(saved) }
+        if model.active?.origin != opened.origin { await model.activate(saved) }
         model.openModule(module)
+    }
+
+    /// «Открыть» of the question: the link opens.
+    func open(_ link: PendingLink) {
+        if linking == link { linking = nil }
+        parts.openURL(link.url)
     }
 }

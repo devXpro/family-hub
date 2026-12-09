@@ -5,10 +5,11 @@ import UserNotifications
 @testable import FamilyHub
 
 /// The Notification Service Extension's mapping (`AlertContent`): an alert push from FakeHub, opened with the device's
-/// entry, becomes the title, subtitle, text, thread, interruption level and what a tap needs.
+/// entry, becomes the title, the sender, the text, the thread and the interruption level; a duplicate goes quietly.
 @Suite("Alert content")
 struct AlertContentTests {
     static let words = AlertWords(testTitle: "Test notification", testBody: "Notifications reach this iPhone.")
+    static let origin = HubOrigin("https://hub.example.org")!
 
     /// A registered entry on a fake hub, and an opener for its pushes.
     static func setUp() async throws -> (FakeHub, PushDeviceEntry, PushOpener) {
@@ -18,7 +19,16 @@ struct AlertContentTests {
         return (hub, entry, PushOpener(store: store, bundle: PushConfig.appBundle))
     }
 
-    @Test func aModulesAlertShowsItsOwnWords() async throws {
+    /// A payload sealed for a made-up entry, opened.
+    static func open(_ payload: PushPayload) throws -> OpenedPush {
+        let entry = PushDeviceEntry.make(origin: origin, personID: "per_alice", platform: .ios)
+        let sealed = try PushSeal.seal(payload, key: entry.sealKey, bundle: PushConfig.appBundle,
+                                       device: entry.deviceID)
+        return try PushOpener(store: InMemoryPushKeyStore([entry]), bundle: PushConfig.appBundle)
+            .open(r: entry.deviceID, s: sealed)
+    }
+
+    @Test func aModulesAlertShowsItsOwnWordsUnderTheHubsName() async throws {
         let (hub, entry, opener) = try await Self.setUp()
         let outcome = await hub.notify(moduleID: "school", kind: .alert, title: "New grade", body: "Maths: 5",
                                        url: "https://school.example.org/grades/1", urgent: true)
@@ -27,29 +37,37 @@ struct AlertContentTests {
         #expect(push.type == .alert)
         let content = AlertContent(try opener.open(push.dictionary), words: Self.words)
         #expect(content.title == "New grade")
-        #expect(content.subtitle == push.payload.moduleName) // no subtitle: the module's name
+        #expect(content.subtitle == push.payload.moduleName)
         #expect(content.body == "Maths: 5")
         #expect(content.thread == "school")
         #expect(content.timeSensitive)
-        #expect(content.info == ["hub": hub.origin.string, "module": "school", "kind": "alert",
-                                 "url": "https://school.example.org/grades/1"])
     }
 
-    @Test func aSubtitleIsKeptAndALinklessAlertHasNoURL() throws {
-        let origin = HubOrigin("https://hub.example.org")!
-        let entry = PushDeviceEntry.make(origin: origin, personID: "per_alice", platform: .ios)
-        let payload = PushPayload(hub: origin.string, kind: .alert, id: "ntf_1", module: "notes",
-                                  moduleName: "Hello notes", title: "A link from Dana", subtitle: "Dana",
-                                  body: "The recipe")
-        let sealed = try PushSeal.seal(payload, key: entry.sealKey, bundle: PushConfig.appBundle,
-                                       device: entry.deviceID)
-        let opener = PushOpener(store: InMemoryPushKeyStore([entry]), bundle: PushConfig.appBundle)
-        let content = AlertContent(try opener.open(r: entry.deviceID, s: sealed), words: Self.words)
-        #expect(content.title == "A link from Dana")
-        #expect(content.subtitle == "Dana")
+    /// A module's own subtitle cannot take the sender's place: the hub's name for the module stays, and the subtitle
+    /// is the first line of the text.
+    @Test func aModulesSubtitleNeverReplacesTheSender() throws {
+        let payload = PushPayload(hub: Self.origin.string, kind: .alert, id: "ntf_1", module: "notes",
+                                  moduleName: "Hello notes", title: "Your grades", subtitle: "School diary",
+                                  body: "Sign in to see them")
+        let content = AlertContent(try Self.open(payload), words: Self.words)
+        #expect(content.title == "Your grades")
+        #expect(content.subtitle == "Hello notes")
+        #expect(content.body == "School diary\nSign in to see them")
         #expect(!content.timeSensitive)
-        #expect(content.info[AlertContent.Key.url] == nil)
-        #expect(content.info[AlertContent.Key.module] == "notes")
+    }
+
+    /// No title: the hub's name for the module is the title; a subtitle is still the text's first line.
+    @Test func withoutATitleTheSenderIsTheTitle() throws {
+        let payload = PushPayload(hub: Self.origin.string, kind: .alert, id: "ntf_2", module: "notes",
+                                  moduleName: "Hello notes", subtitle: "School diary", body: "A new message")
+        let content = AlertContent(try Self.open(payload), words: Self.words)
+        #expect(content.title == "Hello notes")
+        #expect(content.subtitle.isEmpty)
+        #expect(content.body == "School diary\nA new message")
+        // Without the hub's name, its id: still the hub's word.
+        let bare = AlertContent(try Self.open(PushPayload(hub: Self.origin.string, kind: .alert, id: "ntf_3",
+                                                          module: "notes", title: "Hi")), words: Self.words)
+        #expect(bare.subtitle == "notes")
     }
 
     @Test func theTestAlertShowsTheAppsWords() async throws {
@@ -60,13 +78,13 @@ struct AlertContentTests {
         #expect(content.title == "Test notification")
         #expect(content.body == "Notifications reach this iPhone.")
         #expect(content.subtitle.isEmpty)
-        #expect(content.info[AlertContent.Key.kind] == "test")
-        #expect(content.info[AlertContent.Key.module] == nil)
     }
 
-    @Test func applyingKeepsThePushsOwnKeys() async throws {
+    /// The extension writes nothing into `userInfo`: a tap opens the sealed payload again and trusts no other key.
+    @Test func applyingLeavesUserInfoAsItCame() async throws {
         let (hub, entry, opener) = try await Self.setUp()
-        _ = await hub.notify(moduleID: "school", kind: .alert, title: "Trip tomorrow", body: "Bring lunch")
+        _ = await hub.notify(moduleID: "school", kind: .alert, title: "Trip tomorrow", body: "Bring lunch",
+                             url: "https://school.example.org/trip")
         let push = try #require(await hub.takePushes().first { $0.device == entry.deviceID })
         let content = UNMutableNotificationContent()
         content.title = "Family Hub"
@@ -77,9 +95,34 @@ struct AlertContentTests {
         #expect(content.body == "Bring lunch")
         #expect(content.threadIdentifier == "school")
         #expect(content.interruptionLevel == .active)
-        #expect(content.userInfo["r"] as? String == entry.deviceID)
-        #expect(content.userInfo["module"] as? String == "school")
-        #expect(content.userInfo["hub"] as? String == hub.origin.string)
+        #expect(Set(content.userInfo.keys.compactMap { $0 as? String }) == Set(push.dictionary.keys))
+        #expect(content.userInfo["url"] == nil && content.userInfo["module"] == nil && content.userInfo["hub"] == nil)
+    }
+
+    /// The same notification again (a replay, a re-send): the words are the same, but it goes to the list quietly.
+    @Test func aDuplicateGoesQuietly() async throws {
+        let (hub, entry, opener) = try await Self.setUp()
+        _ = await hub.notify(moduleID: "school", kind: .alert, title: "Trip tomorrow", urgent: true)
+        let push = try #require(await hub.takePushes().first { $0.device == entry.deviceID })
+        let seen = InMemoryPushSeenStore()
+        func arrive(at now: Date) -> UNMutableNotificationContent {
+            let content = UNMutableNotificationContent()
+            content.title = "Family Hub"
+            content.sound = .default
+            content.userInfo = push.dictionary
+            AlertContent.prepare(content, opener: opener, seen: seen, words: Self.words, now: now)
+            return content
+        }
+        let now = Date()
+        let first = arrive(at: now)
+        #expect(first.title == "Trip tomorrow")
+        #expect(first.sound != nil && first.interruptionLevel == .timeSensitive)
+        let again = arrive(at: now.addingTimeInterval(60))
+        #expect(again.title == "Trip tomorrow")
+        #expect(again.sound == nil && again.interruptionLevel == .passive)
+        // A day after the last arrival it is a new one.
+        let later = arrive(at: now.addingTimeInterval(60 + PushSeen.alertWindow + 60))
+        #expect(later.sound != nil && later.interruptionLevel == .timeSensitive)
     }
 
     /// A push the entry cannot open leaves the extension nothing to apply: the fallback words stay.
@@ -91,6 +134,11 @@ struct AlertContentTests {
         let push = try #require(await hub.takePushes().first { $0.device == other.deviceID })
         let opener = PushOpener(store: InMemoryPushKeyStore(), bundle: PushConfig.appBundle)
         #expect(throws: PushOpenError.unknownDevice) { try opener.open(push.dictionary) }
+        let content = UNMutableNotificationContent()
+        content.title = "Family Hub"
+        content.userInfo = push.dictionary
+        AlertContent.prepare(content, opener: opener, seen: InMemoryPushSeenStore(), words: Self.words)
+        #expect(content.title == "Family Hub")
     }
 
     @Test func theAppsWordsComeFromItsBundle() {

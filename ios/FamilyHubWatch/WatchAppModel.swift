@@ -28,7 +28,8 @@ final class WatchAppModel {
         let publicAPI = PublicNotifyClient(identity: identity)
         let coordinator = CallCoordinator(
             system: system, open: { try PushOpener(store: store, bundle: PushConfig.watchBundle).open($0) },
-            api: publicAPI, speaker: SystemSpeaker(), words: .watch(), timing: WatchCalls.timing)
+            api: publicAPI, speaker: SystemSpeaker(), words: .watch(), timing: WatchCalls.timing,
+            seen: PushConfig.seenStore(.calls))
         let registration = WatchRegistration(store: store, publicAPI: publicAPI, channel: WatchSessionChannel.shared,
                                              environment: .current, token: { [weak system] in system?.voipToken },
                                              defaults: .standard)

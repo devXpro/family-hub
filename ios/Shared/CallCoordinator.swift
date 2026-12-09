@@ -56,9 +56,9 @@ enum CallOutcome: String, Sendable, Equatable, Codable {
 ///
 /// - **A VoIP push** (`pushReceived`) is reported to CallKit at once, synchronously (the system ends an app that does
 ///   not, and stops sending it pushes): opened with the device entry of `r`, it rings with the module's name as the
-///   caller and the title as the handle (a test call: «Family Hub»); unreadable, not a call, stale (past `exp`) or a
-///   second push of a call that rings already, it rings as «Family Hub» and ends at once, unless the system says it
-///   need not be reported at all (`mustReport`).
+///   caller and the title as the handle (a test call: «Family Hub»); unreadable, not a call, stale (past `exp`), or a
+///   second push of a call that rings already or rang here before (`seen`, until `exp` + `PushSeen.callGrace`), it
+///   rings as «Family Hub» and ends at once, unless the system says it need not be reported at all (`mustReport`).
 /// - **While it rings** the hub is asked where it is every `Timing.poll` ± `Timing.pollJitter`, the first time at once;
 ///   answered or declined on another device ends the ring as such. No word: it ends at `exp` + `Timing.expiryGrace`.
 /// - **Answer**: the hub is told (`CallRetry` until `exp` + 15 s), and once the system has activated the call's audio
@@ -134,6 +134,8 @@ final class CallCoordinator {
     private let timing: Timing
     private let retry: CallRetry
     private let now: @Sendable () -> Date
+    /// The calls that rang here: a replayed or re-sent push of one never rings again.
+    private let seen: any PushSeenStore
     private let log = Logger(subsystem: PushConfig.appBundle, category: "calls")
     private var calls: [UUID: Call] = [:]
     /// Calls over here and still on the system's screen until their push is old enough (`Timing.earliestEnd`).
@@ -149,10 +151,13 @@ final class CallCoordinator {
     ///   - open: opens a VoIP push's dictionary (`PushOpener.open`).
     ///   - api: the hub's public call API (`PublicNotifyClient`; FakeHub in tests).
     ///   - speaker: what reads an answered call aloud.
+    ///   - seen: the calls that rang here (the list `calls` in the Keychain; in memory in tests).
     init(system: any CallSystem, open: @escaping @MainActor ([AnyHashable: Any]) throws -> OpenedPush,
          api: any PushPublicAPI, speaker: any CallSpeaker, words: CallWords, timing: Timing = Timing(),
-         retry: CallRetry = CallRetry(), now: @escaping @Sendable () -> Date = { Date() }) {
+         retry: CallRetry = CallRetry(), seen: any PushSeenStore = InMemoryPushSeenStore(),
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.system = system
+        self.seen = seen
         self.open = open
         self.api = api
         self.speaker = speaker
@@ -191,8 +196,16 @@ final class CallCoordinator {
             reportAndEnd(because: .remoteEnded, mustReport: mustReport, completion: completion)
             return
         }
-        guard !calls.values.contains(where: { $0.call.id == pushCall.id }) else {
+        guard !calls.values.contains(where: { $0.call.id == pushCall.id && $0.call.origin == pushCall.origin }) else {
             log.notice("a second push of a call that rings already")
+            reportAndEnd(because: .remoteEnded, mustReport: mustReport, completion: completion)
+            return
+        }
+        let at = now()
+        guard seen.markFirst(opened.seenKey, until: max(pushCall.exp, at).addingTimeInterval(PushSeen.callGrace),
+                             now: at)
+        else {
+            log.notice("a second push of a call that rang already")
             reportAndEnd(because: .remoteEnded, mustReport: mustReport, completion: completion)
             return
         }

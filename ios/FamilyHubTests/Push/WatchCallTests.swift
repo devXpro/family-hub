@@ -135,6 +135,20 @@ struct WatchCallTests {
         #expect(h.outcomes.all.map(\.caller) == [push.watch.payload.moduleName ?? ""])
     }
 
+    /// A replayed push of a call the watch declined is reported and ended at once; the last call stays the decline.
+    @Test func aCallThatRangOnTheWatchIsNeverRungAgain() async throws {
+        let h = try await Harness.make()
+        let push = try await h.ring()
+        let first = try #require(await h.receive(push.watch.dictionary))
+        await h.coordinator.end(first)
+        let again = try #require(await h.receive(push.watch.dictionary))
+        #expect(again != first)
+        #expect(h.system.reported.map(\.caller) == [push.watch.payload.moduleName ?? "", "Family Hub"])
+        #expect(h.system.ended[again] == .remoteEnded)
+        #expect(h.outcomes.all.map(\.outcome) == [.declined])
+        #expect(!h.coordinator.hasCall)
+    }
+
     @Test func theLastCallIsKept() {
         let defaults = UserDefaults(suiteName: "familyhub.tests.\(UUID().uuidString)")!
         #expect(WatchCalls.lastCall(in: defaults) == nil)
