@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Family Hub for the App Store, checks the .ipa, uploads it to App Store Connect, waits for the processing and
-# checks that the internal TestFlight group has the build. One target, Associated Domains, no App Groups, no Push, the
+# checks that the internal TestFlight group has the build. One target, no Associated Domains, no App Groups, no Push, the
 # internal group only (external testing comes later), and no git (the build number is written into project.yml,
 # nothing is committed).
 #
@@ -8,19 +8,20 @@
 #
 # Needs: asc signed in (its default profile: an API key with Admin access), jq, xcodegen, Xcode, timeout; the Apple
 # Distribution identity of team V79UBK43S9 in the login keychain with its key usable by codesign. Steps:
-#  0. the built-in domains (signing/BuiltInDomains.xcconfig): plain hosts; a real run refuses the example ones;
+#  0. the Xcode project, generated from project.yml;
 #  1. the build number: the highest App Store Connect has seen + 1 (never below project.yml's), written into project.yml;
 #  2. the distribution certificate in App Store Connect whose identity is in this keychain, and a codesign probe;
-#  3. the bundle id, registered when missing, with the Associated Domains capability;
-#  4. the App Store profile: kept when active, not expiring within 14 days, made for that certificate and carrying
-#     Associated Domains; otherwise deleted, created again and installed;
+#  3. the bundle id, registered when missing (its capabilities are never changed: any change invalidates every
+#     profile of the bundle);
+#  4. the App Store profile: kept when active, not expiring within 14 days and made for that certificate; otherwise
+#     deleted, created again and installed;
 #  5. xcodegen, archive (refused with any warning) and export with ios/signing;
-#  6. the .ipa: the distribution signature, the associated domains, no app groups or push, no get-task-allow, no Keychain
+#  6. the .ipa: the distribution signature, NO associated domains, no app groups or push, no get-task-allow, no Keychain
 #     access group but the app's own, the version and build, the
 #     URL scheme, iPhone only, the icon, the languages and the Info.plist keys;
 #  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build.
 # --dry-run stops after step 6: no upload, and project.yml keeps its build number. It works before the App Store
-# Connect app record exists (APP_ID empty: the build number comes from project.yml) and with the example domains.
+# Connect app record exists (APP_ID empty: the build number comes from project.yml).
 # It stops with "NEEDS A HUMAN:" when only a person can go on (the app record, the TestFlight group, portal-only
 # changes, a locked keychain, a missing key).
 set -euo pipefail
@@ -71,29 +72,10 @@ fi
 WORK=$(mktemp -d /tmp/familyhub-testflight.XXXXXX)
 echo "work dir: $WORK (archive, ipa, logs; kept for inspection)"
 
-# --- 0. built-in domains ---------------------------------------------------------------------------------------
-step "built-in domains"
+# --- 0. project ------------------------------------------------------------------------------------------------
+# No domain is built into the app (app connect works with every hub through its own page): nothing to set up here.
+step "project"
 xcodegen generate --quiet --spec "$PROJECT_YML"
-SETTINGS=$(xcodebuild -project "$PROJECT" -target "$TARGET" -configuration Release -xcconfig "$SIGNING" -showBuildSettings 2>/dev/null)
-setting() { printf '%s\n' "$SETTINGS" | sed -n "s/^ *$1 = //p" | head -1; }
-DOMAIN_1=$(setting FH_BUILTIN_DOMAIN_1); DOMAIN_2=$(setting FH_BUILTIN_DOMAIN_2)
-[ -n "$DOMAIN_1" ] || die "FH_BUILTIN_DOMAIN_1 is empty (signing/Domains.xcconfig)"
-[ "$DOMAIN_1" != "$DOMAIN_2" ] || die "both built-in domains are $DOMAIN_1"
-DOMAINS=("$DOMAIN_1"); [ -z "$DOMAIN_2" ] || DOMAINS+=("$DOMAIN_2")
-EXAMPLE=no
-for d in "${DOMAINS[@]}"; do
-  printf '%s\n' "$d" | grep -Eqx '[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+' \
-    || die "built-in domain \"$d\" is not a plain lowercase host (no scheme, port or path)"
-  case "$d" in example.*|*.example.*|*.example) EXAMPLE=yes ;; esac
-done
-[ -f "$IOS_DIR/signing/Domains.xcconfig" ] && SOURCE="signing/Domains.xcconfig" || SOURCE="signing/Domains.example.xcconfig"
-echo "${DOMAINS[*]} (from $SOURCE; entitlements $(setting CODE_SIGN_ENTITLEMENTS))"
-if [ "$EXAMPLE" = yes ]; then
-  [ "$DRY_RUN" = yes ] || human "the built-in domains are the examples (${DOMAINS[*]}). Put the real hosts into ios/signing/Domains.xcconfig (see ios/README.md)."
-  echo "DRY RUN with the example domains: this .ipa is for checking the build only."
-fi
-EXPECTED_AD=$(for d in "${DOMAINS[@]}"; do printf 'webcredentials:%s\napplinks:%s\n' "$d" "$d"; done | jq -R . | jq -sc 'sort')
-EXPECTED_HOSTS=$(printf '%s\n' "${DOMAINS[@]}" | jq -R . | jq -sc .)
 
 # --- 1. build number -------------------------------------------------------------------------------------------
 step "build number"
@@ -136,19 +118,8 @@ if [ -z "$BUNDLE_RES" ]; then
   BUNDLE_RES=$(asc bundle-ids create --identifier "$BUNDLE" --name "XC ${BUNDLE//./ }" --platform IOS --output json | jq -r '.data.id')
   echo "registered $BUNDLE ($BUNDLE_RES)"
 fi
-has_associated_domains() {
-  asc bundle-ids capabilities list --bundle "$BUNDLE_RES" --paginate --output json \
-    | jq -e '.data[] | select(.attributes.capabilityType == "ASSOCIATED_DOMAINS")' >/dev/null
-}
-# Added only when missing: Apple takes a repeated add as a change of the bundle id and invalidates EVERY profile made
-# for it, other projects' profiles of the same bundle included.
-if ! has_associated_domains; then
-  asc bundle-ids capabilities add --bundle "$BUNDLE_RES" --capability ASSOCIATED_DOMAINS --if-exists skip --output json > "$WORK/capability.json" \
-    || die "adding Associated Domains to $BUNDLE failed, see $WORK/capability.json"
-  echo "added Associated Domains to $BUNDLE (every existing profile of the bundle is invalid now)"
-  has_associated_domains || human "$BUNDLE ($BUNDLE_RES) has no Associated Domains capability; enable it in the developer portal (Identifiers)."
-fi
-echo "$BUNDLE ($BUNDLE_RES): ok, Associated Domains on"
+echo "$BUNDLE ($BUNDLE_RES): ok (capabilities left as they are)"
+
 
 # --- 4. profile ------------------------------------------------------------------------------------------------
 step "App Store profile"
@@ -165,9 +136,7 @@ profile_problem() { # file
   done
   [ $found = yes ] || { echo "made for another certificate"; return; }
   [ "$(plutil -extract Entitlements.application-identifier raw -o - "$plist" 2>/dev/null)" = "$TEAM.$BUNDLE" ] \
-    || { echo "made for another app id"; return; }
-  plutil -extract "Entitlements.com\.apple\.developer\.associated-domains" raw -o - "$plist" >/dev/null 2>&1 \
-    || echo "made before Associated Domains was on"
+    || echo "made for another app id"
 }
 
 install_profile() { # file
@@ -233,9 +202,10 @@ codesign --verify --strict "$APP" || die "signature does not verify"
 AUTH=$(codesign -dvv "$APP" 2>&1); grep -q "^Authority=Apple Distribution: .*($TEAM)" <<<"$AUTH" || die "not signed with Apple Distribution ($TEAM)"
 ENT=$(codesign -d --entitlements - --xml "$APP" 2>/dev/null)
 [ "$(printf '%s' "$ENT" | plutil -extract application-identifier raw -o - -)" = "$TEAM.$BUNDLE" ] || die "application-identifier is not $TEAM.$BUNDLE"
-AD=$(printf '%s' "$ENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - 2>/dev/null | jq -c 'sort') \
-  || die "no associated domains entitlement"
-[ "$AD" = "$EXPECTED_AD" ] || die "associated domains are $AD, expected $EXPECTED_AD"
+# No domain is built into the app: no associated domains (no webcredentials:, no applinks:).
+if AD=$(printf '%s' "$ENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - 2>/dev/null); then
+  die "unexpected associated domains entitlement: $AD"
+fi
 if printf '%s' "$ENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "unexpected app groups entitlement"; fi
 if printf '%s' "$ENT" | plutil -extract aps-environment raw -o - - >/dev/null 2>&1; then die "unexpected push entitlement"; fi
 # A debuggable build would let a debugger read the synced keys and the session tokens: get-task-allow is absent or false.
@@ -247,10 +217,8 @@ if KAG=$(printf '%s' "$ENT" | plutil -extract keychain-access-groups json -o - -
 else
   KAG="none"
 fi
-echo "entitlements checked: get-task-allow ${GTA:-absent}, keychain-access-groups $KAG, no app groups, no push"
-HOSTS=$(plutil -extract FHBuiltInDomains json -o - "$INFO" | jq -c '[.[] | select(. != "")]') \
-  || die "no FHBuiltInDomains in the Info.plist"
-[ "$HOSTS" = "$EXPECTED_HOSTS" ] || die "FHBuiltInDomains is $HOSTS, expected $EXPECTED_HOSTS"
+echo "entitlements checked: no associated domains, get-task-allow ${GTA:-absent}, keychain-access-groups $KAG, no app groups, no push"
+if plutil -extract FHBuiltInDomains raw -o - "$INFO" >/dev/null 2>&1; then die "unexpected FHBuiltInDomains in the Info.plist"; fi
 V=$(plutil -extract CFBundleShortVersionString raw -o - "$INFO"); N=$(plutil -extract CFBundleVersion raw -o - "$INFO")
 [ "$V" = "$VERSION" ] && [ "$N" = "$BUILD" ] || die "version $V ($N), expected $VERSION ($BUILD)"
 [ "$(plutil -extract CFBundleDisplayName raw -o - "$INFO")" = "$DISPLAY_NAME" ] || die "display name is not $DISPLAY_NAME"
@@ -269,11 +237,10 @@ for language in $LANGUAGES; do
   [ "$(plutil -extract CFBundleDisplayName raw -o - "$STRINGS" 2>/dev/null)" = "$DISPLAY_NAME" ] \
     || die "$language: no $language.lproj/InfoPlist.strings with the display name $DISPLAY_NAME"
 done
-echo "$BUNDLE: Apple Distribution ($TEAM), associated domains ${DOMAINS[*]}, no groups or push, $URL_SCHEME://, iPhone only, icon, $(wc -w <<<"$LANGUAGES" | tr -d ' ') languages, $V ($N)"
+echo "$BUNDLE: Apple Distribution ($TEAM), no associated domains, no groups or push, $URL_SCHEME://, iPhone only, icon, $(wc -w <<<"$LANGUAGES" | tr -d ' ') languages, $V ($N)"
 
 if [ "$DRY_RUN" = yes ]; then
   echo; echo "DRY RUN DONE: $IPA ($V ($N)) is ready; nothing uploaded."
-  [ "$EXAMPLE" = no ] || echo "It carries the example domains (${DOMAINS[*]}): never upload it."
   exit 0
 fi
 
