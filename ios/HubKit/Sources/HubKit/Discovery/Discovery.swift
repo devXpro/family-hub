@@ -93,18 +93,32 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     public var apiLevel: Int
     public var gatekeeper: Gatekeeper
     public var app: AppLinks?
+    /// The hub sends pushes (docs/PUSH.md): offer notifications and calls only then. A missing key is false.
+    public var push: Bool
 
     enum CodingKeys: String, CodingKey {
-        case name, version, gatekeeper, app
+        case name, version, gatekeeper, app, push
         case apiLevel = "api_level"
     }
 
-    public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil) {
+    public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
+                push: Bool = false) {
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
         self.gatekeeper = gatekeeper
         self.app = app
+        self.push = push
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decode(String.self, forKey: .version)
+        apiLevel = try c.decode(Int.self, forKey: .apiLevel)
+        gatekeeper = try c.decode(Gatekeeper.self, forKey: .gatekeeper)
+        app = try c.decodeIfPresent(AppLinks.self, forKey: .app)
+        push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? false
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.

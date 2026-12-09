@@ -70,9 +70,11 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
     public var setupSteps: [SetupStep]
     /// The manifest's texts for its setup error codes: code → language → text.
     public var setupErrors: [String: LocalizedText]
+    /// The module's own tab (label and icon), when its manifest declares one and the viewer sees it.
+    public var tab: ModuleTab?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description, enabled, configured, healthy
+        case id, name, description, enabled, configured, healthy, tab
         case mcpURL = "mcp_url"
         case setupScope = "setup_scope"
         case setupSteps = "setup_steps"
@@ -81,7 +83,7 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
 
     public init(id: String, name: String, description: String, enabled: Bool, configured: Bool, healthy: Bool,
                 mcpURL: String, setupScope: SetupScope = .account, setupSteps: [SetupStep] = [],
-                setupErrors: [String: LocalizedText] = [:]) {
+                setupErrors: [String: LocalizedText] = [:], tab: ModuleTab? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -92,6 +94,7 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         self.setupScope = setupScope
         self.setupSteps = setupSteps
         self.setupErrors = setupErrors
+        self.tab = tab
     }
 
     public init(from decoder: Decoder) throws {
@@ -106,6 +109,8 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         setupScope = try c.decodeIfPresent(SetupScope.self, forKey: .setupScope) ?? .account
         setupSteps = try c.decodeList([SetupStep].self, forKey: .setupSteps)
         setupErrors = try c.decodeIfPresent([String: LocalizedText].self, forKey: .setupErrors) ?? [:]
+        // A tab this app cannot read is no tab: the module's tile and services stay.
+        tab = (try? c.decodeIfPresent(ModuleTab.self, forKey: .tab)) ?? nil
     }
 
     /// Every person of the family has their own setup of it.
