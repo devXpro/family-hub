@@ -674,15 +674,19 @@ label binds the ciphertext to the module, the account, the person, the field and
     account and the person are the session's; no parameter names either. The POST runs the CSRF checks of the account
     API (the `X-Family-Hub` header, the same-origin checks), needs `application/json`, and takes from the person's
     write limits like every write under `/api/account`; the three ids must match `^[A-Za-z0-9._:-]{1,128}$`. The GET
-    is not limited here (see below).
+    has a limit of its own, per person: 60 a minute with a burst of 20, then 429 `rate_limited` with `Retry-After`
+    (the module is not asked); the apps' timer is at least 15 s, so a person using the app never meets it.
   - *The call.* `clt=hub`, scope `tab`, with the viewer's `acc`, `sub`, `name` and `role`; the module is told the
     language in `Accept-Language`, only when it is a BCP 47 shaped tag of at most 35 characters (else `en`), so a
     query parameter cannot put anything else in a header. 10 s; the answer is read up to 256 KiB; a 4xx without a
     usable message, a 401 and anything else but the 200 are a 502 `upstream`.
   - *What comes back is data.* Every answer goes through `contract.ParseTabDocument` or `ParseTabActionResult`
     before it reaches a browser or the app: the version, the counts, the ids, the lengths in characters, the tones and
-    styles, https-only URLs without credentials, emoji without ASCII, and control characters other than a line break
-    removed. A module's text is plain text: the hub never renders module markup, and the web and the app draw it with
+    styles, https-only URLs without credentials whose host is ASCII (an internationalized name must come as punycode,
+    so a look-alike host is never shown as Unicode), emoji without ASCII or bidirectional controls, and the control
+    (Cc) and format (Cf: zero-width and bidirectional controls, soft hyphens, tags) characters other than a line break
+    removed from every text. The cost: a ZWJ or ZWNJ in a text is removed too, so a joined emoji sequence in a title
+    falls apart into its emoji (the `emoji` field of a row keeps its ZWJ), and a Persian word loses its half-space. A module's text is plain text: the hub never renders module markup, and the web and the app draw it with
     their own components (as text, never as HTML). A refusal of an action is shown as the module's sentence (cleaned
     and cut to 200 characters) in a `422 action_refused`; a document that breaks a rule is a 502, and the log names
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
@@ -743,9 +747,15 @@ label binds the ciphertext to the module, the account, the person, the field and
 
 ### Accepted or open
 
-- A tab's GET has no limit of its own: a signed-in person's app asks again every `refresh_after` seconds (at least 15)
-  and when they pull to refresh, and the hub passes each call on. A person can make a module work by reloading a tab;
-  the module's own limits are its defence, as for the status and the MCP door.
+- A tab's GET is limited per person (60 a minute, burst 20), but a person can still make a module work at that rate
+  by reloading a tab; the module's own limits are its defence, as for the status and the MCP door.
+- **Tab actions are not bound to the document the person was shown** (SR1-16). The hub passes `{section, row, action}`
+  to the module as the person's own choice, after checking only the shapes of the three ids. A module must authorize
+  each action for the person named in the identity (`acc`, `sub`): check that the row and the action exist for that
+  person, and that the person may do it, exactly as for a tool call. A module that trusts the ids alone has an IDOR:
+  one family's person could name another family's row. The hub could hand out signed action tokens (person, module,
+  section, row, action, expiry) and pass only those; it does not yet. CONTRACT.md "Tabs" tells module authors to do
+  the check.
 - A module removed with `data=keep` and dropped from the registry blocks its families' deletion until the superadmin
   deploys it again (and lets the retry erase there) or wipes it; the data stays on disk meanwhile. By design.
 - A wipe job that fails half way marks the module `failed` in the deployer; the rows stay, so a retry still reaches it.

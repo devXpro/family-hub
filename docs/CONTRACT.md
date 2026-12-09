@@ -453,7 +453,8 @@ Outside this repository, `go get github.com/devXpro/family-hub@<release tag>` fo
 checks: `verify` for `X-Hub-Identity` with the endpoint's scope (`app` included, with its `clt` and `app` rules), and
 `verify_public` for the public sub-path's `X-Hub-Public`. Each has its run instructions at the top and a self-test
 against [`docs/snippets/vector.json`](snippets/vector.json): tokens signed by the Go signer for an MCP call, an app
-call and a public call, and ten that break one rule each. A test of `pkg/contract` makes the file and checks it
+call, an outbox call (`outbox` scope: `clt` hub, naming nobody) and a public call, and nineteen that break one rule
+each (`verify` takes an `outbox` token only when it names no account, person, name, role or app). A test of `pkg/contract` makes the file and checks it
 against the Go verifier.
 
 ## App API (`http.api`)
@@ -595,9 +596,12 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
 - `GET /hub/v1/tab` (scope `tab`, `clt` `hub`, `acc`, `sub`, `name` and `role` of the person who looks) answers a
   `contract.TabDocument`, at most 256 KiB. `Accept-Language` carries one language tag, the language the person reads
   the hub in: write the texts in it, or in English. The hub asks when the person opens the tab, pulls to refresh,
-  comes back to it, or `refresh_after` seconds later while it is on screen.
+  comes back to it, or `refresh_after` seconds later while it is on screen. A person's reads are limited to 60 a
+  minute (burst 20); past that the hub answers its own 429 and does not ask you.
 - `POST /hub/v1/tab/action` (scope `tab`, the same identity and `Accept-Language`, body `contract.TabActionRequest`) runs an action of a
-  row of that document, as the person chose it. Check that the row and the action still exist for that person, then
+  row of that document, as the person chose it. The hub checks only the shape of the three ids and does not bind
+  them to the document the person was shown, so **authorize every action yourself**: check that the row and the
+  action still exist for that person (`acc`, `sub`) and that the person may do it, as you would for a tool call. Then
   answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
   `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
 - Answer within 10 s. A module that is down, slow or breaks a rule of the document gets the hub's error state in the
@@ -615,9 +619,11 @@ answer of an action, whose `toast` is at most 200 characters): `version` 1; at m
 actions per row; ids `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section and among the
 actions of a row; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
 badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
-user name or password and no spaces, at most 2048 bytes; `emoji` is at most 16 bytes and holds no ASCII character;
+user name or password and no spaces, at most 2048 bytes, and its host is ASCII (an internationalized name comes as
+punycode, `xn--...`: the hub refuses a Unicode host); `emoji` is at most 16 bytes and holds no ASCII character and no bidirectional control;
 `refresh_after` is `0` or 15–3600; every text is plain text, and the hub never interprets markup or links in it;
-control characters other than a line break are removed. Unknown fields are ignored, so a module may send fields a newer
+control characters other than a line break, and Unicode format characters (zero-width and bidirectional controls,
+soft hyphens, tags), are removed. Unknown fields are ignored, so a module may send fields a newer
 hub knows. A document that breaks a rule is the hub's error state, never a part of the document, and the hub's log names
 the rule, never the content. Keep the document about the person who looks: it is shown to them alone.
 
