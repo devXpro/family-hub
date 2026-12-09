@@ -99,8 +99,7 @@ func TestRelayKey(t *testing.T) {
 	k2, err := LoadRelayKey(dir, nil)
 	require.NoError(t, err)
 	assert.Equal(t, k1.Private, k2.Private, "made once, read after")
-	assert.Len(t, k1.CapKey(), 32)
-	assert.NotEqual(t, k1.Private.Seed(), k1.CapKey(), "the capability key is derived, not the seed")
+	assert.Equal(t, k1.Cap, k2.Cap, "made once, read after")
 	assert.Len(t, k1.Sign([]byte("m")), 64)
 
 	require.NoError(t, os.Chmod(filepath.Join(dir, RelayKeyFile), 0o644)) //nolint:gosec // G302: opened up on purpose
@@ -115,6 +114,45 @@ func TestRelayKey(t *testing.T) {
 	assert.Error(t, err, "a file that is not a key stops the start")
 	_, err = LoadRelayKey("", nil)
 	assert.Error(t, err)
+}
+
+// TestSR1CapKeyIsItsOwnSecret (SR1-17): the key of call capabilities is a random secret of its own in call-cap.key
+// (0600), not derived from push-relay.key: a new relay key keeps the capabilities, a new capability key changes them,
+// and a broken file stops the start.
+func TestSR1CapKeyIsItsOwnSecret(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "keys")
+	k, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	require.Len(t, k.Cap, 32)
+	st, err := os.Stat(filepath.Join(dir, CapKeyFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())
+	capOf := func(k RelayKey) string {
+		return New(Deps{Key: k}, Options{}).capFor("ntf_aaaaaaaaaaaaaaaa", "dDevice-0000000001")
+	}
+	before := capOf(k)
+
+	require.NoError(t, os.Remove(filepath.Join(dir, RelayKeyFile)))
+	k2, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	assert.NotEqual(t, k.Private, k2.Private)
+	assert.Equal(t, before, capOf(k2), "the relay key does not make the capabilities")
+
+	require.NoError(t, os.Remove(filepath.Join(dir, CapKeyFile)))
+	k3, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, k2.Private, k3.Private)
+	assert.NotEqual(t, before, capOf(k3))
+
+	require.NoError(t, os.Chmod(filepath.Join(dir, CapKeyFile), 0o644)) //nolint:gosec // G302: opened up on purpose
+	_, err = LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	st, err = os.Stat(filepath.Join(dir, CapKeyFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm(), "tightened")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, CapKeyFile), []byte("junk"), 0o600))
+	_, err = LoadRelayKey(dir, nil)
+	assert.Error(t, err, "a file that is not a key stops the start")
 }
 
 func TestParseConfig(t *testing.T) {
@@ -156,7 +194,7 @@ func TestRelayWithAPathIsRefused(t *testing.T) {
 func TestCapabilitiesAreStable(t *testing.T) {
 	e := newEnv(t)
 	a := e.svc.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-iPhone-000001")
-	other := New(Deps{Key: RelayKey{Private: e.svc.Key.Private}}, Options{})
+	other := New(Deps{Key: RelayKey{Cap: e.svc.Key.Cap}}, Options{})
 	assert.Equal(t, a, other.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-iPhone-000001"))
 	assert.NotEqual(t, a, e.svc.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-Watch-0000001"))
 	assert.NotEqual(t, a, e.svc.capFor("ntf_bbbbbbbbbbbbbbbb", "dAlice-iPhone-000001"))

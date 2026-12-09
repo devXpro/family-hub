@@ -10,6 +10,7 @@ package notify
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"sync"
 	"time"
@@ -124,8 +125,11 @@ func New(d Deps, o Options) *Service {
 	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(), tests: newWindows(),
 		public: newPublicLimits(), wake: make(chan struct{}, 1), results: make(chan struct{}, 1),
 		inFlight: map[string]bool{}, workers: make(chan struct{}, o.withDefaults().Workers), loops: map[core.ModuleID]*outboxLoop{}, ctx: ctx, cancel: cancel}
-	if d.Key.Private != nil {
-		s.capKey = d.Key.CapKey()
+	s.capKey = d.Key.Cap
+	if len(s.capKey) == 0 {
+		// No key loaded (a test): the capabilities last as long as this process. newFx refuses this.
+		s.capKey = make([]byte, capKeyBytes)
+		_, _ = rand.Read(s.capKey) // crypto/rand.Read never returns an error since Go 1.24
 	}
 	return s
 }

@@ -391,8 +391,8 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	return p
 }
 
-// capFor is the capability of device for call id: HMAC under the relay key's capability key, base64url without
-// padding, so the same push sent again carries the same one. Only its sha256 is stored.
+// capFor is the capability of device for call id: an HMAC under the hub's key of capabilities (CapKeyFile), in
+// base64url without padding, so the same push sent again carries the same one. Only its sha256 is stored.
 func (s *Service) capFor(id, device string) string {
 	m := hmac.New(sha256.New, s.capKey)
 	m.Write([]byte(id + "|" + device))

@@ -606,7 +606,7 @@ func newEnvWith(t *testing.T, relay string) *env {
 	e.logs = logs
 	e.svc = New(Deps{Config: cfg, Site: gk.Site{PublicURL: hubURL, ClientIP: gk.ClientIPRemote}, Store: e.st,
 		Hub: e.hub, Registry: e.reg, Modules: e.mods, Relay: e.relay,
-		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32))},
+		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32)), Cap: bytes.Repeat([]byte{4}, 32)},
 		Sessions: fakeSessions{}, Credential: func(core.Viewer) []byte { return e.cred }, Log: zap.New(zc)},
 		Options{Now: e.clk.now})
 	gin.SetMode(gin.TestMode)
