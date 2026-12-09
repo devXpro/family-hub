@@ -68,7 +68,7 @@ func ValidID(id string) bool { return tenChars.MatchString(id) }
 // is not executable (0400 or 0600). What an error says is about the file, never what is in it.
 func LoadKey(path string) (*ecdsa.PrivateKey, error) {
 	// O_NONBLOCK: a FIFO in its place fails the check below instead of hanging the open.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // the operator names the key file
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the operator names the key file
 	if err != nil {
 		return nil, fmt.Errorf("apns: the key file: %w", err)
 	}
