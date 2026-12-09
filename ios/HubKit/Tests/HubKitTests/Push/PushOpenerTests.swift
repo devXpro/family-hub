@@ -148,6 +148,35 @@ struct PushOpenerTests {
         }
     }
 
+    /// The hub stamps alerts with `t0` too: an alert with `t0` opens as an alert; any other call field refuses it.
+    @Test func anAlertWithT0OpensAndOtherCallFieldsRefuseIt() throws {
+        func alert(_ change: (inout [String: Any]) -> Void = { _ in }) -> String {
+            Self.call {
+                $0["kind"] = "alert"
+                for key in ["exp", "cap", "api"] { $0[key] = nil }
+                change(&$0)
+            }
+        }
+        let opened = try Self.open(json: alert())
+        #expect(opened.payload.kind == .alert && opened.payload.t0 == 1_765_357_200_000 && opened.call == nil)
+        let callFields: [String: Any] = ["exp": 1_765_357_245_000, "cap": Self.cap,
+                                         "api": "https://hub.example.com/api/notify/public/v1"]
+        for (key, value) in callFields {
+            #expect(throws: PushOpenError.badCall, "an alert with \(key)") {
+                try Self.open(json: alert { $0[key] = value })
+            }
+        }
+        // A test alert with `t0` opens as an alert; a test call with every call field rings.
+        let testAlert = try Self.open(json: alert { $0["kind"] = "test" })
+        #expect(testAlert.call == nil)
+        #expect(try Self.open(json: Self.call { $0["kind"] = "test" }).call != nil)
+    }
+
+    @Test func aCallWithoutCapIsRefused() {
+        #expect(throws: PushOpenError.badCall) { try Self.open(json: Self.call { $0["cap"] = nil }) }
+        #expect(throws: PushOpenError.badCall) { try Self.open(json: Self.call { $0["kind"] = "test"; $0["cap"] = nil }) }
+    }
+
     @Test func aCallsAPIMustBeItsHubs() {
         for api in ["https://evil.example.net/api/notify/public/v1", "https://hub.example.com/api/notify/public/v2",
                     "https://hub.example.com/x/api/notify/public/v1", "http://hub.example.com/api/notify/public/v1",

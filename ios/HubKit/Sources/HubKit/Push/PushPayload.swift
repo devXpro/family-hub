@@ -65,7 +65,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
     public var url: String?
     /// The time-sensitive interruption level.
     public var urgent: Bool
-    /// A call's push time, Unix milliseconds.
+    /// When the hub sent the push, Unix milliseconds: a call's, and an alert's since the hub stamps them too.
     public var t0: Int64?
     /// When a call stops ringing, Unix milliseconds.
     public var exp: Int64?
@@ -148,8 +148,8 @@ public struct PushPayload: Sendable, Hashable, Codable {
     /// What a call reads aloud on answer: `speech`, else `title`, then `body`; nil for a test (the app's own words).
     public var spokenText: String? { speech ?? title ?? body }
 
-    /// True when the payload carries any of a call's fields.
-    var hasCallFields: Bool { t0 != nil || exp != nil || cap != nil || api != nil }
+    /// True when the payload carries any field only a call has (`t0` is not one: alerts carry it too).
+    var hasCallFields: Bool { exp != nil || cap != nil || api != nil }
 }
 
 /// A call a device may answer: from a payload whose `api` was checked against the hub of its device entry, so its
@@ -336,7 +336,10 @@ public struct PushOpener: Sendable {
             }
         }
         var call: PushCall?
-        if payload.kind == .call || payload.hasCallFields {
+        // The kind decides: a call needs every call field; an alert may carry `t0` but no other call field; a test is
+        // a call when it carries one (the test call), else an alert.
+        if payload.kind == .alert, payload.hasCallFields { throw .badCall }
+        if payload.kind == .call || (payload.kind == .test && payload.hasCallFields) {
             guard let api = payload.api, let cap = payload.cap, let t0 = payload.t0, let exp = payload.exp,
                   isCapability(cap), exp > t0
             else { throw .badCall }
