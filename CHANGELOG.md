@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-09
+
 ### Changed
 
 - **The web app speaks all 14 languages** (English, Russian, Ukrainian, German, Polish, Spanish, French, Italian,
@@ -11,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - The detection is as before: the choice saved on the device (Family → Language) wins, else the first browser language
     that is one of the 14, else English. An iPhone home-screen app that reports only English still gets Russian.
   - The hub's own texts are complete in every language; a module's texts come from its manifest.
+- The hub's version is 1.7.0.
 
 ## [1.6.0] - 2026-12-09
 
@@ -56,5 +59,6 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/devXpro/family-hub/compare/v1.5.0...v1.6.0
