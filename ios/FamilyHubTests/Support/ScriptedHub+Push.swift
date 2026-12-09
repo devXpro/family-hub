@@ -7,6 +7,7 @@ extension ScriptedHub {
     func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         intercept("registerDevice")
         try check("registerDevice")
+        await gate("registerDevice")
         return try await base.registerDevice(id: id, registration)
     }
 
@@ -25,6 +26,7 @@ extension ScriptedHub {
     func deleteDevice(id: String) async throws {
         intercept("deleteDevice")
         try check("deleteDevice")
+        await gate("deleteDevice")
         try await base.deleteDevice(id: id)
     }
 
