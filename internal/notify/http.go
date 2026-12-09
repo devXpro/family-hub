@@ -153,3 +153,7 @@ func viewer(c *gin.Context) core.Viewer {
 const timeFormat = "2006-01-02T15:04:05.000Z07:00"
 
 func rfc3339(t time.Time) string { return t.UTC().Format(timeFormat) }
+
+// errTooManyDevices: the person has maxDevices devices.
+var errTooManyDevices = &apiError{status: http.StatusConflict, code: codeTooManyDevices,
+	message: "a person has at most 8 devices; delete one first"}

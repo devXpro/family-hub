@@ -4,6 +4,9 @@ package store_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -296,4 +299,66 @@ func TestNotifyDropPerson(t *testing.T) {
 	list, err = n.ListDevices(ctx, "per_bella")
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
+}
+
+// TestNotifyDeviceLimitHoldsInParallel (SR1-20): registrations of one person in parallel never pass the limit, each
+// device holds a slot of its own that an update keeps, and an id taken is a conflict.
+func TestNotifyDeviceLimitHoldsInParallel(t *testing.T) {
+	s, db := newStoreDB(t)
+	n := s.Notify()
+	now := ms()
+	var wg sync.WaitGroup
+	errs := make([]error, 20)
+	for i := range errs {
+		wg.Go(func() {
+			d := testDevice(fmt.Sprintf("dAlice-device-%06d", i), "acc_a", "per_alice", fmt.Sprintf("aa%02x", i), now)
+			errs[i] = n.AddDevice(ctx, d, 8)
+		})
+	}
+	wg.Wait()
+	added, refused := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			added++
+		case errors.Is(err, notify.ErrTooManyDevices):
+			refused++
+		default:
+			t.Errorf("unexpected: %v", err)
+		}
+	}
+	assert.Equal(t, 8, added)
+	assert.Equal(t, 12, refused)
+	list, err := n.ListDevices(ctx, "per_alice")
+	require.NoError(t, err)
+	require.Len(t, list, 8)
+	slots := map[int32]bool{}
+	for _, d := range list {
+		slot, _ := rawDoc(t, db, "notify_devices", d.ID)["slot"].(int32)
+		assert.True(t, slot >= 1 && slot <= 8, "slot %d", slot)
+		slots[slot] = true
+	}
+	assert.Len(t, slots, 8, "distinct slots")
+
+	// An update keeps the slot and replaces the rest; a credential left out is gone.
+	d := list[0]
+	slot := rawDoc(t, db, "notify_devices", d.ID)["slot"]
+	d.Ring, d.CredentialID = false, nil
+	require.NoError(t, n.PutDevice(ctx, d))
+	raw := rawDoc(t, db, "notify_devices", d.ID)
+	assert.Equal(t, slot, raw["slot"])
+	assert.Equal(t, false, raw["ring"])
+	assert.NotContains(t, raw, "credential_id")
+	got, err := n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d, got)
+
+	// A freed slot is taken again; an id that exists is a conflict; another person has places of their own.
+	require.NoError(t, n.DeleteDevice(ctx, list[3].ID))
+	require.NoError(t, n.AddDevice(ctx, testDevice("dAlice-device-new001", "acc_a", "per_alice", "bb01", now), 8))
+	assert.ErrorIs(t, n.AddDevice(ctx, testDevice("dAlice-device-new002", "acc_a", "per_alice", "bb02", now), 8),
+		notify.ErrTooManyDevices)
+	assert.ErrorIs(t, n.AddDevice(ctx, testDevice("dAlice-device-new001", "acc_a", "per_bella", "bb03", now), 8),
+		core.ErrConflict)
+	require.NoError(t, n.AddDevice(ctx, testDevice("dBella-device-000001", "acc_a", "per_bella", "bb04", now), 8))
 }

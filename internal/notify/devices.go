@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -107,8 +108,7 @@ func (s *Service) putDevice(c *gin.Context) {
 			return
 		}
 		if len(mine) >= maxDevices {
-			s.fail(c, &apiError{status: http.StatusConflict, code: codeTooManyDevices,
-				message: "a person has at most 8 devices; delete one first"})
+			s.fail(c, errTooManyDevices)
 			return
 		}
 		d = Device{ID: id, Account: v.Account.ID, Person: v.Person.ID, Ring: true, CreatedAt: now}
@@ -144,7 +144,7 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if err := s.Store.PutDevice(ctx, d); err != nil {
+	if err := s.writeDevice(ctx, d, created); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -155,6 +155,23 @@ func (s *Service) putDevice(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"device": deviceOut(d)})
+}
+
+// writeDevice stores d: a new device takes one of its person's maxDevices places, which parallel registrations cannot
+// overrun (the store's AddDevice); an existing one is replaced.
+func (s *Service) writeDevice(ctx context.Context, d Device, created bool) error {
+	if !created {
+		return s.Store.PutDevice(ctx, d)
+	}
+	err := s.Store.AddDevice(ctx, d, maxDevices)
+	switch {
+	case errors.Is(err, ErrTooManyDevices):
+		return errTooManyDevices
+	case errors.Is(err, core.ErrConflict):
+		return &apiError{status: http.StatusConflict, code: codeDeviceTaken,
+			message: "the device id was registered meanwhile; try again"}
+	}
+	return err
 }
 
 // applyDevice writes the fields given into d and checks the result against the rules of a device.

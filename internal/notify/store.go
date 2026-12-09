@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -132,6 +133,9 @@ type Result struct {
 type Store interface {
 	// PutDevice inserts or replaces the device d.ID.
 	PutDevice(ctx context.Context, d Device) error
+	// AddDevice inserts the new device d unless its person has limit devices or more: ErrTooManyDevices then, also
+	// when requests in parallel race for the last place; core.ErrConflict when the id is taken.
+	AddDevice(ctx context.Context, d Device, limit int) error
 	GetDevice(ctx context.Context, id string) (Device, error)
 	// ListDevices returns person p's devices, the oldest first.
 	ListDevices(ctx context.Context, p core.PersonID) ([]Device, error)
@@ -174,3 +178,6 @@ type Store interface {
 	// ModuleIDs returns the modules the store holds items or switches of.
 	ModuleIDs(ctx context.Context) ([]core.ModuleID, error)
 }
+
+// ErrTooManyDevices is AddDevice's refusal: the person has the most devices allowed.
+var ErrTooManyDevices = errors.New("notify: the person has too many devices")

@@ -83,6 +83,28 @@ func (m *memStore) PutDevice(_ context.Context, d Device) error {
 	return nil
 }
 
+func (m *memStore) AddDevice(_ context.Context, d Device, limit int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail(); err != nil {
+		return err
+	}
+	if _, ok := m.devices[d.ID]; ok {
+		return core.ErrConflict
+	}
+	n := 0
+	for _, o := range m.devices {
+		if o.Person == d.Person {
+			n++
+		}
+	}
+	if n >= limit {
+		return ErrTooManyDevices
+	}
+	m.devices[d.ID] = d
+	return nil
+}
+
 func (m *memStore) GetDevice(_ context.Context, id string) (Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

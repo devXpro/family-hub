@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -50,21 +51,100 @@ type notifyDeviceDoc struct {
 	CredentialID []byte    `bson:"credential_id,omitempty"`
 	CreatedAt    time.Time `bson:"created_at"`
 	LastUsedAt   time.Time `bson:"last_used_at"`
+	// Slot is the device's place among its person's, 1 to the limit, unique per person (AddDevice); 0 (left out): a
+	// device PutDevice inserted.
+	Slot int `bson:"slot,omitempty"`
 }
 
-// PutDevice inserts or replaces the device; its seal key is stored sealed with the settings key only.
-func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
+// deviceDoc is the document of d without its slot; its seal key is sealed with the settings key.
+func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 	if n.s.key == nil {
-		return errors.New("store: no settings key to seal a device's key")
+		return notifyDeviceDoc{}, errors.New("store: no settings key to seal a device's key")
 	}
 	sealed, err := n.s.key.sealFor(sealKeyAAD+d.ID, string(d.SealKey))
 	if err != nil {
+		return notifyDeviceDoc{}, err
+	}
+	return notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
+		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
+		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
+		LastUsedAt: d.LastUsedAt}, nil
+}
+
+// PutDevice inserts or replaces the device; its seal key is stored sealed with the settings key only. A device's
+// slot (AddDevice) stays as it is.
+func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
+	doc, err := n.deviceDoc(d)
+	if err != nil {
 		return err
 	}
-	return n.s.c(colNotifyDevices).upsert(ctx, d.ID, notifyDeviceDoc{ID: d.ID, Account: string(d.Account),
-		Person: string(d.Person), Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken,
-		AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash,
-		CredentialID: d.CredentialID, CreatedAt: d.CreatedAt, LastUsedAt: d.LastUsedAt})
+	c := n.s.c(colNotifyDevices)
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return c.wrap("put", err)
+	}
+	var set bson.D
+	if err := bson.Unmarshal(raw, &set); err != nil {
+		return c.wrap("put", err)
+	}
+	set = slices.DeleteFunc(set, func(e bson.E) bool { return e.Key == "_id" })
+	// Fields that are empty are left out of the document; unset them so that a replace is a replace.
+	var unset bson.D
+	for _, f := range []string{"credential_id"} {
+		if !slices.ContainsFunc(set, func(e bson.E) bool { return e.Key == f }) {
+			unset = append(unset, bson.E{Key: f, Value: ""})
+		}
+	}
+	update := bson.D{{Key: "$set", Value: set}}
+	if len(unset) > 0 {
+		update = append(update, bson.E{Key: "$unset", Value: unset})
+	}
+	if _, err := c.c.UpdateOne(ctx, idIs(d.ID), update, options.UpdateOne().SetUpsert(true)); err != nil {
+		return c.wrap("put", err)
+	}
+	return nil
+}
+
+// AddDevice inserts a new device into one of its person's free slots (1 to limit). The unique index on
+// (person_id, slot) lets one of two parallel registrations for the last slot through only: the other one looks again
+// and finds none free.
+func (n notifyStore) AddDevice(ctx context.Context, d notify.Device, limit int) error {
+	doc, err := n.deviceDoc(d)
+	if err != nil {
+		return err
+	}
+	c := n.s.c(colNotifyDevices)
+	for range limit + 1 {
+		held, err := findAll[struct {
+			Slot int `bson:"slot"`
+		}](ctx, c, kv("person_id", string(d.Person)), nil)
+		if err != nil {
+			return err
+		}
+		if len(held) >= limit {
+			return notify.ErrTooManyDevices
+		}
+		taken := map[int]bool{}
+		for _, h := range held {
+			taken[h.Slot] = true
+		}
+		slot := 1
+		for taken[slot] {
+			slot++
+		}
+		doc.Slot = slot
+		_, err = c.c.InsertOne(ctx, doc)
+		if err == nil {
+			return nil
+		}
+		if !mongo.IsDuplicateKeyError(err) {
+			return c.wrap("add", err)
+		}
+		if _, gerr := findOne[notifyDeviceDoc](ctx, c, idIs(d.ID)); gerr == nil {
+			return c.wrap("add", core.ErrConflict)
+		}
+	}
+	return notify.ErrTooManyDevices
 }
 
 // device is the stored device; a seal key that does not open (a new settings key) is nil.

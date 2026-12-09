@@ -8,9 +8,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -267,4 +269,33 @@ func TestSR1TokenReuseKeepsAnotherPersonsDevice(t *testing.T) {
 	d, err = e.st.GetDevice(ctx, "dAlice-iPhone-000001")
 	require.NoError(t, err)
 	assert.Empty(t, d.AlertToken)
+}
+
+// TestSR1DeviceLimitUnderParallelPuts (SR1-20): registrations in parallel never give a person more than 8 devices;
+// the ones past the limit get 409 too_many_devices.
+func TestSR1DeviceLimitUnderParallelPuts(t *testing.T) {
+	e := newEnv(t)
+	codes := make([]int, 20)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Go(func() {
+			id := fmt.Sprintf("dAlice-device-%06d", i)
+			codes[i] = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"platform": "ios",
+				"bundle": iosApp, "env": "production", "voip_token": tokenHex(id, "v"), "seal_key": b64(make([]byte, 32)),
+				"name": "iPhone"}).code
+		})
+	}
+	wg.Wait()
+	created := 0
+	for _, c := range codes {
+		if c == http.StatusCreated {
+			created++
+		} else {
+			assert.Equal(t, http.StatusConflict, c)
+		}
+	}
+	assert.Equal(t, maxDevices, created)
+	list, err := e.st.ListDevices(ctx, alice)
+	require.NoError(t, err)
+	assert.Len(t, list, maxDevices)
 }
