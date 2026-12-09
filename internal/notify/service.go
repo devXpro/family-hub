@@ -95,6 +95,7 @@ type Service struct {
 
 	limits *windows
 	tests  *windows
+	urgent *windows
 	public *publicLimits
 
 	relay relayState // the environments the relay serves, and the paused ones
@@ -123,7 +124,7 @@ func New(d Deps, o Options) *Service {
 		d.Credential = func(v core.Viewer) []byte { return v.Session.CredentialID }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(), tests: newWindows(),
+	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(limitWindow), tests: newWindows(limitWindow), urgent: newWindows(urgentWindow),
 		public: newPublicLimits(), wake: make(chan struct{}, 1), intake: map[core.ModuleID]*rate.Limiter{},
 		inFlight: map[string]bool{}, workers: make(chan struct{}, o.withDefaults().Workers), loops: map[core.ModuleID]*outboxLoop{}, ctx: ctx, cancel: cancel}
 	s.capKey = d.Key.Cap
@@ -272,18 +273,37 @@ func (s *Service) release(id string) {
 	delete(s.inFlight, id)
 }
 
-// sweep forgets the capabilities of calls that ended more than an hour ago, the limits' old counts, and everything
-// of a module the registry no longer has.
+// sweep forgets the capabilities of calls that ended more than an hour ago, the limits' old counts, everything of a
+// module the registry no longer has, and the devices whose passkey is gone.
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.limits.sweep(now)
 	s.tests.sweep(now)
+	s.urgent.sweep(now)
 	if err := s.Store.PurgeCaps(ctx, now); err != nil && ctx.Err() == nil {
 		s.log.Warn("notify: cannot forget old capabilities", zap.Error(err))
 	}
 	if err := s.dropRemovedModules(ctx); err != nil && ctx.Err() == nil {
 		s.log.Warn("notify: cannot drop the data of removed modules", zap.Error(err))
 	}
+	if err := s.dropUnboundDevices(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("notify: cannot drop the devices of deleted passkeys", zap.Error(err))
+	}
+}
+
+// dropUnboundDevices deletes every device whose passkey is gone or no longer its person's (SR1-18), so a lost phone
+// is cut off within a sweep of its passkey's deletion, not at its person's next push.
+func (s *Service) dropUnboundDevices(ctx context.Context) error {
+	devices, err := s.Store.BoundDevices(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range devices {
+		if _, err := s.alive(ctx, d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // dropRemovedModules deletes the items and switches of every module the registry no longer has.

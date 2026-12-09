@@ -431,7 +431,7 @@ func TestLimits(t *testing.T) {
 }
 
 func TestModuleLimit(t *testing.T) {
-	w := newWindows()
+	w := newWindows(limitWindow)
 	now := time.Now()
 	for range limitModule {
 		ok, _ := w.allow(now, []string{"m|notes"}, []int{limitModule})

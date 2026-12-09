@@ -16,15 +16,22 @@ const (
 	limitAlertsPerson = 30  // alerts per person per module
 	limitModule       = 600 // items per module
 	limitTests        = 5   // test pushes per person
+	// urgentWindow and limitUrgent: urgent alerts per person per module (SR1-22); past them an alert goes as an
+	// ordinary (active) one.
+	urgentWindow = time.Hour
+	limitUrgent  = 10
 )
 
-// windows counts events per key in a sliding window.
+// windows counts events per key in a sliding window of span.
 type windows struct {
-	mu sync.Mutex
-	m  map[string][]time.Time
+	mu   sync.Mutex
+	m    map[string][]time.Time
+	span time.Duration
 }
 
-func newWindows() *windows { return &windows{m: map[string][]time.Time{}} }
+func newWindows(span time.Duration) *windows {
+	return &windows{m: map[string][]time.Time{}, span: span}
+}
 
 // allow reports whether every key has fewer than its limit of events in the window before now, and if so counts one
 // event for each. The keys and limits come in pairs.
@@ -35,7 +42,7 @@ func (w *windows) allow(now time.Time, keys []string, limits []int) (bool, time.
 	for i, k := range keys {
 		ts := w.prune(k, now)
 		if len(ts) >= limits[i] {
-			wait = max(wait, ts[len(ts)-limits[i]].Add(limitWindow).Sub(now))
+			wait = max(wait, ts[len(ts)-limits[i]].Add(w.span).Sub(now))
 		}
 	}
 	if wait > 0 {
@@ -51,7 +58,7 @@ func (w *windows) allow(now time.Time, keys []string, limits []int) (bool, time.
 func (w *windows) prune(k string, now time.Time) []time.Time {
 	ts := w.m[k]
 	i := 0
-	for i < len(ts) && !ts[i].After(now.Add(-limitWindow)) {
+	for i < len(ts) && !ts[i].After(now.Add(-w.span)) {
 		i++
 	}
 	ts = ts[i:]

@@ -60,7 +60,8 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	if it.State == StateDone || it.NextAt.After(now) {
 		return nil
 	}
-	if len(it.Targets) == 0 {
+	first := len(it.Targets) == 0
+	if first {
 		done, err := s.start(ctx, &it, now)
 		if err != nil {
 			return err
@@ -78,6 +79,17 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	if len(sendable) == 0 {
 		s.settle(&it, now, now)
 		return s.save(ctx, it)
+	}
+	if !first && !it.Test {
+		// A later round that sends again: the switches, the module and the membership are checked again (SR1-19).
+		res, err := s.checks(ctx, it, now, false)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			s.finish(&it, *res, now)
+			return s.save(ctx, it)
+		}
 	}
 
 	// Claim the round: the capabilities first (a device may answer as soon as it rings), and a lease.
@@ -138,6 +150,14 @@ func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool
 			s.finish(it, *res, now)
 			return true, nil
 		}
+		if it.Urgent && it.Kind == contract.NotifyAlert {
+			key := string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module)
+			if ok, _ := s.urgent.allow(now, []string{key}, []int{limitUrgent}); !ok {
+				it.Urgent = false // too many urgent alerts this hour: an ordinary one (SR1-22)
+				s.log.Info("notify: an urgent alert goes as an ordinary one: the module sent too many this hour",
+					zap.String("notification", it.ID), zap.String("module", string(it.Module)))
+			}
+		}
 	}
 	targets, err := s.targets(ctx, *it)
 	if err != nil {
@@ -157,6 +177,26 @@ func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool
 // admit is the checks of docs/CONTRACT.md, "Notifications", in their order, and the refusal or the final result of
 // the first that fails; nil admits the item. The limits count only an item that passed every other check.
 func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, error) {
+	if res, err := s.checks(ctx, it, now, true); res != nil || err != nil {
+		return res, err
+	}
+	perPerson := limitAlertsPerson
+	if it.Kind == contract.NotifyCall {
+		perPerson = limitCallsPerson
+	}
+	keys := []string{"p|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module) + "|" + it.Kind,
+		"m|" + string(it.Module)}
+	if ok, _ := s.limits.allow(now, keys, []int{perPerson, limitModule}); !ok {
+		return &Result{State: contract.ResultRefused, Reason: contract.RefusedRateLimited}, nil
+	}
+	return nil, nil
+}
+
+// checks are admit's checks but the limits: the kind is declared, the module is switched on for the account and
+// visible to it, the person is an active member of the account, the item has not expired (first round only: later,
+// an alert fails at its deadline and a call rings to its end), and the person's switch is on. Every round that sends
+// runs them (SR1-19), so a switch turned off, a module switched off or hidden, or a person who left stops a retry.
+func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool) (*Result, error) {
 	refused := func(reason string) *Result {
 		return &Result{State: contract.ResultRefused, Reason: reason}
 	}
@@ -184,7 +224,7 @@ func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, e
 	if err != nil || p.AccountID != it.Account || !p.Active(now) {
 		return refused(contract.RefusedPerson), nil
 	}
-	if !now.Before(it.ExpiresAt) {
+	if first && !now.Before(it.ExpiresAt) {
 		return &Result{State: contract.ResultExpired}, nil
 	}
 	sw, err := s.switchOf(ctx, it.Account, it.Person, it.Module)
@@ -193,15 +233,6 @@ func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, e
 	}
 	if !switchOn(sw, it.Kind) {
 		return &Result{State: contract.ResultOff}, nil
-	}
-	perPerson := limitAlertsPerson
-	if it.Kind == contract.NotifyCall {
-		perPerson = limitCallsPerson
-	}
-	keys := []string{"p|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module) + "|" + it.Kind,
-		"m|" + string(it.Module)}
-	if ok, _ := s.limits.allow(now, keys, []int{perPerson, limitModule}); !ok {
-		return refused(contract.RefusedRateLimited), nil
 	}
 	return nil, nil
 }

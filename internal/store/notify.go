@@ -186,6 +186,26 @@ func (n notifyStore) DeleteDevice(ctx context.Context, id string) error {
 	return n.s.c(colNotifyDevices).deleteOne(ctx, idIs(id))
 }
 
+func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) {
+	docs, err := findAll[struct {
+		ID           string `bson:"_id"`
+		Account      string `bson:"account_id"`
+		Person       string `bson:"person_id"`
+		CredentialID []byte `bson:"credential_id"`
+	}](ctx, n.s.c(colNotifyDevices), kv("credential_id", bson.D{{Key: "$exists", Value: true}}), idIs(1))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]notify.Device, 0, len(docs))
+	for _, d := range docs {
+		if len(d.CredentialID) > 0 {
+			out = append(out, notify.Device{ID: d.ID, Account: core.AccountID(d.Account),
+				Person: core.PersonID(d.Person), CredentialID: d.CredentialID})
+		}
+	}
+	return out, nil
+}
+
 func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]notify.Device, error) {
 	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices),
 		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}}}, idIs(1))

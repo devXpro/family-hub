@@ -141,6 +141,8 @@ type Store interface {
 	ListDevices(ctx context.Context, p core.PersonID) ([]Device, error)
 	// DeleteDevice deletes a device; a missing one is core.ErrNotFound.
 	DeleteDevice(ctx context.Context, id string) error
+	// BoundDevices returns every device that remembers a passkey, with its ID, Account, Person and CredentialID only.
+	BoundDevices(ctx context.Context) ([]Device, error)
 	// DevicesWithToken returns every device of the hub whose VoIP or alert token is token.
 	DevicesWithToken(ctx context.Context, token string) ([]Device, error)
 	// ClearToken clears the VoIP token and the alert token of device id that are token; a missing one is not an

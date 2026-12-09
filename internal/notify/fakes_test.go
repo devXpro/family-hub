@@ -143,6 +143,18 @@ func (m *memStore) DeleteDevice(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) BoundDevices(context.Context) ([]Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Device
+	for _, d := range m.devices {
+		if len(d.CredentialID) > 0 {
+			out = append(out, Device{ID: d.ID, Account: d.Account, Person: d.Person, CredentialID: d.CredentialID})
+		}
+	}
+	return out, nil
+}
+
 func (m *memStore) DevicesWithToken(_ context.Context, token string) ([]Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -505,3 +505,100 @@ func TestSR1PublicAddressTableCannotLockOut(t *testing.T) {
 		map[string]any{"cap": capability, "device": "dAlice-iPhone-000001"}).code)
 	assert.Equal(t, http.StatusTooManyRequests, e.do(nobody, http.MethodGet, bad, nil).code, "a wrong one still is")
 }
+
+// TestSR1SweepDropsDevicesOfDeletedPasskeys (SR1-18): once a device's passkey is deleted (a lost phone), the minute's
+// sweep drops the device without waiting for a push to its person; its secret stops working with it. A device whose
+// passkey exists, or that knows none, stays.
+func TestSR1SweepDropsDevicesOfDeletedPasskeys(t *testing.T) {
+	e := newEnv(t)
+	e.cred = []byte("cred-alice")
+	reg := e.register(aliceApp, "dAlice-iPhone-000001", false)
+	require.Equal(t, http.StatusCreated, reg.code)
+	e.cred = []byte("cred-bella")
+	require.Equal(t, http.StatusCreated, e.register(bellaApp, "dBella-iPhone-000002", false).code)
+	e.cred = nil
+	require.Equal(t, http.StatusCreated, e.register(bellaApp, "dBella-iPhone-000003", false).code)
+	e.hub.passkeys["cred-bella"] = core.Passkey{PersonID: bella, CredentialID: []byte("cred-bella")}
+
+	e.svc.sweep(ctx) // Alice's passkey is gone
+	_, err := e.st.GetDevice(ctx, "dAlice-iPhone-000001")
+	assert.ErrorIs(t, err, core.ErrNotFound)
+	code := e.do(nobody, http.MethodPost, PublicPrefix+"/devices/dAlice-iPhone-000001/tokens",
+		map[string]any{"voip_token": tokenHex("dSomeone-else-00001", "v")}, "Authorization", "Device "+reg.body["secret"].(string)).code
+	assert.Equal(t, http.StatusNotFound, code, "its secret is dead too")
+	for _, id := range []string{"dBella-iPhone-000002", "dBella-iPhone-000003"} {
+		_, err := e.st.GetDevice(ctx, id)
+		assert.NoError(t, err, id)
+	}
+	assert.Empty(t, e.relay.pushes(), "nothing had to be sent")
+}
+
+// TestSR1ChecksAtEveryRound (SR1-19): an alert retried after its first round is not sent once the person switched
+// alerts off (off), the module was switched off for the account (refused not_enabled), or the person left (refused
+// person).
+func TestSR1ChecksAtEveryRound(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(e *env)
+		state  string
+		reason string
+	}{
+		{"switch", func(e *env) {
+			off := false
+			require.NoError(t, e.st.PutSwitch(ctx, Switch{Account: accA, Person: alice, Module: "notes", Alert: &off}))
+		}, contract.ResultOff, ""},
+		{"module", func(e *env) { e.reg.enable(accA, "notes", false) }, contract.ResultRefused,
+			contract.RefusedNotEnabled},
+		{"person", func(e *env) {
+			e.hub.mu.Lock()
+			defer e.hub.mu.Unlock()
+			p := e.hub.people[alice]
+			p.AccountID = accB
+			e.hub.people[alice] = p
+		}, contract.ResultRefused, contract.RefusedPerson},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			phone := e.device("dAlice-iPhone-000001", alice, false)
+			e.relay.answer(phone.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}},
+				relayAnswer{ans: pushrelay.Answer{Status: 200}})
+			ids := e.take(e.item("a1", contract.NotifyAlert, alice))
+			assert.Equal(t, StatePending, e.deliver(ids[0]).State, "Apple asked for a retry")
+			c.change(e)
+			e.clk.add(time.Minute)
+			it := e.deliver(ids[0])
+			require.NotNil(t, it.Result)
+			assert.Equal(t, c.state, it.Result.State)
+			assert.Equal(t, c.reason, it.Result.Reason)
+			assert.Len(t, e.relay.pushes(), 1, "not sent again")
+		})
+	}
+}
+
+// TestSR1UrgentAlertsAreLimited (SR1-22): a module gets at most 10 urgent (time-sensitive) alerts per person an hour;
+// past that its alerts go as ordinary ones, and the hour after they are urgent again.
+func TestSR1UrgentAlertsAreLimited(t *testing.T) {
+	e := newEnv(t)
+	e.device("dAlice-iPhone-000001", alice, false)
+	level := func(id string) string {
+		e.t.Helper()
+		ids := e.take(func() contract.OutboxItem {
+			it := e.item(id, contract.NotifyAlert, alice)
+			it.Urgent = true
+			return it
+		}())
+		assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
+		p := e.relay.pushes()
+		_, outer := e.open(p[len(p)-1])
+		return outer["aps"].(map[string]any)["interruption-level"].(string)
+	}
+	for i := range limitUrgent {
+		require.Equal(t, "time-sensitive", level(fmt.Sprintf("u%d", i)))
+	}
+	assert.Equal(t, "active", level("u-over"))
+	p := e.relay.pushes()
+	plain, _ := e.open(p[len(p)-1])
+	assert.False(t, plain.Urgent)
+	e.clk.add(time.Hour)
+	assert.Equal(t, "time-sensitive", level("u-later"))
+}
