@@ -206,19 +206,38 @@ func token(t string) bool {
 	return err == nil && len(b) >= minTokenBytes && len(b) <= maxTokenBytes
 }
 
-// replaceHolders deletes every other device of the hub that holds one of d's tokens: d is its reinstall.
+// replaceHolders settles the other devices of the hub that hold one of d's tokens (a token belongs to one install of
+// the app). A device of d's own person is d's reinstall: it is deleted. On another person's device only the token is
+// cleared (SR1-08): a token someone else has seen never deletes a stranger's device, and the latest registration of an
+// install is the one that gets its pushes.
 func (s *Service) replaceHolders(c *gin.Context, d Device) error {
+	ctx := c.Request.Context()
 	for _, t := range []string{d.VoIPToken, d.AlertToken} {
 		if t == "" {
 			continue
 		}
-		gone, err := s.Store.DeleteDevicesWithToken(c.Request.Context(), t, d.ID)
+		holders, err := s.Store.DevicesWithToken(ctx, t)
 		if err != nil {
 			return err
 		}
-		for _, id := range gone {
-			s.log.Info("notify: a device was replaced by another with its token", zap.String("device", id),
-				zap.String("by", d.ID))
+		for _, h := range holders {
+			switch {
+			case h.ID == d.ID:
+				continue
+			case h.Person == d.Person && h.Account == d.Account:
+				if err := s.Store.DeleteDevice(ctx, h.ID); err != nil && !errors.Is(err, core.ErrNotFound) {
+					return err
+				}
+				s.log.Info("notify: a device was replaced by another of its person with its token",
+					zap.String("device", h.ID), zap.String("by", d.ID))
+			default:
+				if err := s.Store.ClearToken(ctx, h.ID, t); err != nil {
+					return err
+				}
+				s.log.Warn("notify: another person's device registered a token a device held; the token was cleared "+
+					"on the older device", zap.String("device", h.ID), zap.String("person", string(h.Person)),
+					zap.String("by", d.ID), zap.String("by_person", string(d.Person)))
+			}
 		}
 	}
 	return nil

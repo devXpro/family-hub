@@ -169,18 +169,18 @@ func TestRegisterDeviceRules(t *testing.T) {
 	assert.Equal(t, "too_many_devices", a.body["error"])
 }
 
-// TestReinstallReplacesTheOldDevice: a device whose token another device has replaces that one.
+// TestReinstallReplacesTheOldDevice: a device of the same person whose token another device registers is that
+// device's reinstall, and is replaced.
 func TestReinstallReplacesTheOldDevice(t *testing.T) {
 	e := newEnv(t)
 	require.Equal(t, http.StatusCreated, e.register(aliceApp, "dAlice-iPhone-000001", false).code)
 	body := map[string]any{"platform": "ios", "bundle": iosApp, "env": "production",
 		"voip_token": tokenHex("dAlice-iPhone-000001", "v"), "seal_key": b64(make([]byte, 32)), "name": "iPhone"}
 	require.Equal(t, http.StatusCreated,
-		e.do(bellaApp, http.MethodPut, "/api/me/devices/dBella-iPhone-000002", body).code)
+		e.do(aliceApp, http.MethodPut, "/api/me/devices/dAlice-iPhone-000009", body).code)
 	_, err := e.st.GetDevice(ctx, "dAlice-iPhone-000001")
 	assert.ErrorIs(t, err, core.ErrNotFound)
 }
-
 func TestDeviceListPatchDeleteAndTest(t *testing.T) {
 	e := newEnv(t)
 	require.Equal(t, http.StatusCreated, e.register(aliceApp, "dAlice-iPhone-000001", false).code)

@@ -233,3 +233,38 @@ func TestRelayEnvironments(t *testing.T) {
 	assert.True(t, paused)
 	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[1])), "production is not paused")
 }
+
+// TestSR1TokenReuseKeepsAnotherPersonsDevice (SR1-08): a token registered by a device of another person (here of
+// another account) no longer deletes the device that held it: only that token is cleared on it, and the hub logs the
+// ids. The holder's other token and its secret stay.
+func TestSR1TokenReuseKeepsAnotherPersonsDevice(t *testing.T) {
+	e := newEnv(t)
+	require.Equal(t, http.StatusCreated, e.register(aliceApp, "dAlice-iPhone-000001", false).code)
+	aliceVoIP := tokenHex("dAlice-iPhone-000001", "v")
+	danaApp := who{dana, accB, true}
+	a := e.do(danaApp, http.MethodPut, "/api/me/devices/dDana-iPhone-0000001", map[string]any{"platform": "ios",
+		"bundle": iosApp, "env": "production", "voip_token": aliceVoIP, "seal_key": b64(make([]byte, 32)),
+		"name": "iPhone"})
+	require.Equal(t, http.StatusCreated, a.code, "%v", a.body)
+	d, err := e.st.GetDevice(ctx, "dAlice-iPhone-000001")
+	require.NoError(t, err, "Alice's device (account A) is still there")
+	assert.Empty(t, d.VoIPToken, "only the colliding token is cleared")
+	assert.Equal(t, tokenHex("dAlice-iPhone-000001", "a"), d.AlertToken)
+	assert.Len(t, d.SecretHash, 32)
+	logs := e.logs.FilterMessageSnippet("another person's device registered a token").All()
+	require.Len(t, logs, 1)
+	assert.Equal(t, "dAlice-iPhone-000001", logs[0].ContextMap()["device"])
+	assert.Equal(t, "dDana-iPhone-0000001", logs[0].ContextMap()["by"])
+	assert.NotContains(t, logs[0].Message+toString(logs[0].ContextMap()), aliceVoIP, "ids only")
+
+	// Through the device's own update too: Bella (same account, another person) takes Alice's alert token.
+	bellaReg := e.register(bellaApp, "dBella-iPhone-000002", false)
+	require.Equal(t, http.StatusCreated, bellaReg.code)
+	code := e.do(nobody, http.MethodPost, PublicPrefix+"/devices/dBella-iPhone-000002/tokens",
+		map[string]any{"alert_token": tokenHex("dAlice-iPhone-000001", "a")},
+		"Authorization", "Device "+bellaReg.body["secret"].(string)).code
+	require.Equal(t, http.StatusNoContent, code)
+	d, err = e.st.GetDevice(ctx, "dAlice-iPhone-000001")
+	require.NoError(t, err)
+	assert.Empty(t, d.AlertToken)
+}

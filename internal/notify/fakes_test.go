@@ -121,17 +121,31 @@ func (m *memStore) DeleteDevice(_ context.Context, id string) error {
 	return nil
 }
 
-func (m *memStore) DeleteDevicesWithToken(_ context.Context, token, except string) ([]string, error) {
+func (m *memStore) DevicesWithToken(_ context.Context, token string) ([]Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []string
-	for id, d := range m.devices {
-		if id != except && (d.VoIPToken == token || d.AlertToken == token) {
-			out = append(out, id)
-			delete(m.devices, id)
+	var out []Device
+	for _, d := range m.devices {
+		if d.VoIPToken == token || d.AlertToken == token {
+			out = append(out, d)
 		}
 	}
 	return out, nil
+}
+
+func (m *memStore) ClearToken(_ context.Context, id, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; ok {
+		if d.VoIPToken == token {
+			d.VoIPToken = ""
+		}
+		if d.AlertToken == token {
+			d.AlertToken = ""
+		}
+		m.devices[id] = d
+	}
+	return nil
 }
 
 func (m *memStore) TouchDevice(_ context.Context, id string, at time.Time) error {

@@ -106,23 +106,28 @@ func (n notifyStore) DeleteDevice(ctx context.Context, id string) error {
 	return n.s.c(colNotifyDevices).deleteOne(ctx, idIs(id))
 }
 
-func (n notifyStore) DeleteDevicesWithToken(ctx context.Context, token, except string) ([]string, error) {
-	c := n.s.c(colNotifyDevices)
-	filter := bson.D{
-		{Key: "_id", Value: bson.D{{Key: "$ne", Value: except}}},
-		{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}},
-	}
-	docs, err := findAll[struct {
-		ID string `bson:"_id"`
-	}](ctx, c, filter, nil)
-	if err != nil || len(docs) == 0 {
+func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]notify.Device, error) {
+	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices),
+		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}}}, idIs(1))
+	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, len(docs))
+	out := make([]notify.Device, len(docs))
 	for i, d := range docs {
-		ids[i] = d.ID
+		out[i] = n.device(d)
 	}
-	return ids, c.deleteMany(ctx, bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: ids}}}})
+	return out, nil
+}
+
+func (n notifyStore) ClearToken(ctx context.Context, id, token string) error {
+	c := n.s.c(colNotifyDevices)
+	for _, field := range []string{"voip_token", "alert_token"} {
+		if err := c.updateMany(ctx, bson.D{{Key: "_id", Value: id}, {Key: field, Value: token}},
+			bson.D{{Key: "$set", Value: kv(field, "")}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (n notifyStore) TouchDevice(ctx context.Context, id string, at time.Time) error {

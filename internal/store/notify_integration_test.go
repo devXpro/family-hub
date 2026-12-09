@@ -67,7 +67,7 @@ func TestNotifyDevices(t *testing.T) {
 	assert.Nil(t, got.SealKey, "another settings key does not open it")
 	assert.Equal(t, d1.VoIPToken, got.VoIPToken)
 
-	// Touch, clear the alert token, delete holders of a token.
+	// Touch, clear the alert token, find and clear the holders of a token.
 	later := now.Add(time.Minute)
 	require.NoError(t, n.TouchDevice(ctx, d3.ID, later))
 	require.NoError(t, n.ClearAlertToken(ctx, d3.ID))
@@ -77,12 +77,27 @@ func TestNotifyDevices(t *testing.T) {
 	assert.Equal(t, later, got.LastUsedAt)
 	assert.Empty(t, got.AlertToken)
 
-	gone, err := n.DeleteDevicesWithToken(ctx, "aa02", "dNew-device-000000001")
+	holders, err := n.DevicesWithToken(ctx, "aa02")
 	require.NoError(t, err)
-	assert.Equal(t, []string{d2.ID}, gone)
-	gone, err = n.DeleteDevicesWithToken(ctx, "aa01", d1.ID)
+	require.Len(t, holders, 1)
+	assert.Equal(t, d2.ID, holders[0].ID)
+	assert.Equal(t, d2.SealKey, holders[0].SealKey, "a whole device")
+	holders, err = n.DevicesWithToken(ctx, "zz99")
 	require.NoError(t, err)
-	assert.Empty(t, gone, "the device itself is not its own holder")
+	assert.Empty(t, holders)
+	d4 := testDevice("dBella-Watch-0000004", "acc_a", "per_bella", "cc01", now)
+	d4.AlertToken = "cc01"
+	require.NoError(t, n.PutDevice(ctx, d4))
+	require.NoError(t, n.ClearToken(ctx, d4.ID, "cc01"))
+	require.NoError(t, n.ClearToken(ctx, d2.ID, "cc01"), "a token the device does not hold changes nothing")
+	require.NoError(t, n.ClearToken(ctx, "dNobody-0000000000", "cc01"), "a missing device is fine")
+	got, err = n.GetDevice(ctx, d4.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.VoIPToken)
+	assert.Empty(t, got.AlertToken)
+	got, err = n.GetDevice(ctx, d2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "aa02", got.VoIPToken)
 
 	require.NoError(t, n.DeleteDevice(ctx, d1.ID))
 	assert.ErrorIs(t, n.DeleteDevice(ctx, d1.ID), core.ErrNotFound)
