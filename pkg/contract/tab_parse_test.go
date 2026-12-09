@@ -244,6 +244,21 @@ func TestParseTabDocumentRefuses(t *testing.T) {
 		{"url with a newline", func(t *testing.T) []byte {
 			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://example.com/\n" })
 		}, TabRuleURL, "sections[0].rows[0].url"},
+		{"url with a Unicode host", func(t *testing.T) []byte {
+			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://exаmple.com/" }) // Cyrillic "а"
+		}, TabRuleURL, "sections[0].rows[0].url"},
+		{"url with a percent-encoded Unicode host", func(t *testing.T) []byte {
+			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://%C3%A9xample.com/" })
+		}, TabRuleURL, "sections[0].rows[0].url"},
+		{"url with a zero-width space in the host", func(t *testing.T) []byte {
+			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://exa\u200bmple.com/" })
+		}, TabRuleURL, "sections[0].rows[0].url"},
+		{"url with an ideographic full stop in the host", func(t *testing.T) []byte {
+			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://example.com\u3002evil/" })
+		}, TabRuleURL, "sections[0].rows[0].url"},
+		{"emoji with a bidi override", func(t *testing.T) []byte {
+			return mutate(t, func(d map[string]any) { row0(d)["emoji"] = "🥛\u202e" })
+		}, TabRuleEmoji, "sections[0].rows[0].emoji"},
 		{"url too long", func(t *testing.T) []byte {
 			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://example.com/" + strings.Repeat("a", TabMaxURLBytes) })
 		}, TabRuleURL, "sections[0].rows[0].url"},
@@ -283,6 +298,50 @@ func TestParseTabDocumentLimitsAreInclusive(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "👩‍🚀", doc.Sections[0].Rows[0].Emoji)
 	assert.Equal(t, TabMaxText, utf8.RuneCountInString(doc.Sections[0].Rows[0].Title), "lengths count code points, not bytes")
+}
+
+// TestParseTabDocumentAcceptsPunycodeHosts: the host of a URL is ASCII; an internationalized name comes as punycode,
+// and a path or query may hold anything a URL may.
+func TestParseTabDocumentAcceptsPunycodeHosts(t *testing.T) {
+	for _, u := range []string{"https://xn--xample-9ua.com/", "https://xn--e1afmkfd.xn--p1ai/path", "https://[2001:db8::1]/x",
+		"https://example.com/caf%C3%A9?q=é", "https://192.0.2.1:8443/"} {
+		raw := mutate(t, func(d map[string]any) { row0(d)["url"] = u })
+		doc, err := ParseTabDocument(raw)
+		require.NoError(t, err, u)
+		assert.Equal(t, u, doc.Sections[0].Rows[0].URL)
+	}
+}
+
+// TestParseTabDocumentCleansFormatCharacters (SR1-15): the Unicode format characters (Cf) are removed from every text
+// as the control characters are: bidirectional controls would reorder what a person reads, and zero-width ones make
+// one text look like another. The emoji field keeps the ZWJ of its sequences.
+func TestParseTabDocumentCleansFormatCharacters(t *testing.T) {
+	raw := mutate(t, func(d map[string]any) {
+		d["title"] = "No\u200btes\u202e"
+		row := row0(d)
+		row["title"] = "pay \u202eelpmaxe\u202c now\u2066\u2069\u200f\u061c"
+		row["subtitle"] = "a\u00adb\u2060c\ufeffd\U000e0067"
+		row["detail"] = "keep\nthe line"
+		row["emoji"] = "👩‍🚀"
+		row["badge"] = map[string]any{"text": "ne\u200ew"}
+		row["actions"] = []any{map[string]any{"id": "a", "title": "Do\u202e it", "confirm": "Sure\u200d?"}}
+	})
+	doc, err := ParseTabDocument(raw)
+	require.NoError(t, err)
+	r := doc.Sections[0].Rows[0]
+	assert.Equal(t, "Notes", doc.Title)
+	assert.Equal(t, "pay elpmaxe now", r.Title)
+	assert.Equal(t, "abcd", r.Subtitle)
+	assert.Equal(t, "keep\nthe line", r.Detail)
+	assert.Equal(t, "👩‍🚀", r.Emoji)
+	assert.Equal(t, "new", r.Badge.Text)
+	assert.Equal(t, "Do it", r.Actions[0].Title)
+	assert.Equal(t, "Sure?", r.Actions[0].Confirm)
+
+	assert.Equal(t, "a\nb", CleanTabText("a\u200b\n\u202eb"))
+	res, err := ParseTabActionResult([]byte(`{"toast":"Do\u202ene\u200b"}`))
+	require.NoError(t, err)
+	assert.Equal(t, "Done", res.Toast)
 }
 
 func TestParseTabDocumentCleansControlCharacters(t *testing.T) {
@@ -407,7 +466,7 @@ func FuzzParseTabActionResult(f *testing.F) {
 		}
 		require.LessOrEqual(t, utf8.RuneCountInString(res.Toast), TabMaxToast)
 		for _, r := range res.Toast {
-			require.False(t, r != '\n' && unicode.IsControl(r))
+			require.False(t, r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)))
 		}
 		if res.Document != nil {
 			checkInvariants(t, *res.Document)
@@ -422,7 +481,7 @@ func checkInvariants(t *testing.T, doc TabDocument) {
 	clean := func(s string, limit int) {
 		require.LessOrEqual(t, utf8.RuneCountInString(s), limit)
 		for _, r := range s {
-			require.False(t, r != '\n' && unicode.IsControl(r), "a control character survived")
+			require.False(t, r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)), "a control or format character survived")
 		}
 	}
 	clean(doc.Title, TabMaxText)

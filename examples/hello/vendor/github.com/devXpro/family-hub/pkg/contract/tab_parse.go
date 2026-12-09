@@ -49,8 +49,8 @@ var reTabID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 const maxEmojiBytes = 16
 
 // ParseTabDocument parses and checks the answer of GET /hub/v1/tab against every rule of docs/CONTRACT.md ("Tabs").
-// Unknown fields are ignored. Control characters other than "\n" are removed from every text, so the returned document
-// is the one to show, and lengths count the characters that remain. The error is a *TabError.
+// Unknown fields are ignored. Control and format characters other than "\n" are removed from every text (CleanTabText),
+// so the returned document is the one to show, and lengths count the characters that remain. The error is a *TabError.
 func ParseTabDocument(raw []byte) (TabDocument, error) {
 	var doc TabDocument
 	if err := decodeTab(raw, &doc); err != nil {
@@ -174,6 +174,10 @@ func checkTabRow(r *TabRow, path string, ids map[string]bool) error {
 		if i := strings.IndexFunc(r.Emoji, func(c rune) bool { return unicode.IsControl(c) || c == utf8.RuneError }); i >= 0 {
 			return &TabError{Rule: TabRuleEmoji, Path: path + ".emoji", Msg: "must not hold control or invalid characters"}
 		}
+		// A ZWJ or a tag belongs to an emoji sequence; a bidirectional control does not, and would reorder its neighbours.
+		if i := strings.IndexFunc(r.Emoji, isBidiControl); i >= 0 {
+			return &TabError{Rule: TabRuleEmoji, Path: path + ".emoji", Msg: "must not hold bidirectional controls"}
+		}
 	}
 	if b := r.Badge; b != nil {
 		if b.Text, err = tabText(b.Text, path+".badge.text", TabMaxBadge, true); err != nil {
@@ -227,14 +231,22 @@ func tabID(id, path string, seen map[string]bool) error {
 	return nil
 }
 
-// CleanTabText removes the control characters of s but "\n": what the hub does to every text of a module's tab.
+// CleanTabText removes the control characters (Unicode Cc) of s but "\n", and the format characters (Cf: zero-width
+// and bidirectional controls, soft hyphens, tags): what the hub does to every text of a module's tab. The bidi
+// controls can reorder what a person reads, and the invisible ones make one text look like another.
 func CleanTabText(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r != '\n' && unicode.IsControl(r) {
+		if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// isBidiControl reports whether c is a Unicode bidirectional formatting character: LRM, RLM, ALM, the embeddings,
+// overrides and isolates.
+func isBidiControl(c rune) bool {
+	return c == 0x061C || c == 0x200E || c == 0x200F || 0x202A <= c && c <= 0x202E || 0x2066 <= c && c <= 0x2069
 }
 
 // ValidTabID reports whether id is a section, row or action id the contract allows: ^[A-Za-z0-9._:-]{1,128}$.
@@ -254,7 +266,8 @@ func tabText(s, path string, limit int, required bool) (string, error) {
 }
 
 // tabURL accepts an absolute https URL with a host and no credentials, up to TabMaxURLBytes. The hub shows its host
-// before opening it, and a user name in front of the host would pass for it.
+// before opening it, and a user name in front of the host would pass for it. The host must be ASCII, so that an
+// internationalized name arrives as punycode and a look-alike (a Cyrillic "а" in a Latin name) is shown as it is.
 func tabURL(raw, path string) error {
 	if len(raw) > TabMaxURLBytes {
 		return &TabError{Rule: TabRuleURL, Path: path, Msg: fmt.Sprintf("at most %d bytes", TabMaxURLBytes)}
@@ -272,6 +285,9 @@ func tabURL(raw, path string) error {
 		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must have a host"}
 	case u.User != nil:
 		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must not carry a user name or a password"}
+	case strings.IndexFunc(u.Hostname(), func(c rune) bool { return c >= utf8.RuneSelf }) >= 0:
+		// url.Parse also decodes a percent-encoded host, so this covers "https://%C3%A9xample.com" too.
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "the host must be ASCII: write an internationalized name as punycode (xn--...)"}
 	}
 	return nil
 }
