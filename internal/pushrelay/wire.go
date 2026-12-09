@@ -97,6 +97,7 @@ const (
 	RefusedUnauthorized = "unauthorized"     // 401: no, a malformed or a wrong signature, or a time off by more than Skew
 	RefusedBadRequest   = "bad_request"      // 400: the body breaks a rule of SendRequest
 	RefusedTopic        = "topic"            // 403: the relay does not serve the topic
+	RefusedEnv          = "env"              // 403: the relay does not serve the environment (its key is for another)
 	RefusedTooLarge     = "too_large"        // 413: the payload or the request is too large
 	RefusedRateLimited  = "rate_limited"     // 429 with Retry-After
 	RefusedKey          = "refused"          // 502: Apple refuses the relay's key; try again much later
@@ -107,6 +108,7 @@ const (
 type Info struct {
 	Version string   `json:"version"`
 	Topics  []string `json:"topics"`
+	Envs    []string `json:"envs"` // the environments the relay's key serves: EnvProduction, EnvSandbox
 }
 
 // Authorization is the Authorization header of a request with this method, path and body at now, signed by the hub's
