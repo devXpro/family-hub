@@ -1,0 +1,4 @@
+# The operator's own files: never in git.
+/.env
+/secrets/
+/tunnel/
