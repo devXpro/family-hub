@@ -320,3 +320,15 @@ func TestMemory(t *testing.T) {
 	got, _ = m.Pending(t.Context(), 0)
 	assert.Empty(t, got)
 }
+
+func TestMemoryRemoveAccount(t *testing.T) {
+	m := NewMemory()
+	a, b := item("a"), item("b")
+	b.Account = "acc_2"
+	require.NoError(t, m.Add(a))
+	require.NoError(t, m.Add(b))
+	m.RemoveAccount("acc_1")
+	got, _ := m.Pending(t.Context(), 10)
+	require.Len(t, got, 1)
+	assert.Equal(t, "b", got[0].ID)
+}

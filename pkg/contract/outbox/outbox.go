@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -181,4 +182,11 @@ func (m *Memory) Ack(_ context.Context, ids []string) error {
 	}
 	m.items = kept
 	return nil
+}
+
+// RemoveAccount drops every queued item of an account: what a module does when the account is deleted.
+func (m *Memory) RemoveAccount(account string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.items = slices.DeleteFunc(m.items, func(it contract.OutboxItem) bool { return it.Account == account })
 }
