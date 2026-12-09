@@ -38,6 +38,7 @@ const (
 	colModuleAlerts   = "module_alerts"
 	colHubSettings    = "hub_settings"
 	colPersonSetups   = "person_setups"
+	// colNotifyDevices, colNotifySwitches and colNotifyItems are in notify.go.
 )
 
 // Store is core.Store on MongoDB: the gatekeeper's mongostore with the hub's collections in the same database.

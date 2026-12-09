@@ -22,6 +22,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
+	"github.com/devXpro/family-hub/internal/notify"
 )
 
 // The paths.
@@ -59,6 +60,9 @@ type Discovery struct {
 	Gatekeeper *Gatekeeper `json:"gatekeeper"`
 	// App is the app-link settings; null when the operator set none.
 	App *App `json:"app"`
+	// Push says whether the hub sends pushes (FH_PUSH_RELAY is not off): the app offers notifications and calls
+	// only then (docs/PUSH.md).
+	Push bool `json:"push"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -81,6 +85,8 @@ type Options struct {
 	Links core.AppLinks
 	// Gatekeeper is the gatekeeper's part of the discovery document; nil leaves the document unserved.
 	Gatekeeper *Gatekeeper
+	// Push is the discovery document's push.
+	Push bool
 }
 
 // Routes serves the documents; it is a core.RouteRegistrar.
@@ -107,7 +113,7 @@ func New(o Options) (*Routes, error) {
 	}
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
-			App: appOf(o.Links)})
+			App: appOf(o.Links), Push: o.Push})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
@@ -157,6 +163,7 @@ type params struct {
 
 	Links      core.AppLinks `optional:"true"`
 	Gatekeeper *Gatekeeper   `optional:"true"`
+	Push       notify.Config `optional:"true"`
 }
 
 // Module provides the documents' routes to the hub (group "routes"). core.AppLinks and the gatekeeper's part
@@ -164,7 +171,8 @@ type params struct {
 var Module = fx.Module("wellknown",
 	fx.Provide(fx.Annotate(
 		func(p params) (core.RouteRegistrar, error) {
-			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper})
+			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper,
+				Push: p.Push.On()})
 		},
 		fx.ResultTags(`group:"routes"`),
 	)),

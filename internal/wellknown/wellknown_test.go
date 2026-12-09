@@ -112,7 +112,7 @@ func TestDiscoveryNeedsTheGatekeeperPart(t *testing.T) {
 }
 
 func TestDiscovery(t *testing.T) {
-	h := routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart})
+	h := routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart, Push: true})
 	rec := do(h, http.MethodGet, DiscoveryPath)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
@@ -133,7 +133,8 @@ func TestDiscovery(t *testing.T) {
 			"app_connect": true,
 			"app_attest": true
 		},
-		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"}
+		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"},
+		"push": true
 	}`, rec.Body.String())
 
 	// GET only.
@@ -188,4 +189,13 @@ func TestModule(t *testing.T) {
 	rec := do(h, http.MethodGet, DiscoveryPath)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"name":"Family Hub"`, "the name is the gatekeeper brand's product")
+}
+
+// TestDiscoveryPush: a hub whose pushes are off says so.
+func TestDiscoveryPush(t *testing.T) {
+	rec := do(routes(t, Options{Name: "Family Hub", Gatekeeper: gkPart}), http.MethodGet, DiscoveryPath)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var doc map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+	assert.JSONEq(t, `false`, string(doc["push"]))
 }

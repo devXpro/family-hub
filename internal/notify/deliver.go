@@ -1,0 +1,549 @@
+package notify
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/pushrelay"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+const (
+	relayPause  = 10 * time.Minute // the relay refused the hub's pushes: nothing is sent for this long
+	callGrace   = 15 * time.Second // a call ends missed this long after it stops ringing
+	capsKeep    = time.Hour        // the capabilities of a call are kept this long after it ends
+	roundLease  = time.Minute      // a round that dies in the middle is tried again after this
+	sendTimeout = 35 * time.Second // one push through the relay, which may try Apple up to three times
+	itemMaxLife = 24 * time.Hour   // an item is tried at most this long after the hub took it
+	forgetAfter = 7 * 24 * time.Hour
+	retryFirst  = 2 * time.Second // the delay after the first round that sent nothing, doubled each time
+	retryMax    = 5 * time.Minute
+	priorityNow = 10
+	voipSuffix  = ".voip"
+)
+
+// Apple's reasons that drop a token with a 400 (docs/PUSH.md, "Delivery").
+var droppingReasons = []string{"BadDeviceToken", "DeviceTokenNotForTopic"}
+
+// outcome is what became of one push.
+type outcome struct {
+	status     string        // TargetSent, TargetPending, TargetDropped or TargetFailed
+	retryAfter time.Duration // the relay's Retry-After
+	pause      bool          // the relay refuses the hub's pushes
+}
+
+// Deliver runs one round of item id when it is due: the checks and the devices at the first round, then a push to
+// every device that has not got it yet, then the item's next state. A round that sends something writes the item
+// before it sends (the capabilities and a lease) and after; an item another writer changed meanwhile (a call
+// answered) keeps that writer's state.
+func (s *Service) Deliver(ctx context.Context, id string) error {
+	now := s.now()
+	it, err := s.Store.GetItem(ctx, id)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if it.State == StateDone || it.NextAt.After(now) {
+		return nil
+	}
+	if len(it.Targets) == 0 {
+		done, err := s.start(ctx, &it, now)
+		if err != nil {
+			return err
+		}
+		if done {
+			return s.save(ctx, it)
+		}
+	}
+	var sendable []int
+	for i, t := range it.Targets {
+		if t.Status == TargetPending && (it.Call == nil || now.Before(it.Call.Exp)) {
+			sendable = append(sendable, i)
+		}
+	}
+	until, paused := s.paused(now)
+	if len(sendable) == 0 || paused {
+		s.settle(&it, now, until)
+		return s.save(ctx, it)
+	}
+
+	// Claim the round: the capabilities first (a device may answer as soon as it rings), and a lease.
+	for _, i := range sendable {
+		if it.Call != nil {
+			sum := sha256.Sum256([]byte(s.capFor(it.ID, it.Targets[i].Device)))
+			it.Targets[i].CapHash = sum[:]
+		}
+	}
+	it.Attempts++
+	it.NextAt = now.Add(roundLease)
+	if err := s.Store.UpdateItem(ctx, it); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			return nil
+		}
+		return err
+	}
+	it.Version++
+
+	moduleName := string(it.Module)
+	if !it.Test {
+		if m, _, err := s.Registry.Get(ctx, it.Module); err == nil {
+			moduleName = m.Name
+		}
+	}
+	outcomes := make(map[string]outcome, len(sendable))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, i := range sendable {
+		t := it.Targets[i]
+		wg.Go(func() {
+			o := s.push(ctx, it, t, moduleName, now)
+			mu.Lock()
+			outcomes[t.Device] = o
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+
+	retryAt := now.Add(backoff(it.Attempts))
+	for _, o := range outcomes {
+		if o.pause {
+			s.pause(now)
+		}
+		retryAt = laterOf(retryAt, now.Add(o.retryAfter))
+	}
+	if until, paused := s.paused(now); paused {
+		retryAt = laterOf(retryAt, until)
+	}
+	return s.merge(ctx, it.ID, outcomes, retryAt)
+}
+
+// start runs the checks of the first round and finds the devices; done means the item is finished.
+func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool, err error) {
+	if !it.Test {
+		res, err := s.admit(ctx, *it, now)
+		if err != nil {
+			return false, err
+		}
+		if res != nil {
+			s.finish(it, *res, now)
+			return true, nil
+		}
+	}
+	targets, err := s.targets(ctx, *it)
+	if err != nil {
+		return false, err
+	}
+	if len(targets) == 0 {
+		s.finish(it, Result{State: contract.ResultNoDevices}, now)
+		return true, nil
+	}
+	it.Targets = targets
+	if it.Kind == contract.NotifyCall {
+		it.Call = &Call{T0: now, Exp: now.Add(ringFor(it.RingFor)), State: CallRinging}
+	}
+	return false, nil
+}
+
+// admit is the checks of docs/CONTRACT.md, "Notifications", in their order, and the refusal or the final result of
+// the first that fails; nil admits the item. The limits count only an item that passed every other check.
+func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, error) {
+	refused := func(reason string) *Result {
+		return &Result{State: contract.ResultRefused, Reason: reason}
+	}
+	_, man, err := s.Registry.Get(ctx, it.Module)
+	if errors.Is(err, core.ErrNotFound) {
+		return refused(contract.RefusedNotEnabled), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(man.Notify, it.Kind) {
+		return refused(contract.RefusedKind), nil
+	}
+	on, err := s.Registry.Enabled(ctx, it.Account, it.Module)
+	if err != nil {
+		return nil, err
+	}
+	if !on {
+		return refused(contract.RefusedNotEnabled), nil
+	}
+	p, err := s.Hub.People().Get(ctx, it.Person)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return nil, err
+	}
+	if err != nil || p.AccountID != it.Account || !p.Active(now) {
+		return refused(contract.RefusedPerson), nil
+	}
+	if !now.Before(it.ExpiresAt) {
+		return &Result{State: contract.ResultExpired}, nil
+	}
+	sw, err := s.switchOf(ctx, it.Account, it.Person, it.Module)
+	if err != nil {
+		return nil, err
+	}
+	if !switchOn(sw, it.Kind) {
+		return &Result{State: contract.ResultOff}, nil
+	}
+	perPerson := limitAlertsPerson
+	if it.Kind == contract.NotifyCall {
+		perPerson = limitCallsPerson
+	}
+	keys := []string{"p|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module) + "|" + it.Kind,
+		"m|" + string(it.Module)}
+	if ok, _ := s.limits.allow(now, keys, []int{perPerson, limitModule}); !ok {
+		return refused(contract.RefusedRateLimited), nil
+	}
+	return nil, nil
+}
+
+// targets are the devices of the item's person that take its kind (docs/PUSH.md, "Delivery"); a test's is its one
+// device, whatever its ring switch. A device whose passkey is gone is dropped on the way.
+func (s *Service) targets(ctx context.Context, it Item) ([]Target, error) {
+	devices, err := s.Store.ListDevices(ctx, it.Person)
+	if err != nil {
+		return nil, err
+	}
+	var out []Target
+	for _, d := range devices {
+		switch {
+		case d.Account != it.Account:
+			continue
+		case it.Test && d.ID != it.Device:
+			continue
+		case it.Kind == contract.NotifyCall && (d.VoIPToken == "" || !d.Ring && !it.Test):
+			continue
+		case it.Kind == contract.NotifyAlert && (d.Platform != PlatformIOS || d.AlertToken == ""):
+			continue
+		}
+		alive, err := s.alive(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		if !alive {
+			continue
+		}
+		out = append(out, Target{Device: d.ID, Name: d.Name, Status: TargetPending})
+	}
+	return out, nil
+}
+
+// alive reports whether the passkey device d was registered with still exists and is its person's; a device that
+// knows no passkey is alive. A device that is not is deleted.
+func (s *Service) alive(ctx context.Context, d Device) (bool, error) {
+	if len(d.CredentialID) == 0 {
+		return true, nil
+	}
+	pk, err := s.Hub.Passkeys().GetByCredentialID(ctx, d.CredentialID)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return false, err
+	}
+	if err == nil && pk.PersonID == d.Person {
+		return true, nil
+	}
+	if err := s.Store.DeleteDevice(ctx, d.ID); err != nil && !errors.Is(err, core.ErrNotFound) {
+		return false, err
+	}
+	s.log.Info("notify: dropped a device whose passkey is gone", zap.String("device", d.ID),
+		zap.String("person", string(d.Person)))
+	return false, nil
+}
+
+// push sends item it to target t once and says what became of it.
+func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string, now time.Time) outcome {
+	log := s.log.With(zap.String("notification", it.ID), zap.String("device", t.Device))
+	d, err := s.Store.GetDevice(ctx, t.Device)
+	if errors.Is(err, core.ErrNotFound) {
+		return outcome{status: TargetDropped}
+	}
+	if err != nil {
+		log.Warn("notify: cannot read a device", zap.Error(err))
+		return outcome{status: TargetPending}
+	}
+	if alive, err := s.alive(ctx, d); err != nil {
+		log.Warn("notify: cannot check a device's passkey", zap.Error(err))
+		return outcome{status: TargetPending}
+	} else if !alive {
+		return outcome{status: TargetDropped}
+	}
+	pushType, token, topic := pushrelay.PushAlert, d.AlertToken, d.Bundle
+	expiration := s.deadline(it)
+	if it.Call != nil {
+		pushType, token, topic, expiration = pushrelay.PushVoIP, d.VoIPToken, d.Bundle+voipSuffix, it.Call.Exp
+	}
+	if token == "" {
+		return outcome{status: TargetDropped}
+	}
+	if len(d.SealKey) != SealKeySize {
+		log.Warn("notify: the device's seal key cannot be read (a new settings key?); it gets no pushes")
+		return outcome{status: TargetFailed}
+	}
+	payload, err := buildPayload(s.plain(it, t, moduleName), pushType,
+		sealTarget{key: d.SealKey, bundle: d.Bundle, device: d.ID})
+	if err != nil {
+		log.Warn("notify: cannot build a payload", zap.Error(err))
+		return outcome{status: TargetFailed}
+	}
+	if s.Relay == nil {
+		log.Warn("notify: no push relay client is wired")
+		return outcome{status: TargetPending}
+	}
+	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	ans, err := s.Relay.Send(sctx, pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic,
+		Priority: priorityNow, Expiration: expiration.Unix(), Payload: payload})
+	if err != nil {
+		return s.refused(log, err)
+	}
+	switch {
+	case ans.Status == 200:
+		if err := s.Store.TouchDevice(ctx, d.ID, now); err != nil {
+			log.Warn("notify: cannot touch a device", zap.Error(err))
+		}
+		log.Debug("notify: push sent", zap.String("type", pushType))
+		return outcome{status: TargetSent}
+	case ans.Status == 410 || ans.Status == 400 && slices.Contains(droppingReasons, ans.Reason):
+		s.dropToken(ctx, log, d, pushType, ans)
+		return outcome{status: TargetDropped}
+	case ans.Status == 429 || ans.Status >= 500:
+		log.Info("notify: Apple asks to try again", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
+		return outcome{status: TargetPending}
+	}
+	log.Warn("notify: Apple refused a push", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
+	return outcome{status: TargetFailed}
+}
+
+// refused maps the relay's refusal of one push (*pushrelay.RefusalError); any other error is an unreachable relay.
+func (s *Service) refused(log *zap.Logger, err error) outcome {
+	var r *pushrelay.RefusalError
+	if !errors.As(err, &r) {
+		log.Warn("notify: the push relay did not answer", zap.Error(err))
+		return outcome{status: TargetPending}
+	}
+	code := r.Refusal.Error
+	switch {
+	case code == pushrelay.RefusedRateLimited || r.Status == http.StatusTooManyRequests:
+		log.Info("notify: the push relay limits the hub", zap.Duration("retry_after", r.RetryAfter))
+		return outcome{status: TargetPending, retryAfter: r.RetryAfter}
+	case code == pushrelay.RefusedKey:
+		return outcome{status: TargetPending, pause: true}
+	case code == pushrelay.RefusedUnreachable:
+		log.Warn("notify: the push relay cannot reach Apple")
+		return outcome{status: TargetPending}
+	case code == pushrelay.RefusedUnauthorized:
+		// Most likely the hub's clock: it may be right again soon.
+		log.Error("notify: the push relay refuses the hub's signature; check the hub's clock")
+		return outcome{status: TargetPending}
+	case code == "" || r.Status >= http.StatusInternalServerError:
+		// Not the relay's own answer (a proxy's page), or a server error: tried again while the item lives.
+		log.Warn("notify: the push relay's address answers with an error", zap.Int("status", r.Status))
+		return outcome{status: TargetPending}
+	default:
+		log.Warn("notify: the push relay refused a push", zap.String("code", code), zap.Int("status", r.Status))
+		return outcome{status: TargetFailed}
+	}
+}
+
+// dropToken forgets the token Apple refused for good: a device without a VoIP token is dropped, an alert token
+// cleared.
+func (s *Service) dropToken(ctx context.Context, log *zap.Logger, d Device, pushType string, ans pushrelay.Answer) {
+	var err error
+	if pushType == pushrelay.PushVoIP {
+		err = s.Store.DeleteDevice(ctx, d.ID)
+		log.Info("notify: Apple refused the device's VoIP token; the device is dropped", zap.Int("status", ans.Status),
+			zap.String("reason", ans.Reason))
+	} else {
+		err = s.Store.ClearAlertToken(ctx, d.ID)
+		log.Info("notify: Apple refused the device's alert token; it is cleared", zap.Int("status", ans.Status),
+			zap.String("reason", ans.Reason))
+	}
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		log.Warn("notify: cannot drop a token", zap.Error(err))
+	}
+}
+
+// plain is the sealed JSON of item it for target t.
+func (s *Service) plain(it Item, t Target, moduleName string) Plain {
+	p := Plain{V: PayloadVersion, Hub: s.Site.PublicURL, Kind: it.Kind, ID: it.ID}
+	if it.Test {
+		p.Kind = KindTest
+	} else {
+		p.Module, p.ModuleName = string(it.Module), moduleName
+		p.Title, p.Subtitle, p.Body, p.Speech, p.URL, p.Urgent = it.Title, it.Subtitle, it.Body, it.Speech, it.URL,
+			it.Urgent
+	}
+	if it.Call != nil {
+		p.T0, p.Exp = it.Call.T0.UnixMilli(), it.Call.Exp.UnixMilli()
+		p.Cap, p.API = s.capFor(it.ID, t.Device), s.Site.PublicURL+PublicPrefix
+	}
+	return p
+}
+
+// capFor is the capability of device for call id: HMAC under the relay key's capability key, base64url without
+// padding, so the same push sent again carries the same one. Only its sha256 is stored.
+func (s *Service) capFor(id, device string) string {
+	m := hmac.New(sha256.New, s.capKey)
+	m.Write([]byte(id + "|" + device))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// merge writes the outcomes of a round into the item as it is now, and its next state.
+func (s *Service) merge(ctx context.Context, id string, outcomes map[string]outcome, retryAt time.Time) error {
+	for range 5 {
+		it, err := s.Store.GetItem(ctx, id)
+		if errors.Is(err, core.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for i, t := range it.Targets {
+			if o, ok := outcomes[t.Device]; ok && t.Status == TargetPending {
+				it.Targets[i].Status = o.status
+			}
+		}
+		s.settle(&it, s.now(), retryAt)
+		err = s.Store.UpdateItem(ctx, it)
+		if !errors.Is(err, core.ErrConflict) {
+			return err
+		}
+	}
+	return fmt.Errorf("notify: item %s keeps changing", id)
+}
+
+// settle sets the item's next state from its targets at now: finished, or when to look at it again. retryAt is the
+// next round for devices that are still to get it.
+func (s *Service) settle(it *Item, now, retryAt time.Time) {
+	if it.State == StateDone {
+		return
+	}
+	sent, pending := 0, 0
+	for _, t := range it.Targets {
+		switch t.Status {
+		case TargetSent:
+			sent++
+		case TargetPending:
+			pending++
+		}
+	}
+	if it.Call == nil {
+		deadline := s.deadline(*it)
+		switch {
+		case sent > 0:
+			s.finish(it, Result{State: contract.ResultDelivered}, now)
+		case pending > 0 && now.Before(deadline):
+			it.State, it.NextAt = StatePending, earlierOf(laterOf(retryAt, now), deadline)
+		default:
+			s.finish(it, Result{State: contract.ResultFailed}, now)
+		}
+		return
+	}
+	c := it.Call
+	end := c.Exp.Add(callGrace)
+	switch {
+	case c.State != CallRinging:
+		s.finish(it, Result{State: c.State, Device: c.By}, now)
+	case !now.Before(end) && sent > 0:
+		s.finish(it, Result{State: contract.ResultMissed}, now)
+	case sent == 0 && (pending == 0 || !now.Before(c.Exp)):
+		s.finish(it, Result{State: contract.ResultFailed}, now)
+	default:
+		it.State, it.NextAt = StatePending, end
+		if sent > 0 {
+			it.State = StateRinging
+		}
+		if pending > 0 && now.Before(c.Exp) {
+			it.NextAt = earlierOf(laterOf(retryAt, now), c.Exp)
+		}
+	}
+}
+
+// finish gives the item its result at now: a module's item queues the result for the module, a call ends (missed
+// unless answered or declined), and the texts are forgotten.
+func (s *Service) finish(it *Item, r Result, now time.Time) {
+	r.At = now
+	it.State, it.Result, it.NextAt = StateDone, &r, now
+	it.ResultPending, it.ResultNextAt = !it.Test, now
+	if c := it.Call; c != nil {
+		if c.State == CallRinging {
+			c.State = CallMissed
+		}
+		ended, until := now, now.Add(capsKeep)
+		c.EndedAt, it.CapsUntil = &ended, &until
+	}
+	it.Title, it.Subtitle, it.Body, it.Speech, it.URL = "", "", "", "", ""
+	if !it.Test {
+		kick(s.results)
+	}
+}
+
+// save writes the item over the version it read; a write that lost to another is dropped, as that one wins.
+func (s *Service) save(ctx context.Context, it Item) error {
+	if err := s.Store.UpdateItem(ctx, it); err != nil && !errors.Is(err, core.ErrConflict) {
+		return err
+	}
+	return nil
+}
+
+// deadline is the last moment an alert is tried: its expiry, at most itemMaxLife after the hub took it.
+func (s *Service) deadline(it Item) time.Time {
+	return earlierOf(it.ExpiresAt, it.TakenAt.Add(itemMaxLife))
+}
+
+// switchOf is person p's switch of module m in account a; the zero Switch when never set.
+func (s *Service) switchOf(ctx context.Context, a core.AccountID, p core.PersonID, m core.ModuleID) (Switch, error) {
+	list, err := s.Store.ListSwitches(ctx, a, p)
+	if err != nil {
+		return Switch{}, err
+	}
+	for _, sw := range list {
+		if sw.Module == m {
+			return sw, nil
+		}
+	}
+	return Switch{Account: a, Person: p, Module: m}, nil
+}
+
+// switchOn reports whether sw lets kind through: a switch never set is on.
+func switchOn(sw Switch, kind string) bool {
+	v := sw.Alert
+	if kind == contract.NotifyCall {
+		v = sw.Call
+	}
+	return v == nil || *v
+}
+
+// backoff is the delay after the n-th round: retryFirst, doubled each time, at most retryMax.
+func backoff(n int) time.Duration {
+	d := retryFirst
+	for i := 1; i < n && d < retryMax; i++ {
+		d *= 2
+	}
+	return min(d, retryMax)
+}
+
+func earlierOf(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}

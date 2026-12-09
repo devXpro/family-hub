@@ -1,7 +1,8 @@
 import HubKit
 import SwiftUI
 
-/// The tabs: Сервисы · Семья · Управление (the superadmin only), each with its own stack, and their badges.
+/// The tabs: one per module that has a tab, then Сервисы · Семья · Управление (the superadmin only), each with its own
+/// stack, and their badges. The app opens on the leftmost one.
 struct ShellView: View {
     @Environment(AppModel.self) private var model
     @Environment(ActiveHub.self) private var hub
@@ -28,6 +29,13 @@ struct ShellView: View {
     private var tabs: some View {
         @Bindable var model = model
         return TabView(selection: $model.tab) {
+            ForEach(hub.moduleTabs ?? []) { item in
+                Tab(value: AppTab.module(item.id)) {
+                    ModuleTabRoot(item: item)
+                } label: {
+                    Label { Text(verbatim: item.label) } icon: { Image(systemName: item.symbol) }
+                }
+            }
             Tab(value: AppTab.services) {
                 ServicesTab()
             } label: {

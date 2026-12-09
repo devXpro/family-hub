@@ -109,7 +109,9 @@ func TestCollections(t *testing.T) {
 	for col, indexes := range collections() {
 		names[col] = []string{}
 		for _, ix := range indexes {
-			require.Nil(t, ix.Options, "%s: no options", col)
+			if col != colNotifyItems { // its unique (module, item) and its TTL came later, with the collection
+				require.Nil(t, ix.Options, "%s: no options", col)
+			}
 			for _, e := range ix.Keys.(bson.D) {
 				names[col] = append(names[col], e.Key+"_"+fmt.Sprint(e.Value))
 			}
@@ -118,6 +120,10 @@ func TestCollections(t *testing.T) {
 	assert.Equal(t, map[string][]string{
 		"modules": {}, "account_modules": {"account_id_1", "module_id_1"}, "person_erases": {"account_id_1", "next_at_1"},
 		"module_alerts": {"account_id_1"}, "hub_settings": {},
-		"person_setups": {"account_id_1", "module_id_1", "person_id_1"},
+		"person_setups":   {"account_id_1", "module_id_1", "person_id_1"},
+		"notify_devices":  {"account_id_1", "person_id_1", "voip_token_1", "alert_token_1"},
+		"notify_switches": {"account_id_1", "person_id_1", "module_id_1"},
+		"notify_items": {"module_id_1", "item_id_1", "state_1", "next_at_1", "result_pending_1", "result_next_at_1",
+			"account_id_1", "person_id_1", "caps_until_1", "forget_at_1"},
 	}, names)
 }

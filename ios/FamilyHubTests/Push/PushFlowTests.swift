@@ -139,15 +139,16 @@ struct PushFlowTests {
         await app.model.push.openNotification(["hub": TestOrigins.main.string, "module": "school",
                                                "url": "https://school.example.org/a", "kind": "alert"])
         #expect(app.opened.urls == [URL(string: "https://school.example.org/a")!])
-        #expect(app.model.serviceToOpen == nil)
+        #expect(app.model.opensService == nil)
     }
 
     @Test func aTapWithoutALinkOpensTheModule() async {
         let app = await Self.make([Self.hub()])
         app.model.tab = .family
-        await app.model.push.openNotification(["hub": TestOrigins.main.string, "module": "school", "kind": "alert"])
+        // The photo album has no tab of its own: its card in Сервисы (`openModule`).
+        await app.model.push.openNotification(["hub": TestOrigins.main.string, "module": "photos", "kind": "alert"])
         #expect(app.model.tab == .services)
-        #expect(app.model.serviceToOpen == "school")
+        #expect(app.model.opensService == "photos")
         #expect(app.opened.urls.isEmpty)
     }
 
@@ -156,9 +157,9 @@ struct PushFlowTests {
         let second = Self.hub(TestOrigins.second, scenario: .member)
         let app = await Self.make([first, second])
         #expect(app.model.active?.origin == first.origin)
-        await app.model.push.openNotification(["hub": second.origin.string, "module": "hello", "kind": "alert"])
+        await app.model.push.openNotification(["hub": second.origin.string, "module": "photos", "kind": "alert"])
         #expect(app.model.active?.origin == second.origin)
-        #expect(app.model.serviceToOpen == "hello")
+        #expect(app.model.opensService == "photos")
     }
 
     @Test func aTestAlertOrAnUnknownHubJustOpensTheApp() async {
@@ -166,7 +167,7 @@ struct PushFlowTests {
         await app.model.push.openNotification(["hub": TestOrigins.main.string, "kind": "test"])
         await app.model.push.openNotification(["hub": "https://elsewhere.example.com", "module": "school",
                                                "kind": "alert"])
-        #expect(app.model.serviceToOpen == nil)
+        #expect(app.model.opensService == nil)
         #expect(app.model.active?.origin == TestOrigins.main)
     }
 
@@ -178,7 +179,8 @@ struct PushFlowTests {
         let entry = try #require(try app.store.allEntries().first)
         let push = try #require(await hub.takePushes().first { $0.device == entry.deviceID })
         await app.model.push.openNotification(push.dictionary)
-        #expect(app.model.serviceToOpen == "school")
+        // The school module has a tab: `openModule` selects it once the tabs are known, else its card.
+        #expect(app.model.tab == .module("school") || app.model.opensService == "school")
     }
 
     @Test func openModuleOpensTheServiceCard() async {
@@ -186,6 +188,6 @@ struct PushFlowTests {
         app.model.tab = .family
         app.model.openModule("photos")
         #expect(app.model.tab == .services)
-        #expect(app.model.serviceToOpen == "photos")
+        #expect(app.model.opensService == "photos")
     }
 }

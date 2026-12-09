@@ -333,9 +333,13 @@ module in the hub's log); no route serves it.
   to a temporary file, synced and renamed. A broken file stops the start; it is not derived from `identity.key`
   (which rotates) or `deploy.key` (the deployer's trust anchor). Losing it only ends open MCP sessions.
 - **`data/hub/keys/settings.key`**: made the same way by the store; it seals the secrets of
-  `hub_settings` (AES-256-GCM, a random nonce per value), today the alerts' Telegram bot token. A broken file stops
-  the start. Losing it loses only that token: the hub makes a new key, the token reads as not set, and the
-  superadmin enters it again.
+  `hub_settings` (AES-256-GCM, a random nonce per value), today the alerts' Telegram bot token, and the seal keys of the
+  people's devices in `notify_devices`. A broken file stops the start. Losing it loses only those: the hub makes a new
+  key, the token reads as not set and the superadmin enters it again, and a device gets no pushes until the app
+  registers it again.
+- **`data/hub/keys/push-relay.key`**: Ed25519 in PKCS#8 PEM, 0600, made on the first start like `identity.key`; it
+  signs the hub's requests to the push relay and derives the key of the call capabilities. It is never the identity
+  key. Losing it changes only the hub's rate-limit bucket at the relay, and ends the calls ringing at that moment.
 
 ### Identity tokens
 
@@ -462,7 +466,7 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab`, see section 4, "Module tabs"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -685,6 +689,47 @@ label binds the ciphertext to the module, the account, the person, the field and
     manifest, never from an answer.
   - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
     person's tab is stored by the hub.
+
+- **Pushes and calls** (CONTRACT.md "Notifications", PUSH.md). The hub pulls the outbox of every running module that
+  declares `notify` and delivers its items to the people's phones and watches through the push relay.
+  - *The module's side.* `GET /hub/v1/outbox?wait=25` and `POST /hub/v1/outbox/ack` carry an identity of `clt=hub`,
+    scope `outbox`, naming nobody (no `acc`, `sub`, `name`, `role` or `app`; the signer refuses one that does); one
+    request at a time per module, the answer read up to 1 MiB and at most 100 items. Every item is checked against
+    `contract.OutboxItem` before anything else; an item whose id, `acc` or `person` is not of the forms the hub makes is
+    acknowledged and dropped with a warning, because no identity could carry its result. Items are kept by
+    (module, id) for 7 days (a unique index; a TTL index removes them), so an item written twice is taken once. The
+    result goes back with `clt=hub`, scope `notify` and the item's own `acc` and `sub`, retried with backoff for a day.
+  - *What the hub checks before it sends* (a module chooses only the person and the text): the kind is declared; the
+    module is visible to the account and switched on there; the person is an active member of that account (an item for
+    another family's person is refused `person`); the person's own switch; 12 calls and 30 alerts per person per module
+    and 600 items per module in 10 minutes. The devices are the hub's to choose: the person's own, with `ring` on for a
+    call, with an alert token for an alert.
+  - *Devices.* `PUT /api/me/devices/{device}` only from an app session (`Session.Kind` `app`; a browser session gets
+    403), with the CSRF header and the per-person write limits of every `/api/me` write; `GET`, `PATCH`, `DELETE` and
+    `POST …/test` from any session of the person, each on the person's own devices only (another person's device is
+    the same 404). At most 8 devices per person; an id of another person is 409 `device_taken`; a token another device
+    holds replaces that device. The device's `seal_key` is stored sealed with `settings.key` (AES-256-GCM, bound to the
+    device id) and never answered; its secret (32 random bytes) is shown once and stored as SHA-256 only. A device
+    remembers the passkey of the session that registered it (`core.Session.CredentialID`) and is dropped before a
+    delivery once that passkey is gone or no longer the person's; a session older than gatekeeper v0.7.0 names none, and
+    then the check is skipped. Test pushes: 5 per person in 10 minutes.
+  - *Public routes* (`/api/notify/public/v1/…`, no session): the call API (`GET calls/{call}?cap=`, `POST …/answer`,
+    `…/decline`) and the device's own token update and delete (`Authorization: Device <secret>`, compared in constant
+    time). An unknown call, device, wrong capability or wrong secret is the same 404; per client address (IPv6 per /64)
+    120 GETs a minute (burst 30) and 30 writes a minute (burst 10), apart from a module's public sub-path. A capability
+    is per device and per call: 32 bytes, an HMAC under a key derived from `push-relay.key`, so a push sent again carries
+    the same one; only its SHA-256 is stored, until the call ends plus an hour. It is in the sealed payload only. The
+    first answer or decline decides; a later one is a 204 that changes nothing.
+  - *What leaves the hub.* The relay and Apple get the device token, the topic, the times and the payload sealed for
+    the device (ChaCha20-Poly1305 with the device's key, bound to the bundle and the device id): never a text, the
+    module or the person. Requests to the relay are signed with `push-relay.key`. A relay's `refused` stops all sending
+    for 10 minutes.
+  - *Data and its end.* The texts of an item are kept until its result, then cleared; the item (ids, times, the
+    result) is forgotten after 7 days. A person who is removed, disabled or past their term loses their devices and
+    switches, and their open items end `refused`/`person` with their capabilities forgotten (the person's erase, at
+    every round); deleting an account deletes all of its notification data in the same transaction; a module the
+    registry no longer has loses its items and switches within a minute.
+  - *Logs* carry ids, kinds, states and statuses only: never a title, text, URL, token, key, secret or capability.
 
 ### Limits on calls into modules and on the views
 

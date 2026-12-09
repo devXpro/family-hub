@@ -64,7 +64,8 @@ type Params struct {
 	Caller  core.ModuleCaller
 	Modules core.ModuleRegistry
 	Log     *zap.Logger
-	Clock   core.Clock `optional:"true"`
+	Clock   core.Clock  `optional:"true"`
+	Hub     []HubEraser `group:"person_erasers"`
 }
 
 // Module provides *Eraser and *PersonEraser, and runs the PersonEraser's queue while the app runs. It needs
@@ -73,7 +74,8 @@ var Module = fx.Module("people",
 	fx.Provide(
 		func(p Params) *Eraser { return New(p.Store, p.Caller, p.Modules, p.Log.Named("people"), p.Clock) },
 		func(p Params) *PersonEraser {
-			return NewPersonEraser(p.Store, p.Caller, p.Modules, p.Log.Named("people"), p.Clock, PersonEraserOptions{})
+			return NewPersonEraser(p.Store, p.Caller, p.Modules, p.Log.Named("people"), p.Clock,
+				PersonEraserOptions{Hub: p.Hub})
 		},
 	),
 	fx.Invoke(func(lc fx.Lifecycle, e *PersonEraser) { lc.Append(fx.Hook{OnStart: e.OnStart, OnStop: e.OnStop}) }),

@@ -17,11 +17,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// SettingsKeyFile seals the secrets of the hub's settings at rest: today the alerts' Telegram bot token in
-// hub_settings. It lives in the hub's keys directory (data/hub/keys of the stack) and is made on the first
-// start: 32 random bytes in one PEM block, mode 0600. Like the other key files, a file that exists but cannot be read
-// as such stops the start; the hub never replaces it on its own. Losing it loses only the bot token: the hub makes a
-// new key, the stored token reads as not set, and the superadmin enters it again.
+// SettingsKeyFile seals the secrets of the hub's settings at rest: the alerts' Telegram bot token in hub_settings,
+// and the seal keys of the people's devices in notify_devices. It lives in the hub's keys directory (data/hub/keys of
+// the stack) and is made on the first start: 32 random bytes in one PEM block, mode 0600. Like the other key files, a
+// file that exists but cannot be read as such stops the start; the hub never replaces it on its own. Losing it loses
+// only the bot token and the devices' seal keys: the hub makes a new key, the stored token reads as not set, and the
+// superadmin enters it again; a device whose key does not open gets no pushes until the app registers it again.
 const SettingsKeyFile = "settings.key"
 
 const (
@@ -55,17 +56,23 @@ func NewSettingsKey(key []byte) (*SettingsKey, error) {
 }
 
 // seal returns plain sealed: sealedPrefix, then base64url of the nonce and the ciphertext.
-func (k *SettingsKey) seal(plain string) (string, error) {
+func (k *SettingsKey) seal(plain string) (string, error) { return k.sealFor(sealedAAD, plain) }
+
+// open returns the plain value of sealed; a value of another key, or a changed one, is an error.
+func (k *SettingsKey) open(sealed string) (string, error) { return k.openFor(sealedAAD, sealed) }
+
+// sealFor is seal bound to the associated data aad, which names the one field the value is sealed for.
+func (k *SettingsKey) sealFor(aad, plain string) (string, error) {
 	nonce := make([]byte, k.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", fmt.Errorf("store: seal: %w", err)
 	}
-	out := k.aead.Seal(nonce, nonce, []byte(plain), []byte(sealedAAD))
+	out := k.aead.Seal(nonce, nonce, []byte(plain), []byte(aad))
 	return sealedPrefix + base64.RawURLEncoding.EncodeToString(out), nil
 }
 
-// open returns the plain value of sealed; a value of another key, or a changed one, is an error.
-func (k *SettingsKey) open(sealed string) (string, error) {
+// openFor is open of a value sealed by sealFor with aad.
+func (k *SettingsKey) openFor(aad, sealed string) (string, error) {
 	raw, ok := strings.CutPrefix(sealed, sealedPrefix)
 	if !ok {
 		return "", errors.New("store: not a sealed value")
@@ -75,7 +82,7 @@ func (k *SettingsKey) open(sealed string) (string, error) {
 		return "", errors.New("store: not a sealed value")
 	}
 	n := k.aead.NonceSize()
-	plain, err := k.aead.Open(nil, b[:n], b[n:], []byte(sealedAAD))
+	plain, err := k.aead.Open(nil, b[:n], b[n:], []byte(aad))
 	if err != nil {
 		return "", errors.New("store: the sealed value does not open with this key")
 	}

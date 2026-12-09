@@ -24,11 +24,11 @@ Contents: [configuration](#configuration) · [devices](#devices) · [switches](#
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's base URL; `off` turns pushes off (every outbox item ends `refused`/`disabled`, the device API answers 409 `push_off`, discovery says `"push": false`). |
+| `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's base URL; `off` turns pushes off (every outbox item ends `refused`/`disabled`, registering a device and a test answer 409 `push_off` while listing, switching and deleting devices still work, discovery says `"push": false`). |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | `platform:bundle` pairs whose devices may register. |
 
 The hub signs its requests to the relay with an Ed25519 key of its own, made at the first start and kept in the data
-directory (`data/hub/push-relay.key`, 0600); it is never the key the hub signs module identities with. The relay keeps
+directory (`data/hub/keys/push-relay.key`, 0600); it is never the key the hub signs module identities with. The relay keeps
 no state about hubs, so a new key changes nothing but the hub's rate-limit bucket.
 
 The discovery document (`GET /.well-known/family-hub`) gains `"push": true` when the hub can send; the app offers
@@ -99,7 +99,8 @@ Any session of the person, the browser's too (the web lists and switches devices
 ### `POST /api/me/devices/{device}/test`
 
 `{"kind": "call"}` or `{"kind": "alert"}` → 202 `{"id": "<notification id>"}`: the hub itself sends a test call or
-alert to that device at once (`kind` `test` in the payload, no module). 5 per person in 10 minutes, then 429.
+alert to that device at once (`kind` `test` in the payload, no module), whatever its `ring`; an alert to a device
+without an alert token is 400 `invalid`. 5 per person in 10 minutes, then 429.
 
 ### The device's own updates
 
@@ -128,8 +129,9 @@ manifest's, and only a declared kind has its switch (`alert`, `call`). A switch 
 
 ### `PUT /api/me/notify/{module}`
 
-`{"alert": false}`, `{"call": true}` or both → 204. A kind the module does not declare → 400 `invalid`. The switch is
-the person's own: an item of a kind switched off ends `off` without being sent.
+`{"alert": false}`, `{"call": true}` or both → 204. A kind the module does not declare → 400 `invalid`; a module the
+viewer does not see, or one without `notify`, → 404 `not_found`. The switch is the person's own: an item of a kind
+switched off ends `off` without being sent.
 
 ## Delivery
 
@@ -200,7 +202,8 @@ refuses its key) stops the hub sending for 10 minutes; items fail as they expire
 ## Calls
 
 A call is `ringing` until it is `answered` or `declined` on one of the devices, or `missed` once `exp` plus 15 seconds
-pass. Each device of the call has its own capability, 32 random bytes in base64url without padding; the hub keeps its
+pass. Each device of the call has its own capability, 32 bytes in base64url without padding (an HMAC of the call and
+the device under a key derived from the hub's relay key, so a push sent again carries the same one); the hub keeps its
 sha256 until the call ends plus an hour.
 
 All three routes are public (no session: the device may be locked and the session gone) and under the hub's public

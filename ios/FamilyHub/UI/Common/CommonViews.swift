@@ -68,6 +68,8 @@ private struct ErrorAlertModifier: ViewModifier {
 /// The words for any error.
 enum ErrorWords {
     static func text(for error: (any Error)?) -> String {
+        // A module's refusal of a tab action is its own sentence for the person, shown as plain text.
+        if let refusal = (error as? HubError)?.refusal { return refusal }
         if let error = error as? HubError { return error.localizedText }
         return String(localized: L.errorGeneric)
     }

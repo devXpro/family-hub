@@ -1,0 +1,173 @@
+package notify
+
+import (
+	"context"
+	"time"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// Device is one install of the app (or of its watch app) for one person on this hub (docs/PUSH.md, "Devices").
+type Device struct {
+	ID         string // the app's own id for this hub, ^[A-Za-z0-9_-]{16,64}$
+	Account    core.AccountID
+	Person     core.PersonID
+	Platform   string // PlatformIOS or PlatformWatchOS
+	Bundle     string
+	Env        string // pushrelay.EnvProduction or EnvSandbox
+	VoIPToken  string // hex; a device always has one
+	AlertToken string // hex; ios only, optional
+	// SealKey is the device's key of sealed payloads. The store keeps it sealed with the hub's settings key; nil when
+	// it cannot be opened any more (a new settings key).
+	SealKey []byte
+	Name    string // DeviceIPhone or DeviceWatch
+	Ring    bool
+	// SecretHash is the sha256 of the device's secret (the credential of its own token updates).
+	SecretHash []byte
+	// CredentialID is the passkey the registering session signed in with; nil when the session did not say.
+	CredentialID []byte
+	CreatedAt    time.Time
+	LastUsedAt   time.Time
+}
+
+// Switch is a person's own switches of one module's kinds; nil is never set, which is on.
+type Switch struct {
+	Account core.AccountID
+	Person  core.PersonID
+	Module  core.ModuleID
+	Alert   *bool
+	Call    *bool
+}
+
+// States of an Item.
+const (
+	StatePending = "pending" // not sent yet, or sent again at NextAt
+	StateRinging = "ringing" // a call that rings on at least one device
+	StateDone    = "done"    // Result is final
+)
+
+// States of a target's push.
+const (
+	TargetPending = "pending" // to be sent (again)
+	TargetSent    = "sent"    // Apple accepted it
+	TargetDropped = "dropped" // the device or its token is gone
+	TargetFailed  = "failed"  // refused for good
+)
+
+// Item is one notification: a module's outbox item, or a test of the hub's own (Test, no Module).
+type Item struct {
+	ID       string        // the notification id, ntf_…: the payload's id and the call's id
+	Module   core.ModuleID // empty for a test
+	ItemID   string        // the module's id of the item; a test's is ID
+	Account  core.AccountID
+	Person   core.PersonID
+	Kind     string // contract.NotifyAlert or contract.NotifyCall
+	Test     bool
+	Device   string // a test's one device
+	Title    string
+	Subtitle string
+	Body     string
+	Speech   string
+	URL      string
+	Urgent   bool
+	RingFor  int // seconds; 0 is contract.ItemRingDefault
+	// CreatedAt is the module's; ExpiresAt is when the item stops being worth delivering; TakenAt is when the hub
+	// stored it.
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	TakenAt   time.Time
+	State     string
+	NextAt    time.Time // the next round, while State is not done
+	Attempts  int       // rounds that sent something
+	Targets   []Target
+	Call      *Call
+	Result    *Result
+	// ResultPending: the module has not taken the result yet (POST /hub/v1/notify/result).
+	ResultPending  bool
+	ResultNextAt   time.Time
+	ResultAttempts int
+	// CapsUntil is when the call's capabilities are forgotten; nil while it rings, or when there is none.
+	CapsUntil *time.Time
+	// ForgetAt is when the store forgets the item, its id included.
+	ForgetAt time.Time
+	// Version counts the item's writes: UpdateItem writes only over the version it read.
+	Version int
+}
+
+// Target is one device of an item.
+type Target struct {
+	Device  string
+	Name    string // the device's kind, for the result of a call answered on it
+	Status  string
+	CapHash []byte // calls: the sha256 of the device's capability
+}
+
+// States of a Call; the final ones are the results of the same names.
+const (
+	CallRinging  = "ringing"
+	CallAnswered = contract.ResultAnswered
+	CallDeclined = contract.ResultDeclined
+	CallMissed   = contract.ResultMissed
+)
+
+// Call is the state of a call (docs/PUSH.md, "Calls").
+type Call struct {
+	T0      time.Time // when the hub first sent it
+	Exp     time.Time // when it stops ringing
+	State   string
+	By      string // the kind of device it was answered or declined on
+	EndedAt *time.Time
+}
+
+// Result is what became of an item (contract.NotifyResult).
+type Result struct {
+	State  string
+	Reason string
+	Device string
+	At     time.Time
+}
+
+// Store keeps the devices, the switches and the items. Lookups of something missing are core.ErrNotFound.
+type Store interface {
+	// PutDevice inserts or replaces the device d.ID.
+	PutDevice(ctx context.Context, d Device) error
+	GetDevice(ctx context.Context, id string) (Device, error)
+	// ListDevices returns person p's devices, the oldest first.
+	ListDevices(ctx context.Context, p core.PersonID) ([]Device, error)
+	// DeleteDevice deletes a device; a missing one is core.ErrNotFound.
+	DeleteDevice(ctx context.Context, id string) error
+	// DeleteDevicesWithToken deletes every device but except whose VoIP or alert token is token, and returns their ids.
+	DeleteDevicesWithToken(ctx context.Context, token, except string) ([]string, error)
+	// TouchDevice sets a device's LastUsedAt; a missing one is not an error.
+	TouchDevice(ctx context.Context, id string, at time.Time) error
+	// ClearAlertToken drops a device's alert token; a missing one is not an error.
+	ClearAlertToken(ctx context.Context, id string) error
+
+	// ListSwitches returns person p's switches in account a.
+	ListSwitches(ctx context.Context, a core.AccountID, p core.PersonID) ([]Switch, error)
+	// PutSwitch inserts or replaces the switch of (s.Account, s.Person, s.Module).
+	PutSwitch(ctx context.Context, s Switch) error
+
+	// InsertItem stores a new item; core.ErrConflict when its (Module, ItemID) is taken.
+	InsertItem(ctx context.Context, it Item) error
+	GetItem(ctx context.Context, id string) (Item, error)
+	// UpdateItem replaces the item it.ID if its stored Version is it.Version, and stores Version+1; another version, or
+	// an item that is gone, is core.ErrConflict.
+	UpdateItem(ctx context.Context, it Item) error
+	// ListDue returns at most limit items that are not done and whose NextAt is not after now, the oldest NextAt first.
+	ListDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
+	// ListResultsDue returns at most limit items whose result is pending and due at now, the oldest first.
+	ListResultsDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
+	// ListOpen returns the items of person p of account a that are not done.
+	ListOpen(ctx context.Context, a core.AccountID, p core.PersonID) ([]Item, error)
+	// PurgeCaps forgets the capabilities of the calls whose CapsUntil is before now.
+	PurgeCaps(ctx context.Context, now time.Time) error
+
+	// DropPerson deletes person p's devices and switches (p of account a).
+	DropPerson(ctx context.Context, a core.AccountID, p core.PersonID) error
+	// DropModule deletes module m's items and switches.
+	DropModule(ctx context.Context, m core.ModuleID) error
+	// ModuleIDs returns the modules the store holds items or switches of.
+	ModuleIDs(ctx context.Context) ([]core.ModuleID, error)
+}

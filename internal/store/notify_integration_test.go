@@ -1,0 +1,284 @@
+//go:build integration
+
+package store_test
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+func testDevice(id string, a core.AccountID, p core.PersonID, voip string, at time.Time) notify.Device {
+	return notify.Device{ID: id, Account: a, Person: p, Platform: notify.PlatformIOS, Bundle: "com.example.app",
+		Env: "production", VoIPToken: voip, AlertToken: "", SealKey: bytes.Repeat([]byte{0x5a}, 32),
+		Name: notify.DeviceIPhone, Ring: true, SecretHash: hash("secret-" + id), CredentialID: []byte("cred-" + id),
+		CreatedAt: at, LastUsedAt: at}
+}
+
+// rawDoc returns the document id of collection coll of database db as stored.
+func rawDoc(t *testing.T, db, coll, id string) bson.M {
+	t.Helper()
+	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Disconnect(ctx) })
+	var doc bson.M
+	require.NoError(t, client.Database(db).Collection(coll).FindOne(ctx, bson.D{{Key: "_id", Value: id}}).Decode(&doc))
+	return doc
+}
+
+func TestNotifyDevices(t *testing.T) {
+	s, db := newStoreDB(t)
+	n := s.Notify()
+	now := ms()
+	d1 := testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)
+	d2 := testDevice("dAlice-Watch-0000001", "acc_a", "per_alice", "aa02", now.Add(time.Second))
+	d2.Platform, d2.Name, d2.Ring = notify.PlatformWatchOS, notify.DeviceWatch, false
+	d3 := testDevice("dBella-iPhone-000002", "acc_a", "per_bella", "bb01", now)
+	d3.AlertToken = "bb02"
+	for _, d := range []notify.Device{d1, d2, d3} {
+		require.NoError(t, n.PutDevice(ctx, d))
+	}
+
+	got, err := n.GetDevice(ctx, d1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d1, got)
+	list, err := n.ListDevices(ctx, "per_alice")
+	require.NoError(t, err)
+	assert.Equal(t, []notify.Device{d1, d2}, list, "oldest first")
+
+	// The seal key is stored sealed only, bound to its device.
+	raw := rawDoc(t, db, "notify_devices", d1.ID)
+	sealed, _ := raw["seal_key"].(string)
+	assert.True(t, len(sealed) > 3 && sealed[:3] == "v1.", "sealed: %q", sealed)
+	assert.NotContains(t, sealed, "WlpaWlpa", "no base64 of the key bytes")
+	other := reopen(t, db, 9).Notify()
+	got, err = other.GetDevice(ctx, d1.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.SealKey, "another settings key does not open it")
+	assert.Equal(t, d1.VoIPToken, got.VoIPToken)
+
+	// Touch, clear the alert token, delete holders of a token.
+	later := now.Add(time.Minute)
+	require.NoError(t, n.TouchDevice(ctx, d3.ID, later))
+	require.NoError(t, n.ClearAlertToken(ctx, d3.ID))
+	require.NoError(t, n.TouchDevice(ctx, "dNobody-0000000000", later), "a missing device is fine")
+	got, err = n.GetDevice(ctx, d3.ID)
+	require.NoError(t, err)
+	assert.Equal(t, later, got.LastUsedAt)
+	assert.Empty(t, got.AlertToken)
+
+	gone, err := n.DeleteDevicesWithToken(ctx, "aa02", "dNew-device-000000001")
+	require.NoError(t, err)
+	assert.Equal(t, []string{d2.ID}, gone)
+	gone, err = n.DeleteDevicesWithToken(ctx, "aa01", d1.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gone, "the device itself is not its own holder")
+
+	require.NoError(t, n.DeleteDevice(ctx, d1.ID))
+	assert.ErrorIs(t, n.DeleteDevice(ctx, d1.ID), core.ErrNotFound)
+	_, err = n.GetDevice(ctx, d1.ID)
+	assert.ErrorIs(t, err, core.ErrNotFound)
+}
+
+func TestNotifySwitches(t *testing.T) {
+	n := newStore(t).Notify()
+	off, on := false, true
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "notes", Call: &off}))
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "hello", Alert: &on}))
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_bella", Module: "notes", Alert: &off}))
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "notes", Call: &off,
+		Alert: &off}))
+	list, err := n.ListSwitches(ctx, "acc_a", "per_alice")
+	require.NoError(t, err)
+	assert.Equal(t, []notify.Switch{
+		{Account: "acc_a", Person: "per_alice", Module: "hello", Alert: &on},
+		{Account: "acc_a", Person: "per_alice", Module: "notes", Alert: &off, Call: &off},
+	}, list)
+}
+
+func testItem(id, module, itemID string, now time.Time) notify.Item {
+	return notify.Item{ID: id, Module: core.ModuleID(module), ItemID: itemID, Account: "acc_a", Person: "per_alice",
+		Kind: contract.NotifyAlert, Title: "Hello", CreatedAt: now, ExpiresAt: now.Add(time.Hour), TakenAt: now,
+		State: notify.StatePending, NextAt: now, ForgetAt: now.Add(7 * 24 * time.Hour)}
+}
+
+func TestNotifyItems(t *testing.T) {
+	n := newStore(t).Notify()
+	now := ms()
+
+	a := testItem("ntf_aaaaaaaaaaaaaaaa", "notes", "r1", now)
+	require.NoError(t, n.InsertItem(ctx, a))
+	assert.ErrorIs(t, n.InsertItem(ctx, testItem("ntf_bbbbbbbbbbbbbbbb", "notes", "r1", now)), core.ErrConflict,
+		"the module's id is taken")
+	require.NoError(t, n.InsertItem(ctx, testItem("ntf_cccccccccccccccc", "hello", "r1", now.Add(time.Second))),
+		"another module may use the same id")
+	got, err := n.GetItem(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, a, got)
+
+	// Versions: a write over a stale version is a conflict, as is one of an item that is gone.
+	got.State, got.Attempts = notify.StateRinging, 1
+	exp := now.Add(45 * time.Second)
+	got.Call = &notify.Call{T0: now, Exp: exp, State: notify.CallRinging}
+	got.Targets = []notify.Target{{Device: "dAlice-iPhone-000001", Name: notify.DeviceIPhone,
+		Status: notify.TargetSent, CapHash: hash("cap")}}
+	got.NextAt = exp
+	require.NoError(t, n.UpdateItem(ctx, got))
+	assert.ErrorIs(t, n.UpdateItem(ctx, got), core.ErrConflict)
+	ghost := got
+	ghost.ID = "ntf_zzzzzzzzzzzzzzzz"
+	assert.ErrorIs(t, n.UpdateItem(ctx, ghost), core.ErrConflict)
+	cur, err := n.GetItem(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, cur.Version)
+	got.Version = 1
+	assert.Equal(t, got, cur)
+
+	due, err := n.ListDue(ctx, now, 10)
+	require.NoError(t, err)
+	require.Len(t, due, 0, "the call is due at its end, the other item a second later")
+	due, err = n.ListDue(ctx, exp, 10)
+	require.NoError(t, err)
+	require.Len(t, due, 2)
+	assert.Equal(t, "ntf_cccccccccccccccc", due[0].ID, "the earliest first")
+	open, err := n.ListOpen(ctx, "acc_a", "per_alice")
+	require.NoError(t, err)
+	assert.Len(t, open, 2)
+
+	// Done, with a result pending, and capabilities until an hour after the end.
+	end := exp.Add(15 * time.Second)
+	until := end.Add(time.Hour)
+	cur.State, cur.Result = notify.StateDone, &notify.Result{State: contract.ResultMissed, At: end}
+	cur.ResultPending, cur.ResultNextAt, cur.CapsUntil = true, end, &until
+	cur.Call.State, cur.Call.EndedAt = notify.CallMissed, &end
+	require.NoError(t, n.UpdateItem(ctx, cur))
+	due, err = n.ListDue(ctx, until, 10)
+	require.NoError(t, err)
+	assert.Len(t, due, 1, "a done item is never due")
+	results, err := n.ListResultsDue(ctx, end, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, contract.ResultMissed, results[0].Result.State)
+	open, err = n.ListOpen(ctx, "acc_a", "per_alice")
+	require.NoError(t, err)
+	assert.Len(t, open, 1)
+
+	require.NoError(t, n.PurgeCaps(ctx, until))
+	kept, err := n.GetItem(ctx, a.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, kept.Targets[0].CapHash, "kept until the hour has passed")
+	require.NoError(t, n.PurgeCaps(ctx, until.Add(time.Millisecond)))
+	purged, err := n.GetItem(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Nil(t, purged.Targets[0].CapHash)
+	assert.Nil(t, purged.CapsUntil)
+	assert.Equal(t, kept.Version+1, purged.Version, "a purge is a write: a round that read before loses")
+
+	ids, err := n.ModuleIDs(ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []core.ModuleID{"notes", "hello"}, ids)
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "notes"}))
+	require.NoError(t, n.DropModule(ctx, "notes"))
+	_, err = n.GetItem(ctx, a.ID)
+	assert.ErrorIs(t, err, core.ErrNotFound)
+	sws, err := n.ListSwitches(ctx, "acc_a", "per_alice")
+	require.NoError(t, err)
+	assert.Empty(t, sws)
+	ids, err = n.ModuleIDs(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []core.ModuleID{"hello"}, ids)
+}
+
+func TestNotifyIndexes(t *testing.T) {
+	_, dbName := newStoreDB(t)
+	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Disconnect(ctx) })
+	specs, err := client.Database(dbName).Collection("notify_items").Indexes().ListSpecifications(ctx)
+	require.NoError(t, err)
+	byName := map[string]bool{}
+	for _, sp := range specs {
+		byName[sp.Name] = true
+		switch sp.Name {
+		case "module_id_1_item_id_1":
+			require.NotNil(t, sp.Unique)
+			assert.True(t, *sp.Unique)
+		case "forget_at_1":
+			require.NotNil(t, sp.ExpireAfterSeconds)
+			assert.EqualValues(t, 0, *sp.ExpireAfterSeconds)
+		}
+	}
+	assert.True(t, byName["module_id_1_item_id_1"] && byName["forget_at_1"] && byName["state_1_next_at_1"], "%v",
+		byName)
+}
+
+// TestNotifyCascades: deleting a person drops their devices and switches; deleting an account drops everything of
+// it in the notification service, and nothing of another account.
+func TestNotifyCascades(t *testing.T) {
+	s := newStore(t)
+	n := s.Notify()
+	now := ms()
+	doomed := seedAccount(t, s, "Doomed")
+	kept := seedAccount(t, s, "Kept")
+	alice := seedPerson(t, s, doomed.ID, "Alice", false)
+	bella := seedPerson(t, s, kept.ID, "Bella", false)
+	carlos := seedPerson(t, s, kept.ID, "Carlos", false)
+	for i, p := range []core.Person{alice, bella, carlos} {
+		id := "dDevice-of-person-" + string(rune('a'+i))
+		require.NoError(t, n.PutDevice(ctx, testDevice(id, p.AccountID, p.ID, "cc0"+string(rune('1'+i)), now)))
+		require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: p.AccountID, Person: p.ID, Module: "notes"}))
+		it := testItem("ntf_"+string(rune('a'+i))+"aaaaaaaaaaaaaaa", "notes", "r"+string(rune('1'+i)), now)
+		it.Account, it.Person = p.AccountID, p.ID
+		require.NoError(t, n.InsertItem(ctx, it))
+	}
+	count := func(p core.Person) (devices, switches, items int) {
+		d, err := n.ListDevices(ctx, p.ID)
+		require.NoError(t, err)
+		sw, err := n.ListSwitches(ctx, p.AccountID, p.ID)
+		require.NoError(t, err)
+		it, err := n.ListOpen(ctx, p.AccountID, p.ID)
+		require.NoError(t, err)
+		return len(d), len(sw), len(it)
+	}
+
+	require.NoError(t, s.People().Delete(ctx, carlos.ID))
+	d, sw, it := count(carlos)
+	assert.Equal(t, []int{0, 0, 1}, []int{d, sw, it}, "a removed person's items wait for the erase to end them")
+	d, sw, it = count(bella)
+	assert.Equal(t, []int{1, 1, 1}, []int{d, sw, it}, "the other person keeps hers")
+
+	require.NoError(t, s.Accounts().Delete(ctx, doomed.ID))
+	d, sw, it = count(alice)
+	assert.Equal(t, []int{0, 0, 0}, []int{d, sw, it})
+	d, sw, it = count(bella)
+	assert.Equal(t, []int{1, 1, 1}, []int{d, sw, it})
+}
+
+// TestNotifyDropPerson: DropPerson deletes only that person's devices and switches.
+func TestNotifyDropPerson(t *testing.T) {
+	n := newStore(t).Notify()
+	now := ms()
+	require.NoError(t, n.PutDevice(ctx, testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)))
+	require.NoError(t, n.PutDevice(ctx, testDevice("dBella-iPhone-000002", "acc_a", "per_bella", "bb01", now)))
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "notes"}))
+	require.NoError(t, n.DropPerson(ctx, "acc_a", "per_alice"))
+	list, err := n.ListDevices(ctx, "per_alice")
+	require.NoError(t, err)
+	assert.Empty(t, list)
+	sws, err := n.ListSwitches(ctx, "acc_a", "per_alice")
+	require.NoError(t, err)
+	assert.Empty(t, sws)
+	list, err = n.ListDevices(ctx, "per_bella")
+	require.NoError(t, err)
+	assert.Len(t, list, 1)
+}

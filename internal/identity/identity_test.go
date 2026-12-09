@@ -370,6 +370,12 @@ func TestSignRefusesClaimsAModuleWouldReject(t *testing.T) {
 		{"a public token not the hub's", func(c *contract.IdentityClaims) {
 			c.Scope, c.Subject, c.Account = contract.ScopePublic, "", ""
 		}},
+		{"an outbox token naming a person", func(c *contract.IdentityClaims) {
+			c.Scope, c.Client, c.Account, c.Name, c.Role = contract.ScopeOutbox, contract.ClientHub, "", "", ""
+		}},
+		{"an outbox token not the hub's", func(c *contract.IdentityClaims) {
+			c.Scope, c.Subject, c.Account, c.Name, c.Role = contract.ScopeOutbox, "", "", "", ""
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -391,6 +397,10 @@ func TestSignAppAndPublicTokens(t *testing.T) {
 	c.Scope, c.Client, c.Subject, c.Account, c.Name, c.Role = contract.ScopePublic, contract.ClientHub, "", "", "", ""
 	_, err = k.Sign(c)
 	require.NoError(t, err)
+	c = sampleClaims()
+	c.Scope, c.Client, c.Subject, c.Account, c.Name, c.Role = contract.ScopeOutbox, contract.ClientHub, "", "", "", ""
+	_, err = k.Sign(c)
+	require.NoError(t, err, "an outbox call names nobody")
 }
 
 func TestRotateKeepsTheOldKeyForTheOverlap(t *testing.T) {

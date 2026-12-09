@@ -283,3 +283,41 @@ func TestPersonEraseDropsTheirPersonSetups(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, mods)
 }
+
+// hubEraser records the hub's own erases of a person and fails while err is set.
+type hubEraser struct {
+	mu    sync.Mutex
+	calls []string
+	err   error
+}
+
+func (h *hubEraser) ErasePerson(_ context.Context, a core.AccountID, p core.PersonID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, string(a)+" "+string(p))
+	return h.err
+}
+
+// TestPersonEraseRunsTheHubsOwnErase: every round erases the hub's own data of the person first; while that fails,
+// no module is asked and the erase stays queued.
+func TestPersonEraseRunsTheHubsOwnErase(t *testing.T) {
+	e := newEraseEnv(t)
+	hub := &hubEraser{err: errors.New("store down")}
+	e.pe = people.NewPersonEraser(e.st, e.caller, e.mods, nil, e.clk.now,
+		people.PersonEraserOptions{Hub: []people.HubEraser{hub}})
+	acc, owner := e.account(t, "A")
+	guest := e.member(t, acc.ID)
+	e.switchRow(t, acc.ID, "rem", true, true)
+	require.NoError(t, e.svc.RemoveMember(t.Context(), acc.ID, guest.ID, owner.ID, ""))
+
+	require.Error(t, e.pe.Run(t.Context()))
+	assert.Empty(t, e.personCalls(), "the modules wait for the hub's own erase")
+	_, err := e.st.PersonErases().Get(t.Context(), guest.ID)
+	require.NoError(t, err, "still queued")
+
+	hub.err = nil
+	require.NoError(t, e.pe.Run(t.Context()))
+	assert.Equal(t, []string{"rem " + string(acc.ID) + " " + string(guest.ID)}, e.personCalls())
+	assert.Equal(t, []string{string(acc.ID) + " " + string(guest.ID), string(acc.ID) + " " + string(guest.ID)},
+		hub.calls)
+}
