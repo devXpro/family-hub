@@ -27,6 +27,6 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    { name: 'smoke', testMatch: /smoke\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } } },
+    { name: 'smoke', testMatch: /(smoke|tabs)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } } },
   ],
 })
