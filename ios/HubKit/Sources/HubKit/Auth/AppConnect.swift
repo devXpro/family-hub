@@ -9,9 +9,10 @@ import Security
 /// The steps, as the app runs them:
 /// 1. `AppConnectPKCE.make()`: a verifier, its challenge and a state.
 /// 2. `AppConnect.sheetURL(...)`: the URL the `ASWebAuthenticationSession` opens.
-/// 3. `AppConnectCallback(url:appScheme:expecting:)`: the sheet's callback, strictly parsed, its state checked.
+/// 3. `AppConnectCallback(url:appScheme:expecting:issuer:)`: the sheet's callback, strictly parsed, its state and its
+///    issuer (the origin the sheet was opened on, RFC 9207) checked.
 /// 4. `HubAPI.exchangeAppConnect(code:verifier:)`: the code and verifier for a device-link token, redeemed as any
-///    device link (`registerBegin`, then `AppAuthenticator.register(... verification: .appConnectGrant)`).
+///    device link (`registerBegin`, then `AppAuthenticator.register(options:grant:)`).
 public enum AppConnect {
     /// The sheet's URL for a person who has an account: `<origin>/connect-app#c=<challenge>&s=<state>`. The values
     /// travel in the fragment, so no proxy log or `Referer` holds them.
@@ -105,13 +106,27 @@ public enum AppConnectError: Error, Equatable, Sendable {
     case noRandomness
 }
 
-/// What the sheet's callback says: `<scheme>://connect?code=<43>&state=<s>` or
-/// `<scheme>://connect?error=cancelled&state=<s>`. Parsing is strict and the state is checked in the same step.
+/// What the sheet's callback says: `<scheme>://connect?code=<43>&state=<s>&iss=<origin>` or
+/// `<scheme>://connect?error=cancelled&state=<s>&iss=<origin>`. Parsing is strict, and the state and the issuer are
+/// checked in the same step.
+///
+/// The issuer is the origin of the page that sent the callback (RFC 9207). The sheet completes on a navigation to the
+/// app's scheme from **any** page it shows, so a hostile hub can bounce it to the person's real hub and wait for the
+/// real hub's code: without the issuer the app would hand that code and its verifier to the hostile hub. The page says
+/// who it is from its own `window.location.origin`, and the app refuses a callback that is not from the hub it opened.
 public enum AppConnectCallback: Sendable, Hashable {
-    /// The person approved: the one-time code, to exchange together with the verifier.
-    case approved(code: Code)
+    /// The person approved: the one-time code, to exchange together with the verifier. `issuer` is the hub that
+    /// issued it, equal to the hub the sheet was opened on.
+    case approved(code: Code, issuer: HubOrigin)
     /// The person tapped Cancel on the page: go back quietly.
-    case cancelled
+    case cancelled(issuer: HubOrigin)
+
+    /// The origin the callback names as its issuer, already checked against the hub the sheet was opened on.
+    public var issuer: HubOrigin {
+        switch self {
+        case .approved(_, let issuer), .cancelled(let issuer): issuer
+        }
+    }
 
     /// A one-time code: 43 base64url characters. A secret: its description is redacted; send `value` only to
     /// `HubAPI.exchangeAppConnect`.
@@ -128,30 +143,40 @@ public enum AppConnectCallback: Sendable, Hashable {
     public enum ParseError: Error, Equatable, Sendable {
         /// Not the app's scheme, not host `connect`, not an empty path, or carrying a fragment, user info or a port.
         case notAConnectCallback
-        /// Not exactly `code` and `state`, or `error` and `state`; or a name twice.
+        /// Not exactly `code`, `state` and `iss`, or `error`, `state` and `iss`; or a name twice.
         case badParameters
         /// `code` is not 43 base64url characters.
         case badCode
         /// `state` is not 16 to 64 base64url characters.
         case badState
+        /// `iss` is not an `https` origin as `HubOrigin` reads it (percent-encoded once).
+        case badIssuer
         /// `error` is something other than `cancelled`.
         case unknownError
         /// The callback's state is not the one this attempt made: not ours, so nothing in it is used.
         case stateMismatch
+        /// The callback comes from another origin than the hub the sheet was opened on: a mix-up, so nothing in it is
+        /// used.
+        case issuerMismatch
     }
 
-    /// Parses `url` and checks its state against `expecting` (the state this attempt made), in this order: the shape,
-    /// then the state. Either way a refused callback gives nothing to use.
+    /// Parses `url`, then checks its state against `expecting` (the state this attempt made) and its issuer against
+    /// `issuer` (the hub the sheet was opened on), in this order: the shape, the state, the issuer. Either way a
+    /// refused callback gives nothing to use.
     ///
-    /// - Parameter appScheme: the app's custom URL scheme, without `://`.
-    public init(url: URL, appScheme: String, expecting state: String) throws(ParseError) {
+    /// - Parameters:
+    ///   - appScheme: the app's custom URL scheme, without `://`.
+    ///   - state: the state this attempt made.
+    ///   - issuer: the origin the sheet was opened on.
+    public init(url: URL, appScheme: String, expecting state: String, issuer: HubOrigin) throws(ParseError) {
         let parsed = try Self.parse(url.absoluteString, appScheme: appScheme)
         guard Self.sameState(parsed.state, state) else { throw .stateMismatch }
+        guard parsed.callback.issuer == issuer else { throw .issuerMismatch }
         self = parsed.callback
     }
 
-    /// Parses `url` without a state check. The caller must check the returned state (`init(url:appScheme:expecting:)`
-    /// does both).
+    /// Parses `url` without a state or issuer check. The caller must check the returned state and the callback's
+    /// `issuer` (`init(url:appScheme:expecting:issuer:)` does both).
     public static func parse(url: URL, appScheme: String) throws(ParseError) -> (callback: AppConnectCallback,
                                                                                   state: String) {
         try parse(url.absoluteString, appScheme: appScheme)
@@ -180,19 +205,25 @@ public enum AppConnectCallback: Sendable, Hashable {
             guard let equals = pair.firstIndex(of: LinkASCII.equals) else { throw .badParameters }
             let name = String(decoding: pair[..<equals], as: UTF8.self)
             let value = String(decoding: pair[(equals + 1)...], as: UTF8.self)
-            guard ["code", "state", "error"].contains(name), values[name] == nil else { throw .badParameters }
+            guard ["code", "state", "error", "iss"].contains(name), values[name] == nil else { throw .badParameters }
             values[name] = value
         }
-        guard values.count == 2, let state = values["state"] else { throw .badParameters }
+        guard values.count == 3, let state = values["state"], let rawIssuer = values["iss"] else {
+            throw .badParameters
+        }
         guard AppConnectPKCE.isBase64URL(state, length: 16...64) else { throw .badState }
+        // The page percent-encodes its origin once; the rest is `HubLink.origin`'s strict reading of it.
+        guard let decoded = rawIssuer.removingPercentEncoding, let issuer = try? HubLink.origin(decoded) else {
+            throw .badIssuer
+        }
         if let code = values["code"] {
             guard AppConnectPKCE.isBase64URL(code, length: AppConnectPKCE.valueLength...AppConnectPKCE.valueLength)
             else { throw .badCode }
-            return (.approved(code: Code(value: code)), state)
+            return (.approved(code: Code(value: code), issuer: issuer), state)
         }
         guard let error = values["error"] else { throw .badParameters }
         guard error == "cancelled" else { throw .unknownError }
-        return (.cancelled, state)
+        return (.cancelled(issuer: issuer), state)
     }
 
     /// A comparison that does not stop at the first difference.
@@ -204,21 +235,36 @@ public enum AppConnectCallback: Sendable, Hashable {
 }
 
 /// `POST /api/auth/app-connect/token`: a device-link token, from the callback's code and the verifier.
-public struct AppConnectToken: Sendable, Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible,
+///
+/// It is also the proof that a registration may skip the app's own Face ID prompt (`AppAuthenticator.register(options:
+/// grant:)`): the person used a passkey on the hub's page for exactly this token. So it cannot be made from outside
+/// HubKit: no public initializer, and no `Decodable` conformance either (anyone could decode one from a string).
+/// Only `HubClient` (from the hub's answer) and `FakeHub` make one.
+public struct AppConnectToken: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable {
     /// The device-link token (43 base64url characters): redeem it as any device link. A secret.
-    public var token: String
+    public let token: String
     /// When the token stops working (10 minutes after the exchange).
-    public var expiresAt: Date
+    public let expiresAt: Date
 
-    enum CodingKeys: String, CodingKey {
-        case token
-        case expiresAt = "expires_at"
+    /// The hub's answer, as `HubClient` decodes it.
+    struct Wire: Decodable {
+        let token: String
+        let expiresAt: Date
+
+        enum CodingKeys: String, CodingKey {
+            case token
+            case expiresAt = "expires_at"
+        }
     }
 
-    public init(token: String, expiresAt: Date) {
+    init(token: String, expiresAt: Date) {
         self.token = token
         self.expiresAt = expiresAt
+    }
+
+    init(_ wire: Wire) {
+        self.init(token: wire.token, expiresAt: wire.expiresAt)
     }
 
     public var description: String { "AppConnectToken(redacted)" }

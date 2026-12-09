@@ -103,13 +103,16 @@ struct AppConnectFlowTests {
 
     // MARK: AppAuthenticator
 
-    @Test func theGrantRegistersWithoutAPrompt() async throws {
+    /// What `HubAPI.exchangeAppConnect` answers. Only HubKit can make one: this is the one place a test does.
+    static let grant = AppConnectToken(token: String(repeating: "T", count: 43),
+                                       expiresAt: Date(timeIntervalSince1970: 1_800_000_600))
+
+    @Test func theGrantRegistersWithoutAPrompt() throws {
         let log = AuthTestLog()
         let store = AuthTestKeyStore(log: log)
         let verifier = AuthTestVerifier(log: log)
         let authenticator = try AuthTestVector.authenticator(store: store, verifier: verifier)
-        let registration = try await authenticator.register(options: AppAuthenticatorTests.options(), reason: "Connect",
-                                                            verification: .appConnectGrant)
+        let registration = try authenticator.register(options: AppAuthenticatorTests.options(), grant: Self.grant)
         #expect(verifier.reasons.isEmpty)
         #expect(log.all == ["add"])
         #expect(registration.key.isPending)
@@ -120,24 +123,52 @@ struct AppConnectFlowTests {
         #expect(attestation.range(of: Data([0x45])) != nil) // flags 0x01 | 0x04 | 0x40
     }
 
-    @Test func everyOtherRegistrationStillAsks() async throws {
-        let log = AuthTestLog()
-        let verifier = AuthTestVerifier(log: log)
-        let authenticator = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log), verifier: verifier)
-        _ = try await authenticator.register(options: AppAuthenticatorTests.options(), reason: "Default")
-        let second = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log), verifier: verifier)
-        _ = try await second.register(options: AppAuthenticatorTests.options(), reason: "Explicit",
-                                      verification: .deviceOwner)
-        #expect(verifier.reasons == ["Default", "Explicit"])
+    @Test func theGrantRegistrationKeepsEveryRefusalOfTheOrdinaryOne() throws {
+        for (name, change, expected) in [
+            ("another RP", { (o: inout [String: Any]) in o["rp"] = ["name": "Evil", "id": "evil.example.net"] },
+             PasskeyError.wrongRelyingParty),
+            ("no ES256", { o in o["pubKeyCredParams"] = [["type": "public-key", "alg": -257]] },
+             .unsupportedAlgorithm),
+            ("no challenge", { o in o["challenge"] = nil }, .invalidOptions),
+        ] as [(String, (inout [String: Any]) -> Void, PasskeyError)] {
+            let log = AuthTestLog()
+            let authenticator = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log),
+                                                                 verifier: AuthTestVerifier(log: log))
+            #expect(throws: expected, "\(name)") {
+                try authenticator.register(options: AuthTestVector.creationOptions(change), grant: Self.grant)
+            }
+            #expect(log.all.isEmpty, "\(name): nothing kept")
+        }
     }
 
-    @Test func aFailedPromptStillStopsADeviceOwnerRegistration() async throws {
+    @Test func aGrantCannotRegisterTheSameKeyTwice() throws {
+        let authenticator = try AuthTestVector.authenticator(store: InMemoryAppKeyStore())
+        let first = try authenticator.register(options: AppAuthenticatorTests.options(), grant: Self.grant)
+        try authenticator.commit(first.key)
+        let excluding = AuthTestVector.creationOptions { o in
+            o["excludeCredentials"] = [["type": "public-key", "id": WebAuthnWire.base64URL(first.key.credentialID)]]
+        }
+        #expect(throws: PasskeyError.alreadyRegistered) {
+            try authenticator.register(options: excluding, grant: Self.grant)
+        }
+    }
+
+    @Test func everyOrdinaryRegistrationStillAsks() async throws {
+        let log = AuthTestLog()
+        let verifier = AuthTestVerifier(log: log)
+        let first = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log), verifier: verifier)
+        _ = try first.register(options: AppAuthenticatorTests.options(), grant: Self.grant)
+        let second = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log), verifier: verifier)
+        _ = try await second.register(options: AppAuthenticatorTests.options(), reason: "Ordinary")
+        #expect(verifier.reasons == ["Ordinary"], "only the registration without a grant asks")
+    }
+
+    @Test func aFailedPromptStillStopsAnOrdinaryRegistration() async throws {
         let store = AuthTestKeyStore()
         let authenticator = try AuthTestVector.authenticator(store: store,
                                                              verifier: AuthTestVerifier(failing: .cancelled))
         await #expect(throws: PasskeyError.cancelled) {
-            _ = try await authenticator.register(options: AppAuthenticatorTests.options(), reason: "Connect",
-                                                 verification: .deviceOwner)
+            _ = try await authenticator.register(options: AppAuthenticatorTests.options(), reason: "Connect")
         }
         #expect(store.keys(rpID: AuthTestVector.rpID).isEmpty)
     }
@@ -146,12 +177,40 @@ struct AppConnectFlowTests {
         let log = AuthTestLog()
         let verifier = AuthTestVerifier(log: log)
         let authenticator = try AuthTestVector.authenticator(store: AuthTestKeyStore(log: log), verifier: verifier)
-        let registration = try await authenticator.register(options: AppAuthenticatorTests.options(), reason: "Connect",
-                                                            verification: .appConnectGrant)
+        let registration = try authenticator.register(options: AppAuthenticatorTests.options(), grant: Self.grant)
         try authenticator.commit(registration.key)
         #expect(verifier.reasons.isEmpty)
         _ = try await authenticator.assert(options: AuthTestVector.requestOptions(), reason: "Sign in")
         #expect(verifier.reasons == ["Sign in"]) // every later use of the key asks
+    }
+
+    @Test func aGrantCannotBeDecodedOrEncodedFromOutside() {
+        // The grant is the proof for the prompt-less registration, so no conformance may let a string become one.
+        let type: Any.Type = AppConnectToken.self
+        #expect(!(type is Decodable.Type))
+        #expect(!(type is Encodable.Type))
+    }
+
+    @Test func onlyTheHubsExchangeMakesAGrant() async throws {
+        // What HubClient answers decodes into a grant (through its internal wire type), and so does FakeHub's.
+        let (c, _) = client { _, _ in
+            .answer(.json(200, #"{"token":"\#(String(repeating: "T", count: 43))","expires_at":"2026-12-09T10:10:00Z"}"#))
+        }
+        let fromClient = try await c.exchangeAppConnect(code: AppConnectTests.code, verifier: verifier)
+        let hub = FakeHub(scenario: .signedOut, conditions: .init(appConnect: true))
+        let pkce = try newPKCE()
+        let issued = try await hub.issueAppConnectGrant(challenge: pkce.challenge, person: "per_alice")
+        let fromFake = try await hub.exchangeAppConnect(code: issued, verifier: pkce.verifier)
+        for grant in [fromClient, fromFake] {
+            let authenticator = try AuthTestVector.authenticator(store: InMemoryAppKeyStore())
+            _ = try authenticator.register(options: AppAuthenticatorTests.options(), grant: grant)
+        }
+    }
+
+    @Test func aGrantIsNeverPrinted() {
+        #expect(!"\(Self.grant)".contains(Self.grant.token) && !String(reflecting: Self.grant).contains(Self.grant.token))
+        #expect(!String(describing: Mirror(reflecting: Self.grant).children.map { "\($0.value)" })
+            .contains(Self.grant.token))
     }
 
     // MARK: FakeHub
@@ -182,6 +241,24 @@ struct AppConnectFlowTests {
         let signedIn = try await hub.registerFinish(credential: cred)
         #expect(signedIn.person.id == "per_alice" && signedIn.session != nil)
         #expect(await code { _ = try await hub.tokenInfo(token: exchanged.token) } == .notFound)
+    }
+
+    @Test func theFakePageNamesItselfAsTheIssuerInBothCallbacks() throws {
+        let hub = FakeHub(origin: HubOrigin("https://demo.example.net:8443")!)
+        let state = AppConnectTests.state
+        let approved = hub.appConnectCallback(scheme: "familyhub", state: state, code: AppConnectTests.code)
+        #expect(approved.absoluteString == "familyhub://connect?code=\(AppConnectTests.code)&state=\(state)"
+            + "&iss=https%3A%2F%2Fdemo.example.net%3A8443")
+        let cancelled = hub.appConnectCallback(scheme: "familyhub", state: state, code: nil)
+        #expect(cancelled.absoluteString == "familyhub://connect?error=cancelled&state=\(state)"
+            + "&iss=https%3A%2F%2Fdemo.example.net%3A8443")
+        // Both go through the app's parser, for the hub they came from only.
+        #expect(try AppConnectCallback(url: approved, appScheme: "familyhub", expecting: state, issuer: hub.origin)
+            .issuer == hub.origin)
+        #expect(throws: AppConnectCallback.ParseError.issuerMismatch) {
+            try AppConnectCallback(url: cancelled, appScheme: "familyhub", expecting: state,
+                                   issuer: HubOrigin("https://demo.example.net")!)
+        }
     }
 
     @Test func aWrongVerifierIs404AndDoesNotBurnTheGrant() async throws {

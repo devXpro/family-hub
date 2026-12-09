@@ -298,6 +298,18 @@ public actor FakeHub: HubAPI {
         return grant.code
     }
 
+    /// What the page navigates to after the person approves (`code`) or cancels (`code` nil): the app's callback, with
+    /// the page's own origin as `iss` (RFC 9207), percent-encoded, as the real page sends it.
+    public nonisolated func appConnectCallback(scheme: String, state: String, code: String?) -> URL {
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let issuer = origin.string.addingPercentEncoding(withAllowedCharacters: unreserved) ?? origin.string
+        let outcome = code.map { "code=\($0)" } ?? "error=cancelled"
+        guard let url = URL(string: "\(scheme)://connect?\(outcome)&state=\(state)&iss=\(issuer)") else {
+            preconditionFailure("an app connect callback from checked parts")
+        }
+        return url
+    }
+
     public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
         try await gate()
         let unknown = fail(404, "not_found", "not found")
