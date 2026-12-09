@@ -503,6 +503,10 @@ type fakeRelay struct {
 	mu      sync.Mutex
 	sent    []pushrelay.SendRequest
 	answers map[string][]relayAnswer // by token: answered in order, the last one again
+	// info and infoErr answer Info.
+	info      pushrelay.Info
+	infoErr   error
+	infoReads int
 }
 
 type relayAnswer struct {
@@ -536,6 +540,13 @@ func (f *fakeRelay) Send(_ context.Context, req pushrelay.SendRequest) (pushrela
 		f.answers[req.Token] = a[1:]
 	}
 	return next.ans, next.err
+}
+
+func (f *fakeRelay) Info(context.Context) (pushrelay.Info, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.infoReads++
+	return f.info, f.infoErr
 }
 
 func (f *fakeRelay) pushes() []pushrelay.SendRequest {

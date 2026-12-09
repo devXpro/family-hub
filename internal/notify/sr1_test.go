@@ -3,13 +3,27 @@ package notify
 // Regression tests of the SR1 security review: each fails before its fix and passes after.
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
+	gk "github.com/devXpro/mcp-gatekeeper/core"
+
+	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
+	"github.com/devXpro/family-hub/internal/pushrelay/apns"
+	"github.com/devXpro/family-hub/internal/pushrelay/apns/apnstest"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -101,4 +115,121 @@ func TestSR1IntakeCleansTexts(t *testing.T) {
 	got = e.st.item(t, e.take(empty)[0])
 	require.NotNil(t, got.Result)
 	assert.Equal(t, contract.RefusedInvalid, got.Result.Reason, "nothing left of the title")
+}
+
+// TestSR1SandboxDeviceCannotPauseTheHub (SR1-02), with the real relay server and client and a fake Apple per
+// environment whose sandbox refuses the relay's production-only key: a person cannot register a sandbox device on a
+// relay that serves production only, and a sandbox device that is there anyway (registered before) pauses at most
+// its own environment. The other family's call reaches Apple.
+func TestSR1SandboxDeviceCannotPauseTheHub(t *testing.T) {
+	e := newEnv(t)
+	prod, sandbox := apnstest.New(t), apnstest.New(t)
+	sandbox.Answer(http.StatusForbidden, "BadEnvironmentKeyIdInToken")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	ac := apns.New(key, "ABCDE12345", "TEAM123456")
+	ac.HTTP = &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: true,
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // test fakes only
+	ac.Hosts = map[string]string{pushrelay.EnvProduction: prod.URL(), pushrelay.EnvSandbox: sandbox.URL()}
+	relay, err := pushrelay.NewServer(pushrelay.Config{APNs: ac,
+		Topics: []string{iosApp, iosApp + ".voip", watchApp, watchApp + ".voip"}})
+	require.NoError(t, err)
+	rs := httptest.NewServer(relay.Handler())
+	defer rs.Close()
+
+	_, hubKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	svc := New(Deps{Config: e.svc.Config, Site: gk.Site{PublicURL: hubURL, ClientIP: gk.ClientIPRemote}, Store: e.st,
+		Hub: e.hub, Registry: e.reg, Modules: e.mods, Relay: pushrelay.NewClient(rs.URL, hubKey, nil),
+		Key: RelayKey{Private: hubKey}, Sessions: fakeSessions{}, Credential: func(core.Viewer) []byte { return nil },
+		Log: zap.NewNop()}, Options{Now: e.clk.now})
+	svc.refreshRelayInfo(ctx)
+	gin.SetMode(gin.TestMode)
+	e.engine = gin.New()
+	svc.RegisterRoutes(e.engine)
+
+	// Dana (account B) registers her phone as a development build would: refused.
+	danaApp := who{dana, accB, true}
+	a := e.do(danaApp, http.MethodPut, "/api/me/devices/dDana-iPhone-0000001", map[string]any{"platform": "ios",
+		"bundle": iosApp, "env": "sandbox", "voip_token": tokenHex("dDana-iPhone-0000001", "v"),
+		"seal_key": b64(make([]byte, 32)), "name": "iPhone"})
+	require.Equal(t, http.StatusConflict, a.code, "%v", a.body)
+	assert.Equal(t, "env_unsupported", a.body["error"])
+	assert.Contains(t, a.body["message"], "sandbox")
+
+	// A sandbox device registered before: its test call does not stop the hub's production pushes.
+	d := e.device("dDana-iPhone-0000001", dana, false)
+	d.Env = pushrelay.EnvSandbox
+	require.NoError(t, e.st.PutDevice(ctx, d))
+	a = e.do(danaApp, http.MethodPost, "/api/me/devices/dDana-iPhone-0000001/test", map[string]any{"kind": "call"})
+	require.Equal(t, http.StatusAccepted, a.code, "%v", a.body)
+	require.NoError(t, svc.Deliver(ctx, a.body["id"].(string)))
+	_, paused := svc.paused(pushrelay.EnvProduction, e.clk.now())
+	assert.False(t, paused, "production goes on")
+
+	// Alice (account A), production: her call rings.
+	e.device("dAlice-iPhone-000001", alice, false)
+	ids, err := svc.Take(ctx, "notes", []contract.OutboxItem{e.item("call-1", contract.NotifyCall, alice)})
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	it := e.st.byItemID(t, "notes", "call-1")
+	require.NoError(t, svc.Deliver(ctx, it.ID))
+	assert.Len(t, prod.Requests(), 1, "the call reached Apple's production host")
+	assert.Equal(t, StateRinging, e.st.item(t, it.ID).State)
+}
+
+// TestRelayEnvironments (SR1-02): the hub takes the environments from the relay's /v1/info (production alone until
+// the relay says, and the last good answer when it does not answer); a refusal of a device's environment or topic
+// fails that device only; the relay's refused pauses only the environment it was about.
+func TestRelayEnvironments(t *testing.T) {
+	e := newEnv(t)
+	sandboxWatch := func(id string) answer {
+		return e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"platform": "watchos",
+			"bundle": watchApp, "env": "sandbox", "voip_token": tokenHex(id, "v"), "seal_key": b64(make([]byte, 32)),
+			"name": "Apple Watch"})
+	}
+	assert.Equal(t, []string{pushrelay.EnvProduction}, e.svc.servedEnvs(), "until the relay says")
+	assert.Equal(t, http.StatusConflict, sandboxWatch("dAlice-Watch-0000001").code)
+
+	e.relay.info = pushrelay.Info{Version: "1", Envs: []string{pushrelay.EnvProduction, pushrelay.EnvSandbox}}
+	e.svc.refreshRelayInfo(ctx)
+	e.relay.mu.Lock()
+	e.relay.infoErr = errBoom
+	e.relay.mu.Unlock()
+	e.svc.refreshRelayInfo(ctx)
+	assert.Equal(t, http.StatusCreated, sandboxWatch("dAlice-Watch-0000001").code, "the last good answer")
+	// An update that leaves env alone is not refused when the relay stops serving it; one that names it is.
+	e.relay.mu.Lock()
+	e.relay.info, e.relay.infoErr = pushrelay.Info{Envs: []string{pushrelay.EnvProduction}}, nil
+	e.relay.mu.Unlock()
+	e.svc.refreshRelayInfo(ctx)
+	a := e.do(aliceApp, http.MethodPut, "/api/me/devices/dAlice-Watch-0000001", map[string]any{"ring": false})
+	assert.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/dAlice-Watch-0000001", map[string]any{"env": "sandbox"})
+	assert.Equal(t, http.StatusConflict, a.code)
+
+	// env and topic refusals fail their device only, never pause.
+	phone := e.device("dAlice-iPhone-000001", alice, false)
+	bellaPhone := e.device("dBella-iPhone-000002", bella, false)
+	e.relay.answer(phone.AlertToken, relayAnswer{err: relayRefusal(pushrelay.RefusedEnv, 0)})
+	e.relay.answer(bellaPhone.AlertToken, relayAnswer{err: relayRefusal(pushrelay.RefusedTopic, 0)})
+	ids := e.take(e.item("a1", contract.NotifyAlert, alice), e.item("a2", contract.NotifyAlert, bella))
+	assert.Equal(t, contract.ResultFailed, result(t, e.deliver(ids[0])))
+	assert.Equal(t, contract.ResultFailed, result(t, e.deliver(ids[1])))
+	for _, env := range []string{pushrelay.EnvProduction, pushrelay.EnvSandbox} {
+		_, paused := e.svc.paused(env, e.clk.now())
+		assert.False(t, paused, env)
+	}
+
+	// refused on a sandbox device pauses sandbox only: production devices go on.
+	carlosPhone := e.device("dCarlos-iPhone-00003", carlos, false)
+	carlosPhone.Env = pushrelay.EnvSandbox
+	require.NoError(t, e.st.PutDevice(ctx, carlosPhone))
+	e.relay.answer(carlosPhone.AlertToken, relayAnswer{err: relayRefusal(pushrelay.RefusedKey, 0)})
+	e.relay.answer(phone.AlertToken)
+	ids = e.take(e.item("a3", contract.NotifyAlert, carlos), e.item("a4", contract.NotifyAlert, alice))
+	assert.Equal(t, StatePending, e.deliver(ids[0]).State)
+	_, paused := e.svc.paused(pushrelay.EnvSandbox, e.clk.now())
+	assert.True(t, paused)
+	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[1])), "production is not paused")
 }

@@ -78,7 +78,7 @@ func (e *env) register(w who, id string, watch bool) answer {
 	body := map[string]any{"platform": "ios", "bundle": iosApp, "env": "production",
 		"voip_token": tokenHex(id, "v"), "alert_token": tokenHex(id, "a"), "seal_key": b64(key), "name": "iPhone"}
 	if watch {
-		body = map[string]any{"platform": "watchos", "bundle": watchApp, "env": "sandbox",
+		body = map[string]any{"platform": "watchos", "bundle": watchApp, "env": "production",
 			"voip_token": tokenHex(id, "v"), "seal_key": b64(key), "name": "Apple Watch"}
 	}
 	a := e.do(w, http.MethodPut, "/api/me/devices/"+id, body)

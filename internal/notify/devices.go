@@ -124,6 +124,10 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	if (created || body.Env != nil) && !s.serves(d.Env) {
+		s.fail(c, errEnvUnsupported(d.Env, s.servedEnvs()))
+		return
+	}
 	if cred := s.Credential(v); len(cred) > 0 {
 		d.CredentialID = cred
 	}

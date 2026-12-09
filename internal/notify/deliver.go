@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	relayPause  = 10 * time.Minute // the relay refused the hub's pushes: nothing is sent for this long
 	callGrace   = 15 * time.Second // a call ends missed this long after it stops ringing
 	capsKeep    = time.Hour        // the capabilities of a call are kept this long after it ends
 	roundLease  = time.Minute      // a round that dies in the middle is tried again after this
@@ -39,8 +38,9 @@ var droppingReasons = []string{"BadDeviceToken", "DeviceTokenNotForTopic"}
 // outcome is what became of one push.
 type outcome struct {
 	status     string        // TargetSent, TargetPending, TargetDropped or TargetFailed
-	retryAfter time.Duration // the relay's Retry-After
-	pause      bool          // the relay refuses the hub's pushes
+	retryAfter time.Duration // the relay's Retry-After, or the rest of a pause
+	pause      bool          // the relay refuses the hub's pushes of env (Apple refuses its key)
+	env        string        // the device's environment
 }
 
 // Deliver runs one round of item id when it is due: the checks and the devices at the first round, then a push to
@@ -74,9 +74,8 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			sendable = append(sendable, i)
 		}
 	}
-	until, paused := s.paused(now)
-	if len(sendable) == 0 || paused {
-		s.settle(&it, now, until)
+	if len(sendable) == 0 {
+		s.settle(&it, now, now)
 		return s.save(ctx, it)
 	}
 
@@ -120,12 +119,9 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	retryAt := now.Add(backoff(it.Attempts))
 	for _, o := range outcomes {
 		if o.pause {
-			s.pause(now)
+			s.pause(o.env, now)
 		}
 		retryAt = laterOf(retryAt, now.Add(o.retryAfter))
-	}
-	if until, paused := s.paused(now); paused {
-		retryAt = laterOf(retryAt, until)
 	}
 	return s.merge(ctx, it.ID, outcomes, retryAt)
 }
@@ -300,12 +296,17 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		log.Warn("notify: no push relay client is wired")
 		return outcome{status: TargetPending}
 	}
+	if until, paused := s.paused(d.Env, now); paused {
+		return outcome{status: TargetPending, retryAfter: until.Sub(now), env: d.Env}
+	}
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	ans, err := s.Relay.Send(sctx, pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic,
 		Priority: priorityNow, Expiration: expiration.Unix(), Payload: payload})
 	if err != nil {
-		return s.refused(log, err)
+		o := s.refused(log, err)
+		o.env = d.Env
+		return o
 	}
 	switch {
 	case ans.Status == 200:
@@ -346,6 +347,11 @@ func (s *Service) refused(log *zap.Logger, err error) outcome {
 		// Most likely the hub's clock: it may be right again soon.
 		log.Error("notify: the push relay refuses the hub's signature; check the hub's clock")
 		return outcome{status: TargetPending}
+	case code == pushrelay.RefusedEnv || code == pushrelay.RefusedTopic:
+		// About this device only (a development build, an app the relay does not serve): never a pause.
+		log.Warn("notify: the push relay does not serve the device's environment or topic; it gets no pushes",
+			zap.String("code", code))
+		return outcome{status: TargetFailed}
 	case code == "" || r.Status >= http.StatusInternalServerError:
 		// Not the relay's own answer (a proxy's page), or a server error: tried again while the item lives.
 		log.Warn("notify: the push relay's address answers with an error", zap.Int("status", r.Status))

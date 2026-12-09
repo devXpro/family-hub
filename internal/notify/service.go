@@ -22,11 +22,12 @@ import (
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// Relay sends one push through the push relay: the answer is Apple's (pushrelay.Answer); an error is the relay's
-// refusal (*pushrelay.RefusalError) or no answer at all. The hub's client is internal/pushrelay's Client; tests use a
-// fake.
+// Relay is the hub's push relay. Send sends one push: the answer is Apple's (pushrelay.Answer); an error is the
+// relay's refusal (*pushrelay.RefusalError) or no answer at all. Info is the relay's GET /v1/info. The hub's client
+// is internal/pushrelay's Client; tests use a fake.
 type Relay interface {
 	Send(ctx context.Context, req pushrelay.SendRequest) (pushrelay.Answer, error)
+	Info(ctx context.Context) (pushrelay.Info, error)
 }
 
 // ModuleClient makes the hub's signed calls of the notification contract to a module (internal/gateway's Caller).
@@ -95,8 +96,7 @@ type Service struct {
 	tests  *windows
 	public *publicLimits
 
-	pauseMu     sync.Mutex
-	pausedUntil time.Time // the relay refused the hub's pushes (pushrelay.RefusedKey): nothing is sent until then
+	relay relayState // the environments the relay serves, and the paused ones
 
 	wake    chan struct{}
 	results chan struct{}
@@ -146,6 +146,7 @@ func (s *Service) OnStart(context.Context) error {
 	s.every(s.opts.ResultsEvery, s.results, s.sendResults)
 	s.every(s.opts.SyncEvery, nil, s.syncLoops)
 	s.every(s.opts.SweepEvery, nil, s.sweep)
+	s.every(relayInfoEvery, nil, s.refreshRelayInfo)
 	return nil
 }
 
@@ -319,22 +320,4 @@ func (s *Service) end(ctx context.Context, it Item, r Result) error {
 		}
 	}
 	return errors.New("notify: the item keeps changing")
-}
-
-// paused reports until when the relay refuses the hub's pushes, if it does at now.
-func (s *Service) paused(now time.Time) (time.Time, bool) {
-	s.pauseMu.Lock()
-	defer s.pauseMu.Unlock()
-	return s.pausedUntil, now.Before(s.pausedUntil)
-}
-
-// pause stops sending until now + relayPause.
-func (s *Service) pause(now time.Time) {
-	s.pauseMu.Lock()
-	defer s.pauseMu.Unlock()
-	if until := now.Add(relayPause); until.After(s.pausedUntil) {
-		s.pausedUntil = until
-		s.log.Error("notify: the push relay refuses the hub's pushes (Apple refuses its key); sending stops for a while",
-			zap.Time("until", until))
-	}
 }

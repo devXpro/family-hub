@@ -31,6 +31,7 @@ const (
 	codePushOff        = "push_off"
 	codeDeviceTaken    = "device_taken"
 	codeTooManyDevices = "too_many_devices"
+	codeEnvUnsupported = "env_unsupported"
 )
 
 // ntfPattern is a notification id (core.NewID("ntf")).
