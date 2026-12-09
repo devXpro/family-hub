@@ -72,7 +72,11 @@ func TestOnlyTheHubsPayloadShapes(t *testing.T) {
 
 	// The hub's own shapes go, the alert at either level, byte for byte.
 	for _, in := range []SendRequest{voip(token(2)), alert(token(2)),
-		func() SendRequest { in := alert(token(2)); in.Payload = alertJSON("time-sensitive", deviceID, sealed); return in }(),
+		func() SendRequest {
+			in := alert(token(2))
+			in.Payload = alertJSON("time-sensitive", deviceID, sealed)
+			return in
+		}(),
 	} {
 		status, _, refusal := r.push(h, in)
 		require.Equal(t, http.StatusOK, status, "%+v", refusal)

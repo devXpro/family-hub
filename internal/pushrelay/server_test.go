@@ -86,7 +86,7 @@ const (
 	alertTopic = "com.devxpro.familyhub"
 	voipTopic  = "com.devxpro.familyhub.voip"
 	sealed     = "U0VBTEVEUEFZTE9BRA==" // a marker of the payload that no log may hold: standard base64, as the hub seals
-	deviceID   = "dev1-Abcdefgh_123"     // a hub's device id, r
+	deviceID   = "dev1-Abcdefgh_123"    // a hub's device id, r
 )
 
 // alertJSON is an alert payload exactly as the hub makes it.
@@ -96,7 +96,9 @@ func alertJSON(level, r, s string) json.RawMessage {
 }
 
 // voipJSON is a VoIP payload exactly as the hub makes it.
-func voipJSON(r, s string) json.RawMessage { return json.RawMessage(`{"r":"` + r + `","s":"` + s + `"}`) }
+func voipJSON(r, s string) json.RawMessage {
+	return json.RawMessage(`{"r":"` + r + `","s":"` + s + `"}`)
+}
 
 // rig is a relay whose Apple is the fake and whose clock a test moves.
 type rig struct {
