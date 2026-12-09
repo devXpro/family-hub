@@ -101,7 +101,7 @@ describe('the tab page', () => {
 
   it('runs an action without a question at once, shows the new document and the toast', async () => {
     const user = userEvent.setup()
-    const fetch = page((url, init) =>
+    const fetch = page((_url, init) =>
       init?.method === 'POST'
         ? json({ document: doc({ sections: [{ id: 'today', title: 'Сегодня', rows: [{ id: 'recipe', title: 'Блины' }] }] }), toast: 'Отмечено' })
         : json(doc()),
@@ -131,7 +131,7 @@ describe('the tab page', () => {
   it('runs the confirmed action; without a document in the answer it reads the tab again', async () => {
     const user = userEvent.setup()
     let after = false
-    const fetch = page((url, init) => {
+    const fetch = page((_url, init) => {
       if (init?.method === 'POST') {
         after = true
         return json({ toast: 'Удалено' })
@@ -148,7 +148,7 @@ describe('the tab page', () => {
 
   it('shows the module’s own sentence when it refuses an action', async () => {
     const user = userEvent.setup()
-    page((url, init) => (init?.method === 'POST' ? json({ error: 'action_refused', message: 'Передать можно только в понедельник.' }, 422) : json(doc())))
+    page((_url, init) => (init?.method === 'POST' ? json({ error: 'action_refused', message: 'Передать можно только в понедельник.' }, 422) : json(doc())))
     await user.click(await screen.findByRole('button', { name: 'Действия: Посуда' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Передать' }))
     expect((await screen.findAllByText('Передать можно только в понедельник.')).length).toBeGreaterThan(0)
@@ -158,7 +158,7 @@ describe('the tab page', () => {
 
   it('says the hub’s words for any other error of an action', async () => {
     const user = userEvent.setup()
-    page((url, init) => (init?.method === 'POST' ? json({ error: 'upstream', message: 'the module chores did not answer' }, 502) : json(doc())))
+    page((_url, init) => (init?.method === 'POST' ? json({ error: 'upstream', message: 'the module chores did not answer' }, 502) : json(doc())))
     await user.click(await screen.findByRole('button', { name: 'Действия: Посуда' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Готово' }))
     expect((await screen.findAllByText('Сервис не ответил. Попробуйте позже.')).length).toBeGreaterThan(0)
