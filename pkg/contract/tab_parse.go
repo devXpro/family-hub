@@ -227,15 +227,23 @@ func tabID(id, path string, seen map[string]bool) error {
 	return nil
 }
 
-// tabText removes the control characters of s but "\n" and checks its length in characters. A required text must have
-// something besides white space left.
-func tabText(s, path string, limit int, required bool) (string, error) {
-	s = strings.Map(func(r rune) rune {
+// CleanTabText removes the control characters of s but "\n": what the hub does to every text of a module's tab.
+func CleanTabText(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// ValidTabID reports whether id is a section, row or action id the contract allows: ^[A-Za-z0-9._:-]{1,128}$.
+func ValidTabID(id string) bool { return reTabID.MatchString(id) }
+
+// tabText cleans s (CleanTabText) and checks its length in characters. A required text must have something besides
+// white space left.
+func tabText(s, path string, limit int, required bool) (string, error) {
+	s = CleanTabText(s)
 	switch n := utf8.RuneCountInString(s); {
 	case n > limit:
 		return "", &TabError{Rule: TabRuleLength, Path: path, Msg: fmt.Sprintf("at most %d characters, got %d", limit, n)}

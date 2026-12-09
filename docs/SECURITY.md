@@ -462,7 +462,7 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete`; timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab`, see section 4, "Module tabs"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -662,6 +662,30 @@ label binds the ciphertext to the module, the account, the person, the field and
   read as "nothing kept" only because the deployer answers 404 to a wipe solely then: ship the hub side with
   or after it.
 
+- **Module tabs** (CONTRACT.md "Tabs"). A module with `tab` in its manifest gets two routes under the account API:
+  `GET /api/account/modules/{id}/tab?lang=<tag>` and `POST /api/account/modules/{id}/tab/action`
+  (`{"section","row","action"}`).
+  - *Who.* Any signed-in person of an account the module is visible to and switched on for: a module that does not
+    exist, is hidden from the account or has no tab is the same 404, one switched off is 403 `module_off`. The
+    account and the person are the session's; no parameter names either. The POST runs the CSRF checks of the account
+    API (the `X-Family-Hub` header, the same-origin checks), needs `application/json`, and takes from the person's
+    write limits like every write under `/api/account`; the three ids must match `^[A-Za-z0-9._:-]{1,128}$`. The GET
+    is not limited here (see below).
+  - *The call.* `clt=hub`, scope `tab`, with the viewer's `acc`, `sub`, `name` and `role`; the module is told the
+    language in `Accept-Language`, only when it is a BCP 47 shaped tag of at most 35 characters (else `en`), so a
+    query parameter cannot put anything else in a header. 10 s; the answer is read up to 256 KiB; a 4xx without a
+    usable message, a 401 and anything else but the 200 are a 502 `upstream`.
+  - *What comes back is data.* Every answer goes through `contract.ParseTabDocument` or `ParseTabActionResult`
+    before it reaches a browser or the app: the version, the counts, the ids, the lengths in characters, the tones and
+    styles, https-only URLs without credentials, emoji without ASCII, and control characters other than a line break
+    removed. A module's text is plain text: the hub never renders module markup, and the web and the app draw it with
+    their own components (as text, never as HTML). A refusal of an action is shown as the module's sentence (cleaned
+    and cut to 200 characters) in a `422 action_refused`; a document that breaks a rule is a 502, and the log names
+    the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
+    manifest, never from an answer.
+  - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
+    person's tab is stored by the hub.
+
 ### Limits on calls into modules and on the views
 
 - Per (account, module): 5 setup writes per 10 minutes, 30 setup or status reads a minute (members together); 429
@@ -674,6 +698,9 @@ label binds the ciphertext to the module, the account, the person, the field and
 
 ### Accepted or open
 
+- A tab's GET has no limit of its own: a signed-in person's app asks again every `refresh_after` seconds (at least 15)
+  and when they pull to refresh, and the hub passes each call on. A person can make a module work by reloading a tab;
+  the module's own limits are its defence, as for the status and the MCP door.
 - A module removed with `data=keep` and dropped from the registry blocks its families' deletion until the superadmin
   deploys it again (and lets the retry erase there) or wipes it; the data stays on disk meanwhile. By design.
 - A wipe job that fails half way marks the module `failed` in the deployer; the rows stay, so a retry still reaches it.

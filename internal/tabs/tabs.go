@@ -1,0 +1,243 @@
+// Package tabs serves the module tabs of the hub's apps (docs/CONTRACT.md, "Tabs"): the document of a module's tab
+// for the signed-in person, and the actions of its rows. The hub asks the module with a signed identity of scope tab;
+// whatever the module answers is checked against the contract and passed on as data, never as markup. The routes are
+// under /api/account/modules/{id}, so they run the same session, CSRF and write-limit checks as the module routes of
+// package admin.
+package tabs
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/fx"
+	"go.uber.org/zap"
+
+	gkpeople "github.com/devXpro/mcp-gatekeeper/people"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/gateway"
+	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// Codes of the answers (docs/SECURITY.md, "Module tabs").
+const (
+	codeNotFound  = "not_found"
+	codeModuleOff = "module_off"
+	codeUpstream  = "upstream"
+	codeInvalid   = "invalid"
+	codeRefused   = "action_refused"
+	codeInternal  = "internal"
+)
+
+// defaultLang is what the module is asked for when the request names no language, or one that is no language tag.
+const defaultLang = "en"
+
+// maxLangLen is the longest language tag the hub passes on (RFC 5646's recommended maximum).
+const maxLangLen = 35
+
+// maxActionBody caps the body of a tab action: three ids.
+const maxActionBody = 2 << 10
+
+// reLang is the shape of a BCP 47 tag: a language and subtags of 1-8 letters or digits ("en", "pt-BR", "zh-Hant-TW").
+var reLang = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
+
+// Caller is what the handler needs of the hub's calls to a module; *gateway.Caller implements it.
+type Caller interface {
+	Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang string) (contract.TabDocument, error)
+	TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, req contract.TabActionRequest) (
+		contract.TabActionResult, error)
+}
+
+var _ Caller = (*gateway.Caller)(nil)
+
+// Deps are what the Handler needs.
+type Deps struct {
+	Sessions core.Sessions
+	Modules  *modules.Service
+	Caller   Caller
+	Log      *zap.Logger
+}
+
+// Handler serves GET /api/account/modules/{id}/tab and POST /api/account/modules/{id}/tab/action.
+type Handler struct {
+	Deps
+	log *zap.Logger
+}
+
+var _ core.RouteRegistrar = (*Handler)(nil)
+
+// New returns a Handler.
+func New(d Deps) *Handler {
+	log := d.Log
+	if log == nil {
+		log = zap.NewNop()
+	}
+	return &Handler{Deps: d, log: log}
+}
+
+// Params is what the fx module needs. Caller is the gateway's core.ModuleCaller, which must also be a Caller.
+type Params struct {
+	fx.In
+
+	Sessions core.Sessions
+	Modules  *modules.Service
+	Caller   core.ModuleCaller
+	Log      *zap.Logger
+}
+
+// Module provides the routes (core.RouteRegistrar in the group "routes"). It needs core.Sessions, *modules.Service
+// (modules.Module), the gateway's core.ModuleCaller (gateway.Module) and a *zap.Logger.
+var Module = fx.Module("tabs",
+	fx.Provide(
+		fx.Annotate(func(p Params) (core.RouteRegistrar, error) {
+			c, ok := p.Caller.(Caller)
+			if !ok {
+				return nil, errors.New("tabs: the module caller cannot ask for tabs")
+			}
+			return New(Deps{Sessions: p.Sessions, Modules: p.Modules, Caller: c, Log: p.Log.Named("tabs")}), nil
+		}, fx.ResultTags(`group:"routes"`)),
+	),
+)
+
+// RegisterRoutes implements core.RouteRegistrar. Any session may read a tab; the POST runs the CSRF checks of
+// RequireViewer and the engine's per-person write limit, like every write under /api/account.
+func (h *Handler) RegisterRoutes(r *gin.Engine) {
+	g := r.Group("/api/account/modules/:id", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
+	g.GET("/tab", h.get)
+	g.POST("/tab/action", h.action)
+}
+
+type errorJSON struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Module  string `json:"module,omitempty"`
+}
+
+func fail(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, errorJSON{Error: code, Message: message})
+}
+
+func (h *Handler) failUpstream(c *gin.Context, m core.ModuleID) {
+	c.AbortWithStatusJSON(http.StatusBadGateway, errorJSON{Error: codeUpstream, Module: string(m),
+		Message: "the module " + string(m) + " did not answer"})
+}
+
+// get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang.
+func (h *Handler) get(c *gin.Context) {
+	m, ok := h.tabModule(c)
+	if !ok {
+		return
+	}
+	doc, err := h.Caller.Tab(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")))
+	if err != nil {
+		h.failCall(c, m, err)
+		return
+	}
+	c.JSON(http.StatusOK, doc)
+}
+
+// actionBody is the body of POST .../tab/action.
+type actionBody struct {
+	Section string `json:"section"`
+	Row     string `json:"row"`
+	Action  string `json:"action"`
+}
+
+// action is POST /api/account/modules/{id}/tab/action: runs an action of a row of the viewer's tab. 200 {document?,
+// toast?} when the module did it, 422 action_refused with the module's own sentence when it refused.
+func (h *Handler) action(c *gin.Context) {
+	m, ok := h.tabModule(c)
+	if !ok {
+		return
+	}
+	var body actionBody
+	if !decodeBody(c, &body) {
+		return
+	}
+	for _, id := range []string{body.Section, body.Row, body.Action} {
+		if !contract.ValidTabID(id) {
+			fail(c, http.StatusBadRequest, codeInvalid, "section, row and action must be ids of the form "+
+				"[A-Za-z0-9._:-], 1 to 128 characters")
+			return
+		}
+	}
+	res, err := h.Caller.TabAction(c.Request.Context(), m, viewer(c), contract.TabActionRequest(body))
+	if refusal, ok := errors.AsType[*gateway.TabRefusal](err); ok {
+		fail(c, http.StatusUnprocessableEntity, codeRefused, refusal.Message)
+		return
+	}
+	if err != nil {
+		h.failCall(c, m, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// failCall answers a failed call to a module: a module the registry lost is not found, anything else is upstream.
+// What went wrong (the status, or the rule of the document broken) is in the gateway's log, never in the answer.
+func (h *Handler) failCall(c *gin.Context, m core.ModuleID, err error) {
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		fail(c, http.StatusNotFound, codeNotFound, "no such module")
+	case errors.Is(err, gateway.ErrUpstream):
+		h.failUpstream(c, m)
+	default:
+		h.log.Error("tabs: request failed", zap.String("route", c.FullPath()), zap.String("module", string(m)), zap.Error(err))
+		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+	}
+}
+
+// tabModule finds module {id} for the viewer: it must exist, be visible to the viewer's account and declare a tab
+// (404 otherwise, the same answer for all three, so a family learns nothing of the modules of others), and be switched
+// on for the account (403 module_off).
+func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, bool) {
+	ctx, id := c.Request.Context(), core.ModuleID(c.Param("id"))
+	if !modules.ValidID(id) {
+		fail(c, http.StatusNotFound, codeNotFound, "no such module")
+		return "", false
+	}
+	a := viewer(c).Account.ID
+	m, man, err := h.Modules.Get(ctx, id)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		fail(c, http.StatusNotFound, codeNotFound, "no such module")
+		return "", false
+	case err != nil:
+		h.log.Error("tabs: cannot read the module", zap.String("module", string(id)), zap.Error(err))
+		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+		return "", false
+	case !modules.Visible(m, a) || man.Tab == nil:
+		fail(c, http.StatusNotFound, codeNotFound, "no such module")
+		return "", false
+	}
+	on, err := h.Modules.Enabled(ctx, a, id)
+	if err != nil {
+		h.log.Error("tabs: cannot read the switch", zap.String("module", string(id)), zap.Error(err))
+		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+		return "", false
+	}
+	if !on {
+		fail(c, http.StatusForbidden, codeModuleOff, "the module is switched off for the account")
+		return "", false
+	}
+	return id, true
+}
+
+func viewer(c *gin.Context) core.Viewer {
+	v, _ := core.ViewerFrom(c.Request.Context())
+	return v
+}
+
+// langOf is the language tag to ask the module in: s when it is a BCP 47 tag of at most maxLangLen characters,
+// otherwise English.
+func langOf(s string) string {
+	if len(s) > maxLangLen || !reLang.MatchString(s) {
+		return defaultLang
+	}
+	return s
+}
