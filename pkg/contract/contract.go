@@ -208,8 +208,8 @@ type Limits struct {
 type IdentityClaims struct {
 	Issuer    string `json:"iss"`
 	Audience  string `json:"aud"`           // the module id
-	Subject   string `json:"sub,omitempty"` // the person id; never empty but in an X-Hub-Public token
-	Account   string `json:"acc,omitempty"` // the account id; never empty but in an X-Hub-Public token
+	Subject   string `json:"sub,omitempty"` // the person id; never empty but in an X-Hub-Public or an outbox token
+	Account   string `json:"acc,omitempty"` // the account id; never empty but in an X-Hub-Public or an outbox token
 	Name      string `json:"name"`          // the person's display name
 	Role      string `json:"role"`          // "owner" or "member"
 	Client    string `json:"clt"`           // ClientChatGPT, ClientClaude, ClientApp or ClientHub
