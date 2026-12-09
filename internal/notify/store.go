@@ -152,13 +152,15 @@ type Store interface {
 	// InsertItem stores a new item; core.ErrConflict when its (Module, ItemID) is taken.
 	InsertItem(ctx context.Context, it Item) error
 	GetItem(ctx context.Context, id string) (Item, error)
-	// UpdateItem replaces the item it.ID if its stored Version is it.Version, and stores Version+1; another version is
-	// core.ErrConflict.
+	// UpdateItem replaces the item it.ID if its stored Version is it.Version, and stores Version+1; another version, or
+	// an item that is gone, is core.ErrConflict.
 	UpdateItem(ctx context.Context, it Item) error
 	// ListDue returns at most limit items that are not done and whose NextAt is not after now, the oldest NextAt first.
 	ListDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
 	// ListResultsDue returns at most limit items whose result is pending and due at now, the oldest first.
 	ListResultsDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
+	// ListOpen returns the items of person p of account a that are not done.
+	ListOpen(ctx context.Context, a core.AccountID, p core.PersonID) ([]Item, error)
 	// PurgeCaps forgets the capabilities of the calls whose CapsUntil is before now.
 	PurgeCaps(ctx context.Context, now time.Time) error
 

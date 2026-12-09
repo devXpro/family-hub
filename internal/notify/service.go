@@ -275,11 +275,54 @@ func (s *Service) dropRemovedModules(ctx context.Context) error {
 	return nil
 }
 
-// ErasePerson drops person p's devices and switches: the hub's own part of a person who left the account, was
-// disabled or reached the end of their term (internal/people's PersonEraser calls it). Their items still pending end
-// refused (person) when they come due; their calls end as they would.
+// ErasePerson drops person p's devices and switches, and ends their notifications still open: the hub's own part of
+// a person who left the account, was disabled or reached the end of their term (internal/people's PersonEraser calls
+// it at every round of the person's erase). Each open item ends refused (person), a ringing call too, and a call's
+// capabilities are forgotten at once. It may run again: a second run finds nothing.
 func (s *Service) ErasePerson(ctx context.Context, a core.AccountID, p core.PersonID) error {
-	return s.Store.DropPerson(ctx, a, p)
+	if err := s.Store.DropPerson(ctx, a, p); err != nil {
+		return err
+	}
+	open, err := s.Store.ListOpen(ctx, a, p)
+	if err != nil {
+		return err
+	}
+	for _, it := range open {
+		if err := s.end(ctx, it, Result{State: contract.ResultRefused, Reason: contract.RefusedPerson}); err != nil {
+			return err
+		}
+	}
+	if len(open) > 0 {
+		s.log.Info("notify: ended the open notifications of a person who left", zap.String("person", string(p)),
+			zap.Int("count", len(open)))
+	}
+	return nil
+}
+
+// end finishes item it with r unless it is done, its capabilities forgotten at once; another writer's change is read
+// again first.
+func (s *Service) end(ctx context.Context, it Item, r Result) error {
+	for range 5 {
+		if it.State == StateDone {
+			return nil
+		}
+		now := s.now()
+		s.finish(&it, r, now)
+		if it.Call != nil {
+			it.CapsUntil = &now
+		}
+		err := s.Store.UpdateItem(ctx, it)
+		if !errors.Is(err, core.ErrConflict) {
+			return err
+		}
+		if it, err = s.Store.GetItem(ctx, it.ID); err != nil {
+			if errors.Is(err, core.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+	}
+	return errors.New("notify: the item keeps changing")
 }
 
 // paused reports until when the relay refuses the hub's pushes, if it does at now.
