@@ -22,6 +22,17 @@ struct AppInfoTests {
         #expect(schemes == ["familyhub"])
     }
 
+    /// Calls: PushKit wakes the app for a hub's call; the push device entries live in a Keychain group shared with the
+    /// notification extension, named for the team the build is signed by.
+    @Test func callsWakeTheAppAndTheSharedGroupIsNamed() {
+        #expect(Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] == ["voip"])
+        #expect(PushConfig.sharedKeychainGroup() == "V79UBK43S9.com.devxpro.familyhub.shared")
+        let plugins = Bundle.main.builtInPlugInsURL?.appending(path: "FamilyHubNotifications.appex")
+        let appex = plugins.flatMap(Bundle.init(url:))
+        #expect(appex?.bundleIdentifier == "com.devxpro.familyhub.notify")
+        #expect(appex.flatMap { PushConfig.sharedKeychainGroup($0) } == PushConfig.sharedKeychainGroup())
+    }
+
     @Test func reviewKeysAreSet() {
         let info = Bundle.main.infoDictionary ?? [:]
         #expect(info["ITSAppUsesNonExemptEncryption"] as? Bool == false)

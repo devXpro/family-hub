@@ -1,3 +1,4 @@
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -43,6 +44,12 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Send
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        #if DEBUG
+        // What the notification extension made of it, for `-fakePush demo` (`log show`); never in a release build.
+        let content = notification.request.content
+        Logger(subsystem: PushConfig.appBundle, category: "notifications")
+            .notice("presented: \(content.title, privacy: .public) | \(content.subtitle, privacy: .public) | \(content.body, privacy: .public) | thread \(content.threadIdentifier, privacy: .public)")
+        #endif
         completionHandler([.banner, .list, .sound])
     }
 

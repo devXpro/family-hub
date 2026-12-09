@@ -1,5 +1,6 @@
 import HubKit
 import SwiftUI
+import UserNotifications
 
 /// DEBUG launch arguments for previews by hand, UI checks and screenshots (UserDefaults' argument domain). Release
 /// builds ignore them all: the app never runs on a fake hub there.
@@ -22,6 +23,12 @@ import SwiftUI
 /// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы» (this iPhone holds its key).
 /// - `-fakeAddress <text>` with `-screen address`: O1a's field holds the text; `-fakeAddressGo YES` presses «Продолжить».
 /// - `-screen scan|address|signin|family|hub|admin`: opens the scanner, O1a, O7 of the fake hub, a tab, or S1.
+/// - `-fakePush allowed|prompt|notnow|denied|demo`: pushes on the fake hub. `allowed` (the default): the person allowed
+///   them before, this iPhone is registered with made-up tokens; `prompt`: never answered, the permission screen shows;
+///   `notnow`: «Не сейчас»; `denied`: allowed, and the system's notifications are off. `demo` is `allowed` with the real
+///   system permission (granted provisionally, without a prompt) and the device entries in the real shared Keychain group,
+///   so the notification extension opens what `xcrun simctl push` delivers: the app writes the next alert of the fake
+///   hub to `Documents/fake-alert.apns` (see ios/README.md, "Pushes and calls").
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -68,7 +75,17 @@ enum DebugLaunch {
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
         }
-        let env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [])
+        let push = arg("fakePush") ?? "allowed"
+        let system = FakePushSystem(permission: push == "denied" ? .denied : .allowed,
+                                    usesSystemPermission: push == "demo")
+        var env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
+                                      pushSystem: system)
+        switch push {
+        case "prompt": break
+        case "notnow": env.push.defaults.set(PushCenter.Decision.notNow.rawValue, forKey: PushCenter.decisionKey)
+        default: env.push.defaults.set(PushCenter.Decision.allowed.rawValue, forKey: PushCenter.decisionKey)
+        }
+        if push == "demo" { env.push.store = PushConfig.keyStore() }
         return AppModel(env: env)
     }
 
@@ -89,6 +106,7 @@ enum DebugLaunch {
             await model.start()
         }
         breakLater(hub, model)
+        if arg("fakePush") == "demo" { await pushDemo(hub, model) }
         switch arg("screen") {
         case "scan": model.currentOnboarding?.showsScanner = true
         case "address":
@@ -101,6 +119,28 @@ enum DebugLaunch {
         case "family", "hub": model.tab = .family
         case "admin": model.tab = .admin
         default: break
+        }
+    }
+
+    /// `-fakePush demo`: the system's permission asked provisionally (no prompt), this iPhone registered with the fake
+    /// hub (its entry in the real shared Keychain group), then an alert of the school module sealed to it and written as
+    /// an `xcrun simctl push` payload to `Documents/fake-alert.apns`.
+    @MainActor private static func pushDemo(_ hub: FakeHub, _ model: AppModel) async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional])
+        await model.push.registrar.idle()
+        _ = await hub.notify(moduleID: "school", kind: .alert, title: "New grade in Maths",
+                             body: "Bella got a 5 for the test.", urgent: true)
+        guard let push = await hub.takePushes().first(where: { $0.type == .alert }),
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return }
+        let apns: [String: Any] = [
+            "Simulator Target Bundle": PushConfig.appBundle,
+            "aps": ["alert": ["title-loc-key": "PUSH_TITLE", "loc-key": "PUSH_BODY"], "sound": "default",
+                    "mutable-content": 1, "interruption-level": "time-sensitive"],
+            "r": push.device, "s": push.sealed,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: apns, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: documents.appending(path: "fake-alert.apns"))
         }
     }
 
