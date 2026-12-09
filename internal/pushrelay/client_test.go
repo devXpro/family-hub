@@ -22,7 +22,7 @@ func TestEndToEnd(t *testing.T) {
 
 	info, err := c.Info(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, Info{Version: "1.2.3", Topics: DefaultTopics}, info)
+	require.Equal(t, Info{Version: "1.2.3", Topics: DefaultTopics, Envs: []string{EnvProduction}}, info)
 
 	in := voip(token(1))
 	a, err := c.Send(context.Background(), in)
@@ -51,7 +51,7 @@ func TestEndToEnd(t *testing.T) {
 	require.Contains(t, err.Error(), "403 topic")
 
 	r.apns.Answer(http.StatusOK, "")
-	for range voipTokenBurst - 1 {
+	for range voipPairBurst - 1 {
 		_, err := c.Send(context.Background(), voip(token(1)))
 		require.NoError(t, err)
 	}
@@ -59,7 +59,17 @@ func TestEndToEnd(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	require.Equal(t, http.StatusTooManyRequests, refusal.Status)
 	require.Equal(t, RefusedRateLimited, refusal.Refusal.Error)
-	require.Equal(t, 60*time.Second, refusal.RetryAfter)
+	require.Equal(t, 120*time.Second, refusal.RetryAfter, "the hub's share of the device: one VoIP push every 2 minutes")
+
+	// A sandbox push to a relay whose key serves production only: 403 env, and nothing reaches Apple.
+	sandbox := alert(token(6))
+	sandbox.Env = EnvSandbox
+	before := len(r.apns.Requests())
+	_, err = c.Send(context.Background(), sandbox)
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, http.StatusForbidden, refusal.Status)
+	require.Equal(t, RefusedEnv, refusal.Refusal.Error)
+	require.Len(t, r.apns.Requests(), before)
 
 	r.apns.Answer(http.StatusForbidden, "InvalidProviderToken")
 	_, err = c.Send(context.Background(), alert(token(4)))

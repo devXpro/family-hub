@@ -11,6 +11,8 @@
 //	PUSHRELAY_APNS_KEY_ID       its id, 10 characters (required)
 //	PUSHRELAY_APNS_TEAM_ID      the developer team's id, 10 characters (required)
 //	PUSHRELAY_TOPICS            comma-separated topics pushes may go to (default the official app's four)
+//	PUSHRELAY_ENVS              comma-separated environments the key serves, production and/or sandbox (default
+//	                            production)
 //	PUSHRELAY_TRUSTED_PROXIES   comma-separated CIDRs whose CF-Connecting-IP or X-Forwarded-For names the client
 //	                            (default none)
 package main
@@ -25,6 +27,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +51,7 @@ type config struct {
 	KeyID          string   `env:"APNS_KEY_ID"`
 	TeamID         string   `env:"APNS_TEAM_ID"`
 	Topics         []string `env:"TOPICS" envSeparator:","`
+	Envs           []string `env:"ENVS" envSeparator:","`
 	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
 }
 
@@ -58,6 +62,7 @@ type settings struct {
 	keyID   string
 	teamID  string
 	topics  []string
+	envs    []string
 	proxies []netip.Prefix
 }
 
@@ -86,6 +91,20 @@ func loadConfig(environ map[string]string) (settings, error) {
 	}
 	if len(s.topics) == 0 {
 		s.topics = pushrelay.DefaultTopics
+	}
+	for _, e := range cfg.Envs {
+		switch e = strings.TrimSpace(e); e {
+		case "":
+		case pushrelay.EnvProduction, pushrelay.EnvSandbox:
+			if !slices.Contains(s.envs, e) {
+				s.envs = append(s.envs, e)
+			}
+		default:
+			return settings{}, fmt.Errorf("config: PUSHRELAY_ENVS: %q is neither production nor sandbox", e)
+		}
+	}
+	if len(s.envs) == 0 {
+		s.envs = pushrelay.DefaultEnvs
 	}
 	for _, p := range cfg.TrustedProxies {
 		if p = strings.TrimSpace(p); p == "" {
@@ -141,7 +160,7 @@ func serve(ctx context.Context, s settings, ln net.Listener, log *zap.Logger) er
 		return err
 	}
 	relay, err := pushrelay.NewServer(pushrelay.Config{APNs: apns.New(key, s.keyID, s.teamID), Topics: s.topics,
-		TrustedProxies: s.proxies, Version: version, Log: log})
+		Envs: s.envs, TrustedProxies: s.proxies, Version: version, Log: log})
 	if err != nil {
 		_ = ln.Close()
 		return err
@@ -160,7 +179,7 @@ func serve(ctx context.Context, s settings, ln net.Listener, log *zap.Logger) er
 	}
 	log.Info("push relay serving", zap.String("addr", ln.Addr().String()), zap.String("version", version),
 		zap.String("key_id", s.keyID), zap.String("team_id", s.teamID), zap.Strings("topics", s.topics),
-		zap.Strings("trusted_proxies", proxies))
+		zap.Strings("envs", s.envs), zap.Strings("trusted_proxies", proxies))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

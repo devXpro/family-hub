@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -34,26 +35,39 @@ const (
 	maxCollapse = 64
 )
 
+// DefaultEnvs are the environments the relay sends to unless Config.Envs says otherwise: production only. A
+// topic-specific APNs key serves one environment, and Apple refuses a push to the other with
+// BadEnvironmentKeyIdInToken.
+var DefaultEnvs = []string{EnvProduction}
+
 // Config is what the relay's server needs.
 type Config struct {
 	APNs           *apns.Client     // the client of Apple's service, with the team's key
 	Topics         []string         // the topics pushes may go to; nil: DefaultTopics
+	Envs           []string         // the environments the key serves, EnvProduction or EnvSandbox; nil: DefaultEnvs
 	TrustedProxies []netip.Prefix   // the peers whose CF-Connecting-IP or X-Forwarded-For names the client
 	Version        string           // what GET /v1/info says
 	Log            *zap.Logger      // nil: none
 	Now            func() time.Time // nil: time.Now
 }
 
-// Server is the relay. It is safe for concurrent use and keeps nothing but its rate limits, in memory.
+// Server is the relay. It is safe for concurrent use and keeps nothing but its rate limits and the signatures it sent
+// pushes for, in memory.
 type Server struct {
 	apns      *apns.Client
 	topics    []string
+	envs      []string
 	trusted   []netip.Prefix
 	log       *zap.Logger
 	now       func() time.Time
 	perAddr   *buckets
+	per48     *buckets // IPv6 clients, by /48
 	perKey    *buckets
 	perToken  map[string]*buckets // by push type
+	perPair   map[string]*buckets // by push type: per hub key and device token
+	badAddr   *verdicts
+	badKey    *verdicts
+	replays   *replays
 	infoReply []byte
 }
 
@@ -69,6 +83,18 @@ func NewServer(cfg Config) (*Server, error) {
 	if len(topics) == 0 {
 		return nil, errors.New("pushrelay: no topics")
 	}
+	envs := cfg.Envs
+	if envs == nil {
+		envs = DefaultEnvs
+	}
+	if len(envs) == 0 {
+		return nil, errors.New("pushrelay: no environments")
+	}
+	for _, e := range envs {
+		if e != EnvProduction && e != EnvSandbox {
+			return nil, fmt.Errorf("pushrelay: the environment %q is neither %s nor %s", e, EnvProduction, EnvSandbox)
+		}
+	}
 	log := cfg.Log
 	if log == nil {
 		log = zap.NewNop()
@@ -77,17 +103,24 @@ func NewServer(cfg Config) (*Server, error) {
 	if now == nil {
 		now = time.Now
 	}
-	info, err := json.Marshal(Info{Version: cfg.Version, Topics: topics})
+	info, err := json.Marshal(Info{Version: cfg.Version, Topics: topics, Envs: envs})
 	if err != nil {
 		return nil, err
 	}
-	return &Server{apns: cfg.APNs, topics: slices.Clone(topics), trusted: slices.Clone(cfg.TrustedProxies),
-		log: log, now: now, infoReply: info,
-		perAddr: newBuckets(addrPerHour, addrBurst, now), perKey: newBuckets(keyPerHour, keyBurst, now),
+	return &Server{apns: cfg.APNs, topics: slices.Clone(topics), envs: slices.Clone(envs),
+		trusted: slices.Clone(cfg.TrustedProxies), log: log, now: now, infoReply: info,
+		perAddr: newBuckets(addrPerHour, addrBurst, addrStart, now),
+		per48:   newBuckets(net48PerHour, net48Burst, net48Start, now),
+		perKey:  newBuckets(keyPerHour, keyBurst, keyBurst, now),
 		perToken: map[string]*buckets{
-			PushVoIP:  newBuckets(voipTokenPerHour, voipTokenBurst, now),
-			PushAlert: newBuckets(alertTokenPerHour, alertTokenBurst, now),
-		}}, nil
+			PushVoIP:  newBuckets(voipTokenPerHour, voipTokenBurst, voipTokenBurst, now),
+			PushAlert: newBuckets(alertTokenPerHour, alertTokenBurst, alertTokenBurst, now),
+		},
+		perPair: map[string]*buckets{
+			PushVoIP:  newBuckets(voipPairPerHour, voipPairBurst, voipPairBurst, now),
+			PushAlert: newBuckets(alertPairPerHour, alertPairBurst, alertPairBurst, now),
+		},
+		badAddr: newVerdicts(now), badKey: newVerdicts(now), replays: newReplays(now)}, nil
 }
 
 // Handler serves POST /v1/send, GET /v1/info and GET /healthz.
@@ -112,8 +145,19 @@ var (
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	// Before anything else, signed or not: one address may make keys at will, so it is bounded by itself.
-	if ok, wait := s.perAddr.take(clientKey(r, s.trusted)); !ok {
-		s.tooMany(w, wait, "Too many pushes from this address")
+	addr, net48 := addrKeys(clientIP(r, s.trusted))
+	if ok, wait, full := s.badAddr.admit(addr); !ok {
+		s.tooMany(w, wait, busyOr(full, "Most pushes from this address named bad device tokens"))
+		return
+	}
+	if net48 != "" {
+		if ok, wait, full := s.per48.take(net48); !ok {
+			s.tooMany(w, wait, busyOr(full, "Too many pushes from this network"))
+			return
+		}
+	}
+	if ok, wait, full := s.perAddr.take(addr); !ok {
+		s.tooMany(w, wait, busyOr(full, "Too many pushes from this address"))
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequest))
@@ -126,14 +170,22 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	pub, err := Verify(r.Header.Get("Authorization"), r.Method, r.URL.Path, body, s.now())
+	pub, sig, err := verify(r.Header.Get("Authorization"), r.Method, r.URL.Path, body, s.now())
 	if err != nil {
 		s.refuse(w, http.StatusUnauthorized, RefusedUnauthorized, err.Error())
 		return
 	}
 	hub := tag(pub)
-	if ok, wait := s.perKey.take(string(pub)); !ok {
-		s.tooMany(w, wait, "This hub sends too many pushes", zap.String("hub", hub))
+	if s.replays.seen(sig) {
+		s.refuse(w, http.StatusUnauthorized, RefusedUnauthorized, wordsReplayed, zap.String("hub", hub))
+		return
+	}
+	if ok, wait, full := s.badKey.admit(string(pub)); !ok {
+		s.tooMany(w, wait, busyOr(full, "Most pushes of this hub named bad device tokens"), zap.String("hub", hub))
+		return
+	}
+	if ok, wait, full := s.perKey.take(string(pub)); !ok {
+		s.tooMany(w, wait, busyOr(full, "This hub sends too many pushes"), zap.String("hub", hub))
 		return
 	}
 	req, status, code, words := s.parse(body)
@@ -143,8 +195,23 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	tokenBytes, _ := hex.DecodeString(req.Token)
 	device := tag(tokenBytes)
-	if ok, wait := s.perToken[req.PushType].take(device); !ok {
-		s.tooMany(w, wait, "That device gets too many pushes", zap.String("hub", hub), zap.String("token", device))
+	// The hub's own share of the device's budget first, so that a hub past it does not spend the device's.
+	if ok, wait, full := s.perPair[req.PushType].take(string(pub) + device); !ok {
+		s.tooMany(w, wait, busyOr(full, "This hub sends that device too many pushes"), zap.String("hub", hub),
+			zap.String("token", device))
+		return
+	}
+	if ok, wait, full := s.perToken[req.PushType].take(device); !ok {
+		s.tooMany(w, wait, busyOr(full, "That device gets too many pushes"), zap.String("hub", hub),
+			zap.String("token", device))
+		return
+	}
+	switch ok, full := s.replays.claim(sig); {
+	case full:
+		s.tooMany(w, sweepEvery, wordsBusy, zap.String("hub", hub))
+		return
+	case !ok: // the same request, in parallel
+		s.refuse(w, http.StatusUnauthorized, RefusedUnauthorized, wordsReplayed, zap.String("hub", hub))
 		return
 	}
 
@@ -156,13 +223,41 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	case res.Err != nil:
 		s.log.Warn("push: Apple could not be reached", append(fields, zap.Error(res.Err))...)
 		writeJSON(w, http.StatusBadGateway, Refusal{Error: RefusedUnreachable, Words: "Apple's push service could not be reached"})
+	case res.EnvRefused():
+		s.log.Warn("push: Apple refuses the relay's key for this environment", fields...)
+		writeJSON(w, http.StatusForbidden, Refusal{Error: RefusedEnv,
+			Words: "The relay's key does not serve the " + req.Env + " environment: " + res.Reason})
 	case res.KeyRefused():
 		s.log.Error("push: Apple refuses the relay's key", fields...)
 		writeJSON(w, http.StatusBadGateway, Refusal{Error: RefusedKey, Words: "Apple refuses the relay's key: " + res.Reason})
 	default:
 		s.log.Info("push", fields...)
+		bad := res.Status == http.StatusBadRequest && res.Reason == badDeviceToken
+		if s.badAddr.record(addr, bad) {
+			s.log.Warn("push: an address blocked for an hour: most of its pushes named bad device tokens",
+				zap.String("hub", hub))
+		}
+		if s.badKey.record(string(pub), bad) {
+			s.log.Warn("push: a hub blocked for an hour: most of its pushes named bad device tokens",
+				zap.String("hub", hub))
+		}
 		writeJSON(w, http.StatusOK, Answer{Status: res.Status, Reason: res.Reason, APNsID: res.APNsID})
 	}
+}
+
+const (
+	// badDeviceToken is Apple's reason for a token that is not one of its own (or not of that environment).
+	badDeviceToken = "BadDeviceToken"
+	wordsReplayed  = "The request was replayed: the relay sent a push for this signature already"
+	wordsBusy      = "The relay is busy: try again later"
+)
+
+// busyOr is the words of a 429: words, or that the relay is busy when a table of its limits is full.
+func busyOr(full bool, words string) string {
+	if full {
+		return wordsBusy
+	}
+	return words
 }
 
 // parse reads and checks a push; a status that is not 0 refuses it with that code and words.
@@ -172,12 +267,13 @@ func (s *Server) parse(body []byte) (req apns.Request, status int, code, words s
 		return req, http.StatusBadRequest, RefusedBadRequest, "The request is not the JSON of a push"
 	}
 	in.Token = strings.ToLower(in.Token)
-	var payload map[string]json.RawMessage
 	switch {
 	case !hexToken.MatchString(in.Token):
 		return req, http.StatusBadRequest, RefusedBadRequest, "The token must be hex of 16 to 100 bytes"
 	case in.Env != EnvProduction && in.Env != EnvSandbox:
 		return req, http.StatusBadRequest, RefusedBadRequest, "The env must be production or sandbox"
+	case !slices.Contains(s.envs, in.Env):
+		return req, http.StatusForbidden, RefusedEnv, "The relay's key does not serve the " + in.Env + " environment"
 	case in.PushType != PushAlert && in.PushType != PushVoIP:
 		return req, http.StatusBadRequest, RefusedBadRequest, "The push type must be alert or voip"
 	case !slices.Contains(s.topics, in.Topic):
@@ -195,11 +291,13 @@ func (s *Server) parse(body []byte) (req apns.Request, status int, code, words s
 	case len(in.Payload) > MaxPayload[in.PushType]:
 		return req, http.StatusRequestEntityTooLarge, RefusedTooLarge,
 			"The payload is over Apple's " + strconv.Itoa(MaxPayload[in.PushType]) + " bytes for that push type"
-	case json.Unmarshal(in.Payload, &payload) != nil || payload == nil:
-		return req, http.StatusBadRequest, RefusedBadRequest, "The payload must be a JSON object"
+	}
+	payload, ok := canonicalPayload(in.PushType, in.Payload)
+	if !ok {
+		return req, http.StatusBadRequest, RefusedBadRequest, "The payload is not a sealed push of the hub's shape"
 	}
 	return apns.Request{Token: in.Token, Env: in.Env, PushType: in.PushType, Topic: in.Topic, Priority: in.Priority,
-		Expiration: in.Expiration, CollapseID: in.CollapseID, ID: in.ID, Body: in.Payload}, 0, "", ""
+		Expiration: in.Expiration, CollapseID: in.CollapseID, ID: in.ID, Body: payload}, 0, "", ""
 }
 
 func (s *Server) refuse(w http.ResponseWriter, status int, code, words string, fields ...zap.Field) {
