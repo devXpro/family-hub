@@ -27,10 +27,13 @@ public actor FakeHub: HubAPI {
         /// Discovery says `app_attest: true`: the exchange needs a fake attestation (`FakeAppAttester`), which the
         /// hub checks, and otherwise answers `400 attestation_invalid`.
         public var appAttest = false
+        /// The hub sends no pushes: discovery says `push: false`, the device API answers `409 push_off`.
+        public var pushOff = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
-                    appConnect: Bool = false, appAttest: Bool = false) {
+                    appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false) {
+            self.pushOff = pushOff
             self.appConnect = appConnect
             self.appAttest = appAttest
             self.offline = offline
@@ -61,9 +64,9 @@ public actor FakeHub: HubAPI {
     /// The current conditions.
     public private(set) var conditions: Conditions
 
-    private var db: State
+    var db: State
     private var appConnectGrants: [AppConnectGrant] = []
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     private let latency: Duration
 
     /// The step-up window.
@@ -119,13 +122,13 @@ public actor FakeHub: HubAPI {
 
     // MARK: Gates
 
-    private func gate() async throws {
+    func gate() async throws {
         if latency > .zero { try await Task.sleep(for: latency) }
         if conditions.offline { throw HubError.offline }
         if conditions.unreachable { throw HubError.unreachable(status: 502, "the hub answered 502 without JSON") }
     }
 
-    private func fail(_ status: Int, _ code: String, _ message: String, module: String? = nil,
+    func fail(_ status: Int, _ code: String, _ message: String, module: String? = nil,
                       reason: String? = nil) -> HubError {
         var details: [String: JSONValue] = [:]
         if let module { details["module"] = .string(module) }
@@ -136,7 +139,7 @@ public actor FakeHub: HubAPI {
 
     /// The rules of a route: a session, the owner and superadmin marks, step-up.
     @discardableResult
-    private func viewer(owner: Bool = false, superadmin: Bool = false, stepUp: Bool = false) throws -> MPerson {
+    func viewer(owner: Bool = false, superadmin: Bool = false, stepUp: Bool = false) throws -> MPerson {
         guard let id = db.viewer, let v = db.people.first(where: { $0.id == id }) else {
             throw fail(401, "no_session", "no session")
         }
@@ -147,7 +150,7 @@ public actor FakeHub: HubAPI {
         return v
     }
 
-    private func audit(_ action: String, account: String? = nil, target: String? = nil,
+    func audit(_ action: String, account: String? = nil, target: String? = nil,
                        detail: [String: String]? = nil) {
         db.seq += 1
         let id = "b" + String(format: "%023x", db.seq)
@@ -155,17 +158,17 @@ public actor FakeHub: HubAPI {
                                detail: detail, ip: "203.0.113.7"), at: 0)
     }
 
-    private static func newToken() -> String {
+    static func newToken() -> String {
         let a = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
         return String((0..<43).map { _ in a.randomElement()! })
     }
 
-    private static func rand(_ n: Int = 10) -> String {
+    static func rand(_ n: Int = 10) -> String {
         let a = Array("abcdefghijklmnopqrstuvwxyz234567")
         return String((0..<n).map { _ in a.randomElement()! })
     }
 
-    private func newID(_ prefix: String) -> String { "\(prefix)_\(Self.rand(16))" }
+    func newID(_ prefix: String) -> String { "\(prefix)_\(Self.rand(16))" }
 
     // MARK: Discovery and the session
 
@@ -184,7 +187,8 @@ public actor FakeHub: HubAPI {
         }
         return .document(DiscoveryDocument(name: "Family Hub", version: "1.5.0", apiLevel: api, gatekeeper: gk,
                                            app: .init(scheme: "familyhub",
-                                                      appStoreURL: "https://apps.apple.com/app/id0000000000")))
+                                                      appStoreURL: "https://apps.apple.com/app/id0000000000"),
+                                           push: !conditions.pushOff))
     }
 
     public func currentSession() -> StoredSession? {
@@ -624,11 +628,11 @@ public actor FakeHub: HubAPI {
 
     // MARK: Account
 
-    private func visible(to account: String) -> [MModule] {
+    func visible(to account: String) -> [MModule] {
         db.modules.filter { $0.visibility.all || $0.visibility.accounts.contains(account) }
     }
 
-    private func switchIndex(_ account: String, _ module: String) -> Int {
+    func switchIndex(_ account: String, _ module: String) -> Int {
         if let i = db.switches.firstIndex(where: { $0.account == account && $0.module == module }) { return i }
         db.switches.append(MSwitch(account: account, module: module, enabled: false, set: [:], healthy: true))
         return db.switches.count - 1
@@ -674,7 +678,9 @@ public actor FakeHub: HubAPI {
                              enabled: s.enabled, configured: configured(account, module),
                              healthy: s.healthy && m?.state == .running, mcpURL: "\(origin.string)/mcp/\(module)",
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
-                             setupErrors: man?.setupErrors ?? [:])
+                             setupErrors: man?.setupErrors ?? [:],
+                             // A tab is for the people who see the module among the family's services: on only.
+                             tab: s.enabled ? FakeData.tabs[module] : nil)
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {

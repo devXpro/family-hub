@@ -197,6 +197,8 @@ extension FakeHub {
         /// A registration between begin and finish.
         var pending: (token: String, name: String, accountName: String?)?
         var seq = 100
+        /// Devices, switches, calls, pushes and tabs (FakeHubPush.swift).
+        var push = PushState()
     }
 }
 
@@ -536,6 +538,7 @@ enum FakeData {
             s.switches.append(on)
         }
         s.lastPerson = s.viewer ?? "per_alice"
+        s.push = .seed(scenario)
         return s
     }
 }
