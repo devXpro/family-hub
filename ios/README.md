@@ -201,11 +201,18 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
 - **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
   (one that cannot be opened rings as «Family Hub» and ends at once); the ring follows the hub's call state every 3 s;
   answering tells the hub and reads `speech` (else `title`, then `body`) aloud in the text's language; declining tells
-  the hub; no answer ends at `exp` + 1 s.
+  the hub; no answer ends at `exp` + 1 s. A call that rang here (the same hub and id) is never rung again until `exp`
+  + 15 min: a replayed or re-sent push of it is reported and ended at once (HubKit's `PushSeen`, list `calls`).
 - **Alerts**: the extension replaces `PUSH_TITLE`/`PUSH_BODY` («Family Hub», «Новое уведомление», in `Localizable`)
-  with the opened title, subtitle (else the module's name), text, thread and `userInfo` (`hub`, `module`, `url`,
-  `kind`). In front they show as banners; a tap opens `url`, else the module (`AppModel.openModule`), switching to its
-  hub first; a test alert opens the app.
+  with the opened title, the sender (always the hub's `module_name`, else the module's id; never the module's own
+  `subtitle`, which becomes the text's first line), text and thread. It writes nothing into `userInfo`. A notification
+  it showed in the last 24 h (the same hub and id, list `alerts`) goes to the list quietly (passive, no sound): hiding
+  it altogether needs Apple's filtering entitlement. In front they show as banners.
+- **A tap** opens `r`/`s` again and uses only the opened `url`, `module`, `hub` and `kind`; no other `userInfo` key is
+  trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`) just
+  opens the app. A link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
+  (HubKit's `LinkHost`: punycode, as tab links); else the module opens (`AppModel.openModule`), switching to its hub
+  first. The lists are small, bounded Keychain items in the shared group (`com.devxpro.familyhub.push.seen`).
 - **Checking on a simulator.** Pushes from Apple never reach a simulator. `-fakeHub default -fakePush demo` registers
   with the fake hub, keeps the entry in the real shared Keychain group, and writes the fake hub's next alert to
   `Documents/fake-alert.apns` for `xcrun simctl push <udid> com.devxpro.familyhub <file>`. A simulator build without a
