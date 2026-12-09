@@ -6,8 +6,12 @@ import UIKit
 
 // C4: «Подключить в ChatGPT / Claude» (IA §1.6, C4; the gatekeeper UI's `ConnectPage` `copyAndOpen` and
 // `features/connect/links.ts`). The service's address is copied (silently for Claude, whose link fills it in), then
-// the assistant's page opens in the in-app browser, so the ChatGPT or Claude app cannot take it over; the assistant's
-// connector window then reaches the hub's /consent in the same browser.
+// the assistant's page opens. ChatGPT opens in the in-app browser: its app grabs chatgpt.com links but cannot add
+// custom connectors, so the page must stay in the browser, where the connector window reaches the hub's /consent.
+// Claude's link goes to the system instead: iOS hands it to the Claude app (its universal link), which opens the "Add
+// custom connector" dialog filled in, signed in already; without the app it falls back to Safari. The browser-key step
+// before it still runs in the in-app browser, since a passkey added there lives in the iCloud Keychain and serves
+// Claude's sign-in too. When the person comes back from Claude, the service's connections are read once.
 
 /// Where the assistant buttons go.
 enum AssistantLinks {
@@ -29,12 +33,25 @@ enum AssistantLinks {
     }
 }
 
-/// The in-app browser. SFSafariViewController today (the expected winner of the device spike); a WKWebView sheet would
-/// be another conformance, switched in `AssistantConnector.defaultBrowser`.
+/// The in-app browser: SFSafariViewController, with a WKWebView sheet as the alternative conformance, switched in
+/// `AssistantConnector.defaultBrowser`. It keeps its own cookies, which suits ChatGPT and the browser-key step.
 @MainActor
 protocol InAppBrowser {
     /// Shows `url` over everything; returns when the person closes the browser.
     func open(_ url: URL) async
+}
+
+/// Hands a link to the system, which opens the app that claims it (the Claude app) or else Safari.
+@MainActor
+protocol URLOpener {
+    func open(_ url: URL) async
+}
+
+/// `UIApplication.open`: universal links open their app when it is installed.
+struct SystemURLOpener: URLOpener {
+    func open(_ url: URL) async {
+        _ = await UIApplication.shared.open(url)
+    }
 }
 
 /// SFSafariViewController over the topmost screen.
@@ -114,6 +131,12 @@ final class AssistantConnector {
     let hub: ActiveHub
     private weak var app: AppModel?
     var browser: any InAppBrowser
+    /// Opens Claude's link outside the app (`URLOpener`).
+    var opener: any URLOpener
+    /// Reads the service's connections again (what pull-to-refresh does); set by the service page.
+    var refresh: () async -> Void
+    /// A Claude hand-off is out: the next time the app is active again, `refresh` runs once.
+    private(set) var handedOff = false
     /// Writes the address to the clipboard.
     var copy: (String) -> Void
     /// The browser-key step on screen (`BrowserKeySheet`), for this connection.
@@ -125,10 +148,13 @@ final class AssistantConnector {
     var error: (any Error)?
 
     init(hub: ActiveHub, app: AppModel?, browser: (any InAppBrowser)? = nil,
+         opener: any URLOpener = SystemURLOpener(), refresh: @escaping () async -> Void = {},
          copy: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }) {
         self.hub = hub
         self.app = app
         self.browser = browser ?? Self.defaultBrowser
+        self.opener = opener
+        self.refresh = refresh
         self.copy = copy
     }
 
@@ -153,7 +179,25 @@ final class AssistantConnector {
             pending = Pending(assistant: assistant, url: url)
             return
         }
-        await browser.open(url)
+        await open(url, for: assistant)
+    }
+
+    /// ChatGPT's page in the in-app browser; Claude's link to the system (the Claude app), noting the hand-off.
+    private func open(_ url: URL, for assistant: AssistantKind) async {
+        switch assistant {
+        case .chatGPT:
+            await browser.open(url)
+        case .claude:
+            handedOff = true
+            await opener.open(url)
+        }
+    }
+
+    /// The app became active again: after a Claude hand-off, reads the service's connections once (no polling).
+    func becameActive() async {
+        guard handedOff else { return }
+        handedOff = false
+        await refresh()
     }
 
     /// The browser-key step's button: adds the key, then continues to the assistant once the browser has one.
@@ -167,7 +211,7 @@ final class AssistantConnector {
             guard added else { return }
             // The step's sheet goes first: a browser presented while it is still leaving would not show.
             try? await Task.sleep(for: .milliseconds(450))
-            await browser.open(pending.url)
+            await open(pending.url, for: pending.assistant)
         } catch is CancellationError {
             // Face ID was cancelled: the step stays on screen.
         } catch {

@@ -151,11 +151,19 @@ Discovery does carry three switches of the gatekeeper (`gatekeeper.*` of `GET /.
 | `device_links` | no «Подключить устройство» and no pending device links (F5, F7) |
 | `recovery` | no «Восстановить доступ», no recovery rows (F1, F3, F4, A3) |
 
-### 1.6 The in-app browser (ChatGPT, Claude)
+### 1.6 Where the assistants open (ChatGPT, Claude)
 
 «Подключить в ChatGPT» / «Подключить в Claude» copy the service's address first (`connect.copied` for ChatGPT), then
-open `https://chatgpt.com/plugins` or Claude's add-connector link (`claudeConnectorLink(name, mcp_url)`, the address
-filled in) in the in-app browser, so the ChatGPT or Claude app cannot take the page over. Which browser: S0's result.
+open the assistant's page.
+
+- **ChatGPT** opens `https://chatgpt.com/plugins` in the in-app browser (SFSafariViewController): the ChatGPT app grabs
+  chatgpt.com links but cannot add custom connectors, so the page has to stay in the browser.
+- **Claude** hands Claude's add-connector link (`claudeConnectorLink(name, mcp_url)`, the address filled in) to the
+  system. iOS opens the Claude app (the link is its universal link) on its "Add custom connector" dialog, already signed
+  in; without the app it opens in Safari. When the app becomes active again after the hand-off, the service's
+  connections are read once, so a connection made in Claude shows without pull-to-refresh.
+- The browser-key step (C4) still runs in the in-app browser before the Claude hand-off: a passkey added there lives in
+  the iCloud Keychain and serves Claude's sign-in too.
 
 ### 1.7 Several hubs
 
@@ -581,12 +589,13 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
 
 ### C4 Connect in ChatGPT or Claude
 
-- **Web:** the two `ButtonAnchor`s of a card. **Who:** everyone, an enabled service. **Form:** in-app browser (§1.6).
+- **Web:** the two `ButtonAnchor`s of a card. **Who:** everyone, an enabled service. **Form:** ChatGPT in the in-app
+  browser, Claude in the Claude app (§1.6).
 - ChatGPT: copy `mcp_url` (capsule `connect.copied` with «ChatGPT»), then open `https://chatgpt.com/plugins`. Claude:
-  copy `mcp_url` (no capsule: the link fills it in), then open Claude's add-connector link with the service's name and
-  address.
-- The assistant's connector window then reaches the hub's `/consent` inside the same browser (O9), which signs in
-  there with a passkey the browser can use. Open question Q1 (§11): a person whose only key is the app's own has none.
+  copy `mcp_url` (no capsule: the link fills it in), then hand Claude's add-connector link with the service's name and
+  address to the system (the Claude app).
+- ChatGPT's connector window then reaches the hub's `/consent` inside the same browser (O9), which signs in
+  there with a passkey the browser can use (Claude's own app or Safari signs in with the iCloud Keychain's). Open question Q1 (§11): a person whose only key is the app's own has none.
   The recommended answer, if the owner picks it: before the first connection on a hub that is not built in, C2 offers
   «Подготовить браузер» once; it issues a device link (`POST /api/me/device-links`, step-up) and opens its `url` in the
   same in-app browser, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then

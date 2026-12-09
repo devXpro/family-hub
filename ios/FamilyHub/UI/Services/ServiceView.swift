@@ -14,6 +14,7 @@ struct ServiceView: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var connector: AssistantConnector?
     @State private var setupOpen = false
     @State private var asksLeave = false
@@ -37,9 +38,15 @@ struct ServiceView: View {
             }
         }
         .errorAlert($model.error)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await connector?.becameActive() } }
+        }
         .task {
             if connector == nil {
-                connector = AssistantConnector(hub: hub, app: app)
+                connector = AssistantConnector(hub: hub, app: app, refresh: { [model, hub] in
+                    await model.load(force: true)
+                    await hub.refreshBadges()
+                })
                 #if DEBUG
                 await ServicesDebug.stage(model: model, id: id, connector: connector) { setupOpen = true }
                 #endif
