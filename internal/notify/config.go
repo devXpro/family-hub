@@ -24,7 +24,7 @@ const (
 
 // Config is the hub's push setting: FH_PUSH_RELAY and FH_APP_BUNDLES, checked.
 type Config struct {
-	// Relay is the push relay's base URL without a trailing slash; empty: pushes are off.
+	// Relay is the push relay's origin (no path, no trailing slash); empty: pushes are off.
 	Relay string
 	// Bundles maps a platform (PlatformIOS, PlatformWatchOS) to the bundle id whose devices may register.
 	Bundles map[string]string
@@ -51,7 +51,8 @@ func ParseConfig(relay, bundles string) (Config, error) {
 		case err != nil || u.Host == "" || u.Opaque != "":
 			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
 		case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
-			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be a base URL without credentials, query or fragment", relay)
+			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be the relay's origin without credentials, query or "+
+				"fragment", relay)
 		case u.Path != "" && u.Path != "/":
 			// The relay's requests are signed over their path (pushrelay.SendPath), which a base path would change.
 			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be the relay's origin without a path, e.g. %s", relay,
