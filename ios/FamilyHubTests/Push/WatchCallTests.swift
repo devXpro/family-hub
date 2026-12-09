@@ -104,7 +104,9 @@ struct WatchCallTests {
         let push = try await h.ring()
         let uuid = try #require(await h.receive(push.phone.dictionary))
         #expect(h.system.reported.map(\.caller) == ["Family Hub"])
-        #expect(h.system.ended[uuid] == .failed)
+        // Held as a call that rang: the system ends a watch app whose VoIP call is over too soon (0xBAADCA11).
+        #expect(h.system.ended[uuid] == nil)
+        #expect(await eventually { h.system.ended[uuid] == .failed })
         #expect(h.outcomes.all.isEmpty)
     }
 
@@ -135,7 +137,8 @@ struct WatchCallTests {
         #expect(h.outcomes.all.map(\.caller) == [push.watch.payload.moduleName ?? ""])
     }
 
-    /// A replayed push of a call the watch declined is reported and ended at once; the last call stays the decline.
+    /// A replayed push of a call the watch declined is reported and ended once its push is `earliestEnd` old; the last
+    /// call stays the decline.
     @Test func aCallThatRangOnTheWatchIsNeverRungAgain() async throws {
         let h = try await Harness.make()
         let push = try await h.ring()
@@ -144,7 +147,7 @@ struct WatchCallTests {
         let again = try #require(await h.receive(push.watch.dictionary))
         #expect(again != first)
         #expect(h.system.reported.map(\.caller) == [push.watch.payload.moduleName ?? "", "Family Hub"])
-        #expect(h.system.ended[again] == .remoteEnded)
+        #expect(await eventually { h.system.ended[again] == .remoteEnded })
         #expect(h.outcomes.all.map(\.outcome) == [.declined])
         #expect(!h.coordinator.hasCall)
     }

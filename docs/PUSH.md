@@ -175,9 +175,19 @@ shortens `body`, and a call's `speech`, to fit; every other field fits whole at 
 
 `interruption-level` is `time-sensitive` for an `urgent` item, at most 10 per person per module in an hour; past that
 an urgent item goes as `active`. The app's Notification Service Extension opens `s` and
-replaces the content: the title, the subtitle (else the module's name), the body, the thread (the module), and
-`userInfo` with `hub`, `module` and `url`. When it cannot, the app's own strings `PUSH_TITLE` and `PUSH_BODY` stay
-(«Family Hub», «Новое уведомление»). A tap opens `url`, else the module's tab, else the app.
+replaces the content:
+- the title (else the module's name);
+- as the sender, always the hub's name of the module (`module_name`, else its id), never the module's own words;
+- the body, with a module's own `subtitle` as its first line;
+- the thread (the module) and the interruption level.
+
+It writes nothing into `userInfo`. When it cannot open the payload, the app's own strings `PUSH_TITLE` and `PUSH_BODY`
+stay («Family Hub», «Новое уведомление»).
+
+A tap opens the payload again and acts only on what it opened, never on another key of the notification. It opens
+`url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
+its host, in ASCII, and confirmed. Delivery is at least once, so the app shows each notification `id` loudly once (a
+repeat comes quietly) and acts on a tap of it once.
 
 **Apple's answers** (through the relay): 200 is sent; 410, 400 `BadDeviceToken` and 400 `DeviceTokenNotForTopic` drop
 that token (a device without a `voip_token` is dropped); 429, 5xx, an unreachable relay or a relay's `rate_limited` are

@@ -250,9 +250,24 @@ final class CallCoordinator {
         }
         let uuid = UUID()
         system.reportIncoming(uuid, caller: words.generic, handle: words.generic) { [weak self] error in
-            if error == nil { self?.system.reportEnded(uuid, reason: reason) }
+            if error == nil { self?.endUnrung(uuid, because: reason) }
             completion()
         }
+    }
+
+    /// Ends a call reported only because its push had to be (unreadable, stale or a repeat): at once, or on the watch
+    /// after `Timing.earliestEnd`, the same hold as a call that rang (the watch is ended by the system with 0xBAADCA11
+    /// when the call of a VoIP push ends too soon).
+    private func endUnrung(_ uuid: UUID, because reason: CallEnd) {
+        let hold = timing.earliestEnd
+        guard hold > .zero else {
+            system.reportEnded(uuid, reason: reason)
+            return
+        }
+        heldEnds[uuid] = (reason, Task { [weak self] in
+            try? await Task.sleep(for: hold)
+            if !Task.isCancelled { self?.tellHeldEnd(uuid) }
+        })
     }
 
     /// The call is on the screen: ask the hub where it is, and end it at its expiry if nobody does.
