@@ -114,6 +114,37 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/icons/{id}?v=<hash>`: the PNG's bytes, unchecked (see `ModuleIcons`).
     func moduleIcon(id: String, hash: String) async throws -> Data
 
+    // MARK: Devices and switches (docs/PUSH.md)
+
+    /// `PUT /api/me/devices/{device}` (an app session only): registers a device entry, or replaces the values of one
+    /// of the viewer's. A new device (201) comes with its secret, shown this once. `pushOff`, `deviceTaken` and
+    /// `tooManyDevices` are 409s.
+    func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered
+    /// `GET /api/me/devices`: the viewer's devices on this hub.
+    func devices() async throws -> [PushDevice]
+    /// `PATCH /api/me/devices/{device}`: «Звонить на это устройство».
+    func setDeviceRing(id: String, ring: Bool) async throws -> PushDevice
+    /// `DELETE /api/me/devices/{device}`.
+    func deleteDevice(id: String) async throws
+    /// `POST /api/me/devices/{device}/test`: the hub sends a test call or alert to that device at once; answers the
+    /// notification's id. `rateLimited` after 5 in 10 minutes.
+    func testDevice(id: String, kind: NotifyKind) async throws -> String
+    /// `GET /api/me/notify`: whether the hub sends pushes, the viewer's switches per module, and devices.
+    func notifySettings() async throws -> NotifySettings
+    /// `PUT /api/me/notify/{module}`: one switch or both (nil leaves one as it is). A kind the module does not declare
+    /// is `invalid`.
+    func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws
+
+    // MARK: Tabs (docs/CONTRACT.md, "Tabs")
+
+    /// `GET /api/account/modules/{id}/tab?lang=<language>`: the module's tab for the viewer, in `language` (the one the
+    /// app shows, e.g. "ru"). A module that is down or broke a rule of the document is `upstream`.
+    func tab(moduleID: String, language: String) async throws -> TabDocument
+    /// `POST /api/account/modules/{id}/tab/action?lang=<language>`: runs a row's action; the module answers (the new
+    /// document, the toast, a refusal) in `language`. A refusal of the module is `actionRefused` (422), with its
+    /// sentence for the person in `HubError.refusal`.
+    func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
+
     // MARK: Superadmin: families (gatekeeper `people`)
 
     /// `GET /api/admin/accounts`.
@@ -169,6 +200,32 @@ public protocol HubAPI: Sendable {
 }
 
 extension HubAPI {
+    // The calls of pushes and tabs answer `notFound` unless an implementation has them, as a hub without them does.
+    // `HubClient` and `FakeHub` implement every one; a wrapper that forwards calls (a test's) should forward these too.
+
+    public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
+        throw HubError.notImplemented("registerDevice")
+    }
+    public func devices() async throws -> [PushDevice] { throw HubError.notImplemented("devices") }
+    public func setDeviceRing(id: String, ring: Bool) async throws -> PushDevice {
+        throw HubError.notImplemented("setDeviceRing")
+    }
+    public func deleteDevice(id: String) async throws { throw HubError.notImplemented("deleteDevice") }
+    public func testDevice(id: String, kind: NotifyKind) async throws -> String {
+        throw HubError.notImplemented("testDevice")
+    }
+    public func notifySettings() async throws -> NotifySettings { throw HubError.notImplemented("notifySettings") }
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+        throw HubError.notImplemented("setNotify")
+    }
+    public func tab(moduleID: String, language: String) async throws -> TabDocument {
+        throw HubError.notImplemented("tab")
+    }
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
+        -> TabActionResult {
+        throw HubError.notImplemented("tabAction")
+    }
+
     /// The exchange of a hub without App Attest.
     public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
         try await exchangeAppConnect(code: code, verifier: verifier, attestation: nil)
@@ -177,4 +234,11 @@ extension HubAPI {
     public func accountAudit() async throws -> [AuditEntry] { try await accountAudit(before: nil, limit: 50) }
     /// The first page of the system's log.
     public func adminAudit() async throws -> [AuditEntry] { try await adminAudit(before: nil, limit: 50) }
+}
+
+extension HubError {
+    /// What a `HubAPI` without a call answers: the 404 of a hub without the route.
+    static func notImplemented(_ call: String) -> HubError {
+        HubError(code: .notFound, status: 404, message: "\(call) is not implemented here")
+    }
 }

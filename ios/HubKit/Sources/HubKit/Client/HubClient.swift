@@ -443,6 +443,55 @@ public actor HubClient: HubAPI {
         return data
     }
 
+    // MARK: Devices and switches
+
+    public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
+        try await call(DeviceRegistered.self, "PUT", "/api/me/devices/\(Self.seg(id))", body: registration)
+    }
+
+    public func devices() async throws -> [PushDevice] {
+        struct Wire: Decodable { let devices: [PushDevice]? }
+        return try await call(Wire.self, "GET", "/api/me/devices").devices ?? []
+    }
+
+    public func setDeviceRing(id: String, ring: Bool) async throws -> PushDevice {
+        struct Wire: Decodable { let device: PushDevice }
+        return try await call(Wire.self, "PATCH", "/api/me/devices/\(Self.seg(id))", body: ["ring": ring]).device
+    }
+
+    public func deleteDevice(id: String) async throws {
+        try await perform("DELETE", "/api/me/devices/\(Self.seg(id))")
+    }
+
+    public func testDevice(id: String, kind: NotifyKind) async throws -> String {
+        struct Wire: Decodable { let id: String }
+        return try await call(Wire.self, "POST", "/api/me/devices/\(Self.seg(id))/test", body: ["kind": kind]).id
+    }
+
+    public func notifySettings() async throws -> NotifySettings {
+        try await call(NotifySettings.self, "GET", "/api/me/notify")
+    }
+
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+        var body: [String: Bool] = [:]
+        if let alert { body["alert"] = alert }
+        if let call { body["call"] = call }
+        try await perform("PUT", "/api/me/notify/\(Self.seg(moduleID))", body: body)
+    }
+
+    // MARK: Tabs
+
+    public func tab(moduleID: String, language: String) async throws -> TabDocument {
+        try await call(TabDocument.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab",
+                       query: [URLQueryItem(name: "lang", value: language)])
+    }
+
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
+        -> TabActionResult {
+        try await call(TabActionResult.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/action",
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
     // MARK: Superadmin: families
 
     public func adminAccounts() async throws -> [AdminAccount] {
