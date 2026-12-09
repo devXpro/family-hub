@@ -108,7 +108,7 @@ const (
 type Info struct {
 	Version string   `json:"version"`
 	Topics  []string `json:"topics"`
-	Envs    []string `json:"envs"` // the environments the relay's key serves: EnvProduction, EnvSandbox
+	Envs    []string `json:"envs,omitempty"` // the environments the relay's key serves: EnvProduction, EnvSandbox
 }
 
 // Authorization is the Authorization header of a request with this method, path and body at now, signed by the hub's
