@@ -16,7 +16,28 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Settings: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`,
     `PUSHRELAY_LISTEN`, `PUSHRELAY_TRUSTED_PROXIES`.
   - `deploy/pushrelay/`: its image, a compose project with its own Cloudflare tunnel, and how to run it.
-- `internal/pushrelay.Client`, the hub's client of a relay (not wired into the hub yet).
+- `internal/pushrelay.Client`, the hub's client of a relay, which the hub's notification service sends through.
+- **Pushes and calls for every module** (the hub's notification service, [docs/PUSH.md](docs/PUSH.md),
+  [CONTRACT.md, "Notifications"](docs/CONTRACT.md#notifications)): a module that declares `notify` writes alerts and
+  calls into its outbox, and the hub delivers them to the people's iPhones and Apple Watches through the official app.
+  - The hub polls the outbox of every running module with `notify` (`GET /hub/v1/outbox?wait=25`, scope `outbox`, one
+    request at a time), stores each item once by (module, id) for 7 days and acknowledges it, checks it (the kind, the
+    rules of an item, the module switched on and visible, an active person of the account, the person's switch, 12
+    calls and 30 alerts per person per module and 600 items per module in 10 minutes), seals it for each device of the
+    person (ChaCha20-Poly1305 with the device's key) and sends it through the push relay, signed with the hub's own
+    `data/hub/keys/push-relay.key`. Every item gets one result (`POST /hub/v1/notify/result`, scope `notify`), retried
+    for a day.
+  - The app's device API: `PUT/GET/PATCH/DELETE /api/me/devices[/{device}]` (registering only from the app's own
+    session; 8 devices per person; the seal key stored sealed with `settings.key`, the device's secret as SHA-256),
+    `POST /api/me/devices/{device}/test`, and the device's own token update and delete with its secret.
+  - The person's switches per module and kind: `GET /api/me/notify`, `PUT /api/me/notify/{module}`.
+  - The public call API: `GET /api/notify/public/v1/calls/{call}?cap=`, `POST …/answer`, `POST …/decline`, with a
+    capability per device and call; ringing, then answered, declined or missed.
+  - A device is bound to the passkey of the session that registered it and dropped once that passkey is gone; a person
+    who leaves loses their devices and switches, and their open items end `refused`.
+  - Settings `FH_PUSH_RELAY` (default `https://push.devxpro.net`, or `off`) and `FH_APP_BUNDLES`; the discovery
+    document says `"push": true|false`.
+  - New collections `notify_devices`, `notify_switches` and `notify_items`, made at the start.
 
 ## [1.7.0] - 2026-12-09
 
