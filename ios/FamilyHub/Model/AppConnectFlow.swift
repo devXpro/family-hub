@@ -46,10 +46,13 @@ final class AppConnectFlow {
         } catch {
             return error == .closed ? .dropped : .problem(.startAgain)
         }
-        // The state is checked first: a callback that is not this run's gives nothing to use.
+        // The state and the issuer are checked first: a callback that is not this run's, or that another hub's page
+        // sent (the sheet can be bounced from the hub it opened to any other), gives nothing to use, and nothing
+        // reaches the exchange.
         guard let callback = try? AppConnectCallback(url: answer, appScheme: model.env.appScheme,
-                                                     expecting: pkce.state) else { return .problem(.startAgain) }
-        guard case .approved(let code) = callback else { return .dropped }
+                                                     expecting: pkce.state, issuer: origin)
+        else { return .problem(.startAgain) }
+        guard case .approved(let code, _) = callback else { return .dropped }
         return await redeem(code, pkce: pkce, model: model)
     }
 
@@ -63,9 +66,7 @@ final class AppConnectFlow {
             guard info.kind == .device else { return .problem(.startAgain) }
             person = info.name
             let ceremony = try model.makeCeremony(origin: origin, document: document)
-            let signedIn = try await SignInCoordinator.register(
-                api: api, ceremony: ceremony, token: grant.token, name: nil, accountName: nil,
-                reason: String(localized: L.registerReason(origin.string)), verification: .appConnectGrant)
+            let signedIn = try await SignInCoordinator.register(api: api, ceremony: ceremony, grant: grant)
             await model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: true)
             return .connected
         } catch PasskeyError.alreadyRegistered {

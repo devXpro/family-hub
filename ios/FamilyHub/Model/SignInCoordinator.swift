@@ -12,14 +12,21 @@ import HubKit
 @MainActor
 enum SignInCoordinator {
     /// Redeems a one-time link (an invite, a device link, a recovery link): `register/begin` with the token →
-    /// the ceremony → `register/finish` with the header transport. The client keeps the session.
-    ///
-    /// - Parameter verification: `.appConnectGrant` only for the device-link token app connect's exchange answered.
+    /// the ceremony (Face ID first) → `register/finish` with the header transport. The client keeps the session.
     static func register(api: any HubAPI, ceremony: any PasskeyCeremony, token: String, name: String?,
-                         accountName: String?, reason: String,
-                         verification: AppAuthenticator.RegistrationVerification = .deviceOwner) async throws -> SignedIn {
+                         accountName: String?, reason: String) async throws -> SignedIn {
         let options = try await api.registerBegin(token: token, name: name, accountName: accountName)
-        let result = try await ceremony.register(options: options, reason: reason, verification: verification)
+        let result = try await ceremony.register(options: options, reason: reason)
+        return try await finish(result, ceremony) { try await api.registerFinish(credential: result.credential) }
+    }
+
+    /// Redeems the device link app connect's exchange made: `register/begin` with its token → the ceremony **without
+    /// a prompt** → `register/finish`. This is the one registration that skips Face ID, and only the exchange's
+    /// `AppConnectToken` reaches it.
+    static func register(api: any HubAPI, ceremony: any PasskeyCeremony,
+                         grant: AppConnectToken) async throws -> SignedIn {
+        let options = try await api.registerBegin(token: grant.token, name: nil, accountName: nil)
+        let result = try ceremony.register(options: options, grant: grant)
         return try await finish(result, ceremony) { try await api.registerFinish(credential: result.credential) }
     }
 

@@ -15,22 +15,17 @@ typealias AccountChooser = @MainActor ([AppKey]) async -> AppKey?
 /// The Face ID step (IA O8), behind one interface so the sign-in glue is tested with fakes.
 @MainActor
 protocol PasskeyCeremony: AnyObject {
-    /// Answers a registration's options (`register/begin`, `me/passkeys/begin`). `verification` is `.deviceOwner`
-    /// (Face ID first) everywhere but the device link app connect made (`.appConnectGrant`: no prompt of its own).
-    func register(options: WebAuthnOptions, reason: String,
-                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult
+    /// Answers a registration's options (`register/begin`, `me/passkeys/begin`), Face ID first. Every registration
+    /// goes this way but the one app connect makes (`register(options:grant:)`).
+    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult
+    /// Answers the options of `register/begin` for the device link app connect made, with no prompt of its own. The
+    /// `grant` is what the exchange answered: only HubKit can make one, so nothing else reaches this method.
+    func register(options: WebAuthnOptions, grant: AppConnectToken) throws(PasskeyError) -> CeremonyResult
     /// Answers an assertion's options (`login/begin`, `stepup/begin`).
     func assert(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult
     /// Reports the finish's outcome for the key behind `result`: `accepted` keeps a pending key and drops the
     /// person's older ones; a refusal deletes a pending key. A key that is not pending is left as it is.
     func settle(_ result: CeremonyResult, accepted: Bool)
-}
-
-extension PasskeyCeremony {
-    /// A registration with Face ID first.
-    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
-        try await register(options: options, reason: reason, verification: .deviceOwner)
-    }
 }
 
 /// The app as its own authenticator (`AppAuthenticator`): every hub.
@@ -44,10 +39,13 @@ final class AppKeyCeremony: PasskeyCeremony {
         self.chooser = chooser
     }
 
-    func register(options: WebAuthnOptions, reason: String,
-                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult {
-        let registration = try await authenticator.register(options: options, reason: reason,
-                                                            verification: verification)
+    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
+        let registration = try await authenticator.register(options: options, reason: reason)
+        return CeremonyResult(credential: registration.credential, appKey: registration.key)
+    }
+
+    func register(options: WebAuthnOptions, grant: AppConnectToken) throws(PasskeyError) -> CeremonyResult {
+        let registration = try authenticator.register(options: options, grant: grant)
         return CeremonyResult(credential: registration.credential, appKey: registration.key)
     }
 
@@ -85,17 +83,20 @@ final class FakeCeremony: PasskeyCeremony {
     private(set) var count = 0
     /// The reasons shown, in order.
     private(set) var reasons: [String] = []
-    /// How each registration was verified, in order.
-    private(set) var verifications: [AppAuthenticator.RegistrationVerification] = []
+    /// The grants of the registrations that ran without a prompt (app connect's), in order.
+    private(set) var grants: [AppConnectToken] = []
 
     init(failure: PasskeyError? = nil) {
         self.failure = failure
     }
 
-    func register(options: WebAuthnOptions, reason: String,
-                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult {
-        verifications.append(verification)
-        return try answer(reason)
+    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
+        try answer(reason)
+    }
+
+    func register(options: WebAuthnOptions, grant: AppConnectToken) throws(PasskeyError) -> CeremonyResult {
+        grants.append(grant)
+        return try answer(nil)
     }
 
     func assert(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
@@ -104,9 +105,10 @@ final class FakeCeremony: PasskeyCeremony {
 
     func settle(_ result: CeremonyResult, accepted: Bool) {}
 
-    private func answer(_ reason: String) throws(PasskeyError) -> CeremonyResult {
+    /// - Parameter reason: what Face ID would say; nil for a registration without a prompt.
+    private func answer(_ reason: String?) throws(PasskeyError) -> CeremonyResult {
         count += 1
-        reasons.append(reason)
+        if let reason { reasons.append(reason) }
         if let failure { throw failure }
         return CeremonyResult(credential: Data("{}".utf8), appKey: nil)
     }

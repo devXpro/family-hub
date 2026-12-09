@@ -18,6 +18,8 @@ struct LinkFlowView: View {
                     HubAddressLine(origin: flow.origin)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .confirmHub:
+                confirmHub
             case .problem(let problem):
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
                                retry: retryable(problem) ? { await flow.start(quiet: true) } : nil,
@@ -66,6 +68,20 @@ struct LinkFlowView: View {
         case .family: familyStep
         case .passkey: passkeyStep
         case .done: doneStep
+        }
+    }
+
+    /// The address check of a hub that is not saved here: its name from discovery and its address, then «Продолжить».
+    private var confirmHub: some View {
+        OnboardingPage {
+            HaloIcon(size: 72)
+            OnboardingHeading(title: flow.document.map { Text(verbatim: $0.name) } ?? Text(L.appName),
+                              text: Text(L.confirmHubText))
+            HubAddressLine(origin: flow.origin, prominent: true)
+        } buttons: {
+            PrimaryButton(title: L.confirmHubContinue) { Task { await flow.confirmHub() } }
+            Button { onboarding.drop(.link(flow)) } label: { Text(L.cancel) }
+                .buttonStyle(.glass)
         }
     }
 

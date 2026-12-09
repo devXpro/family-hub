@@ -254,11 +254,28 @@ struct HaloIcon: View {
     }
 }
 
-/// The hub's address under a title (`ios.link.hub`), in monospace.
+/// The hub's address under a title (`ios.link.hub`), in monospace. `prominent` is for the screens that ask the person
+/// to confirm the address before anything opens: the address alone, large and selectable.
 struct HubAddressLine: View {
     let origin: HubOrigin
+    var prominent = false
 
     var body: some View {
+        if prominent {
+            Text(verbatim: origin.string)
+                .font(.title3.monospaced().weight(.semibold))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         Text(plain: L.linkHub(origin.string))
             .font(.footnote.monospaced())
             .foregroundStyle(.secondary)

@@ -50,19 +50,25 @@ extension AppEnvironment {
 }
 
 /// The hub's page in the sheet, played by FakeHub: by default the person approves at once (the grant is issued on the
-/// fake hub of the URL's origin for the challenge in its fragment), or the sheet answers as `behavior` says. Records
-/// every URL it opened.
+/// fake hub of the URL's origin for the challenge in its fragment, and the callback names that hub as its issuer, as
+/// the real page does), or the sheet answers as `behavior` says. Records every URL it opened.
 @MainActor
 final class FakeWebSheet: WebSheet {
     enum Behavior {
-        /// The page approves: `<scheme>://connect?code=…&state=<s>`.
+        /// The page approves: `<scheme>://connect?code=…&state=<s>&iss=<origin>`.
         case approve
-        /// «Отмена» on the page: `<scheme>://connect?error=cancelled&state=<s>`.
+        /// «Отмена» on the page: `<scheme>://connect?error=cancelled&state=<s>&iss=<origin>`.
         case cancel
         /// The person closes the sheet.
         case close
         /// The callback is this URL, whatever the attempt's state.
         case answer(URL)
+        /// The sheet was bounced to another hub's page, which the person approved there: a real code of that hub, and
+        /// that hub as the issuer (the mix-up).
+        case bounce(to: HubOrigin)
+        /// The page approves with this `iss` text, written into the callback as it is (already percent-encoded);
+        /// nil leaves `iss` out, and `iss` may be repeated in the text.
+        case approveWithIssuer(String?)
     }
 
     private let hubs: [HubOrigin: FakeHub]
@@ -81,19 +87,32 @@ final class FakeWebSheet: WebSheet {
             return parts.count == 2 ? (parts[0], parts[1]) : nil
         }, uniquingKeysWith: { first, _ in first })
         let state = fragment["s"] ?? ""
+        let challenge = fragment["c"] ?? ""
+        let opened = url.host().flatMap { HubOrigin("https://\($0)" + (url.port.map { ":\($0)" } ?? "")) }
+        func approved(by origin: HubOrigin?) async throws(WebSheetError) -> (FakeHub, String) {
+            guard let origin, let hub = hubs[origin], let code = try? await hub.issueAppConnectGrant(challenge: challenge)
+            else { throw .unavailable }
+            return (hub, code)
+        }
         switch behavior {
         case .close:
             throw .closed
         case .answer(let answer):
             return answer
         case .cancel:
-            return URL(string: "\(callbackScheme)://connect?error=cancelled&state=\(state)")!
+            guard let hub = opened.flatMap({ hubs[$0] }) else { throw .unavailable }
+            return hub.appConnectCallback(scheme: callbackScheme, state: state, code: nil)
         case .approve:
-            guard let origin = url.host().flatMap({ HubOrigin("https://\($0)" + (url.port.map { ":\($0)" } ?? "")) }),
-                  let hub = hubs[origin],
-                  let code = try? await hub.issueAppConnectGrant(challenge: fragment["c"] ?? "")
-            else { throw .unavailable }
-            return URL(string: "\(callbackScheme)://connect?code=\(code)&state=\(state)")!
+            let (hub, code) = try await approved(by: opened)
+            return hub.appConnectCallback(scheme: callbackScheme, state: state, code: code)
+        case .bounce(let target):
+            let (hub, code) = try await approved(by: target)
+            return hub.appConnectCallback(scheme: callbackScheme, state: state, code: code)
+        case .approveWithIssuer(let issuer):
+            let (_, code) = try await approved(by: opened)
+            let text = "\(callbackScheme)://connect?code=\(code)&state=\(state)" + (issuer.map { "&iss=\($0)" } ?? "")
+            guard let url = URL(string: text) else { throw .unavailable }
+            return url
         }
     }
 }

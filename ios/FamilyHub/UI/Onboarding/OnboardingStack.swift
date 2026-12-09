@@ -144,7 +144,8 @@ struct HubRow: View {
 
 // MARK: O1a
 
-/// O1a: the hub's address, typed. «Продолжить» opens O7 for it; a pasted `/join` link opens as O1's paste does.
+/// O1a: the hub's address, typed. «Продолжить» opens O7 for it; a pasted `/join` link opens as O1's paste does. When a
+/// `familyhub://open?hub=…&kind=connect` link prefilled it, the screen asks the person to confirm that address.
 struct AddressView: View {
     @Bindable var flow: AddressFlow
     @FocusState private var focused: Bool
@@ -152,8 +153,13 @@ struct AddressView: View {
     var body: some View {
         OnboardingPage {
             HaloIcon(size: 72, symbol: "globe")
-            OnboardingHeading(title: Text(L.addressTitle), text: Text(L.addressText))
+            if flow.asksToConfirmLink {
+                OnboardingHeading(title: Text(L.addressLinkedTitle), text: Text(L.addressLinkedText))
+            } else {
+                OnboardingHeading(title: Text(L.addressTitle), text: Text(L.addressText))
+            }
             TextField(text: $flow.text, prompt: Text(verbatim: "family.example.com")) { Text(L.addressField) }
+                .font(flow.asksToConfirmLink ? .title3.monospaced().weight(.semibold) : .body)
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
@@ -174,7 +180,8 @@ struct AddressView: View {
                 .disabled(!flow.canGoOn)
         }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { focused = true }
+        // A link's address is shown to be read, not edited: no keyboard over it until the person taps the field.
+        .onAppear { focused = !flow.asksToConfirmLink }
     }
 }
 

@@ -83,10 +83,17 @@ A hub whose discovery says `gatekeeper.app_connect` is connected through its own
 the contract is the gatekeeper's NATIVE.md "App connect" and IA §3.1): `ASWebAuthenticationSession` (behind the
 `WebSheet` protocol in `AppEnvironment`, not ephemeral, from the key window) opens `/connect-app#c=…&s=…` (O7's
 «Войти через сайт хаба», when this iPhone holds no key for the hub) or `/join#t=…&c=…&s=…` (a scanned or pasted
-one-time link). The callback `familyhub://connect?…` is parsed strictly and its state checked first; the code is
-exchanged with the PKCE verifier for a device link, which is redeemed with a new key registered without a prompt of
-its own (`.appConnectGrant`), then the hub is adopted as after a device link. A hub without `app_connect` keeps the
+one-time link). The callback `familyhub://connect?…&iss=<origin>` is parsed strictly and its state and its issuer (the
+origin the sheet was opened on) checked first, so a code that another hub's page issued never reaches the exchange; the
+code is exchanged with the PKCE verifier for a device link, which is redeemed with a new key registered without a
+prompt of its own (`SignInCoordinator.register(…grant:)`, which takes the exchange's `AppConnectToken`; every other
+registration asks for Face ID), then the hub is adopted as after a device link. A hub without `app_connect` keeps the
 earlier paths (QR, paste after an app link, O4–O6).
+
+Before the sheet opens on a hub that is not saved on this iPhone, the person confirms its address: a scanned or pasted
+`/join` link shows the hub's name and address first (`LinkFlow`'s `confirmHub` phase); `familyhub://open?hub=X&kind=connect`
+opens O1a with X prominent and asks the same; a typed address is its own confirmation (O7 then shows the hub before
+«Войти через сайт хаба»). A hub already saved skips the step.
 
 A token link enters the app only from the app's own scanner or the system paste control (after
 `familyhub://open?hub=X`, only a link of X; also a link typed into O1a); the pasted clipboard item is cleared once the

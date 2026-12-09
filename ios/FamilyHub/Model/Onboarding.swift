@@ -117,6 +117,9 @@ enum LinkProblem: Equatable {
 final class LinkFlow: Hashable, Identifiable {
     enum Phase: Equatable {
         case checking
+        /// A hub with app connect that is not saved on this iPhone: the person confirms its address before the sheet
+        /// opens (the link may be anyone's).
+        case confirmHub
         case problem(LinkProblem)
         case redeem
     }
@@ -154,6 +157,8 @@ final class LinkFlow: Hashable, Identifiable {
 
     private var api: (any HubAPI)?
     private weak var model: AppModel?
+    /// The person said «Продолжить» on the address check, so a retry does not ask again.
+    private var confirmed = false
 
     static let nameLimit = 40
 
@@ -212,7 +217,12 @@ final class LinkFlow: Hashable, Identifiable {
         let api = model.env.connector.client(for: document, origin: origin, personID: nil)
         self.api = api
         if document.gatekeeper.appConnect {
-            await connectThroughSheet(document: document, api: api)
+            // A hub that is not saved here may be any hub a link names: the person confirms its address first.
+            if confirmed || model.hubs.contains(where: { $0.origin == origin }) {
+                await connectThroughSheet(document: document, api: api)
+            } else {
+                phase = .confirmHub
+            }
             return
         }
         let info: TokenInfo
@@ -253,6 +263,14 @@ final class LinkFlow: Hashable, Identifiable {
             await model.signOut(of: saved)
         }
         phase = .redeem
+    }
+
+    /// «Продолжить» on the address check: the sheet opens.
+    func confirmHub() async {
+        guard let document, let api, phase == .confirmHub else { return }
+        confirmed = true
+        phase = .checking
+        await connectThroughSheet(document: document, api: api)
     }
 
     /// A hub with app connect: the link opens in the hub's page (`/join#t=…&c=…&s=…`) instead of O4–O6. The page

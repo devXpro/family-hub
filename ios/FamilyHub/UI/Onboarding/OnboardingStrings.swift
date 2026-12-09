@@ -470,6 +470,28 @@ extension L {
               comment: "The hub address screen's main button: checks the address and opens the hub's sign-in. Short.")
     }
 
+    static var addressLinkedTitle: LocalizedStringResource {
+        .init("ios.address.linked.title", defaultValue: "Connect to this hub?",
+              comment: "The hub address screen when a link prefilled the address: title.")
+    }
+
+    static var addressLinkedText: LocalizedStringResource {
+        .init("ios.address.linked.text",
+              defaultValue: "A link asked to connect the app to the address below. Continue only if you know it.",
+              comment: "The hub address screen when a link prefilled the address: text under the title. The address is shown below it.")
+    }
+
+    static var confirmHubText: LocalizedStringResource {
+        .init("ios.link.confirm.text",
+              defaultValue: "This link wants to connect the app to the hub at the address below. Continue only if you know it.",
+              comment: "Screen shown before the hub's own page opens for a link (scanned or pasted) to a hub this iPhone does not know: text under the hub's name. The address is shown below it.")
+    }
+
+    static var confirmHubContinue: LocalizedStringResource {
+        .init("ios.link.confirm.continue", defaultValue: "Continue",
+              comment: "Button on the screen that asks to confirm a hub's address: opens the hub's own page. Short.")
+    }
+
     static var addressRefused: LocalizedStringResource {
         .init("ios.address.refused",
               defaultValue: "That doesn't look like a hub address. Type it the way you open it in a browser, for example family.example.com.",

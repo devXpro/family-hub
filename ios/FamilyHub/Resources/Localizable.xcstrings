@@ -487,6 +487,42 @@
         }
       }
     },
+    "ios.address.linked.text" : {
+      "comment" : "The hub address screen when a link prefilled the address: text under the title. The address is shown below it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A link asked to connect the app to the address below. Continue only if you know it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка просит подключить приложение к адресу ниже. Продолжайте, только если знаете его."
+          }
+        }
+      }
+    },
+    "ios.address.linked.title" : {
+      "comment" : "The hub address screen when a link prefilled the address: title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect to this hub?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключиться к этому хабу?"
+          }
+        }
+      }
+    },
     "ios.address.refused" : {
       "comment" : "The hub address screen, red text under the field when the typed text is not a hub's web address. Keep the example address family.example.com unchanged.",
       "extractionState" : "extracted_with_value",
@@ -951,6 +987,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Версия"
+          }
+        }
+      }
+    },
+    "ios.link.confirm.continue" : {
+      "comment" : "Button on the screen that asks to confirm a hub's address: opens the hub's own page. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Continue"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить"
+          }
+        }
+      }
+    },
+    "ios.link.confirm.text" : {
+      "comment" : "Screen shown before the hub's own page opens for a link (scanned or pasted) to a hub this iPhone does not know: text under the hub's name. The address is shown below it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This link wants to connect the app to the hub at the address below. Continue only if you know it."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта ссылка хочет подключить приложение к хабу по адресу ниже. Продолжайте, только если знаете его."
           }
         }
       }

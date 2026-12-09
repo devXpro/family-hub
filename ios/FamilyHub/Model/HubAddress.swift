@@ -48,14 +48,22 @@ final class AddressFlow: Hashable, Identifiable {
     private weak var model: AppModel?
     private weak var onboarding: Onboarding?
 
+    /// The address a link prefilled (`familyhub://open?hub=…&kind=connect`), while the field still holds it: the
+    /// screen then asks the person to confirm it, and shows it prominently.
+    private let linkedText: String?
+
     init(text: String = "", onboarding: Onboarding, model: AppModel) {
         self.text = text
+        linkedText = text.isEmpty ? nil : text
         self.onboarding = onboarding
         self.model = model
     }
 
     nonisolated static func == (lhs: AddressFlow, rhs: AddressFlow) -> Bool { lhs === rhs }
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+
+    /// The field holds the address a link brought, untouched: the person is asked whether it is the hub they mean.
+    var asksToConfirmLink: Bool { linkedText != nil && text == linkedText }
 
     /// «Продолжить» stays off while the field is blank.
     var canGoOn: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
