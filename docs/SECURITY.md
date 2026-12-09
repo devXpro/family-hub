@@ -995,6 +995,7 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 | `GET /.well-known/apple-app-site-association` (only with `FH_APPLE_APP_IDS`) | the app ids (`<TEAMID>.<bundle id>`) the operator chose, and that `/join` opens the app | public by design (Apple's CDN fetches it); no session, no cookie, nothing per person; `404` when unset; the exact path answers `200` without a redirect, `Cache-Control: public, max-age=300` |
 | `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; served only together with the gatekeeper's part, never as half a document |
 | `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="fh-app-name">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme, App Store page and name | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
+| `GET /connect-app` (SPA page; `/connect-app#c=<challenge>&s=<state>`) | nothing: the same `index.html` as every client route | the challenge and the state are in the fragment, which no request, proxy log or `Referer` carries; the page reads them, removes them from the address bar and keeps them in the tab only |
 
 - Every value is checked at start: app ids are `[A-Z0-9]{10}.` and a bundle id; the scheme is an RFC 3986 scheme in
   lower case and never one a browser or the system handles (`http`, `https`, `javascript`, `data`, `file`, `mailto`,
@@ -1009,6 +1010,35 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   never touches the clipboard, and a recovery link, the most valuable token, is not offered to it at all (its QR code
   is scanned from another screen). A passkey that only claims the app by its AAGUID shows the app's name with the
   generic key icon: the AAGUID is a hint, not proof.
+- **App connect** (MCP Gatekeeper v0.6.0, `AppConnect: true`; docs/NATIVE.md there, "App connect"). Every hub connects the
+  app through its own page, so no domain is built into the app and `FH_APPLE_APP_IDS` is not needed.
+  - `POST /api/me/app-connect` `{"challenge"}`: a browser's session (a native token is `400`), a fresh step-up (the
+    passkey, or a sign-in less than 5 minutes old) and the CSRF rules of every `/api/me` write. It counts against the
+    per-person write limit of the hub like any `/api/me` write (30 a minute per session on top, the gatekeeper's own).
+    It answers a one-time code: 5 minutes, single use, at most 5 live per person. The code is never stored (only its
+    sha256), logged or audited.
+  - `POST /api/auth/app-connect/token` `{"code", "verifier"}`: native clients only (a request with `Origin`,
+    `Sec-Fetch-Site` or `Sec-Fetch-Mode` is `400`), no session, 20 a minute per client address (the gatekeeper's own
+    limit; it is no `/api/me` route, so the hub's write limit does not count it). It answers a device link token valid
+    10 minutes, which the app redeems like any device link. Every refusal is one `404`, and a wrong verifier does not
+    use the code up.
+  - **The PKCE callback.** The page hands the code back through `<FH_APP_SCHEME>://connect?code=…&state=…` (or
+    `error=cancelled`). The code is worthless without the verifier, which never leaves the app, so a code read from the
+    callback URL, a log or a screen recording gets nothing; the app checks `state`. The callback is a custom scheme and
+    any app may claim it, which is why the code, unlike a token, is only half of a credential (see the hijacking
+    bullet above).
+  - **Residual risk.** A hostile app that claims the same scheme on the person's phone can start the flow with its own
+    verifier and send the person a `/connect-app#c=…` link to open in Safari instead of a sheet; if the person signs in
+    and approves, Safari may route the callback to that app. The page cannot tell a sheet from Safari. What stands in
+    the way: the person must use their passkey and approve a consent that names the app and warns to continue only if
+    they started this in the app on this device; the grant lives 5 minutes; and the new passkey and session show under
+    Passkeys and "Where you are signed in", where the person removes them (which also withdraws every pending grant and
+    link).
+  - **Audit names:** `auth.app-connect.approve` (actor and target the person, detail the grant id),
+    `auth.app-connect.exchange` (detail the grant and the device link ids) and `auth.device` when the app redeems the
+    link. A refused exchange logs the name of the failed check (`malformed`, `code`, `verifier` or `person`) and the
+    client address, never a value.
+  - The discovery document says `"app_connect": true` in its gatekeeper part.
 - **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
   could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in
   `.env`; leave it empty unless you build the app with this hub's domain built in.

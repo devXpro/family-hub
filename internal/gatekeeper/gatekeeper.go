@@ -114,7 +114,7 @@ func newAuth(p authParams) (*auth.Auth, error) {
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
-		NativeSessions: true, DeviceLinks: true, Recovery: true, Apps: Apps, OperatorLinks: operatorLinks,
+		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true, Apps: Apps, OperatorLinks: operatorLinks,
 	})
 	if err != nil {
 		return nil, err

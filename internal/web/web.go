@@ -48,7 +48,7 @@ func CSP() string { return strings.TrimSpace(cspFile) }
 // SPARoutes are the client routes of docs/DESIGN.md, in Gin's syntax; each answers index.html. /account/deleted,
 // the farewell page after «Удалить всё», is one of /account/*.
 var SPARoutes = []string{
-	"/", "/login", "/setup", "/join", "/consent", "/connect",
+	"/", "/login", "/setup", "/join", "/connect-app", "/consent", "/connect",
 	"/account", "/account/*rest", "/admin", "/admin/*rest",
 }
 

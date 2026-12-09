@@ -79,6 +79,7 @@ var (
 		"POST /api/admin/accounts",
 		"PUT /api/admin/alerts/telegram",
 		"POST /api/me/device-links",
+		"POST /api/me/app-connect",
 		"POST /api/account/members/per_bob/recovery",
 		"POST /api/admin/owners/per_carol/recovery",
 	}
@@ -90,6 +91,7 @@ var (
 		"POST /api/oauth/txn/txn_1/approve",
 		"POST /api/auth/login/finish",
 		"POST /api/auth/stepup/finish",
+		"POST /api/auth/app-connect/token",
 		"GET /api/account",
 	}
 )
@@ -111,6 +113,7 @@ func (writeRoutes) RegisterRoutes(r *gin.Engine) {
 		"DELETE /api/me/sessions/:id", "DELETE /api/me/device-links/:id", "DELETE /api/me/recovery-notice",
 		"DELETE /api/me/passkeys/:id",
 		"POST /api/me/device-links", "POST /api/account/members/:id/recovery", "POST /api/admin/owners/:id/recovery",
+		"POST /api/me/app-connect", "POST /api/auth/app-connect/token",
 	} {
 		method, path, _ := strings.Cut(rt, " ")
 		r.Handle(method, path, who)

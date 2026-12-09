@@ -48,6 +48,11 @@ const randomB64 = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)
 const nowIso = () => new Date().toISOString()
 /** THIS_SESSION is the public id of this browser's session in GET /api/me/sessions. */
 const THIS_SESSION = 'ses_thisbrowser22222'
+const B64URL_43 = /^[A-Za-z0-9_-]{43}$/
+/** sha256b64 is base64url(SHA-256(ASCII of s)), the PKCE S256 transform. */
+const sha256b64 = async (s: string) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))))
+/** The live app-connect grants (the code's hash, the challenge): kept for the life of the page, like a real server's short-lived rows. */
+const appGrants: { id: string; hash: string; challenge: string; person: string; expires: number }[] = []
 const auditId = () => (Date.now().toString(16) + rand(8)).padEnd(24, '0').slice(0, 24)
 
 // ---------------------------------------------------------------- answers
@@ -771,6 +776,41 @@ export const handlers = [
     audit('auth.device-link.revoke', { account: viewer()?.account })
     save()
     return noContent()
+  }),
+
+  // «Подключить приложение» (auth.Options.AppConnect): the person approves a native app's challenge and gets a one-time
+  // code; the app exchanges it, with its verifier, for a device link token. A grant lives 5 minutes and is used once,
+  // at most 5 are live per person.
+  http.post('/api/me/app-connect', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    const { challenge } = await body<{ challenge?: string }>(request)
+    if (typeof challenge !== 'string' || !B64URL_43.test(challenge)) return fail(400, 'invalid', 'the challenge is 43 base64url characters')
+    const now = Date.now()
+    if (appGrants.filter((a) => a.person === v.id && a.expires > now).length >= 5) return fail(409, 'conflict', 'finish or wait out the other connection')
+    const code = randomB64(32)
+    const grant = { id: `gr_${rand()}`, hash: await sha256b64(code), challenge, person: v.id, expires: now + 5 * 60_000 }
+    appGrants.push(grant)
+    audit('auth.app-connect.approve', { account: v.account, target: v.id, detail: { grant: grant.id } })
+    save()
+    return HttpResponse.json({ code, expires_at: new Date(grant.expires).toISOString() }, { status: 201 })
+  }),
+
+  http.post('/api/auth/app-connect/token', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request, { session: false })
+    if (g) return g
+    const { code, verifier } = await body<{ code?: string; verifier?: string }>(request)
+    // Every refusal is the same 404, a malformed value included; a wrong verifier does not use the grant up.
+    const refused = () => fail(404, 'not_found', 'no such code')
+    if (typeof code !== 'string' || typeof verifier !== 'string' || !B64URL_43.test(code) || !B64URL_43.test(verifier)) return refused()
+    const hash = await sha256b64(code)
+    const grant = appGrants.find((a) => a.hash === hash && a.expires > Date.now())
+    if (!grant || grant.challenge !== (await sha256b64(verifier))) return refused()
+    appGrants.splice(appGrants.indexOf(grant), 1)
+    return HttpResponse.json({ token: randomB64(32), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() })
   }),
 
   // The notice «Доступ восстановлен» is acknowledged.

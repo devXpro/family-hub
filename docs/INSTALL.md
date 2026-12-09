@@ -314,6 +314,12 @@ The iPhone app ("Family Hub AI") is another way into the same hub: it signs in w
 with any hub. "Native apps" above is something else (OAuth clients of the modules' app API) and needs nothing here.
 Four optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
 
+**Connecting the app needs no domain built into the app and no `FH_APPLE_APP_IDS`.** The app opens the hub's own page
+`/connect-app` in a system browser sheet, the person signs in there with their passkey and agrees, and the sheet hands a
+one-time code back to the app through `<FH_APP_SCHEME>://connect?…` (OAuth for native apps with PKCE; see
+docs/SECURITY.md, "App connect"). So **`FH_APP_SCHEME` is what it needs**: without it `/connect-app` says that this hub
+has no app set up, and the app cannot connect. The other three settings only add buttons and hints to the web pages.
+
 ```sh
 FH_APP_SCHEME=familyhub
 FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890
@@ -333,12 +339,12 @@ FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with thi
   for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on every page of the hub.
 - `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The hint
   beside "Open in the app" names it: "paste the link only into the Family Hub AI app". Without it the hint says "the app".
-- `FH_APPLE_APP_IDS`: the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
+- `FH_APPLE_APP_IDS` (optional, for apps you build yourself): the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
   `https://<host>/.well-known/apple-app-site-association` for universal links (`/join`, so an invite, device link or
   recovery link opens the app at once) and shared web credentials (the app uses the system's passkeys of this
-  domain). It is only for an operator who builds the app with this hub's domain in its Associated Domains
-  (`applinks:<host>`, `webcredentials:<host>`). A published app lists its own domains: for any other hub this stays
-  empty, the path answers 404, and the app signs in with its own key instead.
+  domain). The published app no longer needs it: it connects through `/connect-app`, and its own key signs it in. The
+  feature stays for an operator who builds the app with this hub's domain in its Associated Domains
+  (`applinks:<host>`, `webcredentials:<host>`). For any other hub it stays empty and the path answers 404.
 
 The hub checks each value at start and refuses to start on a wrong one, naming the variable. `docker compose up -d`
 applies a change. The settings reach the web app as `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">` and
@@ -354,7 +360,7 @@ the phones late.
 
 The app needs nothing else from the operator. Every hub serves `https://<host>/.well-known/family-hub`, a small public
 document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
-anyway, and the two app links), and accepts the app's own session header. People connect the app themselves, through
+anyway, and the two app links), and accepts the app's own session header. People connect the app themselves, from the app (through `/connect-app`, for a person who already has an account), or through
 an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
 person who lost their passkeys (the person's AI connections stay, and the notice they see once afterwards lists them with
 «Отключить все»; while the link is pending, they see a read-only banner). Where you are signed in lists the app's sessions

@@ -4,7 +4,7 @@ package gatekeeper
 // registers on the engine. A route here must be one of the package's own; httpx.Mount refuses one that is not.
 var (
 	// AuthRoutes are auth's: setup links, invites, passkeys, sessions (the list and one session's sign-out), the recovery
-	// notice, device links and step-up.
+	// notice, device links, app connect and step-up.
 	AuthRoutes = []string{
 		"POST /api/auth/token",
 		"POST /api/auth/register/begin",
@@ -27,6 +27,8 @@ var (
 		"POST /api/me/device-links",
 		"GET /api/me/device-links",
 		"DELETE /api/me/device-links/:id",
+		"POST /api/me/app-connect",
+		"POST /api/auth/app-connect/token",
 	}
 
 	// OAuthRoutes are oauth's: the metadata, registration, authorize, token and revoke for the assistants, and the

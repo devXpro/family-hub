@@ -200,3 +200,56 @@ func TestEndToEndNativeSession(t *testing.T) {
 		assert.NotContains(t, seen.String(), sec)
 	}
 }
+
+// TestEndToEndAppConnect: the app connects through the real hub with no domain built in: the person approves a PKCE
+// challenge on the web page (a browser session, within the step-up of the sign-in), and the app, which holds the
+// verifier, exchanges the one-time code for a device link token. A wrong verifier gets the one 404 and leaves the code
+// alive, a native session cannot approve, and no code or token reaches a log line.
+func TestEndToEndAppConnect(t *testing.T) {
+	h := startHub(t)
+	alice := h.browser()
+	link := h.adminRun("setup-link")
+	i := strings.Index(link, h.url+"/setup#t=")
+	require.GreaterOrEqual(t, i, 0, link)
+	setup := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
+	h.secret(setup)
+	alice.register(h.device(), setup, "Alice", "Example Family")
+
+	verifier, challenge := pkce()
+	h.secret(verifier)
+	var approved struct {
+		Code string `json:"code"`
+	}
+	alice.json(http.MethodPost, "/api/me/app-connect", map[string]string{"challenge": challenge}, http.StatusCreated, &approved)
+	require.Len(t, approved.Code, 43)
+	h.secret(approved.Code)
+	code, _, raw := alice.do(http.MethodPost, "/api/me/app-connect", map[string]string{"challenge": "short"})
+	assert.Equal(t, http.StatusBadRequest, code, "%s", raw)
+
+	phone := h.appClient()
+	other, _ := pkce()
+	code, raw = phone.do(http.MethodPost, "/api/auth/app-connect/token", map[string]string{"code": approved.Code, "verifier": other})
+	assert.Equal(t, http.StatusNotFound, code, "a wrong verifier: %s", raw)
+	code, raw = phone.do(http.MethodPost, "/api/auth/app-connect/token", map[string]string{"code": approved.Code, "verifier": verifier})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var linked struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &linked))
+	require.Len(t, linked.Token, 43)
+	h.secret(linked.Token)
+	code, raw = phone.do(http.MethodPost, "/api/auth/app-connect/token", map[string]string{"code": approved.Code, "verifier": verifier})
+	assert.Equal(t, http.StatusNotFound, code, "a code is used once: %s", raw)
+
+	// The token is a device link: the join page's lookup knows it, as a device link of Alice's.
+	code, raw = phone.do(http.MethodPost, "/api/auth/token", map[string]string{"token": linked.Token})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"device"`)
+
+	// A request from a browser is no app: the exchange refuses it.
+	code, _, raw = alice.do(http.MethodPost, "/api/auth/app-connect/token", map[string]string{"code": approved.Code, "verifier": verifier})
+	assert.Equal(t, http.StatusBadRequest, code, "%s", raw)
+
+	assert.NotContains(t, h.allLogs(), approved.Code)
+	assert.NotContains(t, h.allLogs(), linked.Token)
+}

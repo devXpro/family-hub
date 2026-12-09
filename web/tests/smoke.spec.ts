@@ -1252,3 +1252,77 @@ for (const theme of ['dark', 'light'] as const) {
     }
   })
 }
+
+// App connect (auth.Options.AppConnect): the native app opens /connect-app#c=<challenge>&s=<state> in a system sheet;
+// the person approves with their passkey and the page navigates to <scheme>://connect?code=…&state=…, which the sheet
+// hands to the app. A fixed PKCE pair (the RFC 7636 appendix B one) keeps the test deterministic.
+const PKCE_VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
+const PKCE_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+const PKCE_STATE = 'c3RhdGUtc3RhdGUtMTIzNA'
+
+/** appNavigations records the URLs the page tries to navigate to, including a custom scheme Chromium cannot open. */
+async function appNavigations(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Page.enable')
+  const urls: string[] = []
+  cdp.on('Page.frameRequestedNavigation', (e: { url: string }) => urls.push(e.url))
+  return urls
+}
+
+/** exchange is POST /api/auth/app-connect/token, made by the page's own fetch so that the mock API answers it. */
+const exchange = (page: Page, code: string, verifier: string) =>
+  page.evaluate(
+    async ([c, v]) => {
+      const r = await fetch('/api/auth/app-connect/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Family-Hub': '1' },
+        body: JSON.stringify({ code: c, verifier: v }),
+      })
+      return { status: r.status, body: (await r.json()) as { token?: string } }
+    },
+    [code, verifier],
+  )
+
+test('app connect: /connect-app asks, the passkey approves, the page hands the code to the app, and only the verifier opens it', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
+  const navigations = await appNavigations(page)
+
+  await open(page, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)
+  await expect(page.getByRole('heading', { name: 'Подключить Family Hub AI к вашему аккаунту?' })).toBeVisible()
+  await expect(page.getByText('Продолжайте, только если вы сами начали это в приложении на этом устройстве.')).toBeVisible()
+  // The challenge and the state are out of the address bar.
+  expect(page.url()).not.toContain(PKCE_CHALLENGE)
+
+  await page.getByRole('button', { name: 'Подключить', exact: true }).click()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
+  await expect.poll(() => navigations.find((u) => u.startsWith('familyhub://'))).toBeTruthy()
+  const back = new URL(navigations.find((u) => u.startsWith('familyhub://')) as string)
+  expect(back.protocol).toBe('familyhub:')
+  expect(back.hostname).toBe('connect')
+  expect(back.searchParams.get('state')).toBe(PKCE_STATE)
+  const code = back.searchParams.get('code') as string
+  expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+  // The exchange: a wrong verifier gets 404 and leaves the code alive, the right one gets a token once.
+  expect((await exchange(page, code, 'A'.repeat(43))).status).toBe(404)
+  const ok = await exchange(page, code, PKCE_VERIFIER)
+  expect(ok.status).toBe(200)
+  expect(ok.body.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect((await exchange(page, code, PKCE_VERIFIER)).status).toBe(404)
+  await csp.expectClean()
+})
+
+test('app connect: «Отмена» sends error=cancelled with the state, and a hub without an app says so', async ({ page }) => {
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
+  const navigations = await appNavigations(page)
+  await open(page, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)
+  await page.getByRole('button', { name: 'Отмена' }).click()
+  await expect.poll(() => navigations.find((u) => u.startsWith('familyhub://'))).toBe(`familyhub://connect?error=cancelled&state=${PKCE_STATE}`)
+
+  const bare = await page.context().newPage()
+  await open(bare, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)
+  await expect(bare.getByRole('heading', { name: 'На этом хабе не настроено приложение' })).toBeVisible()
+})

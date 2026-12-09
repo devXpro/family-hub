@@ -89,6 +89,7 @@ func TestRoutes(t *testing.T) {
 		{"login", "/login", 200, html, revalidate, `<div id="root">`, true},
 		{"setup, the token stays in the fragment", "/setup", 200, html, revalidate, `<div id="root">`, true},
 		{"join", "/join", 200, html, revalidate, `<div id="root">`, true},
+		{"connect-app, the fragment stays out of the request", "/connect-app", 200, html, revalidate, `<div id="root">`, true},
 		{"consent keeps the assistant's opener", "/consent?txn=txn_abc", 200, html, revalidate, `<div id="root">`, false},
 		{"connect", "/connect", 200, html, revalidate, `<div id="root">`, true},
 		{"account", "/account", 200, html, revalidate, `<div id="root">`, true},

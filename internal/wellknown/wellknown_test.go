@@ -21,7 +21,7 @@ var (
 	links  = core.AppLinks{AppleAppIDs: appIDs, Scheme: "familyhub",
 		AppStoreURL: "https://apps.apple.com/app/id1234567890"}
 	gkPart = &Gatekeeper{NativeLevel: 1, PublicURL: "https://hub.example.com", RPID: "hub.example.com",
-		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true}
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true}
 )
 
 // engine is the hub's real engine (its middlewares, its JSON 404 and Gin's trailing-slash rule) with rt's routes.
@@ -128,7 +128,8 @@ func TestDiscovery(t *testing.T) {
 			"session_scheme": "Session",
 			"native_sessions": true,
 			"device_links": true,
-			"recovery": true
+			"recovery": true,
+			"app_connect": true
 		},
 		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"}
 	}`, rec.Body.String())

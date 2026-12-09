@@ -39,7 +39,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -163,6 +163,12 @@ and the hub's own (modules, visibility, a switch, icons), lists its session as "
 withdraws a device link, and checks that writes still need the CSRF header, that the token is no cookie and no MCP
 bearer, that logout ends it, and that no token reaches a log line.
 
+`TestEndToEndAppConnect` is app connect against the real hub: a browser session approves a PKCE challenge
+(`POST /api/me/app-connect`, `400` for a short one), the app client exchanges the code with the verifier for a device
+link token (`POST /api/auth/app-connect/token`: a wrong verifier is `404` and leaves the code alive, a second exchange
+is `404`, a browser's headers are `400`), `POST /api/auth/token` knows the token as a device link, and neither the code
+nor the token reaches a log line.
+
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the
 stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
@@ -253,7 +259,9 @@ npx --prefix web playwright install chromium
   resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
   after a step-up, «Выйти на других устройствах»), device links (step-up, QR code, withdrawing, the limit of five),
   recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
-  shown once, listing the person's connections with «Отключить все»; the read-only banner of a pending link), a passkey
+  shown once, listing the person's connections with «Отключить все»; the read-only banner of a pending link), app connect (`/connect-app#c=…&s=…` with a fixed PKCE pair: the consent, the passkey, the navigation to
+  `<scheme>://connect?code=…&state=…` read from the browser, the exchange with the right verifier `200` and a wrong one
+  `404`, «Отмена», and a hub without an app), a passkey
   that only claims the app (the generic key icon), the join pages for device and recovery links, the app links from the
   hub's meta tags (the test adds the tags to the page it is served; «Открыть в приложении» never copies and is absent
   for recovery links), admin stop and visibility, the allowlist, a member kept out of the

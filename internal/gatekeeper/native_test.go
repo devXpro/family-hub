@@ -30,7 +30,7 @@ func TestNativeWiring(t *testing.T) {
 	h := newHub(t)
 	require.NotNil(t, h.discovery)
 	assert.Equal(t, auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
-		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true},
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true},
 		*h.discovery)
 	assert.Equal(t, []auth.App{{Name: "Family Hub AI", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f",
 		Product: "FamilyHub"}}, Apps)

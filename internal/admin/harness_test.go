@@ -76,7 +76,7 @@ func newEnvWith(t *testing.T, o modules.Options) *env {
 	st := admintest.NewStore()
 	site := coreSite()
 	a, err := auth.New(auth.Options{Site: site, Brand: gatekeeper.Brand, Store: st, Logger: slogzap.New(log),
-		NativeSessions: true, DeviceLinks: true, Apps: gatekeeper.Apps})
+		NativeSessions: true, DeviceLinks: true, AppConnect: true, Apps: gatekeeper.Apps})
 	require.NoError(t, err)
 	dep, caller := admintest.NewDeployer(), admintest.NewCaller()
 	mods := modules.New(st, dep, log, nil, o)
