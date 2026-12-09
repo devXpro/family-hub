@@ -1,0 +1,269 @@
+package contract
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Rules of a TabDocument and a TabActionResult that a module's answer can break. TabError.Rule is one of these; the hub
+// logs it (never the content of the answer) when it turns an answer into an error.
+const (
+	TabRuleSize         = "size"          // the answer is above TabMaxDocumentBytes
+	TabRuleJSON         = "json"          // not one JSON value of the right shape
+	TabRuleVersion      = "version"       // TabDocument.Version is not TabDocumentVersion
+	TabRuleCount        = "count"         // too many sections, rows or actions
+	TabRuleID           = "id"            // an id breaks ^[A-Za-z0-9._:-]{1,128}$
+	TabRuleDuplicate    = "duplicate"     // an id repeats within its scope
+	TabRuleLength       = "length"        // a text is too long, or empty where it is required
+	TabRuleTone         = "tone"          // a badge's tone is not one of the Tone* values
+	TabRuleStyle        = "style"         // an action's style is not one of the Action* values
+	TabRuleURL          = "url"           // a URL is not https, too long or malformed
+	TabRuleEmoji        = "emoji"         // an emoji is too long or holds ASCII
+	TabRuleRefreshAfter = "refresh_after" // neither 0 nor TabRefreshMin..TabRefreshMax
+)
+
+// TabError is the first rule a module's tab answer breaks. It names the rule and where, and never repeats the content:
+// it is safe to log.
+type TabError struct {
+	Rule string // a TabRule*
+	Path string // e.g. "sections[1].rows[0].title"; empty for the whole answer
+	Msg  string
+}
+
+func (e *TabError) Error() string {
+	if e.Path == "" {
+		return "tab: " + e.Rule + ": " + e.Msg
+	}
+	return "tab: " + e.Rule + ": " + e.Path + ": " + e.Msg
+}
+
+var reTabID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+// maxEmojiBytes is the longest emoji a row may carry: a family of four with skin tones and a flag still fit.
+const maxEmojiBytes = 16
+
+// ParseTabDocument parses and checks the answer of GET /hub/v1/tab against every rule of docs/CONTRACT.md ("Tabs").
+// Unknown fields are ignored. Control characters other than "\n" are removed from every text, so the returned document
+// is the one to show, and lengths count the characters that remain. The error is a *TabError.
+func ParseTabDocument(raw []byte) (TabDocument, error) {
+	var doc TabDocument
+	if err := decodeTab(raw, &doc); err != nil {
+		return TabDocument{}, err
+	}
+	if err := checkTabDocument(&doc, ""); err != nil {
+		return TabDocument{}, err
+	}
+	return doc, nil
+}
+
+// ParseTabActionResult parses and checks the 200 answer of POST /hub/v1/tab/action with the rules of ParseTabDocument;
+// the toast is a text of at most TabMaxToast characters and the document, when there is one, follows every rule of a
+// document.
+func ParseTabActionResult(raw []byte) (TabActionResult, error) {
+	var res TabActionResult
+	if err := decodeTab(raw, &res); err != nil {
+		return TabActionResult{}, err
+	}
+	var err error
+	if res.Toast, err = tabText(res.Toast, "toast", TabMaxToast, false); err != nil {
+		return TabActionResult{}, err
+	}
+	if res.Document != nil {
+		if err := checkTabDocument(res.Document, "document."); err != nil {
+			return TabActionResult{}, err
+		}
+	}
+	return res, nil
+}
+
+func decodeTab(raw []byte, into any) error {
+	if len(raw) > TabMaxDocumentBytes {
+		return &TabError{Rule: TabRuleSize, Msg: fmt.Sprintf("must be at most %d bytes, got %d", TabMaxDocumentBytes, len(raw))}
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		// The text of a json.SyntaxError can quote a byte of the answer, so only the shape is reported.
+		var typ *json.UnmarshalTypeError
+		if errors.As(err, &typ) && typ.Field != "" {
+			return &TabError{Rule: TabRuleJSON, Msg: "the field " + typ.Field + " has the wrong type"}
+		}
+		return &TabError{Rule: TabRuleJSON, Msg: "not a JSON object of the right shape"}
+	}
+	return nil
+}
+
+// checkTabDocument checks doc and replaces its texts by their cleaned form. prefix is put before every path.
+func checkTabDocument(doc *TabDocument, prefix string) error {
+	if doc.Version != TabDocumentVersion {
+		return &TabError{Rule: TabRuleVersion, Path: prefix + "version", Msg: fmt.Sprintf("must be %d", TabDocumentVersion)}
+	}
+	if len(doc.Sections) > TabMaxSections {
+		return &TabError{Rule: TabRuleCount, Path: prefix + "sections",
+			Msg: fmt.Sprintf("at most %d sections, got %d", TabMaxSections, len(doc.Sections))}
+	}
+	var err error
+	if doc.Title, err = tabText(doc.Title, prefix+"title", TabMaxText, false); err != nil {
+		return err
+	}
+	if doc.RefreshAfter != 0 && (doc.RefreshAfter < TabRefreshMin || doc.RefreshAfter > TabRefreshMax) {
+		return &TabError{Rule: TabRuleRefreshAfter, Path: prefix + "refresh_after",
+			Msg: fmt.Sprintf("must be 0 or %d..%d", TabRefreshMin, TabRefreshMax)}
+	}
+	if e := doc.Empty; e != nil {
+		if e.Title, err = tabText(e.Title, prefix+"empty.title", TabMaxText, true); err != nil {
+			return err
+		}
+		if e.Text, err = tabText(e.Text, prefix+"empty.text", TabMaxSubtitle, false); err != nil {
+			return err
+		}
+	}
+	rows := 0
+	sections := make(map[string]bool, len(doc.Sections))
+	for i := range doc.Sections {
+		s := &doc.Sections[i]
+		path := fmt.Sprintf("%ssections[%d]", prefix, i)
+		if err := tabID(s.ID, path+".id", sections); err != nil {
+			return err
+		}
+		if s.Title, err = tabText(s.Title, path+".title", TabMaxText, false); err != nil {
+			return err
+		}
+		if s.Footer, err = tabText(s.Footer, path+".footer", TabMaxFooter, false); err != nil {
+			return err
+		}
+		if rows += len(s.Rows); rows > TabMaxRows {
+			return &TabError{Rule: TabRuleCount, Path: path + ".rows", Msg: fmt.Sprintf("at most %d rows in all, got more", TabMaxRows)}
+		}
+		ids := make(map[string]bool, len(s.Rows))
+		for j := range s.Rows {
+			if err := checkTabRow(&s.Rows[j], fmt.Sprintf("%s.rows[%d]", path, j), ids); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkTabRow(r *TabRow, path string, ids map[string]bool) error {
+	if err := tabID(r.ID, path+".id", ids); err != nil {
+		return err
+	}
+	var err error
+	if r.Title, err = tabText(r.Title, path+".title", TabMaxText, true); err != nil {
+		return err
+	}
+	if r.Subtitle, err = tabText(r.Subtitle, path+".subtitle", TabMaxSubtitle, false); err != nil {
+		return err
+	}
+	if r.Detail, err = tabText(r.Detail, path+".detail", TabMaxDetail, false); err != nil {
+		return err
+	}
+	if r.Emoji != "" {
+		if len(r.Emoji) > maxEmojiBytes {
+			return &TabError{Rule: TabRuleEmoji, Path: path + ".emoji", Msg: fmt.Sprintf("at most %d bytes", maxEmojiBytes)}
+		}
+		if i := strings.IndexFunc(r.Emoji, func(c rune) bool { return c < utf8.RuneSelf }); i >= 0 {
+			return &TabError{Rule: TabRuleEmoji, Path: path + ".emoji", Msg: "must not hold ASCII characters"}
+		}
+		// C1 controls and the replacement character are not ASCII, but are not an emoji either.
+		if i := strings.IndexFunc(r.Emoji, func(c rune) bool { return unicode.IsControl(c) || c == utf8.RuneError }); i >= 0 {
+			return &TabError{Rule: TabRuleEmoji, Path: path + ".emoji", Msg: "must not hold control or invalid characters"}
+		}
+	}
+	if b := r.Badge; b != nil {
+		if b.Text, err = tabText(b.Text, path+".badge.text", TabMaxBadge, true); err != nil {
+			return err
+		}
+		switch b.Tone {
+		case "", ToneNeutral, ToneAccent, ToneSuccess, ToneWarning, ToneDanger:
+		default:
+			return &TabError{Rule: TabRuleTone, Path: path + ".badge.tone", Msg: "not one of the tones of the contract"}
+		}
+	}
+	if r.URL != "" {
+		if err := tabURL(r.URL, path+".url"); err != nil {
+			return err
+		}
+	}
+	if len(r.Actions) > TabMaxActions {
+		return &TabError{Rule: TabRuleCount, Path: path + ".actions",
+			Msg: fmt.Sprintf("at most %d actions, got %d", TabMaxActions, len(r.Actions))}
+	}
+	actions := make(map[string]bool, len(r.Actions))
+	for k := range r.Actions {
+		a, apath := &r.Actions[k], fmt.Sprintf("%s.actions[%d]", path, k)
+		if err := tabID(a.ID, apath+".id", actions); err != nil {
+			return err
+		}
+		if a.Title, err = tabText(a.Title, apath+".title", TabMaxActionTitle, true); err != nil {
+			return err
+		}
+		if a.Confirm, err = tabText(a.Confirm, apath+".confirm", TabMaxConfirm, false); err != nil {
+			return err
+		}
+		switch a.Style {
+		case "", ActionDefault, ActionDestructive:
+		default:
+			return &TabError{Rule: TabRuleStyle, Path: apath + ".style", Msg: "not one of the styles of the contract"}
+		}
+	}
+	return nil
+}
+
+// tabID checks an id against the contract's pattern and records it in seen, which holds the ids of its scope.
+func tabID(id, path string, seen map[string]bool) error {
+	if !reTabID.MatchString(id) {
+		return &TabError{Rule: TabRuleID, Path: path, Msg: "must match " + reTabID.String()}
+	}
+	if seen[id] {
+		return &TabError{Rule: TabRuleDuplicate, Path: path, Msg: "the id repeats within its scope"}
+	}
+	seen[id] = true
+	return nil
+}
+
+// tabText removes the control characters of s but "\n" and checks its length in characters. A required text must have
+// something besides white space left.
+func tabText(s, path string, limit int, required bool) (string, error) {
+	s = strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	switch n := utf8.RuneCountInString(s); {
+	case n > limit:
+		return "", &TabError{Rule: TabRuleLength, Path: path, Msg: fmt.Sprintf("at most %d characters, got %d", limit, n)}
+	case required && strings.TrimSpace(s) == "":
+		return "", &TabError{Rule: TabRuleLength, Path: path, Msg: "must not be empty"}
+	}
+	return s, nil
+}
+
+// tabURL accepts an absolute https URL with a host and no credentials, up to TabMaxURLBytes. The hub shows its host
+// before opening it, and a user name in front of the host would pass for it.
+func tabURL(raw, path string) error {
+	if len(raw) > TabMaxURLBytes {
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: fmt.Sprintf("at most %d bytes", TabMaxURLBytes)}
+	}
+	if strings.IndexFunc(raw, func(c rune) bool { return c <= ' ' || c == 0x7f }) >= 0 {
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must not hold spaces or control characters"}
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "not a valid URL"}
+	case u.Scheme != "https" || u.Opaque != "":
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must be an https URL"}
+	case u.Hostname() == "":
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must have a host"}
+	case u.User != nil:
+		return &TabError{Rule: TabRuleURL, Path: path, Msg: "must not carry a user name or a password"}
+	}
+	return nil
+}
