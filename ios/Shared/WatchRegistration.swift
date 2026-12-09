@@ -72,7 +72,11 @@ final class WatchRegistration {
                                   platform: .watchos)
         registrar.onChange = { [weak self] in self?.entryChanged($0) }
         channel.onContext = { [weak self] in self?.received($0) }
-        channel.onState = { [weak self] in self?.report() }
+        // The line came up, or the iPhone app was installed: what was sent before may never have arrived.
+        channel.onState = { [weak self] in
+            self?.lastSent = nil
+            self?.report()
+        }
     }
 
     /// Starts the line, reads the iPhone's report the system kept, and tells the iPhone this watch's state.

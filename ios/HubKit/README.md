@@ -4,7 +4,7 @@ The core of the Family Hub iPhone app, as a Swift package with no UI and no thir
 client, its models, sign-in and the fakes that tests and previews use: the client, models, discovery, module icons and
 fakes, the sealed fields, and sign-in and links (below).
 
-It builds for iOS 26 and macOS 26, so its tests run on the Mac without a simulator:
+It builds for iOS 26, watchOS 26 (the watch app) and macOS 26, so its tests run on the Mac without a simulator:
 
 ```sh
 swift test --package-path ios/HubKit
@@ -258,6 +258,12 @@ when absent) says whether to offer notifications and calls at all.
 - **Tabs**: `AccountModule.tab` (`ModuleTab`: `label(_:)` per language, `sfSymbol`) and `TabIcons.sfSymbols`, which a
   test keeps equal to `docs/snippets/tab-icons.json`. `TabDocument` decodes leniently where the contract allows (an
   unknown tone is neutral, an unknown style default); `TabRow.httpsURL` is nil for anything but an https URL.
+- **`WatchLink`**: what the iPhone app and its watch app tell each other over WatchConnectivity's application context
+  (ios/README.md, "The watch"). `WatchReport` (the watch's `WatchDevice`: PushKit token, environment, bundle; and its
+  entries' public parts with a state, `new`, `registered` or `rejected` with the `WatchLink.tag` of the refused secret)
+  and `PhoneReport` (each hub with the watch's state there, `on`, `waiting`, `phone_off` or `watch_off`, the watch
+  entry's id and, while the watch waits for it, its secret; and the `dropped` ids). A malformed entry fails the whole
+  report; `description` never prints a key or a secret.
 - **`FakeHub`** implements all of it, and `PushPublicAPI`: devices with the hub's rules (bundles, hex tokens, 8 per
   person, `device_taken`, a reinstall takes the tokens over), switches on until set (the `default` seed turns the
   photo album's alerts off, and gives Alice an old iPhone that takes no pushes), test calls and alerts (5 in 10

@@ -44,7 +44,11 @@ final class WatchBridge: WatchDeviceSource {
         offHubs = Set(defaults.stringArray(forKey: Self.offKey) ?? [])
         registrar.watch = self
         channel.onContext = { [weak self] in self?.received($0) }
-        channel.onState = { [weak self] in self?.refresh() }
+        // The line came up, or a watch app was installed: what was sent before may never have arrived.
+        channel.onState = { [weak self] in
+            self?.lastSent = nil
+            self?.refresh()
+        }
     }
 
     /// Starts the line, and reads the watch's report the system kept.
