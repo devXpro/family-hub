@@ -21,6 +21,11 @@ const (
 	ActionPersonEraseFail = "person.erase.fail" // a round failed; it is tried again (audited at attempts 1, 2, 4, 8…)
 )
 
+// HubEraser erases the hub's own data of person p of account a; it may run again for the same person.
+type HubEraser interface {
+	ErasePerson(ctx context.Context, a core.AccountID, p core.PersonID) error
+}
+
 // PersonEraserOptions tune the queue. The zero value is the production setting.
 type PersonEraserOptions struct {
 	Every      time.Duration // how often the due erases are worked; 0 means 10 s
@@ -28,6 +33,10 @@ type PersonEraserOptions struct {
 	Batch      int           // erases worked per round at most; 0 means 20
 	RetryFirst time.Duration // the delay after the first failed round, doubled each time; 0 means 30 s
 	RetryMax   time.Duration // the longest delay; 0 means 1 h
+	// Hub are the hub's own parts of a person (the notification service's devices, switches and open items),
+	// erased at every round before the modules are asked; a failure fails the round, which is tried again at the next
+	// tick.
+	Hub []HubEraser
 }
 
 func (o PersonEraserOptions) withDefaults() PersonEraserOptions {
@@ -169,6 +178,11 @@ func (e *PersonEraser) Sweep(ctx context.Context) error {
 
 // erase asks every module of the account that has not erased the person yet, in parallel, and records the round.
 func (e *PersonEraser) erase(ctx context.Context, pe core.PersonErase) error {
+	for _, h := range e.opts.Hub {
+		if err := h.ErasePerson(ctx, pe.Account, pe.Person); err != nil {
+			return fmt.Errorf("people: erase the hub's own data of a person: %w", err)
+		}
+	}
 	ams, err := e.st.Modules().ListAccountModules(ctx, pe.Account)
 	if err != nil {
 		return fmt.Errorf("people: list the switches: %w", err)
