@@ -15,6 +15,7 @@ next.
 |---|---|
 | `project.yml` | The XcodeGen spec. `FamilyHub.xcodeproj` is generated from it and ignored by git |
 | `FamilyHub/` | The app (see [The app's code](#the-apps-code)), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
+| `FamilyHubNotifications/` | The Notification Service Extension (`com.devxpro.familyhub.notify`): opens an alert's sealed payload and shows its words (see [Pushes and calls](#pushes-and-calls)) |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
@@ -28,6 +29,7 @@ next.
 |---|---|
 | `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
 | `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `PushRegistrar`, `CallCoordinator`, `CallKitSystem` (CallKit and PushKit), `CallSpeaker`, `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` and `PushConfig` (shared with the extension) |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
 | `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
 | `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
@@ -97,8 +99,8 @@ is APPATTEST.md; HubKit's `Attest/`): once the page has approved, the flow makes
 code and offers «Повторить» with a new key; a hub that refuses the proof (`400 attestation_invalid`) stops it. The tests
 use `FakeAppAttester`; only a real iPhone can produce a real attestation.
 
-**No entitlement.** The app has no App Attest entitlement and no entitlements file: an app distributed through TestFlight
-or the App Store attests in the production environment without one. A device build run from Xcode attests in the
+**No entitlement.** The app has no App Attest entitlement (its entitlements file is for pushes only): an app distributed
+through TestFlight or the App Store attests in the production environment without one. A device build run from Xcode attests in the
 **development** environment, which the hub refuses unless it runs with `FH_APP_ATTEST_DEVELOPMENT=on`; the simulator
 can't attest at all, so an App-Attest hub can't be connected from it (the tests and `-fakeHub` use the fake attester).
 
@@ -127,7 +129,8 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
 `-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
 `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
-`-fakeKnown YES`, `-fakeLatency <s>`, `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
+`-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
+permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
 `-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
@@ -161,6 +164,37 @@ scripts a failure of any call).
   then.
 - **Haptics.** `showToast` plays success by default, a warning for a revoke or a removal (`haptic: .warning`) and nothing
   for a copy (`haptic: nil`); an error alert and the connection banner play error and warning.
+
+## Pushes and calls
+
+The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is connected to whose discovery says `push`.
+
+- **Entitlements** (`FamilyHub/FamilyHub.entitlements`, written by XcodeGen from project.yml): `aps-environment` (Xcode
+  writes `production` into an App Store build), time-sensitive notifications, and two Keychain groups: the app's own
+  (first, so it stays the default group of the sessions and the app's keys) and `<team>.com.devxpro.familyhub.shared`,
+  which it shares with the Notification Service Extension. `UIBackgroundModes: [voip]`. The Info.plists of both name
+  the shared group (`FamilyHubSharedKeychainGroup`).
+- **The permission** is asked once, on «Уведомления и звонки» after the app first connects to such a hub (never at
+  launch): «Разрешить» asks the system, starts PushKit and the alert token, and registers this iPhone everywhere (calls
+  are registered even when the system says no: CallKit does not ask); «Не сейчас» registers nothing, and Семья →
+  «Уведомления и звонки» offers «Получать на этом iPhone». The answer is kept (`push.decision`).
+- **Registration** (`PushRegistrar`): a device entry per hub and person (HubKit's `PushDeviceEntry` in
+  `KeychainPushKeyStore`), `PUT /api/me/devices/{id}` with the session, a new token with the device's own secret (no
+  session, in the background), one loop per device where the latest word wins, retries at 5, 20 and 60 s. Signing out
+  of a hub or removing it deletes its devices there first. Removing this iPhone on the page keeps it off for that hub.
+- **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
+  (one that cannot be opened rings as «Family Hub» and ends at once); the ring follows the hub's call state every 3 s;
+  answering tells the hub and reads `speech` (else `title`, then `body`) aloud in the text's language; declining tells
+  the hub; no answer ends at `exp` + 1 s.
+- **Alerts**: the extension replaces `PUSH_TITLE`/`PUSH_BODY` («Family Hub», «Новое уведомление», in `Localizable`)
+  with the opened title, subtitle (else the module's name), text, thread and `userInfo` (`hub`, `module`, `url`,
+  `kind`). In front they show as banners; a tap opens `url`, else the module (`AppModel.openModule`), switching to its
+  hub first; a test alert opens the app.
+- **Checking on a simulator.** Pushes from Apple never reach a simulator. `-fakeHub default -fakePush demo` registers
+  with the fake hub, keeps the entry in the real shared Keychain group, and writes the fake hub's next alert to
+  `Documents/fake-alert.apns` for `xcrun simctl push <udid> com.devxpro.familyhub <file>`. A simulator build without a
+  development profile has no `aps-environment`, so the system shows the fallback words without running the extension:
+  the extension's opening is covered by the unit tests (`AlertContentTests`), and the rest waits for a device.
 
 ## Colours
 
@@ -196,8 +230,8 @@ simulator of its own for this project, so that test runs never disturb another o
 
 ## No built-in domains
 
-The app has no entitlements file: no Associated Domains (`webcredentials:`, `applinks:`), no `FHBuiltInDomains`, and
-nothing to configure per build. `AppInfoTests` checks the Info.plist, and `scripts/testflight.sh` refuses an `.ipa`
+The app has no Associated Domains (`webcredentials:`, `applinks:`), no `FHBuiltInDomains`, and nothing to configure per
+build; its entitlements are those of pushes only (below). `AppInfoTests` checks the Info.plist, and `scripts/testflight.sh` refuses an `.ipa`
 whose entitlements hold `com.apple.developer.associated-domains`. The bundle id in the developer portal keeps whatever
 capabilities it has: changing them invalidates every profile, and an unused capability does no harm.
 
@@ -233,14 +267,18 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   longer fits.
 - The build number is the highest App Store Connect has seen + 1, written into `project.yml` (never committed by the
   script). The archive is refused if it has any warning.
-- The `.ipa` is checked before an upload: the distribution signature, no associated domains, no push or app groups,
-  the `familyhub` URL scheme, iPhone only, the display name, `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage
-  strings and the 14 languages.
+- Two targets are signed: the app (profile "FamilyHub AppStore") and its extension (profile "FamilyHubNotifications
+  AppStore"); `signing/AppStore.xcconfig` and `ExportOptions.plist` name both. A profile that lacks the target's
+  entitlements (the app's: push and time-sensitive) is made again.
+- The `.ipa` is checked before an upload: the distribution signature of the app and of the extension, no associated
+  domains or app groups, push in production, time-sensitive alerts, the two Keychain groups (the extension: the shared
+  one only), the VoIP background mode, the `familyhub` URL scheme, iPhone only, the display name,
+  `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage strings and the 14 languages.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
   and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.
-- The script never changes the bundle id's capabilities: Apple takes every change as a change of the bundle id and
-  invalidates all of its profiles.
+- The script never changes the bundle ids' capabilities: Apple takes every change as a change of the bundle id and
+  invalidates all of its profiles. Push and time-sensitive notifications are switched on in the portal.
 
 ## The app icon
 
