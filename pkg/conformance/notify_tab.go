@@ -44,7 +44,7 @@ func (r *runner) notify(ctx context.Context) {
 	a, err := r.do(ctx, withScope(get, contract.ScopeOutbox))
 	if err == nil {
 		var box contract.Outbox
-		if err = decodeJSON(a, http.StatusOK, &box); err == nil {
+		if err = decodeJSON(a, &box); err == nil {
 			err = checkOutbox(box, r.cfg.Manifest.Notify)
 		}
 	}
@@ -84,7 +84,7 @@ func (r *runner) tab(ctx context.Context) {
 	r.expectRefused(ctx, "refuse: wrong scope on tab", withScope(get, contract.ScopeStatus))
 	a, err := r.do(ctx, withScope(get, contract.ScopeTab))
 	if err == nil {
-		err = decodeJSON(a, http.StatusOK, &struct{}{})
+		err = decodeJSON(a, &struct{}{})
 	}
 	if err == nil {
 		// The module must answer in 10 s; the suite's call timeout is the looser bound of the first byte.

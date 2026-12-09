@@ -648,7 +648,7 @@ func (r *runner) status(ctx context.Context) {
 	a, err := r.do(ctx, call{method: http.MethodGet, path: contract.PathStatus, scope: contract.ScopeStatus})
 	if err == nil {
 		var st contract.Status
-		err = decodeJSON(a, http.StatusOK, &st)
+		err = decodeJSON(a, &st)
 	}
 	r.result("status", err)
 }
@@ -683,7 +683,7 @@ func (r *runner) setup(ctx context.Context) {
 
 func (r *runner) checkSetupState(a answer) (contract.SetupState, error) {
 	var st contract.SetupState
-	if err := decodeJSON(a, http.StatusOK, &st); err != nil {
+	if err := decodeJSON(a, &st); err != nil {
 		return st, err
 	}
 	var missing []string
@@ -885,9 +885,9 @@ func (r *runner) personDelete(ctx context.Context) {
 	}
 }
 
-func decodeJSON(a answer, status int, into any) error {
-	if a.status != status {
-		return fmt.Errorf("answered %d, want %d: %s", a.status, status, excerpt(a.body))
+func decodeJSON(a answer, into any) error {
+	if a.status != http.StatusOK {
+		return fmt.Errorf("answered %d, want %d: %s", a.status, http.StatusOK, excerpt(a.body))
 	}
 	if ct, _, _ := mime.ParseMediaType(a.header.Get("Content-Type")); ct != "application/json" {
 		return fmt.Errorf("Content-Type %q, want application/json", a.header.Get("Content-Type"))
