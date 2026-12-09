@@ -318,7 +318,8 @@ Four optional settings in `.env` link the hub's web pages to the app; leave them
 `/connect-app` in a system browser sheet, the person signs in there with their passkey and agrees, and the sheet hands a
 one-time code back to the app through `<FH_APP_SCHEME>://connect?…` (OAuth for native apps with PKCE; see
 docs/SECURITY.md, "App connect"). So **`FH_APP_SCHEME` is what it needs**: without it `/connect-app` says that this hub
-has no app set up, and the app cannot connect. The other three settings only add buttons and hints to the web pages.
+has no app set up, and the official app cannot connect to such a hub at all (the older connection paths are off). The other
+three settings only add buttons and hints to the web pages.
 
 ```sh
 FH_APP_SCHEME=familyhub
@@ -356,6 +357,32 @@ protection blocks Apple's fetcher, the WAF skip rule for `/.well-known/*` lets i
 `curl -sI https://hub.example.com/.well-known/apple-app-site-association` (expect `200` and
 `content-type: application/json`). Apple's CDN keeps its copy for a while, so a change of `FH_APPLE_APP_IDS` reaches
 the phones late.
+
+### App Attest
+
+The app connect takes a code only from a genuine copy of an allowed iOS app, which the app proves with Apple's App Attest
+(the check is offline: the hub needs no access to Apple and stores nothing). It is on by default, for the official app,
+so **if you use the official "Family Hub AI" from the App Store or TestFlight, you set nothing.** Discovery says
+`"app_attest": true` and the app sends its attestation with the exchange.
+
+```sh
+FH_APP_ATTEST_APP_IDS=ABCDE12345.com.example.familyhub,FGHIJ67890.com.example.familyhub.beta
+FH_APP_ATTEST_DEVELOPMENT=off
+```
+
+- `FH_APP_ATTEST_APP_IDS`: the allowed apps, `<TEAMID>.<bundle id>` separated by `,`. Default: the official app,
+  `V79UBK43S9.com.devxpro.familyhub`. **You need it only if you build your own copy of the app** under your own Apple
+  team: list your ID instead of, or next to, the official one. `none` switches attestation off: the app connect then
+  works as before, with no proof of the app. A malformed ID stops the hub at start, naming the variable.
+- `FH_APP_ATTEST_DEVELOPMENT`: `on` or `off` (default). Apps run from Xcode on a device attest in Apple's development
+  environment, which the hub refuses unless this is `on`. **You need it only to test such builds** (yours, from Xcode);
+  TestFlight and App Store builds are production. The simulator cannot attest at all, so a hub with attestation on
+  cannot be connected from it. Leave it off on a hub other people use.
+
+A refused attestation is `400 attestation_invalid` and does not use the code up. The hub logs `auth: an app connect
+attestation was refused` with the name of the failed check (`app` is another app, or a copy built under another team;
+`environment` is a development build while the switch is off; `body` is an app too old to attest, or another client)
+and the client address. docs/SECURITY.md, "App connect", says what it stops and what it does not.
 
 The app needs nothing else from the operator. Every hub serves `https://<host>/.well-known/family-hub`, a small public
 document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
@@ -464,8 +491,10 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_NATIVE_APPS` | empty | the native apps the hub accepts, `;`-separated `<id>:<name>[:<ports>[:<schemes>]]` (see Native apps); empty declares none |
 | `FH_APP_SCHEME` | empty | the iPhone app's custom URI scheme without `://`, e.g. `familyhub`, for "Open in the app" (see The iPhone app) |
 | `FH_APP_STORE_URL` | empty | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner |
-| `FH_APP_NAME` | empty | the iPhone app's name for the web's hint "paste the link only into the … app": 1 to 40 characters, none of `/ : @ < >` |
+| `FH_APP_NAME` | empty | the iPhone app's name as the person sees it, used by the `/connect-app` consent ("Connect Family Hub AI to your account?"): 1 to 40 characters, none of `/ : @ < >` |
 | `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
+| `FH_APP_ATTEST_APP_IDS` | `V79UBK43S9.com.devxpro.familyhub` | the iPhone apps the app connect accepts, proven by Apple's App Attest: `,`-separated `<TEAMID>.<bundle id>`, or `none` to switch the check off. The default is the official app (see App Attest) |
+| `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`

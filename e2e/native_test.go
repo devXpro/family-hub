@@ -206,6 +206,7 @@ func TestEndToEndNativeSession(t *testing.T) {
 // verifier, exchanges the one-time code for a device link token. A wrong verifier gets the one 404 and leaves the code
 // alive, a native session cannot approve, and no code or token reaches a log line.
 func TestEndToEndAppConnect(t *testing.T) {
+	t.Setenv("FH_APP_ATTEST_APP_IDS", "none") // App Attest has its own test below; a real attestation needs an iPhone
 	h := startHub(t)
 	alice := h.browser()
 	link := h.adminRun("setup-link")
@@ -252,4 +253,43 @@ func TestEndToEndAppConnect(t *testing.T) {
 
 	assert.NotContains(t, h.allLogs(), approved.Code)
 	assert.NotContains(t, h.allLogs(), linked.Token)
+}
+
+// TestEndToEndAppAttest: with attestation on (the default), the exchange needs an App Attest attestation: a request
+// with none, or with garbage, gets 400 attestation_invalid, whatever the code and verifier. That the refusal leaves the
+// grant alive is the gatekeeper's own test's (the checks run before the code is looked at). A real attestation needs an iPhone, so the verification is the gatekeeper's own tests'; here is the hub's
+// wiring. With "none" (TestEndToEndAppConnect) the exchange works without one.
+func TestEndToEndAppAttest(t *testing.T) {
+	h := startHub(t)
+	alice := h.browser()
+	link := h.adminRun("setup-link")
+	i := strings.Index(link, h.url+"/setup#t=")
+	require.GreaterOrEqual(t, i, 0, link)
+	setup := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
+	h.secret(setup)
+	alice.register(h.device(), setup, "Alice", "Example Family")
+
+	verifier, challenge := pkce()
+	h.secret(verifier)
+	var approved struct {
+		Code string `json:"code"`
+	}
+	alice.json(http.MethodPost, "/api/me/app-connect", map[string]string{"challenge": challenge}, http.StatusCreated, &approved)
+	h.secret(approved.Code)
+
+	phone := h.appClient()
+	for name, body := range map[string]map[string]string{
+		"no attestation":  {"code": approved.Code, "verifier": verifier},
+		"garbage":         {"code": approved.Code, "verifier": verifier, "key_id": "AAAA", "attestation": "AAAA"},
+		"empty fields":    {"code": approved.Code, "verifier": verifier, "key_id": "", "attestation": ""},
+		"wrong verifier":  {"code": approved.Code, "verifier": "short"},
+		"no code at all":  {"verifier": verifier},
+		"only the key id": {"code": approved.Code, "verifier": verifier, "key_id": "AAAA"},
+	} {
+		code, raw := phone.do(http.MethodPost, "/api/auth/app-connect/token", body)
+		assert.Equal(t, http.StatusBadRequest, code, "%s: %s", name, raw)
+		assert.Contains(t, string(raw), "attestation_invalid", "%s: %s", name, raw)
+	}
+
+	assert.NotContains(t, h.allLogs(), approved.Code)
 }

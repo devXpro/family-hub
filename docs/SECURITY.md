@@ -1014,7 +1014,7 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   - `POST /api/me/app-connect` `{"challenge"}`: a browser's session (a native token is `400`), a fresh step-up (the
     passkey, or a sign-in less than 5 minutes old) and the CSRF rules of every `/api/me` write. It counts against the
     per-person write limit of the hub like any `/api/me` write (30 a minute per session on top, the gatekeeper's own).
-    It answers a one-time code: 5 minutes, single use, at most 5 live per person. The code is never stored (only its
+    It answers a one-time code: 2 minutes, single use, at most 5 live per person. The code is never stored (only its
     sha256), logged or audited.
   - `POST /api/auth/app-connect/token` `{"code", "verifier"}`: native clients only (a request with `Origin`,
     `Sec-Fetch-Site` or `Sec-Fetch-Mode` is `400`), no session, 20 a minute per client address (the gatekeeper's own
@@ -1030,7 +1030,7 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     verifier and send the person a `/connect-app#c=…` link to open in Safari instead of a sheet; if the person signs in
     and approves, Safari may route the callback to that app. The page cannot tell a sheet from Safari. What stands in
     the way: the person must use their passkey and approve a consent that names the app and warns to continue only if
-    they started this in the app on this device; the grant lives 5 minutes; and the new passkey and session show under
+    they started this in the app on this device; the grant lives 2 minutes; and the new passkey and session show under
     Passkeys and "Where you are signed in", where the person removes them (which also withdraws every pending grant and
     link).
   - **Audit names:** `auth.app-connect.approve` (actor and target the person, detail the grant id),
@@ -1045,6 +1045,24 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     must also check that the callback comes from the hub it opened). `/join` has no such gate: its fragment never
     reaches the server and ordinary invites are opened from anywhere; there the consent is for the person the link's
     token registers.
+  - **App Attest at the exchange** (`FH_APP_ATTEST_APP_IDS`, on by default for the official app; docs/INSTALL.md, "App
+    Attest"). The exchange takes a code only with an attestation, `key_id` and `attestation`, that Apple's App Attest
+    made on the phone over a hash of this hub's address, the code and the verifier. The hub checks it offline, before
+    the code: the certificate chain to Apple's App Attestation Root CA, the nonce, the key, the app ID (it must be one
+    of the allowed), a counter of 0 and the environment (production, unless `FH_APP_ATTEST_DEVELOPMENT=on`). Any failure
+    is one `400 attestation_invalid`, logged with only the name of the failed check, and it does not use the code up.
+    The audit detail of a good exchange adds `attested_app`.
+    - **What it stops:** an app posing as ours. A hostile app that claims the same URL scheme, a script or a copy of
+      the app built under another team cannot get an attestation for an allowed app ID, so it cannot exchange a code,
+      even one it was handed. It also stops a stolen code and verifier used from anywhere but the genuine app, because
+      the attestation is bound to them and to this hub's address.
+    - **What it does not stop:** a genuine copy of the app on a compromised or jailbroken phone, which can attest for
+      an attacker (an attestation relayed from it works once for its own code); a person who approves a consent they
+      should not have (the passkey and the consent's wording stay the defence); and an operator who lists an app ID
+      they do not control, or switches it off with `none`. App Attest also gives no identity of the person: it proves
+      the app, not who holds the phone. Apple's service rate-limits new keys per device, so a phone that keeps trying
+      starts again from the app after a wait.
+    - With `none` the exchange is the plain app connect above, protected by PKCE alone.
   - The discovery document says `"app_connect": true` in its gatekeeper part.
 - **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
   could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in

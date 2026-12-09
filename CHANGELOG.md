@@ -2,6 +2,25 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.6.0 (unreleased)
+
+### Added
+
+- **App Attest at the app connect exchange:** the hub accepts the exchange only from a genuine copy of an allowed iOS
+  app (`mcp-gatekeeper` v0.6.0). `FH_APP_ATTEST_APP_IDS` (default the official app; `none` switches it off) and
+  `FH_APP_ATTEST_DEVELOPMENT` (`on` or `off`, default `off`) are described in docs/INSTALL.md and docs/SECURITY.md.
+  Discovery says `"app_attest": true`.
+
+### Changed
+
+- The web app's gatekeeper UI package and `go.mod` move to `mcp-gatekeeper` v0.6.0 (2ea5036): the
+  `/connect-app` page's callbacks carry `iss`, the grant lives 2 minutes, and the other fixes of the security review.
+- The static "Start again in the app" page of `/connect-app` styles itself with a `<style>` element that its own CSP
+  allows by hash; it was styled by inline attributes that the CSP blocked. It stays script-free.
+- docs/INSTALL.md: the `FH_APP_NAME` row no longer mentions the retired "paste" hint, and says that app connect needs
+  `FH_APP_SCHEME`.
+- The hub's version is 1.6.0.
+
 ## [Unreleased]
 
 Planned as v1.6.0: the iPhone app connects to any hub through the hub's own web page, with no domain built into the

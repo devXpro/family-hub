@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"net/http"
@@ -389,7 +391,13 @@ func TestConnectAppIsServedOnlyToItsOwnNavigations(t *testing.T) {
 		assert.NotContains(t, rec.Body.String(), "<script", "site %q", site)
 		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"), "site %q", site)
 		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"), "site %q", site)
-		assert.Equal(t, CSP(), rec.Header().Get("Content-Security-Policy"), "site %q", site)
+		// The page's one <style> is allowed by hash; there is no style attribute, which the CSP would block.
+		sum := sha256.Sum256([]byte(startAgainCSS))
+		assert.Equal(t, strings.Replace(CSP(), "style-src 'self'", "style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'", 1),
+			rec.Header().Get("Content-Security-Policy"), "site %q", site)
+		assert.Contains(t, rec.Body.String(), "<style>"+startAgainCSS+"</style>", "site %q", site)
+		assert.NotContains(t, rec.Body.String(), "style=", "site %q", site)
+		assert.NotContains(t, rec.Header().Get("Content-Security-Policy"), "unsafe-inline", "site %q", site)
 		assert.Contains(t, rec.Header().Get("Vary"), "Sec-Fetch-Site", "site %q", site)
 		// A HEAD of it is refused alike, and the fragment-bearing link needs nothing from the server.
 		head := httptest.NewRequest(http.MethodHead, "/connect-app", nil)

@@ -30,7 +30,7 @@ func TestNativeWiring(t *testing.T) {
 	h := newHub(t)
 	require.NotNil(t, h.discovery)
 	assert.Equal(t, auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
-		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true},
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true, AppAttest: true},
 		*h.discovery)
 	assert.Equal(t, []auth.App{{Name: "Family Hub AI", AAGUID: "ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f",
 		Product: "FamilyHub"}}, Apps)
@@ -74,12 +74,57 @@ func TestAuthConfig(t *testing.T) {
 		}
 		got, err := parseAuthConfig(environ)
 		require.NoError(t, err, env)
-		assert.Equal(t, want, got, env)
+		assert.Equal(t, want, got.operatorLinks, env)
 	}
 	for _, bad := range []string{"1", "true", "ON", "yes"} {
 		_, err := parseAuthConfig(map[string]string{"FH_OPERATOR_LINKS": bad})
 		require.ErrorContains(t, err, "FH_OPERATOR_LINKS must be on or off", bad)
 	}
+}
+
+func TestAppAttestConfig(t *testing.T) {
+	official := &auth.AppAttest{AppIDs: []string{OfficialAppID}}
+	tests := []struct {
+		name    string
+		environ map[string]string
+		want    *auth.AppAttest
+	}{
+		{"the official app by default", map[string]string{}, official},
+		{"empty is the default", map[string]string{"FH_APP_ATTEST_APP_IDS": "  "}, official},
+		{"a list, spaces trimmed", map[string]string{"FH_APP_ATTEST_APP_IDS": "ABCDE12345.org.example.app, FGHIJ67890.org.example.app.beta"},
+			&auth.AppAttest{AppIDs: []string{"ABCDE12345.org.example.app", "FGHIJ67890.org.example.app.beta"}}},
+		{"none switches it off", map[string]string{"FH_APP_ATTEST_APP_IDS": "none"}, nil},
+		{"none ignores development", map[string]string{"FH_APP_ATTEST_APP_IDS": "none", "FH_APP_ATTEST_DEVELOPMENT": "on"}, nil},
+		{"development on", map[string]string{"FH_APP_ATTEST_DEVELOPMENT": "on"},
+			&auth.AppAttest{AppIDs: []string{OfficialAppID}, AllowDevelopment: true}},
+		{"development off", map[string]string{"FH_APP_ATTEST_DEVELOPMENT": "off"}, official},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseAuthConfig(tt.environ)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.appAttest)
+		})
+	}
+
+	for _, bad := range []string{"example.app", "abcde12345.org.example.app", "ABCDE1234.org.example.app",
+		"ABCDE12345.", "ABCDE12345.org example", "ABCDE12345.org.example.app,", "none,ABCDE12345.org.example.app",
+		"ABCDE12345.org.example.app,ABCDE12345.org.example.app"} {
+		_, err := parseAuthConfig(map[string]string{"FH_APP_ATTEST_APP_IDS": bad})
+		require.ErrorContains(t, err, "FH_APP_ATTEST_APP_IDS", bad)
+	}
+	for _, bad := range []string{"1", "true", "ON"} {
+		_, err := parseAuthConfig(map[string]string{"FH_APP_ATTEST_DEVELOPMENT": bad})
+		require.ErrorContains(t, err, "FH_APP_ATTEST_DEVELOPMENT must be on or off", bad)
+	}
+}
+
+// TestAppAttestWiring: the hub starts with attestation on by default, off with "none", and refuses a malformed ID.
+func TestAppAttestWiring(t *testing.T) {
+	t.Setenv("FH_APP_ATTEST_APP_IDS", "none")
+	h := newHub(t)
+	assert.False(t, h.discovery.AppAttest)
+	assert.True(t, h.discovery.AppConnect)
 }
 
 // TestRecoveryIssuer: the adapter makes recovery links along the chain (an owner restores a member of their account)

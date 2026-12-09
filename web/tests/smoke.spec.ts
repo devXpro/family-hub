@@ -1353,7 +1353,7 @@ test('app connect: /connect-app asks, the passkey approves, the page hands the c
 
   await open(page, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)
   await expect(page.getByRole('heading', { name: 'Подключить Family Hub AI к вашему аккаунту?' })).toBeVisible()
-  await expect(page.getByText('Продолжайте, только если вы сами начали это в приложении на этом устройстве.')).toBeVisible()
+  await expect(page.getByText('Продолжайте, только если минуту назад сами нажали вход в приложении Family Hub AI', { exact: false })).toBeVisible()
   // The challenge and the state are out of the address bar.
   expect(page.url()).not.toContain(PKCE_CHALLENGE)
 
@@ -1364,6 +1364,7 @@ test('app connect: /connect-app asks, the passkey approves, the page hands the c
   expect(back.protocol).toBe('familyhub:')
   expect(back.hostname).toBe('connect')
   expect(back.searchParams.get('state')).toBe(PKCE_STATE)
+  expect(back.searchParams.get('iss')).toBe(new URL(page.url()).origin) // the app checks the issuer against the hub it opened
   const code = back.searchParams.get('code') as string
   expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
 
@@ -1381,7 +1382,7 @@ test('app connect: «Отмена» sends error=cancelled with the state, and a 
   const navigations = await appNavigations(page)
   await open(page, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)
   await page.getByRole('button', { name: 'Отмена' }).click()
-  await expect.poll(() => navigations.find((u) => u.startsWith('familyhub://'))).toBe(`familyhub://connect?error=cancelled&state=${PKCE_STATE}`)
+  await expect.poll(() => navigations.find((u) => u.startsWith('familyhub://'))).toBe(`familyhub://connect?error=cancelled&state=${PKCE_STATE}&iss=${encodeURIComponent(new URL(page.url()).origin)}`)
 
   const bare = await page.context().newPage()
   await open(bare, `/connect-app#c=${PKCE_CHALLENGE}&s=${PKCE_STATE}`)

@@ -16,7 +16,9 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -165,10 +167,21 @@ func publicFiles(fsys fs.FS) ([]string, error) {
 // connectAppPath is the page the iPhone app opens in a system sheet (app connect).
 const connectAppPath = "/connect-app"
 
+// startAgainCSS is the one style of the startAgain page. The page's own CSP forbids inline styles, so it is a <style>
+// element allowed by its hash (startAgainCSP), never a style attribute.
+const startAgainCSS = `body{font:17px system-ui,sans-serif;text-align:center;padding:20vh 24px 0}h1{font-size:22px}`
+
 // startAgain is what a cross-site navigation to /connect-app gets: no app, no script, no link.
 const startAgain = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-	`<meta name="color-scheme" content="light dark"><title>Family Hub</title></head><body style="font:17px system-ui,sans-serif;text-align:center;padding:20vh 24px 0">` +
-	`<h1 style="font-size:22px">Start again in the app</h1><p lang="ru">Начните заново в приложении.</p></body></html>`
+	`<meta name="color-scheme" content="light dark"><title>Family Hub</title><style>` + startAgainCSS + `</style></head><body>` +
+	`<h1>Start again in the app</h1><p lang="ru">Начните заново в приложении.</p></body></html>`
+
+// startAgainCSP is the hub's CSP with its style source replaced by the hash of startAgainCSS: the page renders as
+// designed and nothing else may style it.
+func startAgainCSP() string {
+	sum := sha256.Sum256([]byte(startAgainCSS))
+	return strings.Replace(CSP(), "style-src 'self'", "style-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'", 1)
+}
 
 // connectAppGate serves /connect-app only to a request that no other site started: `Sec-Fetch-Site` is none (the
 // sheet's own first load, a link from Messages or Mail), same-origin, or absent (an old client). A page of another site
@@ -186,7 +199,7 @@ func connectAppGate(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.Header("Content-Security-Policy", CSP())
+	c.Header("Content-Security-Policy", startAgainCSP())
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Frame-Options", "DENY")
 	c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte(startAgain))

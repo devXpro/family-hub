@@ -107,14 +107,15 @@ var Apps = []auth.App{
 // FH_OPERATOR_LINKS=on) to the admin socket and sweeps expired sessions while the app runs. reset-access has no part
 // of the hub's. Native apps sign in with the session header and add devices with device links (docs/NATIVE.md).
 func newAuth(p authParams) (*auth.Auth, error) {
-	operatorLinks, err := parseAuthConfig(nil)
+	cfg, err := parseAuthConfig(nil)
 	if err != nil {
 		return nil, err
 	}
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
-		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true, Apps: Apps, OperatorLinks: operatorLinks,
+		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true, Apps: Apps, OperatorLinks: cfg.operatorLinks,
+		AppAttest: cfg.appAttest,
 	})
 	if err != nil {
 		return nil, err

@@ -60,7 +60,8 @@ func TestEndToEndAppLinks(t *testing.T) {
 			"native_sessions": true,
 			"device_links": true,
 			"recovery": true,
-			"app_connect": true
+			"app_connect": true,
+			"app_attest": true
 		},
 		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"}
 	}`, string(body))
