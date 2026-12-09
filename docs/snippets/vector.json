@@ -24,6 +24,13 @@
   "method": "POST",
   "module_id": "hello",
   "now": 1800000010,
+  "outbox": {
+    "method": "POST",
+    "target": "/hub/v1/outbox/ack",
+    "body": "{\"ids\":[\"a\"]}",
+    "scope": "outbox",
+    "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoib3V0Ym94IiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wNCIsImh0bSI6IlBPU1QiLCJodHUiOiIvaHViL3YxL291dGJveC9hY2siLCJiaCI6ImNzM1hXckNlWHdiOXlaRjNaTnl6Q2VmZ2Ywb1lEMVgxLW5Ma1k2TnhKNUkifQ.cfvq1WN8Hso73D5IGEIYuKENfT2y17C4JUx-kaksV7xxUJtU3tH2oWOKwCupMxoPxiJXONe-MbYas3WV8BTyDg"
+  },
   "public": {
     "header": "public",
     "method": "POST",
@@ -38,7 +45,7 @@
       "target": "/api/v1/notes?since=3",
       "body": "",
       "scope": "app",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA0IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiYXBwIjoiZGVzayJ9.b5DBqLCCJzGjvmLOF7UclmWyDTcRhrVm01AtFU2JATpeTsAZxJ1mz-o1BoOuW4xdrJ3dx6iNemvlNtK_WGb5DA"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA1IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIiwiYXBwIjoiZGVzayJ9.pHpvfmfAz9m3NqK-7Z5IjLt6DmtG1bS8CUpjDRRHfsIzx_HRJoBT5Gjo830NskjV1Pnh-VdI47VIfBv4OFHjCA"
     },
     {
       "name": "clt app without an app",
@@ -46,7 +53,7 @@
       "target": "/api/v1/notes?since=3",
       "body": "",
       "scope": "app",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA1IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIn0.hYM3Sm5widDa8IVpSzSnbcIK6-FpRVIWhFEE_YaB6Qkgb8ZjhrctKielJZ_zmjE6-muXsCTxOWO8fFNKQFSiCQ"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJhcHAiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA2IiwiaHRtIjoiR0VUIiwiaHR1IjoiL2FwaS92MS9ub3Rlcz9zaW5jZT0zIiwiYmgiOiI0N0RFUXBqOEhCU2EtX1RJbVctNUpDZXVRZVJrbTVOTXBKV1pHM2hTdUZVIn0.9GZ3XJxVce--1tTEWOVMnyYvl6eUdUy3ncsK40f6qU-71hDHXEOnE7rCEEv80FS1IV-Cx6GSRqvi_UiwxO9HBQ"
     },
     {
       "name": "an app on scp mcp",
@@ -54,7 +61,7 @@
       "target": "/mcp?x=1",
       "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
       "scope": "mcp",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA2IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.5di13qJ3AMffpOVwJxS0M9C8Y1elRAiIHlXQXhcNG1qbkxSoKEF8I5n9zUI-LylynDHLaPC1bOdT_sC0E1fSCQ"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA3IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.ANLeDCL3kNOmS7bTEukJTQpq2ymAaXLi4M6UPEEtPydHpgFKBoIP26GBzKIuPQR5Iv1q7EYXHknK_AnMrQNaAQ"
     },
     {
       "name": "clt app on scp mcp",
@@ -62,7 +69,7 @@
       "target": "/mcp?x=1",
       "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
       "scope": "mcp",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA3IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.OKVfG5VGTnhntsZTcP3SinTxD7I3DVj1prFY6AHI1Qz462DmZyV6XVjNN0I-DMnMbUdg0b_9iGIhUpgH-u6NDw"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJhcHAiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTA4IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIiwiYXBwIjoiZGVzayJ9.l-CLdf5gJqS-l5u9Q9RsE8-YezmfsdNPAXMWDompYy2cjV_WoHSvbY3_xPza0w56_vezrbowGK-HmpzIQnV3Dg"
     },
     {
       "name": "no acc",
@@ -70,7 +77,7 @@
       "target": "/mcp?x=1",
       "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
       "scope": "mcp",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwibmFtZSI6IkFsaWNlIiwicm9sZSI6Im93bmVyIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoibWNwIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wOCIsImh0bSI6IlBPU1QiLCJodHUiOiIvbWNwP3g9MSIsImJoIjoidWVuZEF3eDhJZmVWRy1MR2ZFOTB6eTczYVdEbk5WaUh0cS1qUEFkTjlWTSJ9.IXGJ71Y9rHiKGtitasjlVV73yhDj9MIXm1pTRo-vAfsLgl1zRG9pT44SxEVfPZfmy7dO22Kb1IfzBokJTzIIDw"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwibmFtZSI6IkFsaWNlIiwicm9sZSI6Im93bmVyIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoibWNwIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wOSIsImh0bSI6IlBPU1QiLCJodHUiOiIvbWNwP3g9MSIsImJoIjoidWVuZEF3eDhJZmVWRy1MR2ZFOTB6eTczYVdEbk5WaUh0cS1qUEFkTjlWTSJ9.2_5CdMdthWW7r6xlcrnlN1WRnUW9BbVqFDte91r6cUfl7MJ4VCOYaRj6706HP_XfdQ_UmBnw4bsekkg6BNZiBQ"
     },
     {
       "name": "scp public in X-Hub-Identity",
@@ -78,7 +85,7 @@
       "target": "/api/public/v1/items/i_1/seen",
       "body": "{}",
       "scope": "public",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0wOSIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.iWysK2wH6ajSMyODAaIPpWULYQmNJOXZhUeq9kk-nnYobXZV0O_iqr16exqgB--hutzQtbP6dvAnxvOXZL5ZCA"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMCIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.D3_9sZZSwb2ep4GsDpwhKw6vvXKUI7A-mWmUoQTj6rnObR2mNAgurF9ZaipLLz1jQJL-S7aXoQdLPILUeRMXDQ"
     },
     {
       "name": "an identity in X-Hub-Public",
@@ -86,7 +93,7 @@
       "method": "POST",
       "target": "/mcp?x=1",
       "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTEwIiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIn0.1E8NxFMnZclWCLDNa2C9WQP4Rm7Ynw8QGzC6S5nqWPd5FAkq0psr2C3BOTed4G1slAfJfPAEJ_YjiPpmpl3kAw"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTExIiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9tY3A_eD0xIiwiYmgiOiJ1ZW5kQXd4OElmZVZHLUxHZkU5MHp5NzNhV0RuTlZpSHRxLWpQQWROOVZNIn0.BFBO-uL6Lu6bx27ixkEoj48I2z1QSimCJiDJWruIvd9SqSNT1B_sQ_RWhlBXu3SjTUL8gqRWbdulpBiPK10eDg"
     },
     {
       "name": "a public token naming a person",
@@ -94,7 +101,7 @@
       "method": "POST",
       "target": "/api/public/v1/items/i_1/seen",
       "body": "{}",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiIiwicm9sZSI6IiIsImNsdCI6Imh1YiIsInNjcCI6InB1YmxpYyIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMDYwLCJqdGkiOiJ2ZWN0b3ItMTEiLCJodG0iOiJQT1NUIiwiaHR1IjoiL2FwaS9wdWJsaWMvdjEvaXRlbXMvaV8xL3NlZW4iLCJiaCI6IlJCTnZvMVd6WjRvUlJxMFc5LWhrbnBUN1Q4SWY1MzZERU1CZzloeXFfNG8ifQ.v2hoH9eiV1ue9S5-Fv4rH65dFWpPGQWBzLROlOwLBmNxNa7zSb-czqYSdCcm1CYXvbhC7F_I5Cz_FnRqWmalDQ"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiIiwicm9sZSI6IiIsImNsdCI6Imh1YiIsInNjcCI6InB1YmxpYyIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMDYwLCJqdGkiOiJ2ZWN0b3ItMTIiLCJodG0iOiJQT1NUIiwiaHR1IjoiL2FwaS9wdWJsaWMvdjEvaXRlbXMvaV8xL3NlZW4iLCJiaCI6IlJCTnZvMVd6WjRvUlJxMFc5LWhrbnBUN1Q4SWY1MzZERU1CZzloeXFfNG8ifQ.RPEGglJZokcNWX82Q_8wV_Y1iNDz6lSD-I7rYGa_p7nj0nGrDCN1Tx_Ii-DAf_-81HpWwO4HbGO2uSE4aPtmBw"
     },
     {
       "name": "a public token naming an app",
@@ -102,7 +109,79 @@
       "method": "POST",
       "target": "/api/public/v1/items/i_1/seen",
       "body": "{}",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMiIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImFwcCI6ImRlc2sifQ.b84uDo1lDj56XPqbO9EvxZJGeLl6ireEHDs5MShdUQt5qIyRnkoibkPeIfTTnh2gMXriYlqnf8piYWy2cnmBBA"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMyIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImFwcCI6ImRlc2sifQ.Ze4KHpznI5s3bq8RkCDSE7IhSZ5uoU68eQG8-n_tkmCKU7Sc0U3Q4eF9Ap17CKSfLefIBkpbdifckAkoZSukBA"
+    },
+    {
+      "name": "an outbox token naming an account",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsImFjYyI6ImFjY18xIiwibmFtZSI6IiIsInJvbGUiOiIiLCJjbHQiOiJodWIiLCJzY3AiOiJvdXRib3giLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTE0IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9odWIvdjEvb3V0Ym94L2FjayIsImJoIjoiY3MzWFdyQ2VYd2I5eVpGM1pOeXpDZWZnZjBvWUQxWDEtbkxrWTZOeEo1SSJ9.o9rj2F25RgpKLJHI8o-7fPZDZEvmMznafUxu663ghohP0vJTLRi6I2yVTJ4wNQKf9Kuf9ignsO4w-T2vhMyxAg"
+    },
+    {
+      "name": "an outbox token naming a person",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwibmFtZSI6IiIsInJvbGUiOiIiLCJjbHQiOiJodWIiLCJzY3AiOiJvdXRib3giLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTE1IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9odWIvdjEvb3V0Ym94L2FjayIsImJoIjoiY3MzWFdyQ2VYd2I5eVpGM1pOeXpDZWZnZjBvWUQxWDEtbkxrWTZOeEo1SSJ9.ESsYfgmG8m1dO_4Gz6E7x2Fkle9xNKDVSvIbyc2sXWgghlgIM_oVGJDODRQeIy1eeRyp7NkdpfdJhq-6sXPwAg"
+    },
+    {
+      "name": "an outbox token naming a name",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiJBbGljZSIsInJvbGUiOiIiLCJjbHQiOiJodWIiLCJzY3AiOiJvdXRib3giLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTE2IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9odWIvdjEvb3V0Ym94L2FjayIsImJoIjoiY3MzWFdyQ2VYd2I5eVpGM1pOeXpDZWZnZjBvWUQxWDEtbkxrWTZOeEo1SSJ9.V0sgKj21EuwDxjDvbE3AITBITurGRUiZAYujZzHxpBLZL8tozL1i_P1i7uApkX3vs-vYmXoNEUFjRgfkl4IIBg"
+    },
+    {
+      "name": "an outbox token naming a role",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJodWIiLCJzY3AiOiJvdXRib3giLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTE3IiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9odWIvdjEvb3V0Ym94L2FjayIsImJoIjoiY3MzWFdyQ2VYd2I5eVpGM1pOeXpDZWZnZjBvWUQxWDEtbkxrWTZOeEo1SSJ9.P8fFQh1ZIg7rcRPux6wtXHa6sHaXV6yvNlEgIU2uoM-G-DbBV2Wk7mPgUPuhjXNdc4QyVjPhtusLwmbEclAiCw"
+    },
+    {
+      "name": "an outbox token naming an app",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoib3V0Ym94IiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xOCIsImh0bSI6IlBPU1QiLCJodHUiOiIvaHViL3YxL291dGJveC9hY2siLCJiaCI6ImNzM1hXckNlWHdiOXlaRjNaTnl6Q2VmZ2Ywb1lEMVgxLW5Ma1k2TnhKNUkiLCJhcHAiOiJkZXNrIn0.Nuv9A1YPvDJnxJLpTaU_2QOk_5qhP-NomZUpvfAExT9PjcSf8UvzPKwbGlT9R_GOyQkL1C1PSNS8SRe5yxobAQ"
+    },
+    {
+      "name": "an outbox token of the app client",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiYXBwIiwic2NwIjoib3V0Ym94IiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xOSIsImh0bSI6IlBPU1QiLCJodHUiOiIvaHViL3YxL291dGJveC9hY2siLCJiaCI6ImNzM1hXckNlWHdiOXlaRjNaTnl6Q2VmZ2Ywb1lEMVgxLW5Ma1k2TnhKNUkifQ.S04G5AKQKNcyW0kf0RaeGs-EYCpuZUbv3fGKnEwIejJaNsZWeGPmjo9sfjmTfFZSo7CxHZahr-Y_xKni5AK6Dg"
+    },
+    {
+      "name": "an outbox token of an assistant",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoib3V0Ym94IiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0yMCIsImh0bSI6IlBPU1QiLCJodHUiOiIvaHViL3YxL291dGJveC9hY2siLCJiaCI6ImNzM1hXckNlWHdiOXlaRjNaTnl6Q2VmZ2Ywb1lEMVgxLW5Ma1k2TnhKNUkifQ.gV92rtA43DcP_OVgLGhpocvlUFgw-5ggY0SVZ1Cqenv50ifH7J45JLZLm_yYRxOk2BjMaBXPJMwTEZNG3KigDQ"
+    },
+    {
+      "name": "an outbox token on scp mcp",
+      "method": "POST",
+      "target": "/mcp?x=1",
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+      "scope": "mcp",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiaHViIiwic2NwIjoib3V0Ym94IiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0yMSIsImh0bSI6IlBPU1QiLCJodHUiOiIvbWNwP3g9MSIsImJoIjoidWVuZEF3eDhJZmVWRy1MR2ZFOTB6eTczYVdEbk5WaUh0cS1qUEFkTjlWTSJ9.NGYBDXfB9Ix-Z46YwGJO52oJAftjbzS72Ks6v1Uk559BxhKMysltvtnRencwVo6WTjvROElHLpV1vG8M8ROwCA"
+    },
+    {
+      "name": "an mcp token on the outbox",
+      "method": "POST",
+      "target": "/hub/v1/outbox/ack",
+      "body": "{\"ids\":[\"a\"]}",
+      "scope": "outbox",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsInN1YiI6InBlcl8xIiwiYWNjIjoiYWNjXzEiLCJuYW1lIjoiQWxpY2UiLCJyb2xlIjoib3duZXIiLCJjbHQiOiJjbGF1ZGUiLCJzY3AiOiJtY3AiLCJpYXQiOjE4MDAwMDAwMDAsImV4cCI6MTgwMDAwMDA2MCwianRpIjoidmVjdG9yLTIyIiwiaHRtIjoiUE9TVCIsImh0dSI6Ii9odWIvdjEvb3V0Ym94L2FjayIsImJoIjoiY3MzWFdyQ2VYd2I5eVpGM1pOeXpDZWZnZjBvWUQxWDEtbkxrWTZOeEo1SSJ9.LhZT7Lz6TuE5DMGsfrC0IXNtdVn6mGvm1CfV9Zz7FbDzonqdyYHT5HTsT1hEP1CBtRyClwNeYXgJ5F_vMD04Ag"
     },
     {
       "name": "a public token of another client",
@@ -110,7 +189,7 @@
       "method": "POST",
       "target": "/api/public/v1/items/i_1/seen",
       "body": "{}",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0xMyIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.2OElhVXpw2RKeWXV4aNe1tDZFPkrc21lW8NExAU5BjTbMCSWc4VxT1v2qvK-MDOuAO4X9pOtdOOGko__4KuhBQ"
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InJnN0p5Sm90bk5RIn0.eyJpc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLnRlc3QiLCJhdWQiOiJoZWxsbyIsIm5hbWUiOiIiLCJyb2xlIjoiIiwiY2x0IjoiY2xhdWRlIiwic2NwIjoicHVibGljIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwNjAsImp0aSI6InZlY3Rvci0yMyIsImh0bSI6IlBPU1QiLCJodHUiOiIvYXBpL3B1YmxpYy92MS9pdGVtcy9pXzEvc2VlbiIsImJoIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byJ9.gqGeO4QMeUQiwSY4e50B37Q-HviPIEEakg79xj1280LM0U60PSQEpl7rBWXWTma28HTLZSbWCWZAiAHiD9qCBA"
     }
   ],
   "scope": "mcp",

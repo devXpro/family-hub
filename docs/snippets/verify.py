@@ -9,10 +9,11 @@ Self-test against the Go-signed test vectors next to this file, in a throwaway v
 In a module: build one Verifier at start with Verifier.from_env() and call verify() on every request except the
 health check and the public sub-path, with the X-Hub-Identity header, the request's method, its raw target (path and
 query exactly as on the request line), its raw body and the scope of the endpoint ("mcp", "status", "setup",
-"delete" or "app"). Below <http.api>/public/ call verify_public() with the X-Hub-Public header instead: that token
-names nobody, so authorize such a request by what it carries (e.g. a capability). Answer IdentityError with 401 and
-an empty body. Take the account only from claims["acc"], and the native app of scope "app" from claims["app"]. Never
-authorize on the Mcp-Method, Mcp-Name or Mcp-Param-* headers: the identity covers the body, not them.
+"delete", "app" or "outbox"). Below <http.api>/public/ call verify_public() with the X-Hub-Public header instead:
+that token names nobody, so authorize such a request by what it carries (e.g. a capability). Answer IdentityError
+with 401 and an empty body. Take the account only from claims["acc"], and the native app of scope "app" from
+claims["app"]. Never authorize on the Mcp-Method, Mcp-Name or Mcp-Param-* headers: the identity covers the body, not
+them.
 """
 
 import base64
@@ -89,15 +90,22 @@ class Verifier:
 
     def verify(self, token: str, method: str, target: str, body: bytes, scope: str) -> dict:
         """Checks X-Hub-Identity for an endpoint of scope. The claims name the person (sub), the family (acc) and,
-        for scope "app", the native app (app)."""
+        for scope "app", the native app (app). A token of scope "outbox" is the hub's own and names nobody."""
         if not scope or scope == "public":
             raise IdentityError("the public scope is only accepted in X-Hub-Public")
 
         def check(c: dict) -> None:
-            if not c.get("acc") or not c.get("sub"):
-                raise IdentityError("no acc or sub")
             if c.get("scp") != scope:
                 raise IdentityError("scope does not fit the endpoint")
+            if scope == "outbox":
+                # The outbox is about the module as a whole: the hub's token names nobody.
+                if c.get("clt") != "hub":
+                    raise IdentityError("clt does not fit the outbox scope")
+                if any(c.get(k) for k in ("acc", "sub", "name", "role", "app")):
+                    raise IdentityError("an outbox token names no account, person or app")
+                return
+            if not c.get("acc") or not c.get("sub"):
+                raise IdentityError("no acc or sub")
             if (c.get("scp") == "app") != (c.get("clt") == "app"):
                 raise IdentityError("clt does not fit the scope")
             if (c.get("clt") == "app") != bool(c.get("app")):
@@ -202,6 +210,11 @@ def _selftest(path: str) -> None:
         pub_args = (pub["token"], pub["method"], pub["target"], pub["body"].encode())
         pub_claims = at(v["now"]).verify_public(*pub_args)
         assert not (pub_claims.get("sub") or pub_claims.get("acc") or pub_claims.get("app")), pub_claims
+        box = v["outbox"]
+        box_claims = at(v["now"]).verify(box["token"], box["method"], box["target"], box["body"].encode(),
+                                         box["scope"])
+        assert box_claims["clt"] == "hub" and not any(
+            box_claims.get(k) for k in ("sub", "acc", "name", "role", "app")), box_claims
         for case in v["refusals"]:
             fresh = at(v["now"])
             case_args = (case["token"], case["method"], case["target"], case["body"].encode())
