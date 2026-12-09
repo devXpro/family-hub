@@ -7,7 +7,7 @@ import Testing
 @Suite("Links and onboarding")
 @MainActor
 struct LinkRoutingTests {
-    let fake = FakeHub(stepUpFresh: true, origin: TestOrigins.builtIn)
+    let fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main)
 
     /// The link flow on screen, after the link's work finished.
     private func openFlow(_ app: TestApp) async throws -> LinkFlow {
@@ -21,19 +21,12 @@ struct LinkRoutingTests {
 
     // MARK: Entry points
 
-    @Test func aUniversalLinkOfABuiltInDomainOpensItsFlow() async throws {
-        let url = try await fake.makeLink(.member)
-        let app = await TestApp.make([fake], seeded: false)
-        app.model.open(url: try #require(URL(string: url)))
-        let flow = try await openFlow(app)
-        #expect(flow.origin == TestOrigins.builtIn)
-        #expect(flow.phase == .redeem)
-    }
-
-    @Test func aTokenLinkOfAnyOtherHostHandedToTheAppIsRefused() async throws {
-        let other = FakeHub(stepUpFresh: true, origin: TestOrigins.other)
-        let url = try await other.makeLink(.member)
-        let app = await TestApp.make([other], seeded: false)
+    /// The app has no universal links: an `https` token link handed to it by the system is refused, whatever its host.
+    @Test(arguments: [TestOrigins.main, TestOrigins.other])
+    func aTokenLinkHandedToTheAppIsRefused(origin: HubOrigin) async throws {
+        let hub = FakeHub(stepUpFresh: true, origin: origin)
+        let url = try await hub.makeLink(.member)
+        let app = await TestApp.make([hub], seeded: false)
         app.model.open(url: try #require(URL(string: url)))
         #expect(app.model.linkTask == nil)
         #expect(app.model.currentOnboarding?.path.isEmpty == true)
@@ -43,13 +36,13 @@ struct LinkRoutingTests {
         let app = await TestApp.make([fake], seeded: false)
         let url = try #require(URL(string: "familyhub://open?hub=https%3A%2F%2Fhub.example.org&kind=invite&t=\(String(repeating: "A", count: 43))"))
         app.model.open(url: url)
-        #expect(app.model.currentOnboarding?.path == [.paste(hub: TestOrigins.builtIn, kind: .invite)])
+        #expect(app.model.currentOnboarding?.path == [.paste(hub: TestOrigins.main, kind: .invite)])
     }
 
     @Test func anAppLinkWithoutKindSwitchesToASavedHub() async throws {
         let second = FakeHub(scenario: .member, origin: TestOrigins.second)
         let app = await TestApp.make([fake, second])
-        #expect(app.model.active?.origin == TestOrigins.builtIn)
+        #expect(app.model.active?.origin == TestOrigins.main)
         app.model.open(url: try #require(URL(string: "familyhub://open?hub=https://demo.example.net")))
         await app.model.linkTask?.value
         #expect(app.model.active?.origin == TestOrigins.second)
@@ -67,7 +60,7 @@ struct LinkRoutingTests {
     @Test func aPasteOfTheNamedHubOpensItsFlowAndClearsTheClipboardOnceUsed() async throws {
         let url = try await fake.makeLink(.member)
         let app = await TestApp.make([fake], seeded: false)
-        #expect(app.model.paste(url, expected: TestOrigins.builtIn) == nil)
+        #expect(app.model.paste(url, expected: TestOrigins.main) == nil)
         let flow = try await openFlow(app)
         #expect(app.pasteboard.cleared == 0)
         flow.name = "Carlos"
@@ -79,7 +72,7 @@ struct LinkRoutingTests {
         let url = try await fake.makeLink(.member)
         let app = await TestApp.make([fake], seeded: false)
         let words = app.model.paste(url, expected: TestOrigins.other)
-        #expect(words.map { String(localized: $0) } == String(localized: L.pasteOtherHub(TestOrigins.builtIn.string)))
+        #expect(words.map { String(localized: $0) } == String(localized: L.pasteOtherHub(TestOrigins.main.string)))
         #expect(app.model.linkTask == nil)
     }
 
@@ -219,7 +212,7 @@ struct LinkRoutingTests {
         app.presenter.confirms = false
         app.model.open(try link(url), pastedChangeCount: nil)
         await app.model.linkTask?.value
-        #expect(app.presenter.shown == [String(localized: L.replaceTitle(TestOrigins.builtIn.string, "Алиса"))])
+        #expect(app.presenter.shown == [String(localized: L.replaceTitle(TestOrigins.main.string, "Алиса"))])
         #expect(app.model.onboarding == nil, "no: the flow closes")
         #expect(await fake.currentSession() != nil, "and nobody was signed out")
     }
@@ -230,12 +223,12 @@ struct LinkRoutingTests {
         let second = FakeHub(scenario: .member, origin: TestOrigins.second)
         let app = await TestApp.make([fake, second])
         let model = app.model
-        #expect(model.hubs.map(\.origin) == [TestOrigins.builtIn, TestOrigins.second])
+        #expect(model.hubs.map(\.origin) == [TestOrigins.main, TestOrigins.second])
         await model.activate(model.hubs[1])
         #expect(model.active?.origin == TestOrigins.second)
         #expect(model.active?.state == .ready)
         await model.remove(try #require(model.hubs.first { $0.origin == TestOrigins.second }))
-        #expect(model.active?.origin == TestOrigins.builtIn)
+        #expect(model.active?.origin == TestOrigins.main)
         #expect(await second.currentSession() == nil, "signed out there")
         await model.remove(try #require(model.hubs.first))
         #expect(model.hubs.isEmpty)
@@ -281,7 +274,7 @@ struct LinkRoutingTests {
     @Test func signInFromWelcomeSavesTheHub() async throws {
         let app = await TestApp.make([fake], seeded: false)
         let onboarding = try #require(app.model.rootOnboarding)
-        onboarding.signIn(to: TestOrigins.builtIn)
+        onboarding.signIn(to: TestOrigins.main)
         guard case .signIn(let flow)? = onboarding.path.last else {
             Issue.record("no sign-in step")
             return

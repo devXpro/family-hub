@@ -29,22 +29,72 @@ struct FakeConnector: HubConnector {
 extension AppEnvironment {
     /// An environment of fake hubs: saved hubs in their own defaults suite (emptied first), every ceremony answered by
     /// `ceremony` (a `FakeCeremony` unless a test passes the app authenticator's), nothing touching the Keychain.
-    static func fake(hubs: [FakeHub], suite: String = "familyhub.fake", builtInDomains: [String] = ["hub.example.org"],
+    static func fake(hubs: [FakeHub], suite: String = "familyhub.fake",
                      ceremony: any PasskeyCeremony = FakeCeremony(), knownHubs: [HubOrigin] = [],
+                     webSheet: (any WebSheet)? = nil,
                      presenter: any Presenter = UIKitPresenter(), biometry: Biometry = .faceID) -> AppEnvironment {
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
         let identity = ClientIdentity(version: "0.1.0", model: "iPhone", systemVersion: "26.0")
         return AppEnvironment(
             identity: identity,
-            builtInDomains: builtInDomains,
             savedHubs: SavedHubs(defaults: defaults),
             connector: FakeConnector(hubs: Dictionary(uniqueKeysWithValues: hubs.map { ($0.origin, $0) })),
-            ceremony: { _, _, _, _ in ceremony },
+            ceremony: { _, _, _ in ceremony },
+            webSheet: webSheet ?? FakeWebSheet(hubs: hubs),
             knownHubs: { knownHubs },
             pasteboard: FakePasteboard(),
             presenter: presenter,
             biometry: biometry)
+    }
+}
+
+/// The hub's page in the sheet, played by FakeHub: by default the person approves at once (the grant is issued on the
+/// fake hub of the URL's origin for the challenge in its fragment), or the sheet answers as `behavior` says. Records
+/// every URL it opened.
+@MainActor
+final class FakeWebSheet: WebSheet {
+    enum Behavior {
+        /// The page approves: `<scheme>://connect?code=…&state=<s>`.
+        case approve
+        /// «Отмена» on the page: `<scheme>://connect?error=cancelled&state=<s>`.
+        case cancel
+        /// The person closes the sheet.
+        case close
+        /// The callback is this URL, whatever the attempt's state.
+        case answer(URL)
+    }
+
+    private let hubs: [HubOrigin: FakeHub]
+    var behavior: Behavior
+    private(set) var opened: [URL] = []
+
+    init(hubs: [FakeHub], behavior: Behavior = .approve) {
+        self.hubs = Dictionary(uniqueKeysWithValues: hubs.map { ($0.origin, $0) })
+        self.behavior = behavior
+    }
+
+    func open(_ url: URL, callbackScheme: String) async throws(WebSheetError) -> URL {
+        opened.append(url)
+        let fragment = Dictionary((url.fragment ?? "").split(separator: "&").compactMap { pair -> (String, String)? in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            return parts.count == 2 ? (parts[0], parts[1]) : nil
+        }, uniquingKeysWith: { first, _ in first })
+        let state = fragment["s"] ?? ""
+        switch behavior {
+        case .close:
+            throw .closed
+        case .answer(let answer):
+            return answer
+        case .cancel:
+            return URL(string: "\(callbackScheme)://connect?error=cancelled&state=\(state)")!
+        case .approve:
+            guard let origin = url.host().flatMap({ HubOrigin("https://\($0)" + (url.port.map { ":\($0)" } ?? "")) }),
+                  let hub = hubs[origin],
+                  let code = try? await hub.issueAppConnectGrant(challenge: fragment["c"] ?? "")
+            else { throw .unavailable }
+            return URL(string: "\(callbackScheme)://connect?code=\(code)&state=\(state)")!
+        }
     }
 }
 

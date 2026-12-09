@@ -114,15 +114,6 @@ struct PasskeysModelTests {
         try await model.remove(own)
         #expect(app.forgotten.origins == [TestOrigins.other])
     }
-
-    @Test func onABuiltInHubTheAppKeyIsNeverTouched() async throws {
-        let app = try await FamilyApp.make(origin: TestOrigins.builtIn, stepUpFresh: true)
-        let model = app.passkeysModel()
-        await model.load()
-        let own = try #require(model.passkeys?.first { $0.app != nil })
-        try await model.remove(own)
-        #expect(app.forgotten.origins.isEmpty)
-    }
 }
 
 /// F7: «Подключить устройство».

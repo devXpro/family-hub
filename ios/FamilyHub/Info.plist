@@ -33,11 +33,6 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>FHBuiltInDomains</key>
-	<array>
-		<string>$(FH_BUILTIN_DOMAIN_1)</string>
-		<string>$(FH_BUILTIN_DOMAIN_2)</string>
-	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

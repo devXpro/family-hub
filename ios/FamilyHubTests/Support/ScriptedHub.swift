@@ -65,6 +65,12 @@ actor ScriptedHub: HubAPI {
         return try await base.registerFinish(credential: credential)
     }
 
+    func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
+        intercept("exchangeAppConnect")
+        try check("exchangeAppConnect")
+        return try await base.exchangeAppConnect(code: code, verifier: verifier)
+    }
+
     func loginBegin() async throws -> WebAuthnOptions {
         intercept("loginBegin")
         try check("loginBegin")

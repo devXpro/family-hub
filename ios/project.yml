@@ -21,7 +21,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: V79UBK43S9
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -40,10 +40,6 @@ targets:
     dependencies:
       - package: HubKit
         product: HubKit
-    # The built-in domains and the entitlements file that matches their number (signing/BuiltInDomains.xcconfig).
-    configFiles:
-      Debug: signing/BuiltInDomains.xcconfig
-      Release: signing/BuiltInDomains.xcconfig
     info:
       path: FamilyHub/Info.plist
       properties:
@@ -51,10 +47,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        # The hosts whose passkeys come from the Passwords app; the app picks the sign-in path by the hub's host.
-        # An empty slot arrives as an empty string and is ignored (FamilyHub/App/BuiltInDomains.swift).
-        FHBuiltInDomains: [$(FH_BUILTIN_DOMAIN_1), $(FH_BUILTIN_DOMAIN_2)]
-        # familyhub:// links: invites, device links and recovery links from any hub's page.
+        # familyhub:// links: `open` from any hub's pages, and the `connect` callback of the hub's page in the
+        # system sheet (app connect). No domain is built into the app: no associated domains, no entitlements.
         CFBundleURLTypes:
           - CFBundleURLName: com.devxpro.familyhub
             CFBundleTypeRole: Viewer

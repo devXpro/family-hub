@@ -10,7 +10,7 @@ import Testing
 struct SetupFormTests {
     private func makeForm(_ scenario: FakeHub.Scenario, module: String)
         async throws -> (TestApp, SetupForm, FakeHub, StateBox) {
-        let fake = FakeHub(scenario: scenario, stepUpFresh: true, origin: TestOrigins.builtIn)
+        let fake = FakeHub(scenario: scenario, stepUpFresh: true, origin: TestOrigins.main)
         let app = await TestApp.make([fake])
         let hub = try #require(app.model.active)
         let services = ServicesModel(hub: hub, app: app.model)

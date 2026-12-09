@@ -33,12 +33,8 @@ struct FamilyHubApp: App {
                     #endif
                     await model.start()
                 }
-                // familyhub://open?hub=…[&kind=…]
+                // familyhub://open?hub=…[&kind=…]; the app has no universal links
                 .onOpenURL { url in model.open(url: url) }
-                // https://<built-in domain>/join#t=…
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    if let url = activity.webpageURL { model.open(url: url) }
-                }
         }
     }
 }

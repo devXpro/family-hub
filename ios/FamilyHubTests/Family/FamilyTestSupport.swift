@@ -41,7 +41,7 @@ struct FamilyApp {
     let ceremony: FakeCeremony
     let forgotten: ForgottenKeys
 
-    static func make(_ scenario: FakeHub.Scenario = .default, origin: HubOrigin = TestOrigins.builtIn,
+    static func make(_ scenario: FakeHub.Scenario = .default, origin: HubOrigin = TestOrigins.main,
                      stepUpFresh: Bool = false, presenter: (any Presenter)? = nil,
                      seed: Bool = true) async throws -> FamilyApp {
         let fake = FakeHub(scenario: scenario, stepUpFresh: stepUpFresh, origin: origin)

@@ -33,7 +33,7 @@ struct AdminStoreTests {
 
     init() async throws {
         let clock = clock
-        fake = FakeHub(stepUpFresh: true, origin: TestOrigins.builtIn, now: { clock.now })
+        fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main, now: { clock.now })
         app = await TestApp.make([fake])
         hub = try #require(app.model.active)
         store.bind(hub)
@@ -67,7 +67,7 @@ struct AdminStoreTests {
     }
 
     @Test func alertsReachTheModuleRow() async throws {
-        let trouble = FakeHub(scenario: .trouble, stepUpFresh: true, origin: TestOrigins.builtIn)
+        let trouble = FakeHub(scenario: .trouble, stepUpFresh: true, origin: TestOrigins.main)
         let app = await TestApp.make([trouble])
         let store = AdminStore()
         store.bind(try #require(app.model.active))

@@ -191,9 +191,7 @@ struct LinkFlowView: View {
     }
 
     private var passkeyText: LocalizedStringResource {
-        if flow.kind == .recovery { return L.passkeyTextRecovery }
-        if case .platformPasskeys = flow.path { return L.passkeyText }
-        return L.passkeyTextApp
+        flow.kind == .recovery ? L.passkeyTextRecovery : L.passkeyTextApp
     }
 
     private func noteText(_ note: LinkFlow.PasskeyNote) -> LocalizedStringResource {
@@ -360,6 +358,7 @@ struct HubProblemView: View {
         case .verdict: L.hubTooOldTitle
         case .dead: L.invalidTitle
         case .rateLimited, .failed: L.errorTitle
+        case .startAgain: L.connectFailedTitle
         case .webOnly: L.setupTitle
         }
     }
@@ -378,6 +377,7 @@ struct HubProblemView: View {
         case .rateLimited: L.error(.rateLimited)
         case .webOnly: L.setupText
         case .failed(let error): L.error(error.code)
+        case .startAgain: L.connectStartAgain
         }
     }
 
@@ -394,7 +394,7 @@ struct HubProblemView: View {
 
     private var tint: Color {
         switch problem {
-        case .dead, .rateLimited, .failed, .notHub, .mismatch: .orange
+        case .dead, .rateLimited, .failed, .notHub, .mismatch, .startAgain: .orange
         default: .secondary
         }
     }

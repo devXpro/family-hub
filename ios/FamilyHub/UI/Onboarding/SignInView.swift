@@ -1,7 +1,8 @@
 import HubKit
 import SwiftUI
 
-/// O7: sign in to a hub with its passkey (built-in domain) or the app's key (any other hub).
+/// O7: sign in to a hub with the app's key (Face ID), or through the hub's own website when this iPhone has no key for
+/// a hub that offers app connect.
 struct SignInView: View {
     let flow: SignInFlow
     @Environment(AppModel.self) private var model
@@ -35,18 +36,28 @@ struct SignInView: View {
     private var ready: some View {
         OnboardingPage {
             HaloIcon(size: 72)
-            OnboardingHeading(title: flow.title.map { Text(verbatim: $0) } ?? Text(L.appName), text: Text(subtitle))
+            OnboardingHeading(title: flow.title.map { Text(verbatim: $0) } ?? Text(L.appName),
+                              text: Text(flow.usesSite ? L.siteText : subtitle))
             HubAddressLine(origin: flow.origin)
         } buttons: {
-            Text(footnote)
-                .font(.footnote)
-                .foregroundStyle(footnoteIsError ? Color.dangerText : Color.secondary)
-                .multilineTextAlignment(.center)
-            PrimaryButton(title: flow.busy ? L.loginWaiting : L.loginButton, symbol: model.env.biometry.symbol,
-                          busy: flow.busy) {
-                Task { await flow.signIn() }
+            if !flow.usesSite || footnoteIsError {
+                Text(footnote)
+                    .font(.footnote)
+                    .foregroundStyle(footnoteIsError ? Color.dangerText : Color.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .disabled(flow.footnote == .rateLimited)
+            if flow.usesSite {
+                PrimaryButton(title: L.siteButton, symbol: "safari", busy: flow.busy) {
+                    Task { await flow.connectThroughSite() }
+                }
+                .disabled(flow.footnote == .rateLimited)
+            } else {
+                PrimaryButton(title: flow.busy ? L.loginWaiting : L.loginButton, symbol: model.env.biometry.symbol,
+                              busy: flow.busy) {
+                    Task { await flow.signIn() }
+                }
+                .disabled(flow.footnote == .rateLimited)
+            }
             if !otherHubs.isEmpty, flow.hub != nil {
                 Button { choosesHub = true } label: { Text(L.otherHub) }
                     .buttonStyle(.glass)
@@ -74,6 +85,7 @@ struct SignInView: View {
         case .failed: L.loginFailed
         case .ended: L.loginEnded
         case .noKey: L.noKey
+        case .startAgain: L.connectStartAgain
         case .rateLimited: L.error(.rateLimited)
         case .error(let error): L.error(error.code)
         }

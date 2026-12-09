@@ -1,24 +1,24 @@
-import AuthenticationServices
 import Foundation
 import HubKit
-import UIKit
 
 /// A ceremony's credential, and the app key behind it (the app-authenticator path only).
 struct CeremonyResult: Sendable {
     /// The JSON to send as `credential` to the matching finish.
     let credential: Data
-    /// The app's key that made or signed it; nil on the platform path.
+    /// The app's key that made or signed it; nil from a fake ceremony.
     let appKey: AppKey?
 }
 
 /// Asks which person signs in when the app holds keys of several people for one hub; nil = cancelled.
 typealias AccountChooser = @MainActor ([AppKey]) async -> AppKey?
 
-/// The Face ID step of either sign-in path (IA O8), behind one interface so the sign-in glue is tested with fakes.
+/// The Face ID step (IA O8), behind one interface so the sign-in glue is tested with fakes.
 @MainActor
 protocol PasskeyCeremony: AnyObject {
-    /// Answers a registration's options (`register/begin`, `me/passkeys/begin`).
-    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult
+    /// Answers a registration's options (`register/begin`, `me/passkeys/begin`). `verification` is `.deviceOwner`
+    /// (Face ID first) everywhere but the device link app connect made (`.appConnectGrant`: no prompt of its own).
+    func register(options: WebAuthnOptions, reason: String,
+                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult
     /// Answers an assertion's options (`login/begin`, `stepup/begin`).
     func assert(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult
     /// Reports the finish's outcome for the key behind `result`: `accepted` keeps a pending key and drops the
@@ -26,7 +26,14 @@ protocol PasskeyCeremony: AnyObject {
     func settle(_ result: CeremonyResult, accepted: Bool)
 }
 
-/// The app as its own authenticator (`AppAuthenticator`), for a hub that is not on a built-in domain.
+extension PasskeyCeremony {
+    /// A registration with Face ID first.
+    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
+        try await register(options: options, reason: reason, verification: .deviceOwner)
+    }
+}
+
+/// The app as its own authenticator (`AppAuthenticator`): every hub.
 @MainActor
 final class AppKeyCeremony: PasskeyCeremony {
     let authenticator: AppAuthenticator
@@ -37,8 +44,10 @@ final class AppKeyCeremony: PasskeyCeremony {
         self.chooser = chooser
     }
 
-    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
-        let registration = try await authenticator.register(options: options, reason: reason)
+    func register(options: WebAuthnOptions, reason: String,
+                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult {
+        let registration = try await authenticator.register(options: options, reason: reason,
+                                                            verification: verification)
         return CeremonyResult(credential: registration.credential, appKey: registration.key)
     }
 
@@ -65,38 +74,6 @@ final class AppKeyCeremony: PasskeyCeremony {
     }
 }
 
-/// Apple's passkeys from the Passwords app, for a hub on a built-in domain: the system sheet and Face ID.
-@MainActor
-final class PlatformCeremony: PasskeyCeremony {
-    private let passkeys: PlatformPasskeys
-
-    init(relyingParty: BuiltInRelyingParty) {
-        passkeys = PlatformPasskeys(relyingParty)
-    }
-
-    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
-        CeremonyResult(credential: try await passkeys.register(options: options, anchor: try Self.anchor()),
-                       appKey: nil)
-    }
-
-    func assert(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
-        CeremonyResult(credential: try await passkeys.assert(options: options, anchor: try Self.anchor()),
-                       appKey: nil)
-    }
-
-    func settle(_ result: CeremonyResult, accepted: Bool) {}
-
-    /// The key window the system sheet is shown over.
-    private static func anchor() throws(PasskeyError) -> ASPresentationAnchor {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let windows = scenes.flatMap(\.windows)
-        guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else {
-            throw .userVerificationUnavailable
-        }
-        return window
-    }
-}
-
 #if DEBUG
 /// A ceremony that answers at once with an empty credential (FakeHub takes any), or fails as told: the `-fakeHub`
 /// launch, previews and tests.
@@ -108,13 +85,17 @@ final class FakeCeremony: PasskeyCeremony {
     private(set) var count = 0
     /// The reasons shown, in order.
     private(set) var reasons: [String] = []
+    /// How each registration was verified, in order.
+    private(set) var verifications: [AppAuthenticator.RegistrationVerification] = []
 
     init(failure: PasskeyError? = nil) {
         self.failure = failure
     }
 
-    func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {
-        try answer(reason)
+    func register(options: WebAuthnOptions, reason: String,
+                  verification: AppAuthenticator.RegistrationVerification) async throws(PasskeyError) -> CeremonyResult {
+        verifications.append(verification)
+        return try answer(reason)
     }
 
     func assert(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> CeremonyResult {

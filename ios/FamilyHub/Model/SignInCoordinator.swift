@@ -13,10 +13,13 @@ import HubKit
 enum SignInCoordinator {
     /// Redeems a one-time link (an invite, a device link, a recovery link): `register/begin` with the token →
     /// the ceremony → `register/finish` with the header transport. The client keeps the session.
-    static func register(api: any HubAPI, ceremony: any PasskeyCeremony, token: HubLink.Token, name: String?,
-                         accountName: String?, reason: String) async throws -> SignedIn {
-        let options = try await api.registerBegin(token: token.value, name: name, accountName: accountName)
-        let result = try await ceremony.register(options: options, reason: reason)
+    ///
+    /// - Parameter verification: `.appConnectGrant` only for the device-link token app connect's exchange answered.
+    static func register(api: any HubAPI, ceremony: any PasskeyCeremony, token: String, name: String?,
+                         accountName: String?, reason: String,
+                         verification: AppAuthenticator.RegistrationVerification = .deviceOwner) async throws -> SignedIn {
+        let options = try await api.registerBegin(token: token, name: name, accountName: accountName)
+        let result = try await ceremony.register(options: options, reason: reason, verification: verification)
         return try await finish(result, ceremony) { try await api.registerFinish(credential: result.credential) }
     }
 

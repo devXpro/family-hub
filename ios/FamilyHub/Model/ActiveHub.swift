@@ -66,11 +66,6 @@ final class ActiveHub: Identifiable {
     var isOwner: Bool { me?.person.role == .owner }
     /// The person is the hub's superadmin.
     var isSuperadmin: Bool { me?.person.superadmin == true }
-    /// The sign-in path this hub uses.
-    var path: SignInPath {
-        guard let model, let document else { return .appAuthenticator }
-        return model.signInPath(origin: origin, document: document)
-    }
 
     private(set) var api: (any HubAPI)?
     private weak var model: AppModel?

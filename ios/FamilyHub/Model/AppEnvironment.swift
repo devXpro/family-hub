@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import HubKit
 import LocalAuthentication
@@ -89,17 +90,16 @@ struct SystemPasteboard: PasteboardAccess {
 struct AppEnvironment {
     /// The User-Agent's parts.
     var identity: ClientIdentity
-    /// The hosts whose passkeys come from the Passwords app (`FHBuiltInDomains`).
-    var builtInDomains: [String]
-    /// The app's own URL scheme, without `://`.
+    /// The app's own URL scheme, without `://`: `familyhub://open` links and the hub page's `connect` callback.
     var appScheme = "familyhub"
     /// The hub switcher's records.
     var savedHubs: SavedHubs
     var connector: any HubConnector
-    /// The ceremony for a hub: the platform's passkeys for a verified built-in pair (`AppModel.signInPath`), the app's
-    /// own key elsewhere. The platform path carries the checked origin and RP ID pair.
-    var ceremony: (_ path: SignInPath, _ origin: HubOrigin, _ document: DiscoveryDocument,
+    /// The ceremony for a hub: the app's own key for it (every hub signs in that way).
+    var ceremony: (_ origin: HubOrigin, _ document: DiscoveryDocument,
                    _ chooser: @escaping AccountChooser) throws(PasskeyError) -> any PasskeyCeremony
+    /// The system sheet that shows a hub's own page for app connect (`ASWebAuthenticationSession`).
+    var webSheet: any WebSheet
     /// The hubs whose app keys the iCloud Keychain holds (O1 «Ваши хабы»).
     var knownHubs: () -> [HubOrigin]
     var pasteboard: any PasteboardAccess
@@ -113,26 +113,20 @@ struct AppEnvironment {
     /// What the system says about the network (G2). Fakes and tests drive it by hand.
     var network = NetworkMonitor()
 
-    /// The real thing: HTTPS, the Keychain, the platform's passkeys and Face ID.
+    /// The real thing: HTTPS, the Keychain, the app's keys, Face ID and the system's web sheet.
     static func live() -> AppEnvironment {
         let identity = AppIdentity.current
         let sessions = KeychainSessionStore()
         return AppEnvironment(
             identity: identity,
-            builtInDomains: BuiltInDomains.hosts,
             savedHubs: SavedHubs(),
             connector: LiveConnector(identity: identity, sessions: sessions),
-            ceremony: { path, origin, document, chooser throws(PasskeyError) in
-                switch path {
-                case .platformPasskeys(let relyingParty):
-                    return PlatformCeremony(relyingParty: relyingParty)
-                case .appAuthenticator:
-                    let authenticator = AppAuthenticator(relyingParty: try .init(discovery: document),
-                                                         store: KeychainAppKeyStore(),
-                                                         verifier: DeviceOwnerVerifier())
-                    return AppKeyCeremony(authenticator: authenticator, chooser: chooser)
-                }
+            ceremony: { _, document, chooser throws(PasskeyError) in
+                let authenticator = AppAuthenticator(relyingParty: try .init(discovery: document),
+                                                     store: KeychainAppKeyStore(), verifier: DeviceOwnerVerifier())
+                return AppKeyCeremony(authenticator: authenticator, chooser: chooser)
             },
+            webSheet: SystemWebSheet(),
             // The hubs the iCloud Keychain holds keys for, newest first (no Face ID: the store is only read).
             knownHubs: {
                 var seen = Set<HubOrigin>()
@@ -156,5 +150,64 @@ enum AppIdentity {
     @MainActor static var current: ClientIdentity {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         return ClientIdentity(version: version, model: "iPhone", systemVersion: UIDevice.current.systemVersion)
+    }
+}
+
+/// The system sheet app connect opens a hub's page in (APPCONNECT.md §1): it shows the page, and answers the callback
+/// URL the page sends to the app's scheme. Faked in tests and on fake hubs.
+@MainActor
+protocol WebSheet {
+    /// Opens `url` and waits for the page to call `<callbackScheme>://…`.
+    /// - Returns: the callback URL.
+    /// - Throws: `WebSheetError.closed` when the person closed the sheet; `.unavailable` when it could not be shown.
+    func open(_ url: URL, callbackScheme: String) async throws(WebSheetError) -> URL
+}
+
+enum WebSheetError: Error, Equatable {
+    /// The person closed the sheet (its Cancel button, or a swipe).
+    case closed
+    /// The system could not show the sheet.
+    case unavailable
+}
+
+/// `ASWebAuthenticationSession`, not ephemeral: it shares Safari's cookies, so a person signed in to the hub in Safari
+/// is signed in on the page too (after the system's one "wants to use … to sign in" alert).
+@MainActor
+final class SystemWebSheet: NSObject, WebSheet, ASWebAuthenticationPresentationContextProviding {
+    /// The session on screen: kept alive until its callback.
+    private var session: ASWebAuthenticationSession?
+
+    func open(_ url: URL, callbackScheme: String) async throws(WebSheetError) -> URL {
+        let result: Result<URL, WebSheetError> = await withCheckedContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { url, error in
+                if let url {
+                    continuation.resume(returning: .success(url))
+                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                    continuation.resume(returning: .failure(.closed))
+                } else {
+                    continuation.resume(returning: .failure(.unavailable))
+                }
+            }
+            session.prefersEphemeralWebBrowserSession = false
+            session.presentationContextProvider = self
+            self.session = session
+            if !session.start() {
+                self.session = nil
+                continuation.resume(returning: .failure(.unavailable))
+            }
+        }
+        session = nil
+        return try result.get()
+    }
+
+    /// The key window the sheet is shown over.
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let windows = scenes.flatMap(\.windows)
+            if let window = windows.first(where: \.isKeyWindow) ?? windows.first { return window }
+            guard let scene = scenes.first else { preconditionFailure("no window scene to show the sheet over") }
+            return ASPresentationAnchor(windowScene: scene)
+        }
     }
 }

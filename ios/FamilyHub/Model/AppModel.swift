@@ -203,22 +203,15 @@ final class AppModel {
 
     // MARK: Ceremonies
 
-    /// The ceremony for a hub, by its verified sign-in path (`signInPath`); the account chooser asks which person
-    /// when several can sign in.
+    /// The ceremony for a hub: the app's own key for it; the account chooser asks which person when several can sign
+    /// in.
     func makeCeremony(origin: HubOrigin, document: DiscoveryDocument) throws(PasskeyError) -> any PasskeyCeremony {
-        try env.ceremony(signInPath(origin: origin, document: document), origin, document) { [weak self] candidates in
+        try env.ceremony(origin, document) { [weak self] candidates in
             guard let self else { return nil }
             let names = candidates.map { $0.userDisplayName.isEmpty ? $0.userName : $0.userDisplayName }
             let index = await self.env.presenter.choose(title: String(localized: L.chooseAccount), options: names)
             return index.map { candidates[$0] }
         }
-    }
-
-    /// The sign-in path of a hub (IA O8; HubKit's `SignInPath`): the platform's passkeys only for the exact pair of an
-    /// origin `https://<built-in domain>` (default port) and a discovery `rp_id` equal to that host. Any other hub,
-    /// whatever its `rp_id` names, uses the app's own key. `origin` is the one discovery verified.
-    func signInPath(origin: HubOrigin, document: DiscoveryDocument) -> SignInPath {
-        SignInPath(origin: origin, rpID: document.gatekeeper.rpID, builtInDomains: env.builtInDomains)
     }
 
     /// Discovery for a hub reached through `origin` and HubKit's verdict on it (which also refuses an `rp_id` that
@@ -229,25 +222,22 @@ final class AppModel {
 
     // MARK: Links (IA §3.1)
 
-    /// A link the system handed over: `onOpenURL` (`familyhub://`) or a universal link (`https://<built-in>/join`).
+    /// A link the system handed over (`onOpenURL`): `familyhub://open?…` only.
     ///
-    /// A token link enters the app only from the app's own scanner, through the system paste control, or as a
-    /// universal link of a built-in domain: an `https` link of any other host handed to the app is refused.
+    /// A token link enters the app only from the app's own scanner or through the system paste control: an `https`
+    /// link handed to the app is refused (the app has no universal links).
     func open(url: URL) {
-        guard let link = try? HubLink(url: url, appScheme: env.appScheme) else { return }
-        if case .join(let hub, _) = link, !isBuiltIn(hub) { return }
+        guard let link = try? HubLink(url: url, appScheme: env.appScheme), case .open = link else { return }
         open(link, pastedChangeCount: nil)
     }
 
-    /// A hub on one of the app's built-in domains (its default port).
-    func isBuiltIn(_ origin: HubOrigin) -> Bool {
-        origin.port == nil && env.builtInDomains.contains(origin.host)
-    }
-
-    /// A link from any entry point: a universal link, the app's scheme, a QR code or a paste.
+    /// A link from any entry point: the app's scheme, a QR code or a paste.
     func open(_ link: HubLink, pastedChangeCount: Int?) {
         linkEpoch += 1
         switch link {
+        case .open(let hub, .connect):
+            // «Открыть в приложении» of a hub's page: O1a with that hub; the person confirms it.
+            present(address: hub.string)
         case .open(let hub, let kind):
             if kind == nil, let saved = hubs.first(where: { $0.origin == hub }) {
                 onboarding = nil
@@ -280,5 +270,13 @@ final class AppModel {
             return
         }
         onboarding = Onboarding(model: self, root: step)
+    }
+
+    /// Shows O1a prefilled with `text`: on the root onboarding, else over the tabs.
+    func present(address text: String) {
+        let target = rootOnboarding ?? Onboarding(model: self)
+        target.path = []
+        target.enterAddress(text)
+        if rootOnboarding == nil { onboarding = target }
     }
 }

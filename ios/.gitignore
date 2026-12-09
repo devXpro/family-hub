@@ -1,8 +1,5 @@
 # The iOS app (ios/README.md).
 
-# The real built-in domains are the operator's own: only the example file is committed.
-/signing/Domains.xcconfig
-
 # Generated Xcode project: XcodeGen builds it from project.yml.
 *.xcodeproj/
 *.xcworkspace/

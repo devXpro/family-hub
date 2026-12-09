@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// - `-fakeHub <scenario>`: run on FakeHub instead of real hubs, seeded with the web mocks' scenario (`default`,
 ///   `member`, `signed-out`, `fresh`, `trouble`, ...). A scenario with someone signed in is a saved, signed-in hub.
-/// - `-fakeOrigin https://family.example.com`: the fake hub's address (default `https://hub.example.org`, a built-in
-///   domain of the example build, so the platform path; any other host takes the app-key path).
+/// - `-fakeOrigin https://family.example.com`: the fake hub's address (default `https://hub.example.org`).
+/// - `-fakeConnect YES`: the fake hub offers app connect (`app_connect` in discovery); its page in the sheet approves
+///   at once (`FakeWebSheet`).
 /// - `-fakeSecondHub YES`: a second saved hub (`https://demo.example.net`, Bob signed in) for the switcher.
 /// - `-fakeSaved signed-out`: the saved hub's session is gone (O7 over the tabs); `signed-out-second`: the second
 ///   hub's.
@@ -18,8 +19,9 @@ import SwiftUI
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
-/// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы».
-/// - `-screen scan|builtin|family|hub|admin`: opens the scanner, O7 of the first built-in hub, a tab, or S1.
+/// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы» (this iPhone holds its key).
+/// - `-fakeAddress <text>` with `-screen address`: O1a's field holds the text; `-fakeAddressGo YES` presses «Продолжить».
+/// - `-screen scan|address|signin|family|hub|admin`: opens the scanner, O1a, O7 of the fake hub, a tab, or S1.
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -89,10 +91,13 @@ enum DebugLaunch {
         breakLater(hub, model)
         switch arg("screen") {
         case "scan": model.currentOnboarding?.showsScanner = true
-        case "builtin":
-            if let origin = model.env.builtInDomains.first.flatMap({ HubOrigin("https://\($0)") }) {
-                model.currentOnboarding?.signIn(to: origin)
+        case "address":
+            model.currentOnboarding?.enterAddress(arg("fakeAddress") ?? "")
+            if arg("fakeAddressGo") == "YES", case .address(let flow)? = model.currentOnboarding?.path.last {
+                flow.goOn()
             }
+        case "signin":
+            model.currentOnboarding?.signIn(to: hub.origin)
         case "family", "hub": model.tab = .family
         case "admin": model.tab = .admin
         default: break
@@ -104,20 +109,20 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions()
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES")
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions())
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES"))
             model.env.network.set(online: true)
         }
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions()
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES")
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true
@@ -125,7 +130,7 @@ enum DebugLaunch {
         case "app-too-old": c.discovery = .apiLevel(2)
         case "not-allowed": c.discovery = .nativeSessionsOff
         case "no-access": c.noAccess = true
-        default: return
+        default: break
         }
         await hub.setConditions(c)
     }

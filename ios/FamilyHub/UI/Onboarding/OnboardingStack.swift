@@ -36,6 +36,7 @@ struct OnboardingStepView: View {
 
     var body: some View {
         switch step {
+        case .address(let flow): AddressView(flow: flow)
         case .paste(let hub, let kind): PasteLinkView(hub: hub, kind: kind)
         case .link(let flow): LinkFlowView(flow: flow)
         case .signIn(let flow): SignInView(flow: flow)
@@ -87,16 +88,8 @@ struct WelcomeView: View {
                     Task { @MainActor in pasteProblem = model.paste(strings.first ?? "", expected: nil) }
                 }
                 .buttonBorderShape(.capsule)
-                if !model.env.builtInDomains.isEmpty {
-                    Button { onboarding.showsBuiltInHubs = true } label: { Text(L.welcomeSignIn) }
-                        .buttonStyle(.glass)
-                        .confirmationDialog(Text(L.welcomeSignIn), isPresented: $onboarding.showsBuiltInHubs,
-                                            titleVisibility: .visible) {
-                            ForEach(builtInOrigins, id: \.self) { origin in
-                                Button(origin.host) { onboarding.signIn(to: origin) }
-                            }
-                        }
-                }
+                Button { onboarding.enterAddress() } label: { Text(L.welcomeSignIn) }
+                    .buttonStyle(.glass)
             }
             Text(L.welcomeFootnote)
                 .font(.footnote)
@@ -107,10 +100,6 @@ struct WelcomeView: View {
             ScannerSheet()
         }
         .toolbar(onboarding.isOverTabs ? .visible : .hidden, for: .navigationBar)
-    }
-
-    private var builtInOrigins: [HubOrigin] {
-        model.env.builtInDomains.compactMap { HubOrigin("https://\($0)") }
     }
 
     private func savedName(_ origin: HubOrigin) -> String? {
@@ -153,6 +142,42 @@ struct HubRow: View {
     }
 }
 
+// MARK: O1a
+
+/// O1a: the hub's address, typed. «Продолжить» opens O7 for it; a pasted `/join` link opens as O1's paste does.
+struct AddressView: View {
+    @Bindable var flow: AddressFlow
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        OnboardingPage {
+            HaloIcon(size: 72, symbol: "globe")
+            OnboardingHeading(title: Text(L.addressTitle), text: Text(L.addressText))
+            TextField(text: $flow.text, prompt: Text(verbatim: "family.example.com")) { Text(L.addressField) }
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($focused)
+                .onSubmit { flow.goOn() }
+                .padding(14)
+                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+            if let problem = flow.problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(Color.dangerText)
+                    .multilineTextAlignment(.center)
+            }
+        } buttons: {
+            PrimaryButton(title: L.addressContinue) { flow.goOn() }
+                .disabled(!flow.canGoOn)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { focused = true }
+    }
+}
+
 // MARK: O2b
 
 /// O2b: paste the link the person copied on a hub's page (after `familyhub://open?hub=…`). Only a link of that hub is
@@ -189,7 +214,7 @@ struct PasteLinkView: View {
         case .invite: L.pasteTitleInvite
         case .device: L.pasteTitleDevice
         case .recovery: L.pasteTitleRecovery
-        case nil: L.pasteTitle
+        case .connect, nil: L.pasteTitle
         }
     }
 }

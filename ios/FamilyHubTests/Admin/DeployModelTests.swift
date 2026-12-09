@@ -15,7 +15,7 @@ struct DeployModelTests {
 
     init() async throws {
         let clock = clock
-        fake = FakeHub(stepUpFresh: true, origin: TestOrigins.builtIn, now: { clock.now })
+        fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main, now: { clock.now })
         app = await TestApp.make([fake])
         hub = try #require(app.model.active)
         store.bind(hub)

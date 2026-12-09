@@ -2,23 +2,18 @@ import Foundation
 import Testing
 @testable import FamilyHub
 
-/// The Info.plist the build produced: the built-in domains, the URL scheme and the keys App Review looks at.
+/// The Info.plist the build produced: no built-in domains, the URL scheme and the keys App Review looks at.
 @Suite("App Info")
 struct AppInfoTests {
-    @Test func builtInDomainsArePlainHosts() {
-        let hosts = BuiltInDomains.hosts
-        #expect((1...2).contains(hosts.count), "\(hosts)")
-        for host in hosts {
-            #expect(host.wholeMatch(of: /[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+/) != nil, "\(host)")
-        }
-        #expect(Set(hosts).count == hosts.count, "\(hosts)")
+    /// No domain is built into the app any more (app connect works with every hub through its own page).
+    @Test func noDomainIsBuiltIn() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        #expect(info["FHBuiltInDomains"] == nil)
+        #expect(!info.keys.contains { $0.hasPrefix("FH") }, "\(info.keys.sorted())")
     }
 
-    @Test func anEmptySlotIsDropped() {
-        #expect(BuiltInDomains.hosts(from: ["Hub.Example.org", ""]) == ["hub.example.org"])
-        #expect(BuiltInDomains.hosts(from: ["hub.example.org", "demo.example.net"]) == ["hub.example.org", "demo.example.net"])
-        #expect(BuiltInDomains.hosts(from: nil).isEmpty)
-        #expect(BuiltInDomains.hosts(from: "hub.example.org").isEmpty)
+    @Test func theVersionIsTwoOh() {
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.2.0")
     }
 
     @Test func familyhubLinksOpenTheApp() throws {

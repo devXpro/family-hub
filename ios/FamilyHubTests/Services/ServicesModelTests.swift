@@ -8,7 +8,7 @@ import Testing
 @Suite("Services: the list and a service's page")
 @MainActor
 struct ServicesModelTests {
-    private func ready(_ scenario: FakeHub.Scenario, origin: HubOrigin = TestOrigins.builtIn)
+    private func ready(_ scenario: FakeHub.Scenario, origin: HubOrigin = TestOrigins.main)
         async throws -> (TestApp, ServicesModel, FakeHub) {
         let fake = FakeHub(scenario: scenario, stepUpFresh: true, origin: origin)
         let app = await TestApp.make([fake])

@@ -7,7 +7,7 @@ import Testing
 @Suite("Step-up and re-sign-in helper")
 @MainActor
 struct StepUpHelperTests {
-    let fake = FakeHub(stepUpFresh: true, origin: TestOrigins.builtIn)
+    let fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main)
 
     private func ready(scripted: ScriptedHub? = nil) async throws -> (TestApp, ActiveHub) {
         let app = await TestApp.make([fake], scripted: scripted.map { [$0] } ?? [])
@@ -126,7 +126,7 @@ struct StepUpHelperTests {
     }
 
     @Test func theSuperadminsBadgesCountFailedModulesAndAlerts() async throws {
-        let trouble = FakeHub(scenario: .trouble, stepUpFresh: true, origin: TestOrigins.builtIn)
+        let trouble = FakeHub(scenario: .trouble, stepUpFresh: true, origin: TestOrigins.main)
         let app = await TestApp.make([trouble])
         let hub = try #require(app.model.active)
         await hub.refreshBadges()

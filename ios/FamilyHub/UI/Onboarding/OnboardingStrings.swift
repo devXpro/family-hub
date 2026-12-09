@@ -12,7 +12,7 @@ extension L {
 
     static var welcomeSignIn: LocalizedStringResource {
         .init("ios.welcome.signin", defaultValue: "I already have an account",
-              comment: "Welcome screen, plain button: lists the hubs built into the app to sign in to. Also the title of that list.")
+              comment: "Welcome screen, plain button for a person who already uses a hub (e.g. on the web): opens the screen where they type the hub's address.")
     }
 
     static var welcomeFound: LocalizedStringResource {
@@ -373,16 +373,10 @@ extension L {
         .init("onboarding.passkey.title.passkey", defaultValue: "Your passkey", comment: "The passkey step's title without biometrics.")
     }
 
-    static var passkeyText: LocalizedStringResource {
-        .init("onboarding.passkey.text",
-              defaultValue: "There's no password. The passkey lives in your iCloud Keychain and shows up on all your devices.",
-              comment: "The passkey step's text when the passkey goes to the Passwords app (a hub built into the app).")
-    }
-
     static var passkeyTextApp: LocalizedStringResource {
         .init("ios.onboarding.passkey.text.app",
               defaultValue: "There's no password. The key is kept by this app in your iCloud Keychain, so it's on every iPhone with your Apple ID.",
-              comment: "The passkey step's text when the app keeps the key itself (any other hub).")
+              comment: "The passkey step's text: the app keeps the sign-in key itself, in the iCloud Keychain.")
     }
 
     static var passkeyTextRecovery: LocalizedStringResource {
@@ -450,6 +444,61 @@ extension L {
     static func signInReason(_ hub: String) -> LocalizedStringResource {
         .init("ios.reason.signin", defaultValue: "Sign in to \(hub)",
               comment: "The reason shown with Face ID when the app signs in to a hub with its own key. The placeholder is the hub's address.")
+    }
+}
+
+// MARK: O1a
+
+extension L {
+    static var addressTitle: LocalizedStringResource {
+        .init("ios.address.title", defaultValue: "Your hub's address",
+              comment: "Title of the screen where the person types their hub's web address (after 'I already have an account').")
+    }
+
+    static var addressText: LocalizedStringResource {
+        .init("ios.address.text", defaultValue: "The address you open your hub at in a browser.",
+              comment: "The hub address screen, under the title.")
+    }
+
+    static var addressField: LocalizedStringResource {
+        .init("ios.address.field", defaultValue: "Hub address",
+              comment: "The hub address screen: the text field's accessibility label (its placeholder is an example address).")
+    }
+
+    static var addressContinue: LocalizedStringResource {
+        .init("ios.address.continue", defaultValue: "Continue",
+              comment: "The hub address screen's main button: checks the address and opens the hub's sign-in. Short.")
+    }
+
+    static var addressRefused: LocalizedStringResource {
+        .init("ios.address.refused",
+              defaultValue: "That doesn't look like a hub address. Type it the way you open it in a browser, for example family.example.com.",
+              comment: "The hub address screen, red text under the field when the typed text is not a hub's web address. Keep the example address family.example.com unchanged.")
+    }
+}
+
+// MARK: O7 through the hub's website (app connect)
+
+extension L {
+    static var siteButton: LocalizedStringResource {
+        .init("ios.login.site", defaultValue: "Sign in through the hub's website",
+              comment: "The sign-in screen's main button when this iPhone has no key for the hub: opens the hub's own website in a system sheet, where the person signs in with their passkey and confirms connecting the app.")
+    }
+
+    static var siteText: LocalizedStringResource {
+        .init("ios.login.site.text",
+              defaultValue: "The hub's website opens here. Sign in there with your passkey and confirm, and this iPhone gets its own key for the hub.",
+              comment: "The sign-in screen's text under the hub's name when this iPhone has no key for the hub yet (the button opens the hub's website).")
+    }
+
+    static var connectFailedTitle: LocalizedStringResource {
+        .init("ios.connect.failed.title", defaultValue: "Not connected",
+              comment: "Title when connecting the app through the hub's website did not finish (the one-time code expired or was used).")
+    }
+
+    static var connectStartAgain: LocalizedStringResource {
+        .init("ios.connect.start_again", defaultValue: "The connection didn't finish in time. Start again.",
+              comment: "Text when connecting the app through the hub's website did not finish (the one-time code expired, was used, or the answer was not this attempt's).")
     }
 }
 

@@ -204,7 +204,7 @@ struct DeleteModelTests {
     }
 
     @Test func closingTheFarewellGoesToTheNextSavedHub() async throws {
-        let first = FakeHub(stepUpFresh: true, origin: TestOrigins.builtIn)
+        let first = FakeHub(stepUpFresh: true, origin: TestOrigins.main)
         let second = FakeHub(scenario: .member, origin: TestOrigins.second)
         let app = await TestApp.make([first, second])
         #expect(app.model.hubs.count == 2)

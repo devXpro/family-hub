@@ -61,17 +61,15 @@ struct AssistantConnectTests {
     @Test func theStepAppliesOnlyToAnAppKeyHubWithoutABrowserKey() {
         let appKey = Passkey(id: "pk_app", name: "Family Hub AI", createdAt: Date(), app: "Family Hub AI")
         let browserKey = Passkey(id: "pk_mac", name: "Mac", createdAt: Date())
-        let builtIn = SignInPath(origin: TestOrigins.builtIn, rpID: "hub.example.org", builtInDomains: ["hub.example.org"])
-        #expect(BrowserKeyStep.applies(path: .appAuthenticator, deviceLinks: true, passkeys: [appKey]))
-        #expect(!BrowserKeyStep.applies(path: .appAuthenticator, deviceLinks: true, passkeys: [appKey, browserKey]))
-        #expect(!BrowserKeyStep.applies(path: .appAuthenticator, deviceLinks: false, passkeys: [appKey]))
-        #expect(!BrowserKeyStep.applies(path: builtIn, deviceLinks: true, passkeys: [appKey]))
+        #expect(BrowserKeyStep.applies(deviceLinks: true, passkeys: [appKey]))
+        #expect(!BrowserKeyStep.applies(deviceLinks: true, passkeys: [appKey, browserKey]))
+        #expect(!BrowserKeyStep.applies(deviceLinks: false, passkeys: [appKey]))
     }
 
     // MARK: Connecting
 
     @Test func chatGPTCopiesTheAddressSaysSoAndOpensItsPage() async throws {
-        let (app, connector, browser, _, copied) = try await makeConnector(TestOrigins.builtIn)
+        let (app, connector, browser, _, copied) = try await makeConnector(TestOrigins.main)
         await connector.connect(.chatGPT, card: card)
         #expect(copied.values == ["https://hub.example.org/mcp/school"])
         #expect(app.model.toast?.text == "Address copied — paste it into ChatGPT")
@@ -80,7 +78,7 @@ struct AssistantConnectTests {
     }
 
     @Test func claudeCopiesSilently() async throws {
-        let (app, connector, browser, _, copied) = try await makeConnector(TestOrigins.builtIn)
+        let (app, connector, browser, _, copied) = try await makeConnector(TestOrigins.main)
         await connector.connect(.claude, card: card)
         #expect(copied.values == ["https://hub.example.org/mcp/school"])
         #expect(app.model.toast == nil)

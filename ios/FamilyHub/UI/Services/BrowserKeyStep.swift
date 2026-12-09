@@ -6,17 +6,16 @@ import SwiftUI
 // can be swapped or removed in one place if the owner decides otherwise.
 //
 // An assistant's connector window reaches the hub's /consent in the in-app browser, which has no hub session: the
-// person signs in there with a passkey the browser can use. On a hub built into the app that is their Passwords
-// passkey. On any other hub, a person who has only the app's own key has none, so before opening the assistant the app
-// offers «Добавить ключ для браузера»: a device link (`POST /api/me/device-links`, step-up) opened in the same in-app
+// person signs in there with a passkey the browser can use. A person who has only the app's own key has none, so before
+// opening the assistant the app offers «Добавить ключ для браузера»: a device link (`POST /api/me/device-links`, step-up) opened in the same in-app
 // browser, where /join saves a Passwords passkey for the same person. Then the connection goes on.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 enum BrowserKeyStep {
-    /// The step applies: a hub not built into the app (the app-key sign-in path) that offers device links, whose
-    /// person has no passkey besides the app's own (`app == nil` marks one a browser can use).
-    static func applies(path: SignInPath, deviceLinks: Bool, passkeys: [Passkey]) -> Bool {
-        guard case .appAuthenticator = path, deviceLinks else { return false }
+    /// The step applies: a hub that offers device links, whose person has no passkey besides the app's own
+    /// (`app == nil` marks one a browser can use).
+    static func applies(deviceLinks: Bool, passkeys: [Passkey]) -> Bool {
+        guard deviceLinks else { return false }
         return !passkeys.contains { $0.app == nil }
     }
 
@@ -24,10 +23,10 @@ enum BrowserKeyStep {
     /// on as it would without the step.
     @MainActor
     static func isNeeded(_ hub: ActiveHub) async -> Bool {
-        guard case .appAuthenticator = hub.path, hub.document?.gatekeeper.deviceLinks == true,
+        guard hub.document?.gatekeeper.deviceLinks == true,
               let passkeys = try? await hub.call({ try await $0.passkeys() })
         else { return false }
-        return applies(path: hub.path, deviceLinks: true, passkeys: passkeys)
+        return applies(deviceLinks: true, passkeys: passkeys)
     }
 
     /// Issues a device link (step-up) and opens it in the in-app browser; when the person closes it, the passkeys are

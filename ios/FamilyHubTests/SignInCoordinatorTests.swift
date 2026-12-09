@@ -36,7 +36,7 @@ struct SignInCoordinatorTests {
     // MARK: Registration
 
     @Test func aRegistrationTheHubTookIsCommitted() async throws {
-        let signedIn = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: try await inviteToken(),
+        let signedIn = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: try await inviteToken().value,
                                                             name: "Carlos", accountName: nil, reason: "r")
         #expect(signedIn.person.name == "Carlos")
         #expect(keys.count == 1)
@@ -48,7 +48,7 @@ struct SignInCoordinatorTests {
         let token = try await inviteToken()
         await hub.fail("registerFinish", with: HubError(code: .invalid, status: 400))
         await #expect(throws: HubError.self) {
-            _ = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: token, name: "Carlos",
+            _ = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: token.value, name: "Carlos",
                                                      accountName: nil, reason: "r")
         }
         #expect(keys.isEmpty)
@@ -60,7 +60,7 @@ struct SignInCoordinatorTests {
         let token = try await inviteToken()
         await hub.fail("registerFinish", with: error)
         await #expect(throws: HubError.self) {
-            _ = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: token, name: "Carlos",
+            _ = try await SignInCoordinator.register(api: hub, ceremony: ceremony(), token: token.value, name: "Carlos",
                                                      accountName: nil, reason: "r")
         }
         #expect(keys.count == 1)
@@ -71,7 +71,7 @@ struct SignInCoordinatorTests {
         let token = try await inviteToken()
         let failing = FakeCeremony(failure: .cancelled)
         await #expect(throws: PasskeyError.cancelled) {
-            _ = try await SignInCoordinator.register(api: hub, ceremony: failing, token: token, name: "Carlos",
+            _ = try await SignInCoordinator.register(api: hub, ceremony: failing, token: token.value, name: "Carlos",
                                                      accountName: nil, reason: "r")
         }
         #expect(await hub.count("registerFinish") == 0)

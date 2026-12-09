@@ -23,8 +23,7 @@ final class PasskeysModel {
 
     /// - Parameters:
     ///   - makeCeremony: the Face ID step for this hub (`AppModel.makeCeremony`).
-    ///   - forgetKeys: deletes the app's own keys for this hub from the Keychain (a no-op where the hub signs in with the
-    ///     platform's passkeys).
+    ///   - forgetKeys: deletes the app's own keys for this hub from the Keychain.
     init(hub: ActiveHub, makeCeremony: @escaping @MainActor () throws(PasskeyError) -> any PasskeyCeremony,
          forgetKeys: @escaping @MainActor () -> Void) {
         self.hub = hub
@@ -100,7 +99,7 @@ final class PasskeysModel {
     /// stores. Removing the key the app itself keeps also deletes it from this iPhone's Keychain.
     func remove(_ passkey: Passkey) async throws {
         try await hub.call(stepUp: L.Family.stepUpPasskeyRemove) { try await $0.deletePasskey(id: passkey.id) }
-        if passkey.app != nil, case .appAuthenticator = hub.path { forgetKeys() }
+        if passkey.app != nil { forgetKeys() }
         passkeys?.removeAll { $0.id == passkey.id }
         await load()
     }

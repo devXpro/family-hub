@@ -2,9 +2,9 @@ import Foundation
 import HubKit
 @testable import FamilyHub
 
-/// The hubs the tests use: one built into the app (the platform path), one that is not (the app-key path).
+/// The hubs the tests use. Every hub signs in with the app's own key; nothing is built into the app.
 enum TestOrigins {
-    static let builtIn = HubOrigin("https://hub.example.org")!
+    static let main = HubOrigin("https://hub.example.org")!
     static let other = HubOrigin("https://family.example.com")!
     static let second = HubOrigin("https://demo.example.net")!
 }

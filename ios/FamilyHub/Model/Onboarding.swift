@@ -9,6 +9,8 @@ import Observation
 final class Onboarding: Identifiable {
     /// A step pushed on the stack.
     enum Step: Hashable {
+        /// O1a: the hub's address, typed («У меня уже есть вход», or prefilled by `familyhub://open?…&kind=connect`).
+        case address(AddressFlow)
         /// O2b: paste the link a hub's page copied.
         case paste(hub: HubOrigin, kind: HubLink.Kind?)
         /// O3 → O4, O5 or O6: a one-time link.
@@ -29,8 +31,6 @@ final class Onboarding: Identifiable {
     var path: [Step] = []
     /// O2, the scanner sheet.
     var showsScanner = false
-    /// O1's built-in hubs dialog.
-    var showsBuiltInHubs = false
 
     private weak var model: AppModel?
 
@@ -45,7 +45,13 @@ final class Onboarding: Identifiable {
     /// The onboarding is in a sheet over the tabs («Добавить хаб»), not the app's first screen.
     var isOverTabs: Bool { model?.rootOnboarding !== self }
 
-    /// O1 «У меня уже есть вход», «Ваши хабы», «Другой хаб»: O7 for a hub.
+    /// O1 «У меня уже есть вход»: O1a, the hub's address, empty or prefilled.
+    func enterAddress(_ text: String = "") {
+        guard let model else { return }
+        path.append(.address(AddressFlow(text: text, onboarding: self, model: model)))
+    }
+
+    /// O1a, «Ваши хабы», «Другой хаб»: O7 for a hub.
     func signIn(to origin: HubOrigin) {
         guard let model else { return }
         let flow = SignInFlow(origin: origin, hub: nil, model: model)
@@ -81,6 +87,8 @@ enum LinkProblem: Equatable {
     case webOnly
     /// Any other error.
     case failed(HubError)
+    /// App connect did not finish: the code expired, was used, or the callback was not this run's. Start again.
+    case startAgain
 
     /// The problem of a discovery verdict that is not `ok`, for a hub reached through `origin`.
     init(verdict: DiscoveryVerdict, origin: HubOrigin) {
@@ -164,12 +172,6 @@ final class LinkFlow: Hashable, Identifiable {
     /// The family's name as the flow shows it.
     var family: String { info?.accountName ?? familyName }
 
-    /// The sign-in path, once discovery passed (the app-key path before).
-    var path: SignInPath {
-        guard let model, let document else { return .appAuthenticator }
-        return model.signInPath(origin: origin, document: document)
-    }
-
     /// The step's position among the steps with dots (the done step has none).
     var progress: (current: Int, total: Int) { (index + 1, max(steps.count - 1, 1)) }
 
@@ -209,6 +211,10 @@ final class LinkFlow: Hashable, Identifiable {
         self.document = document
         let api = model.env.connector.client(for: document, origin: origin, personID: nil)
         self.api = api
+        if document.gatekeeper.appConnect {
+            await connectThroughSheet(document: document, api: api)
+            return
+        }
         let info: TokenInfo
         do {
             info = try await api.tokenInfo(token: token.value)
@@ -249,6 +255,23 @@ final class LinkFlow: Hashable, Identifiable {
         phase = .redeem
     }
 
+    /// A hub with app connect: the link opens in the hub's page (`/join#t=…&c=…&s=…`) instead of O4–O6. The page
+    /// redeems it and asks to connect the app; this screen's spinner stays behind the sheet.
+    private func connectThroughSheet(document: DiscoveryDocument, api: any HubAPI) async {
+        guard let model else { return }
+        let connect = AppConnectFlow(origin: origin, document: document, api: api, model: model)
+        switch await connect.run(joining: .join(hub: origin, token: token)) {
+        case .connected:
+            clearPaste()
+            model.closeFlow(self)
+            model.finishRootOnboarding()
+        case .dropped:
+            model.closeFlow(self)
+        case .problem(let problem):
+            phase = .problem(problem)
+        }
+    }
+
     // MARK: The steps
 
     func goOn() {
@@ -275,7 +298,7 @@ final class LinkFlow: Hashable, Identifiable {
         do {
             let ceremony = try model.makeCeremony(origin: origin, document: document)
             let signedIn = try await SignInCoordinator.register(
-                api: api, ceremony: ceremony, token: token,
+                api: api, ceremony: ceremony, token: token.value,
                 name: isInvite ? trimmedName : nil,
                 accountName: info.kind == .owner && !info.coOwner ? trimmedFamily : nil,
                 reason: String(localized: L.registerReason(origin.string)))
@@ -338,8 +361,11 @@ final class LinkFlow: Hashable, Identifiable {
     #endif
 }
 
-/// O7: sign in to a hub, from O1 (built-in hubs, hubs found in the iCloud Keychain), «Другой хаб», or as the
-/// signed-out state of the active hub (G5).
+/// O7: sign in to a hub, from O1a (the typed address), O1 «Ваши хабы» (hubs found in the iCloud Keychain), «Другой
+/// хаб», or as the signed-out state of the active hub (G5).
+///
+/// A hub whose key this iPhone holds signs in with Face ID («Войти»). A hub with app connect and no key here signs in
+/// through its own page in the system sheet («Войти через сайт хаба»). Any other hub keeps «Войти».
 @Observable
 @MainActor
 final class SignInFlow: Hashable, Identifiable {
@@ -352,6 +378,8 @@ final class SignInFlow: Hashable, Identifiable {
     /// The footnote's state (O7's table).
     enum Footnote: Equatable {
         case normal, cancelled, failed, ended, noKey
+        /// App connect did not finish (`LinkProblem.startAgain`).
+        case startAgain
         case rateLimited
         case error(HubError)
     }
@@ -367,6 +395,8 @@ final class SignInFlow: Hashable, Identifiable {
     private(set) var busy = false
     /// While rate-limited, the button waits until then.
     private(set) var blockedUntil: Date?
+    /// This iPhone holds the app's key for the hub (`AppEnvironment.knownHubs`).
+    private(set) var hasKey: Bool
 
     private var api: (any HubAPI)?
     private weak var model: AppModel?
@@ -375,6 +405,7 @@ final class SignInFlow: Hashable, Identifiable {
         self.origin = origin
         self.hub = hub
         self.model = model
+        hasKey = model.env.knownHubs().contains(origin)
         if let hub, let document = hub.document, let api = hub.api {
             self.document = document
             self.api = api
@@ -387,6 +418,9 @@ final class SignInFlow: Hashable, Identifiable {
 
     /// O7's title: the hub's name from discovery.
     var title: String? { document?.name }
+
+    /// «Войти через сайт хаба» instead of «Войти»: the hub offers app connect and this iPhone holds no key for it.
+    var usesSite: Bool { document?.gatekeeper.appConnect == true && !hasKey }
 
     /// Discovery, unless the active hub has it.
     /// - Parameter quiet: a retry of the "hub offline" screen, which stays until there is an answer.
@@ -402,6 +436,7 @@ final class SignInFlow: Hashable, Identifiable {
             self.document = document
             let saved = model.hubs.first { $0.origin == origin }
             api = model.env.connector.client(for: document, origin: origin, personID: saved?.personID)
+            hasKey = model.env.knownHubs().contains(origin)
             phase = .ready
         } catch let error as HubError {
             phase = .problem(.offline(error))
@@ -440,18 +475,48 @@ final class SignInFlow: Hashable, Identifiable {
             case .invalid, .forbidden, .notFound, .noSession: footnote = .failed
             case .accessEnded: footnote = .ended
             case .rateLimited:
-                footnote = .rateLimited
-                let wait = error.retryAfter ?? 60
-                blockedUntil = model.env.now().addingTimeInterval(TimeInterval(wait))
-                Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(wait))
-                    if self?.footnote == .rateLimited { self?.footnote = .normal }
-                }
+                rateLimited(error.retryAfter)
             case .offline, .unreachable: phase = .problem(.offline(error))
             default: footnote = .error(error)
             }
         } catch {
             footnote = .failed
+        }
+    }
+
+    /// «Войти через сайт хаба»: app connect on `/connect-app`.
+    func connectThroughSite() async {
+        guard let model, let api, let document, !busy else { return }
+        if let blockedUntil, blockedUntil > model.env.now() { return }
+        busy = true
+        defer { busy = false }
+        let connect = AppConnectFlow(origin: origin, document: document, api: api, model: model)
+        switch await connect.run() {
+        case .connected:
+            footnote = .normal
+            hasKey = true
+            if hub == nil { model.closeAll(containing: self) }
+        case .dropped:
+            footnote = .normal
+        case .problem(let problem):
+            switch problem {
+            case .offline: phase = .problem(problem)
+            case .rateLimited(let wait): rateLimited(wait)
+            case .failed(let error): footnote = .error(error)
+            default: footnote = .startAgain
+            }
+        }
+    }
+
+    /// `429`: the button waits `Retry-After` (60 s without one).
+    private func rateLimited(_ retryAfter: Int?) {
+        guard let model else { return }
+        footnote = .rateLimited
+        let wait = retryAfter ?? 60
+        blockedUntil = model.env.now().addingTimeInterval(TimeInterval(wait))
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            if self?.footnote == .rateLimited { self?.footnote = .normal }
         }
     }
 }
