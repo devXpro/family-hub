@@ -326,7 +326,7 @@ members («(вы)» marks you) and open invites («Приглашение · и�
 ### 8.6 Appearance and language
 
 Dark by default; the choice is in `localStorage` (`fh.theme`), applied before the first paint. The language is the
-person's choice in this browser (`fh.lang`, Семья → Язык), else Russian for ru/uk/be browsers, else English; it
+person's choice in this browser (`fh.lang`, Семья → Язык), else the first browser language that is one of the 14, else English; it
 switches without a reload and keeps `<html lang>` and `<html dir>` in step. One exception: an iPhone home-screen app
 (`navigator.standalone`) that reports only English gets Russian, the hub's own language. WebKit reports English there
 whatever the phone speaks (a Russian iPhone showed the English UI), and the home-screen app keeps its own storage, so
@@ -334,13 +334,12 @@ a choice made in Safari does not carry over. `web/src/lib/lang.ts` decides at st
 `public/theme.js` applies the same rule to `<html lang>` and `<html dir>`; a test runs one against the other.
 
 The gatekeeper's UI package knows 14 languages and offers only the ones the application names. The hub names them in one
-place, `ENABLED_LANGUAGES` in `web/src/lib/languages.ts` (now `['ru', 'en']`; the 14 follow when their texts exist).
+place, `ENABLED_LANGUAGES` in `web/src/lib/languages.ts`: all 14 (it was Russian and English until their texts existed).
 `vite.config.ts` writes that list into `index.html` (`<meta name="fh-languages">`) for `public/theme.js`, so the bundle and
 the pre-paint script cannot disagree. With the rule above, a saved choice counts only if it is on offer; otherwise the
 package's rule picks among the offered languages (the first of `navigator.languages` that matches).
 
-For testing, outside a production build (`npm run dev`, `dev:mock`, the mock build), `localStorage['fh.languages'] = 'all'`
-offers all 14. Arabic sets `dir="rtl"`; the hub's own pages use logical Tailwind classes only (`ms-`, `pe-`, `start-`,
+Arabic sets `dir="rtl"`; the hub's own pages use logical Tailwind classes only (`ms-`, `pe-`, `start-`,
 `text-start`, never `ml-`, `pr-`, `left-`, `text-left`), keep addresses, ids, commits and logs left to right
 (`dir="ltr"`) and take the sign of a horizontal motion from `inlineSign()`.
 
@@ -415,11 +414,10 @@ with a small spinner, and when it cannot tell, the plain «Обновить» of
 
 Keys are flat i18next keys: the shared screens' in the gatekeeper's UI package (`ui/src/i18n/{ru,en}.json`), the
 hub's own on top of them in `web/src/i18n/<code>.json`, one file per language of the package (14). `ru.json` and `en.json`
-are written by hand; the other 12 hold every key of `en.json`, empty (English shows) until their texts exist, and
+are written by hand; the other 12 are translated and hold every key of `en.json`, and
 `npm --prefix web run i18n:sync` keeps them in line after a key is added to `en.json` and `ru.json`. Plurals use `_one/_few/_many/_other`
 (RU) and `_one/_other` (EN), with `_zero` where zero reads differently, and each file carries its own language's forms. A unit
-test checks every file (keys, plural forms, placeholders), bans straight double quotes and, until the translation round
-removes `ALLOW_EMPTY_TRANSLATIONS`, allows empty values in the 12. RU uses «ёлочки» and «ё»; names in sentences are quoted; exclamation marks
+test checks every file (keys, plural forms, placeholders), bans straight double quotes and allows no empty value. RU uses «ёлочки» and «ё»; names in sentences are quoted; exclamation marks
 only in «Готово, {{name}}!». Backticks in copy mark a command (`hub admin setup-link`) and render as code.
 
 ## 11. Quality bars

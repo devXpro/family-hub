@@ -241,8 +241,7 @@ npx --prefix web playwright install chromium
 ```
 
 - **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
-  admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; the 12 other than RU and EN may
-  be empty), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
+  admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
   limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
@@ -268,14 +267,14 @@ npx --prefix web playwright install chromium
   before: the mock API's service worker takes over later loads; an iPhone user agent sees «Открыть в приложении» and
   the App Store link only on a join page's done screen, and «Подключить приложение» on the passkeys page, a desktop
   a QR code there; the first join screen, the device-link sheet and recovery links show nothing), admin stop and visibility, the allowlist, a member kept out of the
-  admin, the language switch, the two languages on offer and the dev override that offers 14 (Arabic: `dir="rtl"`, the
+  admin, the language switch, the 14 languages on offer, a Polish browser opening in Polish, and Arabic (`dir="rtl"`, the
   sidebar on the right), module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
   hub's tile for a module without one, in dark and light), and axe (WCAG 2.1 AA) on the main screens in dark and
   light. It serves the mock build on port 4175, one run at a time. With `FH_SHOTS_DIR=<dir>` the icon test also saves
   full-page pictures of /connect (`e2e-connect-dark.png`, `e2e-connect-light.png`) there for a look by eye.
 - By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
-  passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`. `localStorage['fh.languages'] = 'all'`
-  turns on all 14 languages (not in a production build): set `fh.lang` to `ar` for right to left.
+  passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`. Set `localStorage['fh.lang']`
+  to `ar` for right to left.
 
 `internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
 sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.

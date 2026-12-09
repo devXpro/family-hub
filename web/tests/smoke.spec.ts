@@ -5,7 +5,7 @@ import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCard
 // Smoke tests against the mock API: the first
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
 // and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links (the notice with the person's connections, the pending-recovery
-// banner) and the join pages for both, the iPhone app's links (the hub's meta tags: «Открыть в приложении» never copies), the languages on offer and right to left,
+// banner) and the join pages for both, the iPhone app's links (the hub's meta tags: «Открыть в приложении» never copies), the 14 languages on offer and right to left,
 // «Удалить всё» and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
@@ -399,24 +399,33 @@ async function expectIcon(scope: Page | Locator, id: string) {
   return img
 }
 
-test('the language page offers Russian and English only, and the hub says so in <html>', async ({ page }) => {
+test('the language page offers all 14 languages, and the hub says so in <html>', async ({ page }) => {
   await open(page, '/account/language')
-  await expect(page.getByRole('radio')).toHaveText([/Русский/, /English/])
+  const names = ['English', 'Русский', 'Українська', 'Deutsch', 'Polski', 'Español', 'Français', 'Italiano', 'Português', 'Nederlands', 'Türkçe', 'العربية', '简体中文', '繁體中文']
+  await expect(page.getByRole('radio')).toHaveCount(14)
+  for (const name of names) await expect(page.getByRole('radio', { name: new RegExp(name) })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
-  // A saved language the hub does not offer is not used.
-  await page.evaluate(() => localStorage.setItem('fh.lang', 'ar'))
+  // A saved value that is not a language is not used.
+  await page.evaluate(() => localStorage.setItem('fh.lang', 'xx'))
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
 })
 
-test('the dev override offers all 14 languages; Arabic turns the page right to left and stays so', async ({ page }) => {
+test.describe('a Polish browser with no saved choice', () => {
+  test.use({ locale: 'pl-PL' })
+  test('opens in Polish', async ({ page }) => {
+    await open(page, '/account/language')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl')
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+    await expect(page.getByRole('radio', { name: /Polski/ })).toBeChecked()
+  })
+})
+
+test('Arabic turns the page right to left and stays so', async ({ page }) => {
   const csp = await guardCSP(page)
-  await page.addInitScript(() => localStorage.setItem('fh.languages', 'all'))
   await open(page, '/account/language')
-  await expect(page.getByRole('radio')).toHaveCount(14)
-  await expect(page.getByRole('radio', { name: 'Українська' })).toBeVisible()
   await page.getByRole('radio', { name: 'العربية' }).click()
   const html = page.locator('html')
   await expect(html).toHaveAttribute('lang', 'ar')

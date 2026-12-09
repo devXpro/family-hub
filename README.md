@@ -55,8 +55,10 @@ vulnerability**), as described in [SECURITY.md](SECURITY.md). Please do not file
 
 ## Language
 
-The web app comes in English and Russian. It follows the browser's language (Russian for ru, uk and be, English
-otherwise), and every person can switch it under Family → Language. Documentation is in English.
+The web app speaks 14 languages: English, Russian, Ukrainian, German, Polish, Spanish, French, Italian, Brazilian
+Portuguese, Dutch, Turkish, Arabic (right to left), and Simplified and Traditional Chinese. It picks the first of the
+browser's languages that it has (English if none), and every person can change it under Family → Language; the choice is
+saved on that device. The texts of a module come from its manifest. Documentation is in English.
 
 ## Development
 

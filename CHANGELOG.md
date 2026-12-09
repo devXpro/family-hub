@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The web app speaks all 14 languages** (English, Russian, Ukrainian, German, Polish, Spanish, French, Italian,
+  Brazilian Portuguese, Dutch, Turkish, Arabic, Simplified and Traditional Chinese), not only Russian and English.
+  - The detection is as before: the choice saved on the device (Family → Language) wins, else the first browser language
+    that is one of the 14, else English. An iPhone home-screen app that reports only English still gets Russian.
+  - The hub's own texts are complete in every language; a module's texts come from its manifest.
+
 ## [1.6.0] - 2026-12-09
 
 The iPhone app connects to any hub through the hub's own web page, with no domain built into the app (MCP Gatekeeper

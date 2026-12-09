@@ -4,22 +4,23 @@ import themeJs from '../../public/theme.js?raw'
 import { enabledLanguages, pickLanguage } from './lang'
 import { ALL_LANGUAGES, ENABLED_LANGUAGES, LANGUAGES_OVERRIDE_KEY } from './languages'
 
-const DEFAULT: readonly Lang[] = ['ru', 'en']
+const DEFAULT: readonly Lang[] = ENABLED_LANGUAGES
 
 describe('the languages on offer', () => {
   it('ALL_LANGUAGES are the package languages, in its order', () => {
     expect([...ALL_LANGUAGES]).toEqual(LANGUAGES.map((l) => l.code))
   })
 
-  it('Release 1 offers Russian and English only', () => {
-    expect([...ENABLED_LANGUAGES]).toEqual(['ru', 'en'])
+  it('the hub offers all 14, in the package order', () => {
+    expect([...ENABLED_LANGUAGES]).toEqual([...ALL_LANGUAGES])
+    expect(ENABLED_LANGUAGES).toHaveLength(14)
   })
 })
 
 describe('enabledLanguages', () => {
   afterEach(() => localStorage.clear())
 
-  it('is the one constant, and the dev override turns on all 14 (outside a production build)', () => {
+  it('is all 14, with or without the dev override', () => {
     expect(enabledLanguages()).toEqual(ENABLED_LANGUAGES)
     localStorage.setItem(LANGUAGES_OVERRIDE_KEY, 'all')
     expect(enabledLanguages()).toEqual(ALL_LANGUAGES)
@@ -28,48 +29,42 @@ describe('enabledLanguages', () => {
   })
 })
 
-describe('pickLanguage with Russian and English', () => {
+describe('pickLanguage with all 14', () => {
   it('keeps a choice made in this browser', () => {
     expect(pickLanguage('en', ['ru-RU'], false, DEFAULT)).toBe('en')
     expect(pickLanguage('ru', ['en-US'], true, DEFAULT)).toBe('ru')
+    expect(pickLanguage('ar', ['ru'], false, DEFAULT)).toBe('ar')
   })
 
-  it('follows the browser: Russian for ru, uk and be, English otherwise', () => {
+  it('ignores a saved value that is not a language', () => {
+    expect(pickLanguage('xx', ['pl-PL', 'en'], false, DEFAULT)).toBe('pl')
+    expect(pickLanguage('', ['uk'], false, DEFAULT)).toBe('uk')
+    expect(pickLanguage('klingon', [], false, DEFAULT)).toBe('en')
+  })
+
+  it('follows the browser: the first of its languages that matches one of the 14', () => {
+    expect(pickLanguage(null, ['pl-PL'], false, DEFAULT)).toBe('pl')
+    expect(pickLanguage(null, ['uk-UA'], false, DEFAULT)).toBe('uk')
     expect(pickLanguage(null, ['ru-RU'], false, DEFAULT)).toBe('ru')
-    expect(pickLanguage(null, ['ru'], true, DEFAULT)).toBe('ru')
-    expect(pickLanguage(null, ['en-US', 'uk'], false, DEFAULT)).toBe('ru')
-    expect(pickLanguage(null, ['be-BY'], false, DEFAULT)).toBe('ru')
-    expect(pickLanguage(null, ['en-US'], false, DEFAULT)).toBe('en')
-    expect(pickLanguage(null, ['pl-PL'], false, DEFAULT)).toBe('en')
-    expect(pickLanguage(null, [], false, DEFAULT)).toBe('en')
+    expect(pickLanguage(null, ['pt-BR'], false, DEFAULT)).toBe('pt-BR')
+    expect(pickLanguage(null, ['pt-PT'], false, DEFAULT)).toBe('pt-BR')
+    expect(pickLanguage(null, ['de-AT', 'en'], false, DEFAULT)).toBe('de')
+    expect(pickLanguage(null, ['zh-TW'], false, DEFAULT)).toBe('zh-Hant')
+    expect(pickLanguage(null, ['xx', 'ar-EG'], false, DEFAULT)).toBe('ar')
   })
 
-  it('ignores a saved language that is not on offer', () => {
-    expect(pickLanguage('de', ['pl-PL', 'en'], false, DEFAULT)).toBe('en')
-    expect(pickLanguage('ar', ['ru'], false, DEFAULT)).toBe('ru')
+  it('gives English to a language the hub does not have, and to none', () => {
+    expect(pickLanguage(null, ['ja-JP'], false, DEFAULT)).toBe('en')
+    expect(pickLanguage(null, ['xx'], false, DEFAULT)).toBe('en')
+    expect(pickLanguage(null, [], false, DEFAULT)).toBe('en')
   })
 
   it("does not trust an iPhone home-screen app's English: WebKit reports it whatever the phone speaks", () => {
     expect(pickLanguage(null, ['en-GB'], true, DEFAULT)).toBe('ru')
     expect(pickLanguage(null, ['en-US', 'en'], true, DEFAULT)).toBe('ru')
-    expect(pickLanguage(null, ['pl-PL'], true, DEFAULT)).toBe('en')
+    expect(pickLanguage(null, ['de', 'en-GB'], true, DEFAULT)).toBe('de')
+    expect(pickLanguage(null, ['pl-PL'], true, DEFAULT)).toBe('pl')
     expect(pickLanguage(null, [], true, DEFAULT)).toBe('en')
-  })
-})
-
-describe('pickLanguage with all 14 (Release 2, and the dev override)', () => {
-  it('takes the first browser language that matches, the way the package does', () => {
-    expect(pickLanguage(null, ['de-AT', 'en'], false, ALL_LANGUAGES)).toBe('de')
-    expect(pickLanguage(null, ['pt-PT'], false, ALL_LANGUAGES)).toBe('pt-BR')
-    expect(pickLanguage(null, ['zh-TW'], false, ALL_LANGUAGES)).toBe('zh-Hant')
-    expect(pickLanguage(null, ['xx', 'ar-EG'], false, ALL_LANGUAGES)).toBe('ar')
-    expect(pickLanguage(null, ['xx'], false, ALL_LANGUAGES)).toBe('en')
-    expect(pickLanguage('ar', ['ru'], false, ALL_LANGUAGES)).toBe('ar')
-  })
-
-  it('still reads an iPhone home-screen app that reports only English as Russian', () => {
-    expect(pickLanguage(null, ['en-GB'], true, ALL_LANGUAGES)).toBe('ru')
-    expect(pickLanguage(null, ['de', 'en-GB'], true, ALL_LANGUAGES)).toBe('de')
   })
 })
 
@@ -78,15 +73,20 @@ describe('pickLanguage with all 14 (Release 2, and the dev override)', () => {
 // all 14, used when localStorage fh.languages is "all"), so a test gives it the same tags.
 describe('public/theme.js', () => {
   /** offered is the fh-languages tag; override turns the dev override on (and the dev tag is there). */
+  // The script works for any list the page names; a short one checks that it does not assume the 14.
+  const RU_EN: readonly Lang[] = ['ru', 'en']
   interface Case { saved?: string; languages: string[]; standalone?: boolean; offered: readonly Lang[]; override?: boolean }
   const cases: Case[] = [
-    { languages: ['en-GB'], standalone: true, offered: DEFAULT },
-    { languages: ['en-GB'], offered: DEFAULT },
-    { languages: ['pl-PL'], standalone: true, offered: DEFAULT },
-    { languages: ['uk-UA', 'en'], offered: DEFAULT },
-    { saved: 'en', languages: ['ru-RU'], standalone: true, offered: DEFAULT },
-    { saved: 'ar', languages: ['ru-RU'], offered: DEFAULT },
-    { languages: [], offered: DEFAULT },
+    { languages: ['en-GB'], standalone: true, offered: RU_EN },
+    { languages: ['en-GB'], offered: RU_EN },
+    { languages: ['pl-PL'], standalone: true, offered: RU_EN },
+    { languages: ['uk-UA', 'en'], offered: RU_EN },
+    { saved: 'en', languages: ['ru-RU'], standalone: true, offered: RU_EN },
+    { saved: 'ar', languages: ['ru-RU'], offered: RU_EN },
+    { languages: [], offered: RU_EN },
+    { languages: ['pl-PL'], offered: ENABLED_LANGUAGES },
+    { languages: ['ja-JP'], offered: ENABLED_LANGUAGES },
+    { languages: ['en-GB'], standalone: true, offered: ENABLED_LANGUAGES },
     { languages: ['de-AT', 'en'], offered: ALL_LANGUAGES },
     { languages: ['zh-HK'], offered: ALL_LANGUAGES },
     { languages: ['pt-PT'], offered: ALL_LANGUAGES },
@@ -97,8 +97,8 @@ describe('public/theme.js', () => {
     { saved: 'ar', languages: ['ru-RU'], offered: ALL_LANGUAGES },
     { languages: ['ar-EG'], offered: ALL_LANGUAGES },
     { languages: ['en-GB'], standalone: true, offered: ALL_LANGUAGES },
-    { saved: 'ar', languages: ['ru'], offered: DEFAULT, override: true },
-    { languages: ['tr-TR'], offered: DEFAULT, override: true },
+    { saved: 'ar', languages: ['ru'], offered: RU_EN, override: true },
+    { languages: ['tr-TR'], offered: RU_EN, override: true },
   ]
 
   const run = (c: Case, devMeta = true) => {
@@ -134,7 +134,7 @@ describe('public/theme.js', () => {
   })
 
   it('has no override in a page without the dev tag (a production build)', () => {
-    const attrs = run({ saved: 'ar', languages: ['de'], offered: DEFAULT, override: true }, false)
+    const attrs = run({ saved: 'ar', languages: ['de'], offered: RU_EN, override: true }, false)
     expect([attrs.lang, attrs.dir]).toEqual(['en', 'ltr'])
   })
 
