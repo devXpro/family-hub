@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -301,8 +302,12 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	}
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	ans, err := s.Relay.Send(sctx, pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic,
-		Priority: priorityNow, Expiration: expiration.Unix(), Payload: payload})
+	req := pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic, Priority: priorityNow,
+		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
+	if it.Call == nil {
+		req.CollapseID = it.ID // a second push of the same alert replaces the first on the device
+	}
+	ans, err := s.Relay.Send(sctx, req)
 	if err != nil {
 		o := s.refused(log, err)
 		o.env = d.Env
@@ -393,6 +398,8 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	if it.Call != nil {
 		p.T0, p.Exp = it.Call.T0.UnixMilli(), it.Call.Exp.UnixMilli()
 		p.Cap, p.API = s.capFor(it.ID, t.Device), s.Site.PublicURL+PublicPrefix
+	} else {
+		p.T0 = it.TakenAt.UnixMilli() // an alert: when the hub took it, the same in every push of it
 	}
 	return p
 }
@@ -552,4 +559,15 @@ func laterOf(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// apnsID is the apns-id of the push of notification id to device: a UUID (version 8, RFC 9562) made of the SHA-256
+// of both, so a push sent again carries the same one.
+func apnsID(id, device string) string {
+	sum := sha256.Sum256([]byte("family hub apns-id v1|" + id + "|" + device))
+	b := sum[:16]
+	b[6] = b[6]&0x0f | 0x80
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }

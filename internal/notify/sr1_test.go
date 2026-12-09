@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -298,4 +299,41 @@ func TestSR1DeviceLimitUnderParallelPuts(t *testing.T) {
 	list, err := e.st.ListDevices(ctx, alice)
 	require.NoError(t, err)
 	assert.Len(t, list, maxDevices)
+}
+
+// TestSR1DuplicatesCanBeTold (SR1-09): delivery is at least once, so every push says which notification it is. A
+// push sent again (Apple asked for a retry) carries the same apns-id, collapse id and t0; another device's push of the
+// same notification has its own apns-id; a call has no collapse id.
+func TestSR1DuplicatesCanBeTold(t *testing.T) {
+	e := newEnv(t)
+	phone := e.device("dAlice-iPhone-000001", alice, false)
+	e.relay.answer(phone.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}}, relayAnswer{})
+	ids := e.take(e.item("a1", contract.NotifyAlert, alice))
+	e.deliver(ids[0])
+	e.clk.add(time.Minute)
+	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
+	pushes := e.relay.pushes()
+	require.Len(t, pushes, 2)
+	first, again := pushes[0], pushes[1]
+	assert.Equal(t, first.ID, again.ID)
+	assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, first.ID)
+	assert.Equal(t, ids[0], first.CollapseID)
+	assert.Equal(t, ids[0], again.CollapseID)
+	p1, _ := e.open(first)
+	p2, _ := e.open(again)
+	assert.NotZero(t, p1.T0)
+	assert.Equal(t, p1.T0, p2.T0, "t0 is the item's, not the round's")
+	assert.Equal(t, p1.ID, p2.ID)
+
+	other := e.device("dAlice-iPhone-000002", alice, false)
+	call := e.take(e.item("c1", contract.NotifyCall, alice))
+	e.deliver(call[0])
+	calls := e.relay.pushes()[2:]
+	require.Len(t, calls, 2)
+	byToken := map[string]string{phone.VoIPToken: phone.ID, other.VoIPToken: other.ID}
+	for _, p := range calls {
+		assert.Empty(t, p.CollapseID)
+		assert.Equal(t, apnsID(call[0], byToken[p.Token]), p.ID)
+	}
+	assert.NotEqual(t, calls[0].ID, calls[1].ID, "per device")
 }

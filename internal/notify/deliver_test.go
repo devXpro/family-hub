@@ -48,10 +48,12 @@ func TestAlertIsDelivered(t *testing.T) {
 	assert.Equal(t, pushrelay.EnvProduction, req.Env)
 	assert.Equal(t, 10, req.Priority)
 	assert.Equal(t, e.clk.now().Add(24*time.Hour).Unix(), req.Expiration, "an alert lives a day")
-	assert.Empty(t, req.CollapseID)
+	assert.Equal(t, ids[0], req.CollapseID, "a second push of the alert replaces the first")
+	assert.Equal(t, apnsID(ids[0], phone.ID), req.ID)
 	p, outer := e.open(req)
 	assert.Equal(t, Plain{V: 1, Hub: hubURL, Kind: "alert", ID: ids[0], Module: "notes", ModuleName: "Hello notes",
-		Title: "Pills", Subtitle: "from Bella", Body: "Take the pills.", URL: oi.URL, Urgent: true}, p)
+		Title: "Pills", Subtitle: "from Bella", Body: "Take the pills.", URL: oi.URL, Urgent: true,
+		T0: e.clk.now().UnixMilli()}, p)
 	assert.Equal(t, "time-sensitive", outer["aps"].(map[string]any)["interruption-level"])
 	d, err := e.st.GetDevice(ctx, phone.ID)
 	require.NoError(t, err)
