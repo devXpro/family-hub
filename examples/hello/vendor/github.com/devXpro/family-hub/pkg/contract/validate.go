@@ -97,6 +97,8 @@ func Validate(m Manifest) []Problem {
 	validateSetup(&ps, m)
 	validateSecrets(&ps, m.Secrets)
 	validateLimits(&ps, m.Limits)
+	validateNotify(&ps, m.Notify)
+	validateTab(&ps, m.Tab)
 	return ps.list
 }
 

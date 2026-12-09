@@ -421,6 +421,19 @@ mux.Handle("GET /hub/v1/status", v.Middleware(contract.ScopeStatus)(statusHandle
 claims, _ := contract.ClaimsFromContext(r.Context()) // claims.Account is the family
 ```
 
+For the [outbox](#notifications), `pkg/contract/outbox` serves both endpoints over a `Store` of yours:
+
+```go
+mux := http.NewServeMux()
+(&outbox.Handler{Store: store}).Register(mux, v) // GET /hub/v1/outbox?wait=, POST /hub/v1/outbox/ack
+```
+
+`outbox.Store` is `Pending(ctx, limit)` (the items not acknowledged yet, oldest first) and `Ack(ctx, ids)`; keep the
+items in the module's own database, in the same write as the state that causes them. The handler checks the `outbox`
+scope, holds a request with `wait` open (looking at the store twice a second, and stopping when the hub hangs up) and
+answers `{"items":[]}` when the time is up. `outbox.Memory` is a store in memory for examples and tests, which
+`examples/hello` uses. The module still serves `POST /hub/v1/notify/result` itself.
+
 With Gin: `ginverify.Middleware(v, contract.ScopeSetup)` and `ginverify.Claims(c)` from
 `pkg/contract/ginverify`. For frameworks that read the body themselves, `v.Verify(r, body, scope)`.
 
@@ -583,7 +596,7 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
   `contract.TabDocument`, at most 256 KiB. `Accept-Language` carries one language tag, the language the person reads
   the hub in: write the texts in it, or in English. The hub asks when the person opens the tab, pulls to refresh,
   comes back to it, or `refresh_after` seconds later while it is on screen.
-- `POST /hub/v1/tab/action` (scope `tab`, the same identity, body `contract.TabActionRequest`) runs an action of a
+- `POST /hub/v1/tab/action` (scope `tab`, the same identity and `Accept-Language`, body `contract.TabActionRequest`) runs an action of a
   row of that document, as the person chose it. Check that the row and the action still exist for that person, then
   answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
   `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
@@ -597,11 +610,19 @@ row has a `title`, and optionally a `subtitle` (a second line), a `detail` (shor
 `danger`), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
 (`id`, `title` up to 24 characters, `style` `default` or `destructive`, and `confirm`, a question asked first).
 
-The rules, which the hub checks on every answer: `version` 1; at most 20 sections and 500 rows; ids
-`^[A-Za-z0-9._:-]{1,128}$`, unique within the document (rows within their section); the lengths of
-`contract.Tab*` (`TabMaxText` and the others); every text is plain text, and the hub never interprets markup or
-links in it; control characters other than a line break are removed. Unknown fields are ignored, so a module may
-send fields a newer hub knows. Keep the document about the person who looks: it is shown to them alone.
+The rules, which the hub checks on every answer (`contract.ParseTabDocument`, and `ParseTabActionResult` for the
+answer of an action, whose `toast` is at most 200 characters): `version` 1; at most 20 sections, 500 rows in all and 4
+actions per row; ids `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section and among the
+actions of a row; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
+badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
+user name or password and no spaces, at most 2048 bytes; `emoji` is at most 16 bytes and holds no ASCII character;
+`refresh_after` is `0` or 15–3600; every text is plain text, and the hub never interprets markup or links in it;
+control characters other than a line break are removed. Unknown fields are ignored, so a module may send fields a newer
+hub knows. A document that breaks a rule is the hub's error state, never a part of the document, and the hub's log names
+the rule, never the content. Keep the document about the person who looks: it is shown to them alone.
+
+A refusal of an action is any 4xx but 401 whose body has a non-empty `message` (a 401 means the hub's identity was
+refused, and is the hub's error state); the hub shows the message, cleaned and cut to 200 characters.
 
 The tab's label and icon come from the manifest (`tab.title` in the person's language, else English; `tab.icon` from
 the list below), never from the module's answers. Tab bars draw symbols in the system's tint, so the module's colour

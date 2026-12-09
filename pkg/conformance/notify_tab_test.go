@@ -1,0 +1,247 @@
+package conformance
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+const goodTabJSON = `{"version":1,"sections":[{"id":"s","rows":[{"id":"r","title":"A note",
+"actions":[{"id":"delete","title":"Delete","style":"destructive","confirm":"Sure?"}]}]}]}`
+
+// notifyTabFaults break one rule of the outbox, the result or the tab each.
+type notifyTabFaults struct {
+	outboxUnsigned    bool   // GET /hub/v1/outbox takes any request
+	outboxAnyScope    bool   // ... takes any scope (status, here)
+	outboxBody        string // overrides the answer of GET /hub/v1/outbox
+	ackStatus         int    // overrides the 204 of ack
+	resultUnsigned    bool
+	resultStatus      int // overrides the 204 of result
+	tabUnsigned       bool
+	tabAnyScope       bool
+	tabBody           string // overrides the document
+	tabStatus         int
+	tabNotJSONContent bool
+}
+
+func notifyTabModule(n notifyTabFaults) faults {
+	return faults{extra: func(mux *http.ServeMux, guard func(string, http.Handler) http.Handler) {
+		status := func(w http.ResponseWriter, code int) { w.WriteHeader(code) }
+		pick := func(code, def int) int {
+			if code != 0 {
+				return code
+			}
+			return def
+		}
+		maybe := func(scope string, off bool, h http.Handler) http.Handler {
+			if off {
+				return h
+			}
+			return guard(scope, h)
+		}
+		// A module with a weaker check than the contract: any scope at all.
+		anyScope := func(h http.Handler, scopes ...string) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for _, s := range scopes {
+					rec := &probe{ResponseWriter: w}
+					guard(s, h).ServeHTTP(rec, r.Clone(r.Context()))
+					if rec.code != http.StatusUnauthorized {
+						return
+					}
+				}
+				status(w, http.StatusUnauthorized)
+			})
+		}
+		outbox := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			body := `{"items":[{"id":"n-1","acc":"acc_1","person":"per_1","kind":"alert","title":"Hi","created_at":"2026-12-01T10:00:00Z"}]}`
+			if n.outboxBody != "" {
+				body = n.outboxBody
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+		})
+		switch {
+		case n.outboxAnyScope:
+			mux.Handle("GET "+contract.PathOutbox, anyScope(outbox, contract.ScopeOutbox, contract.ScopeStatus))
+		default:
+			mux.Handle("GET "+contract.PathOutbox, maybe(contract.ScopeOutbox, n.outboxUnsigned, outbox))
+		}
+		mux.Handle("POST "+contract.PathOutboxAck, guard(contract.ScopeOutbox, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var ack contract.OutboxAck
+			if json.NewDecoder(r.Body).Decode(&ack) != nil {
+				status(w, http.StatusBadRequest)
+				return
+			}
+			status(w, pick(n.ackStatus, http.StatusNoContent))
+		})))
+		mux.Handle("POST "+contract.PathNotifyResult, maybe(contract.ScopeNotify, n.resultUnsigned, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			status(w, pick(n.resultStatus, http.StatusNoContent))
+		})))
+		tab := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if !n.tabNotJSONContent {
+				w.Header().Set("Content-Type", "application/json")
+			}
+			w.WriteHeader(pick(n.tabStatus, http.StatusOK))
+			body := goodTabJSON
+			if n.tabBody != "" {
+				body = n.tabBody
+			}
+			_, _ = io.WriteString(w, body)
+		})
+		if n.tabAnyScope {
+			mux.Handle("GET "+contract.PathTab, anyScope(tab, contract.ScopeTab, contract.ScopeStatus))
+		} else {
+			mux.Handle("GET "+contract.PathTab, maybe(contract.ScopeTab, n.tabUnsigned, tab))
+		}
+	}}
+}
+
+// probe records the status a handler wrote, and drops everything it wrote while the status is 401.
+type probe struct {
+	http.ResponseWriter
+	code int
+}
+
+func (p *probe) WriteHeader(code int) {
+	p.code = code
+	if code != http.StatusUnauthorized {
+		p.ResponseWriter.WriteHeader(code)
+	}
+}
+
+func (p *probe) Write(b []byte) (int, error) {
+	if p.code == 0 {
+		p.WriteHeader(http.StatusOK)
+	}
+	if p.code == http.StatusUnauthorized {
+		return len(b), nil
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+func notifyTabManifest() contract.Manifest {
+	m := manifest()
+	m.Notify = []string{contract.NotifyAlert}
+	m.Tab = &contract.Tab{Title: map[string]string{"en": "Notes"}, Icon: "list"}
+	return m
+}
+
+func TestRunNotifyAndTab(t *testing.T) {
+	r := runWith(t, notifyTabModule(notifyTabFaults{}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Len(t, r.Checks, 24+7+3)
+	for _, name := range []string{"refuse: unsigned outbox", "refuse: wrong scope on outbox", "refuse: outbox with a person",
+		"outbox: get", "outbox: ack", "refuse: unsigned result", "notify: result",
+		"refuse: unsigned tab", "refuse: wrong scope on tab", "tab: get"} {
+		assert.Contains(t, r.String(), "PASS "+name+"\n")
+	}
+
+	t.Run("only notify", func(t *testing.T) {
+		m := notifyTabManifest()
+		m.Tab = nil
+		r := runWith(t, notifyTabModule(notifyTabFaults{}), m)
+		assert.True(t, r.OK(), r.String())
+		assert.Len(t, r.Checks, 24+7)
+		assert.NotContains(t, r.String(), "tab")
+	})
+	t.Run("only tab", func(t *testing.T) {
+		m := notifyTabManifest()
+		m.Notify = nil
+		r := runWith(t, notifyTabModule(notifyTabFaults{}), m)
+		assert.True(t, r.OK(), r.String())
+		assert.Len(t, r.Checks, 24+3)
+		assert.NotContains(t, r.String(), "outbox")
+	})
+}
+
+func TestRunCatchesNotifyAndTab(t *testing.T) {
+	item := func(extra string) string {
+		return `{"items":[{"id":"n-1","acc":"a","person":"p","kind":"alert","title":"Hi","created_at":"2026-12-01T10:00:00Z"` + extra + `}]}`
+	}
+	tests := []struct {
+		name string
+		f    notifyTabFaults
+		want []string
+	}{
+		{"outbox unsigned", notifyTabFaults{outboxUnsigned: true}, []string{
+			"refuse: unsigned outbox", "refuse: wrong scope on outbox", "refuse: outbox with a person"}},
+		{"outbox takes another scope", notifyTabFaults{outboxAnyScope: true}, []string{"refuse: wrong scope on outbox"}},
+		{"outbox is not JSON", notifyTabFaults{outboxBody: `nope`}, []string{"outbox: get"}},
+		{"outbox item without a title", notifyTabFaults{outboxBody: item(`,"title":""`)}, []string{"outbox: get"}},
+		{"outbox item of another kind", notifyTabFaults{outboxBody: item(`,"kind":"call"`)}, []string{"outbox: get"}},
+		{"outbox item with a bad id", notifyTabFaults{outboxBody: item(`,"id":"has space"`)}, []string{"outbox: get"}},
+		{"outbox item with a bad time", notifyTabFaults{outboxBody: item(`,"created_at":"yesterday"`)}, []string{"outbox: get"}},
+		{"outbox item with an http url", notifyTabFaults{outboxBody: item(`,"url":"http://example.com"`)}, []string{"outbox: get"}},
+		{"outbox item with a ring on an alert", notifyTabFaults{outboxBody: item(`,"ring_for":30`)}, []string{"outbox: get"}},
+		{"outbox item with a long body", notifyTabFaults{outboxBody: item(`,"body":"` + strings.Repeat("x", 501) + `"`)}, []string{"outbox: get"}},
+		{"outbox not oldest first", notifyTabFaults{outboxBody: `{"items":[
+			{"id":"a","acc":"a","person":"p","kind":"alert","title":"t","created_at":"2026-12-01T10:00:02Z"},
+			{"id":"b","acc":"a","person":"p","kind":"alert","title":"t","created_at":"2026-12-01T10:00:01Z"}]}`}, []string{"outbox: get"}},
+		{"ack answers 200", notifyTabFaults{ackStatus: http.StatusOK}, []string{"outbox: ack"}},
+		{"ack answers 404", notifyTabFaults{ackStatus: http.StatusNotFound}, []string{"outbox: ack"}},
+		{"result unsigned", notifyTabFaults{resultUnsigned: true}, []string{"refuse: unsigned result"}},
+		{"result 404 for an unknown id", notifyTabFaults{resultStatus: http.StatusNotFound}, []string{"notify: result"}},
+		{"tab unsigned", notifyTabFaults{tabUnsigned: true}, []string{"refuse: unsigned tab", "refuse: wrong scope on tab"}},
+		{"tab takes another scope", notifyTabFaults{tabAnyScope: true}, []string{"refuse: wrong scope on tab"}},
+		{"tab answers 500", notifyTabFaults{tabStatus: http.StatusInternalServerError}, []string{"tab: get"}},
+		{"tab is not JSON content", notifyTabFaults{tabNotJSONContent: true}, []string{"tab: get"}},
+		{"tab breaks a rule", notifyTabFaults{tabBody: `{"version":2}`}, []string{"tab: get"}},
+		{"tab is not a document", notifyTabFaults{tabBody: `[1]`}, []string{"tab: get"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, notifyTabModule(tt.f), notifyTabManifest())
+			assert.False(t, r.OK())
+			assert.Equal(t, tt.want, failed(r), r.String())
+		})
+	}
+}
+
+func TestRunNotifyTabAbsentWhenNotDeclared(t *testing.T) {
+	// The routes are there, but a manifest without notify and tab never asks for them.
+	r := runWith(t, notifyTabModule(notifyTabFaults{outboxUnsigned: true, tabUnsigned: true}), manifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Len(t, r.Checks, 24)
+}
+
+func TestCheckItem(t *testing.T) {
+	kinds := []string{contract.NotifyAlert, contract.NotifyCall}
+	ok := contract.OutboxItem{ID: "a:1", Account: "acc", Person: "per", Kind: contract.NotifyCall, Title: "Wake up",
+		RingFor: 30, CreatedAt: "2026-12-01T10:00:00+01:00", ExpiresAt: "2026-12-01T10:10:00Z", Speech: "It is time"}
+	require.NoError(t, checkItem(ok, kinds))
+	alert := contract.OutboxItem{ID: "a-2", Account: "acc", Person: "per", Kind: contract.NotifyAlert, Title: "Hi",
+		URL: "https://example.com/x", Urgent: true, CreatedAt: "2026-12-01T10:00:00Z"}
+	require.NoError(t, checkItem(alert, kinds))
+
+	bad := []func(*contract.OutboxItem){
+		func(i *contract.OutboxItem) { i.RingFor = 14 },
+		func(i *contract.OutboxItem) { i.RingFor = 61 },
+		func(i *contract.OutboxItem) { i.URL = "https://example.com" },
+		func(i *contract.OutboxItem) { i.Urgent = true },
+		func(i *contract.OutboxItem) { i.Title = strings.Repeat("я", 101) },
+		func(i *contract.OutboxItem) { i.Speech = strings.Repeat("я", 501) },
+		func(i *contract.OutboxItem) { i.Subtitle = strings.Repeat("я", 101) },
+		func(i *contract.OutboxItem) { i.ID = "" },
+		func(i *contract.OutboxItem) { i.Account = "" },
+		func(i *contract.OutboxItem) { i.Person = "" },
+		func(i *contract.OutboxItem) { i.ExpiresAt = "soon" },
+		func(i *contract.OutboxItem) { i.Kind = "sms" },
+	}
+	for i, f := range bad {
+		it := ok
+		f(&it)
+		assert.Error(t, checkItem(it, kinds), "call case %d", i)
+	}
+	long := alert
+	long.URL = "https://example.com/" + strings.Repeat("a", contract.ItemMaxURLBytes)
+	assert.Error(t, checkItem(long, kinds))
+	callKindMissing := ok
+	assert.Error(t, checkItem(callKindMissing, []string{contract.NotifyAlert}), "a kind the manifest does not declare")
+}
