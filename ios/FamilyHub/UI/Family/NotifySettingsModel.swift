@@ -1,0 +1,129 @@
+import Foundation
+import HubKit
+import Observation
+
+/// Семья → «Уведомления и звонки», the logic (as the web's page): the services that notify with a switch per declared
+/// kind, and the person's devices with «Звонить на это устройство», «Удалить» and, on this iPhone, the tests. Switches
+/// are optimistic: they flip at once and flip back when the hub says no.
+@Observable
+@MainActor
+final class NotifySettingsModel {
+    let hub: ActiveHub
+    let push: PushCenter
+    private(set) var settings: NotifySettings?
+    private(set) var loadError: (any Error)?
+    /// A write the hub refused: `errorAlert` shows it.
+    var error: (any Error)?
+    /// A test or «Получать на этом iPhone» is running.
+    private(set) var busy = false
+
+    init(hub: ActiveHub, push: PushCenter) {
+        self.hub = hub
+        self.push = push
+    }
+
+    func load() async {
+        async let permission: Void = push.refreshPermission()
+        do {
+            settings = try await hub.call { try await $0.notifySettings() }
+            loadError = nil
+        } catch is CancellationError {
+        } catch {
+            if settings == nil { loadError = error }
+        }
+        await permission
+    }
+
+    // MARK: What the page shows
+
+    /// The hub sends pushes at all.
+    var hubSends: Bool { settings?.push ?? (hub.document?.push == true) }
+
+    /// This iPhone's device id on this hub, when the app made one.
+    var thisDeviceID: String? { push.entry(for: hub)?.deviceID }
+
+    /// The person's devices: this iPhone first, then by the last use.
+    var devices: [PushDevice] {
+        let this = thisDeviceID
+        return (settings?.devices ?? []).sorted { a, b in
+            if (a.id == this) != (b.id == this) { return a.id == this }
+            return (a.lastUsedAt ?? .distantPast) > (b.lastUsedAt ?? .distantPast)
+        }
+    }
+
+    func isThisDevice(_ device: PushDevice) -> Bool { device.id == thisDeviceID }
+
+    /// This iPhone is not among the hub's devices: «Получать на этом iPhone».
+    var offersThisPhone: Bool { settings?.push == true && !(settings?.devices.contains { $0.id == thisDeviceID } ?? false) }
+
+    /// The system does not let the app show notifications, while this iPhone is registered for them.
+    var systemOff: Bool { push.permission == .denied && !offersThisPhone && settings?.push == true }
+
+    // MARK: Switches
+
+    /// A service's switch for one kind, optimistic.
+    func set(_ module: NotifyModule, _ kind: NotifyKind, on: Bool) async {
+        guard let i = settings?.modules.firstIndex(where: { $0.id == module.id }) else { return }
+        let before = settings?.modules[i]
+        switch kind {
+        case .alert: settings?.modules[i].alert = on
+        case .call: settings?.modules[i].call = on
+        }
+        do {
+            try await hub.call(stepUp: L.Push.stepUpSwitches) {
+                try await $0.setNotify(moduleID: module.id, alert: kind == .alert ? on : nil,
+                                       call: kind == .call ? on : nil)
+            }
+        } catch {
+            if let before, let j = settings?.modules.firstIndex(where: { $0.id == module.id }) {
+                settings?.modules[j] = before
+            }
+            if !(error is CancellationError) { self.error = error }
+        }
+    }
+
+    /// «Звонить на это устройство», optimistic.
+    func setRing(_ device: PushDevice, _ on: Bool) async {
+        replace(device.id) { $0.ring = on }
+        do {
+            let fresh = try await hub.call(stepUp: L.Push.stepUpDevices) { try await $0.setDeviceRing(id: device.id, ring: on) }
+            replace(device.id) { $0 = fresh }
+        } catch {
+            replace(device.id) { $0.ring = device.ring }
+            if !(error is CancellationError) { self.error = error }
+        }
+    }
+
+    /// «Удалить»: the device goes from the hub; this iPhone's own entry is forgotten too, and the app does not register
+    /// it there again until the person turns it on. A device already gone is taken off the list.
+    func remove(_ device: PushDevice) async throws {
+        do {
+            try await hub.call(stepUp: L.Push.stepUpDevices) { try await $0.deleteDevice(id: device.id) }
+        } catch let error as HubError where error.code == .notFound {
+        }
+        if isThisDevice(device) { await push.turnOff(hub.origin) }
+        settings?.devices.removeAll { $0.id == device.id }
+    }
+
+    /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone.
+    func test(_ kind: NotifyKind) async throws {
+        guard let id = thisDeviceID else { return }
+        busy = true
+        defer { busy = false }
+        _ = try await hub.call { try await $0.testDevice(id: id, kind: kind) }
+    }
+
+    /// «Получать на этом iPhone»: registers it (after «Не сейчас», the whole «Разрешить»), then reads the page again.
+    func turnOnThisPhone() async {
+        busy = true
+        await push.turnOn(hub)
+        await load()
+        busy = false
+    }
+
+    private func replace(_ id: String, _ change: (inout PushDevice) -> Void) {
+        guard let i = settings?.devices.firstIndex(where: { $0.id == id }), var d = settings?.devices[i] else { return }
+        change(&d)
+        settings?.devices[i] = d
+    }
+}

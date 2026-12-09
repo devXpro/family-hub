@@ -73,11 +73,21 @@ struct ActiveHubView: View {
             }
         }
         .environment(hub)
+        // The permission screen, once (PushCenter.hubReady).
+        .sheet(isPresented: promptShown) {
+            PushPermissionView()
+                .environment(model)
+        }
         .confirmationDialog(Text(L.otherHub), isPresented: $choosesHub, titleVisibility: .visible) {
             ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
                 Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
             }
         }
+    }
+
+    private var promptShown: Binding<Bool> {
+        Binding(get: { model.push.prompt == hub.origin && hub.state == .ready },
+                set: { if !$0, model.push.prompt == hub.origin { model.push.prompt = nil } })
     }
 
     private func problem(_ problem: LinkProblem, document: DiscoveryDocument? = nil) -> some View {

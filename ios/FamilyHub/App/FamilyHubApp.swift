@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct FamilyHubApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel
     @AppStorage(AppearanceSetting.key) private var appearance = AppearanceSetting.system.rawValue
 
@@ -13,6 +14,8 @@ struct FamilyHubApp: App {
         let model = AppModel(env: .live())
         #endif
         _model = State(initialValue: model)
+        // A tap on an alert (also the one that launched the app) goes to the model's pushes.
+        NotificationRouter.onTap = { info in Task { await model.push.openNotification(info) } }
     }
 
     /// As the host of the unit tests the app stays idle: the tests build their own models.

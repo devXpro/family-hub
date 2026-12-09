@@ -22,11 +22,11 @@ actor ScriptedHub: HubAPI {
 
     func count(_ method: String) -> Int { calls.filter { $0 == method }.count }
 
-    private func intercept(_ method: String) {
+    func intercept(_ method: String) {
         calls.append(method)
     }
 
-    private func check(_ method: String) throws {
+    func check(_ method: String) throws {
         guard var queue = failures[method], !queue.isEmpty else { return }
         let error = queue.removeFirst()
         failures[method] = queue

@@ -114,6 +114,8 @@ struct AppEnvironment {
     var forgetKeys: @MainActor (_ origin: HubOrigin, _ document: DiscoveryDocument?) -> Void = { _, _ in }
     /// What the system says about the network (G2). Fakes and tests drive it by hand.
     var network = NetworkMonitor()
+    /// Pushes and calls: the system's side, the device entries, the hubs' public notify API.
+    var push: PushParts
 
     /// The real thing: HTTPS, the Keychain, the app's keys, Face ID and the system's web sheet.
     static func live() -> AppEnvironment {
@@ -144,7 +146,11 @@ struct AppEnvironment {
                       party.origin == origin else { return }
                 try? AppAuthenticator(relyingParty: party, store: KeychainAppKeyStore()).forgetKeys()
             },
-            network: .live())
+            network: .live(),
+            push: PushParts(system: CallKitSystem.shared, store: PushConfig.keyStore(),
+                            publicAPI: PublicNotifyClient(identity: identity), speaker: SystemSpeaker(),
+                            environment: .current, defaults: .standard,
+                            openURL: { UIApplication.shared.open($0) }))
     }
 }
 

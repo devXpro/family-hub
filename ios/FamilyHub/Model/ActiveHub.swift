@@ -158,6 +158,7 @@ final class ActiveHub: Identifiable {
     func sceneBecameActive(awayFor away: Duration = .zero) async {
         connection.retryNow()
         refreshEpoch += 1
+        await model?.push.refreshPermission()
         guard away >= Self.revalidateAfter, state == .ready, let model else { return }
         do {
             let verdict = try await model.discover(origin)
@@ -213,6 +214,7 @@ final class ActiveHub: Identifiable {
             me = try await call { try await $0.me() }
             state = .ready
             if showsNotice { await showRecoveryNotice() }
+            model?.push.hubReady(self)
         } catch is CancellationError {
             // signing in again did not happen: `signInAgain` set the state
         } catch let error as HubError where error.isConnectivity {
@@ -232,8 +234,10 @@ final class ActiveHub: Identifiable {
         state = .signedOut(expired: expired)
     }
 
-    /// Signs out (F1 «Выйти»): `POST /api/auth/logout`, the session forgotten whatever the hub says, then O7.
+    /// Signs out (F1 «Выйти»): this iPhone's devices deleted there, `POST /api/auth/logout`, the session forgotten
+    /// whatever the hub says, then O7.
     func signOut() async {
+        await model?.push.forget(origin, api: api)
         try? await api?.logout()
         await endSession(expired: false)
     }
@@ -301,6 +305,7 @@ final class ActiveHub: Identifiable {
             me = try await api.me()
             state = .ready
             await showRecoveryNotice()
+            model.push.hubReady(self)
             return true
         } catch {
             await endSession(expired: true)

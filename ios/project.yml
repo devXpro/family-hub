@@ -40,6 +40,20 @@ targets:
     dependencies:
       - package: HubKit
         product: HubKit
+      # The Notification Service Extension, embedded in the app's PlugIns.
+      - target: FamilyHubNotifications
+    # Pushes and calls (docs/PUSH.md): the APNs entitlement (Xcode writes production into an App Store build), the
+    # time-sensitive interruption level of an urgent alert, and the Keychain group the app shares with its
+    # Notification Service Extension (the push device entries). The app's own group stays first: it remains the
+    # default group of every other item (sessions, the app's keys).
+    entitlements:
+      path: FamilyHub/FamilyHub.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
     info:
       path: FamilyHub/Info.plist
       properties:
@@ -58,6 +72,10 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # PushKit: a hub's call wakes the app, which reports it to CallKit at once.
+        UIBackgroundModes: [voip]
+        # The Keychain group of the push device entries, shared with the Notification Service Extension.
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         # The app signs in with passkeys and talks HTTPS only: no export compliance question per build.
@@ -75,6 +93,47 @@ targets:
     scheme:
       testTargets:
         - FamilyHubTests
+  # The Notification Service Extension: opens an alert's sealed payload (`r`, `s`) with the device entry the app keeps
+  # in the shared Keychain group, and shows the real title and text. No UI frameworks: it lives in a few MB.
+  FamilyHubNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FamilyHubNotifications
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      # The content mapping and the push names, shared with the app (whose tests check them).
+      - path: FamilyHub/Push/AlertContent.swift
+      - path: FamilyHub/Push/PushConfig.swift
+    dependencies:
+      - package: HubKit
+        product: HubKit
+    entitlements:
+      path: FamilyHubNotifications/FamilyHubNotifications.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
+    info:
+      path: FamilyHubNotifications/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHubNotifications
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.notify
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # Its words come from the app's own tables (AlertContent reads the containing app's bundle).
+        SWIFT_EMIT_LOC_STRINGS: NO
+        SKIP_INSTALL: YES
   FamilyHubTests:
     type: bundle.unit-test
     platform: iOS

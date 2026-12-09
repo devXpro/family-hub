@@ -29,6 +29,12 @@ struct ServicesTab: View {
             if model == nil { model = ServicesModel(hub: hub, app: app) }
             await model?.load()
         }
+        // `AppModel.openModule`: a notification's service opens on its card.
+        .onChange(of: app.serviceToOpen, initial: true) { _, id in
+            guard let id else { return }
+            app.serviceToOpen = nil
+            path = [id]
+        }
     }
 }
 

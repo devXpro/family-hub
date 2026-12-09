@@ -44,15 +44,21 @@ final class AppModel {
     private(set) var linkEpoch = 0
     /// The work the last link started (checking it, switching hubs); tests wait for it.
     private(set) var linkTask: Task<Void, Never>?
+    /// A service whose card Сервисы opens next (`openModule`).
+    var serviceToOpen: String?
+    /// Pushes and calls: the permission, this iPhone's registration on every hub, the calls, the taps.
+    let push: PushCenter
 
     init(env: AppEnvironment) {
         self.env = env
+        push = PushCenter(parts: env.push)
         hubs = env.savedHubs.all()
         if let first = hubs.first {
             active = ActiveHub(saved: first, model: self)
         } else {
             rootOnboarding = Onboarding(model: self)
         }
+        push.model = self
     }
 
     /// The onboarding a new step goes to: the one on screen.
@@ -67,9 +73,18 @@ final class AppModel {
 
     // MARK: Hubs
 
-    /// Starts the active hub (launch, foreground after a switch).
+    /// Starts the active hub (launch, foreground after a switch), then registers this iPhone on the other saved hubs
+    /// when the person allowed pushes.
     func start() async {
         await active?.connect()
+        await push.registerEverywhere(includingActive: false)
+    }
+
+    /// Opens a module from a notification without a link: today its card in Сервисы.
+    func openModule(_ moduleID: String) {
+        onboarding = nil
+        tab = .services
+        serviceToOpen = moduleID
     }
 
     /// Makes a saved hub the active one: its tabs, stacks, caches and badges, or its O7.
@@ -119,7 +134,10 @@ final class AppModel {
             await active.signOut()
         } else if case .ok(let document)? = try? await discover(hub.origin) {
             let api = env.connector.client(for: document, origin: hub.origin, personID: hub.personID)
+            await push.forget(hub.origin, api: api)
             try? await api.logout()
+        } else {
+            await push.forget(hub.origin, api: nil)
         }
         await env.connector.forgetSession(hub)
     }
@@ -144,6 +162,7 @@ final class AppModel {
     /// and the farewell (F13) shows over everything.
     func accountDeleted() async {
         guard let hub = active else { return }
+        await push.forget(hub.origin, api: nil)
         await env.connector.forgetSession(hub.saved)
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)
