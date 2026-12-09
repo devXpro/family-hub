@@ -82,14 +82,22 @@ extension FakeHub: PushPublicAPI {
         var pushes: [FakePush] = []
         /// Person → the times of their test pushes.
         var tests: [String: [Date]] = [:]
-        /// "<account> <module>" → the tab's sections as the module keeps them (actions change them).
+        /// "<person> <module>" → the tab's sections as the module keeps them for that person (actions change them).
         var tabs: [String: [TabSection]] = [:]
 
-        static func seed(_ scenario: Scenario) -> PushState {
+        static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
             if scenario == .default {
-                // Alice turned the photo album's alerts off.
+                // Alice turned the photo album's alerts off. Her old iPhone has no alert token and does not ring, so
+                // it takes no pushes: every push the fake sends goes to devices the app itself registered.
                 s.switches = [MNotifySwitch(person: "per_alice", module: "photos", alert: false)]
+                s.devices = [MDevice(id: "seedOldIphone000000000", person: "per_alice", platform: .ios,
+                                     bundle: "com.devxpro.familyhub", env: .production,
+                                     voipToken: String(repeating: "a1", count: 32),
+                                     alertToken: nil, sealKey: Data(count: 32),
+                                     name: "iPhone", ring: false, secretHash: Data(count: 32),
+                                     createdAt: now.addingTimeInterval(-30 * 86400),
+                                     lastUsedAt: now.addingTimeInterval(-2 * 86400))]
             }
             return s
         }
@@ -102,6 +110,9 @@ extension FakeHub: PushPublicAPI {
     static let ringSeconds: TimeInterval = 45
 
     // MARK: Switches for tests
+
+    /// Acts as another person of the seed from now on (tests of what one person may do to another's devices).
+    func actAs(_ person: String) { db.viewer = person }
 
     /// Every push sent so far, oldest first.
     public func sentPushes() -> [FakePush] { db.push.pushes }
@@ -400,7 +411,7 @@ extension FakeHub: PushPublicAPI {
     }
 
     private func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
-        let key = "\(v.account) \(id)"
+        let key = "\(v.id) \(id)"
         if let kept = db.push.tabs[key] { return kept }
         let sections = FakeData.tabSections(id)
         db.push.tabs[key] = sections
@@ -442,7 +453,7 @@ extension FakeHub: PushPublicAPI {
         default:
             throw refuse("Это действие в демо недоступно.")
         }
-        db.push.tabs["\(v.account) \(moduleID)"] = sections
+        db.push.tabs["\(v.id) \(moduleID)"] = sections
         return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
     }
 }

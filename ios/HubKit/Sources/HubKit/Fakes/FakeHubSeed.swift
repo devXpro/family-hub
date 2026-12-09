@@ -538,7 +538,7 @@ enum FakeData {
             s.switches.append(on)
         }
         s.lastPerson = s.viewer ?? "per_alice"
-        s.push = .seed(scenario)
+        s.push = .seed(scenario, now: now)
         return s
     }
 }
