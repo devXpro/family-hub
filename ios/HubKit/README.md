@@ -43,6 +43,8 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 | `Models/` | Codable models of every answer and request body, keys spelled out (no key strategy: setup values and secret names pass unchanged) |
 | `Discovery/` | `GET /.well-known/family-hub` and the app's verdict on it |
 | `Icons/` | `PNGCheck`, `IconCache`, `ModuleIcons` and `TilePalette` |
+| `Push/` | Devices, switches, the sealed push payload, the device entries in the Keychain and the public call API ([below](#pushes-calls-and-tabs)) |
+| `Tabs/` | A module's tab: `ModuleTab`, `TabIcons`, `TabDocument` |
 | `Fakes/` | `FakeHub`, a whole hub in memory for previews and tests |
 
 **`HubClient`** is an actor, one per hub, on the `public_url` from discovery. Its URLSession keeps no cookies
@@ -219,3 +221,48 @@ the pure parts; none of it opens a sheet.
   navigation to the app (a code, or nil for «Отмена»), with the hub's origin as `iss`. The exchange accepts a grant once (a wrong verifier, an unknown,
   a used or an expired code, all `notFound`; at most 5 live grants per person), and its token is a device link for the
   `tokenInfo`, `registerBegin` and `registerFinish` calls.
+
+## Pushes, calls and tabs
+
+The contracts are the hub's [docs/PUSH.md](../../docs/PUSH.md) (devices, switches, the sealed payload, the public call
+API) and [docs/CONTRACT.md](../../docs/CONTRACT.md#tabs), "Tabs". Discovery's `push` (`DiscoveryDocument.push`, false
+when absent) says whether to offer notifications and calls at all.
+
+- **Session calls** (`HubAPI`, through the app's one call helper): `registerDevice(id:_:)` (`PUT /api/me/devices/{id}`,
+  an app session only; a new device answers its `secret` once), `devices()`, `setDeviceRing(id:ring:)`,
+  `deleteDevice(id:)`, `testDevice(id:kind:)`, `notifySettings()` and `setNotify(moduleID:alert:call:)`;
+  `tab(moduleID:language:)` (`GET /api/account/modules/{id}/tab?lang=`) and `tabAction(moduleID:_:)`. The 409s are
+  `pushOff`, `deviceTaken` and `tooManyDevices`; a refused tab action is `422 actionRefused`, whose sentence for the
+  person is `HubError.refusal` (show it as plain text). A `HubAPI` that does not implement these answers `notFound`.
+- **`PushDeviceEntry`**: what the app keeps per (hub origin, person, platform): a random device id
+  (`^[A-Za-z0-9_-]{16,64}$`), a random 32-byte seal key, the platform and, once registered, the device's secret.
+  `Codable` (snake_case, the key as standard base64) for the watch's hand-over to the phone; `description` never prints
+  the key or the secret. `DeviceRegistration(entry:bundle:env:voipToken:alertToken:)` builds the `PUT` body from it.
+- **`KeychainPushKeyStore`**: one generic password per entry, service `com.devxpro.familyhub.push`, account the device
+  id, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never synchronizable, in the access group the app passes
+  (`<team>.com.devxpro.familyhub.shared`, shared with its Notification Service Extension; nil in the tests).
+  `entry(deviceID:)` finds the entry of a push's `r`; `makeEntry(origin:personID:platform:)` keeps one per platform;
+  `deleteEntries(origin:)` forgets a hub. `InMemoryPushKeyStore` is the fake.
+- **`PushOpener(store:bundle:)`** opens a push's `r` and `s` (`open(_:)` takes the push's dictionary): ChaCha20-Poly1305
+  with the entry's key and `fhpush1|<bundle>|<device>`, trailing zeros stripped, then the checks: `v` 1, `hub` the
+  entry's origin (compared as `HubOrigin`s), `url` https, and for a call (or any payload with a call field) `api`,
+  `cap` (43 base64url), `t0` and `exp` after it, `api` the entry's hub + `/api/notify/public/v1`. Every refusal is a
+  `PushOpenError`. A call comes out as a `PushCall` whose base URL is the **entry's** origin, never the payload's text;
+  only the opener and `FakeHub` make one. `PushVectorTests` open every case of `docs/snippets/push-vector.json` and
+  fail its refusals.
+- **`PublicNotifyClient`** (`PushPublicAPI`): no session, its own ephemeral URLSession, 5 s timeouts.
+  `updateTokens(_:voipToken:alertToken:)` and `deleteDevice(_:)` send `Authorization: Device <secret>`;
+  `callState(_:)`, `answer(_:)`, `decline(_:)` take a `PushCall`. **`CallRetry`** retries an answer or decline on 408,
+  429, 5xx and no answer: 1 s doubling, `Retry-After` up to 60 s, until the call's `answerDeadline` (`exp` + 15 s);
+  its clock and sleep are injected in tests.
+- **Tabs**: `AccountModule.tab` (`ModuleTab`: `label(_:)` per language, `sfSymbol`) and `TabIcons.sfSymbols`, which a
+  test keeps equal to `docs/snippets/tab-icons.json`. `TabDocument` decodes leniently where the contract allows (an
+  unknown tone is neutral, an unknown style default); `TabRow.httpsURL` is nil for anything but an https URL.
+- **`FakeHub`** implements all of it, and `PushPublicAPI`: devices with the hub's rules (bundles, hex tokens, 8 per
+  person, `device_taken`, a reinstall takes the tokens over), switches on until set (the `default` seed turns the
+  photo album's alerts off, and gives Alice an old iPhone that takes no pushes), test calls and alerts (5 in 10
+  minutes), and `notify(moduleID:kind:title:...)`, a module's notification sealed with each device's own key: the
+  pushes wait in `sentPushes()` / `takePushes()` (`FakePush.dictionary` is what the app's handlers receive), and a
+  call's state follows answers, declines and `exp` + 15 s on the hub's clock. `Conditions(pushOff: true)` is a hub that
+  sends nothing. The `school` module has a sample tab (sections, every badge tone, actions with a confirm, one the
+  module refuses, and a link row), kept per person, so actions change it.
