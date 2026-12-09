@@ -209,9 +209,10 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         actions = try c.decodeList([TabAction].self, forKey: .actions)
     }
 
-    /// `url` when it is an https URL with a host; nil for anything else (the hub refuses those, so this is a guard).
+    /// `url` when it is an https URL whose host shows in ASCII (`LinkHost`); nil for anything else (the hub refuses
+    /// those, so this is a guard).
     public var httpsURL: URL? {
-        guard let url, let u = URL(string: url), u.scheme?.lowercased() == "https", u.host?.isEmpty == false else {
+        guard let url, let u = URL(string: url), u.scheme?.lowercased() == "https", LinkHost.ascii(u) != nil else {
             return nil
         }
         return u

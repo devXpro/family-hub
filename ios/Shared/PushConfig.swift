@@ -27,6 +27,21 @@ enum PushConfig {
     static func keyStore(_ bundle: Bundle = .main) -> KeychainPushKeyStore {
         KeychainPushKeyStore(accessGroup: sharedKeychainGroup(bundle))
     }
+
+    /// The lists of notifications already handled (`PushSeen`), one per use.
+    enum SeenList: String {
+        /// The alerts the extension showed.
+        case alerts
+        /// The alerts whose tap the app acted on.
+        case taps
+        /// The calls that rang (on the iPhone, or on the watch in its own Keychain).
+        case calls
+    }
+
+    /// A list of notifications already handled, in the shared Keychain group (the extension writes `alerts`).
+    static func seenStore(_ list: SeenList, _ bundle: Bundle = .main) -> KeychainPushSeenStore {
+        KeychainPushSeenStore(list: list.rawValue, accessGroup: sharedKeychainGroup(bundle))
+    }
 }
 
 extension PushEnvironment {

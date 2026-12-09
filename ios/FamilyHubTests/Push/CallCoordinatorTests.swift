@@ -21,7 +21,7 @@ struct CallCoordinatorTests {
         let speaker: FakeSpeaker
         let coordinator: CallCoordinator
 
-        static func make() async throws -> Harness {
+        static func make(seen: any PushSeenStore = InMemoryPushSeenStore()) async throws -> Harness {
             let clock = PushClock()
             let hub = FakeHub(scenario: .default, stepUpFresh: true, now: { clock.now })
             let store = InMemoryPushKeyStore()
@@ -37,7 +37,7 @@ struct CallCoordinatorTests {
             let coordinator = CallCoordinator(
                 system: system, open: { try PushOpener(store: store, bundle: PushConfig.appBundle).open($0) },
                 api: FakePublicAPI(hubs: [hub]), speaker: speaker, words: CallCoordinatorTests.words, timing: timing,
-                retry: CallRetry(now: { clock.now }, sleep: { _ in }), now: { clock.now })
+                retry: CallRetry(now: { clock.now }, sleep: { _ in }), seen: seen, now: { clock.now })
             system.coordinator = coordinator
             return Harness(clock: clock, hub: hub, store: store, entry: entry, system: system, speaker: speaker,
                            coordinator: coordinator)
@@ -196,6 +196,52 @@ struct CallCoordinatorTests {
         #expect(first != second)
         #expect(h.system.ended[second] == .remoteEnded)
         #expect(h.system.ended[first] == nil)
+    }
+
+    /// A replayed or re-sent push of a call that rang and is over is reported (as Apple wants) and ended at once.
+    @Test func aCallThatRangAndEndedIsNeverRungAgain() async throws {
+        let h = try await Harness.make()
+        let push = try await h.ring()
+        let first = try #require(await h.receive(push.dictionary))
+        await h.coordinator.end(first) // declined
+        #expect(!h.coordinator.hasCall)
+        let again = try #require(await h.receive(push.dictionary))
+        #expect(again != first)
+        #expect(h.system.reported.last?.caller == CallCoordinatorTests.words.generic)
+        #expect(h.system.ended[again] == .remoteEnded)
+        #expect(!h.coordinator.hasCall)
+    }
+
+    /// The list outlives the app: after a relaunch (a new coordinator on the same list) the call still does not ring.
+    @Test func aCallThatRangBeforeARelaunchIsNotRungAgain() async throws {
+        let seen = InMemoryPushSeenStore()
+        let h = try await Harness.make(seen: seen)
+        let push = try await h.ring()
+        _ = try #require(await h.receive(push.dictionary))
+        let system = FakePushSystem()
+        let store = h.store
+        let relaunched = CallCoordinator(
+            system: system, open: { try PushOpener(store: store, bundle: PushConfig.appBundle).open($0) },
+            api: FakePublicAPI(hubs: [h.hub]), speaker: FakeSpeaker(), words: CallCoordinatorTests.words,
+            seen: seen, now: { h.clock.now })
+        var completed = false
+        relaunched.pushReceived(push.dictionary) { completed = true }
+        #expect(await eventually { completed })
+        let uuid = try #require(system.reported.last?.uuid)
+        #expect(system.ended[uuid] == .remoteEnded)
+        #expect(!relaunched.hasCall)
+    }
+
+    /// Another call (another id) still rings after one was ended.
+    @Test func anotherCallStillRings() async throws {
+        let h = try await Harness.make()
+        let first = try await h.ring()
+        let uuid = try #require(await h.receive(first.dictionary))
+        await h.coordinator.end(uuid)
+        let second = try await h.ring(title: "Dinner is ready")
+        let ringing = try #require(await h.receive(second.dictionary))
+        #expect(h.system.ended[ringing] == nil)
+        #expect(h.coordinator.hasCall)
     }
 
     @Test func theTestCallSaysTheAppsOwnWords() async throws {

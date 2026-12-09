@@ -52,16 +52,6 @@ private struct ModuleTabScreen: View {
             .task(id: Plan(selected: isSelected, seconds: model.refreshAfter)) { await read() }
             .onHubRefresh { if isSelected { await model.load() } }
             .errorAlert($model.error)
-            .confirmationDialog(
-                Text(verbatim: model.confirming?.action.confirm ?? ""),
-                isPresented: Binding(get: { model.confirming != nil }, set: { if !$0 { model.confirming = nil } }),
-                titleVisibility: .visible, presenting: model.confirming
-            ) { pending in
-                Button(role: pending.action.isDestructive ? .destructive : nil) {
-                    Task { await model.confirmPending() }
-                } label: { Text(verbatim: pending.action.title) }
-                Button(role: .cancel) {} label: { Text(L.cancel) }
-            }
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
                                                                set: { if !$0 { model.linking = nil } }),
                    presenting: model.linking) { link in
@@ -142,12 +132,34 @@ private struct TabEmptyView: View {
 }
 
 /// A row: an emoji, the title with its badge, a subtitle, a trailing detail; a button when it has a link; swipe actions
-/// and a context menu for its actions.
+/// and a context menu for its actions. An action's question comes from the row itself, so that on iOS 26 its popover
+/// points at the row it acts on.
 private struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
 
+    /// The question up is about this row.
+    private var asks: Bool {
+        guard let pending = model.confirming else { return false }
+        return pending.row.section == row.section && pending.row.id == row.id
+    }
+
     var body: some View {
+        rowBody
+            .confirmationDialog(
+                Text(verbatim: model.confirming?.action.confirm ?? ""),
+                isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirming = nil } }),
+                titleVisibility: .visible, presenting: model.confirming
+            ) { pending in
+                Button(role: pending.action.isDestructive ? .destructive : nil) {
+                    Task { await model.confirmPending() }
+                } label: { Text(verbatim: pending.action.title) }
+                // No cancel role: a popover hides that button, and the person should see a way out.
+                Button { model.confirming = nil } label: { Text(L.cancel) }
+            }
+    }
+
+    private var rowBody: some View {
         Group {
             if row.url != nil {
                 Button { model.tap(row) } label: { RowContent(row: row) }

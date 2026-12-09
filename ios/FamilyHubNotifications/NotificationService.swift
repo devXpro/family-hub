@@ -3,8 +3,9 @@ import UserNotifications
 
 /// The Notification Service Extension (docs/PUSH.md, "Alert push"): an alert arrives with the app's fallback words
 /// (`PUSH_TITLE`, `PUSH_BODY`) and the sealed payload (`r`, `s`). The extension opens it with the device entry of `r`
-/// from the Keychain group it shares with the app, and shows the real title and text. When it cannot (no entry, another
-/// key, a damaged payload, the Keychain locked since boot), the fallback words stay.
+/// from the Keychain group it shares with the app, and shows the real title and text; a notification it showed already
+/// (the same hub and id) goes to the list quietly. When it cannot open it (no entry, another key, a damaged payload, the
+/// Keychain locked since boot), the fallback words stay.
 final class NotificationService: UNNotificationServiceExtension {
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var original: UNNotificationContent?
@@ -17,10 +18,8 @@ final class NotificationService: UNNotificationServiceExtension {
             finish(request.content)
             return
         }
-        let opener = PushOpener(store: PushConfig.keyStore(), bundle: PushConfig.appBundle)
-        if let opened = try? opener.open(request.content.userInfo) {
-            AlertContent(opened, words: .fromApp()).apply(to: content)
-        }
+        AlertContent.prepare(content, opener: PushOpener(store: PushConfig.keyStore(), bundle: PushConfig.appBundle),
+                             seen: PushConfig.seenStore(.alerts), words: .fromApp())
         finish(content)
     }
 

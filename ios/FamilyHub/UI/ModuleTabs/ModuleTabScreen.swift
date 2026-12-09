@@ -35,8 +35,8 @@ struct TabScreen: Equatable {
         var url: URL?
         var actions: [Action]
 
-        /// The host the confirmation shows.
-        var host: String? { url?.host(percentEncoded: false) }
+        /// The host the confirmation shows, in ASCII (punycode for an internationalized name).
+        var host: String? { url.flatMap(LinkHost.ascii) }
         /// The actions the trailing swipe shows (destructive ones) and the leading one (the rest), in order.
         var trailingActions: [Action] { actions.filter(\.isDestructive) }
         var leadingActions: [Action] { actions.filter { !$0.isDestructive } }

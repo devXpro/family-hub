@@ -20,6 +20,15 @@ struct RootView: View {
         }
         .calmAnimation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
         .overlay { ToastOverlay() }
+        // A tapped alert's link outside its hub: its host first, as a tab's links (PushCenter.openNotification).
+        .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.push.linking != nil },
+                                                           set: { if !$0 { model.push.linking = nil } }),
+               presenting: model.push.linking) { link in
+            Button { model.push.open(link) } label: { Text(L.Tabs.linkOpen) }
+            Button(role: .cancel) {} label: { Text(L.cancel) }
+        } message: { link in
+            Text(plain: L.Tabs.linkMessage(link.host))
+        }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
                 .environment(model)

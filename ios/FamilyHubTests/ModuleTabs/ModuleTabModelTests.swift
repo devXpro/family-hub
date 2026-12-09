@@ -47,6 +47,17 @@ struct ModuleTabModelTests {
         #expect(plain.url == nil && plain.host == nil && plain.actions.isEmpty)
     }
 
+    /// The host before a link opens is ASCII: a look-alike name shows as its punycode, never as the letters it imitates.
+    @Test func aLinksHostShowsInASCII() throws {
+        let row = TabScreen.Row(id: "r", section: "s", title: "t",
+                                url: URL(string: "https://ex\u{0430}mple.com/login"), actions: [])
+        let host = try #require(row.host)
+        #expect(host.hasPrefix("xn--") && host != "example.com" && host.utf8.allSatisfy { $0 < 0x80 })
+        let upper = TabScreen.Row(id: "r", section: "s", title: "t", url: URL(string: "https://School.Example.ORG/"),
+                                  actions: [])
+        #expect(upper.host == "school.example.org")
+    }
+
     @Test func theTitleIsTheLabelWhenTheDocumentHasNone() {
         let doc = TabDocument(sections: [TabSection(id: "s", rows: [TabRow(id: "r", title: "T")])])
         #expect(TabScreen(doc, label: "Diary").title == "Diary")

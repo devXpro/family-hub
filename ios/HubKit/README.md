@@ -245,8 +245,9 @@ when absent) says whether to offer notifications and calls at all.
   `deleteEntries(origin:)` forgets a hub. `InMemoryPushKeyStore` is the fake.
 - **`PushOpener(store:bundle:)`** opens a push's `r` and `s` (`open(_:)` takes the push's dictionary): ChaCha20-Poly1305
   with the entry's key and `fhpush1|<bundle>|<device>`, trailing zeros stripped, then the checks: `v` 1, `hub` the
-  entry's origin (compared as `HubOrigin`s), `url` https, and for a call (or any payload with a call field) `api`,
-  `cap` (43 base64url), `t0` and `exp` after it, `api` the entry's hub + `/api/notify/public/v1`. Every refusal is a
+  entry's origin (compared as `HubOrigin`s), `url` https, and for a call (`kind` `call`, or a test with a call field)
+  `api`, `cap` (43 base64url), `t0` and `exp` after it, `api` the entry's hub + `/api/notify/public/v1`; an alert may
+  carry `t0` (the hub stamps alerts too) but is refused with `exp`, `cap` or `api`. Every refusal is a
   `PushOpenError`. A call comes out as a `PushCall` whose base URL is the **entry's** origin, never the payload's text;
   only the opener and `FakeHub` make one. `PushVectorTests` open every case of `docs/snippets/push-vector.json` and
   fail its refusals.
@@ -257,7 +258,16 @@ when absent) says whether to offer notifications and calls at all.
   its clock and sleep are injected in tests.
 - **Tabs**: `AccountModule.tab` (`ModuleTab`: `label(_:)` per language, `sfSymbol`) and `TabIcons.sfSymbols`, which a
   test keeps equal to `docs/snippets/tab-icons.json`. `TabDocument` decodes leniently where the contract allows (an
-  unknown tone is neutral, an unknown style default); `TabRow.httpsURL` is nil for anything but an https URL.
+  unknown tone is neutral, an unknown style default); `TabRow.httpsURL` is nil for anything but an https URL whose
+  host shows in ASCII.
+- **`LinkHost`**: the host shown before a module's link opens (tab rows, notifications): `ascii(_:)` is the lowercase
+  ASCII host, an internationalized name as punycode, nil for a percent-escaped host, user info or anything outside
+  visible ASCII; `isOrigin(_:_:)` says a link goes to the hub itself (no question then).
+- **`PushSeen`**: the notifications already handled, so a duplicate is not shown, acted on or rung twice.
+  `PushSeenStore.markFirst(_:until:now:)` on a small bounded list (256 keys, expired ones dropped first);
+  `OpenedPush.seenKey` is a hash of the hub and the id. `KeychainPushSeenStore(list:accessGroup:)` is one generic
+  password per list (service `com.devxpro.familyhub.push.seen`, after first unlock, never synchronized); a Keychain
+  that fails answers "first" (a duplicate beats a lost notification). `InMemoryPushSeenStore` is the fake.
 - **`WatchLink`**: what the iPhone app and its watch app tell each other over WatchConnectivity's application context
   (ios/README.md, "The watch"). `WatchReport` (the watch's `WatchDevice`: PushKit token, environment, bundle; and its
   entries' public parts with a state, `new`, `registered` or `rejected` with the `WatchLink.tag` of the refused secret)
