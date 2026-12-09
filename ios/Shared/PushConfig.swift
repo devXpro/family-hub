@@ -7,6 +7,10 @@ enum PushConfig {
     /// The iPhone app's bundle: the hub's `FH_APP_BUNDLES` default for `ios`, and part of every push's associated data.
     static let appBundle = "com.devxpro.familyhub"
 
+    /// The watch app's bundle: the hub's `FH_APP_BUNDLES` default for `watchos`, the associated data of the watch's
+    /// pushes. The iPhone registers the watch's device entries with it.
+    static let watchBundle = "com.devxpro.familyhub.watchkitapp"
+
     /// The Info.plist key that names the Keychain group the app shares with its Notification Service Extension.
     static let sharedGroupKey = "FamilyHubSharedKeychainGroup"
 

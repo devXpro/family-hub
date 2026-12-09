@@ -139,11 +139,13 @@ struct NotifySettingsView: View {
                                      set: { on in Task { await model.setRing(device, on) } })) {
                     Text(L.Push.ring)
                 }
-                if model.isThisDevice(device) {
-                    Button { Task { await test(.call) } } label: {
+                if model.offersTestCall(device) {
+                    Button { Task { await test(.call, on: device) } } label: {
                         Label { Text(L.Push.testCall) } icon: { Image(systemName: "phone.arrow.down.left") }
                     }
                     .disabled(model.busy)
+                }
+                if model.isThisDevice(device) {
                     if device.alerts {
                         Button { Task { await test(.alert) } } label: {
                             Label { Text(L.Push.testAlert) } icon: { Image(systemName: "bell") }
@@ -156,6 +158,20 @@ struct NotifySettingsView: View {
                 }
             } header: {
                 if index == 0, !model.offersThisPhone { Text(L.Push.devices) }
+            }
+        }
+        if model.offersWatch {
+            Section {
+                Button { Task { await model.turnOnWatch() } } label: {
+                    HStack {
+                        TileRow(symbol: "applewatch", color: Color(tile: .blue), title: L.Push.watchOn)
+                        if model.busy { ProgressView() }
+                    }
+                }
+                .foregroundStyle(.primary)
+                .disabled(model.busy)
+            } footer: {
+                Text(L.Push.watchOff)
             }
         }
     }
@@ -204,9 +220,9 @@ struct NotifySettingsView: View {
         }
     }
 
-    private func test(_ kind: NotifyKind) async {
+    private func test(_ kind: NotifyKind, on device: PushDevice? = nil) async {
         do {
-            try await model.test(kind)
+            try await model.test(kind, on: device)
             appModel.showToast(kind == .call ? L.Push.testCallSent : L.Push.testAlertSent,
                                symbol: kind == .call ? "phone.fill" : "bell.fill")
         } catch is CancellationError {

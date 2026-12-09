@@ -22,7 +22,7 @@ IOS = Path(__file__).resolve().parents[2]
 RESOURCES = IOS / "FamilyHub" / "Resources"
 WORK = IOS / "build" / "l10n-work"
 SOURCE = WORK / "source.json"
-SWIFT_DIRS = [IOS / "FamilyHub", IOS / "HubKit" / "Sources"]
+SWIFT_DIRS = [IOS / "FamilyHub", IOS / "FamilyHubWatch", IOS / "Shared", IOS / "HubKit" / "Sources"]
 
 LANGUAGES = ["uk", "de", "pl", "es", "fr", "it", "pt-BR", "nl", "tr", "ar", "zh-Hans", "zh-Hant"]
 

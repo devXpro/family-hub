@@ -26,7 +26,8 @@ protocol CallSystem: AnyObject {
     func reportEnded(_ call: UUID, reason: CallEnd)
 }
 
-/// The app's own words on the call screen.
+/// The app's own words on the call screen (each app fills them from its own strings: `app()` on the iPhone, `watch()`
+/// on the watch).
 struct CallWords: Sendable, Equatable {
     /// The caller of a call that cannot say whose it is, and of the hub's test call.
     var generic = "Family Hub"
@@ -34,10 +35,20 @@ struct CallWords: Sendable, Equatable {
     var testHandle: String
     /// What a test call says when answered.
     var testSpeech: String
+}
 
-    static func app() -> CallWords {
-        CallWords(testHandle: String(localized: L.Push.testCall), testSpeech: String(localized: L.Push.testCallSpeech))
-    }
+/// How a call that rang on this device ended, for the watch's «Последний звонок».
+enum CallOutcome: String, Sendable, Equatable, Codable {
+    /// Answered here, and read out.
+    case answered
+    /// Declined here.
+    case declined
+    /// Nobody answered it: its ring ended, or the hub says it was missed.
+    case missed
+    /// Another device of the person answered it.
+    case answeredElsewhere
+    /// Another device of the person declined it.
+    case declinedElsewhere
 }
 
 /// The state machine behind the system's call screen for a hub's calls (docs/PUSH.md, "Calls"); ported from
@@ -74,7 +85,7 @@ final class CallCoordinator {
         var decline: Duration = .seconds(6)
         /// How old its push must be before a call that rang and is over is told to the system as ended; zero tells it
         /// at once. VoxBridge's watch was ended by the system (0xBAADCA11, "no call reported for a VoIP push") about
-        /// 7 s after a push whose ring was over sooner; the watch app (package WA) holds the end for those seconds.
+        /// 7 s after a push whose ring was over sooner; the watch app holds the end for 8 s (`WatchCalls.timing`).
         var earliestEnd: Duration = .zero
 
         init() {}
@@ -129,6 +140,9 @@ final class CallCoordinator {
     private var heldEnds: [UUID: (reason: CallEnd, timer: Task<Void, Never>)] = [:]
     /// The answers and declines being told to the hub (tests wait for them).
     private(set) var telling: [Task<Void, Never>] = []
+    /// Told how each call that rang here ended: its caller (as the screen showed it), when its push came, and the
+    /// outcome. The watch keeps the last one; the iPhone does not listen.
+    var onOutcome: (@MainActor (_ caller: String, _ at: Date, _ outcome: CallOutcome) -> Void)?
 
     /// - Parameters:
     ///   - system: the call screen.
@@ -274,6 +288,11 @@ final class CallCoordinator {
     private func ended(_ call: Call, because reason: CallEnd) {
         calls[call.uuid] = nil
         call.release()
+        switch reason {
+        case .answeredElsewhere: record(call, .answeredElsewhere)
+        case .declinedElsewhere: record(call, .declinedElsewhere)
+        case .remoteEnded, .failed: record(call, .missed)
+        }
         let left = timing.earliestEnd - .seconds(now().timeIntervalSince(call.arrived))
         guard left > .zero else {
             system.reportEnded(call.uuid, reason: reason)
@@ -302,6 +321,7 @@ final class CallCoordinator {
         call.phase = .active
         speaker.prepare()
         log.info("answering call \(call.label, privacy: .public)")
+        record(call, .answered)
         tell(call.call, answer: true)
         Task { await speak(call) }
         return true
@@ -335,6 +355,7 @@ final class CallCoordinator {
             return
         }
         log.info("declining call \(call.label, privacy: .public)")
+        record(call, .declined)
         let job = tell(call.call, answer: false)
         _ = await within(timing.decline) { await job.value }
     }
@@ -374,6 +395,11 @@ final class CallCoordinator {
     }
 
     // MARK: Helpers
+
+    /// Tells `onOutcome` how a call ended.
+    private func record(_ call: Call, _ outcome: CallOutcome) {
+        onOutcome?(Self.names(of: call.push.payload, words: words).caller, call.arrived, outcome)
+    }
 
     /// `work`'s result, or nil if it takes longer than `limit`; the work is left to finish by itself.
     private func within<T: Sendable>(_ limit: Duration, _ work: @escaping @MainActor () async -> T) async -> T? {

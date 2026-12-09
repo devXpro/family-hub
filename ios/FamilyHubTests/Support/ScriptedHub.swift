@@ -20,6 +20,31 @@ actor ScriptedHub: HubAPI {
         failures[method, default: []] += Array(repeating: error, count: count)
     }
 
+    // MARK: Gates
+
+    private var held: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    /// The calls of `method` wait at the gate until `release`: a request already at the hub, which is applied whatever
+    /// the client does meanwhile (cancelling it included).
+    func hold(_ method: String) {
+        held.insert(method)
+    }
+
+    /// Lets every call of `method` waiting at the gate go on, and the later ones through.
+    func release(_ method: String) {
+        held.remove(method)
+        waiting.removeValue(forKey: method)?.forEach { $0.resume() }
+    }
+
+    /// How many calls of `method` wait at the gate.
+    func waitingAtGate(_ method: String) -> Int { waiting[method]?.count ?? 0 }
+
+    func gate(_ method: String) async {
+        guard held.contains(method) else { return }
+        await withCheckedContinuation { waiting[method, default: []].append($0) }
+    }
+
     func count(_ method: String) -> Int { calls.filter { $0 == method }.count }
 
     func intercept(_ method: String) {

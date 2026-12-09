@@ -150,7 +150,8 @@ struct AppEnvironment {
             push: PushParts(system: CallKitSystem.shared, store: PushConfig.keyStore(),
                             publicAPI: PublicNotifyClient(identity: identity), speaker: SystemSpeaker(),
                             environment: .current, defaults: .standard,
-                            openURL: { UIApplication.shared.open($0) }))
+                            openURL: { UIApplication.shared.open($0) },
+                            watchChannel: WatchSessionChannel.shared))
     }
 }
 

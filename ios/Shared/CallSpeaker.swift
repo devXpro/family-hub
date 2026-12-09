@@ -71,8 +71,13 @@ final class SystemSpeaker: NSObject, CallSpeaker, AVSpeechSynthesizerDelegate {
 
     func prepare() {
         let session = AVAudioSession.sharedInstance()
-        // As VoxBridge, proven on devices: the call's own route, the speaker unless a headset is on.
+        // As VoxBridge, proven on devices: the call's own route, the speaker unless a headset is on (the watch has no
+        // `defaultToSpeaker`: its speaker is the route).
+        #if os(watchOS)
+        try? session.setCategory(.playAndRecord, mode: .voiceChat, policy: .default, options: [.allowBluetoothHFP])
+        #else
         try? session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        #endif
     }
 
     func speak(_ text: String) async {

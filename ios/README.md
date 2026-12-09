@@ -16,6 +16,8 @@ next.
 | `project.yml` | The XcodeGen spec. `FamilyHub.xcodeproj` is generated from it and ignored by git |
 | `FamilyHub/` | The app (see [The app's code](#the-apps-code)), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
 | `FamilyHubNotifications/` | The Notification Service Extension (`com.devxpro.familyhub.notify`): opens an alert's sealed payload and shows its words (see [Pushes and calls](#pushes-and-calls)) |
+| `FamilyHubWatch/` | The watch app (`com.devxpro.familyhub.watchkitapp`): the hub's calls on the wrist (see [The watch](#the-watch)) |
+| `Shared/` | Code compiled into the app and the watch app: the call core (`CallCoordinator`, `CallKitSystem`, `CallSpeaker`), `PushRegistrar`, `PushConfig` (also in the extension), the watch line (`WatchChannel`), the watch's registration (`WatchRegistration`) and its calls (`WatchCalls`) |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
@@ -29,7 +31,7 @@ next.
 |---|---|
 | `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
 | `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
-| `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `PushRegistrar`, `CallCoordinator`, `CallKitSystem` (CallKit and PushKit), `CallSpeaker`, `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` and `PushConfig` (shared with the extension) |
+| `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `WatchBridge` (the watch's registration, the iPhone's side), `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` (shared with the extension); the call core and `PushRegistrar` are in `Shared/` |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
 | `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
 | `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
@@ -210,6 +212,45 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   development profile has no `aps-environment`, so the system shows the fallback words without running the extension:
   the extension's opening is covered by the unit tests (`AlertContentTests`), and the rest waits for a device.
 
+## The watch
+
+`FamilyHubWatch` (watchOS 26, `com.devxpro.familyhub.watchkitapp`, embedded in the app's `Watch` folder) rings for the
+hub's calls with CallKit on its own PushKit token, so a call reaches the wrist also when the iPhone is far away and the
+watch is on LTE or Wi-Fi (`WKRunsIndependentlyOfCompanionApp`). Alerts are not its job: the iPhone's notifications show
+on the watch by themselves. Its one screen lists each hub of the iPhone with «Звонки на часы включены» or what is
+missing (the iPhone app), and the last call; «Звонить на это устройство» for «Apple Watch» is on the iPhone's
+«Уведомления и звонки», as the hub lists it.
+
+- **Entitlements and Info.plist**: `aps-environment`, the Keychain group `<team>.com.devxpro.familyhub.shared` (its
+  own Keychain on the watch: the device entries), `UIBackgroundModes: [audio, voip]` as VoxBridge's watch, proven on
+  devices (VoxBridge's `mindfulness` runtime session is not needed here).
+- **Calls**: the iPhone's `CallCoordinator` and `CallKitSystem` (in `Shared/`), with the watch's timing
+  (`WatchCalls.timing`): a ring that is over within 8 s of its push stays on the screen until then
+  (`earliestEnd`; watchOS ended VoxBridge's watch app with 0xBAADCA11 when a reported call ended sooner). The watch
+  opens its pushes with its own bundle and talks to the hub's public call API over its own network.
+- **Registration through the iPhone** (HubKit's `WatchLink`, over WatchConnectivity's application context: each side
+  sends its whole state, the latest wins):
+  - the iPhone reports each saved hub and where the watch stands there (`on`, `waiting`, `phone_off`, `watch_off`);
+  - the watch keeps one entry per hub it is wanted on (a random id and seal key, `WatchRegistration`) and reports its
+    PushKit token and its entries (`new`, `registered`, `rejected`);
+  - the iPhone (`WatchBridge`) keeps the watch's entries of the hubs where it is registered itself and puts them with
+    its session (`PUT /api/me/devices/{id}`, platform `watchos`, the watch's bundle, «Apple Watch», ring on), then
+    hands each secret back;
+  - the watch sends its later token changes itself, with each secret, through the public token route; without a secret
+    its token reaches the hub through the iPhone's put;
+  - a secret the hub refuses (the device was removed on the web) is reported as `rejected`, and the iPhone registers
+    the entry again;
+  - signing out of a hub, or removing it, deletes the watch's device there with the iPhone's own, and the watch
+    forgets its entry; the deleted ids are reported (`dropped`) and never registered again;
+  - removing «Apple Watch» on «Уведомления и звонки» keeps the watch off that hub until «Получать звонки на Apple
+    Watch».
+- **One loop per device**: `PushRegistrar` sends every word of a device, its delete included, one at a time, and the
+  latest wins; a delete waits for a put already on its way, so it never lands first.
+- **Checking it**: a watch simulator cannot be created on the build Mac, so the watch target is built for
+  `generic/platform=watchOS Simulator` and in the Release archive, and its logic runs in the iPhone app's tests
+  (`WatchHandshakeTests`, `WatchCallTests`: both sides over a loopback line, on FakeHub). The real watch is tested
+  through TestFlight.
+
 ## Colours
 
 The app's colours are the web's design tokens (`docs/DESIGN.md` §3.1), nothing invented: `AccentColor` is `--accent`
@@ -259,6 +300,8 @@ zh-Hant.
   "Family Hub" in every language (its 14 entries are also what gives the app its 14 `.lproj` folders).
 - English is the source. Russian is written together with it; the other 12 languages came from the translation
   round (`scripts/l10n/`). All 14 are required to be complete: a new string needs all of them before it passes.
+- `Resources/Watch.xcstrings` holds the watch app's words; it is compiled into the watch app only, and checked with
+  the app's tables.
 - `LocalizationTests` fails on a missing (where required), unfinished or stale translation, on plural forms that do
   not match a language's CLDR categories, and on placeholders that differ from the source.
 - To add a string: write it where it is shown (`Text("…", comment: "…")`, `String(localized: "…", comment: "…")`),
@@ -281,13 +324,16 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   longer fits.
 - The build number is the highest App Store Connect has seen + 1, written into `project.yml` (never committed by the
   script). The archive is refused if it has any warning.
-- Two targets are signed: the app (profile "FamilyHub AppStore") and its extension (profile "FamilyHubNotifications
-  AppStore"); `signing/AppStore.xcconfig` and `ExportOptions.plist` name both. A profile that lacks the target's
-  entitlements (the app's: push and time-sensitive) is made again.
+- Three targets are signed: the app (profile "FamilyHub AppStore"), its extension (profile "FamilyHubNotifications
+  AppStore") and the watch app (profile "FamilyHubWatch AppStore"); `signing/AppStore.xcconfig` and
+  `ExportOptions.plist` name all three. A profile that lacks the target's entitlements (the app's: push and
+  time-sensitive; the watch app's: push) is made again.
 - The `.ipa` is checked before an upload: the distribution signature of the app and of the extension, no associated
   domains or app groups, push in production, time-sensitive alerts, the two Keychain groups (the extension: the shared
   one only), the VoIP background mode, the `familyhub` URL scheme, iPhone only, the display name,
-  `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage strings and the 14 languages.
+  `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage strings and the 14 languages; and the watch app inside it
+  (`Watch/FamilyHubWatch.app`): its distribution signature, push in production, the shared group only, standalone,
+  `[audio, voip]`, the app's version and build, its icon and its 13 translated tables.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
   and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.

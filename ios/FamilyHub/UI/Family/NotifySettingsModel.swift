@@ -53,8 +53,22 @@ final class NotifySettingsModel {
 
     func isThisDevice(_ device: PushDevice) -> Bool { device.id == thisDeviceID }
 
+    /// The device is this iPhone's Apple Watch: an entry this iPhone registered for it.
+    func isMyWatch(_ device: PushDevice) -> Bool {
+        device.platform == .watchos && push.watch?.isMyWatch(device.id) == true
+    }
+
+    /// «Тестовый звонок» on this iPhone and on its watch.
+    func offersTestCall(_ device: PushDevice) -> Bool { isThisDevice(device) || isMyWatch(device) }
+
     /// This iPhone is not among the hub's devices: «Получать на этом iPhone».
     var offersThisPhone: Bool { settings?.push == true && !(settings?.devices.contains { $0.id == thisDeviceID } ?? false) }
+
+    /// The watch's device was removed here and a watch with the app is paired: «Получать звонки на Apple Watch».
+    var offersWatch: Bool {
+        settings?.push == true && !offersThisPhone && push.watch?.hasWatch == true
+            && push.watch?.isOff(hub.origin) == true
+    }
 
     /// The system does not let the app show notifications, while this iPhone is registered for them.
     var systemOff: Bool { push.permission == .denied && !offersThisPhone && settings?.push == true }
@@ -101,16 +115,29 @@ final class NotifySettingsModel {
             try await hub.call(stepUp: L.Push.stepUpDevices) { try await $0.deleteDevice(id: device.id) }
         } catch let error as HubError where error.code == .notFound {
         }
-        if isThisDevice(device) { await push.turnOff(hub.origin) }
+        if isThisDevice(device) {
+            await push.turnOff(hub.origin)
+        } else if isMyWatch(device) {
+            push.turnOffWatch(hub.origin)
+        }
         settings?.devices.removeAll { $0.id == device.id }
     }
 
-    /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone.
-    func test(_ kind: NotifyKind) async throws {
-        guard let id = thisDeviceID else { return }
+    /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone, or a test call to its watch.
+    func test(_ kind: NotifyKind, on device: PushDevice? = nil) async throws {
+        guard let id = device?.id ?? thisDeviceID else { return }
         busy = true
         defer { busy = false }
         _ = try await hub.call { try await $0.testDevice(id: id, kind: kind) }
+    }
+
+    /// «Получать звонки на Apple Watch»: the watch is registered again (it shows here once it has told this iPhone its
+    /// new entry), then the page reads again.
+    func turnOnWatch() async {
+        busy = true
+        await push.turnOnWatch(hub.origin)
+        await load()
+        busy = false
     }
 
     /// «Получать на этом iPhone»: registers it (after «Не сейчас», the whole «Разрешить»), then reads the page again.

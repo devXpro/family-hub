@@ -223,6 +223,7 @@ final class AppModel {
 
     func reloadHubs() {
         hubs = env.savedHubs.all()
+        push.watch?.refresh() // the watch lists the hubs by name
     }
 
     /// The root onboarding is done: the tabs take the screen.

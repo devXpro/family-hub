@@ -195,4 +195,43 @@ struct PushRegistrarTests {
         #expect(try await h.hubDevices().isEmpty)
         #expect(h.entry == nil)
     }
+
+    /// A delete that comes while a put of the same device is at the hub waits for it and lands last: the hub never
+    /// keeps a device this app forgot (VoxBridge's bug of a delete flying beside a put, fixed there in 0.15.1).
+    @Test func aDeleteWaitsForAPutOnItsWayAndLandsLast() async throws {
+        let base = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(base)
+        let h = Harness(hub: base)
+        await scripted.hold("registerDevice")
+        h.registrar.register(h.target(scripted))
+        #expect(await eventually { await scripted.waitingAtGate("registerDevice") == 1 })
+        let signingOut = Task { await h.registrar.unregister(origin: base.origin, api: scripted) }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await scripted.count("deleteDevice") == 0) // not beside the put
+        #expect(h.entry == nil) // forgotten here at once
+        await scripted.release("registerDevice")
+        await signingOut.value
+        #expect(await scripted.count("deleteDevice") == 1)
+        #expect(try await h.hubDevices().isEmpty)
+        // Nothing of the device goes again.
+        h.tokens.voip = randomToken()
+        h.registrar.tokensChanged()
+        await h.registrar.idle()
+        #expect(await scripted.count("registerDevice") == 1)
+    }
+
+    /// A delete replaces a put that waits for its retry: the put never goes.
+    @Test func aDeleteReplacesAPutWaitingForItsRetry() async throws {
+        let base = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(base)
+        await scripted.fail("registerDevice", with: HubError(code: .internal, status: 503))
+        let h = Harness(hub: base, retryDelays: [.seconds(30)])
+        h.registrar.register(h.target(scripted))
+        #expect(await eventually { await scripted.count("registerDevice") == 1 })
+        await h.registrar.unregister(origin: base.origin, api: scripted)
+        await h.registrar.idle()
+        #expect(await scripted.count("registerDevice") == 1)
+        #expect(try await h.hubDevices().isEmpty)
+        #expect(h.entry == nil)
+    }
 }

@@ -33,6 +33,26 @@ struct AppInfoTests {
         #expect(appex.flatMap { PushConfig.sharedKeychainGroup($0) } == PushConfig.sharedKeychainGroup())
     }
 
+    /// The watch app rides inside the iPhone app: standalone, PushKit's background mode, the same version, the shared
+    /// group's name for its own Keychain, and the 14 languages of its words.
+    @Test func theWatchAppIsInside() throws {
+        let url = Bundle.main.bundleURL.appending(path: "Watch/FamilyHubWatch.app")
+        let watch = try #require(Bundle(url: url))
+        let info = watch.infoDictionary ?? [:]
+        #expect(watch.bundleIdentifier == PushConfig.watchBundle)
+        #expect(info["WKApplication"] as? Bool == true)
+        #expect(info["WKCompanionAppBundleIdentifier"] as? String == PushConfig.appBundle)
+        #expect(info["WKRunsIndependentlyOfCompanionApp"] as? Bool == true)
+        #expect(info["UIBackgroundModes"] as? [String] == ["audio", "voip"])
+        #expect(info["CFBundleDisplayName"] as? String == "Family Hub")
+        #expect(info["ITSAppUsesNonExemptEncryption"] as? Bool == false)
+        for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
+            #expect(info[key] as? String == Bundle.main.object(forInfoDictionaryKey: key) as? String, "\(key)")
+        }
+        #expect(PushConfig.sharedKeychainGroup(watch) == PushConfig.sharedKeychainGroup())
+        #expect(Set(watch.localizations).isSuperset(of: LocalizationTests.languages), "\(watch.localizations.sorted())")
+    }
+
     @Test func reviewKeysAreSet() {
         let info = Bundle.main.infoDictionary ?? [:]
         #expect(info["ITSAppUsesNonExemptEncryption"] as? Bool == false)
