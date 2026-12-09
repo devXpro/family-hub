@@ -49,11 +49,11 @@ func ParseConfig(relay, bundles string) (Config, error) {
 		local := err == nil && isLocalhost(u.Hostname())
 		switch {
 		case err != nil || u.Host == "" || u.Opaque != "":
-			return Config{}, fmt.Errorf("PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
+			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
 		case u.User != nil || u.RawQuery != "" || u.Fragment != "":
-			return Config{}, fmt.Errorf("PUSH_RELAY %q must be a base URL without credentials, query or fragment", relay)
+			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be a base URL without credentials, query or fragment", relay)
 		case u.Scheme != "https" && (u.Scheme != "http" || !local):
-			return Config{}, fmt.Errorf("PUSH_RELAY %q must use https", relay)
+			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must use https", relay)
 		}
 		c.Relay = strings.TrimSuffix(relay, "/")
 	}
@@ -67,16 +67,16 @@ func ParseConfig(relay, bundles string) (Config, error) {
 		platform, bundle = strings.TrimSpace(platform), strings.TrimSpace(bundle)
 		switch {
 		case !ok || platform != PlatformIOS && platform != PlatformWatchOS:
-			return Config{}, fmt.Errorf("APP_BUNDLES has %q, which is not ios:<bundle> or watchos:<bundle>", raw)
+			return Config{}, fmt.Errorf("FH_APP_BUNDLES has %q, which is not ios:<bundle> or watchos:<bundle>", raw)
 		case len(bundle) > maxBundle || !bundlePattern.MatchString(bundle):
-			return Config{}, fmt.Errorf("APP_BUNDLES has the bundle %q, which is not a reverse-DNS bundle id", bundle)
+			return Config{}, fmt.Errorf("FH_APP_BUNDLES has the bundle %q, which is not a reverse-DNS bundle id", bundle)
 		case c.Bundles[platform] != "":
-			return Config{}, fmt.Errorf("APP_BUNDLES names the platform %s twice", platform)
+			return Config{}, fmt.Errorf("FH_APP_BUNDLES names the platform %s twice", platform)
 		}
 		c.Bundles[platform] = bundle
 	}
 	if c.On() && len(c.Bundles) == 0 {
-		return Config{}, fmt.Errorf("APP_BUNDLES is empty, so no device could register; set it or PUSH_RELAY=%s",
+		return Config{}, fmt.Errorf("FH_APP_BUNDLES is empty, so no device could register; set it or FH_PUSH_RELAY=%s",
 			RelayOff)
 	}
 	return c, nil

@@ -19,6 +19,7 @@ import (
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/identity"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/internal/store"
 )
 
@@ -75,6 +76,11 @@ type Config struct {
 	// AppName is the app's name in the web's "paste the link into <name>" hint, 1 to 40 characters without / : @ < >.
 	AppName string `env:"APP_NAME"`
 
+	// PushRelay is the push relay's base URL, or "off" (docs/PUSH.md, "Configuration"); AppBundles are the
+	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
+	PushRelay  string `env:"PUSH_RELAY" envDefault:"https://push.devxpro.net"`
+	AppBundles string `env:"APP_BUNDLES" envDefault:"ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"`
+
 	// TunnelDir holds the cloudflared config and credentials (data/tunnel of the stack), at the same path in the
 	// hub and in the cloudflared container, so the paths inside config.yml work in both.
 	TunnelDir string `env:"TUNNEL_DIR" envDefault:"/etc/cloudflared"`
@@ -95,6 +101,8 @@ type Config struct {
 	apps core.NativeApps
 	// appLinks are AppleAppIDs, AppScheme, AppStoreURL and AppName checked.
 	appLinks core.AppLinks
+	// push is PushRelay and AppBundles checked.
+	push notify.Config
 }
 
 // Load reads Config from environ, or from the process environment when environ is nil, and checks it.
@@ -175,6 +183,9 @@ func (c *Config) check() error {
 	if c.appLinks.Name, err = core.CheckAppName(c.AppName); err != nil {
 		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
 	}
+	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
+		return err
+	}
 	if strings.TrimSpace(c.Store.URIFile) == "" {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)
 	}
@@ -254,6 +265,9 @@ func (c Config) NativeApps() core.NativeApps { return c.apps }
 
 // AppLinks are the iPhone app's links, none by default.
 func (c Config) AppLinks() core.AppLinks { return c.appLinks }
+
+// Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
+func (c Config) Notify() notify.Config { return c.push }
 
 // Identity is identity.Config: the keys live in <DataDir>/keys.
 func (c Config) Identity() identity.Config { return identity.Config{DataDir: c.DataDir} }
