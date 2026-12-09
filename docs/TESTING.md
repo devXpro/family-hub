@@ -83,6 +83,7 @@ Packages worth knowing:
   full flows to prove that no secret reaches them.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon.
+- `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
   `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.
@@ -263,8 +264,10 @@ npx --prefix web playwright install chromium
   `<scheme>://connect?code=…&state=…` read from the browser, the exchange with the right verifier `200` and a wrong one
   `404`, «Отмена», and a hub without an app), a passkey
   that only claims the app (the generic key icon), the join pages for device and recovery links, the app links from the
-  hub's meta tags (the test adds the tags to the page it is served; «Открыть в приложении» never copies and is absent
-  for recovery links), admin stop and visibility, the allowlist, a member kept out of the
+  hub's meta tags (the test adds the tags to the page it is served, in a fresh browser context when the page was loaded
+  before: the mock API's service worker takes over later loads; an iPhone user agent sees «Открыть в приложении» and
+  the App Store link only on a join page's done screen, and «Подключить приложение» on the passkeys page, a desktop
+  a QR code there; the first join screen, the device-link sheet and recovery links show nothing), admin stop and visibility, the allowlist, a member kept out of the
   admin, the language switch, the two languages on offer and the dev override that offers 14 (Arabic: `dir="rtl"`, the
   sidebar on the right), module icons (a module's own `icon.png` loaded on /connect and the admin pages, the
   hub's tile for a module without one, in dark and light), and axe (WCAG 2.1 AA) on the main screens in dark and

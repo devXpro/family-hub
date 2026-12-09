@@ -1001,15 +1001,14 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   lower case and never one a browser or the system handles (`http`, `https`, `javascript`, `data`, `file`, `mailto`,
   `tel`, …), so "Open in the app" can never run script or leave for a web page; the App Store URL is `https` on
   `apps.apple.com` exactly, with no credentials, port or fragment, and its path ends in `id<number>`; the app's name
-  is 1 to 40 characters with none of `/ : @ < >`, so it cannot pass for an address or a tag in the sentence that
-  names the app to paste the link into.
+  is 1 to 40 characters with none of `/ : @ < >`, so it cannot pass for an address or a tag in the sentence of the
+  `/connect-app` consent that names the app.
 - **Custom-scheme hijacking.** Any app may claim the same scheme. The hub never puts a token into a custom-scheme link
-  (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): such a link carries only the hub's public address; the
-  token travels in the `https` link alone, through a QR code, a universal link (bound to the app by this AASA), or the
-  clipboard after the person's own tap on «Копировать ссылку» (or on the link's «Скопировать»). «Открыть в приложении»
-  never touches the clipboard, and a recovery link, the most valuable token, is not offered to it at all (its QR code
-  is scanned from another screen). A passkey that only claims the app by its AAGUID shows the app's name with the
-  generic key icon: the AAGUID is a hint, not proof.
+  (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): «Открыть в приложении» and the passkeys page's QR code
+  carry only the hub's public address and a hint (`<scheme>://open?hub=<origin>&kind=connect`), and nothing is copied
+  to the clipboard. A one-time link (invite, device or recovery) stays an `https` link, opened on the web or scanned
+  by the app. Recovery links, the most valuable, are not offered to the app at all. A passkey that only claims the app
+  by its AAGUID shows the app's name with the generic key icon: the AAGUID is a hint, not proof.
 - **App connect** (MCP Gatekeeper v0.6.0, `AppConnect: true`; docs/NATIVE.md there, "App connect"). Every hub connects the
   app through its own page, so no domain is built into the app and `FH_APPLE_APP_IDS` is not needed.
   - `POST /api/me/app-connect` `{"challenge"}`: a browser's session (a native token is `400`), a fresh step-up (the
@@ -1038,10 +1037,19 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     `auth.app-connect.exchange` (detail the grant and the device link ids) and `auth.device` when the app redeems the
     link. A refused exchange logs the name of the failed check (`malformed`, `code`, `verifier` or `person`) and the
     client address, never a value.
+  - **Only the app's own navigations get `/connect-app`.** The hub serves the document only when the request's
+    `Sec-Fetch-Site` is `none` (the sheet's first load, a link from Messages or Mail), `same-origin` or absent (an old
+    client); a navigation that another site started (`cross-site`, `same-site`) gets a small static page, "Start again
+    in the app", `403`, no script, `no-store`, `Vary: Sec-Fetch-Site`. A hostile hub, or any page, that bounces a
+    person's sheet to their real hub therefore cannot show them the consent (defense in depth for the mix-up: the app
+    must also check that the callback comes from the hub it opened). `/join` has no such gate: its fragment never
+    reaches the server and ordinary invites are opened from anywhere; there the consent is for the person the link's
+    token registers.
   - The discovery document says `"app_connect": true` in its gatekeeper part.
 - **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
   could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in
-  `.env`; leave it empty unless you build the app with this hub's domain built in.
+  `.env`; leave it empty unless you build the app yourself with this hub's domain in its Associated Domains. The
+  published app has none, so the file reaches nothing of it.
 
 ### Admin commands
 

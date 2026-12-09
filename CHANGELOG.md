@@ -20,8 +20,13 @@ app (MCP Gatekeeper v0.6.0, [app connect](https://github.com/devXpro/mcp-gatekee
   Playwright smoke: approve on `/connect-app`, the navigation to `<scheme>://connect?code=…&state=…`, the exchange with
   the verifier (`200`) and with a wrong one (`404`).
 
+- **`/connect-app` only for the app's own navigations:** served when `Sec-Fetch-Site` is `none`, `same-origin` or
+  absent; any other navigation gets a small static "Start again in the app" page (`403`, `Vary: Sec-Fetch-Site`).
+  `/join` is not gated.
+
 ### Changed
 
-- The web app uses the gatekeeper's UI package at the app-connect revision and `mcp-gatekeeper` v0.6.0-rc.1.
+- The web app uses the gatekeeper's UI package at the app-connect revision and `mcp-gatekeeper` v0.6.0-rc.2.
 - `FH_APPLE_APP_IDS` (the apple-app-site-association) is optional and only for apps an operator builds with this hub's
-  domain built in. The published app does not need it; the feature stays.
+  domain built in. The published app does not need it; the feature stays. INSTALL.md no longer describes the
+  retired "paste" hint and the device-link sheet's app buttons.

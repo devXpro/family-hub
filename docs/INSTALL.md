@@ -328,29 +328,28 @@ FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with thi
 ```
 
 - `FH_APP_SCHEME`: the app's custom URI scheme, without `://` (lower case: a letter, then letters, digits, `+`, `-`
-  or `.`; not `http`, `https`, `javascript` and the like). With it, the join page and the device-link sheet offer
-  "Open in the app": a tap only opens `<scheme>://open?hub=<this hub>`, and never copies anything. Such a link never
-  carries a token, because any app may claim a scheme. The person copies the page's link with a tap of their own
-  («Копировать ссылку» on the join page, «Скопировать» beside the link in the device-link sheet) and pastes it into the
-  app. A recovery link is never offered to "Open in the app" (the most valuable link; scan its QR code from another
-  screen); its page offers only the App Store page.
+  or `.`; not `http`, `https`, `javascript` and the like). It turns on `/connect-app`, and on an iPhone or iPad the
+  done screen of a join page offers "Open in the app" (a tap only opens `<scheme>://open?hub=<this hub>&kind=connect`:
+  the hub's address, no token, nothing copied, because any app may claim a scheme). On a computer the passkeys page's
+  «Подключить приложение» shows a QR code of the same link for the phone's camera; on an iPhone it opens the app. The
+  hub's first join screen, the device-link sheet and a recovery link offer nothing about the app.
 - `FH_APP_STORE_URL`: the app's App Store page, `https://apps.apple.com/…/id<number>` (a country and a name in the
-  path are fine). With it, those pages offer "Get the app", and Safari on an iPhone shows Apple's Smart App Banner
-  for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on every page of the hub.
-- `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The hint
-  beside "Open in the app" names it: "paste the link only into the Family Hub AI app". Without it the hint says "the app".
-- `FH_APPLE_APP_IDS` (optional, for apps you build yourself): the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the hub names in
-  `https://<host>/.well-known/apple-app-site-association` for universal links (`/join`, so an invite, device link or
-  recovery link opens the app at once) and shared web credentials (the app uses the system's passkeys of this
-  domain). The published app no longer needs it: it connects through `/connect-app`, and its own key signs it in. The
-  feature stays for an operator who builds the app with this hub's domain in its Associated Domains
-  (`applinks:<host>`, `webcredentials:<host>`). For any other hub it stays empty and the path answers 404.
+  path are fine). With it, the done screen of a join page on an iPhone or iPad offers "Get the app", and Safari on an
+  iPhone shows Apple's Smart App Banner for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on
+  every page of the hub.
+- `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The
+  `/connect-app` consent uses it ("Connect Family Hub AI to your account?"); without it the consent says "the app".
+- `FH_APPLE_APP_IDS` (optional, **only for an app you build yourself** with this hub's domain in its Associated
+  Domains, `applinks:<host>` and `webcredentials:<host>`): the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the
+  hub names in `https://<host>/.well-known/apple-app-site-association`. The published app has no associated domains and
+  uses no such file, so **leave it empty** for it: the path then answers 404 and nothing depends on it. If you do set
+  it, `/join` links open your build and its passkeys use this domain.
 
 The hub checks each value at start and refuses to start on a wrong one, naming the variable. `docker compose up -d`
 applies a change. The settings reach the web app as `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">` and
 `<meta name="fh-app-name">` in its page.
 
-Apple's CDN, not the iPhone, fetches the association file, over https, and follows no redirect: the hub answers the
+Only if you set `FH_APPLE_APP_IDS`: Apple's CDN, not the iPhone, fetches the association file, over https, and follows no redirect: the hub answers the
 exact path with `200` and `application/json` itself, and the edge must not redirect it either (a Cloudflare rule that
 redirects the host, or a proxy that adds a path). The Cache Rule above already covers `/.well-known/*`; if bot
 protection blocks Apple's fetcher, the WAF skip rule for `/.well-known/*` lets it through. Check with
@@ -360,8 +359,8 @@ the phones late.
 
 The app needs nothing else from the operator. Every hub serves `https://<host>/.well-known/family-hub`, a small public
 document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
-anyway, and the two app links), and accepts the app's own session header. People connect the app themselves, from the app (through `/connect-app`, for a person who already has an account), or through
-an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
+anyway, and the two app links), and accepts the app's own session header. People connect the app themselves: from the app, through the hub's
+`/connect-app` page in a system sheet (a person who already has an account), or with an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
 person who lost their passkeys (the person's AI connections stay, and the notice they see once afterwards lists them with
 «Отключить все»; while the link is pending, they see a read-only banner). Where you are signed in lists the app's sessions
 next to the browsers'.

@@ -360,3 +360,45 @@ func TestModuleWithLinks(t *testing.T) {
 	}
 	assert.Contains(t, rec.Body.String(), `<meta name="fh-app-scheme" content="familyhub" />`)
 }
+
+// TestConnectAppIsServedOnlyToItsOwnNavigations: /connect-app answers the document to a request that no other site
+// started (Sec-Fetch-Site none, same-origin or absent) and a small static page to the rest; /join and the other client
+// routes are not gated.
+func TestConnectAppIsServedOnlyToItsOwnNavigations(t *testing.T) {
+	h := engine(t, NewFS(testFS()))
+	get := func(path, site string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, site := range []string{"", "none", "same-origin"} {
+		rec := get("/connect-app", site)
+		assert.Equal(t, http.StatusOK, rec.Code, "site %q", site)
+		assert.Contains(t, rec.Body.String(), `<div id="root">`, "site %q", site)
+		assert.Contains(t, rec.Header().Get("Vary"), "Sec-Fetch-Site", "site %q", site)
+	}
+	for _, site := range []string{"cross-site", "same-site", "weird"} {
+		rec := get("/connect-app", site)
+		assert.Equal(t, http.StatusForbidden, rec.Code, "site %q", site)
+		assert.NotContains(t, rec.Body.String(), `<div id="root">`, "site %q", site)
+		assert.Contains(t, rec.Body.String(), "Start again in the app", "site %q", site)
+		assert.NotContains(t, rec.Body.String(), "<script", "site %q", site)
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"), "site %q", site)
+		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"), "site %q", site)
+		assert.Equal(t, CSP(), rec.Header().Get("Content-Security-Policy"), "site %q", site)
+		assert.Contains(t, rec.Header().Get("Vary"), "Sec-Fetch-Site", "site %q", site)
+		// A HEAD of it is refused alike, and the fragment-bearing link needs nothing from the server.
+		head := httptest.NewRequest(http.MethodHead, "/connect-app", nil)
+		head.Header.Set("Sec-Fetch-Site", site)
+		hr := httptest.NewRecorder()
+		h.ServeHTTP(hr, head)
+		assert.Equal(t, http.StatusForbidden, hr.Code, "HEAD, site %q", site)
+	}
+	for _, p := range []string{"/join", "/connect", "/login", "/"} {
+		assert.Equal(t, http.StatusOK, get(p, "cross-site").Code, "%s is open to a cross-site navigation", p)
+	}
+}

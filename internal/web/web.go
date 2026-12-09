@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -158,4 +160,42 @@ func publicFiles(fsys fs.FS) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// connectAppPath is the page the iPhone app opens in a system sheet (app connect).
+const connectAppPath = "/connect-app"
+
+// startAgain is what a cross-site navigation to /connect-app gets: no app, no script, no link.
+const startAgain = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+	`<meta name="color-scheme" content="light dark"><title>Family Hub</title></head><body style="font:17px system-ui,sans-serif;text-align:center;padding:20vh 24px 0">` +
+	`<h1 style="font-size:22px">Start again in the app</h1><p lang="ru">Начните заново в приложении.</p></body></html>`
+
+// connectAppGate serves /connect-app only to a request that no other site started: `Sec-Fetch-Site` is none (the
+// sheet's own first load, a link from Messages or Mail), same-origin, or absent (an old client). A page of another site
+// that navigates or redirects there sends cross-site (or same-site) and gets a small static page instead of the
+// document, so it cannot bounce a person's sheet to their real hub (docs/SECURITY.md, "App connect"). /join has no
+// such check: its fragment never reaches the server and invites are opened from anywhere. The answer varies by the
+// header, so no cache hands one answer to the other kind of request.
+func connectAppGate(c *gin.Context) {
+	if c.Request.URL.Path != connectAppPath {
+		return
+	}
+	c.Header("Vary", "Sec-Fetch-Site")
+	switch c.GetHeader("Sec-Fetch-Site") {
+	case "", "none", "same-origin":
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("Content-Security-Policy", CSP())
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("X-Frame-Options", "DENY")
+	c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte(startAgain))
+	c.Abort()
+}
+
+// RegisterRoutes puts connectAppGate in front of the routes of the SPA (the engine runs it for the routes added after
+// it; it looks at one path only) and then mounts them.
+func (rt *Routes) RegisterRoutes(r *gin.Engine) {
+	r.Use(connectAppGate)
+	rt.RouteRegistrar.RegisterRoutes(r)
 }

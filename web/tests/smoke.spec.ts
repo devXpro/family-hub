@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCards, openCard, useRealWebAuthn } from './helpers'
 
 // Smoke tests against the mock API: the first
@@ -712,84 +712,145 @@ async function hubKnowsTheApp(page: Page, tags: string) {
 
 const ALL_APP_TAGS = `<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-store-url" content="${APP_STORE}" /><meta name="fh-app-name" content="Family Hub AI" /><meta name="apple-itunes-app" content="app-id=1234567890" />`
 
-/** clipboardWrites records what the page copies, so a test can tell a tap that copies from one that must not. */
-async function recordClipboard(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __copied: string[] }
-    w.__copied = []
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (w.__copied.push(t), Promise.resolve()) } })
-  })
-  return () => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
-}
 
-test('app links: the scheme, the App Store page and the app’s name from the hub’s meta tags reach the join page', async ({ page }) => {
+const IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+
+/** An iPhone or iPad is offered the app; a desktop and Android are not (the passkeys page shows a desktop a QR code). */
+const onIPhone = (browser: Browser) => browser.newContext({ userAgent: IPHONE_UA, locale: 'ru-RU', timezoneId: 'Europe/Warsaw', baseURL: 'http://localhost:4175' })
+
+
+test('app links: the join page offers the app only on its done screen, on an iPhone, and the first screen has no app buttons', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
   const csp = await guardCSP(page)
-  const copied = await recordClipboard(page)
   await hubKnowsTheApp(page, ALL_APP_TAGS)
+  const navigations = await appNavigations(page)
+  await useRealWebAuthn(page)
   await open(page, '/join#t=member-ok', 'signed-out')
   await expect(page.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await expect(page.getByText(/вставьте её только в приложение/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Начать' }).click()
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Бабушка!' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
-  // The hint names the one app to paste the link into.
-  await expect(page.getByText(/скопируйте ссылку и вставьте её только в приложение Family Hub AI/)).toBeVisible()
-
-  // «Открыть в приложении» never copies: it only opens <scheme>://open?hub=…, which has no token. Copying is its own tap.
+  // «Открыть в приложении» only opens <scheme>://open?hub=…&kind=connect: the hub's address, no token, nothing copied.
   await page.getByRole('button', { name: 'Открыть в приложении' }).click()
-  expect(await copied()).toEqual([])
-  await expect(toast(page, 'Ссылка скопирована')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Копировать ссылку' }).click()
-  await expect(toast(page, 'Ссылка скопирована: вставляйте её только в приложение')).toHaveCount(1)
-  expect(await copied()).toEqual([`http://localhost:4175/join#t=member-ok`])
+  await expect
+    .poll(() => navigations.find((u) => u.startsWith('familyhub://')))
+    .toBe(`familyhub://open?hub=${encodeURIComponent('http://localhost:4175')}&kind=connect`)
   await csp.expectClean()
+  await context.close()
 })
 
-test('app links: the device-link sheet opens the app without copying, and a recovery link is never offered to it', async ({ page }) => {
+test('app links: a desktop is offered no app on the join page, and the passkeys page shows it a QR code', async ({ page, browser }) => {
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
+  await open(page, '/join#t=member-ok', 'signed-out')
+  await page.getByRole('button', { name: 'Начать' }).click()
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Бабушка!' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+
+  // A fresh browser context for the passkeys page: once the mock API's service worker controls a page, its later loads
+  // no longer pass through page.route, so the meta tags could not be added.
+  const fresh = await browser.newContext({ locale: 'ru-RU', timezoneId: 'Europe/Warsaw', baseURL: 'http://localhost:4175', viewport: { width: 1280, height: 860 } })
+  const passkeys = await fresh.newPage()
+  await useRealWebAuthn(passkeys)
+  await hubKnowsTheApp(passkeys, ALL_APP_TAGS)
+  await open(passkeys, '/account/passkeys')
+  await passkeys.getByRole('button', { name: 'Подключить приложение' }).click()
+  const sheet = passkeys.getByRole('dialog', { name: 'Подключить приложение' })
+  await expect(sheet.getByRole('img', { name: 'QR-код, который открывает приложение' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Готово' }).click()
+  await fresh.close()
+})
+
+test('app links: the passkeys page of an iPhone opens the app, and the device-link sheet has no app buttons', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
   const csp = await guardCSP(page)
   const auth = await useRealWebAuthn(page)
   await auth.addPasskey()
-  const copied = await recordClipboard(page)
   await hubKnowsTheApp(page, ALL_APP_TAGS)
+  const navigations = await appNavigations(page)
   await open(page, '/account/passkeys')
   await page.getByRole('button', { name: 'Подключить устройство' }).click()
   await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
   const sheet = page.getByRole('dialog', { name: 'Подключить устройство' })
   await expect(sheet.getByRole('img', { name: 'QR-код для устройства' })).toBeVisible()
-  await expect(sheet.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
-  await sheet.getByRole('button', { name: 'Открыть в приложении' }).click()
-  expect(await copied()).toEqual([])
+  await expect(sheet.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
+  await expect(sheet.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Готово' }).click()
 
-  // The recovery link's sheet (step-up window is open) offers no app button, whatever the hub says about the app.
+  await page.getByRole('button', { name: 'Подключить приложение' }).click()
+  await expect
+    .poll(() => navigations.find((u) => u.startsWith('familyhub://')))
+    .toBe(`familyhub://open?hub=${encodeURIComponent('http://localhost:4175')}&kind=connect`)
+
+  await csp.expectClean()
+  await context.close()
+})
+
+test('app links: the recovery link sheet has no app buttons, even on an iPhone', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await hubKnowsTheApp(page, ALL_APP_TAGS)
   await open(page, '/account')
   await page.getByRole('button', { name: /^Боб/ }).click()
   await page.getByRole('dialog', { name: 'Боб' }).getByRole('button', { name: 'Восстановить доступ' }).click()
   const recovery = page.getByRole('dialog', { name: 'Восстановить доступ' })
   await recovery.getByRole('button', { name: 'Создать новую ссылку' }).click()
+  await stepUpDialog(page).getByRole('button', { name: 'Подтвердить' }).click()
   await expect(recovery.getByRole('img', { name: 'QR-код ссылки восстановления' })).toBeVisible()
   await expect(recovery.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
-  await csp.expectClean()
+  await expect(recovery.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await context.close()
 })
 
-test('app links: the join page of a recovery link has no «Открыть в приложении», only the App Store page', async ({ page }) => {
+test('app links: the join page of a recovery link has no app buttons, even on an iPhone', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
   await hubKnowsTheApp(page, ALL_APP_TAGS)
   await open(page, '/join#t=recovery-ok', 'signed-out')
   await expect(page.getByRole('heading', { name: 'Восстановление доступа' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Копировать ссылку' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveAttribute('href', APP_STORE)
+  await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await context.close()
 })
 
-test('app links: a TestFlight-only app passes the scheme alone, and a scheme that is no custom one is ignored', async ({ page }) => {
+test('app links: a TestFlight-only app passes the scheme alone, and a scheme that is no custom one is ignored', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
+  await useRealWebAuthn(page)
   await hubKnowsTheApp(page, '<meta name="fh-app-scheme" content="familyhub" />')
   await open(page, '/join#t=member-ok', 'signed-out')
+  await page.getByRole('button', { name: 'Начать' }).click()
+  await page.getByRole('button', { name: 'Дальше' }).click()
+  await page.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(page.getByRole('heading', { name: 'Готово, Бабушка!' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Открыть в приложении' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
 
-  const other = await page.context().newPage()
+  const other = await context.newPage()
+  await useRealWebAuthn(other)
   await hubKnowsTheApp(other, '<meta name="fh-app-scheme" content="https" />')
   await open(other, '/join#t=member-ok', 'signed-out')
-  await expect(other.getByRole('heading', { name: 'Вас зовут в семью «Наша семья»' })).toBeVisible()
+  await other.getByRole('button', { name: 'Начать' }).click()
+  await other.getByRole('button', { name: 'Дальше' }).click()
+  await other.getByRole('button', { name: 'Создать ключ' }).click()
+  await expect(other.getByRole('heading', { name: 'Готово, Бабушка!' })).toBeVisible()
   await expect(other.getByRole('button', { name: 'Открыть в приложении' })).toHaveCount(0)
   await expect(other.getByRole('link', { name: 'Скачать в App Store' })).toHaveCount(0)
+  await context.close()
 })
 
 test('the owner sets a service up: a refused password, then a good one', async ({ page }) => {
