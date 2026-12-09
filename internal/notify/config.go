@@ -1,0 +1,91 @@
+package notify
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+// Defaults of FH_PUSH_RELAY and FH_APP_BUNDLES (docs/PUSH.md, "Configuration").
+const (
+	DefaultRelay   = "https://push.devxpro.net"
+	DefaultBundles = "ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"
+	// RelayOff in FH_PUSH_RELAY turns pushes off.
+	RelayOff = "off"
+)
+
+// Platforms of a device.
+const (
+	PlatformIOS     = "ios"
+	PlatformWatchOS = "watchos"
+)
+
+// Config is the hub's push setting: FH_PUSH_RELAY and FH_APP_BUNDLES, checked.
+type Config struct {
+	// Relay is the push relay's base URL without a trailing slash; empty: pushes are off.
+	Relay string
+	// Bundles maps a platform (PlatformIOS, PlatformWatchOS) to the bundle id whose devices may register.
+	Bundles map[string]string
+}
+
+// On reports whether the hub sends pushes.
+func (c Config) On() bool { return c.Relay != "" }
+
+var bundlePattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+
+// maxBundle bounds a bundle id: Apple's own limit is 155 characters.
+const maxBundle = 155
+
+// ParseConfig reads FH_PUSH_RELAY (relay: an https base URL, http only for localhost, or RelayOff) and FH_APP_BUNDLES
+// (bundles: platform:bundle pairs separated by ",", each platform at most once). A hub that sends needs at least one
+// bundle.
+func ParseConfig(relay, bundles string) (Config, error) {
+	var c Config
+	relay = strings.TrimSpace(relay)
+	if relay != RelayOff {
+		u, err := url.Parse(relay)
+		local := err == nil && isLocalhost(u.Hostname())
+		switch {
+		case err != nil || u.Host == "" || u.Opaque != "":
+			return Config{}, fmt.Errorf("PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
+		case u.User != nil || u.RawQuery != "" || u.Fragment != "":
+			return Config{}, fmt.Errorf("PUSH_RELAY %q must be a base URL without credentials, query or fragment", relay)
+		case u.Scheme != "https" && (u.Scheme != "http" || !local):
+			return Config{}, fmt.Errorf("PUSH_RELAY %q must use https", relay)
+		}
+		c.Relay = strings.TrimSuffix(relay, "/")
+	}
+	c.Bundles = map[string]string{}
+	for _, raw := range strings.Split(bundles, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		platform, bundle, ok := strings.Cut(raw, ":")
+		platform, bundle = strings.TrimSpace(platform), strings.TrimSpace(bundle)
+		switch {
+		case !ok || platform != PlatformIOS && platform != PlatformWatchOS:
+			return Config{}, fmt.Errorf("APP_BUNDLES has %q, which is not ios:<bundle> or watchos:<bundle>", raw)
+		case len(bundle) > maxBundle || !bundlePattern.MatchString(bundle):
+			return Config{}, fmt.Errorf("APP_BUNDLES has the bundle %q, which is not a reverse-DNS bundle id", bundle)
+		case c.Bundles[platform] != "":
+			return Config{}, fmt.Errorf("APP_BUNDLES names the platform %s twice", platform)
+		}
+		c.Bundles[platform] = bundle
+	}
+	if c.On() && len(c.Bundles) == 0 {
+		return Config{}, fmt.Errorf("APP_BUNDLES is empty, so no device could register; set it or PUSH_RELAY=%s",
+			RelayOff)
+	}
+	return c, nil
+}
+
+func isLocalhost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
