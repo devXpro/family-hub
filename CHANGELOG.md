@@ -25,7 +25,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
     rules of an item, the module switched on and visible, an active person of the account, the person's switch, 12
     calls and 30 alerts per person per module and 600 items per module in 10 minutes), seals it for each device of the
     person (ChaCha20-Poly1305 with the device's key) and sends it through the push relay, signed with the hub's own
-    `data/hub/keys/push-relay.key`. Every item gets one result (`POST /hub/v1/notify/result`, scope `notify`), retried
+    `data/hub/keys/push-relay.key`. Every item gets a result (`POST /hub/v1/notify/result`, scope `notify`), retried
     for a day.
   - The app's device API: `PUT/GET/PATCH/DELETE /api/me/devices[/{device}]` (registering only from the app's own
     session; 8 devices per person; the seal key stored sealed with `settings.key`, the device's secret as SHA-256),
@@ -38,6 +38,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Settings `FH_PUSH_RELAY` (default `https://push.devxpro.net`, or `off`) and `FH_APP_BUNDLES`; the discovery
     document says `"push": true|false`.
   - New collections `notify_devices`, `notify_switches` and `notify_items`, made at the start.
+  - Hardened after a security review: the intake is bounded per module (at most 100 items at once, then 60 a minute,
+    only those acknowledged; no polling past 500 open items); each module's results go through a loop of its own
+    (5 s each) and the modules take turns in the due queue; texts are cleaned of control and format characters; the
+    payload is encoded without HTML escaping, so every item within the contract fits the push; devices register only
+    for an environment the relay serves (`GET /v1/info`, 409 `env_unsupported`), and the relay's `refused` pauses only
+    that environment; a token registered by another person's device only clears that token on the older device; the
+    8-device limit holds under parallel registrations (a slot per device); alerts carry a collapse id and `t0`, every
+    push an apns-id per notification and device (delivery is at least once, devices deduplicate by `id`); the call
+    capabilities have a key of their own, `data/hub/keys/call-cap.key`; devices of a deleted passkey are dropped
+    within a minute; the switches, the module and the membership are checked at every round; at most 10 urgent alerts
+    per person per module an hour; a call request with a valid capability is never rate-limited, and the address
+    table makes room instead of refusing; `FH_PUSH_RELAY` with a path is refused at the start.
 
 ## [1.7.0] - 2026-12-09
 
