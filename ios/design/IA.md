@@ -43,7 +43,7 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
   names and wording (§9.2), and **G2's final names win**.
 - RU is quoted where a screen's look depends on it (RU is the design's default language); EN is in the key files.
 - Made-up people and places only: Alice (owner), Bella and Carlos (members), Dana (superadmin), the Rivera family,
-  `hub.example.org` (a hub built into the app), `demo.example.net` (any other hub).
+  `hub.example.org`, `demo.example.net`, `family.example.com` (hubs; none is built into the app).
 
 ## 1. Native patterns
 
@@ -127,8 +127,8 @@ app goes straight to the system prompt: a custom sheet in front of Face ID is no
 
 1. The call answers `403 step_up_required`.
 2. `POST /api/auth/stepup/begin` → the options.
-3. The ceremony (O8): the built-in domain's own origin: the system passkey sheet; any other hub: Face ID, with `stepup.text` (filled
-   with the action's `stepup.action.*` words) as the reason shown with the passcode fallback.
+3. The ceremony (O8): Face ID with the app's key, with `stepup.text` (filled with the action's `stepup.action.*` words)
+   as the reason shown with the passcode fallback.
 4. `POST /api/auth/stepup/finish {credential}` → the original call once more.
 
 Cancel drops the action silently (a switch flips back). A failed ceremony shows `stepup.failed` as an alert. On the
@@ -161,15 +161,16 @@ filled in) in the in-app browser, so the ChatGPT or Claude app cannot take the p
 
 The app keeps a list of hubs (address, name, the sign-in path, the session), one active. Each hub has its own session,
 caches, tab stacks and badges; switching (S1) swaps all of them. One person per hub on this iPhone. The hub's address
-is never typed: it arrives with a link (O3).
+arrives with a link (O3) or is typed once (O1a).
 
 ## 2. The tree
 
 ```
 ONBOARDING (no hub, or a link opened)                          full screen
-├─ O1 Welcome ─ «Сканировать QR» (O2) · «У меня уже есть вход» (built-in hubs, hubs found in the iCloud Keychain)
+├─ O1 Welcome ─ «Сканировать QR» (O2) · «У меня уже есть вход» (O1a) · «Ваши хабы» (keys found in the iCloud Keychain)
+├─ O1a Hub address ─ typed → discovery → O7 (Face ID with this iPhone's key, or «Войти через сайт хаба»)
 ├─ O2b Paste the link ─ after `familyhub://open?hub=…` (no token in it): a paste control → O3
-├─ O3 Link check ─ any /join link (universal link, QR, paste) → discovery → token info → O4 / O5 / O6
+├─ O3 Link check ─ any /join link (QR, paste) → discovery → the hub's page in the sheet (app connect) or O4 / O5 / O6
 ├─ O4 Join (invite: member, owner, co-owner) ─ welcome → name → family → passkey → done
 ├─ O5 Device link ─ welcome → passkey → done
 ├─ O6 Recovery ─ welcome (consequences) → passkey → done → O10
@@ -211,17 +212,17 @@ Depth: the deepest page is three levels below a tab root (Семья › Клю�
 
 ### 3.1 Entry points
 
-The app learns a hub's address only from a link. Every one-time link (an invite, a device link, a recovery link) is
+The app learns a hub's address from a link or from the address the person types (O1a); no domain is built into the
+app, and it has no universal links. Every one-time link (an invite, a device link, a recovery link) is
 the same web link, `https://<hub>/join#t=<token>`; the kind comes from `POST /api/auth/token` (N "One-time links").
 One parser (K2, N "One parser in the app") turns every entry point into a `HubLink`:
 
 | Entry point | Shape | Gives | Where it comes from |
 |---|---|---|---|
-| Universal link (built-in domains only) | `https://hub.example.org/join#t=<token>` | origin + token | an invite, device or recovery link opened from a message; the hub's AASA claims `/join` only (no other path, `/connect` included) |
 | QR code (O2) | exactly the web link, byte mode | origin + token | the invite sheet, «Подключить устройство», «Восстановить доступ» |
 | Paste (O2b) | the web link, from the clipboard through a paste control | origin + token | «Открыть в приложении» on a hub's page copied it |
-| `familyhub://` link | `familyhub://open?hub=<percent-encoded origin>[&kind=invite\|device\|recovery]` | origin + a kind hint, **never a token** (a `t` parameter is ignored) | «Открыть в приложении» on any hub's `/join` or device-link page (G2, H1): it copies the web link, then opens this |
-| Built-in hubs | their addresses are in the app | origin | O1 «У меня уже есть вход» |
+| `familyhub://` link | `familyhub://open?hub=<percent-encoded origin>[&kind=invite\|device\|recovery\|connect]` | origin + a kind hint, **never a token** (a `t` parameter is ignored) | `kind=connect`: «Открыть в приложении» on a hub's `/join` done screen and «Подключить приложение» on its Passkeys page (app connect) → O1a prefilled; the other kinds: older hubs' pages, which copied the web link first → O2b |
+| The typed address | `family.example.com` | origin | O1 «У меня уже есть вход» → O1a |
 | Hubs found in the iCloud Keychain | the app-held keys of other hubs, synced from another iPhone with the same Apple ID (K2: each key item keeps its RP ID and origin) | origin | O1 «Ваши хабы» |
 
 The parser accepts only these: `https`, no userinfo, path exactly `/join`, a fragment whose `&`-separated pairs hold `t`
@@ -229,8 +230,18 @@ with 43 base64url characters; or the app's own scheme with `open`, an `https` or
 of the three. Anything else is refused (`ios.scan.not_hub` in the scanner, `ios.paste.not_link` after a paste). A
 `/setup#t=` link is never handled by the app (O9).
 
-On a built-in domain, a universal link opens the app directly and nothing needs pasting. On every other hub, linking on
-the same iPhone is: tap «Открыть в приложении» on the hub's page → the app opens on O2b → tap «Вставить».
+**App connect** (`gatekeeper.app_connect` in discovery; APPCONNECT.md). Every way in for such a hub goes through the
+hub's own page in the system sheet (`ASWebAuthenticationSession`, not ephemeral, so Safari's sign-in is reused): the
+person signs in there with their own passkey, confirms, and a one-time code comes back through
+`familyhub://connect?code=…&state=…`, worthless without the app run's PKCE verifier. The app exchanges it for a device
+link and redeems it with a new key of its own, without a Face ID prompt of its own for that one registration (the page
+just checked the person's passkey); every later use of the key asks for Face ID. A scanned or pasted `/join` link opens
+the sheet on `/join#t=…&c=…&s=…` instead of O4–O6; O7 for a hub whose key is not on this iPhone opens it on
+`/connect-app#c=…&s=…` («Войти через сайт хаба»). Cancel on the page or closing the sheet goes back quietly; an expired
+or used code (or a callback that is not this attempt's) says `ios.connect.start_again`.
+
+A hub without `app_connect` (an older server) keeps the earlier paths: QR codes, paste after
+`familyhub://open?…&kind=…` (O2b), the native screens O4–O6.
 
 A link opened while the app runs is handled at once:
 
@@ -258,11 +269,30 @@ A link opened while the app runs is handled at once:
 | Text | callout, secondary | `ios.welcome.text` |
 | «Сканировать QR» | filled button → O2 | `ios.scan.title` |
 | «Вставить» | the system paste control (`PasteButton`, its own label, no paste prompt), for a link copied on a hub's page → O3 with the pasted link; a wrong paste says `ios.paste.not_link` | (system label), `ios.paste.not_link` |
-| «У меня уже есть вход» | plain button → a dialog listing the built-in hubs by name; picking one → O7 for it | `ios.welcome.signin` |
+| «У меня уже есть вход» | plain button → O1a (the typed address) | `ios.welcome.signin` |
 | «Ваши хабы» | a section, only when the iCloud Keychain holds app-held keys: one row per hub (name, address) → O7 for it | `ios.welcome.found` |
 | Footnote | "a link someone sent you? Just tap it" | `ios.welcome.footnote` |
 
 States: none of its own (it calls nothing until a hub is picked). After «Добавить хаб» (S2) it shows a close button.
+
+### O1a Hub address
+
+- **Web:** none. **Who:** a person who already uses a hub (on the web, or on another iPhone) and has no link at hand;
+  also `familyhub://open?hub=…&kind=connect`, which opens it prefilled with that hub. **Form:** a pushed step of O1.
+
+| Part | Native | Copy keys |
+|---|---|---|
+| Globe in its halo | `Halo`, 72 pt | |
+| Title, text | «Адрес хаба»; «Адрес, по которому вы открываете хаб в браузере.» | `ios.address.title`, `ios.address.text` |
+| Field | placeholder `family.example.com` (not translated), URL keyboard, no capitalisation or autocorrection, return key «Go», focused on appear | `ios.address.field` (its label) |
+| «Продолжить» | filled button, off while the field is blank; the return key does the same | `ios.address.continue` |
+| Refused | red text under the field | `ios.address.refused` |
+
+The field is read by `HubAddress.read`: trimmed; a `/join` link is handled as O1's paste control handles it; otherwise
+`https://` is prepended when no scheme is given, only `https` is taken (`http://`, `familyhub://` and any other scheme
+are refused), path, query and fragment are dropped, and the rest must pass `HubOrigin` (lowercase, `:443` dropped,
+another port kept, no IP, no single label, no user info). A non-ASCII host is taken in the punycode Foundation gives it.
+A valid address → O7 for that origin (discovery and its states as always). Nothing is saved until a sign-in succeeds.
 
 ### O2 Scan QR
 
@@ -283,9 +313,9 @@ button. Usage string: `NSCameraUsageDescription` = `ios.permission.camera`.
 
 ### O2b Paste the link
 
-- **Web:** the other half of «Открыть в приложении» (G2's `appLinks`): the page copied `https://<hub>/join#t=<token>`
-  and opened `familyhub://open?hub=<hub>&kind=<kind>`. **Who:** anyone linking on the same iPhone to a hub that is not
-  built in. **Form:** full screen (a step of the onboarding flow; a close button back to where the person was).
+- **Web:** the other half of an older hub's «Открыть в приложении» (G2's `appLinks`, before app connect): the page
+  copied `https://<hub>/join#t=<token>` and opened `familyhub://open?hub=<hub>&kind=<kind>`. **Who:** anyone linking
+  on the same iPhone to a hub without `app_connect`. **Form:** full screen (a step of the onboarding flow; a close button back to where the person was).
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
@@ -348,7 +378,7 @@ where they are joining.
 | welcome | `Halo` + app icon; title; text; «Начать» | | `onboarding.welcome.{member,owner,co_owner}.title`, `….text`, `onboarding.start` |
 | name | title, text, one field (1–40 characters, `.givenName` content type), «Далее» | | `onboarding.name.title`, `onboarding.name.text`, `onboarding.name.label`, `onboarding.name.placeholder`, `common.next`, `form.required`, `form.maxLength` |
 | family | title, text, one field, the preview line under it | | `onboarding.family.title`, `onboarding.family.text`, `onboarding.family.label`, `onboarding.family.placeholder`, `onboarding.family.preview` |
-| passkey | the Face ID glyph in its halo, title, text, the passkey button | `POST /api/auth/register/begin {"token", "name", "account_name"?}` → `{"options"}` → the ceremony (O8) → `POST /api/auth/register/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` | `onboarding.passkey.title.{faceid,touchid,passkey}`, `onboarding.passkey.text` (built-in path) or `ios.onboarding.passkey.text.app` (app-held key), `onboarding.passkey.button` |
+| passkey | the Face ID glyph in its halo, title, text, the passkey button | `POST /api/auth/register/begin {"token", "name", "account_name"?}` → `{"options"}` → the ceremony (O8) → `POST /api/auth/register/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` | `onboarding.passkey.title.{faceid,touchid,passkey}`, `ios.onboarding.passkey.text.app`, `onboarding.passkey.button` |
 | done | `SuccessCheck` in a green halo, title, text, «Открыть сервисы» → C1 | | `onboarding.done.title`, `onboarding.done.{member,owner,co_owner}`, `onboarding.done.button` |
 
 Passkey step notes (as the web, and N "What a native client must handle"): cancelled → `onboarding.passkey.cancelled`;
@@ -372,9 +402,8 @@ would cover the step); the family field does the same.
 | done | check, title, text, «Открыть сервисы» | | `onboarding.done.title`, `onboarding.done.device` (G2), `onboarding.done.button` |
 
 States as O3 and O4. `404` at finish: the link was used meanwhile, withdrawn, or the person left the family → the
-dead-link state. The new passkey is named «Family Hub AI» on the app-held path (its AAGUID) and after the platform on
-the built-in path. A device link for a built-in hub works the same way (the system sheet saves a new passkey into
-Passwords); O1's «У меня уже есть вход» is the shorter path there when the person's passkey is already synced.
+dead-link state. The new key is named «Family Hub AI» (its AAGUID). On a hub with `app_connect`, O3–O6 are the
+hub's own pages in the sheet instead (§3.1).
 
 ### O6 Recovery (redeeming «Восстановить доступ»)
 
@@ -394,8 +423,9 @@ makes a new key and deletes the old one only after the finish succeeded (N "Regi
 
 ### O7 Sign in
 
-- **Web:** `/login?next=` (`LoginPage.tsx`, `SignIn.tsx`). **Who:** a person with a passkey for the hub (built-in path)
-  or the app's key for it (any other hub). **Form:** full screen, centred column (360 pt wide on the web).
+- **Web:** `/login?next=` (`LoginPage.tsx`, `SignIn.tsx`). **Who:** a person with the app's key for the hub on this
+  iPhone; or, on a hub with `app_connect`, a person whose key is not on this iPhone (from O1a, «Добавить хаб», or the
+  signed-out active hub, G5). **Form:** full screen, centred column (360 pt wide on the web).
 
 | Part | Native | Calls | Copy keys |
 |---|---|---|---|
@@ -405,6 +435,7 @@ makes a new key and deletes the old one only after the finish succeeded (N "Regi
 | Subtitle | by the device's biometry | | `login.subtitle.{faceid,touchid,passkey}` |
 | «Войти» | the passkey button | `POST /api/auth/login/begin {}` → `{"options"}` (no `allowCredentials`: discoverable) → the ceremony (O8) → `POST /api/auth/login/finish {"credential", "session_transport": "header"}` → `200 {"person", "account", "session"}` → `GET /api/me` | `login.button`, `login.waiting` (while waiting) |
 | Footnote | grey; replaced by the state's words | | `login.footnote` |
+| «Войти через сайт хаба» | instead of «Войти» and the footnote when the hub offers `app_connect` and this iPhone holds no key for it (`knownHubs`); the subtitle becomes `ios.login.site.text` | the sheet on `/connect-app` (§3.1) → `POST /api/auth/app-connect/token {"code", "verifier"}` → `{"token"}` → `POST /api/auth/token` → `register/begin` → the app's key (no prompt) → `register/finish` (header transport) | `ios.login.site`, `ios.login.site.text` |
 | «Другой хаб» | plain button, only when other hubs are saved → S1's list as a dialog | | `ios.login.other_hub` |
 
 | State | Footnote | Copy keys |
@@ -413,33 +444,30 @@ makes a new key and deletes the old one only after the finish succeeded (N "Regi
 | refused (`invalid`, `forbidden`, `not_found`, `no_session`) | red | `login.failed` |
 | access ended (`403 access_ended`) | red | `login.ended` |
 | rate-limited (`429`) | red; the button off for `Retry-After` (60 s without one) | `error.rate_limited` |
-| no key for this hub on this iPhone (app-held path: the key item is gone) | red; no ceremony | `ios.login.no_key` |
+| no key for this hub on this iPhone (the key item is gone; a hub without `app_connect`) | red; no ceremony | `ios.login.no_key` |
+| app connect did not finish (the code expired or was used, a foreign callback) | red | `ios.connect.start_again` |
 | other error | red, its words | `error.<code>` |
 | hub unreachable | G3 | |
 
 After sign-in: back to where the person was (the web's `next`), else C1. When `GET /api/me` carries
 `recovery_notice`, O10 follows.
 
-### O8 The two sign-in paths (the Face ID step)
+### O8 The Face ID step
 
-Picked from the hub's verified origin (discovery's `public_url`, which must equal the link's origin) together with
-discovery's `gatekeeper.rp_id`: the platform API only when the origin is exactly `https://<built-in domain>` (no other
-port) **and** `rp_id` is that same host; every other hub, including one whose `rp_id` merely names a built-in domain,
-uses the app's own key. Discovery itself refuses (not a hub) a document whose `rp_id` is neither the host of `public_url`
-nor a parent domain of it at a label boundary. A hub's own declaration never picks the platform path: the system's
-passkeys of a domain must only be asked for by that domain's own origin.
-Both show only the system's own UI; there is no web sheet anywhere. Both send the same credential JSON to the same
-endpoints with `"session_transport": "header"` (N "The app authenticator").
+Every hub signs in with the app's own key (no domain is built into the app, so the Passwords app's passkeys are never
+asked for). Discovery refuses (not a hub) a document whose `rp_id` is neither the host of `public_url` nor a parent
+domain of it at a label boundary. Only the system's own UI shows; the credential JSON goes to the hub's endpoints with
+`"session_transport": "header"` (N "The app authenticator").
 
-| | Built-in domain (`hub.example.org`) | Any other hub (`demo.example.net`) |
-|---|---|---|
-| Authenticator | the person's passkey in the Passwords app (iCloud Keychain), the same as on the website | a P-256 key per (RP ID, person), made and kept by the app in the iCloud Keychain (synchronizable), acting as a WebAuthn authenticator with "none" attestation, BE = BS = 0, sign count 0, the app's AAGUID (K2, N "The app authenticator") |
-| What the person sees | the system passkey sheet («Войти с помощью ключа входа…», Face ID) | Face ID (device-owner authentication, passcode fallback) before every signature; the reason string is the screen's own text |
-| Registration (O4, O5, O6, F5 «Добавить ключ входа») | `ASAuthorizationPlatformPublicKeyCredentialProvider` registration; the new passkey lands in Passwords | Face ID, then the app makes the key and answers the registration options itself; it refuses when `excludeCredentials` lists its key ("already connected") |
-| Login (O7) | discoverable assertion | Face ID, then the app signs the challenge for this hub's origin only; with keys of several people for one hub it asks which person |
-| Step-up (G7) | assertion | Face ID, then the app signs if `allowCredentials` lists its key |
-| Name in Ключи входа | after the platform ("iPhone") | «Family Hub AI» (the passkey row's `app` field) |
-| Leaves this iPhone | never (Passwords owns it) | stays in the iCloud Keychain when the hub is removed from the app (S3); deleted after «Удалить всё» (F13), after the app's passkey is deleted on the hub (F6), and replaced at a recovery (O6) |
+| | The app's key |
+|---|---|
+| Authenticator | a P-256 key per (RP ID, person), made and kept by the app in the iCloud Keychain (synchronizable), acting as a WebAuthn authenticator with "none" attestation, BE = BS = 0, sign count 0, the app's AAGUID (K2, N "The app authenticator") |
+| What the person sees | Face ID (device-owner authentication, passcode fallback) before every signature; the reason string is the screen's own text |
+| Registration (O4, O5, O6, F5 «Добавить ключ входа») | Face ID, then the app makes the key and answers the registration options itself; it refuses when `excludeCredentials` lists its key ("already connected"). The one exception: the device link app connect made registers without a prompt of its own (§3.1) |
+| Login (O7) | Face ID, then the app signs the challenge for this hub's origin only; with keys of several people for one hub it asks which person |
+| Step-up (G7) | Face ID, then the app signs if `allowCredentials` lists its key |
+| Name in Ключи входа | «Family Hub AI» (the passkey row's `app` field) |
+| Leaves this iPhone | stays in the iCloud Keychain when the hub is removed from the app (S3); deleted after «Удалить всё» (F13), after the app's passkey is deleted on the hub (F6), and replaced at a recovery (O6) |
 
 Errors of the ceremony map as the web's `ceremonyError`: the person cancelled → "cancelled"; a key already exists →
 "exists"; anything else → "failed".
@@ -657,8 +685,8 @@ the family, or is not an owner on the admin route) → `error.not_found`, the sh
 «Подключить устройство» and Ожидают подключения appear only with discovery's `device_links`. «Выйти на других
 устройствах» is not here any more: it lives in F8 (G2 moves it there on the web too).
 
-On the app-held path, «Добавить ключ входа» on this iPhone answers `passkeys.exists` (the app holds one key per hub); it
-is for adding a Passwords passkey on a built-in hub, and the web uses it for other devices.
+«Добавить ключ входа» on this iPhone answers `passkeys.exists` (the app holds one key per hub); the web uses it for
+other devices.
 
 States: loading (2 redacted rows), error (`ErrorState` + «Повторить»), offline.
 
@@ -779,7 +807,7 @@ link, recovery, session end) get `audit.action.*` keys from G2.
 | Хабы на этом iPhone | one row per saved hub: app-icon tile, name, address; a checkmark on the active one; a hub without a session says «Вход не выполнен» | | `ios.hub.hubs`, `ios.hub.signed_out` |
 | Хабы на этом iPhone | tap another hub | switch: the tabs, stacks, caches and badges of that hub; its O7 if it has no session | | |
 | Хабы на этом iPhone | swipe left → «Убрать» | → S3 | | `ios.hub.remove` |
-| Хабы на этом iPhone | «Добавить хаб» | accent row → O1 as a sheet (scan, built-in hubs, keys found) | | `ios.hub.add` |
+| Хабы на этом iPhone | «Добавить хаб» | accent row → O1 as a sheet (scan, the typed address, keys found) | | `ios.hub.add` |
 | footer | | | | `ios.hub.footer` |
 
 Sign out of the active hub is F1's «Выйти» (one home per function).
@@ -1010,7 +1038,7 @@ and when a saved hub becomes active or the app comes to the foreground after a w
 | `version` | S1, G4's text; shown, never compared |
 | `api_level`, `gatekeeper.native_level` | the level rules below; the app has a minimum and a maximum for each (`1` and `1` in the first release) |
 | `gatekeeper.public_url` | the origin: a link's origin must equal it (O3); the app authenticator's `clientDataJSON` origin; the saved address |
-| `gatekeeper.rp_id` | the WebAuthn RP ID: must be the `public_url` host or a parent domain of it (else not a hub); the platform passkey API only when `public_url` is exactly `https://<built-in domain>` and `rp_id` is that host, else the app's key (O8) |
+| `gatekeeper.rp_id` | the WebAuthn RP ID: must be the `public_url` host or a parent domain of it (else not a hub); the app's key is made and used for it (O8) |
 | `gatekeeper.csrf_header` | the header sent with `1` on every write |
 | `gatekeeper.session_scheme` | `Session` in `Authorization` |
 | `gatekeeper.native_sessions` | `false` → G4c |
@@ -1034,6 +1062,15 @@ come in L2.
 | `ios.welcome.signin` | I already have an account | У меня уже есть вход |
 | `ios.welcome.found` | Your hubs | Ваши хабы |
 | `ios.welcome.footnote` | Got a link in a message? Just tap it. | Ссылку прислали в сообщении? Просто нажмите на неё. |
+| `ios.address.title` | Your hub's address | Адрес хаба |
+| `ios.address.text` | The address you open your hub at in a browser. | Адрес, по которому вы открываете хаб в браузере. |
+| `ios.address.field` | Hub address | Адрес хаба |
+| `ios.address.continue` | Continue | Продолжить |
+| `ios.address.refused` | That doesn't look like a hub address. Type it the way you open it in a browser, for example family.example.com. | Это не похоже на адрес хаба. Введите его так, как открываете в браузере, например family.example.com. |
+| `ios.login.site` | Sign in through the hub's website | Войти через сайт хаба |
+| `ios.login.site.text` | The hub's website opens here. Sign in there with your passkey and confirm, and this iPhone gets its own key for the hub. | Здесь откроется сайт хаба. Войдите там своим ключом входа и подтвердите подключение, и этот iPhone получит собственный ключ для хаба. |
+| `ios.connect.failed.title` | Not connected | Не подключено |
+| `ios.connect.start_again` | The connection didn't finish in time. Start again. | Подключение не завершилось вовремя. Начните заново. |
 | `ios.scan.title` | Scan QR Code | Сканировать QR |
 | `ios.scan.hint` | Point the camera at the QR code on the hub's page. | Наведите камеру на QR-код на странице хаба. |
 | `ios.scan.not_hub` | This QR code isn't a Family Hub link. | Этот QR-код — не ссылка Family Hub. |
@@ -1134,8 +1171,8 @@ These texts are the same on the web and in the app, so they belong to the gateke
   the person's sheet (F3). G2 rewords it for the web; the app uses G2's text.
 - `language.footer` («Только в этом браузере.») is not used: the app uses `ios.language.footer`.
 - `login.footnote` and `stepup.text` name "Face ID or Touch ID" — true on an iPhone too; kept as they are.
-- `onboarding.passkey.text` (the passkey in the iCloud Keychain) is right for the built-in path only; the app-held path
-  uses `ios.onboarding.passkey.text.app`.
+- `onboarding.passkey.text` (the passkey in the iCloud Keychain) is not used: the app's key has
+  `ios.onboarding.passkey.text.app`.
 
 ## 10. Coverage
 
@@ -1148,7 +1185,7 @@ Every route of `DESIGN.md` §2.2 and every route the web's router has (`gatekeep
 |---|---|---|---|---|---|
 | `/login?next=` | yes | yes | anyone | O7 (full screen); `next` = return to the same screen | §3 O7, G5 |
 | `/setup#t=` | yes | yes | the first superadmin | **web only**: Safari | §3 O9 |
-| `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2: the same path for every one-time link) | O3 → O4 / O5 / O6, reached by a universal link (built-in domains), the QR scanner or a paste (O2b) | §3 |
+| `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2: the same path for every one-time link) | O3 → the hub's page in the sheet (app connect) or O4 / O5 / O6, reached by the QR scanner or a paste (O2b, O1a) | §3 |
 | `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs inside the in-app browser of C4 | §3 O9, §4 C4 |
 | `/` | yes | yes (→ `/connect`) | everyone | C1 | §4 |
 | `/connect` | yes | yes | everyone | C1 | §4 C1 |
@@ -1294,18 +1331,22 @@ Decisions this file makes that the plan did not (each small; the coordinator may
 9. **A person sheet exists in the app without a permission catalog** (F3), to host «Восстановить доступ».
 10. **An "app too old" state** (G4b) besides "hub too old": a discovery level above the highest the app knows. Discovery
     has no field for it; NATIVE.md's levels grow only on a breaking change, so a higher level means this app may break.
-11. **O1 offers built-in hubs and hubs found in the iCloud Keychain** («У меня уже есть вход», «Ваши хабы»), so a
-    member of a built-in hub, or a person on a new iPhone, signs in without a link; and a paste control for a link
-    copied by hand.
+11. **O1 offers the typed address and hubs found in the iCloud Keychain** («У меня уже есть вход» → O1a, «Ваши хабы»),
+    so a person who uses the hub on the web, or a person on a new iPhone, signs in without a link; and a paste control
+    for a link copied by hand. (Built-in hubs were dropped: see 14.)
 12. **A setup link read by the scanner is handed to Safari unchanged** (O2, O9): the app never parses or keeps it.
 13. **On `401 no_session` the app signs in again at once** (one system prompt) and repeats the request (G5), and shows
     O7 only when that is cancelled or fails.
+14. **2026-12-09, owner: app connect through the hub's page for every hub; no built-in domain.** The app never lists or
+    knows a hub's address in advance (O1a, the typed address); a hub with `app_connect` connects the app through its
+    own page in the system sheet with the person's own passkey (§3.1, APPCONNECT.md); the associated domains,
+    universal links and the Passwords-passkey sign-in path are gone, and every hub signs in with the app's key (O8).
 
 Open:
 
 - **Q1 (with the owner, undecided; loud):** `/consent` runs in the in-app browser, which has no hub session, so the
-  person must sign in there with a passkey the browser can use. On a built-in domain that is the Passwords passkey. On
-  any other hub, a person who joined through the app has only the app's own key, which Safari and
+  person must sign in there with a passkey the browser can use. A person who joined through the app on an older hub
+  (without app connect) may have only the app's own key, which Safari and
   SFSafariViewController cannot use, so they cannot finish connecting ChatGPT or Claude (on the phone or on a
   computer). Options:
   - **recommended:** a one-time browser passkey through a device link opened in the in-app browser (C4's
@@ -1329,8 +1370,8 @@ Settled by `docs/NATIVE.md` and the coordinator (kept for the record):
 - **Q5 → PNG icons:** module icons are PNGs (`GET /api/account/icons`, `GET /api/account/icons/{id}?v=<hash>`); K4 is
   folded into K1 (the icons API and its cache) and A2 (the tile view).
 - **Q6 → F8:** «Выйти на других устройствах» lives in «Где выполнен вход» (G2 moves it on the web too).
-- **Q7 → `/join` only:** the AASA claims `/join` alone; `/connect` is not claimed, so a module's "connect it in the
-  Family Hub" link opens the website. Inside the app, `/connect#<id>` still maps to C2.
+- **Q7 → none any more:** the app has no associated domains (decision 14), so no AASA path opens it; a module's
+  "connect it in the Family Hub" link opens the website. Inside the app, `/connect#<id>` still maps to C2.
 - **Links:** every one-time link is `/join#t=`; `familyhub://open?hub=<origin>[&kind=…]` never carries a token (§3.1,
   O2b).
 

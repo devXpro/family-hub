@@ -2,7 +2,8 @@
 
 The native iPhone app of Family Hub: "Family Hub" under its icon ("Family Hub AI" in the App Store). SwiftUI with
 Liquid Glass, light and dark, iOS 26 or later, iPhone only, bundle `com.devxpro.familyhub`. One app works with any
-hub; it signs in two ways, picked by the hub's host (see [Built-in domains](#built-in-domains)).
+hub: nothing is built into it, and every hub signs in with a key the app keeps for it (see
+[Connecting a hub](#connecting-a-hub)).
 
 This folder is the entry point for everything iOS. Today the app has its foundation: onboarding and sign-in on both
 paths, links, the tab shell with placeholder tab roots, and the hub's settings. The screens of the three tabs come
@@ -17,7 +18,7 @@ next.
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
-| `signing/` | `AppStore.xcconfig`, `ExportOptions.plist` and the built-in domains' xcconfig files. No secrets |
+| `signing/` | `AppStore.xcconfig` and `ExportOptions.plist`. No secrets |
 | `store/` | The App Store listing per language and the review notes (not yet) |
 | `design/` | Design documents and `icon/` (the icon's source artwork in `icon/source/`) |
 
@@ -25,10 +26,10 @@ next.
 
 | Folder | What lives there |
 |---|---|
-| `App/` | The entry point (`onOpenURL`, universal links), `RootView` (O1, the active hub's state, the onboardings over the tabs), `BuiltInDomains`, `DebugLaunch` (the fake launch arguments) |
-| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the two Face ID paths behind one protocol), `Onboarding` (O2b–O7 flows), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
+| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
-| `UI/Onboarding/` | O1 welcome, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
+| `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
 | `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
@@ -46,8 +47,7 @@ let account = try await hub.call { try await $0.account() }
 let link = try await hub.call(stepUp: L.stepUpActionInvite) { try await $0.createInvite(request) }
 ```
 
-- `403 step_up_required` → the step-up ceremony (the system passkey sheet on a built-in domain, Face ID with the
-  app's key elsewhere), then the call once more. Concurrent calls share one ceremony.
+- `403 step_up_required` → the step-up ceremony (Face ID with the app's key), then the call once more. Concurrent calls share one ceremony.
 - `401 no_session` → sign in again with one prompt, then the call once more. When that is cancelled or fails, the
   hub's sign-in screen (O7) replaces the tabs with the capsule «Сеанс истёк — войдите снова».
 - Any other `HubError` is thrown to the caller: show it with `.errorAlert($error)` (the web's words, IA §8.1).
@@ -73,17 +73,24 @@ The `stepup.action.*` words are each package's own strings (`L` extensions in it
 
 A sheet closes when a link arrives: put `.closesOnLink($isPresented)` on the view that presents it.
 
-### Sign-in paths
+### Connecting a hub
 
-`AppModel.signInPath(origin:document:)` (HubKit's `SignInPath`, from the origin discovery verified and its `rp_id`)
-gives the platform's passkeys only for the exact pair of an origin `https://<built-in domain>` (default port) and an
-`rp_id` equal to that host; every other hub uses the app's own key, whatever its `rp_id` names. Discovery whose
-`rp_id` is neither the origin's host nor a parent domain of it is "not a hub" (HubKit's verdict). The app key's pending state follows the finish (NATIVE.md "Registration"): kept on success, deleted on a
-4xx refusal, left pending without an answer.
+Every hub signs in with the app's own key (HubKit's `AppAuthenticator`, Face ID before each use); no domain is built
+into the app, and it has no associated domains or universal links. The app key's pending state follows the finish
+(NATIVE.md "Registration"): kept on success, deleted on a 4xx refusal, left pending without an answer.
 
-A token link enters the app only from the app's own scanner, the system paste control (after
-`familyhub://open?hub=X`, only a link of X), or a universal link of a built-in domain; the pasted clipboard item is
-cleared once the link is used.
+A hub whose discovery says `gatekeeper.app_connect` is connected through its own page (`Model/AppConnectFlow.swift`;
+the contract is the gatekeeper's NATIVE.md "App connect" and IA §3.1): `ASWebAuthenticationSession` (behind the
+`WebSheet` protocol in `AppEnvironment`, not ephemeral, from the key window) opens `/connect-app#c=…&s=…` (O7's
+«Войти через сайт хаба», when this iPhone holds no key for the hub) or `/join#t=…&c=…&s=…` (a scanned or pasted
+one-time link). The callback `familyhub://connect?…` is parsed strictly and its state checked first; the code is
+exchanged with the PKCE verifier for a device link, which is redeemed with a new key registered without a prompt of
+its own (`.appConnectGrant`), then the hub is adopted as after a device link. A hub without `app_connect` keeps the
+earlier paths (QR, paste after an app link, O4–O6).
+
+A token link enters the app only from the app's own scanner or the system paste control (after
+`familyhub://open?hub=X`, only a link of X; also a link typed into O1a); the pasted clipboard item is cleared once the
+link is used. `familyhub://open?hub=X&kind=connect` opens O1a prefilled with X.
 
 ### Running on a fake hub
 
@@ -95,14 +102,15 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default            # A
 xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out         # O1, no saved hub
 xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeLink invite -fakeStep passkey
 xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeState hub-too-old
-xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub default -fakeOrigin https://family.example.com   # app-key path
+xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnect YES -screen signin   # «Войти через сайт хаба»
 ```
 
 `-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
 `-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
 `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
 `-fakeKnown YES`, `-fakeLatency <s>`, `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
-or the network goes after the tabs showed, and comes back), `-screen scan|builtin|family|hub|admin`, `-appearance light|dark`. Add
+or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 
@@ -167,30 +175,12 @@ swift test --package-path HubKit                    # HubKit's tests, on the Mac
 The tests run on any iPhone simulator with iOS 26 or later; `xcrun simctl list devices` shows the UDIDs. Use a
 simulator of its own for this project, so that test runs never disturb another one.
 
-## Built-in domains
+## No built-in domains
 
-Apple lets an app use the passkeys of the Passwords app only for the domains built into it: Associated Domains
-`webcredentials:` (and `applinks:` for universal links), fixed at build time, plus an `apple-app-site-association`
-file on each domain that names the app. A hub on a built-in domain signs in with the person's own passkey, as on the
-website; every other hub uses a key the app keeps for that hub.
-
-The real domains belong to whoever builds the app, so they are in no committed file:
-
-- `signing/Domains.example.xcconfig` (committed) sets `FH_BUILTIN_DOMAIN_1 = hub.example.org` and
-  `FH_BUILTIN_DOMAIN_2 = demo.example.net`. A build without a local file uses them.
-- `signing/Domains.xcconfig` (gitignored, local) overrides them. Copy the example there and put the real hosts in:
-  hosts only, lowercase, no scheme, port or path. Set both variables; leave `FH_BUILTIN_DOMAIN_2` empty for one
-  domain.
-- `signing/BuiltInDomains.xcconfig` (committed, the app target's xcconfig in `project.yml`) includes the two files
-  above and picks the entitlements file by the number of domains: `FamilyHub/FamilyHub-1.entitlements` or
-  `FamilyHub/FamilyHub-2.entitlements` (`CODE_SIGN_ENTITLEMENTS`). So an empty second slot leaves no
-  `webcredentials:` entry without a host.
-- The same hosts reach the app at runtime through the Info.plist key `FHBuiltInDomains` (an array; the empty second
-  slot arrives as `""` and `BuiltInDomains.hosts` drops it).
-
-`scripts/testflight.sh` prints the domains it builds with, checks them in the signed `.ipa` (the entitlement and
-`FHBuiltInDomains`), and refuses the example ones (`*.example.*`) for a real upload; `--dry-run` takes them and says
-so. A third domain needs a `FamilyHub-3.entitlements`, a third slot in the xcconfig files and in `project.yml`.
+The app has no entitlements file: no Associated Domains (`webcredentials:`, `applinks:`), no `FHBuiltInDomains`, and
+nothing to configure per build. `AppInfoTests` checks the Info.plist, and `scripts/testflight.sh` refuses an `.ipa`
+whose entitlements hold `com.apple.developer.associated-domains`. The bundle id in the developer portal keeps whatever
+capabilities it has: changing them invalidates every profile, and an unused capability does no harm.
 
 ## Languages
 
@@ -222,14 +212,14 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   longer fits.
 - The build number is the highest App Store Connect has seen + 1, written into `project.yml` (never committed by the
   script). The archive is refused if it has any warning.
-- The `.ipa` is checked before an upload: the distribution signature, the associated domains, no push or app groups,
+- The `.ipa` is checked before an upload: the distribution signature, no associated domains, no push or app groups,
   the `familyhub` URL scheme, iPhone only, the display name, `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage
   strings and the 14 languages.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
   and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.
-- The script adds the Associated Domains capability to the bundle id only when it is missing: Apple takes every add as
-  a change of the bundle id and invalidates all of its profiles.
+- The script never changes the bundle id's capabilities: Apple takes every change as a change of the bundle id and
+  invalidates all of its profiles.
 
 ## The app icon
 

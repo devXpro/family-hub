@@ -96,17 +96,17 @@ recover that person: absent is `.notAllowed`, `null` is `.allowed(nil)` (no live
 
 ## Sign-in and links
 
-The contract is the gatekeeper's `docs/NATIVE.md`: "The app authenticator", "Domains built into the app", "The test
-vector", "Links, QR codes and app links". `Sources/HubKit/Auth` signs in; `Sources/HubKit/Links` reads links. Neither
+The contract is the gatekeeper's `docs/NATIVE.md`: "The app authenticator", "The test vector", "Links, QR codes and
+app links". No domain is built into the app: every hub signs in with the app authenticator. `Sources/HubKit/Auth` signs in; `Sources/HubKit/Links` reads links. Neither
 does HTTP: a begin's `WebAuthnOptions` (from `HubAPI`) goes in, and the credential JSON for the matching finish comes
 out as `Data`.
 
-**`HubLink`** is the app's one link parser, for universal links (`init(url:appScheme:)`), QR codes and pasted text
+**`HubLink`** is the app's one link parser, for links the system hands over (`init(url:appScheme:)`), QR codes and pasted text
 (`init(parsing:appScheme:)`):
 
 - `https://<host>[:port]/join#…t=<token>` gives `.join(hub:token:)`: `https` only, no userinfo, the path exactly
   `/join`, `t` exactly once in the fragment with 43 base64url characters; a query is ignored.
-- `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery]` gives `.open(hub:kind:)` and **never a token**: a
+- `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery|connect]` gives `.open(hub:kind:)` and **never a token**: a
   `t`, any other parameter and the fragment are ignored. `hub` is `https://host[:port]` and nothing more.
 - Everything else throws `HubLink.ParseError`. Input must be visible ASCII, and the host follows `HubOrigin`'s rule
   (below). The hub comes back as the canonical `HubOrigin`; `HubLink.origin(_:)` applies the same rule to one origin
@@ -120,20 +120,7 @@ port of 1-65535 without a leading zero (`:443` is dropped); after it nothing, or
 stays its `xn--` text (the app shows and compares the ASCII form only, so a look-alike can't hide as the letters it
 imitates). `url` is built at construction, never force-unwrapped.
 
-**`SignInPath(origin:rpID:builtInDomains:)`** picks the path from the hub's verified `HubOrigin`, discovery's `rp_id` and
-the hosts the app passes in (its Info.plist `FHBuiltInDomains`). It is `.platformPasskeys(BuiltInRelyingParty)` only when
-the origin is exactly `https://<built-in domain>` (the default port) **and** `rp_id` is that host; every other hub,
-including one that merely declares a built-in domain as its RP ID, is `.appAuthenticator`. The `BuiltInRelyingParty`
-(`origin`, `rpID`) is made only by this check.
-
-**`PlatformPasskeys(_ relyingParty: BuiltInRelyingParty)`** (main actor) wraps `ASAuthorizationPlatformPublicKeyCredentialProvider`,
-so it cannot be built from an RP ID a hub declared. Its methods are
-`register(options:anchor:)` (join, device and recovery links, a new passkey) and `assert(options:anchor:)` (the
-discoverable sign-in, or a step-up through `allowCredentials`). It sends `excludeCredentials` and
-`allowCredentials` on, and builds the same credential JSON as the app authenticator from the platform's raw fields,
-with `authenticatorAttachment: "platform"`.
-
-**`AppAuthenticator`** is the app as its own WebAuthn authenticator, one per hub, for the hubs that are not built in:
+**`AppAuthenticator`** is the app as its own WebAuthn authenticator, one per hub:
 
 - `RelyingParty(discovery:)` (or `(id:origin:)`) is the hub: the RP ID and `public_url`, which must be canonical and
   under the RP ID. The authenticator signs only for that RP ID and origin, and never with a key made for another one. A key's identity is (origin, RP ID, user handle): it never replaces, deletes or commits a key of another origin.
@@ -149,7 +136,7 @@ with `authenticatorAttachment: "platform"`.
 - Face ID (or the passcode) comes before every key is made or used: `DeviceOwnerVerifier`
   (`.deviceOwnerAuthentication`, a fresh `LAContext` each time), behind the `UserVerifier` protocol so tests use a fake.
   UV is set only after it.
-- `PasskeyError` says why nothing came out, on either path.
+- `PasskeyError` says why nothing came out.
 
 **`KeychainAppKeyStore`** keeps one generic password per key in the iCloud Keychain: service
 `com.devxpro.familyhub.app-authenticator`, account the credential id (base64url), the raw P-256 scalar as the secret,
