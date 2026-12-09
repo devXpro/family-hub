@@ -307,7 +307,8 @@ func TestSR1DeviceLimitUnderParallelPuts(t *testing.T) {
 func TestSR1DuplicatesCanBeTold(t *testing.T) {
 	e := newEnv(t)
 	phone := e.device("dAlice-iPhone-000001", alice, false)
-	e.relay.answer(phone.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}}, relayAnswer{})
+	e.relay.answer(phone.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}},
+		relayAnswer{ans: pushrelay.Answer{Status: 200}})
 	ids := e.take(e.item("a1", contract.NotifyAlert, alice))
 	e.deliver(ids[0])
 	e.clk.add(time.Minute)
