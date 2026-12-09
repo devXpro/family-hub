@@ -324,7 +324,7 @@ func TestParseTabDocumentCleansFormatCharacters(t *testing.T) {
 		row["detail"] = "keep\nthe line"
 		row["emoji"] = "👩‍🚀"
 		row["badge"] = map[string]any{"text": "ne\u200ew"}
-		row["actions"] = []any{map[string]any{"id": "a", "title": "Do\u202e it", "confirm": "Sure\u200d?"}}
+		row["actions"] = []any{map[string]any{"id": "a", "title": "Do\u202e it", "confirm": "Sure\u2060?"}}
 	})
 	doc, err := ParseTabDocument(raw)
 	require.NoError(t, err)
@@ -339,6 +339,8 @@ func TestParseTabDocumentCleansFormatCharacters(t *testing.T) {
 	assert.Equal(t, "Sure?", r.Actions[0].Confirm)
 
 	assert.Equal(t, "a\nb", CleanTabText("a\u200b\n\u202eb"))
+	// The joiners stay: they join emoji and Persian and Indic letters, and reorder or hide nothing.
+	assert.Equal(t, "👨\u200d👩\u200d👧 и می\u200cخواهم", CleanTabText("👨\u200d👩\u200d👧 и می\u200cخواهم"))
 	res, err := ParseTabActionResult([]byte(`{"toast":"Do\u202ene\u200b"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "Done", res.Toast)
@@ -466,7 +468,7 @@ func FuzzParseTabActionResult(f *testing.F) {
 		}
 		require.LessOrEqual(t, utf8.RuneCountInString(res.Toast), TabMaxToast)
 		for _, r := range res.Toast {
-			require.False(t, r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)))
+			require.False(t, r != '\n' && r != zwj && r != zwnj && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)))
 		}
 		if res.Document != nil {
 			checkInvariants(t, *res.Document)
@@ -481,7 +483,8 @@ func checkInvariants(t *testing.T, doc TabDocument) {
 	clean := func(s string, limit int) {
 		require.LessOrEqual(t, utf8.RuneCountInString(s), limit)
 		for _, r := range s {
-			require.False(t, r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)), "a control or format character survived")
+			require.False(t, r != '\n' && r != zwj && r != zwnj && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)),
+				"a control or format character other than a joiner survived")
 		}
 	}
 	clean(doc.Title, TabMaxText)

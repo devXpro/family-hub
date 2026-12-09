@@ -684,9 +684,10 @@ label binds the ciphertext to the module, the account, the person, the field and
     before it reaches a browser or the app: the version, the counts, the ids, the lengths in characters, the tones and
     styles, https-only URLs without credentials whose host is ASCII (an internationalized name must come as punycode,
     so a look-alike host is never shown as Unicode), emoji without ASCII or bidirectional controls, and the control
-    (Cc) and format (Cf: zero-width and bidirectional controls, soft hyphens, tags) characters other than a line break
-    removed from every text. The cost: a ZWJ or ZWNJ in a text is removed too, so a joined emoji sequence in a title
-    falls apart into its emoji (the `emoji` field of a row keeps its ZWJ), and a Persian word loses its half-space. A module's text is plain text: the hub never renders module markup, and the web and the app draw it with
+    (Cc) and format (Cf: bidirectional controls, invisible operators, soft hyphens, tags, the BOM) characters other
+    than a line break removed from every text. The two joiners stay (ZWJ U+200D, ZWNJ U+200C): they join emoji
+    sequences and Persian and Indic letters, and reorder or hide nothing. A module's text is plain text: the hub never
+    renders module markup, and the web and the app draw it with
     their own components (as text, never as HTML). A refusal of an action is shown as the module's sentence (cleaned
     and cut to 200 characters) in a `422 action_refused`; a document that breaks a rule is a 502, and the log names
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the

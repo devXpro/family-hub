@@ -231,17 +231,28 @@ func tabID(id, path string, seen map[string]bool) error {
 	return nil
 }
 
-// CleanTabText removes the control characters (Unicode Cc) of s but "\n", and the format characters (Cf: zero-width
-// and bidirectional controls, soft hyphens, tags): what the hub does to every text of a module's tab. The bidi
-// controls can reorder what a person reads, and the invisible ones make one text look like another.
+// CleanTabText removes the control characters (Unicode Cc) of s but "\n", and the format characters (Cf: bidirectional
+// controls, invisible operators, soft hyphens, tags, BOM) but the two joiners: what the hub does to every text of a
+// module's tab. The bidi controls can reorder what a person reads, and the invisible ones make one text look like
+// another. ZWJ (U+200D) and ZWNJ (U+200C) stay: they join emoji (a family, a profession) and Persian and Indic letters,
+// and change no order and hide no text.
 func CleanTabText(s string) string {
 	return strings.Map(func(r rune) rune {
+		if r == zwj || r == zwnj {
+			return r
+		}
 		if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
 			return -1
 		}
 		return r
 	}, s)
 }
+
+// The joiners CleanTabText keeps.
+const (
+	zwnj = '\u200C'
+	zwj  = '\u200D'
+)
 
 // isBidiControl reports whether c is a Unicode bidirectional formatting character: LRM, RLM, ALM, the embeddings,
 // overrides and isolates.
