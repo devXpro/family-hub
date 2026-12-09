@@ -1,0 +1,58 @@
+package notify
+
+import (
+	"errors"
+
+	"go.uber.org/fx"
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/people"
+)
+
+// Params is what the fx module needs. Relay and Credential are optional: without a relay client every push fails
+// (and that is logged); without a credential hook no device remembers its passkey.
+type Params struct {
+	fx.In
+
+	Lifecycle  fx.Lifecycle
+	Config     Config
+	Site       core.Site
+	Store      Store
+	Hub        core.Store
+	Registry   core.ModuleRegistry
+	Caller     core.ModuleCaller
+	Key        RelayKey
+	Sessions   core.Sessions
+	Log        *zap.Logger
+	Relay      Relay        `optional:"true"`
+	Credential CredentialOf `optional:"true"`
+}
+
+// Results are the service, its routes (group "routes") and its part of a person's erase (group "person_erasers").
+type Results struct {
+	fx.Out
+
+	Service *Service
+	Routes  core.RouteRegistrar `group:"routes"`
+	Eraser  people.HubEraser    `group:"person_erasers"`
+}
+
+// Module provides the notification service and runs it while the app runs. The module caller (core.ModuleCaller)
+// must make the notification calls too (ModuleClient: internal/gateway's Caller does).
+var Module = fx.Module("notify", fx.Provide(newFx))
+
+// errNoModuleClient: the graph's module caller cannot make the notification calls.
+var errNoModuleClient = errors.New("notify: the module caller does not make the outbox and result calls")
+
+func newFx(p Params) (Results, error) {
+	mc, ok := p.Caller.(ModuleClient)
+	if !ok {
+		return Results{}, errNoModuleClient
+	}
+	s := New(Deps{Config: p.Config, Site: p.Site, Store: p.Store, Hub: p.Hub, Registry: p.Registry, Modules: mc,
+		Relay: p.Relay, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential, Log: p.Log.Named("notify")},
+		Options{})
+	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
+	return Results{Service: s, Routes: s, Eraser: s}, nil
+}

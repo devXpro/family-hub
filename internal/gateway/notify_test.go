@@ -17,8 +17,12 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/identity"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
+
+// The Caller makes the notification service's calls.
+var _ notify.ModuleClient = (*Caller)(nil)
 
 // outboxModule is a module "photos" that serves the notification endpoints and checks every call with
 // pkg/contract's verifier, as a module does.
