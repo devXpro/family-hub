@@ -18,8 +18,10 @@ import (
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/identity"
 	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/internal/people"
 	"github.com/devXpro/family-hub/internal/store"
+	"github.com/devXpro/family-hub/internal/tabs"
 	"github.com/devXpro/family-hub/internal/web"
 	"github.com/devXpro/family-hub/internal/wellknown"
 )
@@ -35,8 +37,8 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 			return l
 		}),
 		fx.Supply(cfg, log, cfg.Site(), cfg.Store, cfg.Identity(), cfg.AdminSock(), cfg.Deployer(), cfg.HTTP(),
-			cfg.NativeApps(), cfg.AppLinks()),
-		fx.Provide(settingsKey),
+			cfg.NativeApps(), cfg.AppLinks(), cfg.Notify()),
+		fx.Provide(settingsKey, relayKey),
 		store.Module,
 		fx.Decorate(stampAudit),
 		identity.Module,
@@ -46,7 +48,9 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		modules.Module,
 		people.Module,
 		alerts.Module,
+		notify.Module,
 		admin.Module,
+		tabs.Module,
 		web.Module,
 		wellknown.Module,
 		httpx.Module,
@@ -59,4 +63,9 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 // the identity keys.
 func settingsKey(c identity.Config, log *zap.Logger) (*store.SettingsKey, error) {
 	return store.LoadSettingsKey(c.KeysDir(), log.Named("store"))
+}
+
+// relayKey loads, or makes, the hub's own key for the push relay, in the keys directory next to the identity keys.
+func relayKey(c identity.Config, log *zap.Logger) (notify.RelayKey, error) {
+	return notify.LoadRelayKey(c.KeysDir(), log.Named("notify"))
 }

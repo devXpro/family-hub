@@ -6,6 +6,8 @@ import SwiftUI
 /// The app's tabs.
 enum AppTab: Hashable {
     case services, family, admin
+    /// A module's own tab (its id), drawn from the module's document.
+    case module(String)
 }
 
 /// A short confirmation in a capsule (IA decision 4).
@@ -32,8 +34,15 @@ final class AppModel {
     private(set) var rootOnboarding: Onboarding?
     /// An onboarding over the tabs: a link that arrived, or «Добавить хаб» (O1 in a sheet).
     var onboarding: Onboarding?
-    /// The selected tab.
-    var tab: AppTab = .services
+    /// The selected tab. Any change of it (a tap, a link, a notification) cancels the pending launch rule.
+    var tab: AppTab = .services {
+        didSet { landsOnLeftmost = false }
+    }
+    /// The app opens on the leftmost tab (launch, a hub switched to): set with the hub, applied when its module tabs
+    /// are known, dropped by the first selection of any tab.
+    private(set) var landsOnLeftmost = true
+    /// Set by `openModule` for a module without a tab: the Services tab pushes its card and clears it.
+    var opensService: String?
     /// Set with `tab = .admin`: the Управление tab lands on its install screen (Services' empty list).
     var opensInstall = false
     /// The capsule on screen.
@@ -44,15 +53,19 @@ final class AppModel {
     private(set) var linkEpoch = 0
     /// The work the last link started (checking it, switching hubs); tests wait for it.
     private(set) var linkTask: Task<Void, Never>?
+    /// Pushes and calls: the permission, this iPhone's registration on every hub, the calls, the taps.
+    let push: PushCenter
 
     init(env: AppEnvironment) {
         self.env = env
+        push = PushCenter(parts: env.push)
         hubs = env.savedHubs.all()
         if let first = hubs.first {
             active = ActiveHub(saved: first, model: self)
         } else {
             rootOnboarding = Onboarding(model: self)
         }
+        push.model = self
     }
 
     /// The onboarding a new step goes to: the one on screen.
@@ -67,9 +80,11 @@ final class AppModel {
 
     // MARK: Hubs
 
-    /// Starts the active hub (launch, foreground after a switch).
+    /// Starts the active hub (launch, foreground after a switch), then registers this iPhone on the other saved hubs
+    /// when the person allowed pushes.
     func start() async {
         await active?.connect()
+        await push.registerEverywhere(includingActive: false)
     }
 
     /// Makes a saved hub the active one: its tabs, stacks, caches and badges, or its O7.
@@ -79,8 +94,42 @@ final class AppModel {
         reloadHubs()
         let next = ActiveHub(saved: hubs.first { $0.origin == hub.origin } ?? hub, model: self)
         active = next
-        tab = .services
+        landOnLeftmost()
         await next.connect()
+    }
+
+    // MARK: The module tabs
+
+    /// The leftmost tab: the first module tab of the active hub, else Services.
+    var leftmostTab: AppTab {
+        active?.moduleTabs?.first.map { AppTab.module($0.id) } ?? .services
+    }
+
+    /// A new hub starts on the leftmost tab, once its module tabs are known (until then, Services).
+    private func landOnLeftmost() {
+        tab = .services
+        landsOnLeftmost = true
+    }
+
+    /// The active hub's module tabs changed: apply the launch rule, or leave a tab whose module went away for the
+    /// leftmost one.
+    func moduleTabsChanged() {
+        guard let tabs = active?.moduleTabs else { return }
+        if landsOnLeftmost {
+            tab = leftmostTab
+        } else if case .module(let id) = tab, !tabs.contains(where: { $0.id == id }) {
+            tab = leftmostTab
+        }
+    }
+
+    /// Shows a module: its own tab when it has one, else its card in Services.
+    func openModule(_ moduleID: String) {
+        if active?.moduleTabs?.contains(where: { $0.id == moduleID }) == true {
+            tab = .module(moduleID)
+        } else {
+            tab = .services
+            opensService = moduleID
+        }
     }
 
     /// Puts a hub in use without connecting it (launch staging, previews).
@@ -108,7 +157,7 @@ final class AppModel {
         reloadHubs()
         let hub = ActiveHub(saved: record, model: self, document: document, api: api)
         active = hub
-        tab = .services
+        landOnLeftmost()
         await hub.signedIn(signedIn, showsNotice: showsNotice)
     }
 
@@ -119,7 +168,10 @@ final class AppModel {
             await active.signOut()
         } else if case .ok(let document)? = try? await discover(hub.origin) {
             let api = env.connector.client(for: document, origin: hub.origin, personID: hub.personID)
+            await push.forget(hub.origin, api: api)
             try? await api.logout()
+        } else {
+            await push.forget(hub.origin, api: nil)
         }
         await env.connector.forgetSession(hub)
     }
@@ -144,6 +196,7 @@ final class AppModel {
     /// and the farewell (F13) shows over everything.
     func accountDeleted() async {
         guard let hub = active else { return }
+        await push.forget(hub.origin, api: nil)
         await env.connector.forgetSession(hub.saved)
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)
@@ -170,6 +223,7 @@ final class AppModel {
 
     func reloadHubs() {
         hubs = env.savedHubs.all()
+        push.watch?.refresh() // the watch lists the hubs by name
     }
 
     /// The root onboarding is done: the tabs take the screen.

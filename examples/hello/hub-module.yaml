@@ -17,9 +17,17 @@ tools:
     title: List notes
     description: Lists your family's notes.
     access: read
+  - name: note_send
+    title: Send a note to my phone
+    description: Sends a note to your phone as a notification
+    access: write
 setup:
   - key: greeting
     label:
       en: Greeting shown above the notes
       ru: Приветствие над заметками
     type: text
+notify: [alert]
+tab:
+  title: {en: Notes, ru: Заметки}
+  icon: list

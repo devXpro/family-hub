@@ -97,6 +97,8 @@ func TestRoutes(t *testing.T) {
 		{"account", "/account", 200, html, revalidate, `<div id="root">`, true},
 		{"account sub-page", "/account/passkeys", 200, html, revalidate, `<div id="root">`, true},
 		{"farewell after delete", "/account/deleted", 200, html, revalidate, `<div id="root">`, true},
+		{"notification settings", "/account/notifications", 200, html, revalidate, `<div id="root">`, true},
+		{"a module's tab", "/tab/chores", 200, html, revalidate, `<div id="root">`, true},
 		{"admin", "/admin", 200, html, revalidate, `<div id="root">`, true},
 		{"admin deep link", "/admin/modules/school", 200, html, revalidate, `<div id="root">`, true},
 		{"hashed js", "/assets/index-abc.js", 200, js, immutable, "family-hub", true},

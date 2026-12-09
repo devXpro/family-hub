@@ -1,0 +1,103 @@
+import Foundation
+import HubKit
+import UserNotifications
+
+// Compiled into the app and into its Notification Service Extension (project.yml): the extension shows what this
+// maps, the app's tests check the mapping. Foundation and UserNotifications only: the extension has a few MB.
+
+/// What an alert shows once its sealed payload is open (docs/PUSH.md, "Alert push"): the title, the sender, the text,
+/// the thread (the module) and the interruption level.
+///
+/// The sender is always the hub's word, never the module's: the subtitle is the module's name as the hub knows it
+/// (`module_name`, else its id), so that one module cannot pass for another. A module's own `subtitle` is the first line
+/// of the text. Nothing is written into `userInfo`: a tap opens the sealed payload again and trusts nothing else.
+struct AlertContent: Equatable {
+    var title: String
+    var subtitle: String
+    var body: String
+    /// The module: its alerts group together.
+    var thread: String
+    /// An urgent item breaks through Focus.
+    var timeSensitive: Bool
+
+    /// The content of an opened push. A test alert (`kind` `test`) shows the app's own words.
+    init(_ opened: OpenedPush, words: AlertWords) {
+        let p = opened.payload
+        timeSensitive = p.urgent
+        if p.kind == .test {
+            title = words.testTitle
+            subtitle = ""
+            body = words.testBody
+            thread = ""
+            return
+        }
+        let sender = p.moduleName ?? p.module
+        body = [p.subtitle, p.body].compactMap { $0 }.joined(separator: "\n")
+        thread = p.module ?? ""
+        if let title = p.title {
+            self.title = title
+            subtitle = sender ?? words.appName
+        } else {
+            // No title: the sender is the title, and nothing more is needed under it.
+            title = sender ?? words.appName
+            subtitle = ""
+        }
+    }
+
+    /// Writes the content into the notification the system shows; `userInfo` stays as it came (`aps`, `r`, `s`).
+    func apply(to content: UNMutableNotificationContent) {
+        content.title = title
+        content.subtitle = subtitle
+        content.body = body
+        content.threadIdentifier = thread
+        content.interruptionLevel = timeSensitive ? .timeSensitive : .active
+    }
+
+    /// What the extension does with an alert: opens `r`/`s` from its `userInfo` and writes the opened words in, quietly
+    /// when the same notification was shown already (`seen`, the list `alerts`). One that does not open keeps the
+    /// fallback words it came with.
+    static func prepare(_ content: UNMutableNotificationContent, opener: PushOpener, seen: any PushSeenStore,
+                        words: AlertWords, now: Date = Date()) {
+        guard let opened = try? opener.open(content.userInfo) else { return }
+        AlertContent(opened, words: words).apply(to: content)
+        if !seen.markFirst(opened.seenKey, until: now.addingTimeInterval(PushSeen.alertWindow), now: now) {
+            quiet(content)
+        }
+    }
+
+    /// A notification already shown (the same hub and id within `PushSeen.alertWindow`): it goes to the list quietly,
+    /// with no banner, sound or Focus break-through. Hiding it altogether needs Apple's filtering entitlement, which
+    /// the app does not have.
+    static func quiet(_ content: UNMutableNotificationContent) {
+        content.sound = nil
+        content.interruptionLevel = .passive
+    }
+}
+
+/// The app's own words in an alert: the test alert's, and the name a nameless alert falls back to. Read from the
+/// app's string table `Push`, also from the extension (`appBundle`).
+struct AlertWords: Equatable {
+    var appName = "Family Hub"
+    var testTitle: String
+    var testBody: String
+
+    /// The words in the person's language, from the app's bundle.
+    static func fromApp() -> AlertWords {
+        let bundle = appBundle()
+        return AlertWords(
+            testTitle: String(localized: "push.test.alert", defaultValue: "Test notification", table: "Push",
+                              bundle: bundle,
+                              comment: "Button on «Notifications and calls» that has the hub send a test notification to this iPhone; also the title of that notification."),
+            testBody: String(localized: "push.test.alert.body",
+                             defaultValue: "Notifications from your family's services reach this iPhone.",
+                             table: "Push", bundle: bundle,
+                             comment: "Text of the test notification: it proves notifications arrive."))
+    }
+
+    /// The app's bundle: the main bundle in the app, the containing app's in the extension (`App.app/PlugIns/X.appex`).
+    static func appBundle() -> Bundle {
+        let main = Bundle.main
+        guard main.bundleURL.pathExtension == "appex" else { return main }
+        return Bundle(url: main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? main
+    }
+}

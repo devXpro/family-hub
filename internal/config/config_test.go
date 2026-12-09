@@ -12,6 +12,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/notify"
 )
 
 func base() map[string]string {
@@ -233,4 +234,34 @@ func TestAdminSocketOverride(t *testing.T) {
 	p, err := AdminSocketFromEnv(map[string]string{"FH_ADMIN_SOCKET": "/tmp/a.sock"})
 	require.NoError(t, err)
 	assert.Equal(t, "/tmp/a.sock", p)
+}
+
+func TestPush(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.Equal(t, notify.Config{Relay: "https://push.devxpro.net", Bundles: map[string]string{
+		"ios": "com.devxpro.familyhub", "watchos": "com.devxpro.familyhub.watchkitapp"}}, c.Notify())
+	assert.True(t, c.Notify().On())
+
+	c, err = Load(with("FH_PUSH_RELAY", "off"))
+	require.NoError(t, err)
+	assert.False(t, c.Notify().On())
+	c, err = Load(with("FH_PUSH_RELAY", "https://push.example.com/", "FH_APP_BUNDLES", "ios:com.example.app"))
+	require.NoError(t, err)
+	assert.Equal(t, notify.Config{Relay: "https://push.example.com", Bundles: map[string]string{
+		"ios": "com.example.app"}}, c.Notify())
+
+	for env, want := range map[string]string{
+		"FH_PUSH_RELAY=http://push.example.com":      "FH_PUSH_RELAY",
+		"FH_PUSH_RELAY=https://u:p@push.example.com": "FH_PUSH_RELAY",
+		"FH_PUSH_RELAY=https://example.com/push":     "without a path",
+		"FH_APP_BUNDLES=android:com.example.app":     "FH_APP_BUNDLES",
+		"FH_APP_BUNDLES=ios:a.b,ios:c.d":             "twice",
+		"FH_APP_BUNDLES=ios:not a bundle":            "reverse-DNS",
+		"FH_APP_BUNDLES= ":                           "is empty",
+	} {
+		k, v, _ := strings.Cut(env, "=")
+		_, err := Load(with(k, v))
+		assert.ErrorContains(t, err, want, env)
+	}
 }

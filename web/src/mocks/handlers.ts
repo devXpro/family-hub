@@ -9,6 +9,7 @@ import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
 import { personalPut, sealedForm, sealingKey, signOut } from './personal'
+import { choresAction, choresDocument } from './chores'
 
 // ---------------------------------------------------------------- state
 
@@ -194,6 +195,8 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     configured: configured(accountId, moduleId),
     healthy: s.healthy && m?.state === 'running',
     mcp_url: `${window.location.origin}/mcp/${moduleId}`,
+    // The manifest's tab (label per language, icon), only when the module declares one.
+    ...(man?.tab ? { tab: man.tab } : {}),
     // The manifest's setup scope, steps and error texts, only when it declares them.
     ...(man?.setup_scope ? { setup_scope: man.setup_scope } : {}),
     ...(man?.setup_steps?.length ? { setup_steps: man.setup_steps } : {}),
@@ -888,6 +891,117 @@ export const handlers = [
     const g = guard(request)
     if (g) return g
     return HttpResponse.json(account((viewer() as MPerson).account))
+  }),
+
+  // ------------------------------------------------ module tabs (CONTRACT.md "Tabs", internal/tabs)
+  http.get('/api/account/modules/:id/tab', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
+    if (db.chores.fail) {
+      db.chores.fail -= 1
+      save()
+      return fail(502, 'upstream', 'the module chores did not answer', { module: 'chores' })
+    }
+    return HttpResponse.json(choresDocument(db.chores, new URL(request.url).searchParams.get('lang') ?? 'en'))
+  }),
+
+  http.post('/api/account/modules/:id/tab/action', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
+    const b = await body<{ section?: string; row?: string; action?: string }>(request)
+    const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
+    const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
+    save()
+    return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(out.result)
+  }),
+
+  // ------------------------------------------------ pushes and calls (docs/PUSH.md)
+  http.get('/api/me/notify', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const n = db.notify
+    return HttpResponse.json({
+      push: n?.push ?? false,
+      modules: visibleTo(v.account)
+        .filter((m) => switchOf(v.account, m.id).enabled && (m.manifest.notify ?? []).length > 0)
+        .map((m) => ({
+          id: m.id,
+          name: m.manifest.name,
+          kinds: m.manifest.notify,
+          alert: n?.switches[m.id]?.alert ?? true,
+          call: n?.switches[m.id]?.call ?? true,
+        })),
+      devices: n?.devices ?? [],
+    })
+  }),
+
+  http.put('/api/me/notify/:module', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.module && (x.manifest.notify ?? []).length > 0)
+    const b = await body<{ alert?: boolean; call?: boolean }>(request)
+    const kinds = Object.keys(b)
+    if (!m || !db.notify || kinds.length === 0 || kinds.some((k) => !(m.manifest.notify as string[]).includes(k) || typeof (b as Record<string, unknown>)[k] !== 'boolean')) {
+      return fail(400, 'invalid', 'check what you entered')
+    }
+    db.notify.switches[m.id] = { ...db.notify.switches[m.id], ...b }
+    save()
+    return noContent()
+  }),
+
+  http.patch('/api/me/devices/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const d = db.notify?.devices.find((x) => x.id === params.id)
+    if (!d) return fail(404, 'not_found', 'no such device')
+    const b = await body<{ ring?: boolean }>(request)
+    if (typeof b.ring !== 'boolean') return fail(400, 'invalid', 'check what you entered')
+    d.ring = b.ring
+    save()
+    return HttpResponse.json({ device: d })
+  }),
+
+  http.delete('/api/me/devices/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    if (!db.notify?.devices.some((x) => x.id === params.id)) return fail(404, 'not_found', 'no such device')
+    db.notify.devices = db.notify.devices.filter((x) => x.id !== params.id)
+    save()
+    return noContent()
+  }),
+
+  /** A test call or banner: 5 per person in 10 minutes, then 429. */
+  http.post('/api/me/devices/:id/test', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const n = db.notify
+    if (!n?.devices.some((x) => x.id === params.id)) return fail(404, 'not_found', 'no such device')
+    const b = await body<{ kind?: string }>(request)
+    if (b.kind !== 'call' && b.kind !== 'alert') return fail(400, 'invalid', 'check what you entered')
+    n.tests = n.tests.filter((t) => Date.now() - t < 10 * 60_000)
+    if (n.tests.length >= 5) return HttpResponse.json({ error: 'rate_limited', message: 'too many tests' }, { status: 429, headers: { 'Retry-After': '120' } })
+    n.tests.push(Date.now())
+    save()
+    return HttpResponse.json({ id: `ntf_${rand(12)}` }, { status: 202 })
   }),
 
   http.post('/api/account/invites', async ({ request }) => {

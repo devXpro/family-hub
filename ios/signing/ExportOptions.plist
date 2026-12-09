@@ -16,6 +16,10 @@
 	<dict>
 		<key>com.devxpro.familyhub</key>
 		<string>FamilyHub AppStore</string>
+		<key>com.devxpro.familyhub.notify</key>
+		<string>FamilyHubNotifications AppStore</string>
+		<key>com.devxpro.familyhub.watchkitapp</key>
+		<string>FamilyHubWatch AppStore</string>
 	</dict>
 	<key>uploadSymbols</key>
 	<true/>

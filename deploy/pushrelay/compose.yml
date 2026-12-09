@@ -1,0 +1,85 @@
+# The push relay (docs/PUSH.md, "The relay"; README.md here): the relay and its own Cloudflare tunnel, a compose
+# project apart from any hub. Run it from this folder, which holds the operator's own files beside this one:
+#
+#   .env                  from .env.example
+#   secrets/apns.p8       the APNs key, owned by 10100 (the relay's user), mode 0400
+#   tunnel/config.yml     the tunnel's settings (README.md), owned by 10101 (cloudflared's user)
+#   tunnel/credentials.json
+#
+# No published ports: Cloudflare reaches the relay through the tunnel only. Nothing is written anywhere.
+
+name: pushrelay
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/pushrelay/Dockerfile
+      args:
+        VERSION: ${PUSHRELAY_VERSION:-dev}
+    image: family-hub/pushrelay:local
+    container_name: pushrelay
+    restart: unless-stopped
+    user: "10100:10100"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 64
+    environment:
+      # The Go runtime collects harder before the container's limit: the relay's tables of limits, all full, are about
+      # 55 MiB, and a flood is refused instead of killing the relay (a restart would forget every limit).
+      GOMEMLIMIT: 100MiB
+      PUSHRELAY_LISTEN: ":8080"
+      PUSHRELAY_APNS_KEY_FILE: /secrets/apns.p8
+      PUSHRELAY_APNS_KEY_ID: ${PUSHRELAY_APNS_KEY_ID:?set PUSHRELAY_APNS_KEY_ID in .env}
+      PUSHRELAY_APNS_TEAM_ID: ${PUSHRELAY_APNS_TEAM_ID:?set PUSHRELAY_APNS_TEAM_ID in .env}
+      PUSHRELAY_TOPICS: ${PUSHRELAY_TOPICS:-}
+      PUSHRELAY_ENVS: ${PUSHRELAY_ENVS:-production}
+      # Only cloudflared, on this network, may name the client (CF-Connecting-IP); the same setting pins the subnet
+      # below, so the two cannot drift apart.
+      PUSHRELAY_TRUSTED_PROXIES: ${PUSHRELAY_SUBNET:-10.229.0.0/24}
+    volumes:
+      - ./secrets:/secrets:ro
+    networks: [pushrelay]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pushrelay", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    stop_grace_period: 20s # pushes in flight finish within 10 s of SIGTERM
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    container_name: pushrelay-cloudflared
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    user: "10101:10101" # a user of its own, not the relay's (which owns the APNs key): tunnel/ belongs to it
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    volumes:
+      - ./tunnel:/etc/cloudflared:ro
+    networks: [pushrelay]
+    depends_on:
+      relay:
+        condition: service_healthy
+    logging: *logging
+
+networks:
+  pushrelay:
+    name: pushrelay
+    ipam:
+      config:
+        - subnet: ${PUSHRELAY_SUBNET:-10.229.0.0/24} # pinned: the relay trusts client-address headers from here only

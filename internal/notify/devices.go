@@ -1,0 +1,474 @@
+package notify
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+
+	gk "github.com/devXpro/mcp-gatekeeper/core"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/pushrelay"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// The device rules of docs/PUSH.md, "Devices".
+const (
+	maxDevices    = 8
+	minTokenBytes = 16
+	maxTokenBytes = 100
+	secretBytes   = 32
+	// DeviceIPhone and DeviceWatch are the kinds of device a device's name may be: never its owner's name for it.
+	DeviceIPhone = "iPhone"
+	DeviceWatch  = "Apple Watch"
+	// deviceScheme is the Authorization scheme of a device's own updates.
+	deviceScheme = "Device"
+	// testRing is how long a test call rings (seconds); a test is tried for testLife.
+	testRing = contract.ItemRingDefault
+	testLife = 2 * time.Minute
+)
+
+var devicePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
+
+// deviceJSON is a Device as every device API answers it.
+type deviceJSON struct {
+	ID         string `json:"id"`
+	Platform   string `json:"platform"`
+	Name       string `json:"name"`
+	Ring       bool   `json:"ring"`
+	Alerts     bool   `json:"alerts"`
+	CreatedAt  string `json:"created_at"`
+	LastUsedAt string `json:"last_used_at"`
+}
+
+func deviceOut(d Device) deviceJSON {
+	return deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
+		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt)}
+}
+
+// putDeviceBody is PUT /api/me/devices/{device}: every field given replaces the stored one.
+type putDeviceBody struct {
+	Platform   *string `json:"platform"`
+	Bundle     *string `json:"bundle"`
+	Env        *string `json:"env"`
+	VoIPToken  *string `json:"voip_token"`
+	AlertToken *string `json:"alert_token"`
+	SealKey    *string `json:"seal_key"`
+	Name       *string `json:"name"`
+	Ring       *bool   `json:"ring"`
+}
+
+// putDevice registers a device of the viewer, or updates one (docs/PUSH.md, PUT /api/me/devices/{device}). Only the
+// app's own session registers: a browser session gets 403.
+func (s *Service) putDevice(c *gin.Context) {
+	v := viewer(c)
+	if !s.Config.On() {
+		s.fail(c, errPushOff)
+		return
+	}
+	if v.Session.Kind != gk.SessionApp {
+		s.fail(c, errForbidden)
+		return
+	}
+	id := c.Param("device")
+	if !devicePattern.MatchString(id) {
+		s.fail(c, invalid("the device id must match ^[A-Za-z0-9_-]{16,64}$"))
+		return
+	}
+	var body putDeviceBody
+	if err := decodeBody(c, &body, maxBody); err != nil {
+		s.fail(c, err)
+		return
+	}
+	ctx := c.Request.Context()
+	now := s.now()
+	d, err := s.Store.GetDevice(ctx, id)
+	created := errors.Is(err, core.ErrNotFound)
+	switch {
+	case created:
+		if body.Platform == nil || body.Bundle == nil || body.Env == nil || body.VoIPToken == nil ||
+			body.SealKey == nil || body.Name == nil {
+			s.fail(c, invalid("a new device needs platform, bundle, env, voip_token, seal_key and name"))
+			return
+		}
+		mine, err := s.Store.ListDevices(ctx, v.Person.ID)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		if len(mine) >= maxDevices {
+			s.fail(c, errTooManyDevices)
+			return
+		}
+		d = Device{ID: id, Account: v.Account.ID, Person: v.Person.ID, Ring: true, CreatedAt: now}
+	case err != nil:
+		s.fail(c, err)
+		return
+	case d.Person != v.Person.ID || d.Account != v.Account.ID:
+		s.fail(c, &apiError{status: http.StatusConflict, code: codeDeviceTaken,
+			message: "the device id belongs to someone else"})
+		return
+	}
+	if err := s.applyDevice(&d, body); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if (created || body.Env != nil) && !s.serves(d.Env) {
+		s.fail(c, errEnvUnsupported(d.Env, s.servedEnvs()))
+		return
+	}
+	if cred := s.Credential(v); len(cred) > 0 {
+		d.CredentialID = cred
+	}
+	d.LastUsedAt = now
+	var secret string
+	if created {
+		raw := make([]byte, secretBytes)
+		_, _ = rand.Read(raw) // crypto/rand.Read never returns an error since Go 1.24
+		secret = base64.RawURLEncoding.EncodeToString(raw)
+		sum := sha256.Sum256([]byte(secret))
+		d.SecretHash = sum[:]
+	}
+	if err := s.replaceHolders(c, d); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if err := s.writeDevice(ctx, d, created); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if created {
+		s.log.Info("notify: a device registered", zap.String("device", d.ID), zap.String("person", string(d.Person)),
+			zap.String("platform", d.Platform))
+		c.JSON(http.StatusCreated, gin.H{"device": deviceOut(d), "secret": secret})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"device": deviceOut(d)})
+}
+
+// writeDevice stores d: a new device takes one of its person's maxDevices places, which parallel registrations cannot
+// overrun (the store's AddDevice); an existing one is replaced.
+func (s *Service) writeDevice(ctx context.Context, d Device, created bool) error {
+	if !created {
+		return s.Store.PutDevice(ctx, d)
+	}
+	err := s.Store.AddDevice(ctx, d, maxDevices)
+	switch {
+	case errors.Is(err, ErrTooManyDevices):
+		return errTooManyDevices
+	case errors.Is(err, core.ErrConflict):
+		return &apiError{status: http.StatusConflict, code: codeDeviceTaken,
+			message: "the device id was registered meanwhile; try again"}
+	}
+	return err
+}
+
+// applyDevice writes the fields given into d and checks the result against the rules of a device.
+func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
+	set := func(dst *string, src *string) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	set(&d.Platform, b.Platform)
+	set(&d.Bundle, b.Bundle)
+	set(&d.Env, b.Env)
+	set(&d.VoIPToken, b.VoIPToken)
+	set(&d.AlertToken, b.AlertToken)
+	set(&d.Name, b.Name)
+	if b.Ring != nil {
+		d.Ring = *b.Ring
+	}
+	if b.SealKey != nil {
+		key, err := base64.StdEncoding.DecodeString(*b.SealKey)
+		if err != nil || len(key) != SealKeySize {
+			return invalid("seal_key must be standard base64 of 32 bytes")
+		}
+		d.SealKey = key
+	}
+	d.VoIPToken, d.AlertToken = strings.ToLower(d.VoIPToken), strings.ToLower(d.AlertToken)
+	switch {
+	case d.Platform != PlatformIOS && d.Platform != PlatformWatchOS:
+		return invalid("platform must be ios or watchos")
+	case s.Config.Bundles[d.Platform] == "" || d.Bundle != s.Config.Bundles[d.Platform]:
+		return invalid("bundle is not the app this hub serves on that platform")
+	case d.Env != pushrelay.EnvProduction && d.Env != pushrelay.EnvSandbox:
+		return invalid("env must be production or sandbox")
+	case !token(d.VoIPToken):
+		return invalid("voip_token must be hex of 16 to 100 bytes")
+	case d.AlertToken != "" && (d.Platform != PlatformIOS || !token(d.AlertToken)):
+		return invalid("alert_token must be hex of 16 to 100 bytes, and only an ios device has one")
+	case len(d.SealKey) != SealKeySize:
+		return invalid("seal_key must be standard base64 of 32 bytes")
+	case d.Name != DeviceIPhone && d.Name != DeviceWatch:
+		return invalid("name must be iPhone or Apple Watch")
+	}
+	return nil
+}
+
+// token reports whether t is hex of minTokenBytes to maxTokenBytes bytes.
+func token(t string) bool {
+	b, err := hex.DecodeString(t)
+	return err == nil && len(b) >= minTokenBytes && len(b) <= maxTokenBytes
+}
+
+// replaceHolders settles the other devices of the hub that hold one of d's tokens (a token belongs to one install of
+// the app). A device of d's own person is d's reinstall: it is deleted. On another person's device only the token is
+// cleared (SR1-08): a token someone else has seen never deletes a stranger's device, and the latest registration of an
+// install is the one that gets its pushes.
+func (s *Service) replaceHolders(c *gin.Context, d Device) error {
+	ctx := c.Request.Context()
+	for _, t := range []string{d.VoIPToken, d.AlertToken} {
+		if t == "" {
+			continue
+		}
+		holders, err := s.Store.DevicesWithToken(ctx, t)
+		if err != nil {
+			return err
+		}
+		for _, h := range holders {
+			switch {
+			case h.ID == d.ID:
+				continue
+			case h.Person == d.Person && h.Account == d.Account:
+				if err := s.Store.DeleteDevice(ctx, h.ID); err != nil && !errors.Is(err, core.ErrNotFound) {
+					return err
+				}
+				s.log.Info("notify: a device was replaced by another of its person with its token",
+					zap.String("device", h.ID), zap.String("by", d.ID))
+			default:
+				if err := s.Store.ClearToken(ctx, h.ID, t); err != nil {
+					return err
+				}
+				s.log.Warn("notify: another person's device registered a token a device held; the token was cleared "+
+					"on the older device", zap.String("device", h.ID), zap.String("person", string(h.Person)),
+					zap.String("by", d.ID), zap.String("by_person", string(d.Person)))
+			}
+		}
+	}
+	return nil
+}
+
+// mine is the viewer's device id, or errNotFound.
+func (s *Service) mine(c *gin.Context) (Device, error) {
+	v := viewer(c)
+	d, err := s.Store.GetDevice(c.Request.Context(), c.Param("device"))
+	if errors.Is(err, core.ErrNotFound) || err == nil && (d.Person != v.Person.ID || d.Account != v.Account.ID) {
+		return Device{}, errNotFound
+	}
+	return d, err
+}
+
+// listDevices is GET /api/me/devices: the viewer's own devices on this hub.
+func (s *Service) listDevices(c *gin.Context) {
+	out, err := s.devicesOf(c, viewer(c))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"devices": out})
+}
+
+func (s *Service) devicesOf(c *gin.Context, v core.Viewer) ([]deviceJSON, error) {
+	list, err := s.Store.ListDevices(c.Request.Context(), v.Person.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []deviceJSON{}
+	for _, d := range list {
+		if d.Account == v.Account.ID {
+			out = append(out, deviceOut(d))
+		}
+	}
+	return out, nil
+}
+
+// patchDevice is PATCH /api/me/devices/{device} {"ring": bool}.
+func (s *Service) patchDevice(c *gin.Context) {
+	var body struct {
+		Ring *bool `json:"ring"`
+	}
+	if err := decodeBody(c, &body, maxBody); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if body.Ring == nil {
+		s.fail(c, invalid("ring is required"))
+		return
+	}
+	d, err := s.mine(c)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	d.Ring = *body.Ring
+	if err := s.Store.PutDevice(c.Request.Context(), d); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"device": deviceOut(d)})
+}
+
+// deleteDevice is DELETE /api/me/devices/{device}.
+func (s *Service) deleteDevice(c *gin.Context) {
+	d, err := s.mine(c)
+	if err == nil {
+		err = s.Store.DeleteDevice(c.Request.Context(), d.ID)
+	}
+	if errors.Is(err, core.ErrNotFound) {
+		err = errNotFound
+	}
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	s.log.Info("notify: a device was deleted by its person", zap.String("device", d.ID))
+	c.Status(http.StatusNoContent)
+}
+
+// testDevice is POST /api/me/devices/{device}/test {"kind": "call"|"alert"}: the hub's own test push to that device,
+// at most limitTests per person in ten minutes.
+func (s *Service) testDevice(c *gin.Context) {
+	if !s.Config.On() {
+		s.fail(c, errPushOff)
+		return
+	}
+	var body struct {
+		Kind string `json:"kind"`
+	}
+	if err := decodeBody(c, &body, maxBody); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if body.Kind != contract.NotifyCall && body.Kind != contract.NotifyAlert {
+		s.fail(c, invalid("kind must be call or alert"))
+		return
+	}
+	d, err := s.mine(c)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	if body.Kind == contract.NotifyAlert && (d.Platform != PlatformIOS || d.AlertToken == "") {
+		s.fail(c, invalid("the device takes no alerts"))
+		return
+	}
+	now := s.now()
+	if ok, wait := s.tests.allow(now, []string{string(d.Person)}, []int{limitTests}); !ok {
+		s.fail(c, &apiError{status: http.StatusTooManyRequests, code: codeRateLimited,
+			message: "too many test pushes; try again later", wait: wait})
+		return
+	}
+	id := core.NewID("ntf")
+	it := Item{ID: id, ItemID: id, Account: d.Account, Person: d.Person, Kind: body.Kind, Test: true, Device: d.ID,
+		RingFor: testRing, CreatedAt: now, TakenAt: now, ExpiresAt: now.Add(testLife), State: StatePending,
+		NextAt: now, ForgetAt: now.Add(forgetAfter)}
+	if err := s.Store.InsertItem(c.Request.Context(), it); err != nil {
+		s.fail(c, err)
+		return
+	}
+	kick(s.wake)
+	c.JSON(http.StatusAccepted, gin.H{"id": id})
+}
+
+// tokensBody is POST …/devices/{device}/tokens: each optional; "" clears the alert token.
+type tokensBody struct {
+	VoIPToken  *string `json:"voip_token"`
+	AlertToken *string `json:"alert_token"`
+}
+
+// deviceTokens is the device's own token update with its secret (docs/PUSH.md, "The device's own updates").
+func (s *Service) deviceTokens(c *gin.Context) {
+	if !s.allowPublic(c, true) {
+		return
+	}
+	d, err := s.byDeviceSecret(c)
+	if err != nil {
+		s.failPublic(c, err)
+		return
+	}
+	var body tokensBody
+	if err := decodeBody(c, &body, maxPublicBody); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if body.VoIPToken != nil {
+		if !token(strings.ToLower(*body.VoIPToken)) {
+			s.fail(c, invalid("voip_token must be hex of 16 to 100 bytes"))
+			return
+		}
+		d.VoIPToken = strings.ToLower(*body.VoIPToken)
+	}
+	if body.AlertToken != nil {
+		t := strings.ToLower(*body.AlertToken)
+		if t != "" && (d.Platform != PlatformIOS || !token(t)) {
+			s.fail(c, invalid("alert_token must be hex of 16 to 100 bytes, and only an ios device has one"))
+			return
+		}
+		d.AlertToken = t
+	}
+	d.LastUsedAt = s.now()
+	if err := s.replaceHolders(c, d); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if err := s.Store.PutDevice(c.Request.Context(), d); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// deviceGone is the device's own DELETE with its secret.
+func (s *Service) deviceGone(c *gin.Context) {
+	if !s.allowPublic(c, true) {
+		return
+	}
+	d, err := s.byDeviceSecret(c)
+	if err == nil {
+		err = s.Store.DeleteDevice(c.Request.Context(), d.ID)
+		if errors.Is(err, core.ErrNotFound) {
+			err = errNoCall
+		}
+	}
+	if err != nil {
+		s.failPublic(c, err)
+		return
+	}
+	s.log.Info("notify: a device deleted itself", zap.String("device", d.ID))
+	c.Status(http.StatusNoContent)
+}
+
+// byDeviceSecret is the device of the route whose secret the Authorization header holds, or errNoCall: an unknown
+// device and a wrong secret are the same.
+func (s *Service) byDeviceSecret(c *gin.Context) (Device, error) {
+	scheme, secret, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+	sum := sha256.Sum256([]byte(strings.TrimSpace(secret)))
+	id := c.Param("device")
+	if !devicePattern.MatchString(id) {
+		return Device{}, errNoCall
+	}
+	d, err := s.Store.GetDevice(c.Request.Context(), id)
+	if errors.Is(err, core.ErrNotFound) {
+		return Device{}, errNoCall
+	}
+	if err != nil {
+		return Device{}, err
+	}
+	ok := subtle.ConstantTimeCompare(d.SecretHash, sum[:]) == 1
+	if !ok || !strings.EqualFold(scheme, deviceScheme) || secret == "" {
+		return Device{}, errNoCall
+	}
+	return d, nil
+}

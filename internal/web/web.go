@@ -50,10 +50,10 @@ var cspFile string
 func CSP() string { return strings.TrimSpace(cspFile) }
 
 // SPARoutes are the client routes of docs/DESIGN.md, in Gin's syntax; each answers index.html. /account/deleted,
-// the farewell page after «Удалить всё», is one of /account/*.
+// the farewell page after «Удалить всё», and /account/notifications are among /account/*; a module's tab is /tab/<id>.
 var SPARoutes = []string{
 	"/", "/login", "/setup", "/join", "/connect-app", "/consent", "/connect",
-	"/account", "/account/*rest", "/admin", "/admin/*rest",
+	"/account", "/account/*rest", "/admin", "/admin/*rest", "/tab/*rest",
 }
 
 const notBuilt = "The web UI is not built into this hub: run `make web`, then rebuild the hub."

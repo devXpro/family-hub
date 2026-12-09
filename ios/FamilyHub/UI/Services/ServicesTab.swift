@@ -29,6 +29,12 @@ struct ServicesTab: View {
             if model == nil { model = ServicesModel(hub: hub, app: app) }
             await model?.load()
         }
+        // `AppModel.openModule` for a module without a tab: its card.
+        .onChange(of: app.opensService, initial: true) { _, id in
+            guard let id else { return }
+            path = [id]
+            app.opensService = nil
+        }
     }
 }
 

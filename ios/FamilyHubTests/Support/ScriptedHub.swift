@@ -20,13 +20,38 @@ actor ScriptedHub: HubAPI {
         failures[method, default: []] += Array(repeating: error, count: count)
     }
 
+    // MARK: Gates
+
+    private var held: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    /// The calls of `method` wait at the gate until `release`: a request already at the hub, which is applied whatever
+    /// the client does meanwhile (cancelling it included).
+    func hold(_ method: String) {
+        held.insert(method)
+    }
+
+    /// Lets every call of `method` waiting at the gate go on, and the later ones through.
+    func release(_ method: String) {
+        held.remove(method)
+        waiting.removeValue(forKey: method)?.forEach { $0.resume() }
+    }
+
+    /// How many calls of `method` wait at the gate.
+    func waitingAtGate(_ method: String) -> Int { waiting[method]?.count ?? 0 }
+
+    func gate(_ method: String) async {
+        guard held.contains(method) else { return }
+        await withCheckedContinuation { waiting[method, default: []].append($0) }
+    }
+
     func count(_ method: String) -> Int { calls.filter { $0 == method }.count }
 
-    private func intercept(_ method: String) {
+    func intercept(_ method: String) {
         calls.append(method)
     }
 
-    private func check(_ method: String) throws {
+    func check(_ method: String) throws {
         guard var queue = failures[method], !queue.isEmpty else { return }
         let error = queue.removeFirst()
         failures[method] = queue
@@ -188,6 +213,29 @@ actor ScriptedHub: HubAPI {
         try check("account")
         return try await base.account()
     }
+
+    /// The language of every `tab` and `tabAction` call, in order.
+    private(set) var tabLanguages: [String] = []
+
+    func tab(moduleID: String, language: String) async throws -> TabDocument {
+        intercept("tab")
+        tabLanguages.append(language)
+        try check("tab")
+        return try await base.tab(moduleID: moduleID, language: language)
+    }
+
+    func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult {
+        intercept("tabAction")
+        tabLanguages.append(language)
+        try check("tabAction")
+        let result = try await base.tabAction(moduleID: moduleID, language: language, request)
+        return answersWithoutDocument ? TabActionResult(document: nil, toast: result.toast) : result
+    }
+
+    private var answersWithoutDocument = false
+
+    /// Every later tab action is answered without the new document (the app reads the tab again).
+    func replyWithoutDocument() { answersWithoutDocument = true }
 
     func deleteAccount(confirm: String) async throws {
         intercept("deleteAccount")

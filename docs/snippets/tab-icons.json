@@ -1,0 +1,141 @@
+{
+  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws. A test of pkg/contract checks this file against the Go map.",
+  "icons": {
+    "airplane": {
+      "sf_symbol": "airplane",
+      "lucide": "Plane"
+    },
+    "alarm": {
+      "sf_symbol": "alarm",
+      "lucide": "AlarmClock"
+    },
+    "banknote": {
+      "sf_symbol": "banknote",
+      "lucide": "Banknote"
+    },
+    "bell": {
+      "sf_symbol": "bell",
+      "lucide": "Bell"
+    },
+    "bolt": {
+      "sf_symbol": "bolt",
+      "lucide": "Zap"
+    },
+    "book": {
+      "sf_symbol": "book",
+      "lucide": "BookOpen"
+    },
+    "calendar": {
+      "sf_symbol": "calendar",
+      "lucide": "Calendar"
+    },
+    "car": {
+      "sf_symbol": "car",
+      "lucide": "Car"
+    },
+    "cart": {
+      "sf_symbol": "cart",
+      "lucide": "ShoppingCart"
+    },
+    "chart": {
+      "sf_symbol": "chart.bar",
+      "lucide": "ChartColumn"
+    },
+    "checklist": {
+      "sf_symbol": "checklist",
+      "lucide": "ListChecks"
+    },
+    "clock": {
+      "sf_symbol": "clock",
+      "lucide": "Clock"
+    },
+    "creditcard": {
+      "sf_symbol": "creditcard",
+      "lucide": "CreditCard"
+    },
+    "doc": {
+      "sf_symbol": "doc.text",
+      "lucide": "FileText"
+    },
+    "dumbbell": {
+      "sf_symbol": "dumbbell",
+      "lucide": "Dumbbell"
+    },
+    "folder": {
+      "sf_symbol": "folder",
+      "lucide": "Folder"
+    },
+    "fork": {
+      "sf_symbol": "fork.knife",
+      "lucide": "Utensils"
+    },
+    "gear": {
+      "sf_symbol": "gearshape",
+      "lucide": "Settings"
+    },
+    "heart": {
+      "sf_symbol": "heart",
+      "lucide": "Heart"
+    },
+    "house": {
+      "sf_symbol": "house",
+      "lucide": "House"
+    },
+    "leaf": {
+      "sf_symbol": "leaf",
+      "lucide": "Leaf"
+    },
+    "list": {
+      "sf_symbol": "list.bullet",
+      "lucide": "List"
+    },
+    "mail": {
+      "sf_symbol": "envelope",
+      "lucide": "Mail"
+    },
+    "map": {
+      "sf_symbol": "map",
+      "lucide": "Map"
+    },
+    "message": {
+      "sf_symbol": "message",
+      "lucide": "MessageSquare"
+    },
+    "pawprint": {
+      "sf_symbol": "pawprint",
+      "lucide": "PawPrint"
+    },
+    "people": {
+      "sf_symbol": "person.2",
+      "lucide": "Users"
+    },
+    "person": {
+      "sf_symbol": "person",
+      "lucide": "User"
+    },
+    "phone": {
+      "sf_symbol": "phone",
+      "lucide": "Phone"
+    },
+    "photo": {
+      "sf_symbol": "photo",
+      "lucide": "Image"
+    },
+    "pill": {
+      "sf_symbol": "pills",
+      "lucide": "Pill"
+    },
+    "school": {
+      "sf_symbol": "graduationcap",
+      "lucide": "GraduationCap"
+    },
+    "star": {
+      "sf_symbol": "star",
+      "lucide": "Star"
+    },
+    "wallet": {
+      "sf_symbol": "wallet.bifold",
+      "lucide": "Wallet"
+    }
+  }
+}

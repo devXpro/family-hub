@@ -25,6 +25,8 @@ enum FamilyRoute: Hashable {
     case audit
     /// F12 «Удалить всё».
     case delete
+    /// «Уведомления и звонки» (pushes and calls).
+    case notify
 }
 
 struct FamilyRoot: View {
@@ -63,6 +65,13 @@ struct FamilyRoot: View {
                         }
                     }
                     peopleSection
+                    if hub.document?.push == true {
+                        Section {
+                            NavigationLink(value: FamilyRoute.notify) {
+                                TileRow(symbol: "bell.badge.fill", color: .red, title: L.Push.title)
+                            }
+                        }
+                    }
                     Section {
                         NavigationLink(value: FamilyRoute.passkeys) {
                             TileRow(symbol: "key.fill", title: L.Family.passkeys, value: family.passkeyCount.map(String.init))
@@ -140,6 +149,7 @@ struct FamilyRoot: View {
                 case .appearance: AppearanceView()
                 case .audit: AuditView(hub: hub, scope: .family)
                 case .delete: DeleteView(hub: hub, family: family)
+                case .notify: NotifySettingsView(hub: hub, push: appModel.push)
                 }
             }
         }

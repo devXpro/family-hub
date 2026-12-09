@@ -12,7 +12,8 @@ open when Cloudflare Tunnel is the front door.
   compose.yml                    includes src/deploy/compose.yml (written once by install.sh)
   .env                           settings and the Mongo passwords, 0600
   src/                           this repo (a clone at a branch or tag)
-  data/hub/                      keys/ (identity, deploy and settings keys, identity.jwks, deploy.pub), admin.sock, mongo.uri
+  data/hub/                      keys/ (identity, deploy, settings and push relay keys, identity.jwks, deploy.pub),
+                                 admin.sock, mongo.uri
   data/mongo/, data/mongo-key/   the hub's MongoDB (replica set rs0) and its keyfile
   data/tunnel/                   cloudflared config.yml, credentials.json, tunnel.json, 0600
   data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks)
@@ -419,6 +420,29 @@ again and takes a little longer. That is on purpose, as defence in depth: module
 and the stack's own images never read a cache mount they could have touched. Do not add `--mount=type=cache` back to
 `deploy/*.Dockerfile`.
 
+## Pushes and calls
+
+Modules that declare `notify` send alerts and calls to the people's iPhones and Apple Watches through the official
+app (docs/PUSH.md). Apple delivers pushes only from the key of the team that signs the app, so the hub sends them
+through that team's push relay; the relay sees device tokens and sealed bytes, never the text.
+
+```sh
+FH_PUSH_RELAY=https://push.devxpro.net    # the default; "off" turns pushes off
+FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp
+```
+
+- `FH_PUSH_RELAY`: the relay's origin, without a path (`https`; plain `http` only for `localhost`), or `off`. With
+  `off` every item of a module ends `refused` (`disabled`), devices cannot register (409 `push_off`) and the discovery
+  document says `"push": false`, so the app offers no notifications.
+- `FH_APP_BUNDLES`: the app whose devices may register, per platform. Change it only for a build of the app of your
+  own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`).
+- The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
+  (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
+  in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
+  rate-limit bucket at the relay, a lost capability key only ends the calls ringing then. The devices' seal keys are
+  kept sealed with `settings.key`: losing that one means the app has to register its devices again.
+- The hub reaches the relay over HTTPS from its own container; nothing comes in from it.
+
 ## Alerts
 
 The admin alerts check only the modules you switch on in Admin → Alerts; none is watched until you pick them there.
@@ -495,6 +519,8 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
 | `FH_APP_ATTEST_APP_IDS` | `V79UBK43S9.com.devxpro.familyhub` | the iPhone apps the app connect accepts, proven by Apple's App Attest: `,`-separated `<TEAMID>.<bundle id>`, or `none` to switch the check off. The default is the official app (see App Attest) |
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
+| `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
+| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios` or `watchos`, each at most once |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`

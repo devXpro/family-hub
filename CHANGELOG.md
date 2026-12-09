@@ -4,6 +4,93 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-09
+
+Pushes and calls for every module through the official iPhone app and its push relay, and a tab of its own for any
+module, on the web and in the app. A full upgrade: the deployer changes too (the manifest's new fields and the
+conformance suite), so every module restarts once. No `.env` change; the hub makes `data/hub/keys/push-relay.key` and
+`data/hub/keys/call-cap.key` at its first start (the backup takes them with the rest of `data/`).
+
+### Added
+
+- **Module tabs** ([CONTRACT.md, "Tabs"](docs/CONTRACT.md#tabs)): a module that declares `tab` (a label per language
+  and an icon from `contract.TabIcons`) gets a tab of its own before «Сервисы», for everyone who sees it.
+  - The module serves `GET /hub/v1/tab` (a `TabDocument` for the person who looks, in their `Accept-Language`) and
+    `POST /hub/v1/tab/action`; the hub serves `GET /api/account/modules/{id}/tab?lang=` and `POST …/tab/action?lang=`,
+    and `GET /api/account` names each module's tab.
+  - The hub parses and cleans every answer: plain text only, control and format characters removed (the two joiners
+    kept), https links with ASCII hosts only, the contract's lengths and counts; a document that breaks a rule is a
+    502, a module's refusal a 422 with its sentence; 60 reads a minute per person.
+  - The web draws the tabs (`/tab/<id>`) with the hub's own components; the tab bar shows five and puts the rest under
+    «Ещё».
+- **«Уведомления и звонки»** under «Семья» (web): per service a switch for each kind it declares, the person's
+  devices with «Звонить на это устройство», a test call and a test notification.
+- **The contract** (`pkg/contract`): manifest fields `notify` and `tab`; scopes `outbox`, `notify` and `tab`; `notify`
+  joins the ids a module with `http.api` may not take; `pkg/contract/outbox`, a module's outbox in Go;
+  `ParseTabDocument`; conformance checks for the outbox, the results and the tab; `verify.py` and `verify.rb` take an
+  outbox token; `examples/hello` has a tab, an alert outbox and the tool `note_send`.
+- **The push relay** (`cmd/pushrelay`, [docs/PUSH.md, "The relay"](docs/PUSH.md#the-relay)): a small stateless server
+  that sends Apple's alert and VoIP pushes to the official app with the developer team's APNs key, on behalf of any hub
+  that signs its requests with its own Ed25519 key.
+  - `POST /v1/send` answers Apple's own status, or the relay's refusal (`unauthorized`, `bad_request`, `topic`, `env`,
+    `too_large`, `rate_limited`, `refused`, `apns_unreachable`); `GET /v1/info` (version, topics, environments) and
+    `GET /healthz`.
+  - It sends only the hub's own sealed payload shapes (VoIP: `r` and `s`; alert: the hub's `aps` with `r` and `s`), so a
+    stranger's key can make no words, link or sound of its own; only the environments its key serves (`env` refusal,
+    Apple's environment errors included); and a signature once.
+  - Limits per client address (new addresses start with 10; IPv6 per /64 and per /48), per hub key, per device token
+    and per hub key and device token (one hub spends at most half of a device's budget); an address or a key whose
+    pushes are mostly `BadDeviceToken` is refused for an hour; every table is capped. Only the configured topics; logs
+    carry hashes of the hub key and the token, never a payload or a whole token; nothing is written to disk.
+  - Settings: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`,
+    `PUSHRELAY_ENVS`, `PUSHRELAY_LISTEN`, `PUSHRELAY_TRUSTED_PROXIES`.
+  - `deploy/pushrelay/`: its image, a compose project with its own Cloudflare tunnel (cloudflared as a user of its own,
+    apart from the APNs key's), `GOMEMLIMIT`, and how to run it.
+- `internal/pushrelay.Client`, the hub's client of a relay, which the hub's notification service sends through.
+- **Pushes and calls for every module** (the hub's notification service, [docs/PUSH.md](docs/PUSH.md),
+  [CONTRACT.md, "Notifications"](docs/CONTRACT.md#notifications)): a module that declares `notify` writes alerts and
+  calls into its outbox, and the hub delivers them to the people's iPhones and Apple Watches through the official app.
+  - The hub polls the outbox of every running module with `notify` (`GET /hub/v1/outbox?wait=25`, scope `outbox`, one
+    request at a time), stores each item once by (module, id) for 7 days and acknowledges it, checks it (the kind, the
+    rules of an item, the module switched on and visible, an active person of the account, the person's switch, 12
+    calls and 30 alerts per person per module and 600 items per module in 10 minutes), seals it for each device of the
+    person (ChaCha20-Poly1305 with the device's key) and sends it through the push relay, signed with the hub's own
+    `data/hub/keys/push-relay.key`. Every item gets a result (`POST /hub/v1/notify/result`, scope `notify`), retried
+    for a day.
+  - The app's device API: `PUT/GET/PATCH/DELETE /api/me/devices[/{device}]` (registering only from the app's own
+    session; 8 devices per person; the seal key stored sealed with `settings.key`, the device's secret as SHA-256),
+    `POST /api/me/devices/{device}/test`, and the device's own token update and delete with its secret.
+  - The person's switches per module and kind: `GET /api/me/notify`, `PUT /api/me/notify/{module}`.
+  - The public call API: `GET /api/notify/public/v1/calls/{call}?cap=`, `POST …/answer`, `POST …/decline`, with a
+    capability per device and call; ringing, then answered, declined or missed.
+  - A device is bound to the passkey of the session that registered it and dropped once that passkey is gone; a person
+    who leaves loses their devices and switches, and their open items end `refused`.
+  - Settings `FH_PUSH_RELAY` (default `https://push.devxpro.net`, or `off`) and `FH_APP_BUNDLES`; the discovery
+    document says `"push": true|false`.
+  - New collections `notify_devices`, `notify_switches` and `notify_items`, made at the start.
+  - Hardened after a security review: the intake is bounded per module (at most 100 items at once, then 60 a minute,
+    only those acknowledged; no polling past 500 open items); each module's results go through a loop of its own
+    (5 s each) and the modules take turns in the due queue; texts are cleaned of control and format characters; the
+    payload is encoded without HTML escaping, so every item within the contract fits the push; devices register only
+    for an environment the relay serves (`GET /v1/info`, 409 `env_unsupported`), and the relay's `refused` pauses only
+    that environment; a token registered by another person's device only clears that token on the older device; the
+    8-device limit holds under parallel registrations (a slot per device); alerts carry a collapse id and `t0`, every
+    push an apns-id per notification and device (delivery is at least once, devices deduplicate by `id`); the call
+    capabilities have a key of their own, `data/hub/keys/call-cap.key`; devices of a deleted passkey are dropped
+    within a minute; the switches, the module and the membership are checked at every round; at most 10 urgent alerts
+    per person per module an hour; a call request with a valid capability is never rate-limited, and the address
+    table makes room instead of refusing; `FH_PUSH_RELAY` with a path is refused at the start.
+
+- **The iPhone app, Family Hub AI 0.3.0** (`ios/`): pushes and calls (CallKit and PushKit, a Notification Service
+  Extension that opens the sealed alerts), a permission screen, «Уведомления и звонки» under «Семья», module tabs before
+  «Сервисы», and an Apple Watch app that rings by itself, on LTE too (registered through the iPhone).
+
+### Changed
+
+- The hub pins MCP Gatekeeper v0.7.0 (a session remembers its passkey; dynamic tabs and the application's account
+  section in the UI package).
+- The hub's version is 1.8.0.
+
 ## [1.7.0] - 2026-12-09
 
 ### Changed
@@ -59,6 +146,7 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/devXpro/family-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/devXpro/family-hub/compare/v1.5.0...v1.6.0

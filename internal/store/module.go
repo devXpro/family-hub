@@ -9,15 +9,18 @@ import (
 	gkstore "github.com/devXpro/mcp-gatekeeper/store"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/notify"
 )
 
-// Module provides core.Store, and the same store as the gatekeeper's store.Store for its packages. It needs a Config,
+// Module provides core.Store, the same store as the gatekeeper's store.Store for its packages, and its
+// notify.Store for the notification service. It needs a Config,
 // the *SettingsKey (LoadSettingsKey) and a *zap.Logger in the graph (LoadConfig makes a Config from the environment).
 // The connection is checked and migrated in the Fx start hook, and closed in the stop hook.
 var Module = fx.Module("store",
 	fx.Provide(
-		fx.Annotate(newFx, fx.As(new(core.Store))),
+		fx.Annotate(newFx, fx.As(new(core.Store)), fx.As(fx.Self())),
 		func(s core.Store) gkstore.Store { return s },
+		func(s *Store) notify.Store { return s.Notify() },
 	),
 )
 

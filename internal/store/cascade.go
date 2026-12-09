@@ -22,16 +22,24 @@ var _ gkstore.Cascade = cascade{}
 
 func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
 
-// DeletePerson deletes the person's person setups. A removed person's erase from the modules (person_erases) must
-// outlive them: People().Delete queues it in the same transaction.
+// DeletePerson deletes the person's person setups and their devices and switches of the notification service. A
+// removed person's erase from the modules (person_erases) must outlive them: People().Delete queues it in the same
+// transaction; their notifications still open end at its first round (notify.Service.ErasePerson).
 func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
-	return c.col(colPersonSetups).deleteMany(ctx, kv("person_id", string(p)))
+	for _, name := range []string{colPersonSetups, colNotifyDevices, colNotifySwitches} {
+		if err := c.col(name).deleteMany(ctx, kv("person_id", string(p))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// DeleteAccount removes the account's module switches, person erases, module alerts and person setups (the modules
-// erased the whole account before), and pulls the account from the visibility lists of the modules.
+// DeleteAccount removes the account's module switches, person erases, module alerts, person setups and everything of
+// it in the notification service (the modules erased the whole account before), and pulls the account from the
+// visibility lists of the modules.
 func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
-	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts, colPersonSetups} {
+	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts, colPersonSetups,
+		colNotifyDevices, colNotifySwitches, colNotifyItems} {
 		if err := c.col(name).deleteMany(ctx, kv("account_id", string(a))); err != nil {
 			return err
 		}

@@ -20,6 +20,15 @@ struct RootView: View {
         }
         .calmAnimation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
         .overlay { ToastOverlay() }
+        // A tapped alert's link outside its hub: its host first, as a tab's links (PushCenter.openNotification).
+        .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.push.linking != nil },
+                                                           set: { if !$0 { model.push.linking = nil } }),
+               presenting: model.push.linking) { link in
+            Button { model.push.open(link) } label: { Text(L.Tabs.linkOpen) }
+            Button(role: .cancel) {} label: { Text(L.cancel) }
+        } message: { link in
+            Text(plain: L.Tabs.linkMessage(link.host))
+        }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
                 .environment(model)
@@ -73,11 +82,21 @@ struct ActiveHubView: View {
             }
         }
         .environment(hub)
+        // The permission screen, once (PushCenter.hubReady).
+        .sheet(isPresented: promptShown) {
+            PushPermissionView()
+                .environment(model)
+        }
         .confirmationDialog(Text(L.otherHub), isPresented: $choosesHub, titleVisibility: .visible) {
             ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
                 Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
             }
         }
+    }
+
+    private var promptShown: Binding<Bool> {
+        Binding(get: { model.push.prompt == hub.origin && hub.state == .ready },
+                set: { if !$0, model.push.prompt == hub.origin { model.push.prompt = nil } })
     }
 
     private func problem(_ problem: LinkProblem, document: DiscoveryDocument? = nil) -> some View {

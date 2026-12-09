@@ -54,6 +54,8 @@ final class ActiveHub: Identifiable {
     /// The signed-in person.
     private(set) var me: Me?
     private(set) var badges = Badges()
+    /// The tabs of the modules that have one, in the account's module order; nil until the account was read.
+    private(set) var moduleTabs: [ModuleTabItem]?
     /// Whether the hub can be reached (G2, G3), and the retries when it cannot.
     let connection = HubConnection()
     /// Grows when the screens should read their data again: the app came back to the foreground, or the hub answers
@@ -134,6 +136,11 @@ final class ActiveHub: Identifiable {
         guard state == .ready, let me else { return }
         if let account = try? await call({ try await $0.account() }) {
             badges.services = Badges.services(account.modules, owner: me.person.role == .owner)
+            let tabs = ModuleTabItem.list(account.modules, language: AppLanguage.tag)
+            if tabs != moduleTabs {
+                moduleTabs = tabs
+                model?.moduleTabsChanged()
+            }
         }
         guard me.person.superadmin else {
             badges.admin = 0
@@ -158,6 +165,7 @@ final class ActiveHub: Identifiable {
     func sceneBecameActive(awayFor away: Duration = .zero) async {
         connection.retryNow()
         refreshEpoch += 1
+        await model?.push.refreshPermission()
         guard away >= Self.revalidateAfter, state == .ready, let model else { return }
         do {
             let verdict = try await model.discover(origin)
@@ -213,6 +221,7 @@ final class ActiveHub: Identifiable {
             me = try await call { try await $0.me() }
             state = .ready
             if showsNotice { await showRecoveryNotice() }
+            model?.push.hubReady(self)
         } catch is CancellationError {
             // signing in again did not happen: `signInAgain` set the state
         } catch let error as HubError where error.isConnectivity {
@@ -229,11 +238,14 @@ final class ActiveHub: Identifiable {
         await api?.forgetSession()
         me = nil
         badges = Badges()
+        moduleTabs = nil
         state = .signedOut(expired: expired)
     }
 
-    /// Signs out (F1 «Выйти»): `POST /api/auth/logout`, the session forgotten whatever the hub says, then O7.
+    /// Signs out (F1 «Выйти»): this iPhone's devices deleted there, `POST /api/auth/logout`, the session forgotten
+    /// whatever the hub says, then O7.
     func signOut() async {
+        await model?.push.forget(origin, api: api)
         try? await api?.logout()
         await endSession(expired: false)
     }
@@ -301,6 +313,7 @@ final class ActiveHub: Identifiable {
             me = try await api.me()
             state = .ready
             await showRecoveryNotice()
+            model.push.hubReady(self)
             return true
         } catch {
             await endSession(expired: true)

@@ -8,3 +8,5 @@ CODE_SIGN_IDENTITY = Apple Distribution
 // One App Store profile per target, picked by the target's name (empty for HubKit's package targets).
 PROVISIONING_PROFILE_SPECIFIER = $(FH_APPSTORE_PROFILE_$(TARGET_NAME))
 FH_APPSTORE_PROFILE_FamilyHub = FamilyHub AppStore
+FH_APPSTORE_PROFILE_FamilyHubNotifications = FamilyHubNotifications AppStore
+FH_APPSTORE_PROFILE_FamilyHubWatch = FamilyHubWatch AppStore

@@ -39,7 +39,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -81,6 +81,11 @@ Packages worth knowing:
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
   full flows to prove that no secret reaches them.
+- `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
+  settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
+  failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
+  answers, the call state machine and its capabilities, the results' retries, the device and switch API, the public
+  call API and its limits, the outbox loops, a person's erase and logs without content.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon.
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
@@ -108,7 +113,8 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `person_erases`, `module_alerts`, `hub_settings`) and their cascades.
+(`modules`, `account_modules`, `person_setups`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
+service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
 
 ### Deployer runtime and sandbox
 
@@ -170,6 +176,13 @@ link token (`POST /api/auth/app-connect/token`: a wrong verifier is `404` and le
 is `404`, a browser's headers are `400`), `POST /api/auth/token` knows the token as a device link, and neither the code
 nor the token reaches a log line.
 
+`TestEndToEndNotify` is a module's call through the real hub: a fixture module with `notify: [alert, call]` served in
+the test process, a fake push relay that checks the hub's signature, and the app's own session. The app registers its
+iPhone with a seal key; the module writes an outbox item; the relay gets a VoIP push whose payload opens with the
+device's key and only for its bundle and device; the phone answers through the public call API with the capability
+inside; the module gets `answered` with the item's account and person; the device updates and deletes itself with
+its secret; and no text, key, token, secret or capability reaches a log line.
+
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the
 stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
@@ -229,7 +242,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -240,7 +253,7 @@ npm --prefix web ci
 npx --prefix web playwright install chromium
 ```
 
-- **Vitest** (jsdom, `src/**/*.test.ts(x)`): job step states and service looks, repo parsing, alerts, release looks, the
+- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
@@ -250,6 +263,7 @@ npx --prefix web playwright install chromium
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) «Выйти» of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's «Мой …» row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
+- **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; «Уведомления и звонки» (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and «Семья» in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup

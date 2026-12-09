@@ -65,6 +65,8 @@ func snippetVector(t *testing.T) []byte {
 		}
 	}
 	public := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopePublic }
+	// outboxClaims are the claims of a hub call to the module's outbox: the hub's own, naming nobody.
+	outboxClaims := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopeOutbox }
 	named := func(name string, r vectorRequest) vectorRequest {
 		r.Name = name
 		return r
@@ -77,6 +79,8 @@ func snippetVector(t *testing.T) []byte {
 	pubAsIdentity := vectorRequest{Method: pub.Method, Target: pub.Target, Body: pub.Body, Scope: ScopePublic}
 	mcpAsPublic := vectorRequest{Header: "public", Method: mcp.Method, Target: mcp.Target, Body: mcp.Body}
 
+	outbox := vectorRequest{Method: "POST", Target: PathOutboxAck, Body: `{"ids":["a"]}`, Scope: ScopeOutbox}
+
 	identity := sign(mcp, person(ClientClaude, ScopeMCP, ""))
 	doc := map[string]any{
 		"comment": "Test vectors of verify.py and verify.rb: tokens of the Go signer (contract.Signer) with a " +
@@ -86,6 +90,7 @@ func snippetVector(t *testing.T) []byte {
 		"token":  identity.Token,
 		"app":    sign(app, person(ClientApp, ScopeApp, "desk")),
 		"public": sign(pub, public),
+		"outbox": sign(outbox, outboxClaims),
 		"refusals": []vectorRequest{
 			named("scp app without clt app", sign(app, person(ClientClaude, ScopeApp, "desk"))),
 			named("clt app without an app", sign(app, person(ClientApp, ScopeApp, ""))),
@@ -98,6 +103,15 @@ func snippetVector(t *testing.T) []byte {
 				c.Subject, c.Account = "per_1", "acc_1"
 			})),
 			named("a public token naming an app", sign(pub, public, func(c *IdentityClaims) { c.App = "desk" })),
+			named("an outbox token naming an account", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Account = "acc_1" })),
+			named("an outbox token naming a person", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Subject = "per_1" })),
+			named("an outbox token naming a name", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Name = "Alice" })),
+			named("an outbox token naming a role", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Role = "owner" })),
+			named("an outbox token naming an app", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.App = "desk" })),
+			named("an outbox token of the app client", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Client = ClientApp })),
+			named("an outbox token of an assistant", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Client = ClientClaude })),
+			named("an outbox token on scp mcp", sign(mcp, outboxClaims)),
+			named("an mcp token on the outbox", sign(outbox, person(ClientClaude, ScopeMCP, ""))),
 			named("a public token of another client", sign(pub, public, func(c *IdentityClaims) {
 				c.Client = ClientClaude
 			})),
@@ -125,6 +139,7 @@ func TestSnippetsVector(t *testing.T) {
 		JWKS     json.RawMessage `json:"jwks"`
 		vectorRequest
 		App      vectorRequest   `json:"app"`
+		Outbox   vectorRequest   `json:"outbox"`
 		Public   vectorRequest   `json:"public"`
 		Refusals []vectorRequest `json:"refusals"`
 	}
@@ -161,7 +176,12 @@ func TestSnippetsVector(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, c.Account+c.Subject+c.App)
 
-	require.Len(t, v.Refusals, 10)
+	c, err = check(verifier(), v.Outbox)
+	require.NoError(t, err)
+	assert.Equal(t, ScopeOutbox, c.Scope)
+	assert.Empty(t, c.Account+c.Subject+c.Name+c.Role+c.App)
+
+	require.Len(t, v.Refusals, 19)
 	for _, r := range v.Refusals {
 		_, err := check(verifier(), r)
 		assert.ErrorIs(t, err, ErrUnauthorized, r.Name)

@@ -643,7 +643,7 @@ func TestEndToEnd(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	assert.ElementsMatch(t, []string{"note_add", "note_list"}, names)
+	assert.ElementsMatch(t, []string{"note_add", "note_list", "note_send"}, names)
 	assert.Contains(t, callText(t, s, "note_add", map[string]any{"text": "купить молоко"}), "1 notes")
 	assert.Contains(t, callText(t, s, "note_list", nil), "купить молоко")
 

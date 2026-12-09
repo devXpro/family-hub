@@ -40,6 +40,9 @@ type accountModuleJSON struct {
 	Configured  bool          `json:"configured"`
 	Healthy     bool          `json:"healthy"`
 	MCPURL      string        `json:"mcp_url"`
+	// The manifest's tab (label per language and icon), only when the module declares one. The document itself comes
+	// from GET /api/account/modules/{id}/tab.
+	Tab *contract.Tab `json:"tab,omitempty"`
 	// The manifest's setup scope, steps and error texts, only when it declares them: the web app's static texts.
 	SetupScope  string                       `json:"setup_scope,omitempty"`
 	SetupSteps  []contract.SetupStep         `json:"setup_steps,omitempty"`
@@ -481,7 +484,7 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		out = append(out, accountModuleJSON{ID: m.ID, Name: m.Name, Description: man.Description,
 			Enabled: am.Enabled, Configured: am.Configured, Healthy: m.State == core.ModuleRunning,
 			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
-			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors})
+			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: man.Tab})
 	}
 	leaving, err := h.leaving(ctx, v, mods, switches)
 	if err != nil {

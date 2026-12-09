@@ -1,0 +1,8 @@
+# The relay's build needs only these; everything else stays out of the build context.
+*
+!go.mod
+!go.sum
+!cmd/pushrelay
+!internal/pushrelay
+**/*_test.go
+**/apnstest

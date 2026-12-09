@@ -1,6 +1,8 @@
 // Command hello is a sample Family Hub module: an MCP server that keeps short notes per family (account), in
 // memory. It shows the parts every module needs: the identity verifier on every endpoint but health, the account
-// taken only from the verified identity, the /hub/v1 endpoints, and tools whose annotations match the manifest.
+// taken only from the verified identity, the /hub/v1 endpoints, and tools whose annotations match the manifest. It also
+// shows the two optional features of the contract: a tab of its own in the hub's apps (tab.go) and notifications to
+// people's phones, from an outbox the hub reads (notify.go).
 package main
 
 import (
@@ -21,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/outbox"
 )
 
 const (
@@ -84,6 +87,10 @@ func newHandler(v *contract.Verifier, s *store) http.Handler {
 			s.deleteAccount(c.Account)
 			w.WriteHeader(http.StatusNoContent)
 		})))
+	(&outbox.Handler{Store: s.out}).Register(mux, v)
+	mux.Handle("POST "+contract.PathNotifyResult, v.Middleware(contract.ScopeNotify)(http.HandlerFunc(serveNotifyResult)))
+	mux.Handle("GET "+contract.PathTab, v.Middleware(contract.ScopeTab)(http.HandlerFunc(s.serveTab)))
+	mux.Handle("POST "+contract.PathTabAction, v.Middleware(contract.ScopeTab)(http.HandlerFunc(s.serveTabAction)))
 	return mux
 }
 
@@ -92,6 +99,10 @@ type noteAddIn struct {
 }
 
 type noteListIn struct{}
+
+type noteSendIn struct {
+	Text string `json:"text" jsonschema:"the note to send, up to 500 characters"`
+}
 
 func newMCPServer(s *store) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "hello", Version: "1.0.0"}, nil)
@@ -130,6 +141,19 @@ func newMCPServer(s *store) *mcp.Server {
 		}
 		return text(b.String()), nil, nil
 	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "note_send", Title: "Send a note to my phone", Description: "Sends a note to your phone as a notification",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in noteSendIn) (*mcp.CallToolResult, any, error) {
+		c, ok := contract.ClaimsFromContext(ctx)
+		if !ok || c.Account == "" || c.Subject == "" {
+			return nil, nil, errors.New("no identity")
+		}
+		if err := s.send(c.Account, c.Subject, in.Text); err != nil {
+			return nil, nil, err
+		}
+		return text("Sent. It reaches your phone in a moment, if you have the app and notifications on."), nil, nil
+	})
 	return srv
 }
 
@@ -150,14 +174,22 @@ func text(s string) *mcp.CallToolResult {
 type store struct {
 	mu       sync.Mutex
 	accounts map[string]*family
+	out      *outbox.Memory
 }
 
 type family struct {
 	greeting string
-	notes    []string
+	notes    []note
+	next     int // the number of the next note's id
 }
 
-func newStore() *store { return &store{accounts: map[string]*family{}} }
+// note has an id of its own, so a row of the tab can name it after other notes came and went.
+type note struct {
+	id   string
+	text string
+}
+
+func newStore() *store { return &store{accounts: map[string]*family{}, out: outbox.NewMemory()} }
 
 func (s *store) get(acc string) *family {
 	f := s.accounts[acc]
@@ -168,12 +200,12 @@ func (s *store) get(acc string) *family {
 	return f
 }
 
-func (s *store) add(acc, note string) (int, error) {
-	note = strings.TrimSpace(note)
+func (s *store) add(acc, text string) (int, error) {
+	text = strings.TrimSpace(text)
 	switch {
-	case note == "":
+	case text == "":
 		return 0, errors.New("the note is empty")
-	case utf8.RuneCountInString(note) > maxNoteLen:
+	case utf8.RuneCountInString(text) > maxNoteLen:
 		return 0, fmt.Errorf("the note is longer than %d characters", maxNoteLen)
 	}
 	s.mu.Lock()
@@ -182,24 +214,53 @@ func (s *store) add(acc, note string) (int, error) {
 	if len(f.notes) >= maxNotes {
 		return 0, fmt.Errorf("your family already has %d notes", maxNotes)
 	}
-	f.notes = append(f.notes, note)
+	f.next++
+	f.notes = append(f.notes, note{id: fmt.Sprintf("n%d", f.next), text: text})
 	return len(f.notes), nil
 }
 
 func (s *store) list(acc string) (string, []string) {
+	greeting, notes := s.snapshot(acc)
+	texts := make([]string, len(notes))
+	for i, n := range notes {
+		texts[i] = n.text
+	}
+	return greeting, texts
+}
+
+// snapshot returns the greeting and a copy of the notes of an account.
+func (s *store) snapshot(acc string) (string, []note) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.accounts[acc]
 	if f == nil {
 		return "", nil
 	}
-	return f.greeting, append([]string(nil), f.notes...)
+	return f.greeting, append([]note(nil), f.notes...)
+}
+
+// remove deletes the note with this id and reports whether there was one.
+func (s *store) remove(acc, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.accounts[acc]
+	if f == nil {
+		return false
+	}
+	for i, n := range f.notes {
+		if n.id == id {
+			f.notes = append(f.notes[:i], f.notes[i+1:]...)
+			return true
+		}
+	}
+	return false
 }
 
 func (s *store) deleteAccount(acc string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.accounts, acc)
+	s.out.RemoveAccount(acc)
 }
 
 // serveSetup answers GET and PUT /hub/v1/setup. Values are never echoed back or logged; an empty value clears

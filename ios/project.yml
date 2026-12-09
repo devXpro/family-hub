@@ -7,6 +7,8 @@ options:
   deploymentTarget:
     # Liquid Glass comes with the iOS 26 SDK.
     iOS: "26.0"
+    # The watch app (calls on the wrist), standalone.
+    watchOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
   fileTypes:
@@ -21,7 +23,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.2.1"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: V79UBK43S9
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -37,9 +39,29 @@ targets:
         excludes:
           - Info.plist
           - "*.entitlements"
+          # The watch app's words: in the watch app only.
+          - Resources/Watch.xcstrings
+      # The call core and the registration, compiled into the watch app too.
+      - path: Shared
     dependencies:
       - package: HubKit
         product: HubKit
+      # The Notification Service Extension, embedded in the app's PlugIns.
+      - target: FamilyHubNotifications
+      # The watch app, embedded in the app's Watch folder.
+      - target: FamilyHubWatch
+    # Pushes and calls (docs/PUSH.md): the APNs entitlement (Xcode writes production into an App Store build), the
+    # time-sensitive interruption level of an urgent alert, and the Keychain group the app shares with its
+    # Notification Service Extension (the push device entries). The app's own group stays first: it remains the
+    # default group of every other item (sessions, the app's keys).
+    entitlements:
+      path: FamilyHub/FamilyHub.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
     info:
       path: FamilyHub/Info.plist
       properties:
@@ -58,6 +80,10 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # PushKit: a hub's call wakes the app, which reports it to CallKit at once.
+        UIBackgroundModes: [voip]
+        # The Keychain group of the push device entries, shared with the Notification Service Extension.
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         # The app signs in with passkeys and talks HTTPS only: no export compliance question per build.
@@ -75,6 +101,100 @@ targets:
     scheme:
       testTargets:
         - FamilyHubTests
+  # The Notification Service Extension: opens an alert's sealed payload (`r`, `s`) with the device entry the app keeps
+  # in the shared Keychain group, and shows the real title and text. No UI frameworks: it lives in a few MB.
+  FamilyHubNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FamilyHubNotifications
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      # The content mapping and the push names, shared with the app (whose tests check them).
+      - path: FamilyHub/Push/AlertContent.swift
+      - path: Shared/PushConfig.swift
+    dependencies:
+      - package: HubKit
+        product: HubKit
+    entitlements:
+      path: FamilyHubNotifications/FamilyHubNotifications.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
+    info:
+      path: FamilyHubNotifications/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHubNotifications
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.notify
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # Its words come from the app's own tables (AlertContent reads the containing app's bundle).
+        SWIFT_EMIT_LOC_STRINGS: NO
+        SKIP_INSTALL: YES
+  # The watch app (ios/README.md, "The watch"): the hub's calls ring on the wrist with CallKit on the watch's own PushKit
+  # token, also on LTE or Wi-Fi with no iPhone near. It runs without the iPhone app (standalone); the iPhone registers
+  # it with its sessions and hands each device's secret back over WatchConnectivity. Alerts are not its job: the
+  # iPhone's notifications show on the watch by themselves.
+  FamilyHubWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: FamilyHubWatch
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      # The iPhone's call core, the registration and the watch line.
+      - path: Shared
+      # Its words (14 languages, checked by LocalizationTests with the app's tables) and the app's icon.
+      - path: FamilyHub/Resources/Watch.xcstrings
+      - path: FamilyHub/Resources/AppIcon.icon
+    dependencies:
+      - package: HubKit
+        product: HubKit
+    # As the iPhone app's: the APNs entitlement (its own token and App ID, com.devxpro.familyhub.watchkitapp; Xcode
+    # writes production into an App Store build) and the shared Keychain group's name (on the watch its own Keychain,
+    # the device entries; `PushConfig.keyStore` finds it in the Info.plist).
+    entitlements:
+      path: FamilyHubWatch/FamilyHubWatch.entitlements
+      properties:
+        aps-environment: development
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
+    info:
+      path: FamilyHubWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.devxpro.familyhub
+        # Works without the iPhone: standalone on LTE or Wi-Fi.
+        WKRunsIndependentlyOfCompanionApp: true
+        # As VoxBridge's watch, proven on devices: `voip` is the VoIP push that rings the watch (PushKit on watchOS 9
+        # and later); `audio` for the call's speech. VoxBridge's WKBackgroundModes (`mindfulness`) is for its own
+        # runtime sessions, which this app has none of.
+        UIBackgroundModes: [audio, voip]
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHubWatch
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_EMIT_LOC_STRINGS: YES
   FamilyHubTests:
     type: bundle.unit-test
     platform: iOS

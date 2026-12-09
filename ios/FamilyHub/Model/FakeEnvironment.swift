@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import HubKit
+import UserNotifications
 
 /// Hubs in memory (FakeHub), for previews, tests and the `-fakeHub` launch. A hub it does not hold does not answer.
 struct FakeConnector: HubConnector {
@@ -32,7 +33,8 @@ extension AppEnvironment {
     static func fake(hubs: [FakeHub], suite: String = "familyhub.fake",
                      ceremony: any PasskeyCeremony = FakeCeremony(), knownHubs: [HubOrigin] = [],
                      webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester(),
-                     presenter: any Presenter = UIKitPresenter(), biometry: Biometry = .faceID) -> AppEnvironment {
+                     presenter: any Presenter = UIKitPresenter(), biometry: Biometry = .faceID,
+                     pushSystem: (any PushSystem)? = nil) -> AppEnvironment {
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
         let identity = ClientIdentity(version: "0.1.0", model: "iPhone", systemVersion: "26.0")
@@ -46,8 +48,119 @@ extension AppEnvironment {
             knownHubs: { knownHubs },
             pasteboard: FakePasteboard(),
             presenter: presenter,
-            biometry: biometry)
+            biometry: biometry,
+            push: PushParts(system: pushSystem ?? FakePushSystem(), store: InMemoryPushKeyStore(),
+                            publicAPI: FakePublicAPI(hubs: hubs), speaker: FakeSpeaker(), environment: .sandbox,
+                            defaults: defaults, openURL: { _ in }))
     }
+}
+
+/// The system's side of pushes on fake hubs: made-up tokens once started, the permission as set (or the real one,
+/// for the `-fakeHub` launch on a simulator), and the calls the coordinator reported.
+@MainActor
+final class FakePushSystem: PushSystem {
+    weak var coordinator: CallCoordinator?
+    var onTokens: (@MainActor () -> Void)?
+    var voipToken: Data? { didSet { if voipToken != oldValue { onTokens?() } } }
+    var alertToken: Data? { didSet { if alertToken != oldValue { onTokens?() } } }
+    /// What `permission()` answers, and what the prompt turns into.
+    var permissionState: PushPermission
+    /// The prompt answers yes.
+    var grants: Bool
+    /// The permission is the system's own (the `-fakeHub` launch): its prompt and its answer.
+    let usesSystemPermission: Bool
+    private(set) var started = 0
+    private(set) var prompts = 0
+    /// Every call reported, and how each ended.
+    private(set) var reported: [(uuid: UUID, caller: String, handle: String)] = []
+    private(set) var ended: [UUID: CallEnd] = [:]
+    /// The error the next report gets (the system refused the call).
+    var refuseNext: (any Error)?
+
+    init(permission: PushPermission = .notDetermined, grants: Bool = true, usesSystemPermission: Bool = false) {
+        permissionState = permission
+        self.grants = grants
+        self.usesSystemPermission = usesSystemPermission
+    }
+
+    func start() {
+        started += 1
+        if voipToken == nil { voipToken = Data(repeating: 0xA7, count: 32) }
+        if alertToken == nil { alertToken = Data(repeating: 0xB3, count: 32) }
+    }
+
+    func permission() async -> PushPermission {
+        guard usesSystemPermission else { return permissionState }
+        return PushPermission(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
+    }
+
+    func requestPermission() async -> Bool {
+        prompts += 1
+        if usesSystemPermission {
+            return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]))
+                ?? false
+        }
+        permissionState = grants ? .allowed : .denied
+        return grants
+    }
+
+    func reportIncoming(_ call: UUID, caller: String, handle: String,
+                        completion: @escaping @MainActor ((any Error)?) -> Void) {
+        reported.append((call, caller, handle))
+        let error = refuseNext
+        refuseNext = nil
+        Task { @MainActor in completion(error) }
+    }
+
+    func reportEnded(_ call: UUID, reason: CallEnd) {
+        ended[call] = reason
+    }
+}
+
+/// A speaker that says nothing and remembers what it was asked to say; `speaking` holds each text for that long.
+@MainActor
+final class FakeSpeaker: CallSpeaker {
+    private(set) var spoken: [String] = []
+    private(set) var prepared = 0
+    private(set) var stopped = 0
+    var speaking: Duration = .zero
+
+    func prepare() { prepared += 1 }
+
+    func speak(_ text: String) async {
+        spoken.append(text)
+        if speaking > .zero { try? await Task.sleep(for: speaking) }
+    }
+
+    func stop() { stopped += 1 }
+}
+
+/// The public notify API of several fake hubs: each call goes to the hub of its device entry or call.
+struct FakePublicAPI: PushPublicAPI {
+    let hubs: [HubOrigin: FakeHub]
+
+    init(hubs: [FakeHub]) {
+        self.hubs = Dictionary(uniqueKeysWithValues: hubs.map { ($0.origin, $0) })
+    }
+
+    private func hub(_ origin: HubOrigin) throws -> FakeHub {
+        guard let hub = hubs[origin] else { throw HubError.unreachable() }
+        return hub
+    }
+
+    func updateTokens(_ entry: PushDeviceEntry, voipToken: String?, alertToken: String?) async throws {
+        try await hub(entry.origin).updateTokens(entry, voipToken: voipToken, alertToken: alertToken)
+    }
+
+    func deleteDevice(_ entry: PushDeviceEntry) async throws {
+        try await hub(entry.origin).deleteDevice(entry)
+    }
+
+    func callState(_ call: PushCall) async throws -> CallState { try await hub(call.origin).callState(call) }
+
+    func answer(_ call: PushCall) async throws { try await hub(call.origin).answer(call) }
+
+    func decline(_ call: PushCall) async throws { try await hub(call.origin).decline(call) }
 }
 
 /// The hub's page in the sheet, played by FakeHub: by default the person approves at once (the grant is issued on the
