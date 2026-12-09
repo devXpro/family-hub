@@ -12,8 +12,8 @@ struct AppInfoTests {
         #expect(!info.keys.contains { $0.hasPrefix("FH") }, "\(info.keys.sorted())")
     }
 
-    @Test func theVersionIsTwoOh() {
-        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.2.0")
+    @Test func theVersionIsTwoOhOne() {
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.2.1")
     }
 
     @Test func familyhubLinksOpenTheApp() throws {
