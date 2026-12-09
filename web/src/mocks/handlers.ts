@@ -903,6 +903,11 @@ export const handlers = [
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
     if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
+    if (db.chores.fail) {
+      db.chores.fail -= 1
+      save()
+      return fail(502, 'upstream', 'the module chores did not answer', { module: 'chores' })
+    }
     return HttpResponse.json(choresDocument(db.chores, new URL(request.url).searchParams.get('lang') ?? 'en'))
   }),
 

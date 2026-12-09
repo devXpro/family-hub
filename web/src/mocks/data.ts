@@ -173,6 +173,8 @@ export interface MChores {
   done: string[]
   gone: string[]
   later: string[]
+  /** how many of the next reads of the tab fail with 502 upstream (the module does not answer); a test sets it */
+  fail?: number
 }
 
 /** MNotify is the push side of the mock hub: whether it can send, the viewer's devices and switches, and their tests. */

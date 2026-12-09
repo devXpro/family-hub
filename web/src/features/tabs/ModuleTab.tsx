@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { PageTitle } from '@/components/ui/page-title'
 import { qk, useModuleTab } from '@/lib/queries'
 import { hostOf, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
@@ -110,7 +111,8 @@ function ModuleTab({ id }: { id: string }) {
   }
 
   return (
-    <Page title={doc.data?.title || label}>
+    <Page title={doc.data?.title || label} largeTitle={false}>
+      {(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}
       {err && !doc.data ? (
         <ErrorState text={errorText(err, t)} onRetry={() => void doc.refetch()} />
       ) : !doc.data ? (

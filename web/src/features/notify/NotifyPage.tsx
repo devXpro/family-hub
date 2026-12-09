@@ -36,6 +36,7 @@ import {
   type NotifyModule,
   type NotifyState,
 } from '@/lib/notify'
+import { PageTitle } from '@/components/ui/page-title'
 import { qk, useNotify } from '@/lib/queries'
 
 // «Уведомления и звонки» (/account/notifications, docs/PUSH.md "Switches" and "Devices"): per service, a switch for
@@ -47,7 +48,8 @@ export function NotifyPage() {
   const notify = useNotify()
   const showSkeleton = useDelayed(notify.isPending)
   return (
-    <Page title={t('notify.title')} back={{ to: '/account', label: t('tab.account') }}>
+    <Page title={t('notify.title')} back={{ to: '/account', label: t('tab.account') }} largeTitle={false}>
+      <PageTitle>{t('notify.title')}</PageTitle>
       {notify.error && !notify.data ? (
         <ErrorState text={errorText(notify.error, t)} onRetry={() => void notify.refetch()} />
       ) : !notify.data ? (

@@ -6,8 +6,19 @@ import { guardCSP, open } from './helpers'
 // with a tab and pushes, the photo album that only banners, and the viewer's iPhone and Apple Watch), under the
 // production CSP like every browser test: a violation or a page error fails the test.
 
+/** mockSaved waits until the mock hub has stored a change: its state is in sessionStorage, written after its answer. */
+async function mockSaved(page: Page, saved: (db: MockDb) => boolean) {
+  await expect
+    .poll(async () => saved(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as MockDb)))
+    .toBe(true)
+}
+
+interface MockDb {
+  notify: { switches: Record<string, { call?: boolean }>; devices: { id: string; ring: boolean }[] }
+}
+
 /** The sidebar of a desktop window (the tests run at 1280 px). */
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Разделы' })
+const nav = (page: Page) => page.getByRole('navigation', { name: /^(Разделы|Sections|Bereiche|Sekcje)$/ })
 
 test('the tab of a module comes first in the sidebar, "/" lands on it, and the document is drawn in the hub’s look', async ({ page }) => {
   const csp = await guardCSP(page)
@@ -159,12 +170,19 @@ test('a module with no tab is not found, and one switched off says so while its 
   await expect(nav(page).getByRole('link', { name: 'Дела' })).toHaveCount(0)
 })
 
-test('the page shows its skeleton and then the error words with a retry when the module does not answer', async ({ page }) => {
+test('a module that does not answer gives the hub’s error words and a retry', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
   await expect(page.getByRole('region', { name: 'Сегодня' })).toBeVisible()
-  await page.evaluate(() => window.__fhMock?.setOffline(true))
-  await page.reload()
-  await expect(page.getByText('Хаб не на связи').first()).toBeVisible()
+  // The module fails once: the next read of the tab (a fresh page load) meets 502, the retry meets the module again.
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as { chores: { fail?: number } }
+    db.chores.fail = 1
+    sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
+  })
+  await page.goto('/tab/chores')
+  await expect(page.getByText('Сервис не ответил. Попробуйте позже.').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить' }).click()
+  await expect(page.getByRole('region', { name: 'Сегодня' })).toBeVisible()
 })
 
 // ---------------------------------------------------------------- «Уведомления и звонки»
@@ -196,6 +214,7 @@ test('the switches: only the kinds a service declared, optimistic, and they stay
   await chores.getByRole('switch', { name: /Звонки/ }).click()
   await expect(chores.getByRole('switch', { name: /Звонки/ })).not.toBeChecked()
   await expect(chores.getByRole('switch', { name: /Уведомления/ })).toBeChecked()
+  await mockSaved(page, (db) => db.notify.switches.chores?.call === false)
   await page.reload()
   await expect(chores.getByRole('switch', { name: /Звонки/ })).not.toBeChecked()
   await csp.expectClean()
@@ -210,6 +229,7 @@ test('the devices: ring, a test call, a test banner, the limit of five, and dele
 
   await watch.getByRole('switch', { name: 'Звонить на это устройство' }).click()
   await expect(watch.getByRole('switch', { name: 'Звонить на это устройство' })).not.toBeChecked()
+  await mockSaved(page, (db) => db.notify.devices.some((d) => d.id === 'dev_watch_0123456789a' && !d.ring))
   await page.reload()
   await expect(watch.getByRole('switch', { name: 'Звонить на это устройство' })).not.toBeChecked()
 
@@ -262,3 +282,27 @@ for (const theme of ['dark', 'light'] as const) {
     }
   })
 }
+
+// With FH_SHOTS_DIR=<dir> the two pages are also saved as pictures, on a phone and on a desktop, for a look by eye.
+test('pictures of the tab and of the notification settings (FH_SHOTS_DIR)', async ({ browser }) => {
+  const dir = process.env.FH_SHOTS_DIR
+  test.skip(!dir, 'set FH_SHOTS_DIR to save pictures')
+  for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 860 }]] as const) {
+    for (const theme of ['dark', 'light'] as const) {
+      const context = await browser.newContext({ viewport, locale: 'ru-RU', timezoneId: 'Europe/Warsaw' })
+      const page = await context.newPage()
+      await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+      for (const [name, path, text] of [['tab', '/tab/chores', 'Блины на завтрак'], ['notifications', '/account/notifications', 'Мои устройства']] as const) {
+        await open(page, path, 'tabs')
+        await expect(page.getByText(text).first()).toBeVisible()
+        await page.waitForTimeout(600)
+        await page.screenshot({ path: `${dir}/tabs-${name}-${device}-${theme}.png`, fullPage: true })
+      }
+      await page.goto('/tab/chores')
+      await page.getByRole('button', { name: 'Действия: Посуда' }).click()
+      await page.waitForTimeout(600)
+      await page.screenshot({ path: `${dir}/tabs-actions-${device}-${theme}.png` })
+      await context.close()
+    }
+  }
+})
