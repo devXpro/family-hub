@@ -54,6 +54,8 @@ final class ActiveHub: Identifiable {
     /// The signed-in person.
     private(set) var me: Me?
     private(set) var badges = Badges()
+    /// The tabs of the modules that have one, in the account's module order; nil until the account was read.
+    private(set) var moduleTabs: [ModuleTabItem]?
     /// Whether the hub can be reached (G2, G3), and the retries when it cannot.
     let connection = HubConnection()
     /// Grows when the screens should read their data again: the app came back to the foreground, or the hub answers
@@ -134,6 +136,11 @@ final class ActiveHub: Identifiable {
         guard state == .ready, let me else { return }
         if let account = try? await call({ try await $0.account() }) {
             badges.services = Badges.services(account.modules, owner: me.person.role == .owner)
+            let tabs = ModuleTabItem.list(account.modules, language: AppLanguage.tag)
+            if tabs != moduleTabs {
+                moduleTabs = tabs
+                model?.moduleTabsChanged()
+            }
         }
         guard me.person.superadmin else {
             badges.admin = 0
@@ -229,6 +236,7 @@ final class ActiveHub: Identifiable {
         await api?.forgetSession()
         me = nil
         badges = Badges()
+        moduleTabs = nil
         state = .signedOut(expired: expired)
     }
 

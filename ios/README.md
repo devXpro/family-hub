@@ -32,7 +32,21 @@ next.
 | `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
 | `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
+| `UI/ModuleTabs/` | The module tabs: `ModuleTabItem` (the bar's entries from `GET /api/account`), `TabScreen` (the document mapped to what is drawn), `ModuleTabModel` (reads and actions), `ModuleTabRoot` (the screen); its words are the `ModuleTabs` table |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+
+### Module tabs
+
+A module whose manifest declares `tab` (docs/CONTRACT.md "Tabs") and that is switched on gets a tab of its own, before
+Services, in the account's module order (`ActiveHub.moduleTabs`, read with the account in `refreshBadges`; the label is
+`tab.title` in the app's language, else English, the icon the SF Symbol of `tab.icon`). The app opens on the leftmost
+tab (`AppModel.landsOnLeftmost`: at launch and when a hub is switched to, once its tabs are known; any selection drops
+the rule); a tab whose module goes away disappears, and a selected one gives way to the leftmost. `AppModel.openModule(id)`
+selects a module's tab, else asks Services to push its card (`opensService`). The screen is a native inset grouped list
+(`ModuleTabRoot`): read on show, on pull, when the app returns and every `refresh_after` seconds while visible; swipe
+actions (destructive on the trailing edge) and a context menu; `confirm` first; a refusal (422) shows the module's own
+sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
+`-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab.
 
 ### Calling the hub: the one helper
 

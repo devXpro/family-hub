@@ -189,6 +189,29 @@ actor ScriptedHub: HubAPI {
         return try await base.account()
     }
 
+    /// The language of every `tab` and `tabAction` call, in order.
+    private(set) var tabLanguages: [String] = []
+
+    func tab(moduleID: String, language: String) async throws -> TabDocument {
+        intercept("tab")
+        tabLanguages.append(language)
+        try check("tab")
+        return try await base.tab(moduleID: moduleID, language: language)
+    }
+
+    func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult {
+        intercept("tabAction")
+        tabLanguages.append(language)
+        try check("tabAction")
+        let result = try await base.tabAction(moduleID: moduleID, language: language, request)
+        return answersWithoutDocument ? TabActionResult(document: nil, toast: result.toast) : result
+    }
+
+    private var answersWithoutDocument = false
+
+    /// Every later tab action is answered without the new document (the app reads the tab again).
+    func replyWithoutDocument() { answersWithoutDocument = true }
+
     func deleteAccount(confirm: String) async throws {
         intercept("deleteAccount")
         try check("deleteAccount")

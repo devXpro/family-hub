@@ -6,6 +6,8 @@ import SwiftUI
 /// The app's tabs.
 enum AppTab: Hashable {
     case services, family, admin
+    /// A module's own tab (its id), drawn from the module's document.
+    case module(String)
 }
 
 /// A short confirmation in a capsule (IA decision 4).
@@ -32,8 +34,15 @@ final class AppModel {
     private(set) var rootOnboarding: Onboarding?
     /// An onboarding over the tabs: a link that arrived, or «Добавить хаб» (O1 in a sheet).
     var onboarding: Onboarding?
-    /// The selected tab.
-    var tab: AppTab = .services
+    /// The selected tab. Any change of it (a tap, a link, a notification) cancels the pending launch rule.
+    var tab: AppTab = .services {
+        didSet { landsOnLeftmost = false }
+    }
+    /// The app opens on the leftmost tab (launch, a hub switched to): set with the hub, applied when its module tabs
+    /// are known, dropped by the first selection of any tab.
+    private(set) var landsOnLeftmost = true
+    /// Set by `openModule` for a module without a tab: the Services tab pushes its card and clears it.
+    var opensService: String?
     /// Set with `tab = .admin`: the Управление tab lands on its install screen (Services' empty list).
     var opensInstall = false
     /// The capsule on screen.
@@ -79,8 +88,42 @@ final class AppModel {
         reloadHubs()
         let next = ActiveHub(saved: hubs.first { $0.origin == hub.origin } ?? hub, model: self)
         active = next
-        tab = .services
+        landOnLeftmost()
         await next.connect()
+    }
+
+    // MARK: The module tabs
+
+    /// The leftmost tab: the first module tab of the active hub, else Services.
+    var leftmostTab: AppTab {
+        active?.moduleTabs?.first.map { AppTab.module($0.id) } ?? .services
+    }
+
+    /// A new hub starts on the leftmost tab, once its module tabs are known (until then, Services).
+    private func landOnLeftmost() {
+        tab = .services
+        landsOnLeftmost = true
+    }
+
+    /// The active hub's module tabs changed: apply the launch rule, or leave a tab whose module went away for the
+    /// leftmost one.
+    func moduleTabsChanged() {
+        guard let tabs = active?.moduleTabs else { return }
+        if landsOnLeftmost {
+            tab = leftmostTab
+        } else if case .module(let id) = tab, !tabs.contains(where: { $0.id == id }) {
+            tab = leftmostTab
+        }
+    }
+
+    /// Shows a module: its own tab when it has one, else its card in Services.
+    func openModule(_ moduleID: String) {
+        if active?.moduleTabs?.contains(where: { $0.id == moduleID }) == true {
+            tab = .module(moduleID)
+        } else {
+            tab = .services
+            opensService = moduleID
+        }
     }
 
     /// Puts a hub in use without connecting it (launch staging, previews).
@@ -108,7 +151,7 @@ final class AppModel {
         reloadHubs()
         let hub = ActiveHub(saved: record, model: self, document: document, api: api)
         active = hub
-        tab = .services
+        landOnLeftmost()
         await hub.signedIn(signedIn, showsNotice: showsNotice)
     }
 
