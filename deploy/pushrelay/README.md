@@ -37,6 +37,10 @@ The relay runs as user 10100 and refuses to start unless the key belongs to that
 or 0600, and holds an ECDSA P-256 key. Its content is never logged. Keep a copy of the `.p8` in a password manager:
 Apple does not hand it out again.
 
+A key limited to one environment (the portal's "Production" or "Sandbox") serves that one only. Set
+`PUSHRELAY_ENVS` to what the key serves (default `production`, the App Store's and TestFlight's): pushes to another
+environment are refused with 403 `env` before they reach Apple, and hubs refuse to register devices of it.
+
 ## 3. The tunnel
 
 A locally-managed tunnel: its credentials file lives here, and Cloudflare routes the host name to it. Run the first
@@ -52,11 +56,12 @@ cloudflared tunnel route dns pushrelay push.example.com    # a proxied CNAME to 
 Then, on the server, in `deploy/pushrelay`:
 
 ```sh
-sudo install -d -o 10100 -g 10100 -m 0500 tunnel
-sudo install -o 10100 -g 10100 -m 0400 /path/to/<id>.json tunnel/credentials.json
+sudo install -d -o 10101 -g 10101 -m 0500 tunnel
+sudo install -o 10101 -g 10101 -m 0400 /path/to/<id>.json tunnel/credentials.json
 ```
 
-and `tunnel/config.yml` (owner 10100, mode 0400):
+and `tunnel/config.yml` (owner 10101, mode 0400). cloudflared runs as user 10101, apart from the relay's 10100: it
+reads the tunnel's files and nothing of the APNs key.
 
 ```yaml
 tunnel: <id>
@@ -85,13 +90,17 @@ sudo docker compose ps                         # relay healthy, cloudflared up
 sudo docker compose logs relay | tail -n 5     # "push relay serving" with the key id and the topics
 sudo docker compose logs cloudflared | grep -i "registered tunnel connection"
 curl -s https://push.example.com/healthz       # ok
-curl -s https://push.example.com/v1/info       # {"version":"…","topics":[…]}
+curl -s https://push.example.com/v1/info       # {"version":"…","topics":[…],"envs":["production"]}
 curl -s -X POST https://push.example.com/v1/send   # 401 {"error":"unauthorized",…}: the route works, nothing sent
 ```
 
 The first real push proves the key: a hub's test call (`POST /api/me/devices/{device}/test`) rings, and the relay's
-log has a line `push` with `status` 200. A line `Apple refuses the relay's key` (the hub sees 502 `refused`) means the
-key, its id, the team id or the app's topics are wrong.
+log has a line `push` with `status` 200. A line `Apple refuses the relay's key` (the hub sees 502 `refused`) is Apple
+refusing the key for every push (`InvalidProviderToken`, `MissingProviderToken`, `BadCertificate`, or
+`ExpiredProviderToken` with a fresh token): the key, its id, the team id or the relay's clock is wrong. A line
+`Apple refuses the relay's key for this environment` (the hub sees 403 `env`) is only a push to an environment the key
+does not serve; anyone can cause it, and it says nothing about the key unless `PUSHRELAY_ENVS` lists that
+environment.
 
 ## Operating it
 
@@ -102,5 +111,10 @@ key, its id, the team id or the app's topics are wrong.
   --build`. Hubs retry what a restart interrupts.
 - **A new key**: put it in `secrets/apns.p8` as above, change `PUSHRELAY_APNS_KEY_ID`, `sudo docker compose up -d`.
   Revoke the old key in the portal after that.
+- **Limits** ([docs/PUSH.md, "Limits"](../../docs/PUSH.md#limits)): 429 `rate_limited` with `Retry-After`. Its
+  tables are capped, so a flood is refused instead of filling the relay's memory; while one is full, new addresses,
+  hubs or devices get 429 for up to a minute. A line `an address blocked for an hour` or `a hub blocked for an hour`
+  means that most of its pushes named device tokens Apple does not know (`BadDeviceToken`). A rate-limiting rule on
+  `/v1/send` in Cloudflare, well above one request a second per IP, keeps the bulk of a flood away from the relay.
 - **Subnet**: the relay trusts `CF-Connecting-IP` only from its own Docker network, `PUSHRELAY_SUBNET`
   (10.229.0.0/24 by default). Change it in `.env` only if it collides with another network on the host.
