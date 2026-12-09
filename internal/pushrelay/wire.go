@@ -136,22 +136,31 @@ var (
 // Verify checks a request's Authorization header against its method, path and body at now, and returns the public
 // key that signed it.
 func Verify(header, method, path string, body []byte, now time.Time) (ed25519.PublicKey, error) {
+	pub, _, err := verify(header, method, path, body, now)
+	return pub, err
+}
+
+// verify is Verify that returns the signature too: the relay remembers it to refuse the same request sent again. One
+// key's signature of one message is the only one that verifies (Go's Ed25519 refuses non-canonical signatures).
+func verify(header, method, path string, body []byte, now time.Time) (ed25519.PublicKey, [ed25519.SignatureSize]byte, error) {
+	var signature [ed25519.SignatureSize]byte
 	scheme, cred, _ := strings.Cut(header, " ")
 	parts := strings.Split(cred, ".")
 	if !strings.EqualFold(scheme, Scheme) || len(parts) != 3 {
-		return nil, ErrNotSigned
+		return nil, signature, ErrNotSigned
 	}
 	pub, err1 := base64.RawURLEncoding.DecodeString(parts[0])
 	ts, err2 := strconv.ParseInt(parts[1], 10, 64)
 	sig, err3 := base64.RawURLEncoding.DecodeString(parts[2])
 	if err1 != nil || err2 != nil || err3 != nil || len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
-		return nil, ErrNotSigned
+		return nil, signature, ErrNotSigned
 	}
 	if off := now.Sub(time.Unix(ts, 0)); off > Skew || off < -Skew {
-		return nil, ErrClock
+		return nil, signature, ErrClock
 	}
 	if !ed25519.Verify(pub, message(method, path, ts, body), sig) {
-		return nil, ErrSignature
+		return nil, signature, ErrSignature
 	}
-	return pub, nil
+	copy(signature[:], sig)
+	return pub, signature, nil
 }

@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,8 +85,20 @@ func (h testHub) sign(m []byte) []byte { return ed25519.Sign(h.key, m) }
 const (
 	alertTopic = "com.devxpro.familyhub"
 	voipTopic  = "com.devxpro.familyhub.voip"
-	sealed     = "U0VBTEVEUEFZTE9BRA" // a marker of the payload that no log may hold
+	sealed     = "U0VBTEVEUEFZTE9BRA==" // a marker of the payload that no log may hold: standard base64, as the hub seals
+	deviceID   = "dev1-Abcdefgh_123"    // a hub's device id, r
 )
+
+// alertJSON is an alert payload exactly as the hub makes it.
+func alertJSON(level, r, s string) json.RawMessage {
+	return json.RawMessage(`{"aps":{"alert":{"title-loc-key":"PUSH_TITLE","loc-key":"PUSH_BODY"},"sound":"default",` +
+		`"mutable-content":1,"interruption-level":"` + level + `"},"r":"` + r + `","s":"` + s + `"}`)
+}
+
+// voipJSON is a VoIP payload exactly as the hub makes it.
+func voipJSON(r, s string) json.RawMessage {
+	return json.RawMessage(`{"r":"` + r + `","s":"` + s + `"}`)
+}
 
 // rig is a relay whose Apple is the fake and whose clock a test moves.
 type rig struct {
@@ -113,26 +126,34 @@ func newRig(t testing.TB) *rig {
 	return r
 }
 
-// restart makes the relay again from r.cfg, with empty limits.
+// restart makes the relay again from r.cfg, with empty limits. Every address starts with its whole burst, so that the
+// tests of other rules need not wait for one to grow; TestNewAddressesStartSmall tests the real start.
 func (r *rig) restart() {
 	r.t.Helper()
 	s, err := NewServer(r.cfg)
 	require.NoError(r.t, err)
+	s.perAddr.start, s.per48.start = s.perAddr.burst, s.per48.burst
 	r.s = s
 }
 
 // token is a device token of the tests'.
 func token(n int) string { return fmt.Sprintf("%064x", n) }
 
+// pushes numbers the fixtures' apns-ids: no two pushes of a test are the same request, as no two of a hub's are (it
+// seals each one with a new nonce), so that the relay's replay rule does not refuse them.
+var pushes atomic.Int64
+
+func pushID() string { return fmt.Sprintf("0f8fad5b-d9cb-469f-a165-%012x", pushes.Add(1)) }
+
 func voip(tok string) SendRequest {
 	return SendRequest{Token: tok, Env: EnvProduction, PushType: PushVoIP, Topic: voipTopic, Priority: 10,
-		Expiration: 1_800_000_045, ID: "0f8fad5b-d9cb-469f-a165-70867728950e",
-		Payload: json.RawMessage(`{"r":"dev1","s":"` + sealed + `"}`)}
+		Expiration: 1_800_000_045, ID: pushID(),
+		Payload: voipJSON(deviceID, sealed)}
 }
 
 func alert(tok string) SendRequest {
-	return SendRequest{Token: tok, Env: EnvSandbox, PushType: PushAlert, Topic: alertTopic, Priority: 10,
-		CollapseID: "notes", Payload: json.RawMessage(`{"aps":{"mutable-content":1},"r":"dev1","s":"` + sealed + `"}`)}
+	return SendRequest{Token: tok, Env: EnvProduction, PushType: PushAlert, Topic: alertTopic, Priority: 10,
+		CollapseID: "notes", ID: pushID(), Payload: alertJSON("active", deviceID, sealed)}
 }
 
 // post sends body to the relay with this Authorization and returns the response.
@@ -216,17 +237,23 @@ func TestAPushGoesToAppleAndComesBackWithItsAnswer(t *testing.T) {
 	}
 }
 
-// TestAppleRefusingTheKeyOrOutOfReachIsTheRelaysOwnAnswer: a 403 about the key is 502 refused, Apple out of reach 502
-// apns_unreachable; an expired provider token is remade and the push goes.
+// TestAppleRefusingTheKeyOrOutOfReachIsTheRelaysOwnAnswer: a 403 about the key itself is 502 refused, a 403 about the
+// key's environment 403 env, Apple out of reach 502 apns_unreachable; an expired provider token is remade and the push
+// goes.
 func TestAppleRefusingTheKeyOrOutOfReachIsTheRelaysOwnAnswer(t *testing.T) {
 	r := newRig(t)
 	h := newHub(t)
-	for _, reason := range []string{"InvalidProviderToken", "MissingProviderToken", "BadEnvironmentKeyIdInToken",
-		"BadCertificate", "BadCertificateEnvironment"} {
+	for i, reason := range []string{"InvalidProviderToken", "MissingProviderToken", "BadCertificate"} {
 		r.apns.Answer(http.StatusForbidden, reason)
-		status, _, refusal := r.push(h, voip(token(1)))
+		status, _, refusal := r.push(h, voip(token(10+i)))
 		require.Equal(t, http.StatusBadGateway, status, reason)
 		require.Equal(t, RefusedKey, refusal.Error, reason)
+	}
+	for i, reason := range []string{"BadEnvironmentKeyIdInToken", "BadCertificateEnvironment"} {
+		r.apns.Answer(http.StatusForbidden, reason)
+		status, _, refusal := r.push(h, voip(token(20+i)))
+		require.Equal(t, http.StatusForbidden, status, reason)
+		require.Equal(t, RefusedEnv, refusal.Error, reason, "the key's environment, never refused: the key is fine")
 	}
 
 	r.apns.Answer(http.StatusOK, "")
@@ -335,10 +362,21 @@ func TestEveryRuleOfARequest(t *testing.T) {
 	require.Contains(t, w.Body.String(), RefusedTooLarge)
 	require.Empty(t, r.apns.Requests())
 
-	// At the limits: all taken.
+	// At the limits: all taken. The largest VoIP payload: the longest device id and the longest sealed payload; the
+	// largest alert: 4096 bytes, its sealed part as long as fits.
+	maxAlert := func() json.RawMessage {
+		room := 4096 - len(alertJSON("time-sensitive", "", ""))
+		sLen := (room - 16) / 4 * 4
+		return alertJSON("time-sensitive", strings.Repeat("r", room-sLen), strings.Repeat("A", sLen))
+	}()
+	require.Len(t, maxAlert, 4096)
 	for _, in := range []SendRequest{
-		func() SendRequest { in := voip(token(1)); in.Payload = payload(5120); return in }(),
-		func() SendRequest { in := alert(token(1)); in.Payload = payload(4096); return in }(),
+		func() SendRequest {
+			in := voip(token(1))
+			in.Payload = voipJSON(strings.Repeat("r", 64), strings.Repeat("A", MaxSealed))
+			return in
+		}(),
+		func() SendRequest { in := alert(token(1)); in.Payload = maxAlert; return in }(),
 		func() SendRequest { in := alert(token(1)); in.CollapseID = strings.Repeat("c", 64); return in }(),
 		func() SendRequest { in := alert(token(1)); in.Priority = 5; in.Expiration = 0; in.ID = ""; return in }(),
 		voip(strings.Repeat("ab", 16)), voip(strings.Repeat("ab", 100)),
@@ -373,7 +411,8 @@ func requireLimited(t *testing.T, w *httptest.ResponseRecorder, retryAfter strin
 }
 
 // TestTheLimits: per address 300 at once then one a second, signed or not; per hub key 200 at once then one every
-// 2 s; per device token 20 VoIP pushes at once then one a minute, and 30 alerts at once then one every 30 s.
+// 2 s; per device token 20 VoIP pushes at once then one a minute, and 30 alerts at once then one every 30 s; per hub
+// key and device token half of that: 10 VoIP pushes then one every 2 minutes, 20 alerts then one a minute.
 func TestTheLimits(t *testing.T) {
 	t.Run("per address", func(t *testing.T) {
 		r := newRig(t)
@@ -434,22 +473,40 @@ func TestTheLimits(t *testing.T) {
 	})
 	t.Run("per device token", func(t *testing.T) {
 		r := newRig(t)
-		h := newHub(t)
-		for i := range voipTokenBurst {
-			require.Equal(t, http.StatusOK, r.signed(h, voip(token(1))).Code, i)
+		h1, h2 := newHub(t), newHub(t)
+		for i := range voipTokenBurst { // two hubs, each within its own share of the device
+			require.Equal(t, http.StatusOK, r.signed([]testHub{h1, h2}[i%2], voip(token(1))).Code, i)
 		}
 		requireLimited(t, r.signed(newHub(t), voip(token(1))), "60")
 		for i := range alertTokenBurst {
+			require.Equal(t, http.StatusOK, r.signed([]testHub{h1, h2}[i%2], alert(token(1))).Code, i)
+		}
+		requireLimited(t, r.signed(newHub(t), alert(token(1))), "30")
+		require.Equal(t, http.StatusOK, r.signed(h1, voip(token(2))).Code, "another device")
+		r.clock.Advance(time.Minute)
+		h3 := newHub(t)
+		require.Equal(t, http.StatusOK, r.signed(h3, voip(token(1))).Code, "a minute later")
+		requireLimited(t, r.signed(h3, voip(token(1))), "60")
+		require.Equal(t, http.StatusOK, r.signed(h3, alert(token(1))).Code)
+		require.Equal(t, http.StatusOK, r.signed(h3, alert(token(1))).Code)
+		requireLimited(t, r.signed(h3, alert(token(1))), "30")
+	})
+	t.Run("per hub key and device token", func(t *testing.T) {
+		r := newRig(t)
+		h := newHub(t)
+		for i := range voipPairBurst {
+			require.Equal(t, http.StatusOK, r.signed(h, voip(token(1))).Code, i)
+		}
+		requireLimited(t, r.signed(h, voip(token(1))), "120")
+		require.Equal(t, http.StatusOK, r.signed(h, voip(token(2))).Code, "another device")
+		require.Equal(t, http.StatusOK, r.signed(newHub(t), voip(token(1))).Code, "another hub")
+		for i := range alertPairBurst {
 			require.Equal(t, http.StatusOK, r.signed(h, alert(token(1))).Code, i)
 		}
-		requireLimited(t, r.signed(h, alert(token(1))), "30")
-		require.Equal(t, http.StatusOK, r.signed(h, voip(token(2))).Code, "another device")
-		r.clock.Advance(time.Minute)
-		require.Equal(t, http.StatusOK, r.signed(h, voip(token(1))).Code, "a minute later")
-		requireLimited(t, r.signed(h, voip(token(1))), "60")
-		require.Equal(t, http.StatusOK, r.signed(h, alert(token(1))).Code)
-		require.Equal(t, http.StatusOK, r.signed(h, alert(token(1))).Code)
-		requireLimited(t, r.signed(h, alert(token(1))), "30")
+		requireLimited(t, r.signed(h, alert(token(1))), "60")
+		r.clock.Advance(2 * time.Minute)
+		require.Equal(t, http.StatusOK, r.signed(h, voip(token(1))).Code, "2 minutes later")
+		requireLimited(t, r.signed(h, voip(token(1))), "120")
 	})
 }
 
@@ -516,11 +573,12 @@ func TestTheLogsHoldNoPayloadAndNoWholeToken(t *testing.T) {
 	}
 }
 
-// TestInfoAndHealth: GET /v1/info says the version and the topics; GET /healthz answers 200.
+// TestInfoAndHealth: GET /v1/info says the version, the topics and the environments; GET /healthz answers 200.
 func TestInfoAndHealth(t *testing.T) {
 	r := newRig(t)
 	for path, want := range map[string]string{InfoPath: `{"version":"1.2.3","topics":["com.devxpro.familyhub",` +
-		`"com.devxpro.familyhub.voip","com.devxpro.familyhub.watchkitapp","com.devxpro.familyhub.watchkitapp.voip"]}`,
+		`"com.devxpro.familyhub.voip","com.devxpro.familyhub.watchkitapp","com.devxpro.familyhub.watchkitapp.voip"],` +
+		`"envs":["production"]}`,
 		HealthPath: "ok\n"} {
 		w := httptest.NewRecorder()
 		r.s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -530,5 +588,9 @@ func TestInfoAndHealth(t *testing.T) {
 	_, err := NewServer(Config{})
 	require.Error(t, err)
 	_, err = NewServer(Config{APNs: r.cfg.APNs, Topics: []string{}})
+	require.Error(t, err)
+	_, err = NewServer(Config{APNs: r.cfg.APNs, Envs: []string{}})
+	require.Error(t, err)
+	_, err = NewServer(Config{APNs: r.cfg.APNs, Envs: []string{EnvProduction, "staging"}})
 	require.Error(t, err)
 }

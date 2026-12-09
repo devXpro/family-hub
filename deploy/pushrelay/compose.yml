@@ -2,8 +2,8 @@
 # project apart from any hub. Run it from this folder, which holds the operator's own files beside this one:
 #
 #   .env                  from .env.example
-#   secrets/apns.p8       the APNs key, owned by 10100, mode 0400
-#   tunnel/config.yml     the tunnel's settings (README.md)
+#   secrets/apns.p8       the APNs key, owned by 10100 (the relay's user), mode 0400
+#   tunnel/config.yml     the tunnel's settings (README.md), owned by 10101 (cloudflared's user)
 #   tunnel/credentials.json
 #
 # No published ports: Cloudflare reaches the relay through the tunnel only. Nothing is written anywhere.
@@ -33,11 +33,15 @@ services:
     mem_limit: 128m
     pids_limit: 64
     environment:
+      # The Go runtime collects harder before the container's limit: the relay's tables of limits, all full, are about
+      # 55 MiB, and a flood is refused instead of killing the relay (a restart would forget every limit).
+      GOMEMLIMIT: 100MiB
       PUSHRELAY_LISTEN: ":8080"
       PUSHRELAY_APNS_KEY_FILE: /secrets/apns.p8
       PUSHRELAY_APNS_KEY_ID: ${PUSHRELAY_APNS_KEY_ID:?set PUSHRELAY_APNS_KEY_ID in .env}
       PUSHRELAY_APNS_TEAM_ID: ${PUSHRELAY_APNS_TEAM_ID:?set PUSHRELAY_APNS_TEAM_ID in .env}
       PUSHRELAY_TOPICS: ${PUSHRELAY_TOPICS:-}
+      PUSHRELAY_ENVS: ${PUSHRELAY_ENVS:-production}
       # Only cloudflared, on this network, may name the client (CF-Connecting-IP); the same setting pins the subnet
       # below, so the two cannot drift apart.
       PUSHRELAY_TRUSTED_PROXIES: ${PUSHRELAY_SUBNET:-10.229.0.0/24}
@@ -59,7 +63,7 @@ services:
     container_name: pushrelay-cloudflared
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
-    user: "10100:10100" # tunnel/ belongs to the relay's user
+    user: "10101:10101" # a user of its own, not the relay's (which owns the APNs key): tunnel/ belongs to it
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

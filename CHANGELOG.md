@@ -9,13 +9,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **The push relay** (`cmd/pushrelay`, [docs/PUSH.md, "The relay"](docs/PUSH.md#the-relay)): a small stateless server
   that sends Apple's alert and VoIP pushes to the official app with the developer team's APNs key, on behalf of any hub
   that signs its requests with its own Ed25519 key.
-  - `POST /v1/send` answers Apple's own status, or the relay's refusal (`unauthorized`, `bad_request`, `topic`,
-    `too_large`, `rate_limited`, `refused`, `apns_unreachable`); `GET /v1/info` and `GET /healthz`.
-  - Limits per client address, per hub key and per device token; only the configured topics; logs carry hashes of the
-    hub key and the token, never a payload or a whole token; nothing is written to disk.
+  - `POST /v1/send` answers Apple's own status, or the relay's refusal (`unauthorized`, `bad_request`, `topic`, `env`,
+    `too_large`, `rate_limited`, `refused`, `apns_unreachable`); `GET /v1/info` (version, topics, environments) and
+    `GET /healthz`.
+  - It sends only the hub's own sealed payload shapes (VoIP: `r` and `s`; alert: the hub's `aps` with `r` and `s`), so a
+    stranger's key can make no words, link or sound of its own; only the environments its key serves (`env` refusal,
+    Apple's environment errors included); and a signature once.
+  - Limits per client address (new addresses start with 10; IPv6 per /64 and per /48), per hub key, per device token
+    and per hub key and device token (one hub spends at most half of a device's budget); an address or a key whose
+    pushes are mostly `BadDeviceToken` is refused for an hour; every table is capped. Only the configured topics; logs
+    carry hashes of the hub key and the token, never a payload or a whole token; nothing is written to disk.
   - Settings: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`,
-    `PUSHRELAY_LISTEN`, `PUSHRELAY_TRUSTED_PROXIES`.
-  - `deploy/pushrelay/`: its image, a compose project with its own Cloudflare tunnel, and how to run it.
+    `PUSHRELAY_ENVS`, `PUSHRELAY_LISTEN`, `PUSHRELAY_TRUSTED_PROXIES`.
+  - `deploy/pushrelay/`: its image, a compose project with its own Cloudflare tunnel (cloudflared as a user of its own,
+    apart from the APNs key's), `GOMEMLIMIT`, and how to run it.
 - `internal/pushrelay.Client`, the hub's client of a relay, which the hub's notification service sends through.
 - **Pushes and calls for every module** (the hub's notification service, [docs/PUSH.md](docs/PUSH.md),
   [CONTRACT.md, "Notifications"](docs/CONTRACT.md#notifications)): a module that declares `notify` writes alerts and

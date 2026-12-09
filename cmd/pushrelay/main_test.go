@@ -44,6 +44,7 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ":8080", s.listen)
 	require.Equal(t, pushrelay.DefaultTopics, s.topics)
+	require.Equal(t, []string{pushrelay.EnvProduction}, s.envs, "production only, unless the operator says so")
 	require.Empty(t, s.proxies)
 
 	with := func(k, v string) map[string]string {
@@ -60,6 +61,12 @@ func TestLoadConfig(t *testing.T) {
 	s, err = loadConfig(with("PUSHRELAY_TRUSTED_PROXIES", "10.229.0.1/24, 2001:db8::/32"))
 	require.NoError(t, err)
 	require.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.229.0.0/24"), netip.MustParsePrefix("2001:db8::/32")}, s.proxies)
+	s, err = loadConfig(with("PUSHRELAY_ENVS", " sandbox, production,sandbox ,"))
+	require.NoError(t, err)
+	require.Equal(t, []string{pushrelay.EnvSandbox, pushrelay.EnvProduction}, s.envs)
+	s, err = loadConfig(with("PUSHRELAY_ENVS", ""))
+	require.NoError(t, err)
+	require.Equal(t, []string{pushrelay.EnvProduction}, s.envs)
 	s, err = loadConfig(with("PUSHRELAY_LISTEN", "127.0.0.1:9000"))
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1:9000", s.listen)
@@ -69,6 +76,7 @@ func TestLoadConfig(t *testing.T) {
 		"a bad key id":    with("PUSHRELAY_APNS_KEY_ID", "abc"),
 		"no team id":      with("PUSHRELAY_APNS_TEAM_ID", ""),
 		"a bad CIDR":      with("PUSHRELAY_TRUSTED_PROXIES", "10.0.0.1"),
+		"a bad env":       with("PUSHRELAY_ENVS", "production,staging"),
 		"nothing at all":  {},
 		"a bad team id":   with("PUSHRELAY_APNS_TEAM_ID", "team123456"),
 		"a short team id": with("PUSHRELAY_APNS_TEAM_ID", "TEAM"),
@@ -98,7 +106,8 @@ func TestServe(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var info pushrelay.Info
 	require.NoError(t, json.Unmarshal(raw, &info))
-	require.Equal(t, pushrelay.Info{Version: "dev", Topics: []string{"com.example.app"}}, info)
+	require.Equal(t, pushrelay.Info{Version: "dev", Topics: []string{"com.example.app"},
+		Envs: []string{pushrelay.EnvProduction}}, info)
 	require.Equal(t, 0, healthcheck(ln.Addr().String(), io.Discard))
 
 	cancel()

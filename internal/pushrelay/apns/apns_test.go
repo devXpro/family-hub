@@ -292,16 +292,25 @@ func TestUnreachableIsAnErrorWithoutTheToken(t *testing.T) {
 	require.NotContains(t, res.Err.Error(), tok)
 }
 
-// TestKeyRefused: only a 403 whose reason is about the key.
+// TestKeyRefused: only a 403 whose reason is about the key itself; a 403 about the key's environment is EnvRefused.
 func TestKeyRefused(t *testing.T) {
 	// ExpiredProviderToken reaches a caller only after a fresh token was refused too: the relay's clock is wrong.
-	for _, reason := range []string{"InvalidProviderToken", "MissingProviderToken", "BadEnvironmentKeyIdInToken",
-		"BadCertificate", "BadCertificateEnvironment", "ExpiredProviderToken"} {
-		require.True(t, apns.Result{Status: http.StatusForbidden, Reason: reason}.KeyRefused(), reason)
+	for _, reason := range []string{"InvalidProviderToken", "MissingProviderToken", "BadCertificate",
+		"ExpiredProviderToken"} {
+		res := apns.Result{Status: http.StatusForbidden, Reason: reason}
+		require.True(t, res.KeyRefused(), reason)
+		require.False(t, res.EnvRefused(), reason)
+	}
+	for _, reason := range []string{"BadEnvironmentKeyIdInToken", "BadCertificateEnvironment"} {
+		res := apns.Result{Status: http.StatusForbidden, Reason: reason}
+		require.True(t, res.EnvRefused(), reason)
+		require.False(t, res.KeyRefused(), reason, "an environment the key does not serve is not a broken key")
 	}
 	for _, res := range []apns.Result{
 		{Status: http.StatusForbidden, Reason: "Forbidden"}, {Status: http.StatusGone, Reason: "Unregistered"},
-		{Status: http.StatusBadRequest, Reason: "BadCertificate"}, {Status: http.StatusOK}} {
+		{Status: http.StatusBadRequest, Reason: "BadCertificate"}, {Status: http.StatusOK},
+		{Status: http.StatusBadRequest, Reason: "BadEnvironmentKeyIdInToken"}} {
 		require.False(t, res.KeyRefused(), "%+v", res)
+		require.False(t, res.EnvRefused(), "%+v", res)
 	}
 }

@@ -223,7 +223,8 @@ capability is always 404 `{"error":"not_found"}`.
 ## The relay
 
 `cmd/pushrelay`: a small stateless server that sends pushes to Apple with the team's key on behalf of any hub. It is
-the only place the APNs key lives. It knows a hub only by the key that signs its requests.
+the only place the APNs key lives. It knows a hub only by the key that signs its requests, and it sends only the hub's
+sealed payloads, whose content it never sees.
 
 ### `POST /v1/send`
 
@@ -238,19 +239,34 @@ Content-Type: application/json
 - The signature is Ed25519 by the hub's key over
   `"family hub push relay v1\n" + method + "\n" + path + "\n" + unix seconds + "\n" + hex(sha256(body))`; the time must
   be within 60 s of the relay's clock.
+- The time and signature must not have come before: the relay remembers the signature of every push it sent to Apple
+  for 2 minutes (the 60 s either side a signature is good for) and refuses the same request sent again with 401
+  `unauthorized` ("replayed"). A hub seals every push with a new nonce, so its own requests never repeat.
 - The request's rules: `token` is hex of 16–100 bytes (taken in either case, sent lowercase); `env` is `production` or
-  `sandbox`; `push_type` is `alert` or `voip`; `topic` is one of the relay's topics, ending in `.voip` for `voip` and not
-  for `alert`; `priority` is 10 or 5; `expiration` (Unix seconds, 0: at once or never) is not negative; `collapse_id`
-  is at most 64 bytes; `id`, when set, is a UUID; `payload` is a JSON object of at most 4096 bytes (`alert`) or 5120
-  (`voip`), sent to Apple byte for byte; the request is at most 8 KiB.
+  `sandbox`, and one of the environments the relay serves; `push_type` is `alert` or `voip`; `topic` is one of the
+  relay's topics, ending in `.voip` for `voip` and not for `alert`; `priority` is 10 or 5; `expiration` (Unix seconds,
+  0: at once or never) is not negative; `collapse_id` is at most 64 bytes; `id`, when set, is a UUID; `payload` is at
+  most 4096 bytes (`alert`) or 5120 (`voip`); the request is at most 8 KiB.
+- `payload` is exactly the hub's (see "Delivery" and "The sealed payload"), nothing more and nothing else:
+  - `voip`: `{"r": "<device id>", "s": "<sealed>"}`;
+  - `alert`: `{"aps": {"alert": {"title-loc-key": "PUSH_TITLE", "loc-key": "PUSH_BODY"}, "sound": "default",
+    "mutable-content": 1, "interruption-level": "active" | "time-sensitive"}, "r": "<device id>", "s": "<sealed>"}`;
+  - `r` matches `^[A-Za-z0-9_-]{16,64}$`; `s` is standard, padded base64 of at most 4816 characters (a nonce, 14
+    blocks of 256 bytes and a tag: the largest a VoIP push holds).
+
+  The relay sends it to Apple encoded again in that field order, which for the hub's own payloads is the very bytes
+  it sent; any other key, value or type is 400 `bad_request`.
 - **200** is Apple's own answer, whatever it was: `{"status": 410, "reason": "Unregistered", "apns_id": "…"}`.
 - Any other status is the relay's refusal and the push never reached Apple: `{"error": "<code>", "words": "<a
-  sentence>"}` with `unauthorized` (401), `bad_request` (400: any rule above, a topic that does not fit the push type
-  included), `topic` (403: a topic the relay does not serve), `too_large` (413), `rate_limited` (429, `Retry-After` in
-  seconds), `refused` (502) or `apns_unreachable` (502).
-- `refused` is Apple's 403 with a reason about the relay's key itself: `InvalidProviderToken`, `MissingProviderToken`,
-  `BadEnvironmentKeyIdInToken`, `BadCertificate` or `BadCertificateEnvironment`, and `ExpiredProviderToken` once a
-  freshly signed token was refused as well (the relay's clock is wrong). Any other 403 is an answer (200).
+  sentence>"}` with `unauthorized` (401: the signature, the time, or a replay), `bad_request` (400: any rule above, a
+  topic that does not fit the push type and a payload of another shape included), `topic` (403: a topic the relay
+  does not serve), `env` (403: an environment the relay's key does not serve), `too_large` (413), `rate_limited` (429,
+  `Retry-After` in seconds), `refused` (502) or `apns_unreachable` (502).
+- `env` is also Apple's 403 `BadEnvironmentKeyIdInToken` or `BadCertificateEnvironment`: the key does not serve that
+  environment, so only pushes to it fail. Any client can cause it; it says nothing about the key.
+- `refused` is Apple's 403 with a reason about the relay's key itself, for every push: `InvalidProviderToken`,
+  `MissingProviderToken` or `BadCertificate`, and `ExpiredProviderToken` once a freshly signed token was refused as
+  well (the relay's clock is wrong). Any other 403 is an answer (200).
 - To Apple the relay sends `apns-push-type`, `apns-topic`, `apns-priority` and `apns-expiration` always,
   `apns-collapse-id` and `apns-id` when set, with an ES256 provider token that it signs again every 50 minutes. On
   `ExpiredProviderToken` it signs a new one at once and sends the push once more. A request that fails in the
@@ -259,22 +275,36 @@ Content-Type: application/json
 
 ### Limits
 
-Token buckets: the hour's count comes back evenly over the hour, the burst is what may go at once.
+Token buckets: the hour's count comes back evenly over the hour, the burst is what may go at once. A key new to the
+relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), which then grow at the hour's rate.
 
 | Bucket | Per hour | Burst | Counted |
 |---|---|---|---|
-| per client address | 3600 | 300 | before the signature is checked, so unsigned requests count too |
+| per IPv6 /48 | 7200 | 600 | before the signature is checked, so unsigned requests count too |
+| per client address | 3600 | 300 | before the signature is checked |
 | per hub key | 1800 | 200 | after the signature |
+| per hub key and device token, `voip` | 30 | 10 | after the request's rules |
+| per hub key and device token, `alert` | 60 | 20 | after the request's rules |
 | per device token, `voip` | 60 | 20 | after the request's rules |
 | per device token, `alert` | 120 | 30 | after the request's rules |
 
-The client address is the TCP peer's, unless the peer is one of the relay's trusted proxies
-(`PUSHRELAY_TRUSTED_PROXIES`): then it is `CF-Connecting-IP`, else the right-most `X-Forwarded-For` hop that is not a
-trusted proxy. An IPv6 client counts by its /64.
+- The client address is the TCP peer's, unless the peer is one of the relay's trusted proxies
+  (`PUSHRELAY_TRUSTED_PROXIES`): then it is `CF-Connecting-IP`, else the right-most `X-Forwarded-For` hop that is not a
+  trusted proxy. An IPv6 client counts by its /64, and by its /48 as well.
+- A hub spends at most half of a device's budget, so that another hub that knows the device's token cannot keep the
+  device's own hub from it. A reminder rings at most 5 times in 10 minutes, 30 an hour: one hub's share holds it.
+  Whoever makes many keys still shares the device's budget; only binding tokens to hubs would end that.
+- An address or a hub key more than 25 of whose last 50 pushes Apple answered `BadDeviceToken` is refused for an hour
+  (429, before anything else): Apple disconnects a provider that sends many bad tokens, and the relay's connection is
+  every hub's. The count starts again after an hour without pushes.
+- Each table (the buckets, the bad-token counts, the signatures) holds at most 50,000 keys (100,000 signatures).
+  Past that, a key it does not hold yet is refused with 429 (the relay is busy, `Retry-After: 60`) while the keys it
+  holds go on; it forgets the keys whose buckets are full again once a minute. All tables full are about 55 MiB.
 
 ### Also
 
-- `GET /healthz` → 200 `ok`; `GET /v1/info` → `{"version": "…", "topics": […]}`. Neither is limited.
+- `GET /healthz` → 200 `ok`; `GET /v1/info` → `{"version": "…", "topics": […], "envs": ["production"]}`. Neither is
+  limited.
 - Configuration:
 
   | Variable | Default | Meaning |
@@ -283,12 +313,14 @@ trusted proxy. An IPv6 client counts by its /64.
   | `PUSHRELAY_APNS_KEY_ID` | required | the key's id, 10 characters |
   | `PUSHRELAY_APNS_TEAM_ID` | required | the developer team's id, 10 characters |
   | `PUSHRELAY_TOPICS` | the app's four topics: `com.devxpro.familyhub`, `com.devxpro.familyhub.voip`, `com.devxpro.familyhub.watchkitapp`, `com.devxpro.familyhub.watchkitapp.voip` | comma-separated |
+  | `PUSHRELAY_ENVS` | `production` | comma-separated environments the key serves, `production` and/or `sandbox`; a topic-specific key serves one |
   | `PUSHRELAY_LISTEN` | `:8080` | the listen address |
   | `PUSHRELAY_TRUSTED_PROXIES` | none | comma-separated CIDRs whose `CF-Connecting-IP` or `X-Forwarded-For` names the client |
 
 - It logs one line per push: the time, `hub` and `token` (the first 8 bytes, in hex, of the SHA-256 of the hub key's
   32 bytes and of the token's bytes), the topic, the push type, the environment, and Apple's status and reason. Never
-  a payload, a whole token or a whole key. It writes nothing to disk.
+  a payload, a whole token or a whole key. It writes nothing to disk. Its memory is bounded by its tables
+  (`GOMEMLIMIT` in its compose file), so a flood is refused rather than restarting it, which would forget every limit.
 - [`deploy/pushrelay/`](../deploy/pushrelay/README.md) has its Dockerfile, a compose file (the relay and its own
   Cloudflare tunnel) and how to run it.
 - A hub's Go client is `internal/pushrelay.Client`: `Send` returns Apple's answer, or a `*RefusalError` with the
@@ -307,12 +339,20 @@ trusted proxy. An IPv6 client counts by its /64.
 
 ## Threats
 
-- **The relay and Apple** see device tokens, the topic, the time and sealed bytes; never the text, the module or the
-  person. A relay that lies about Apple's answer can make the hub drop a token; a relay that drops pushes stops them.
+- **The relay, Cloudflare in front of it, and Apple** see device tokens, the topic, the time and sealed bytes; never the
+  text, the module or the person's name. The relay and Cloudflare also see the hub's address and key, so they can tell
+  which hubs push to one app install (its tokens are the same on every hub it connects to). A relay that lies about
+  Apple's answer can make the hub drop a token; a relay that drops pushes stops them. A request seen on the way cannot
+  be sent again: the relay refuses a signature it has sent.
 - **A stolen device secret** lets its holder change that device's tokens: send its pushes to another device, which
   cannot open them, or stop them. It never reads a payload or answers a call.
 - **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only.
 - **A module** chooses only the person and the text; the hub decides the devices, checks the account and the switches,
   and limits the rate.
-- **A hub operator** who is not the relay's can push only to the devices registered on their own hub, within the
-  relay's limits.
+- **Anyone who has seen a device token** (the operator of any hub the person ever connected to, a hub's leaked
+  database or backup, the relay's operator, Cloudflare) keeps it, and anyone can make a key the relay accepts. With
+  both they can push to that device, within the relay's limits, but only the hub's sealed shape: a payload they cannot
+  seal for the device does not open, so the app shows its own fallback banner («Family Hub», «Новое уведомление»,
+  time-sensitive at worst) or, for a VoIP push, a brief ring it ends at once. They choose no word, link or sound. Their
+  key spends at most half of the device's budget, so the device's own hub keeps ringing it; many keys share the
+  device's budget among them. Binding tokens to the hubs the app is signed in to would end this.
