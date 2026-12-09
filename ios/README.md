@@ -218,6 +218,9 @@ zh-Hant.
   build, and sync the catalogue (Xcode does it when the project is open; otherwise
   `xcrun xcstringstool sync FamilyHub/Resources/Localizable.xcstrings --stringsdata <the build's *.stringsdata>`).
   Then write its Russian and run the tests.
+- Translating into the other 12 languages: `scripts/l10n/` (`python3 scripts/l10n/l10n.py prep | check <code> | merge`,
+  from a venv; `prep` covers every table in Resources, so a new table needs no change). The translators' rules are in
+  `scripts/l10n/translator-instructions.md`; the work files live in `build/l10n-work/` (gitignored).
 
 ## Release (TestFlight)
 
