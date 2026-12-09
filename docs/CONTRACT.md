@@ -14,12 +14,18 @@ assistant ──OAuth token──▶ hub /mcp/<id> ──X-Hub-Identity──▶
 hub (setup form, status, delete everything) ──X-Hub-Identity──▶ module /hub/v1/*
 native app ──OAuth token──▶ hub /api/<id>/… ──X-Hub-Identity (scp app)──▶ module <http.api>/…   (optional)
 anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <http.api>/public/…                   (optional)
+hub ──X-Hub-Identity (scp outbox)──▶ module /hub/v1/outbox: pushes and calls the module asks for       (optional)
+person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp tab)──▶ module /hub/v1/tab         (optional)
 ```
+
+A module never calls the hub. What it wants from the hub, it leaves where the hub picks it up: notifications in its
+[outbox](#notifications), a [tab](#tabs) as a document the hub asks for.
 
 Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [icon](#icon-iconpng) ·
 [releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
-[app API](#app-api-httpapi) · [tools](#tools) · [isolation](#isolation-and-data) ·
+[app API](#app-api-httpapi) · [notifications](#notifications) · [tabs](#tabs) · [tools](#tools) ·
+[isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
 
 ## Repo layout
@@ -82,6 +88,10 @@ setup:                         # the per-family form the hub renders, e.g. a por
 secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at deploy
 limits: {memory: 512m, cpus: 1, pids: 256}
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
+notify: [alert, call]          # optional: pushes and calls to people's phones, see Notifications
+tab:                           # optional: a tab of its own in the hub's apps, see Tabs
+  title: {en: Notes, ru: Заметки}
+  icon: list
 ```
 
 The setup of a module whose login is each person's own and needs a one-time code (all optional, see
@@ -117,7 +127,7 @@ setup_errors:
 | `version` | Free text, shown to the superadmin. A [release](#releases) needs `MAJOR.MINOR.PATCH`, equal to its tag without the `v`. |
 | `http.port` | 1024–65535. The image must `EXPOSE` it. |
 | `http.health`, `http.mcp` | Absolute paths without query, fragment, `.`/`..` or empty segments; not `/hub` or under `/hub/`; not equal. |
-| `http.api` | Optional ([app API](#app-api-httpapi)). The same path rules, plus: not `/`, no trailing slash; not `http.mcp`, above or below it; not `http.health` or above it. A module with `http.api` must not have the id `account`, `admin`, `auth`, `me` or `oauth`: the hub's own `/api/<name>` routes come first. |
+| `http.api` | Optional ([app API](#app-api-httpapi)). The same path rules, plus: not `/`, no trailing slash; not `http.mcp`, above or below it; not `http.health` or above it. A module with `http.api` must not have the id `account`, `admin`, `auth`, `me`, `notify` or `oauth`: the hub's own `/api/<name>` routes come first. |
 | `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
 | `processes` | Names `^[a-z][a-z0-9-]{0,20}$`; `command` is a non-empty argv. |
 | `storage.volume` | `true` gives a writable `/data`. |
@@ -131,6 +141,8 @@ setup_errors:
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
+| `notify` | Optional: a non-empty list of unique kinds, `alert` and/or `call` ([notifications](#notifications)). The people get a switch per declared kind, and only for these. |
+| `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
 
@@ -257,6 +269,11 @@ Extra `processes` run from the same image with the same profile, environment and
 | `DELETE /hub/v1/person/{person}` | `delete` | Only with `person_delete`: 204 once everything of that person in the account is gone, see [person delete](#person-delete). |
 | `<http.api>/*` | `app` | Only with `http.api`: native apps, see [app API](#app-api-httpapi). |
 | `<http.api>/public/*` | `X-Hub-Public` | Only with `http.api`, if the module has a public sub-path. |
+| `GET /hub/v1/outbox?wait=<s>` | `outbox` | Only with `notify`: `contract.Outbox`, the items not yet acknowledged, see [notifications](#notifications). |
+| `POST /hub/v1/outbox/ack` | `outbox` | Only with `notify`: body `contract.OutboxAck` → 204. |
+| `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` → 2xx. |
+| `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
+| `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
 
 Rules:
 
@@ -333,9 +350,9 @@ Rules:
   module. The hub calls only modules that declare `person_delete`, for every module the account has a switch for
   (on or off).
 - **Requests from the hub** carry only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`,
-  `Last-Event-ID`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (the app API passes `Content-Type` and `Accept` only),
-  `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`) and `X-Request-Id`; never cookies or
-  `Authorization`. Bodies are at most 1 MiB (`contract.MaxBodyBytes`). The hub passes back only `Content-Type` and
+  `Last-Event-ID`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (the app API passes `Content-Type` and `Accept` only; the
+  tab's calls add `Accept-Language`), `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`)
+  and `X-Request-Id`; never cookies or `Authorization`. Bodies are at most 1 MiB (`contract.MaxBodyBytes`). The hub passes back only `Content-Type` and
   `Mcp-Session-Id`.
   - `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` are MCP's routing headers. The caller sets them and the hub passes
     them as they came; the identity's `bh` covers the body, not them. Never authorize on them: act on the body (an
@@ -363,8 +380,8 @@ Header: `{"alg":"EdDSA","typ":"JWT","kid":"<kid>"}`. Claims (`contract.IdentityC
 | `iss` | the hub's public URL (`$HUB_ISSUER`) |
 | `aud` | the module id (`$HUB_MODULE_ID`) |
 | `sub`, `acc`, `name`, `role` | the person id, the account (family) id, the display name, `owner` or `member` |
-| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, and the public sub-path's `X-Hub-Public`) |
-| `scp` | `mcp`, `status`, `setup`, `delete` or `app`, and `public` only in `X-Hub-Public` |
+| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, outbox, notify, tab, and the public sub-path's `X-Hub-Public`) |
+| `scp` | `mcp`, `status`, `setup`, `delete`, `app`, `outbox`, `notify` or `tab`, and `public` only in `X-Hub-Public` |
 | `app` | only with `clt` `app` (and then always): the native app's id, e.g. `memoapp` |
 | `iat`, `exp` | issued now, expires 60 s later |
 | `jti` | a unique id, 16 random bytes in base64url |
@@ -380,6 +397,8 @@ A module accepts a request only when all of these hold, and otherwise answers **
 5. `htm` and `htu` match the request, `bh` matches the body, `scp` is the scope of the endpoint.
 6. `scp` `app` comes with `clt` `app` and an `app` claim, and no other scope does; `scp` `public` never comes in
    `X-Hub-Identity`.
+7. `acc` and `sub` are set, except for `scp` `outbox`, which names neither (nor `name`, `role` or `app`) and comes
+   with `clt` `hub` only: an outbox call is about the module as a whole.
 
 Bodies above 1 MiB get 413. The account is **only** ever `acc` of a verified identity, never a parameter, a header,
 a session or a cookie.
@@ -475,6 +494,136 @@ mux.Handle("/api/public/", v.PublicMiddleware()(publicAPI))  // contract.PublicC
 With Gin: `ginverify.Middleware(v, contract.ScopeApp)` and `ginverify.Public(v)`, `ginverify.PublicClaims(c)`. For
 frameworks that read the body themselves, `v.VerifyPublic(r, body)`.
 
+## Notifications
+
+A module that declares `notify` can make the hub send **alerts** (a banner with a title and a text, optionally a link
+that a tap opens) and **calls** (the phone and the watch ring like a phone call; answering reads the text aloud) to
+the people it serves, through the hub's official iPhone app. The module never learns about devices, push tokens or
+Apple: it names a person and says what to tell them. The hub knows the person's devices and switches, seals the
+content for each device and sends it through its push relay (docs/PUSH.md); the relay and Apple never see the text.
+
+```
+module ──writes──▶ its outbox ◀──GET /hub/v1/outbox── hub ──relay──▶ Apple ──▶ the person's iPhone / Apple Watch
+module ◀──POST /hub/v1/notify/result (answered, declined, missed, delivered, …)── hub
+```
+
+**The outbox.** The module keeps every request (`contract.OutboxItem`) until the hub acknowledges it:
+
+- `GET /hub/v1/outbox?wait=<seconds>` (scope `outbox`) answers `contract.Outbox`, the items not acknowledged yet,
+  oldest first by `created_at`, at most 100 (`contract.OutboxMaxItems`). When there are none, the module may hold the
+  request open for up to `wait` seconds (at most 25, `contract.OutboxMaxWait`; `0` or absent: answer at once) and
+  answer as soon as an item appears, or `{"items":[]}` when the time is up. The hub calls it again right after every
+  answer, so an item reaches the hub within about a second of being written (a module that writes items from another
+  process looks at its store about twice a second while it waits).
+- `POST /hub/v1/outbox/ack` (scope `outbox`, body `contract.OutboxAck`, at most 100 ids) → 204: the hub has stored
+  these items and will never ask for them again. Forget them; an unknown id is fine.
+- The identity of both calls has `clt` `hub`, `scp` `outbox` and no `acc`, `sub`, `name`, `role` or `app`.
+
+Write the item **in the same write as the state that causes it**, or give it an id derived from that state (the
+reminder, its run, the attempt): an item written twice after a crash has the same id, and the hub drops an id it has
+taken before (it remembers ids for 7 days). The hub takes the items of one module one request at a time and stores
+each before it acknowledges it, so an item is never lost when the hub or the module restarts, and never sent twice.
+
+**An item** (`contract.OutboxItem`):
+
+| Field | Rule |
+|---|---|
+| `id` | `^[A-Za-z0-9._:-]{1,128}$`, unique per module for at least 7 days |
+| `acc`, `person` | the account and the person, as in the identities the module received (`acc`, `sub`) |
+| `kind` | `alert` or `call`, one of the manifest's `notify` |
+| `title` | required, 1–100 characters: the banner's title, or what the ringing screen shows under the module's name |
+| `subtitle` | up to 100 characters, e.g. who sent a link |
+| `body` | up to 500 characters: an alert's text (the hub may shorten it to fit Apple's push size, ending it with "…") |
+| `speech` | calls only, up to 500 characters: what is read aloud on answer; default `title`, then `body` |
+| `url` | alerts only: `https://`, up to 1024 bytes; a tap opens it. Without it, a tap opens the module's [tab](#tabs) when it has one |
+| `urgent` | alerts only: a time-sensitive alert, which breaks through Focus |
+| `ring_for` | calls only: seconds of ringing, 15–60; `0` or absent: 45 |
+| `expires_at` | RFC 3339, optional: after it the item is not delivered. Absent: an alert lives a day, a call 10 minutes after `created_at` |
+| `created_at` | RFC 3339, required |
+
+**What the hub checks** before it sends anything, and the result when a check fails (`refused`, with a reason): the
+kind is declared (`kind`); the item is well formed (`invalid`); the module is switched on for the account and visible
+to it (`not_enabled`); the person is an active member of the account (`person`); the person's own switch for this
+module and kind (`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in
+10 minutes and 600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything
+(`disabled`).
+
+**The result.** The hub reports what became of every item exactly once, with `POST /hub/v1/notify/result` (scope
+`notify`, the identity of the item's account and person, body `contract.NotifyResult`), and retries until the module
+answers 2xx (answer 2xx for an id you do not know too):
+
+| `state` | Meaning |
+|---|---|
+| `delivered` | an alert: Apple accepted it for at least one device of the person |
+| `answered` | a call: answered on a device (`device`: `iPhone` or `Apple Watch`); the text was read aloud |
+| `declined` | a call: declined on a device |
+| `missed` | a call: rang `ring_for` seconds on every device and nobody answered |
+| `no_devices` | the person has no device that takes this kind (no app, or calls switched off on every device) |
+| `off` | the person switched this kind off for the module |
+| `expired` | the item expired before it could be delivered |
+| `failed` | every attempt to deliver failed |
+| `refused` | the hub refused the item; `reason` says why |
+
+What a module does with a result is its own business: a reminder module may ring again after `missed`, or snooze after
+`declined`. A call rings at once on every device of the person that takes calls; the first answer or decline ends it
+on the others.
+
+**The person's switches.** Under the family's settings each person sees every module that declares `notify`, with a
+switch for each declared kind («Уведомления» for `alert`, «Звонки» for `call`), on by default, and their own devices,
+each with «Звонить на это устройство», on by default. The module sees none of it, only the results.
+
+## Tabs
+
+A module that declares `tab` gets a tab of its own in the hub's web app and in the official iPhone app, before the
+hub's own tabs, for everyone who sees the module among the family's services (switched on, and visible to the
+family). The tab shows a document the module writes for the person who opens it; the hub draws it with its own
+components, in the hub's look, on both. The module describes, the hub draws: no HTML, no script, no images but emoji.
+
+- `GET /hub/v1/tab` (scope `tab`, `clt` `hub`, `acc`, `sub`, `name` and `role` of the person who looks) answers a
+  `contract.TabDocument`, at most 256 KiB. `Accept-Language` carries one language tag, the language the person reads
+  the hub in: write the texts in it, or in English. The hub asks when the person opens the tab, pulls to refresh,
+  comes back to it, or `refresh_after` seconds later while it is on screen.
+- `POST /hub/v1/tab/action` (scope `tab`, the same identity, body `contract.TabActionRequest`) runs an action of a
+  row of that document, as the person chose it. Check that the row and the action still exist for that person, then
+  answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
+  `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
+- Answer within 10 s. A module that is down, slow or breaks a rule of the document gets the hub's error state in the
+  tab, never a half-drawn one.
+
+**The document** (`contract.TabDocument`, version 1): a large `title` (default: the tab's label), `sections`, each with
+an optional `title` and `footer` and its `rows`; `empty`, the empty state; `refresh_after`, 15–3600 seconds or `0`. A
+row has a `title`, and optionally a `subtitle` (a second line), a `detail` (short trailing text, e.g. "in 2 h"), one
+`emoji` before the title, a `badge` (`text` up to 24 characters, `tone` `neutral`, `accent`, `success`, `warning` or
+`danger`), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
+(`id`, `title` up to 24 characters, `style` `default` or `destructive`, and `confirm`, a question asked first).
+
+The rules, which the hub checks on every answer: `version` 1; at most 20 sections and 500 rows; ids
+`^[A-Za-z0-9._:-]{1,128}$`, unique within the document (rows within their section); the lengths of
+`contract.Tab*` (`TabMaxText` and the others); every text is plain text, and the hub never interprets markup or
+links in it; control characters other than a line break are removed. Unknown fields are ignored, so a module may
+send fields a newer hub knows. Keep the document about the person who looks: it is shown to them alone.
+
+The tab's label and icon come from the manifest (`tab.title` in the person's language, else English; `tab.icon` from
+the list below), never from the module's answers. Tab bars draw symbols in the system's tint, so the module's colour
+`icon.png` stays on its tile and the tab names a symbol:
+
+| `icon` | | `icon` | | `icon` | |
+|---|---|---|---|---|---|
+| `airplane` | plane | `doc` | document | `message` | speech bubble |
+| `alarm` | alarm clock | `dumbbell` | dumbbell | `pawprint` | paw print |
+| `banknote` | banknote | `folder` | folder | `people` | two people |
+| `bell` | bell | `fork` | fork and knife | `person` | person |
+| `bolt` | lightning | `gear` | gear | `phone` | phone |
+| `book` | open book | `heart` | heart | `photo` | picture |
+| `calendar` | calendar | `house` | house | `pill` | pills |
+| `car` | car | `leaf` | leaf | `school` | graduation cap |
+| `cart` | shopping cart | `list` | list | `star` | star |
+| `chart` | bar chart | `mail` | envelope | `wallet` | wallet |
+| `checklist` | checklist | `map` | map | | |
+| `clock` | clock | | | | |
+
+`contract.TabIcons` maps each name to its SF Symbol and its lucide icon.
+
 ## Tools
 
 - The names in `tools/list` equal the manifest's, no more and no fewer.
@@ -544,6 +693,11 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: bad identities on setup get`, `refuse: bad identities on setup put` | when setup is declared: `GET`/`PUT /hub/v1/setup` without identity, signed with another key, of another `iss` or `aud`, expired, with another `htm`, `htu` or `bh`, with `scp` `status`, and with a token used before (its first use must get through) → 401; the detail names each one let through |
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
+| `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
+| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules; `POST /hub/v1/outbox/ack` of an unknown id → 204 |
+| `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
+| `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
+| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 
@@ -569,5 +723,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `setup.step` | `setup[i].step` |
 | `setup.errors` | `setup_errors.<code>`, `setup_errors.<code>.<lang>` |
 | `secret.name`, `secret.reserved`, `secret.duplicate` | `secrets[i]` |
+| `notify` | `notify`, `notify[i]` |
+| `tab.title`, `tab.icon` | `tab.title`, `tab.title.<lang>`, `tab.icon` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

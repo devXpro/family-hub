@@ -1,0 +1,286 @@
+# Pushes and calls: devices, delivery and the push relay
+
+How the hub delivers what modules ask for ([CONTRACT.md, "Notifications"](CONTRACT.md#notifications)) to the people's
+phones and watches through the official iPhone app: the app's device API, the hub's switches, the sealed payload, the
+public call API that a ringing device answers, and the push relay. This file is for the app's authors, for whoever runs
+a push relay, and for reviewers. Module authors need only CONTRACT.md.
+
+```
+module outbox ◀── hub ──signed request──▶ push relay (holds the APNs key) ──▶ Apple ──▶ the app on iPhone / Apple Watch
+                   ▲                                                                        │
+                   └──────────── answer / decline (public call API, per-device capability) ─┘
+the app ──session──▶ hub: /api/me/devices (register), /api/me/notify (switches)
+```
+
+Apple delivers pushes only to an app from the key of the developer team that signs it, so every hub that serves the
+official app sends through the relay of that team. The relay sees device tokens and sealed bytes, never the text: the
+hub seals every payload with a key the device made and sent only to the hub.
+
+Contents: [configuration](#configuration) · [devices](#devices) · [switches](#switches) ·
+[delivery](#delivery) · [the sealed payload](#the-sealed-payload) · [calls](#calls) · [the relay](#the-relay) ·
+[lifecycle](#lifecycle) · [threats](#threats).
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's base URL; `off` turns pushes off (every outbox item ends `refused`/`disabled`, the device API answers 409 `push_off`, discovery says `"push": false`). |
+| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | `platform:bundle` pairs whose devices may register. |
+
+The hub signs its requests to the relay with an Ed25519 key of its own, made at the first start and kept in the data
+directory (`data/hub/push-relay.key`, 0600); it is never the key the hub signs module identities with. The relay keeps
+no state about hubs, so a new key changes nothing but the hub's rate-limit bucket.
+
+The discovery document (`GET /.well-known/family-hub`) gains `"push": true` when the hub can send; the app offers
+notifications and calls only then.
+
+## Devices
+
+A device is one install of the app (or of its watch app) for one person on one hub. The app makes the device id at
+random per hub, `^[A-Za-z0-9_-]{16,64}$`, and keeps it on the device (Keychain, this device only).
+
+### `PUT /api/me/devices/{device}`
+
+An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.md); a browser session gets 403
+`forbidden`. The CSRF header as for every write.
+
+```json
+{
+  "platform": "ios",
+  "bundle": "com.devxpro.familyhub",
+  "env": "production",
+  "voip_token": "<hex>",
+  "alert_token": "<hex>",
+  "seal_key": "<base64 of 32 bytes>",
+  "name": "iPhone",
+  "ring": true
+}
+```
+
+| Field | Rule |
+|---|---|
+| `platform` | `ios` or `watchos` |
+| `bundle` | the bundle `FH_APP_BUNDLES` names for the platform |
+| `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build) |
+| `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device |
+| `alert_token` | `ios` only, optional, hex of 16–100 bytes: the notification token. Required for alerts |
+| `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
+| `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
+| `ring` | optional, default `true` on creation: «Звонить на это устройство» |
+
+- **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
+  without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
+  its sha256 and shows it this once.
+- **200** `{"device": Device}` for a device of the same person: every field given replaces the stored one.
+- **409** `device_taken`: the id belongs to another person. **409** `too_many_devices`: the person has 8. **409**
+  `push_off`: the hub sends no pushes. **400** `invalid`.
+- The device remembers **the passkey the session signed in with**, and lives as long as it does: see
+  [lifecycle](#lifecycle). An app registers its watch with its own session: the watch's entry is bound to the phone's
+  passkey.
+- A device whose `voip_token` or `alert_token` another device of the hub already has replaces that one (a reinstall).
+
+`Device`, as every device API answers it:
+
+```json
+{"id": "d7Qx…", "platform": "ios", "name": "iPhone", "ring": true, "alerts": true,
+ "created_at": "2026-12-10T09:00:00.000Z", "last_used_at": "2026-12-10T09:30:00.000Z"}
+```
+
+`alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it.
+
+### `GET /api/me/devices` · `PATCH /api/me/devices/{device}` · `DELETE /api/me/devices/{device}`
+
+Any session of the person, the browser's too (the web lists and switches devices but registers none).
+
+- `GET` → `{"devices": [Device, …]}`: the viewer's own devices on this hub.
+- `PATCH` `{"ring": false}` → 200 `{"device": Device}`.
+- `DELETE` → 204. The app deletes its devices (the watch's too) when it signs out of the hub.
+
+### `POST /api/me/devices/{device}/test`
+
+`{"kind": "call"}` or `{"kind": "alert"}` → 202 `{"id": "<notification id>"}`: the hub itself sends a test call or
+alert to that device at once (`kind` `test` in the payload, no module). 5 per person in 10 minutes, then 429.
+
+### The device's own updates
+
+PushKit hands the app a new token in the background, when no session can be opened (that needs Face ID). The device
+updates itself with its secret instead:
+
+- `POST /api/notify/public/v1/devices/{device}/tokens` with `Authorization: Device <secret>`, body
+  `{"voip_token": "<hex>", "alert_token": "<hex>"}` (each optional; `""` clears the alert token) → 204.
+- `DELETE /api/notify/public/v1/devices/{device}` with the same header → 204.
+- An unknown device or a wrong secret → 404 `{"error":"not_found"}`, the same for both.
+
+## Switches
+
+### `GET /api/me/notify`
+
+```json
+{
+  "push": true,
+  "modules": [{"id": "notes", "name": "Hello notes", "kinds": ["alert", "call"], "alert": true, "call": true}],
+  "devices": [{"id": "d7Qx…", "platform": "ios", "name": "iPhone", "ring": true, "alerts": true, "…": "…"}]
+}
+```
+
+`modules` holds the modules the viewer sees among the family's services that declare `notify`; `kinds` are the
+manifest's, and only a declared kind has its switch (`alert`, `call`). A switch never set is on.
+
+### `PUT /api/me/notify/{module}`
+
+`{"alert": false}`, `{"call": true}` or both → 204. A kind the module does not declare → 400 `invalid`. The switch is
+the person's own: an item of a kind switched off ends `off` without being sent.
+
+## Delivery
+
+| Kind | Sent to | When there is none |
+|---|---|---|
+| `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
+| `alert` | an alert push to every `ios` device of the person with an `alert_token` (a paired watch shows the phone's notifications itself) | `no_devices` |
+
+**VoIP push** (calls): topic `<bundle>.voip`, push type `voip`, priority 10, expiration `exp` (the end of the ring, in
+seconds), no collapse id, body `{"r": "<device>", "s": "<sealed>"}`, at most 5120 bytes. The app reports a call to
+CallKit for every VoIP push, one it cannot open too (Apple stops delivering VoIP pushes to an app that does not):
+an unreadable one rings as «Family Hub» and ends at once.
+
+**Alert push**: topic `<bundle>`, push type `alert`, priority 10, expiration the item's `expires_at`, at most 4096
+bytes (the hub shortens `body` to fit):
+
+```json
+{"aps": {"alert": {"title-loc-key": "PUSH_TITLE", "loc-key": "PUSH_BODY"}, "sound": "default",
+         "mutable-content": 1, "interruption-level": "active"},
+ "r": "<device>", "s": "<sealed>"}
+```
+
+`interruption-level` is `time-sensitive` for an `urgent` item. The app's Notification Service Extension opens `s` and
+replaces the content: the title, the subtitle (else the module's name), the body, the thread (the module), and
+`userInfo` with `hub`, `module` and `url`. When it cannot, the app's own strings `PUSH_TITLE` and `PUSH_BODY` stay
+(«Family Hub», «Новое уведомление»). A tap opens `url`, else the module's tab, else the app.
+
+**Apple's answers** (through the relay): 200 is sent; 410, 400 `BadDeviceToken` and 400 `DeviceTokenNotForTopic` drop
+that token (a device without a `voip_token` is dropped); 429, 5xx, an unreachable relay or a relay's `rate_limited` are
+retried with backoff while the item is alive (a call: until its ring would end). A relay that answers `refused` (Apple
+refuses its key) stops the hub sending for 10 minutes; items fail as they expire.
+
+## The sealed payload
+
+- AEAD: ChaCha20-Poly1305 (RFC 8439) with the device's `seal_key`, a random 12-byte nonce, and the associated data
+  `fhpush1|<bundle>|<device>` (ASCII), so a payload opens only in the app it was sent to and only for its device entry.
+- Plaintext: the UTF-8 JSON below, then zero bytes up to the next multiple of 256 bytes (at least one); the device strips
+  trailing zero bytes before it parses.
+- `s` is standard base64 (RFC 4648 §4, padded) of `nonce ‖ ciphertext ‖ tag`. `r` is the device id in clear: it tells
+  the app which hub and key to use.
+- [`docs/snippets/push-vector.json`](snippets/push-vector.json) has vectors (key, nonce, associated data, plaintext,
+  `s`) that the Go sealer writes and the app's tests open.
+
+```json
+{
+  "v": 1,
+  "hub": "https://hub.example.com",
+  "kind": "call",
+  "id": "ntf_k3v7…",
+  "module": "notes",
+  "module_name": "Hello notes",
+  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…",
+  "urgent": false,
+  "t0": 1765357200000,
+  "exp": 1765357245000,
+  "cap": "<43 characters>",
+  "api": "https://hub.example.com/api/notify/public/v1"
+}
+```
+
+- `kind` is `call`, `alert` or `test` (a [test](#post-apimedevicesdevicetest) call or alert: no module, no title;
+  the app shows and says its own words). Empty fields are left out.
+- `hub` is the hub's public URL; the app checks that it is the hub of the device `r`, and that `api` is `hub` +
+  `/api/notify/public/v1`.
+- Calls carry `t0` (when the hub sent the push, Unix milliseconds), `exp` (when it stops ringing, `t0` + `ring_for`),
+  the device's own capability `cap` and `api`. The app does not ring a call whose `exp` has passed.
+
+## Calls
+
+A call is `ringing` until it is `answered` or `declined` on one of the devices, or `missed` once `exp` plus 15 seconds
+pass. Each device of the call has its own capability, 32 random bytes in base64url without padding; the hub keeps its
+sha256 until the call ends plus an hour.
+
+All three routes are public (no session: the device may be locked and the session gone) and under the hub's public
+limits per client address (GET 120 a minute, burst 30; POST 30 a minute, burst 10). An unknown call or a wrong
+capability is always 404 `{"error":"not_found"}`.
+
+- `GET /api/notify/public/v1/calls/{call}?cap=<cap>` → 200 `{"state": "ringing"}`, or `answered`/`declined` with
+  `"device": "iPhone"`, or `missed`. Any capability of the call. While it rings, the app asks every 3 s (± 0.5 s) and
+  stops ringing once another device has answered or declined.
+- `POST /api/notify/public/v1/calls/{call}/answer` and `…/decline`, body `{"cap": "<cap>", "device": "<device>"}` → 204.
+  Only the capability of that device. The first answer or decline while the call rings decides; a later one answers
+  204 and changes nothing. The app retries on 408, 429, 5xx and network errors (1 s, doubling, `Retry-After` up to
+  60 s) until `exp` plus 15 seconds.
+- On answer the app reads `speech` (else `title`, then `body`) aloud with the system voice of the text's language,
+  then ends the call. The result reaches the module as `answered`, `declined` or `missed`.
+
+## The relay
+
+`cmd/pushrelay`: a small stateless server that sends pushes to Apple with the team's key on behalf of any hub. It is
+the only place the APNs key lives. It knows a hub only by the key that signs its requests.
+
+### `POST /v1/send`
+
+```
+Authorization: Push <public key>.<unix seconds>.<signature>      (base64url without padding; decimal)
+Content-Type: application/json
+
+{"token": "<hex>", "env": "production", "push_type": "voip", "topic": "com.devxpro.familyhub.voip",
+ "priority": 10, "expiration": 1765357245, "collapse_id": "", "id": "<uuid>", "payload": {"r": "…", "s": "…"}}
+```
+
+- The signature is Ed25519 by the hub's key over
+  `"family hub push relay v1\n" + method + "\n" + path + "\n" + unix seconds + "\n" + hex(sha256(body))`; the time must
+  be within 60 s of the relay's clock.
+- `push_type` is `alert` or `voip`; `topic` one of the relay's topics; `payload` a JSON object of at most 4096 bytes
+  (`alert`) or 5120 (`voip`); the request at most 8 KiB.
+- **200** is Apple's own answer, whatever it was: `{"status": 410, "reason": "Unregistered", "apns_id": "…"}`.
+- Any other status is the relay's refusal and the push never reached Apple: `{"error": "<code>", "words": "<a
+  sentence>"}` with `unauthorized` (401), `bad_request` (400), `topic` (403), `too_large` (413), `rate_limited` (429,
+  `Retry-After`), `refused` (502: Apple refuses the relay's key) or `apns_unreachable` (502).
+
+### Limits
+
+| Bucket | Per hour | Burst |
+|---|---|---|
+| per client address (behind the relay's trusted proxies) | 3600 | 300 |
+| per hub key | 1800 | 200 |
+| per device token, `voip` | 60 | 20 |
+| per device token, `alert` | 120 | 30 |
+
+### Also
+
+- `GET /healthz` → 200; `GET /v1/info` → `{"version": "…", "topics": […]}`.
+- Configuration: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`
+  (default the app's four topics: `com.devxpro.familyhub`, `com.devxpro.familyhub.voip`,
+  `com.devxpro.familyhub.watchkitapp`, `com.devxpro.familyhub.watchkitapp.voip`), `PUSHRELAY_LISTEN`,
+  `PUSHRELAY_TRUSTED_PROXIES`.
+- It logs the time, the first 8 bytes of the sha256 of the hub key and of the token, the topic, the push type and
+  Apple's status; never a payload or a whole token. It writes nothing to disk.
+- `deploy/pushrelay/` has its Dockerfile and a compose file (the relay and its Cloudflare tunnel).
+
+## Lifecycle
+
+| Event | What happens to devices |
+|---|---|
+| The app signs out of the hub | it deletes its devices (`DELETE`) |
+| The passkey the device was registered with is deleted | its devices are dropped (checked before every delivery) |
+| The person leaves the account, is disabled, reaches the end of their term or is erased | their devices are dropped |
+| Apple answers 410, `BadDeviceToken` or `DeviceTokenNotForTopic` | that token is dropped; a device without a VoIP token is dropped |
+| The person deletes a device on the web or in the app | it is dropped |
+| «Выйти на других устройствах» | sessions end; devices stay (they are bound to passkeys, not to sessions) |
+
+## Threats
+
+- **The relay and Apple** see device tokens, the topic, the time and sealed bytes; never the text, the module or the
+  person. A relay that lies about Apple's answer can make the hub drop a token; a relay that drops pushes stops them.
+- **A stolen device secret** lets its holder change that device's tokens: send its pushes to another device, which
+  cannot open them, or stop them. It never reads a payload or answers a call.
+- **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only.
+- **A module** chooses only the person and the text; the hub decides the devices, checks the account and the switches,
+  and limits the rate.
+- **A hub operator** who is not the relay's can push only to the devices registered on their own hub, within the
+  relay's limits.
