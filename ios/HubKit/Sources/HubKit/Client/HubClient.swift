@@ -486,9 +486,10 @@ public actor HubClient: HubAPI {
                        query: [URLQueryItem(name: "lang", value: language)])
     }
 
-    public func tabAction(moduleID: String, _ request: TabActionRequest) async throws -> TabActionResult {
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
+        -> TabActionResult {
         try await call(TabActionResult.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/action",
-                       body: request)
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
     }
 
     // MARK: Superadmin: families

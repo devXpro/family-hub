@@ -231,7 +231,7 @@ when absent) says whether to offer notifications and calls at all.
 - **Session calls** (`HubAPI`, through the app's one call helper): `registerDevice(id:_:)` (`PUT /api/me/devices/{id}`,
   an app session only; a new device answers its `secret` once), `devices()`, `setDeviceRing(id:ring:)`,
   `deleteDevice(id:)`, `testDevice(id:kind:)`, `notifySettings()` and `setNotify(moduleID:alert:call:)`;
-  `tab(moduleID:language:)` (`GET /api/account/modules/{id}/tab?lang=`) and `tabAction(moduleID:_:)`. The 409s are
+  `tab(moduleID:language:)` (`GET /api/account/modules/{id}/tab?lang=`) and `tabAction(moduleID:language:_:)` (`POST …/tab/action?lang=`). The 409s are
   `pushOff`, `deviceTaken` and `tooManyDevices`; a refused tab action is `422 actionRefused`, whose sentence for the
   person is `HubError.refusal` (show it as plain text). A `HubAPI` that does not implement these answers `notFound`.
 - **`PushDeviceEntry`**: what the app keeps per (hub origin, person, platform): a random device id

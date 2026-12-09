@@ -429,7 +429,8 @@ extension FakeHub: PushPublicAPI {
         return tabDocument(v, moduleID)
     }
 
-    public func tabAction(moduleID: String, _ request: TabActionRequest) async throws -> TabActionResult {
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
+        -> TabActionResult {
         try await gate()
         let v = try viewer()
         _ = try tabModule(v, moduleID)

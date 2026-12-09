@@ -140,9 +140,10 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/modules/{id}/tab?lang=<language>`: the module's tab for the viewer, in `language` (the one the
     /// app shows, e.g. "ru"). A module that is down or broke a rule of the document is `upstream`.
     func tab(moduleID: String, language: String) async throws -> TabDocument
-    /// `POST /api/account/modules/{id}/tab/action`: runs a row's action. A refusal of the module is `actionRefused`
-    /// (422), with its sentence for the person in `HubError.refusal`.
-    func tabAction(moduleID: String, _ request: TabActionRequest) async throws -> TabActionResult
+    /// `POST /api/account/modules/{id}/tab/action?lang=<language>`: runs a row's action; the module answers (the new
+    /// document, the toast, a refusal) in `language`. A refusal of the module is `actionRefused` (422), with its
+    /// sentence for the person in `HubError.refusal`.
+    func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
 
     // MARK: Superadmin: families (gatekeeper `people`)
 
@@ -220,7 +221,8 @@ extension HubAPI {
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
         throw HubError.notImplemented("tab")
     }
-    public func tabAction(moduleID: String, _ request: TabActionRequest) async throws -> TabActionResult {
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
+        -> TabActionResult {
         throw HubError.notImplemented("tabAction")
     }
 

@@ -373,13 +373,13 @@ struct FakeHubPushTests {
 
     @Test func actionsChangeTheTabOrAreRefusedWithTheModulesSentence() async throws {
         let hub = FakeHub()
-        let read = try await hub.tabAction(moduleID: "school",
+        let read = try await hub.tabAction(moduleID: "school", language: "ru",
                                            TabActionRequest(section: "messages", row: "m1", action: "read"))
         #expect(read.toast != nil)
         let m1 = try #require(read.document?.sections.first { $0.id == "messages" }?.rows.first { $0.id == "m1" })
         #expect(m1.badge == nil && !m1.actions.contains { $0.id == "read" })
 
-        let deleted = try await hub.tabAction(moduleID: "school",
+        let deleted = try await hub.tabAction(moduleID: "school", language: "ru",
                                               TabActionRequest(section: "messages", row: "m2", action: "delete"))
         #expect(deleted.document?.sections.first { $0.id == "messages" }?.rows.map(\.id) == ["m1"])
         #expect(try await hub.tab(moduleID: "school", language: "en") == deleted.document, "the change stays")
@@ -387,7 +387,7 @@ struct FakeHubPushTests {
         for request in [TabActionRequest(section: "messages", row: "m2", action: "delete"),   // gone
                         TabActionRequest(section: "today", row: "l1", action: "read")] {      // no such action
             do {
-                _ = try await hub.tabAction(moduleID: "school", request)
+                _ = try await hub.tabAction(moduleID: "school", language: "ru", request)
                 Issue.record("\(request) went through")
             } catch let e as HubError {
                 #expect(e.code == .actionRefused && e.status == 422 && e.refusal?.isEmpty == false)
@@ -401,7 +401,7 @@ struct FakeHubPushTests {
         let m2 = try #require(fresh.sections.first { $0.id == "messages" }?.rows.first { $0.id == "m2" })
         #expect(m2.actions.contains { $0.id == "archive" })
         do {
-            _ = try await hub.tabAction(moduleID: "school",
+            _ = try await hub.tabAction(moduleID: "school", language: "ru",
                                         TabActionRequest(section: "messages", row: "m2", action: "archive"))
             Issue.record("the demo archived")
         } catch let e as HubError {
@@ -411,8 +411,8 @@ struct FakeHubPushTests {
 
     @Test func aTabIsTheViewersAndOnlyWhereTheHubWouldShowIt() async throws {
         let hub = FakeHub(stepUpFresh: true)
-        _ = try await hub.tabAction(moduleID: "school", TabActionRequest(section: "messages", row: "m2",
-                                                                        action: "delete"))
+        _ = try await hub.tabAction(moduleID: "school", language: "ru",
+                                    TabActionRequest(section: "messages", row: "m2", action: "delete"))
         await hub.actAs("per_bob")
         #expect(try await hub.tab(moduleID: "school", language: "ru").sections.last?.rows.count == 2,
                 "the document is about the person who looks: Alice's delete is not Bob's")

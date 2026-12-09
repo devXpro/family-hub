@@ -227,18 +227,20 @@ struct PushTabsClientTests {
 
     @Test func anActionSendsItsIDsAndReadsTheNewDocument() async throws {
         let (c, log) = try client { _, _ in .answer(.json(200, #"{"document":\#(Self.document),"toast":"Deleted"}"#)) }
-        let result = try await c.tabAction(moduleID: "notes", TabActionRequest(section: "today", row: "n1",
-                                                                               action: "delete"))
+        let result = try await c.tabAction(moduleID: "notes", language: "pt-BR",
+                                           TabActionRequest(section: "today", row: "n1", action: "delete"))
         #expect(result.toast == "Deleted")
         #expect(result.document?.sections.count == 2)
         let (r, body) = try #require(log.last)
         expectSigned(r, "POST", "/api/account/modules/notes/tab/action", write: true)
+        #expect(r.url?.query == "lang=pt-BR", "the module answers the action in the app's language too")
         #expect(String(decoding: body, as: UTF8.self) == #"{"action":"delete","row":"n1","section":"today"}"#)
     }
 
     @Test func anActionWithoutADocumentMeansLoadAgain() async throws {
         let (c, _) = try client { _, _ in .answer(.json(200, "{}")) }
-        let result = try await c.tabAction(moduleID: "notes", TabActionRequest(section: "s", row: "r", action: "a"))
+        let result = try await c.tabAction(moduleID: "notes", language: "ru",
+                                           TabActionRequest(section: "s", row: "r", action: "a"))
         #expect(result.document == nil && result.toast == nil)
     }
 
@@ -247,7 +249,8 @@ struct PushTabsClientTests {
             .answer(.json(422, #"{"error":"action_refused","message":"This note is shared: ask Bella."}"#))
         }
         let err = await #expect(throws: HubError.self) {
-            _ = try await c.tabAction(moduleID: "notes", TabActionRequest(section: "s", row: "r", action: "delete"))
+            _ = try await c.tabAction(moduleID: "notes", language: "ru",
+                                      TabActionRequest(section: "s", row: "r", action: "delete"))
         }
         #expect(err?.code == .actionRefused)
         #expect(err?.status == 422)
