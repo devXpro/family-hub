@@ -177,3 +177,36 @@ HUBKIT_APP_AUTH_VECTOR_OUT=/tmp/app-authenticator-ios.json \
 # then, in the gatekeeper's checkout:
 GK_APP_AUTH_VECTOR=/tmp/app-authenticator-ios.json go test ./auth -run TestAppAuthenticatorVector
 ```
+
+## App connect
+
+The contract is the feature's own (the gatekeeper's `docs/NATIVE.md`, "App connect"): the app opens the hub's page in
+an `ASWebAuthenticationSession`, the person signs in there with their own passkey, and a one-time code comes back
+through the sheet's callback (OAuth for native apps, RFC 8252, with PKCE). `Sources/HubKit/Auth/AppConnect.swift` holds
+the pure parts; none of it opens a sheet.
+
+- **Use it when** discovery says `gatekeeper.app_connect` (`DiscoveryDocument.Gatekeeper.appConnect`; a missing key is
+  `false`). The levels and verdicts do not change.
+- **`AppConnectPKCE.make()`**: `verifier` (32 random bytes, base64url, 43 characters), `challenge`
+  (`base64url(SHA-256(verifier))`, RFC 7636 Appendix B is a test) and `state` (16 random bytes, 22 characters). The
+  verifier prints redacted; it goes only to the exchange.
+- **`AppConnect.sheetURL(hub:pkce:)`** is `<origin>/connect-app#c=<challenge>&s=<state>`, and
+  **`AppConnect.sheetURL(joining:pkce:)`** is `<origin>/join#t=<token>&c=<challenge>&s=<state>` for a parsed one-time
+  link (nil for an `open` link, which has no token). The values travel in the fragment.
+- **`AppConnectCallback(url:appScheme:expecting:)`** reads `<scheme>://connect?code=<43>&state=<s>` and
+  `<scheme>://connect?error=cancelled&state=<s>` strictly (scheme and host case-insensitive; no path, fragment, user
+  info or port; exactly two parameters, no duplicates; a code of 43 base64url characters; a state of 16-64) and
+  compares the state with the one the attempt made, in one step: a mismatch throws `.stateMismatch` and gives nothing
+  to use. `AppConnectCallback.parse(url:appScheme:)` leaves the state check to the caller.
+- **`HubAPI.exchangeAppConnect(code:verifier:)`** (`POST /api/auth/app-connect/token`, no session, the native headers,
+  no `Origin`) answers an `AppConnectToken` (a device-link token and its expiry). Every refusal is `notFound` (a wrong
+  verifier does not burn the code), `429` is `rateLimited`. Redeem the token as any device link: `registerBegin`, then
+  `AppAuthenticator.register(options:reason:verification: .appConnectGrant)`, then `registerFinish`.
+- **`.appConnectGrant`** skips the device-owner prompt for that one registration, because the hub issued the grant
+  only after the person used a passkey on its page within the step-up window; the UV flag is set on that basis. The
+  default, `.deviceOwner`, asks as before, and so does every assertion (sign-in, step-up): every later use of the key
+  asks. The tests prove both.
+- **`FakeHub`**: `Conditions(appConnect: true)` turns it on in discovery. `issueAppConnectGrant(challenge:person:)`
+  stands for the page's approval (it answers the code). The exchange accepts a grant once (a wrong verifier, an unknown,
+  a used or an expired code, all `notFound`; at most 5 live grants per person), and its token is a device link for the
+  `tokenInfo`, `registerBegin` and `registerFinish` calls.

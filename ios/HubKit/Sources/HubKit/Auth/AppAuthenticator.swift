@@ -9,7 +9,8 @@ import Foundation
 /// - Registration answers `register/begin` and `me/passkeys/begin`; assertion answers `login/begin` (discoverable) and
 ///   `stepup/begin` (`allowCredentials`). The options come in as the server sent them and the credential goes out as
 ///   the JSON to send as `credential` to the matching finish.
-/// - Before every ceremony the device owner authenticates (`UserVerifier`): the UV flag is set only after that.
+/// - Before every ceremony the device owner authenticates (`UserVerifier`): the UV flag is set only after that. The one
+///   exception is `register(... verification: .appConnectGrant)`, for a device link made by app connect (below).
 ///   Attestation `none`, AAGUID `aaguid`, BE = BS = 0 for the life of a key, sign count always 0.
 ///
 /// A new key stays **pending** until the caller reports the finish's outcome:
@@ -56,6 +57,16 @@ public struct AppAuthenticator: Sendable {
             }
             try self.init(id: discovery.gatekeeper.rpID, origin: origin)
         }
+    }
+
+    /// What stands for user verification when a key is registered.
+    public enum RegistrationVerification: Sendable, Hashable {
+        /// The device owner authenticates first (Face ID, Touch ID or the passcode): every registration but one.
+        case deviceOwner
+        /// No prompt of its own, **for the device link that app connect made, and nothing else.** The UV flag is set
+        /// because the person used a passkey on the hub's page a moment ago (the grant exists only within the step-up
+        /// window), and every later use of this key asks for the device owner again.
+        case appConnectGrant
     }
 
     /// A registration: the credential for the finish, and the new key, pending until `commit` or `discard`.
@@ -115,15 +126,23 @@ public struct AppAuthenticator: Sendable {
     ///
     /// - Parameters:
     ///   - options: the `options` of `register/begin` or `me/passkeys/begin`, as the server sent them.
-    ///   - reason: the localized reason shown with Face ID.
-    public func register(options: WebAuthnOptions, reason: String) async throws(PasskeyError) -> Registration {
+    ///   - reason: the localized reason shown with Face ID (not used with `.appConnectGrant`).
+    ///   - verification: `.deviceOwner` (the default) asks first. `.appConnectGrant` skips the prompt and is for the
+    ///     device-link token that `HubAPI.exchangeAppConnect` gave, nothing else.
+    public func register(options: WebAuthnOptions, reason: String,
+                         verification: RegistrationVerification = .deviceOwner) async throws(PasskeyError) -> Registration {
         let request = try WebAuthnWire.creationRequest(options, rpID: relyingParty.id)
         let held = try ownKeys()
         guard !held.contains(where: { request.excludedCredentialIDs.contains($0.credentialID) }) else {
             throw .alreadyRegistered
         }
 
-        try await verifier.verifyUser(reason: reason) // UV below is true only because this returned
+        switch verification {
+        case .deviceOwner:
+            try await verifier.verifyUser(reason: reason) // UV below is true only because this returned
+        case .appConnectGrant:
+            break // UV below stands on the grant's passkey use on the hub's page, not on a prompt here
+        }
 
         let privateKey = newPrivateKey()
         let publicKey = privateKey.publicKey

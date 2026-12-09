@@ -20,6 +20,8 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         public var deviceLinks: Bool
         /// "Restore access" is on.
         public var recovery: Bool
+        /// "Connect the app" through the hub's own page in a system sheet is on (`app_connect`); a missing key is off.
+        public var appConnect: Bool
 
         enum CodingKeys: String, CodingKey {
             case recovery
@@ -30,10 +32,11 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             case sessionScheme = "session_scheme"
             case nativeSessions = "native_sessions"
             case deviceLinks = "device_links"
+            case appConnect = "app_connect"
         }
 
         public init(nativeLevel: Int, publicURL: String, rpID: String, csrfHeader: String,
-                    sessionScheme: String = "Session", nativeSessions: Bool, deviceLinks: Bool, recovery: Bool) {
+                    sessionScheme: String = "Session", nativeSessions: Bool, deviceLinks: Bool, recovery: Bool, appConnect: Bool = false) {
             self.nativeLevel = nativeLevel
             self.publicURL = publicURL
             self.rpID = rpID
@@ -42,6 +45,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             self.nativeSessions = nativeSessions
             self.deviceLinks = deviceLinks
             self.recovery = recovery
+            self.appConnect = appConnect
         }
 
         public init(from decoder: Decoder) throws {
@@ -54,6 +58,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             nativeSessions = try c.decodeIfPresent(Bool.self, forKey: .nativeSessions) ?? false
             deviceLinks = try c.decodeIfPresent(Bool.self, forKey: .deviceLinks) ?? false
             recovery = try c.decodeIfPresent(Bool.self, forKey: .recovery) ?? false
+            appConnect = try c.decodeIfPresent(Bool.self, forKey: .appConnect) ?? false
         }
     }
 

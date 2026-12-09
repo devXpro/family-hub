@@ -22,9 +22,13 @@ public actor FakeHub: HubAPI {
         public var noAccess = false
         /// Revoking a connection needs a fresh step-up, so `revokeConnection` can answer `step_up_required`.
         public var revokeNeedsStepUp = false
+        /// Discovery says `app_connect: true`: the app signs in through the hub's page in a system sheet.
+        public var appConnect = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
-                    accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false) {
+                    accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
+                    appConnect: Bool = false) {
+            self.appConnect = appConnect
             self.offline = offline
             self.unreachable = unreachable
             self.discovery = discovery
@@ -54,6 +58,7 @@ public actor FakeHub: HubAPI {
     public private(set) var conditions: Conditions
 
     private var db: State
+    private var appConnectGrants: [AppConnectGrant] = []
     private let now: @Sendable () -> Date
     private let latency: Duration
 
@@ -164,7 +169,7 @@ public actor FakeHub: HubAPI {
         try await gate()
         var gk = DiscoveryDocument.Gatekeeper(nativeLevel: 1, publicURL: origin.string, rpID: origin.host,
                                               csrfHeader: csrfHeader, nativeSessions: true, deviceLinks: true,
-                                              recovery: true)
+                                              recovery: true, appConnect: conditions.appConnect)
         var api = 1
         switch conditions.discovery {
         case .current: break
@@ -265,6 +270,50 @@ public actor FakeHub: HubAPI {
         default:
             return TokenInfo(kind: inv.kind, name: inv.name, accountName: accountName)
         }
+    }
+
+    /// The grant behind a code (`POST /api/me/app-connect` on the real hub): one use, five minutes.
+    private struct AppConnectGrant {
+        var id: String
+        var code: String
+        var challenge: String
+        var person: String
+        var expiresAt: Date
+        var used = false
+    }
+
+    /// What the page does after the person approves: makes the grant for `challenge` (43 base64url characters) and
+    /// answers its code, for the signed-in person or else `person`. Not a `HubAPI` call: the app never makes it.
+    public func issueAppConnectGrant(challenge: String, person: String? = nil) throws -> String {
+        guard AppConnectPKCE.isBase64URL(challenge, length: 43...43) else { throw fail(400, "invalid", "bad challenge") }
+        guard let id = person ?? db.viewer ?? db.lastPerson ?? db.people.first(where: { $0.role == .owner })?.id,
+              let p = db.people.first(where: { $0.id == id })
+        else { throw fail(404, "not_found", "no such person") }
+        let live = appConnectGrants.filter { $0.person == p.id && !$0.used && $0.expiresAt > now() }
+        guard live.count < 5 else { throw fail(409, "conflict", "too many pending connections") }
+        let grant = AppConnectGrant(id: newID("grt"), code: Self.newToken(), challenge: challenge, person: p.id,
+                                    expiresAt: now().addingTimeInterval(5 * 60))
+        appConnectGrants.append(grant)
+        audit("auth.app-connect.approve", account: p.account, target: p.id, detail: ["grant": grant.id])
+        return grant.code
+    }
+
+    public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
+        try await gate()
+        let unknown = fail(404, "not_found", "not found")
+        guard let i = appConnectGrants.firstIndex(where: { $0.code == code && !$0.used && $0.expiresAt > now() }),
+              AppConnectPKCE.isBase64URL(verifier, length: 43...43),
+              AppConnectPKCE.challenge(for: verifier) == appConnectGrants[i].challenge, // a wrong verifier burns nothing
+              let p = db.people.first(where: { $0.id == appConnectGrants[i].person })
+        else { throw unknown }
+        appConnectGrants[i].used = true
+        let t = now()
+        let inv = MInvite(id: newID("inv"), token: Self.newToken(), kind: .device, account: p.account, name: p.name,
+                          createdAt: t, expiresAt: t.addingTimeInterval(10 * 60), personID: p.id, createdBy: p.id)
+        db.invites.append(inv)
+        audit("auth.app-connect.exchange", account: p.account, target: p.id,
+              detail: ["grant": appConnectGrants[i].id, "invite": inv.id])
+        return AppConnectToken(token: inv.token, expiresAt: inv.expiresAt)
     }
 
     public func registerBegin(token: String, name: String?, accountName: String?) async throws -> WebAuthnOptions {
