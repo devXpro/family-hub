@@ -4,7 +4,9 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -57,9 +59,54 @@ func text(s string, minRunes, maxRunes int) bool {
 	return utf8.ValidString(s) && n >= minRunes && n <= maxRunes
 }
 
-// httpsURL reports whether s is an https URL with a host, of at most contract.ItemMaxURLBytes bytes.
+// cleanItem is the outbox item with its texts cleaned (cleanText): title and subtitle lose every line break, body and
+// speech keep "\n". The url is not changed: a URL with such characters is refused (httpsURL).
+func cleanItem(it contract.OutboxItem) contract.OutboxItem {
+	it.Title, it.Subtitle = cleanText(it.Title, false), cleanText(it.Subtitle, false)
+	it.Body, it.Speech = cleanText(it.Body, true), cleanText(it.Speech, true)
+	return it
+}
+
+// cleanText drops what must not reach a banner or a voice (SR1-11): the control characters (Unicode Cc; a tab becomes a
+// space, "\n" stays where lines are allowed), the format characters (Cf: bidi controls, invisible operators, the BOM,
+// tag characters, the soft hyphen…) but the zero-width joiner and non-joiner, which join emoji and Persian or Indic
+// text, and the line and paragraph separators U+2028 and U+2029 (a line break where lines are allowed). Text that is
+// not valid UTF-8 is left for the length check to refuse.
+func cleanText(s string, lines bool) string {
+	if !utf8.ValidString(s) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\u2028' || r == '\u2029':
+			if lines {
+				return '\n'
+			}
+			return ' '
+		case r == '\t':
+			return ' '
+		case r == '\u200c' || r == '\u200d':
+			return r
+		case unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// urlRune reports whether r may stand in an item's url: no control or format character, no line separator (they would
+// hide the real address), and no '"' or '\\', which RFC 3986 does not allow and JSON would write in two bytes.
+func urlRune(r rune) bool {
+	return r != '"' && r != '\\' && r != '\u2028' && r != '\u2029' && !unicode.Is(unicode.Cc, r) &&
+		!unicode.Is(unicode.Cf, r)
+}
+
+// httpsURL reports whether s is an https URL with a host, of at most contract.ItemMaxURLBytes bytes, made of urlRune
+// characters only (so its JSON is its own bytes, and the push's size budget holds).
 func httpsURL(s string) bool {
-	if len(s) > contract.ItemMaxURLBytes || !utf8.ValidString(s) {
+	if len(s) > contract.ItemMaxURLBytes || !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool {
+		return !urlRune(r)
+	}) >= 0 {
 		return false
 	}
 	u, err := url.Parse(s)

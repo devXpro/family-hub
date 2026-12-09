@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,9 +53,22 @@ const (
 // ellipsis ends a text the hub shortened to fit the push.
 const ellipsis = "…"
 
-// errTooLarge: the payload does not fit Apple's limit even with body and speech dropped (it cannot happen within the
-// contract's limits).
+// errTooLarge: the payload does not fit Apple's limit even with body and speech dropped. It cannot happen within the
+// contract's limits (TestPayloadWorstCaseFits): the texts are cleaned at intake (cleanText), the url holds no character
+// JSON escapes (httpsURL), and marshal writes '<', '>' and '&' as they are.
 var errTooLarge = errors.New("notify: the payload does not fit the push")
+
+// marshal is json.Marshal without HTML escaping, which would write each '<', '>' and '&' in six bytes and break the
+// size budget (SR1-10). JSON readers take both forms alike.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
 
 type alertPayload struct {
 	APS aps    `json:"aps"`
@@ -95,7 +109,7 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 		return nil, fmt.Errorf("notify: unknown push type %q", pushType)
 	}
 	fits := func(p Plain) (bool, error) {
-		plain, err := json.Marshal(p)
+		plain, err := marshal(p)
 		if err != nil {
 			return false, fmt.Errorf("notify: encode the payload: %w", err)
 		}
@@ -109,7 +123,7 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := json.Marshal(p)
+	plain, err := marshal(p)
 	if err != nil {
 		return nil, fmt.Errorf("notify: encode the payload: %w", err)
 	}
@@ -131,7 +145,7 @@ func outerPayload(pushType string, urgent bool, device, s string) ([]byte, error
 		v = alertPayload{APS: aps{Alert: apsAlert{TitleLocKey: locTitle, LocKey: locBody}, Sound: "default",
 			MutableContent: 1, InterruptionLevel: level}, R: device, S: s}
 	}
-	b, err := json.Marshal(v)
+	b, err := marshal(v)
 	if err != nil {
 		return nil, fmt.Errorf("notify: encode the push: %w", err)
 	}

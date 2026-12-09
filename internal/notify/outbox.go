@@ -139,6 +139,7 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 	now := s.now()
 	var ids []string
 	for _, oi := range items {
+		oi = cleanItem(oi)
 		if !reportable(oi) {
 			s.log.Warn("notify: dropped an outbox item without a valid id, account or person",
 				zap.String("module", string(m)))
