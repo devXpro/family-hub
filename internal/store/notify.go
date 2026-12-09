@@ -404,18 +404,49 @@ func (n notifyStore) listItems(ctx context.Context, filter, sort bson.D, limit i
 	return out, nil
 }
 
-func (n notifyStore) ListDue(ctx context.Context, now time.Time, limit int) ([]notify.Item, error) {
+func (n notifyStore) DueModules(ctx context.Context, now time.Time) ([]core.ModuleID, error) {
+	c := n.s.c(colNotifyItems)
+	var ids []string
+	if err := c.c.Distinct(ctx, "module_id", bson.D{
+		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
+		{Key: "next_at", Value: bson.D{{Key: "$lte", Value: now}}},
+	}).Decode(&ids); err != nil {
+		return nil, c.wrap("distinct", err)
+	}
+	out := make([]core.ModuleID, len(ids))
+	for i, id := range ids {
+		out[i] = core.ModuleID(id)
+	}
+	return out, nil
+}
+
+func (n notifyStore) ListDue(ctx context.Context, m core.ModuleID, now time.Time, limit int) ([]notify.Item, error) {
 	return n.listItems(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
 		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
 		{Key: "next_at", Value: bson.D{{Key: "$lte", Value: now}}},
 	}, bson.D{{Key: "next_at", Value: 1}, {Key: "_id", Value: 1}}, limit)
 }
 
-func (n notifyStore) ListResultsDue(ctx context.Context, now time.Time, limit int) ([]notify.Item, error) {
+func (n notifyStore) ListResultsDue(ctx context.Context, m core.ModuleID, now time.Time,
+	limit int) ([]notify.Item, error) {
 	return n.listItems(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
 		{Key: "result_pending", Value: true},
 		{Key: "result_next_at", Value: bson.D{{Key: "$lte", Value: now}}},
 	}, bson.D{{Key: "result_next_at", Value: 1}, {Key: "_id", Value: 1}}, limit)
+}
+
+func (n notifyStore) CountOpen(ctx context.Context, m core.ModuleID, limit int) (int, error) {
+	c := n.s.c(colNotifyItems)
+	count, err := c.c.CountDocuments(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
+		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
+	}, options.Count().SetLimit(int64(limit)))
+	if err != nil {
+		return 0, c.wrap("count", err)
+	}
+	return int(count), nil
 }
 
 func (n notifyStore) ListOpen(ctx context.Context, a core.AccountID, p core.PersonID) ([]notify.Item, error) {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/time/rate"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
@@ -98,8 +99,8 @@ type Service struct {
 
 	relay relayState // the environments the relay serves, and the paused ones
 
-	wake    chan struct{}
-	results chan struct{}
+	wake   chan struct{}
+	intake map[core.ModuleID]*rate.Limiter // per module: the items the hub takes (intakeRate), under loopMu
 
 	flightMu sync.Mutex
 	inFlight map[string]bool
@@ -123,7 +124,7 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(), tests: newWindows(),
-		public: newPublicLimits(), wake: make(chan struct{}, 1), results: make(chan struct{}, 1),
+		public: newPublicLimits(), wake: make(chan struct{}, 1), intake: map[core.ModuleID]*rate.Limiter{},
 		inFlight: map[string]bool{}, workers: make(chan struct{}, o.withDefaults().Workers), loops: map[core.ModuleID]*outboxLoop{}, ctx: ctx, cancel: cancel}
 	s.capKey = d.Key.Cap
 	if len(s.capKey) == 0 {
@@ -137,13 +138,13 @@ func New(d Deps, o Options) *Service {
 // now is the service's clock in UTC, at the millisecond the store keeps.
 func (s *Service) now() time.Time { return s.opts.Now().UTC().Truncate(time.Millisecond) }
 
-// OnStart runs the background work: the dispatcher of due items, the results, the outbox loops and the sweeper.
+// OnStart runs the background work: the dispatcher of due items, the outbox and results loops of the modules, the
+// sweeper and the reader of the relay's info.
 func (s *Service) OnStart(context.Context) error {
 	if s.Config.On() && s.Relay == nil {
 		s.log.Error("notify: pushes are on but no push relay client is wired; every push fails")
 	}
 	s.every(s.opts.DispatchEvery, s.wake, s.dispatch)
-	s.every(s.opts.ResultsEvery, s.results, s.sendResults)
 	s.every(s.opts.SyncEvery, nil, s.syncLoops)
 	s.every(s.opts.SweepEvery, nil, s.sweep)
 	s.every(relayInfoEvery, nil, s.refreshRelayInfo)
@@ -191,9 +192,14 @@ func kick(ch chan struct{}) {
 	}
 }
 
-// dispatch delivers the due items, at most Workers at once, each item by one goroutine at a time.
+// dispatchBatch bounds the due items one look takes, all modules together, and each module's.
+const dispatchBatch = 100
+
+// dispatch delivers the due items, at most Workers at once, each item by one goroutine at a time. The modules take
+// turns (SR1-06): one bounded query per module, then one item of each in turn, so a module with many due items never
+// holds back another's.
 func (s *Service) dispatch(ctx context.Context) {
-	due, err := s.Store.ListDue(ctx, s.now(), 100)
+	due, err := s.dueItems(ctx, s.now())
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("notify: cannot list the due items", zap.Error(err))
@@ -218,6 +224,36 @@ func (s *Service) dispatch(ctx context.Context) {
 			}
 		})
 	}
+}
+
+// dueItems are at most dispatchBatch due items, the modules in turn, each module's oldest first.
+func (s *Service) dueItems(ctx context.Context, now time.Time) ([]Item, error) {
+	mods, err := s.Store.DueModules(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	lists := make([][]Item, 0, len(mods))
+	for _, m := range mods {
+		l, err := s.Store.ListDue(ctx, m, now, dispatchBatch)
+		if err != nil {
+			return nil, err
+		}
+		lists = append(lists, l)
+	}
+	var out []Item
+	for i := 0; len(out) < dispatchBatch; i++ {
+		took := false
+		for _, l := range lists {
+			if i < len(l) && len(out) < dispatchBatch {
+				out = append(out, l[i])
+				took = true
+			}
+		}
+		if !took {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) claim(id string) bool {

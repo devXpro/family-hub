@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"golang.org/x/time/rate"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
@@ -77,7 +78,7 @@ func TestOutboxLoopBacksOff(t *testing.T) {
 	lctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
-		e.svc.pollOutbox(lctx, "notes")
+		e.svc.pollOutbox(lctx, "notes", rate.NewLimiter(intakeRate, intakeBurst))
 		close(done)
 	}()
 	time.Sleep(1500 * time.Millisecond)

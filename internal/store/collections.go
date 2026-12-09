@@ -39,6 +39,10 @@ func collections() map[string][]mongo.IndexModel {
 				Options: options.Index().SetUnique(true)},
 			{Keys: bson.D{{Key: "state", Value: 1}, {Key: "next_at", Value: 1}}},
 			{Keys: bson.D{{Key: "result_pending", Value: 1}, {Key: "result_next_at", Value: 1}}},
+			// Per module: the due items, the open ones and the due results, so no module waits behind another.
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "state", Value: 1}, {Key: "next_at", Value: 1}}},
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "result_pending", Value: 1},
+				{Key: "result_next_at", Value: 1}}},
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},

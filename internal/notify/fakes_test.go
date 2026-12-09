@@ -263,14 +263,32 @@ func (m *memStore) list(keep func(Item) bool, less func(a, b Item) bool, limit i
 	return out
 }
 
-func (m *memStore) ListDue(_ context.Context, now time.Time, limit int) ([]Item, error) {
-	return m.list(func(it Item) bool { return it.State != StateDone && !it.NextAt.After(now) },
+func (m *memStore) DueModules(_ context.Context, now time.Time) ([]core.ModuleID, error) {
+	seen := map[core.ModuleID]bool{}
+	var out []core.ModuleID
+	for _, it := range m.list(func(it Item) bool { return it.State != StateDone && !it.NextAt.After(now) },
+		func(a, b Item) bool { return a.Module < b.Module }, 0) {
+		if !seen[it.Module] {
+			seen[it.Module] = true
+			out = append(out, it.Module)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListDue(_ context.Context, mod core.ModuleID, now time.Time, limit int) ([]Item, error) {
+	return m.list(func(it Item) bool { return it.Module == mod && it.State != StateDone && !it.NextAt.After(now) },
 		func(a, b Item) bool { return a.NextAt.Before(b.NextAt) }, limit), nil
 }
 
-func (m *memStore) ListResultsDue(_ context.Context, now time.Time, limit int) ([]Item, error) {
-	return m.list(func(it Item) bool { return it.ResultPending && !it.ResultNextAt.After(now) },
+func (m *memStore) ListResultsDue(_ context.Context, mod core.ModuleID, now time.Time, limit int) ([]Item, error) {
+	return m.list(func(it Item) bool { return it.Module == mod && it.ResultPending && !it.ResultNextAt.After(now) },
 		func(a, b Item) bool { return a.ResultNextAt.Before(b.ResultNextAt) }, limit), nil
+}
+
+func (m *memStore) CountOpen(_ context.Context, mod core.ModuleID, limit int) (int, error) {
+	return len(m.list(func(it Item) bool { return it.Module == mod && it.State != StateDone },
+		func(a, b Item) bool { return a.ID < b.ID }, limit)), nil
 }
 
 func (m *memStore) ListOpen(_ context.Context, a core.AccountID, p core.PersonID) ([]Item, error) {
@@ -473,6 +491,8 @@ type fakeModules struct {
 	acks      map[core.ModuleID][][]string
 	results   []sentResult
 	resultErr error
+	ackErr    error         // OutboxAck fails with it
+	slow      core.ModuleID // NotifyResult of this module never answers
 	inFlight  int
 	maxFlight int
 }
@@ -512,13 +532,20 @@ func (f *fakeModules) Outbox(ctx context.Context, m core.ModuleID, _ int) (contr
 func (f *fakeModules) OutboxAck(_ context.Context, m core.ModuleID, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.ackErr != nil {
+		return f.ackErr
+	}
 	f.acks[m] = append(f.acks[m], ids)
 	f.outbox[m] = slices.DeleteFunc(f.outbox[m], func(it contract.OutboxItem) bool { return slices.Contains(ids, it.ID) })
 	return nil
 }
 
-func (f *fakeModules) NotifyResult(_ context.Context, m core.ModuleID, a core.AccountID, p core.PersonID,
+func (f *fakeModules) NotifyResult(ctx context.Context, m core.ModuleID, a core.AccountID, p core.PersonID,
 	r contract.NotifyResult) error {
+	if m == f.slow {
+		<-ctx.Done() // a module that never answers in time
+		return ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.resultErr != nil {

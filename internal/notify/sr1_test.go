@@ -3,6 +3,7 @@ package notify
 // Regression tests of the SR1 security review: each fails before its fix and passes after.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"golang.org/x/time/rate"
 
 	gk "github.com/devXpro/mcp-gatekeeper/core"
 
@@ -337,4 +340,127 @@ func TestSR1DuplicatesCanBeTold(t *testing.T) {
 		assert.Equal(t, apnsID(call[0], byToken[p.Token]), p.ID)
 	}
 	assert.NotEqual(t, calls[0].ID, calls[1].ID, "per device")
+}
+
+// floodModules is a module that answers every outbox poll at once with 100 items it never sent before, and counts
+// the items the hub acknowledges.
+type floodModules struct {
+	n, polls, acked atomic.Int64
+}
+
+func (f *floodModules) Outbox(_ context.Context, _ core.ModuleID, _ int) (contract.Outbox, error) {
+	f.polls.Add(1)
+	items := make([]contract.OutboxItem, 100)
+	for i := range items {
+		id := f.n.Add(1)
+		items[i] = contract.OutboxItem{ID: fmt.Sprintf("flood-%d", id), Account: string(accA), Person: string(alice),
+			Kind: contract.NotifyAlert, Title: "x", CreatedAt: "2026-12-10T09:00:00Z"}
+	}
+	return contract.Outbox{Items: items}, nil
+}
+
+func (f *floodModules) OutboxAck(_ context.Context, _ core.ModuleID, ids []string) error {
+	f.acked.Add(int64(len(ids)))
+	return nil
+}
+
+func (f *floodModules) NotifyResult(context.Context, core.ModuleID, core.AccountID, core.PersonID,
+	contract.NotifyResult) error {
+	return nil
+}
+
+// TestSR1OutboxIntakeIsBounded (SR1-01): a module that answers every poll at once with 100 new items gets at most the
+// intake bucket's worth stored (the clock stands still, so the bucket does not refill), and only those acknowledged:
+// the rest stays in its outbox.
+func TestSR1OutboxIntakeIsBounded(t *testing.T) {
+	e := newEnv(t)
+	flood := &floodModules{}
+	svc := New(Deps{Config: e.svc.Config, Site: e.svc.Site, Store: e.st, Hub: e.hub, Registry: e.reg, Modules: flood,
+		Relay: e.relay, Key: e.svc.Key, Sessions: fakeSessions{}, Log: zap.NewNop()}, Options{Now: e.clk.now})
+	lctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	svc.pollOutbox(lctx, "notes", rate.NewLimiter(intakeRate, intakeBurst))
+	e.st.mu.Lock()
+	stored := len(e.st.items)
+	e.st.mu.Unlock()
+	assert.Equal(t, intakeBurst, stored, "the bucket's worth, no more")
+	assert.EqualValues(t, stored, flood.acked.Load(), "only what was stored is acknowledged")
+	assert.LessOrEqual(t, flood.polls.Load(), int64(2), "an empty bucket waits before it asks again")
+}
+
+// TestSR1IntakeWaitsForOpenItems (SR1-01): a module with more than 500 items open in the hub is not asked for more
+// until they go below.
+func TestSR1IntakeWaitsForOpenItems(t *testing.T) {
+	e := newEnv(t)
+	for i := range maxOpen + 1 {
+		require.NoError(t, e.st.InsertItem(ctx, Item{ID: fmt.Sprintf("ntf_open%012d", i), Module: "notes",
+			ItemID: fmt.Sprintf("open-%d", i), State: StatePending, NextAt: e.clk.now().Add(time.Hour)}))
+	}
+	lctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	e.svc.pollOutbox(lctx, "notes", rate.NewLimiter(intakeRate, intakeBurst))
+	e.mods.mu.Lock()
+	defer e.mods.mu.Unlock()
+	assert.Zero(t, e.mods.polls)
+	assert.Len(t, e.logs.FilterMessageSnippet("too many open items").All(), 1)
+}
+
+// TestSR1FailedAckWaits (SR1-01): after an acknowledgement the module did not take, the hub waits pollStoreRetry
+// before it asks again, instead of spinning on poll, duplicate inserts and a failing acknowledgement.
+func TestSR1FailedAckWaits(t *testing.T) {
+	e := newEnv(t)
+	e.mods.mu.Lock()
+	e.mods.ackErr = errBoom
+	e.mods.outbox["notes"] = []contract.OutboxItem{e.item("a1", contract.NotifyAlert, alice)}
+	e.mods.mu.Unlock()
+	lctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	e.svc.pollOutbox(lctx, "notes", rate.NewLimiter(intakeRate, intakeBurst))
+	e.mods.mu.Lock()
+	defer e.mods.mu.Unlock()
+	assert.Equal(t, 1, e.mods.polls)
+}
+
+// TestSR1SlowModuleDelaysOnlyItself (SR1-06): a module that never answers its results does not hold back another
+// module's results, and a module with many due items does not hold back another's delivery.
+func TestSR1SlowModuleDelaysOnlyItself(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts = Options{Now: e.clk.now, DispatchEvery: time.Hour, ResultsEvery: 10 * time.Millisecond,
+		SyncEvery: 10 * time.Millisecond, SweepEvery: time.Hour}.withDefaults()
+	e.reg.put(core.Module{ID: "slow", Name: "Slow", State: core.ModuleRunning},
+		contract.Manifest{ID: "slow", Notify: []string{contract.NotifyAlert}})
+	e.mods.slow = "slow"
+	now := e.clk.now()
+	for i := range 3 {
+		it := Item{ID: fmt.Sprintf("ntf_slow%012d", i), Module: "slow", ItemID: fmt.Sprintf("s%d", i),
+			Account: accA, Person: alice, Kind: contract.NotifyAlert, State: StatePending}
+		e.svc.finish(&it, Result{State: contract.ResultDelivered}, now)
+		require.NoError(t, e.st.InsertItem(ctx, it))
+	}
+	require.NoError(t, e.svc.OnStart(ctx))
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		require.NoError(t, e.svc.OnStop(stopCtx))
+	}()
+	time.Sleep(100 * time.Millisecond) // slow's results are being sent, and hang
+	// A result of notes becomes due afterwards: it does not wait for slow's.
+	it := Item{ID: "ntf_notes00000000001", Module: "notes", ItemID: "n1", Account: accA, Person: alice,
+		Kind: contract.NotifyAlert, State: StatePending}
+	e.svc.finish(&it, Result{State: contract.ResultDelivered}, now)
+	require.NoError(t, e.st.InsertItem(ctx, it))
+	require.Eventually(t, func() bool { return len(e.mods.gotResults()) == 1 }, 2*time.Second, 10*time.Millisecond,
+		"notes gets its result while slow hangs")
+
+	// Delivery: 100 due items of a flooding module, then one of notes: notes' comes among the first two.
+	for i := range dispatchBatch {
+		require.NoError(t, e.st.InsertItem(ctx, Item{ID: fmt.Sprintf("ntf_flood%011d", i), Module: "slow",
+			ItemID: fmt.Sprintf("f%d", i), State: StatePending, NextAt: now.Add(-time.Hour)}))
+	}
+	require.NoError(t, e.st.InsertItem(ctx, Item{ID: "ntf_notes00000000002", Module: "notes", ItemID: "n2",
+		State: StatePending, NextAt: now}))
+	due, err := e.svc.dueItems(ctx, now)
+	require.NoError(t, err)
+	require.Len(t, due, dispatchBatch)
+	assert.Contains(t, []string{due[0].ID, due[1].ID}, "ntf_notes00000000002")
 }

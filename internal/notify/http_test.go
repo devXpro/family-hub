@@ -220,7 +220,7 @@ func TestDeviceListPatchDeleteAndTest(t *testing.T) {
 	assert.NotEmpty(t, a.header.Get("Retry-After"))
 	assert.Equal(t, http.StatusBadRequest, e.do(bellaApp, http.MethodPost,
 		"/api/me/devices/dBella-iPhone-000002/test", map[string]any{"kind": "sms"}).code)
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	assert.Empty(t, e.mods.gotResults(), "a test has no module to tell")
 
 	assert.Equal(t, http.StatusNotFound,

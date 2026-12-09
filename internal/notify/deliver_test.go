@@ -60,8 +60,8 @@ func TestAlertIsDelivered(t *testing.T) {
 	assert.Equal(t, e.clk.now(), d.LastUsedAt)
 
 	// The result reaches the module once.
-	e.svc.sendResults(ctx)
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
+	e.svc.sendResults(ctx, "notes")
 	res := e.mods.gotResults()
 	require.Len(t, res, 1)
 	assert.Equal(t, sentResult{Module: "notes", Account: accA, Person: alice, Result: contract.NotifyResult{ID: "r1",
@@ -139,7 +139,7 @@ func TestCallIsAnswered(t *testing.T) {
 	require.NotNil(t, it.CapsUntil)
 	assert.Equal(t, e.clk.now().Add(time.Hour), *it.CapsUntil)
 
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	res := e.mods.gotResults()
 	require.Len(t, res, 1)
 	assert.Equal(t, contract.NotifyResult{ID: "r1", State: contract.ResultAnswered, Device: "Apple Watch",
@@ -553,20 +553,20 @@ func TestResultsAreRetriedThenDropped(t *testing.T) {
 	ids := e.take(e.item("r1", contract.NotifyAlert, alice))
 	assert.Equal(t, contract.ResultNoDevices, result(t, e.deliver(ids[0])))
 	e.mods.resultErr = errBoom
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	it := e.st.item(t, ids[0])
 	assert.True(t, it.ResultPending)
 	assert.Equal(t, 1, it.ResultAttempts)
 	assert.Equal(t, e.clk.now().Add(5*time.Second), it.ResultNextAt)
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	assert.Equal(t, 1, e.st.item(t, ids[0]).ResultAttempts, "not due yet")
 	e.clk.add(5 * time.Second)
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	assert.Equal(t, e.clk.now().Add(10*time.Second), e.st.item(t, ids[0]).ResultNextAt, "doubled")
 	assert.Equal(t, 10*time.Minute, resultBackoff(20), "at most 10 minutes")
 
 	e.clk.add(24 * time.Hour)
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	assert.False(t, e.st.item(t, ids[0]).ResultPending, "dropped after a day")
 	assert.NotEmpty(t, e.logs.FilterMessageSnippet("never took a result").All())
 
@@ -574,7 +574,7 @@ func TestResultsAreRetriedThenDropped(t *testing.T) {
 	e.mods.resultErr = nil
 	ids = e.take(e.item("r2", contract.NotifyAlert, alice))
 	e.deliver(ids[0])
-	e.svc.sendResults(ctx)
+	e.svc.sendResults(ctx, "notes")
 	require.Len(t, e.mods.gotResults(), 1)
 	assert.Equal(t, "r2", e.mods.gotResults()[0].Result.ID)
 }

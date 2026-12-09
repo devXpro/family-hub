@@ -498,7 +498,7 @@ func (s *Service) finish(it *Item, r Result, now time.Time) {
 	}
 	it.Title, it.Subtitle, it.Body, it.Speech, it.URL = "", "", "", "", ""
 	if !it.Test {
-		kick(s.results)
+		s.kickResults(it.Module)
 	}
 }
 
