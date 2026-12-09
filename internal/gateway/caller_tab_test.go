@@ -187,7 +187,7 @@ func TestCallerTabAction(t *testing.T) {
 	req := contract.TabActionRequest{Section: "mine", Row: "n1", Action: "delete"}
 
 	m.answer(http.StatusOK, `{"toast":"Deleted","document":`+tabDoc+`}`)
-	res, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(), req)
+	res, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(), "ru", req)
 	require.NoError(t, err)
 	assert.Equal(t, "Deleted", res.Toast)
 	require.NotNil(t, res.Document)
@@ -196,17 +196,18 @@ func TestCallerTabAction(t *testing.T) {
 	assert.Equal(t, contract.ScopeTab, m.claims[0].Scope)
 	assert.Equal(t, "per_alice", m.claims[0].Subject)
 	assert.Equal(t, []string{"POST /hub/v1/tab/action"}, m.paths)
+	assert.Equal(t, []string{"ru"}, m.gotLang, "the module answers in the viewer's language")
 	assert.JSONEq(t, `{"section":"mine","row":"n1","action":"delete"}`, m.bodies[0])
 	assert.Equal(t, "info", h.logs.FilterMessage("hub call").All()[0].Level.String())
 
 	m.answer(http.StatusOK, `{}`)
-	res, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), req)
+	res, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), "ru", req)
 	require.NoError(t, err)
 	assert.Nil(t, res.Document, "nothing: the hub loads the tab again")
 
 	for _, status := range []int{400, 403, 404, 409, 422} {
 		m.answer(status, `{"error":"gone","message":"That note\u0000 was already\u0007 deleted.\nSorry."}`)
-		_, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), req)
+		_, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), "ru", req)
 		var refusal *TabRefusal
 		require.ErrorAs(t, err, &refusal, "status %d", status)
 		assert.Equal(t, status, refusal.Status)
@@ -216,7 +217,7 @@ func TestCallerTabAction(t *testing.T) {
 
 	long := strings.Repeat("я", 500)
 	m.answer(http.StatusUnprocessableEntity, `{"error":"x","message":"`+long+`"}`)
-	_, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), req)
+	_, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), "ru", req)
 	var refusal *TabRefusal
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, strings.Repeat("я", 199)+"…", refusal.Message, "at most 200 characters")
@@ -245,7 +246,7 @@ func TestCallerTabActionFails(t *testing.T) {
 			h := newHarness(t, Options{}, CallerOptions{})
 			m := newTabModule(t, h)
 			m.answer(tt.status, tt.body)
-			_, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(),
+			_, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(), "en",
 				contract.TabActionRequest{Section: "s", Row: "r", Action: "a"})
 			require.ErrorIs(t, err, ErrUpstream)
 			var refusal *TabRefusal
@@ -258,7 +259,8 @@ func TestTabRefusalIsOpaqueInLogs(t *testing.T) {
 	h := newHarness(t, Options{}, CallerOptions{})
 	m := newTabModule(t, h)
 	m.answer(http.StatusConflict, `{"error":"x","message":"secret-sentence"}`)
-	_, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(), contract.TabActionRequest{Section: "s", Row: "r", Action: "a"})
+	_, err := h.caller.TabAction(context.Background(), "tabmod", h.alice(), "en",
+		contract.TabActionRequest{Section: "s", Row: "r", Action: "a"})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "secret-sentence", "the refusal's text goes to the person, not to logs")
 	h.requireNoSecrets(t, "secret-sentence")

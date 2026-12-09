@@ -663,7 +663,7 @@ label binds the ciphertext to the module, the account, the person, the field and
   or after it.
 
 - **Module tabs** (CONTRACT.md "Tabs"). A module with `tab` in its manifest gets two routes under the account API:
-  `GET /api/account/modules/{id}/tab?lang=<tag>` and `POST /api/account/modules/{id}/tab/action`
+  `GET /api/account/modules/{id}/tab?lang=<tag>` and `POST /api/account/modules/{id}/tab/action?lang=<tag>`
   (`{"section","row","action"}`).
   - *Who.* Any signed-in person of an account the module is visible to and switched on for: a module that does not
     exist, is hidden from the account or has no tab is the same 404, one switched off is 403 `module_off`. The

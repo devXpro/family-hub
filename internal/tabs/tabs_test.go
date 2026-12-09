@@ -63,6 +63,7 @@ type tabCall struct {
 type actionCall struct {
 	module core.ModuleID
 	viewer core.Viewer
+	lang   string
 	req    contract.TabActionRequest
 }
 
@@ -73,11 +74,11 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 	return f.doc, f.tabErr
 }
 
-func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, req contract.TabActionRequest) (
-	contract.TabActionResult, error) {
+func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, lang string,
+	req contract.TabActionRequest) (contract.TabActionResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.actions = append(f.actions, actionCall{m, v, req})
+	f.actions = append(f.actions, actionCall{m, v, lang, req})
 	return f.result, f.actErr
 }
 
@@ -366,6 +367,11 @@ func TestTabAction(t *testing.T) {
 	require.Len(t, e.caller.actions, 1)
 	assert.Equal(t, contract.TabActionRequest{Section: "mine", Row: "n1", Action: "delete"}, e.caller.actions[0].req)
 	assert.Equal(t, e.member.ID, e.caller.actions[0].viewer.Person.ID)
+	assert.Equal(t, "en", e.caller.actions[0].lang, "no lang: English")
+
+	w = e.do(http.MethodPost, "/api/account/modules/notes/tab/action?lang=ru", body, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "ru", e.caller.actions[1].lang)
 
 	e.caller.result = contract.TabActionResult{}
 	w = e.do(http.MethodPost, "/api/account/modules/notes/tab/action", body, tok)

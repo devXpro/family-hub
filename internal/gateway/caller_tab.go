@@ -63,11 +63,12 @@ func (c *Caller) Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang s
 	return doc, nil
 }
 
-// TabAction runs an action of a row of the viewer's tab: POST /hub/v1/tab/action with scope tab. A 200 answer is
+// TabAction runs an action of a row of the viewer's tab: POST /hub/v1/tab/action with scope tab, and lang in
+// Accept-Language like Tab (the toast and the new document come back in it). A 200 answer is
 // checked with contract.ParseTabActionResult. A 4xx with a {"error","message"} body (not 401, which is the hub's own
 // identity refused) is a *TabRefusal; anything else is an *UpstreamError, as for Tab.
-func (c *Caller) TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, req contract.TabActionRequest) (
-	contract.TabActionResult, error) {
+func (c *Caller) TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, lang string,
+	req contract.TabActionRequest) (contract.TabActionResult, error) {
 	who, err := viewerSubject(v)
 	if err != nil {
 		return contract.TabActionResult{}, err
@@ -76,7 +77,7 @@ func (c *Caller) TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, 
 	if err != nil {
 		return contract.TabActionResult{}, fmt.Errorf("gateway: encode the tab action: %w", err)
 	}
-	a, err := c.tabCall(ctx, zapcore.InfoLevel, m, who, http.MethodPost, contract.PathTabAction, body, "",
+	a, err := c.tabCall(ctx, zapcore.InfoLevel, m, who, http.MethodPost, contract.PathTabAction, body, lang,
 		contract.TabMaxDocumentBytes)
 	if err != nil {
 		return contract.TabActionResult{}, err

@@ -49,7 +49,7 @@ var reLang = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
 // Caller is what the handler needs of the hub's calls to a module; *gateway.Caller implements it.
 type Caller interface {
 	Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang string) (contract.TabDocument, error)
-	TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, req contract.TabActionRequest) (
+	TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, lang string, req contract.TabActionRequest) (
 		contract.TabActionResult, error)
 }
 
@@ -148,7 +148,7 @@ type actionBody struct {
 	Action  string `json:"action"`
 }
 
-// action is POST /api/account/modules/{id}/tab/action: runs an action of a row of the viewer's tab. 200 {document?,
+// action is POST /api/account/modules/{id}/tab/action?lang=<tag>: runs an action of a row of the viewer's tab. 200 {document?,
 // toast?} when the module did it, 422 action_refused with the module's own sentence when it refused.
 func (h *Handler) action(c *gin.Context) {
 	m, ok := h.tabModule(c)
@@ -166,7 +166,8 @@ func (h *Handler) action(c *gin.Context) {
 			return
 		}
 	}
-	res, err := h.Caller.TabAction(c.Request.Context(), m, viewer(c), contract.TabActionRequest(body))
+	res, err := h.Caller.TabAction(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")),
+		contract.TabActionRequest(body))
 	if refusal, ok := errors.AsType[*gateway.TabRefusal](err); ok {
 		fail(c, http.StatusUnprocessableEntity, codeRefused, refusal.Message)
 		return
