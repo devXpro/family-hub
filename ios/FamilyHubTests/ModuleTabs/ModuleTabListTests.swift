@@ -54,6 +54,12 @@ struct ModuleTabListTests {
 
     // MARK: On a fake hub
 
+    /// The default hub has one tab (`school`); this adds the `hello` module's, behind it.
+    private func addSecondTab(to fake: FakeHub) async throws {
+        _ = try await fake.setVisibility(moduleID: "hello", Visibility(all: true))
+        try await fake.setModuleEnabled(id: "hello", enabled: true)
+    }
+
     private func ready(_ hubs: [FakeHub] = [FakeHub(scenario: .default, stepUpFresh: true)]) async throws
         -> (TestApp, ActiveHub) {
         let app = await TestApp.make(hubs)
@@ -90,7 +96,7 @@ struct ModuleTabListTests {
 
     @Test func aTabWhoseModuleWentAwayDisappearsAndTheSelectionMovesToTheLeftmost() async throws {
         let fake = FakeHub(scenario: .default, stepUpFresh: true)
-        try await fake.setModuleEnabled(id: "hello", enabled: true)
+        try await addSecondTab(to: fake)
         let (app, hub) = try await ready([fake])
         await hub.refreshBadges()
         let tabs = try #require(hub.moduleTabs)
@@ -105,7 +111,7 @@ struct ModuleTabListTests {
 
     @Test func aTabThatStaysIsNotLeftWhenOthersChange() async throws {
         let fake = FakeHub(scenario: .default, stepUpFresh: true)
-        try await fake.setModuleEnabled(id: "hello", enabled: true)
+        try await addSecondTab(to: fake)
         let (app, hub) = try await ready([fake])
         await hub.refreshBadges()
         let tabs = try #require(hub.moduleTabs)
@@ -147,7 +153,7 @@ struct ModuleTabListTests {
 
     @Test func openModuleSelectsTheModulesTab() async throws {
         let fake = FakeHub(scenario: .default, stepUpFresh: true)
-        try await fake.setModuleEnabled(id: "hello", enabled: true)
+        try await addSecondTab(to: fake)
         let (app, hub) = try await ready([fake])
         await hub.refreshBadges()
         let tabs = try #require(hub.moduleTabs)
