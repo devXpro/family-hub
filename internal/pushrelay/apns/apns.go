@@ -298,14 +298,15 @@ func cause(err error) error {
 }
 
 // KeyRefused reports whether a 403 from Apple says that it refuses the key itself (the key, its id, its team or its
-// environment), so that no push can go until the relay's operator puts it right.
+// environment), so that no push can go until the relay's operator puts it right. ExpiredProviderToken counts too: Send
+// returns it only after a freshly made token was refused as well, which means the relay's clock is wrong.
 func (r Result) KeyRefused() bool {
 	if r.Status != http.StatusForbidden {
 		return false
 	}
 	switch r.Reason {
 	case "InvalidProviderToken", "MissingProviderToken", "BadEnvironmentKeyIdInToken", "BadCertificate",
-		"BadCertificateEnvironment":
+		"BadCertificateEnvironment", expiredToken:
 		return true
 	}
 	return false

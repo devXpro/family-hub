@@ -235,8 +235,15 @@ func TestAppleRefusingTheKeyOrOutOfReachIsTheRelaysOwnAnswer(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, http.StatusOK, answer.Status)
 
+	// Expired again with a fresh token: the relay's clock is wrong, which no hub can wait out push by push.
+	r.apns.Answer(http.StatusForbidden, "ExpiredProviderToken")
+	status, _, refusal := r.push(h, voip(token(4)))
+	require.Equal(t, http.StatusBadGateway, status)
+	require.Equal(t, RefusedKey, refusal.Error)
+	r.apns.Answer(http.StatusOK, "")
+
 	r.cfg.APNs.Hosts = map[string]string{EnvProduction: "https://127.0.0.1:1", EnvSandbox: "https://127.0.0.1:1"}
-	status, _, refusal := r.push(h, voip(token(3)))
+	status, _, refusal = r.push(h, voip(token(3)))
 	require.Equal(t, http.StatusBadGateway, status)
 	require.Equal(t, RefusedUnreachable, refusal.Error)
 }

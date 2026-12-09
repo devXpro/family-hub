@@ -246,7 +246,8 @@ Content-Type: application/json
   included), `topic` (403: a topic the relay does not serve), `too_large` (413), `rate_limited` (429, `Retry-After` in
   seconds), `refused` (502) or `apns_unreachable` (502).
 - `refused` is Apple's 403 with a reason about the relay's key itself: `InvalidProviderToken`, `MissingProviderToken`,
-  `BadEnvironmentKeyIdInToken`, `BadCertificate` or `BadCertificateEnvironment`. Any other 403 is an answer (200).
+  `BadEnvironmentKeyIdInToken`, `BadCertificate` or `BadCertificateEnvironment`, and `ExpiredProviderToken` once a
+  freshly signed token was refused as well (the relay's clock is wrong). Any other 403 is an answer (200).
 - To Apple the relay sends `apns-push-type`, `apns-topic`, `apns-priority` and `apns-expiration` always,
   `apns-collapse-id` and `apns-id` when set, with an ES256 provider token that it signs again every 50 minutes. On
   `ExpiredProviderToken` it signs a new one at once and sends the push once more. A request that fails in the

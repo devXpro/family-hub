@@ -294,11 +294,12 @@ func TestUnreachableIsAnErrorWithoutTheToken(t *testing.T) {
 
 // TestKeyRefused: only a 403 whose reason is about the key.
 func TestKeyRefused(t *testing.T) {
+	// ExpiredProviderToken reaches a caller only after a fresh token was refused too: the relay's clock is wrong.
 	for _, reason := range []string{"InvalidProviderToken", "MissingProviderToken", "BadEnvironmentKeyIdInToken",
-		"BadCertificate", "BadCertificateEnvironment"} {
+		"BadCertificate", "BadCertificateEnvironment", "ExpiredProviderToken"} {
 		require.True(t, apns.Result{Status: http.StatusForbidden, Reason: reason}.KeyRefused(), reason)
 	}
-	for _, res := range []apns.Result{{Status: http.StatusForbidden, Reason: "ExpiredProviderToken"},
+	for _, res := range []apns.Result{
 		{Status: http.StatusForbidden, Reason: "Forbidden"}, {Status: http.StatusGone, Reason: "Unregistered"},
 		{Status: http.StatusBadRequest, Reason: "BadCertificate"}, {Status: http.StatusOK}} {
 		require.False(t, res.KeyRefused(), "%+v", res)
