@@ -528,14 +528,20 @@ module ◀──POST /hub/v1/notify/result (answered, declined, missed, delivere
   answer as soon as an item appears, or `{"items":[]}` when the time is up. The hub calls it again right after every
   answer, so an item reaches the hub within about a second of being written (a module that writes items from another
   process looks at its store about twice a second while it waits).
+- The hub takes at most 100 items of a module at once and then 60 a minute, and does not ask a module that has more
+  than 500 items still open in the hub. Items it does not take it does not acknowledge: they stay in the outbox and
+  come in a later answer, so answer them oldest first and keep them.
 - `POST /hub/v1/outbox/ack` (scope `outbox`, body `contract.OutboxAck`, at most 100 ids) → 204: the hub has stored
-  these items and will never ask for them again. Forget them; an unknown id is fine.
+  these items and will never ask for them again. Forget them; an unknown id is fine. An acknowledgement may name only
+  part of the answer (the items the hub took).
 - The identity of both calls has `clt` `hub`, `scp` `outbox` and no `acc`, `sub`, `name`, `role` or `app`.
 
 Write the item **in the same write as the state that causes it**, or give it an id derived from that state (the
 reminder, its run, the attempt): an item written twice after a crash has the same id, and the hub drops an id it has
 taken before (it remembers ids for 7 days). The hub takes the items of one module one request at a time and stores
-each before it acknowledges it, so an item is never lost when the hub or the module restarts, and never sent twice.
+each before it acknowledges it, so an item is never lost when the hub or the module restarts, and is taken once.
+Delivery to the devices is **at least once**: a push may reach a device twice (a round sent again after a crash, a
+connection retried), with the same notification id, which the app uses to show, ring and open it only once.
 
 **An item** (`contract.OutboxItem`):
 
@@ -544,26 +550,34 @@ each before it acknowledges it, so an item is never lost when the hub or the mod
 | `id` | `^[A-Za-z0-9._:-]{1,128}$`, unique per module for at least 7 days |
 | `acc`, `person` | the account and the person, as in the identities the module received (`acc`, `sub`) |
 | `kind` | `alert` or `call`, one of the manifest's `notify` |
-| `title` | required, 1–100 characters: the banner's title, or what the ringing screen shows under the module's name |
+| `title` | required, 1–100 characters (after cleaning, below): the banner's title, or what the ringing screen shows under the module's name |
 | `subtitle` | up to 100 characters, e.g. who sent a link |
 | `body` | up to 500 characters: an alert's text (the hub may shorten it to fit Apple's push size, ending it with "…") |
 | `speech` | calls only, up to 500 characters: what is read aloud on answer; default `title`, then `body` |
-| `url` | alerts only: `https://`, up to 1024 bytes; a tap opens it. Without it, a tap opens the module's [tab](#tabs) when it has one |
-| `urgent` | alerts only: a time-sensitive alert, which breaks through Focus |
+| `url` | alerts only: `https://`, up to 1024 bytes, without control or format characters, `"` or `\`; a tap opens it. Without it, a tap opens the module's [tab](#tabs) when it has one |
+| `urgent` | alerts only: a time-sensitive alert, which breaks through Focus; at most 10 per person in an hour, then the hub sends them as ordinary alerts |
 | `ring_for` | calls only: seconds of ringing, 15–60; `0` or absent: 45 |
 | `expires_at` | RFC 3339, optional: after it the item is not delivered. Absent: an alert lives a day, a call 10 minutes after `created_at` |
 | `created_at` | RFC 3339, required |
+
+The hub cleans the texts before it checks them: control characters go (a tab becomes a space, and a line break one
+in `title` and `subtitle`; `body` and `speech` keep `\n`), and so do invisible format characters (bidi controls,
+zero-width spaces, the soft hyphen, tag characters…) but the zero-width joiner and non-joiner, which emoji and some
+scripts need.
 
 **What the hub checks** before it sends anything, and the result when a check fails (`refused`, with a reason): the
 kind is declared (`kind`); the item is well formed (`invalid`); the module is switched on for the account and visible
 to it (`not_enabled`); the person is an active member of the account (`person`); the person's own switch for this
 module and kind (`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in
 10 minutes and 600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything
-(`disabled`).
+(`disabled`). Before every later attempt to send (a retry) the hub checks the module, the person and their switch
+again, with the same results.
 
-**The result.** The hub reports what became of every item exactly once, with `POST /hub/v1/notify/result` (scope
-`notify`, the identity of the item's account and person, body `contract.NotifyResult`), and retries until the module
-answers 2xx (answer 2xx for an id you do not know too):
+**The result.** The hub reports what became of every item with `POST /hub/v1/notify/result` (scope `notify`, the
+identity of the item's account and person, body `contract.NotifyResult`), and retries until the module answers 2xx
+within 5 seconds, for a day (answer 2xx for an id you do not know too). A result is reported **at least once**: a
+hub that stops between your 2xx and its own record sends it again, so take a result for an id you already have as a
+repeat.
 
 | `state` | Meaning |
 |---|---|
