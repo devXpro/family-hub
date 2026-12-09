@@ -4,6 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **The push relay** (`cmd/pushrelay`, [docs/PUSH.md, "The relay"](docs/PUSH.md#the-relay)): a small stateless server
+  that sends Apple's alert and VoIP pushes to the official app with the developer team's APNs key, on behalf of any hub
+  that signs its requests with its own Ed25519 key.
+  - `POST /v1/send` answers Apple's own status, or the relay's refusal (`unauthorized`, `bad_request`, `topic`,
+    `too_large`, `rate_limited`, `refused`, `apns_unreachable`); `GET /v1/info` and `GET /healthz`.
+  - Limits per client address, per hub key and per device token; only the configured topics; logs carry hashes of the
+    hub key and the token, never a payload or a whole token; nothing is written to disk.
+  - Settings: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`,
+    `PUSHRELAY_LISTEN`, `PUSHRELAY_TRUSTED_PROXIES`.
+  - `deploy/pushrelay/`: its image, a compose project with its own Cloudflare tunnel, and how to run it.
+- `internal/pushrelay.Client`, the hub's client of a relay (not wired into the hub yet).
+
 ## [1.7.0] - 2026-12-09
 
 ### Changed

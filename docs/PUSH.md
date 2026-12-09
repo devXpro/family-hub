@@ -235,32 +235,60 @@ Content-Type: application/json
 - The signature is Ed25519 by the hub's key over
   `"family hub push relay v1\n" + method + "\n" + path + "\n" + unix seconds + "\n" + hex(sha256(body))`; the time must
   be within 60 s of the relay's clock.
-- `push_type` is `alert` or `voip`; `topic` one of the relay's topics; `payload` a JSON object of at most 4096 bytes
-  (`alert`) or 5120 (`voip`); the request at most 8 KiB.
+- The request's rules: `token` is hex of 16–100 bytes (taken in either case, sent lowercase); `env` is `production` or
+  `sandbox`; `push_type` is `alert` or `voip`; `topic` is one of the relay's topics, ending in `.voip` for `voip` and not
+  for `alert`; `priority` is 10 or 5; `expiration` (Unix seconds, 0: at once or never) is not negative; `collapse_id`
+  is at most 64 bytes; `id`, when set, is a UUID; `payload` is a JSON object of at most 4096 bytes (`alert`) or 5120
+  (`voip`), sent to Apple byte for byte; the request is at most 8 KiB.
 - **200** is Apple's own answer, whatever it was: `{"status": 410, "reason": "Unregistered", "apns_id": "…"}`.
 - Any other status is the relay's refusal and the push never reached Apple: `{"error": "<code>", "words": "<a
-  sentence>"}` with `unauthorized` (401), `bad_request` (400), `topic` (403), `too_large` (413), `rate_limited` (429,
-  `Retry-After`), `refused` (502: Apple refuses the relay's key) or `apns_unreachable` (502).
+  sentence>"}` with `unauthorized` (401), `bad_request` (400: any rule above, a topic that does not fit the push type
+  included), `topic` (403: a topic the relay does not serve), `too_large` (413), `rate_limited` (429, `Retry-After` in
+  seconds), `refused` (502) or `apns_unreachable` (502).
+- `refused` is Apple's 403 with a reason about the relay's key itself: `InvalidProviderToken`, `MissingProviderToken`,
+  `BadEnvironmentKeyIdInToken`, `BadCertificate` or `BadCertificateEnvironment`. Any other 403 is an answer (200).
+- To Apple the relay sends `apns-push-type`, `apns-topic`, `apns-priority` and `apns-expiration` always,
+  `apns-collapse-id` and `apns-id` when set, with an ES256 provider token that it signs again every 50 minutes. On
+  `ExpiredProviderToken` it signs a new one at once and sends the push once more. A request that fails in the
+  connection itself within 2 s goes once more on a new connection (so a push may, rarely, reach Apple twice). Each
+  request to Apple has 10 s.
 
 ### Limits
 
-| Bucket | Per hour | Burst |
-|---|---|---|
-| per client address (behind the relay's trusted proxies) | 3600 | 300 |
-| per hub key | 1800 | 200 |
-| per device token, `voip` | 60 | 20 |
-| per device token, `alert` | 120 | 30 |
+Token buckets: the hour's count comes back evenly over the hour, the burst is what may go at once.
+
+| Bucket | Per hour | Burst | Counted |
+|---|---|---|---|
+| per client address | 3600 | 300 | before the signature is checked, so unsigned requests count too |
+| per hub key | 1800 | 200 | after the signature |
+| per device token, `voip` | 60 | 20 | after the request's rules |
+| per device token, `alert` | 120 | 30 | after the request's rules |
+
+The client address is the TCP peer's, unless the peer is one of the relay's trusted proxies
+(`PUSHRELAY_TRUSTED_PROXIES`): then it is `CF-Connecting-IP`, else the right-most `X-Forwarded-For` hop that is not a
+trusted proxy. An IPv6 client counts by its /64.
 
 ### Also
 
-- `GET /healthz` → 200; `GET /v1/info` → `{"version": "…", "topics": […]}`.
-- Configuration: `PUSHRELAY_APNS_KEY_FILE`, `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS`
-  (default the app's four topics: `com.devxpro.familyhub`, `com.devxpro.familyhub.voip`,
-  `com.devxpro.familyhub.watchkitapp`, `com.devxpro.familyhub.watchkitapp.voip`), `PUSHRELAY_LISTEN`,
-  `PUSHRELAY_TRUSTED_PROXIES`.
-- It logs the time, the first 8 bytes of the sha256 of the hub key and of the token, the topic, the push type and
-  Apple's status; never a payload or a whole token. It writes nothing to disk.
-- `deploy/pushrelay/` has its Dockerfile and a compose file (the relay and its Cloudflare tunnel).
+- `GET /healthz` → 200 `ok`; `GET /v1/info` → `{"version": "…", "topics": […]}`. Neither is limited.
+- Configuration:
+
+  | Variable | Default | Meaning |
+  |---|---|---|
+  | `PUSHRELAY_APNS_KEY_FILE` | required | the APNs key (`.p8`): a regular file of the relay's own user, mode 0400 or 0600, an ECDSA P-256 key |
+  | `PUSHRELAY_APNS_KEY_ID` | required | the key's id, 10 characters |
+  | `PUSHRELAY_APNS_TEAM_ID` | required | the developer team's id, 10 characters |
+  | `PUSHRELAY_TOPICS` | the app's four topics: `com.devxpro.familyhub`, `com.devxpro.familyhub.voip`, `com.devxpro.familyhub.watchkitapp`, `com.devxpro.familyhub.watchkitapp.voip` | comma-separated |
+  | `PUSHRELAY_LISTEN` | `:8080` | the listen address |
+  | `PUSHRELAY_TRUSTED_PROXIES` | none | comma-separated CIDRs whose `CF-Connecting-IP` or `X-Forwarded-For` names the client |
+
+- It logs one line per push: the time, `hub` and `token` (the first 8 bytes, in hex, of the SHA-256 of the hub key's
+  32 bytes and of the token's bytes), the topic, the push type, the environment, and Apple's status and reason. Never
+  a payload, a whole token or a whole key. It writes nothing to disk.
+- [`deploy/pushrelay/`](../deploy/pushrelay/README.md) has its Dockerfile, a compose file (the relay and its own
+  Cloudflare tunnel) and how to run it.
+- A hub's Go client is `internal/pushrelay.Client`: `Send` returns Apple's answer, or a `*RefusalError` with the
+  relay's status, code and `Retry-After`.
 
 ## Lifecycle
 
