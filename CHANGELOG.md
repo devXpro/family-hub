@@ -4,8 +4,31 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-09
+
+Pushes and calls for every module through the official iPhone app and its push relay, and a tab of its own for any
+module, on the web and in the app. A full upgrade: the deployer changes too (the manifest's new fields and the
+conformance suite), so every module restarts once. No `.env` change; the hub makes `data/hub/keys/push-relay.key` and
+`data/hub/keys/call-cap.key` at its first start (the backup takes them with the rest of `data/`).
+
 ### Added
 
+- **Module tabs** ([CONTRACT.md, "Tabs"](docs/CONTRACT.md#tabs)): a module that declares `tab` (a label per language
+  and an icon from `contract.TabIcons`) gets a tab of its own before «Сервисы», for everyone who sees it.
+  - The module serves `GET /hub/v1/tab` (a `TabDocument` for the person who looks, in their `Accept-Language`) and
+    `POST /hub/v1/tab/action`; the hub serves `GET /api/account/modules/{id}/tab?lang=` and `POST …/tab/action?lang=`,
+    and `GET /api/account` names each module's tab.
+  - The hub parses and cleans every answer: plain text only, control and format characters removed (the two joiners
+    kept), https links with ASCII hosts only, the contract's lengths and counts; a document that breaks a rule is a
+    502, a module's refusal a 422 with its sentence; 60 reads a minute per person.
+  - The web draws the tabs (`/tab/<id>`) with the hub's own components; the tab bar shows five and puts the rest under
+    «Ещё».
+- **«Уведомления и звонки»** under «Семья» (web): per service a switch for each kind it declares, the person's
+  devices with «Звонить на это устройство», a test call and a test notification.
+- **The contract** (`pkg/contract`): manifest fields `notify` and `tab`; scopes `outbox`, `notify` and `tab`; `notify`
+  joins the ids a module with `http.api` may not take; `pkg/contract/outbox`, a module's outbox in Go;
+  `ParseTabDocument`; conformance checks for the outbox, the results and the tab; `verify.py` and `verify.rb` take an
+  outbox token; `examples/hello` has a tab, an alert outbox and the tool `note_send`.
 - **The push relay** (`cmd/pushrelay`, [docs/PUSH.md, "The relay"](docs/PUSH.md#the-relay)): a small stateless server
   that sends Apple's alert and VoIP pushes to the official app with the developer team's APNs key, on behalf of any hub
   that signs its requests with its own Ed25519 key.
@@ -57,6 +80,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
     within a minute; the switches, the module and the membership are checked at every round; at most 10 urgent alerts
     per person per module an hour; a call request with a valid capability is never rate-limited, and the address
     table makes room instead of refusing; `FH_PUSH_RELAY` with a path is refused at the start.
+
+- **The iPhone app, Family Hub AI 0.3.0** (`ios/`): pushes and calls (CallKit and PushKit, a Notification Service
+  Extension that opens the sealed alerts), a permission screen, «Уведомления и звонки» under «Семья», module tabs before
+  «Сервисы», and an Apple Watch app that rings by itself, on LTE too (registered through the iPhone).
+
+### Changed
+
+- The hub pins MCP Gatekeeper v0.7.0 (a session remembers its passkey; dynamic tabs and the application's account
+  section in the UI package).
+- The hub's version is 1.8.0.
 
 ## [1.7.0] - 2026-12-09
 
@@ -113,6 +146,7 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/devXpro/family-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/devXpro/family-hub/compare/v1.5.0...v1.6.0
