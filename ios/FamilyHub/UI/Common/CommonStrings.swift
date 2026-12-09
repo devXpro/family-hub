@@ -148,6 +148,8 @@ extension L {
         case .offline:
             .init("ios.offline.device.text", defaultValue: "Connect to Wi-Fi or mobile data. The app reconnects by itself.",
                   comment: "Text of the no-internet screen and of an error when the iPhone has no network.")
+        case .attestationInvalid:
+            attestUnsupported
         default:
             errorGeneric
         }

@@ -24,6 +24,9 @@ final class AppConnectFlow {
     private weak var model: AppModel?
     /// The sheet is open or the code is being exchanged.
     private(set) var busy = false
+    /// The approved code of a run whose attestation failed at Apple's service: the grant is not burned, so the person
+    /// may try again without signing in again, while the code lives (5 minutes).
+    private var pending: (code: AppConnectCallback.Code, pkce: AppConnectPKCE)?
 
     init(origin: HubOrigin, document: DiscoveryDocument, api: any HubAPI, model: AppModel) {
         self.origin = origin
@@ -38,6 +41,9 @@ final class AppConnectFlow {
         guard let model, !busy else { return .dropped }
         busy = true
         defer { busy = false }
+        pending = nil
+        // A hub that wants App Attest gets none from an iPhone that can't give it: say so before the person signs in.
+        guard !document.gatekeeper.appAttest || model.env.attester.isSupported else { return .problem(.cannotAttest) }
         guard let pkce = try? AppConnectPKCE.make() else { return .problem(.startAgain) }
         let url = link.flatMap { AppConnect.sheetURL(joining: $0, pkce: pkce) } ?? AppConnect.sheetURL(hub: origin, pkce: pkce)
         let answer: URL
@@ -56,12 +62,37 @@ final class AppConnectFlow {
         return await redeem(code, pkce: pkce, model: model)
     }
 
-    /// The exchange, then the device link: token info, `register/begin`, the app's key without a prompt,
-    /// `register/finish` (header transport); the key is committed or discarded by the finish, as always.
+    /// After `.problem(.attestFailed)`: Apple's attestation again (with a new key) for the same code, and the rest. An
+    /// expired code is `.problem(.startAgain)`.
+    func retryAttestation() async -> Outcome {
+        guard let model, !busy, let pending else { return .problem(.startAgain) }
+        busy = true
+        defer { busy = false }
+        return await redeem(pending.code, pkce: pending.pkce, model: model)
+    }
+
+    /// The attestation when the hub wants one, the exchange, then the device link: token info, `register/begin`, the
+    /// app's key without a prompt, `register/finish` (header transport); the key is committed or discarded by the
+    /// finish, as always.
     private func redeem(_ code: AppConnectCallback.Code, pkce: AppConnectPKCE, model: AppModel) async -> Outcome {
         var person: String?
+        pending = nil
         do {
-            let grant = try await api.exchangeAppConnect(code: code.value, verifier: pkce.verifier)
+            var attestation: AppAttestation?
+            if document.gatekeeper.appAttest {
+                do {
+                    attestation = try await model.env.attester.attest(publicURL: document.gatekeeper.publicURL,
+                                                                       code: code.value, verifier: pkce.verifier)
+                } catch .unsupported {
+                    return .problem(.cannotAttest)
+                } catch {
+                    // Apple's service failed, and nothing was exchanged: the grant is intact.
+                    pending = (code, pkce)
+                    return .problem(.attestFailed)
+                }
+            }
+            let grant = try await api.exchangeAppConnect(code: code.value, verifier: pkce.verifier,
+                                                         attestation: attestation)
             let info = try await api.tokenInfo(token: grant.token)
             guard info.kind == .device else { return .problem(.startAgain) }
             person = info.name
@@ -75,7 +106,12 @@ final class AppConnectFlow {
                                             button: nil)
             return .dropped
         } catch let error as HubError {
-            return error.code == .notFound ? .problem(.startAgain) : .problem(LinkProblem(error: error))
+            switch error.code {
+            case .notFound: return .problem(.startAgain)
+            // The hub refused the attestation: this copy of the app is not one it accepts. Trying again changes nothing.
+            case .attestationInvalid: return .problem(.cannotAttest)
+            default: return .problem(LinkProblem(error: error))
+            }
         } catch {
             return .problem(.startAgain)
         }

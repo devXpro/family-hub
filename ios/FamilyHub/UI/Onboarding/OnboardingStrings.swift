@@ -518,6 +518,16 @@ extension L {
               comment: "Title when connecting the app through the hub's website did not finish (the one-time code expired or was used).")
     }
 
+    static var attestUnsupported: LocalizedStringResource {
+        .init("ios.attest.unsupported.text", defaultValue: "This iPhone can't prove the app is genuine.",
+              comment: "Text when the hub asks the app to prove it is genuine (Apple's App Attest) and this iPhone can't, or the hub does not accept the proof. Connecting stops; trying again does not help.")
+    }
+
+    static var attestFailed: LocalizedStringResource {
+        .init("ios.attest.failed.text", defaultValue: "Apple's verification service didn't answer. Try again.",
+              comment: "Text when Apple's App Attest service failed while the app proves it is genuine to the hub. A retry button goes with it.")
+    }
+
     static var connectStartAgain: LocalizedStringResource {
         .init("ios.connect.start_again", defaultValue: "The connection didn't finish in time. Start again.",
               comment: "Text when connecting the app through the hub's website did not finish (the one-time code expired, was used, or the answer was not this attempt's).")

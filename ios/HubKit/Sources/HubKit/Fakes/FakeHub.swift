@@ -24,11 +24,15 @@ public actor FakeHub: HubAPI {
         public var revokeNeedsStepUp = false
         /// Discovery says `app_connect: true`: the app signs in through the hub's page in a system sheet.
         public var appConnect = false
+        /// Discovery says `app_attest: true`: the exchange needs a fake attestation (`FakeAppAttester`), which the
+        /// hub checks, and otherwise answers `400 attestation_invalid`.
+        public var appAttest = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
-                    appConnect: Bool = false) {
+                    appConnect: Bool = false, appAttest: Bool = false) {
             self.appConnect = appConnect
+            self.appAttest = appAttest
             self.offline = offline
             self.unreachable = unreachable
             self.discovery = discovery
@@ -169,7 +173,8 @@ public actor FakeHub: HubAPI {
         try await gate()
         var gk = DiscoveryDocument.Gatekeeper(nativeLevel: 1, publicURL: origin.string, rpID: origin.host,
                                               csrfHeader: csrfHeader, nativeSessions: true, deviceLinks: true,
-                                              recovery: true, appConnect: conditions.appConnect)
+                                              recovery: true, appConnect: conditions.appConnect,
+                                              appAttest: conditions.appAttest)
         var api = 1
         switch conditions.discovery {
         case .current: break
@@ -310,8 +315,24 @@ public actor FakeHub: HubAPI {
         return url
     }
 
-    public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
+    /// The app ID the fake hub names in the audit when it checked an attestation.
+    public static let attestedApp = "ABCDE12345.org.example.familyhub"
+
+    /// What the real hub checks, before any code check: a `key_id` of 32 bytes, and an object that is the fake
+    /// attester's for that key and for this hub, this code and this verifier. Every failure is the same answer.
+    private func checkAttestation(_ attestation: AppAttestation?, code: String, verifier: String) throws {
+        let refused = fail(400, "attestation_invalid", "attestation invalid")
+        guard let attestation else { throw refused }
+        let hash = AppAttest.clientDataHash(publicURL: origin.string, code: code, verifier: verifier)
+        guard attestation.object == FakeAppAttester.object(keyID: attestation.keyID, clientDataHash: hash) else {
+            throw refused
+        }
+    }
+
+    public func exchangeAppConnect(code: String, verifier: String, attestation: AppAttestation?) async throws
+        -> AppConnectToken {
         try await gate()
+        if conditions.appAttest { try checkAttestation(attestation, code: code, verifier: verifier) }
         let unknown = fail(404, "not_found", "not found")
         guard let i = appConnectGrants.firstIndex(where: { $0.code == code && !$0.used && $0.expiresAt > now() }),
               AppConnectPKCE.isBase64URL(verifier, length: 43...43),
@@ -324,7 +345,8 @@ public actor FakeHub: HubAPI {
                           createdAt: t, expiresAt: t.addingTimeInterval(10 * 60), personID: p.id, createdBy: p.id)
         db.invites.append(inv)
         audit("auth.app-connect.exchange", account: p.account, target: p.id,
-              detail: ["grant": appConnectGrants[i].id, "invite": inv.id])
+              detail: ["grant": appConnectGrants[i].id, "invite": inv.id]
+                  .merging(conditions.appAttest ? ["attested_app": Self.attestedApp] : [:]) { first, _ in first })
         return AppConnectToken(token: inv.token, expiresAt: inv.expiresAt)
     }
 

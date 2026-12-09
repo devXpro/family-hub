@@ -22,7 +22,7 @@ struct LinkFlowView: View {
                 confirmHub
             case .problem(let problem):
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
-                               retry: retryable(problem) ? { await flow.start(quiet: true) } : nil,
+                               retry: retryable(problem) ? { await flow.retry() } : nil,
                                close: { onboarding.drop(.link(flow)) })
             case .redeem:
                 step
@@ -56,7 +56,7 @@ struct LinkFlowView: View {
 
     private func retryable(_ problem: LinkProblem) -> Bool {
         switch problem {
-        case .offline, .rateLimited, .failed, .verdict(.hubTooOld): true
+        case .offline, .rateLimited, .failed, .attestFailed, .verdict(.hubTooOld): true
         default: false
         }
     }
@@ -374,7 +374,7 @@ struct HubProblemView: View {
         case .verdict: L.hubTooOldTitle
         case .dead: L.invalidTitle
         case .rateLimited, .failed: L.errorTitle
-        case .startAgain: L.connectFailedTitle
+        case .startAgain, .cannotAttest, .attestFailed: L.connectFailedTitle
         case .webOnly: L.setupTitle
         }
     }
@@ -394,6 +394,8 @@ struct HubProblemView: View {
         case .webOnly: L.setupText
         case .failed(let error): L.error(error.code)
         case .startAgain: L.connectStartAgain
+        case .cannotAttest: L.attestUnsupported
+        case .attestFailed: L.attestFailed
         }
     }
 
@@ -410,7 +412,7 @@ struct HubProblemView: View {
 
     private var tint: Color {
         switch problem {
-        case .dead, .rateLimited, .failed, .notHub, .mismatch, .startAgain: .orange
+        case .dead, .rateLimited, .failed, .notHub, .mismatch, .startAgain, .cannotAttest, .attestFailed: .orange
         default: .secondary
         }
     }

@@ -26,7 +26,11 @@ public protocol HubAPI: Sendable {
     /// and this attempt's PKCE verifier for a device-link token, redeemed as any device link. Every refusal (an
     /// unknown, used or expired code, a wrong verifier) is `HubError` `notFound`; a wrong verifier does not burn the
     /// code. `rateLimited` after too many calls.
-    func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken
+    ///
+    /// A hub that says `app_attest` in discovery requires `attestation` (APPATTEST.md): without a valid one the
+    /// answer is `400 attestation_invalid` (`HubErrorCode.attestationInvalid`), and the code is not burned.
+    func exchangeAppConnect(code: String, verifier: String, attestation: AppAttestation?) async throws
+        -> AppConnectToken
     /// `POST /api/auth/register/begin`. `name` and `accountName` matter for invites only.
     func registerBegin(token: String, name: String?, accountName: String?) async throws -> WebAuthnOptions
     /// `POST /api/auth/register/finish` with the header transport: signed in, the session kept.
@@ -165,10 +169,9 @@ public protocol HubAPI: Sendable {
 }
 
 extension HubAPI {
-    /// A default for test doubles written before app connect: every code is unknown. `HubClient` and `FakeHub` do the
-    /// real thing.
+    /// The exchange of a hub without App Attest.
     public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
-        throw HubError(code: .notFound, status: 404, message: "not found")
+        try await exchangeAppConnect(code: code, verifier: verifier, attestation: nil)
     }
     /// The first page of the account's log (50 entries, as the web reads it).
     public func accountAudit() async throws -> [AuditEntry] { try await accountAudit(before: nil, limit: 50) }

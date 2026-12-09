@@ -229,9 +229,15 @@ public actor HubClient: HubAPI {
         try await call(TokenInfo.self, "POST", "/api/auth/token", body: ["token": token], authenticated: false)
     }
 
-    public func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
-        AppConnectToken(try await call(AppConnectToken.Wire.self, "POST", "/api/auth/app-connect/token",
-                                       body: ["code": code, "verifier": verifier], authenticated: false))
+    public func exchangeAppConnect(code: String, verifier: String, attestation: AppAttestation?) async throws
+        -> AppConnectToken {
+        var body = ["code": code, "verifier": verifier]
+        if let attestation {
+            body["key_id"] = attestation.wireKeyID
+            body["attestation"] = attestation.wireObject
+        }
+        return AppConnectToken(try await call(AppConnectToken.Wire.self, "POST", "/api/auth/app-connect/token",
+                                              body: body, authenticated: false))
     }
 
     public func registerBegin(token: String, name: String?, accountName: String?) async throws -> WebAuthnOptions {

@@ -631,6 +631,42 @@
         }
       }
     },
+    "ios.attest.failed.text" : {
+      "comment" : "Text when Apple's App Attest service failed while the app proves it is genuine to the hub. A retry button goes with it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Apple's verification service didn't answer. Try again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис проверки Apple не ответил. Попробуйте ещё раз."
+          }
+        }
+      }
+    },
+    "ios.attest.unsupported.text" : {
+      "comment" : "Text when the hub asks the app to prove it is genuine (Apple's App Attest) and this iPhone can't, or the hub does not accept the proof. Connecting stops; trying again does not help.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This iPhone can't prove the app is genuine."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone не может подтвердить подлинность приложения."
+          }
+        }
+      }
+    },
     "ios.back" : {
       "comment" : "VoiceOver: the back chevron of a joining flow's step.",
       "extractionState" : "extracted_with_value",

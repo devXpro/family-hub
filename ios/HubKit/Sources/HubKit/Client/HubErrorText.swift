@@ -26,6 +26,9 @@ public struct HubErrorText: Sendable, Hashable {
     public static let table: [String: HubErrorText] = [
         "access_ended": .init(key: "error.access_ended", english: "Your access has ended. Ask the owner to extend it.",
                               russian: "Ваш доступ закончился. Попросите владельца продлить его."),
+        "attestation_invalid": .init(key: "ios.attest.unsupported.text",
+                                     english: "This iPhone can't prove the app is genuine.",
+                                     russian: "Этот iPhone не может подтвердить подлинность приложения."),
         "conflict": .init(key: "error.conflict", english: "That already exists.", russian: "Такое уже есть."),
         "forbidden": .init(key: "error.forbidden", english: "You don't have permission to do this.",
                            russian: "На это у вас нет прав."),

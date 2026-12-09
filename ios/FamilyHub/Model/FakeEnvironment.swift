@@ -31,7 +31,7 @@ extension AppEnvironment {
     /// `ceremony` (a `FakeCeremony` unless a test passes the app authenticator's), nothing touching the Keychain.
     static func fake(hubs: [FakeHub], suite: String = "familyhub.fake",
                      ceremony: any PasskeyCeremony = FakeCeremony(), knownHubs: [HubOrigin] = [],
-                     webSheet: (any WebSheet)? = nil,
+                     webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester(),
                      presenter: any Presenter = UIKitPresenter(), biometry: Biometry = .faceID) -> AppEnvironment {
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
@@ -42,6 +42,7 @@ extension AppEnvironment {
             connector: FakeConnector(hubs: Dictionary(uniqueKeysWithValues: hubs.map { ($0.origin, $0) })),
             ceremony: { _, _, _ in ceremony },
             webSheet: webSheet ?? FakeWebSheet(hubs: hubs),
+            attester: attester,
             knownHubs: { knownHubs },
             pasteboard: FakePasteboard(),
             presenter: presenter,

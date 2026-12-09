@@ -90,6 +90,18 @@ prompt of its own (`SignInCoordinator.register(…grant:)`, which takes the exch
 registration asks for Face ID), then the hub is adopted as after a device link. A hub without `app_connect` keeps the
 earlier paths (QR, paste after an app link, O4–O6).
 
+When discovery also says `gatekeeper.app_attest`, the exchange carries Apple's App Attest proof of the app (the contract
+is APPATTEST.md; HubKit's `Attest/`): once the page has approved, the flow makes a new key, attests it bound to the hub's
+`public_url`, the code and the verifier, and sends `key_id` and `attestation` with them. An iPhone that can't attest
+(`AppAttester.isSupported` is false) says so before the sheet opens; a failure of Apple's service keeps the approved
+code and offers «Повторить» with a new key; a hub that refuses the proof (`400 attestation_invalid`) stops it. The tests
+use `FakeAppAttester`; only a real iPhone can produce a real attestation.
+
+**No entitlement.** The app has no App Attest entitlement and no entitlements file: an app distributed through TestFlight
+or the App Store attests in the production environment without one. A device build run from Xcode attests in the
+**development** environment, which the hub refuses unless it runs with `FH_APP_ATTEST_DEVELOPMENT=on`; the simulator
+can't attest at all, so an App-Attest hub can't be connected from it (the tests and `-fakeHub` use the fake attester).
+
 Before the sheet opens on a hub that is not saved on this iPhone, the person confirms its address: a scanned or pasted
 `/join` link shows the hub's name and address first (`LinkFlow`'s `confirmHub` phase); `familyhub://open?hub=X&kind=connect`
 opens O1a with X prominent and asks the same; a typed address is its own confirmation (O7 then shows the hub before

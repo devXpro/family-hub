@@ -190,7 +190,7 @@ the pure parts; none of it opens a sheet.
   scheme from any page it shows, so a hostile hub could bounce it to the person's real hub and collect that hub's
   code. A callback without `iss`, with it twice or malformed is refused. `AppConnectCallback.parse(url:appScheme:)`
   leaves both checks to the caller; `callback.issuer` is the issuer it named.
-- **`HubAPI.exchangeAppConnect(code:verifier:)`** (`POST /api/auth/app-connect/token`, no session, the native headers,
+- **`HubAPI.exchangeAppConnect(code:verifier:attestation:)`** (`POST /api/auth/app-connect/token`, no session, the native headers,
   no `Origin`) answers an `AppConnectToken` (a device-link token and its expiry). Every refusal is `notFound` (a wrong
   verifier does not burn the code), `429` is `rateLimited`. Redeem the token as any device link: `registerBegin`, then
   `AppAuthenticator.register(options:grant:)`, then `registerFinish`.
@@ -201,6 +201,19 @@ the pure parts; none of it opens a sheet.
   UV flag is set on that basis. `register(options:reason:)` is the ordinary registration and asks first, and so does
   every assertion (sign-in, step-up): every later use of the key asks. There is no flag to pass: no other path can
   skip the prompt, and the tests prove both.
+- **App Attest** (`Sources/HubKit/Attest/`; the contract is APPATTEST.md, on top of app connect). Use it when discovery
+  says `gatekeeper.app_attest` (`appAttest`; a missing key is false). The attestation is bound to the exchange:
+  **`AppAttest.clientData(publicURL:code:verifier:)`** is the UTF-8 of
+  `"mcp-gatekeeper-app-connect-v1\n" + public_url + "\n" + code + "\n" + verifier` (the `public_url` is discovery's,
+  as it states it), and **`clientDataHash`** its SHA-256; a test pins the bytes. **`AppAttester`** is the protocol
+  (`isSupported`, `generateKey()` for Apple's base64 key id, `attestKey(_:clientDataHash:)` for the CBOR object);
+  **`LiveAppAttester`** is `DCAppAttestService`; **`FakeAppAttester`** is the test double. **`attester.attest(publicURL:code:verifier:)`**
+  makes a new key and attests it, and throws `AppAttestError.unsupported` (the device can't; nothing is made) or
+  `.failed` (Apple's service failed: a retry may work). **`AppAttestation(keyID:object:)`** is the result;
+  `exchangeAppConnect` sends `key_id` (base64url of the key id's 32 bytes) and `attestation` (base64url of the object)
+  when given. A refusal is `400 attestation_invalid` (`HubErrorCode.attestationInvalid`); it does not burn the code.
+  `FakeHub`'s `Conditions(appAttest: true)` requires and checks a `FakeAppAttester` object (the key, and the binding to
+  the hub, the code and the verifier) before any code check, and audits `attested_app`.
 - **`FakeHub`**: `Conditions(appConnect: true)` turns it on in discovery. `issueAppConnectGrant(challenge:person:)`
   stands for the page's approval (it answers the code) and `appConnectCallback(scheme:state:code:)` for the page's
   navigation to the app (a code, or nil for «Отмена»), with the hub's origin as `iss`. The exchange accepts a grant once (a wrong verifier, an unknown,

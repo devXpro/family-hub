@@ -47,8 +47,16 @@ struct SignInView: View {
                     .multilineTextAlignment(.center)
             }
             if flow.usesSite {
-                PrimaryButton(title: L.siteButton, symbol: "safari", busy: flow.busy) {
-                    Task { await flow.connectThroughSite() }
+                PrimaryButton(title: flow.footnote == .attestFailed ? L.retry : L.siteButton,
+                              symbol: flow.footnote == .attestFailed ? "arrow.clockwise" : "safari",
+                              busy: flow.busy) {
+                    Task {
+                        if flow.footnote == .attestFailed {
+                            await flow.retryAttestation()
+                        } else {
+                            await flow.connectThroughSite()
+                        }
+                    }
                 }
                 .disabled(flow.footnote == .rateLimited)
             } else {
@@ -86,6 +94,8 @@ struct SignInView: View {
         case .ended: L.loginEnded
         case .noKey: L.noKey
         case .startAgain: L.connectStartAgain
+        case .cannotAttest: L.attestUnsupported
+        case .attestFailed: L.attestFailed
         case .rateLimited: L.error(.rateLimited)
         case .error(let error): L.error(error.code)
         }

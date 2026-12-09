@@ -89,6 +89,11 @@ enum LinkProblem: Equatable {
     case failed(HubError)
     /// App connect did not finish: the code expired, was used, or the callback was not this run's. Start again.
     case startAgain
+    /// The hub wants App Attest and this iPhone can't prove the app is genuine (no support, or the hub refused the
+    /// attestation). Trying again changes nothing.
+    case cannotAttest
+    /// Apple's attestation service failed: `AppConnectFlow.retryAttestation()` tries again, with the same code.
+    case attestFailed
 
     /// The problem of a discovery verdict that is not `ok`, for a hub reached through `origin`.
     init(verdict: DiscoveryVerdict, origin: HubOrigin) {
@@ -159,6 +164,8 @@ final class LinkFlow: Hashable, Identifiable {
     private weak var model: AppModel?
     /// The person said «Продолжить» on the address check, so a retry does not ask again.
     private var confirmed = false
+    /// The app connect run behind the sheet: it keeps the approved code while Apple's attestation can be retried.
+    private var connect: AppConnectFlow?
 
     static let nameLimit = 40
 
@@ -278,7 +285,23 @@ final class LinkFlow: Hashable, Identifiable {
     private func connectThroughSheet(document: DiscoveryDocument, api: any HubAPI) async {
         guard let model else { return }
         let connect = AppConnectFlow(origin: origin, document: document, api: api, model: model)
-        switch await connect.run(joining: .join(hub: origin, token: token)) {
+        self.connect = connect
+        await finish(connect.run(joining: .join(hub: origin, token: token)), model: model)
+    }
+
+    /// «Повторить» on the problem screen: Apple's attestation again with the code the page already gave, else the
+    /// whole check again.
+    func retry() async {
+        guard let model, let connect, phase == .problem(.attestFailed) else {
+            await start(quiet: true)
+            return
+        }
+        phase = .checking
+        await finish(connect.retryAttestation(), model: model)
+    }
+
+    private func finish(_ outcome: AppConnectFlow.Outcome, model: AppModel) {
+        switch outcome {
         case .connected:
             clearPaste()
             model.closeFlow(self)
@@ -398,6 +421,10 @@ final class SignInFlow: Hashable, Identifiable {
         case normal, cancelled, failed, ended, noKey
         /// App connect did not finish (`LinkProblem.startAgain`).
         case startAgain
+        /// This iPhone can't prove the app is genuine (`LinkProblem.cannotAttest`).
+        case cannotAttest
+        /// Apple's attestation service failed: the button says «Повторить» (`retryAttestation()`).
+        case attestFailed
         case rateLimited
         case error(HubError)
     }
@@ -416,6 +443,8 @@ final class SignInFlow: Hashable, Identifiable {
     /// This iPhone holds the app's key for the hub (`AppEnvironment.knownHubs`).
     private(set) var hasKey: Bool
 
+    /// The app connect run of «Войти через сайт хаба»: it keeps the approved code while the attestation can be retried.
+    private var connect: AppConnectFlow?
     private var api: (any HubAPI)?
     private weak var model: AppModel?
 
@@ -509,7 +538,20 @@ final class SignInFlow: Hashable, Identifiable {
         busy = true
         defer { busy = false }
         let connect = AppConnectFlow(origin: origin, document: document, api: api, model: model)
-        switch await connect.run() {
+        self.connect = connect
+        await finish(connect.run(), model: model)
+    }
+
+    /// «Повторить» after Apple's attestation service failed: the same code, a new key.
+    func retryAttestation() async {
+        guard let model, let connect, footnote == .attestFailed, !busy else { return }
+        busy = true
+        defer { busy = false }
+        await finish(connect.retryAttestation(), model: model)
+    }
+
+    private func finish(_ outcome: AppConnectFlow.Outcome, model: AppModel) {
+        switch outcome {
         case .connected:
             footnote = .normal
             hasKey = true
@@ -521,6 +563,8 @@ final class SignInFlow: Hashable, Identifiable {
             case .offline: phase = .problem(problem)
             case .rateLimited(let wait): rateLimited(wait)
             case .failed(let error): footnote = .error(error)
+            case .cannotAttest: footnote = .cannotAttest
+            case .attestFailed: footnote = .attestFailed
             default: footnote = .startAgain
             }
         }

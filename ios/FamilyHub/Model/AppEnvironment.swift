@@ -100,6 +100,8 @@ struct AppEnvironment {
                    _ chooser: @escaping AccountChooser) throws(PasskeyError) -> any PasskeyCeremony
     /// The system sheet that shows a hub's own page for app connect (`ASWebAuthenticationSession`).
     var webSheet: any WebSheet
+    /// Apple's App Attest, which proves to a hub with `app_attest` that this is a genuine copy of the app.
+    var attester: any AppAttester
     /// The hubs whose app keys the iCloud Keychain holds (O1 «Ваши хабы»).
     var knownHubs: () -> [HubOrigin]
     var pasteboard: any PasteboardAccess
@@ -127,6 +129,7 @@ struct AppEnvironment {
                 return AppKeyCeremony(authenticator: authenticator, chooser: chooser)
             },
             webSheet: SystemWebSheet(),
+            attester: LiveAppAttester(),
             // The hubs the iCloud Keychain holds keys for, newest first (no Face ID: the store is only read).
             knownHubs: {
                 var seen = Set<HubOrigin>()

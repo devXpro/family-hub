@@ -238,7 +238,10 @@ link and redeems it with a new key of its own, without a Face ID prompt of its o
 just checked the person's passkey); every later use of the key asks for Face ID. A scanned or pasted `/join` link opens
 the sheet on `/join#t=…&c=…&s=…` instead of O4–O6; O7 for a hub whose key is not on this iPhone opens it on
 `/connect-app#c=…&s=…` («Войти через сайт хаба»). Cancel on the page or closing the sheet goes back quietly; an expired
-or used code (or a callback that is not this attempt's) says `ios.connect.start_again`.
+or used code (or a callback that is not this attempt's) says `ios.connect.start_again`. A hub that says
+`gatekeeper.app_attest` also needs Apple's App Attest at the exchange (APPATTEST.md): an iPhone that can't attest stops
+before the sheet opens («Этот iPhone не может подтвердить подлинность приложения», `ios.attest.unsupported.text`), and a
+failure of Apple's service keeps the approved code and offers «Повторить» (`ios.attest.failed.text`).
 
 A hub without `app_connect` (an older server) keeps the earlier paths: QR codes, paste after
 `familyhub://open?…&kind=…` (O2b), the native screens O4–O6.
@@ -446,6 +449,8 @@ makes a new key and deletes the old one only after the finish succeeded (N "Regi
 | rate-limited (`429`) | red; the button off for `Retry-After` (60 s without one) | `error.rate_limited` |
 | no key for this hub on this iPhone (the key item is gone; a hub without `app_connect`) | red; no ceremony | `ios.login.no_key` |
 | app connect did not finish (the code expired or was used, a foreign callback) | red | `ios.connect.start_again` |
+| the hub asks for App Attest and this iPhone can't prove the app is genuine (or the hub refuses the proof) | red | `ios.attest.unsupported.text` |
+| Apple's App Attest service failed | red; the button becomes «Повторить» (same code, a new key) | `ios.attest.failed.text` |
 | other error | red, its words | `error.<code>` |
 | hub unreachable | G3 | |
 

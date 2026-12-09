@@ -22,6 +22,8 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         public var recovery: Bool
         /// "Connect the app" through the hub's own page in a system sheet is on (`app_connect`); a missing key is off.
         public var appConnect: Bool
+        /// The exchange of app connect needs an App Attest attestation (`app_attest`); a missing key is off.
+        public var appAttest: Bool
 
         enum CodingKeys: String, CodingKey {
             case recovery
@@ -33,10 +35,12 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             case nativeSessions = "native_sessions"
             case deviceLinks = "device_links"
             case appConnect = "app_connect"
+            case appAttest = "app_attest"
         }
 
         public init(nativeLevel: Int, publicURL: String, rpID: String, csrfHeader: String,
-                    sessionScheme: String = "Session", nativeSessions: Bool, deviceLinks: Bool, recovery: Bool, appConnect: Bool = false) {
+                    sessionScheme: String = "Session", nativeSessions: Bool, deviceLinks: Bool, recovery: Bool, appConnect: Bool = false,
+                    appAttest: Bool = false) {
             self.nativeLevel = nativeLevel
             self.publicURL = publicURL
             self.rpID = rpID
@@ -46,6 +50,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             self.deviceLinks = deviceLinks
             self.recovery = recovery
             self.appConnect = appConnect
+            self.appAttest = appAttest
         }
 
         public init(from decoder: Decoder) throws {
@@ -59,6 +64,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
             deviceLinks = try c.decodeIfPresent(Bool.self, forKey: .deviceLinks) ?? false
             recovery = try c.decodeIfPresent(Bool.self, forKey: .recovery) ?? false
             appConnect = try c.decodeIfPresent(Bool.self, forKey: .appConnect) ?? false
+            appAttest = try c.decodeIfPresent(Bool.self, forKey: .appAttest) ?? false
         }
     }
 

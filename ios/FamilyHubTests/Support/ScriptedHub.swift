@@ -8,6 +8,8 @@ actor ScriptedHub: HubAPI {
     let base: FakeHub
     private var failures: [String: [HubError]] = [:]
     private(set) var calls: [String] = []
+    /// The attestation of every `exchangeAppConnect` call, in order (nil for a call without one).
+    private(set) var attestations: [AppAttestation?] = []
 
     init(_ base: FakeHub) {
         self.base = base
@@ -65,10 +67,12 @@ actor ScriptedHub: HubAPI {
         return try await base.registerFinish(credential: credential)
     }
 
-    func exchangeAppConnect(code: String, verifier: String) async throws -> AppConnectToken {
+    func exchangeAppConnect(code: String, verifier: String, attestation: AppAttestation?) async throws
+        -> AppConnectToken {
         intercept("exchangeAppConnect")
+        attestations.append(attestation)
         try check("exchangeAppConnect")
-        return try await base.exchangeAppConnect(code: code, verifier: verifier)
+        return try await base.exchangeAppConnect(code: code, verifier: verifier, attestation: attestation)
     }
 
     func loginBegin() async throws -> WebAuthnOptions {

@@ -20,6 +20,8 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
     case invalidPermission
     /// 404: gone, or out of reach. For a link: "this link is not valid any more".
     case notFound
+    /// 400 at the app-connect exchange: the hub does not accept the app's attestation (App Attest). The code is not burned.
+    case attestationInvalid
     /// 409: already exists, the last passkey, too many pending links; the message says which.
     case conflict
     /// 400: a field is wrong (the message names it), or a ceremony expired.
@@ -53,6 +55,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case "not_found": self = .notFound
         case "conflict": self = .conflict
         case "invalid": self = .invalid
+        case "attestation_invalid": self = .attestationInvalid
         case "rate_limited": self = .rateLimited
         case "upstream": self = .upstream
         case "internal": self = .internal
@@ -74,6 +77,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case .notFound: "not_found"
         case .conflict: "conflict"
         case .invalid: "invalid"
+        case .attestationInvalid: "attestation_invalid"
         case .rateLimited: "rate_limited"
         case .upstream: "upstream"
         case .internal: "internal"
