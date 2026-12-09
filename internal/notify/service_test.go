@@ -99,10 +99,10 @@ func TestRelayKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, k1.Private, k2.Private, "made once, read after")
 	assert.Len(t, k1.CapKey(), 32)
-	assert.NotEqual(t, []byte(k1.Private.Seed()), k1.CapKey(), "the capability key is derived, not the seed")
+	assert.NotEqual(t, k1.Private.Seed(), k1.CapKey(), "the capability key is derived, not the seed")
 	assert.Len(t, k1.Sign([]byte("m")), 64)
 
-	require.NoError(t, os.Chmod(filepath.Join(dir, RelayKeyFile), 0o644))
+	require.NoError(t, os.Chmod(filepath.Join(dir, RelayKeyFile), 0o644)) //nolint:gosec // G302: opened up on purpose
 	_, err = LoadRelayKey(dir, zap.NewNop())
 	require.NoError(t, err)
 	st, err = os.Stat(filepath.Join(dir, RelayKeyFile))
