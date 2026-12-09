@@ -451,6 +451,96 @@
         }
       }
     },
+    "ios.address.continue" : {
+      "comment" : "The hub address screen's main button: checks the address and opens the hub's sign-in. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Continue"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить"
+          }
+        }
+      }
+    },
+    "ios.address.field" : {
+      "comment" : "The hub address screen: the text field's accessibility label (its placeholder is an example address).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hub address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес хаба"
+          }
+        }
+      }
+    },
+    "ios.address.refused" : {
+      "comment" : "The hub address screen, red text under the field when the typed text is not a hub's web address. Keep the example address family.example.com unchanged.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That doesn't look like a hub address. Type it the way you open it in a browser, for example family.example.com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это не похоже на адрес хаба. Введите его так, как открываете в браузере, например family.example.com."
+          }
+        }
+      }
+    },
+    "ios.address.text" : {
+      "comment" : "The hub address screen, under the title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The address you open your hub at in a browser."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес, по которому вы открываете хаб в браузере."
+          }
+        }
+      }
+    },
+    "ios.address.title" : {
+      "comment" : "Title of the screen where the person types their hub's web address (after 'I already have an account').",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your hub's address"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес хаба"
+          }
+        }
+      }
+    },
     "ios.app.too_old.text" : {
       "comment" : "Text under 'Update the app'.",
       "extractionState" : "extracted_with_value",
@@ -519,6 +609,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Назад"
+          }
+        }
+      }
+    },
+    "ios.connect.failed.title" : {
+      "comment" : "Title when connecting the app through the hub's website did not finish (the one-time code expired or was used).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not connected"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не подключено"
+          }
+        }
+      }
+    },
+    "ios.connect.start_again" : {
+      "comment" : "Text when connecting the app through the hub's website did not finish (the one-time code expired, was used, or the answer was not this attempt's).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The connection didn't finish in time. Start again."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение не завершилось вовремя. Начните заново."
           }
         }
       }
@@ -1117,6 +1243,42 @@
         }
       }
     },
+    "ios.login.site" : {
+      "comment" : "The sign-in screen's main button when this iPhone has no key for the hub: opens the hub's own website in a system sheet, where the person signs in with their passkey and confirms connecting the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in through the hub's website"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти через сайт хаба"
+          }
+        }
+      }
+    },
+    "ios.login.site.text" : {
+      "comment" : "The sign-in screen's text under the hub's name when this iPhone has no key for the hub yet (the button opens the hub's website).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub's website opens here. Sign in there with your passkey and confirm, and this iPhone gets its own key for the hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь откроется сайт хаба. Войдите там своим ключом входа и подтвердите подключение, и этот iPhone получит собственный ключ для хаба."
+          }
+        }
+      }
+    },
     "ios.offline.device.text" : {
       "comment" : "Text of the no-internet screen and of an error when the iPhone has no network.",
       "extractionState" : "extracted_with_value",
@@ -1154,7 +1316,7 @@
       }
     },
     "ios.onboarding.passkey.text.app" : {
-      "comment" : "The passkey step's text when the app keeps the key itself (any other hub).",
+      "comment" : "The passkey step's text: the app keeps the sign-in key itself, in the iCloud Keychain.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
@@ -1496,7 +1658,7 @@
       }
     },
     "ios.welcome.signin" : {
-      "comment" : "Welcome screen, plain button: lists the hubs built into the app to sign in to. Also the title of that list.",
+      "comment" : "Welcome screen, plain button for a person who already uses a hub (e.g. on the web): opens the screen where they type the hub's address.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
@@ -2229,24 +2391,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Хаб не принял этот ключ. Попробуйте ещё раз."
-          }
-        }
-      }
-    },
-    "onboarding.passkey.text" : {
-      "comment" : "The passkey step's text when the passkey goes to the Passwords app (a hub built into the app).",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "There's no password. The passkey lives in your iCloud Keychain and shows up on all your devices."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пароля не будет. Ключ хранится в Связке ключей iCloud и сразу появится на ваших устройствах."
           }
         }
       }
