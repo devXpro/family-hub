@@ -1,21 +1,24 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
+import { useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { InstallModule, ServiceDetail, ServiceEnd, ServiceSetup, ServiceStatus } from '@/features/connect/slots'
+import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
 import { readAppLinks } from '@/lib/applinks'
 import { qk, useAlerts } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
+import { registerTabLabels, tabDefs } from '@/lib/tabs'
 import type { AccountModule, AdminModule, FHAccount } from '@/lib/types'
 import type * as AdminRoutesModule from '@/features/admin/routes'
 
 // Family Hub on the gatekeeper's UI package, which owns the routes of docs/DESIGN.md (DESIGN.md §2.2), the shell
 // and the shared screens. Family Hub adds the superadmin's tab and pages, a family's modules as the services of
-// /connect with their status, setup and switch (and «Выйти» of a personal one the viewer can only leave), and the tab
-// badges.
+// /connect with their status, setup and switch (and «Выйти» of a personal one the viewer can only leave), the tab
+// badges, a tab for every module that declares one (DESIGN.md §8.9) and «Уведомления и звонки» on «Семья» (§8.10).
 
 type AdminRoutes = typeof AdminRoutesModule
 
@@ -26,9 +29,19 @@ const admin = (path: string, name: keyof AdminRoutes, handle: PageHandle): Route
   lazy: async () => ({ Component: (await import('@/features/admin/routes'))[name] }),
 })
 
+/** lazyPage loads one of the hub's own pages when it is first opened. */
+const lazyPage = (path: string, handle: PageHandle, load: () => Promise<ComponentType>): RouteObject => ({
+  path,
+  handle,
+  lazy: async () => ({ Component: await load() }),
+})
+
 const tabs: TabDef[] = [...DEFAULT_TABS, { id: 'admin', root: '/admin', icon: ShieldHalf, label: 'tab.admin', superadmin: true }]
 
 const routes: RouteObject[] = [
+  // A module's tab: no `tab` in the handle, so the shell lights the dynamic tab whose root holds the path.
+  lazyPage('tab/:id', { page: 'tab', depth: 0 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleTabPage),
+  lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   admin('admin', 'AdminHome', { page: 'admin', tab: 'admin', depth: 0 }),
   admin('admin/deploy', 'AdminDeploy', { page: 'admin/deploy', tab: 'admin', depth: 1 }),
   admin('admin/modules/:id', 'AdminModule', { page: 'admin/module', tab: 'admin', depth: 1 }),
@@ -74,6 +87,17 @@ function useBadges(me: Me) {
   }
 }
 
+/** useModuleTabs is a tab for every module that is on for the family and declares one, with its label in the language
+ * the person reads (the manifest's, else English), in the order of the account's modules. */
+function useModuleTabs(): TabDef[] {
+  const modules = useAccount<FHAccount>().data?.modules
+  const lang = useLang()
+  return useMemo(() => {
+    registerTabLabels(modules ?? [], lang)
+    return tabDefs(modules)
+  }, [modules, lang])
+}
+
 export function App() {
   return (
     <GatekeeperApp
@@ -82,6 +106,8 @@ export function App() {
       resources={(a) => serviceCards(a as FHAccount)}
       ResourceTile={ModuleTile}
       useBadges={useBadges}
+      useTabs={useModuleTabs}
+      AccountSection={NotifySection}
       connect={connect}
       setupDoneTo="/admin"
       {...(appLinks && { appLinks })}

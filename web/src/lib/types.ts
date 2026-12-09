@@ -4,6 +4,7 @@
 // struct sends may be null.
 
 import type { Account } from '@devxpro/mcp-gatekeeper-ui'
+import type { ModuleTab } from './tabs'
 
 // ---------------------------------------------------------------- account
 
@@ -30,6 +31,8 @@ export interface AccountModule {
   setup_steps?: SetupStep[] | null
   /** the manifest's texts for the module's setup error codes: code → language → text */
   setup_errors?: Record<string, Record<string, string>> | null
+  /** the manifest's tab (label per language and icon), only when the module declares one (lib/tabs.ts) */
+  tab?: ModuleTab
 }
 
 /**
@@ -158,6 +161,9 @@ export interface Manifest {
   setup_steps?: SetupStep[] | null
   setup_errors?: Record<string, Record<string, string>> | null
   person_delete?: boolean
+  /** the kinds of pushes the module sends: alert, call */
+  notify?: ('alert' | 'call')[] | null
+  tab?: ModuleTab | null
   secrets?: string[] | null
   limits?: { memory?: string; cpus?: number; pids?: number }
 }

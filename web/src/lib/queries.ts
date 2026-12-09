@@ -5,6 +5,8 @@
 import { api, qk as gatekeeperKeys, seg } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { jobDone } from './status'
+import type { NotifyState } from './notify'
+import { refreshMs, type TabDocument } from './tabs'
 import type { AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
 export const qk = {
@@ -20,6 +22,8 @@ export const qk = {
   job: (id: string) => ['job', id] as const,
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
   icons: ['icons'] as const,
+  notify: ['me', 'notify'] as const,
+  tab: (id: string) => ['tab', id] as const,
 }
 
 export function useSetup(id: string, enabled = true) {
@@ -90,5 +94,23 @@ export function usePlan(repo: string, ref: string, enabled: boolean) {
     enabled,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  })
+}
+
+/** useNotify is the viewer's switches and devices (GET /api/me/notify); it also says whether the hub can send pushes. */
+export function useNotify() {
+  return useQuery({ queryKey: qk.notify, queryFn: () => api.get<NotifyState>('/me/notify') })
+}
+
+/**
+ * useModuleTab is a module's tab document in the language the person reads. It loads again on focus and every
+ * refresh_after seconds of the document while it is on screen (a hidden page does not poll).
+ */
+export function useModuleTab(id: string, lang: string) {
+  return useQuery({
+    queryKey: [...qk.tab(id), lang],
+    queryFn: () => api.get<TabDocument>(`/account/modules/${seg(id)}/tab`, { query: { lang } }),
+    staleTime: 0,
+    refetchInterval: (q) => refreshMs(q.state.data),
   })
 }
