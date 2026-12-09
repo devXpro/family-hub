@@ -76,7 +76,7 @@ type Config struct {
 	// AppName is the app's name in the web's "paste the link into <name>" hint, 1 to 40 characters without / : @ < >.
 	AppName string `env:"APP_NAME"`
 
-	// PushRelay is the push relay's base URL, or "off" (docs/PUSH.md, "Configuration"); AppBundles are the
+	// PushRelay is the push relay's origin (no path), or "off" (docs/PUSH.md, "Configuration"); AppBundles are the
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
 	PushRelay  string `env:"PUSH_RELAY" envDefault:"https://push.devxpro.net"`
 	AppBundles string `env:"APP_BUNDLES" envDefault:"ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"`

@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -132,13 +133,21 @@ type Result struct {
 type Store interface {
 	// PutDevice inserts or replaces the device d.ID.
 	PutDevice(ctx context.Context, d Device) error
+	// AddDevice inserts the new device d unless its person has limit devices or more: ErrTooManyDevices then, also
+	// when requests in parallel race for the last place; core.ErrConflict when the id is taken.
+	AddDevice(ctx context.Context, d Device, limit int) error
 	GetDevice(ctx context.Context, id string) (Device, error)
 	// ListDevices returns person p's devices, the oldest first.
 	ListDevices(ctx context.Context, p core.PersonID) ([]Device, error)
 	// DeleteDevice deletes a device; a missing one is core.ErrNotFound.
 	DeleteDevice(ctx context.Context, id string) error
-	// DeleteDevicesWithToken deletes every device but except whose VoIP or alert token is token, and returns their ids.
-	DeleteDevicesWithToken(ctx context.Context, token, except string) ([]string, error)
+	// BoundDevices returns every device that remembers a passkey, with its ID, Account, Person and CredentialID only.
+	BoundDevices(ctx context.Context) ([]Device, error)
+	// DevicesWithToken returns every device of the hub whose VoIP or alert token is token.
+	DevicesWithToken(ctx context.Context, token string) ([]Device, error)
+	// ClearToken clears the VoIP token and the alert token of device id that are token; a missing one is not an
+	// error.
+	ClearToken(ctx context.Context, id, token string) error
 	// TouchDevice sets a device's LastUsedAt; a missing one is not an error.
 	TouchDevice(ctx context.Context, id string, at time.Time) error
 	// ClearAlertToken drops a device's alert token; a missing one is not an error.
@@ -155,10 +164,16 @@ type Store interface {
 	// UpdateItem replaces the item it.ID if its stored Version is it.Version, and stores Version+1; another version, or
 	// an item that is gone, is core.ErrConflict.
 	UpdateItem(ctx context.Context, it Item) error
-	// ListDue returns at most limit items that are not done and whose NextAt is not after now, the oldest NextAt first.
-	ListDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
-	// ListResultsDue returns at most limit items whose result is pending and due at now, the oldest first.
-	ListResultsDue(ctx context.Context, now time.Time, limit int) ([]Item, error)
+	// DueModules returns the modules (and "" for the hub's own tests) that have items not done whose NextAt is not
+	// after now.
+	DueModules(ctx context.Context, now time.Time) ([]core.ModuleID, error)
+	// ListDue returns at most limit items of module m ("": the tests) that are not done and whose NextAt is not after
+	// now, the oldest NextAt first.
+	ListDue(ctx context.Context, m core.ModuleID, now time.Time, limit int) ([]Item, error)
+	// ListResultsDue returns at most limit items of module m whose result is pending and due at now, the oldest first.
+	ListResultsDue(ctx context.Context, m core.ModuleID, now time.Time, limit int) ([]Item, error)
+	// CountOpen counts the items of module m that are not done, up to limit.
+	CountOpen(ctx context.Context, m core.ModuleID, limit int) (int, error)
 	// ListOpen returns the items of person p of account a that are not done.
 	ListOpen(ctx context.Context, a core.AccountID, p core.PersonID) ([]Item, error)
 	// PurgeCaps forgets the capabilities of the calls whose CapsUntil is before now.
@@ -171,3 +186,6 @@ type Store interface {
 	// ModuleIDs returns the modules the store holds items or switches of.
 	ModuleIDs(ctx context.Context) ([]core.ModuleID, error)
 }
+
+// ErrTooManyDevices is AddDevice's refusal: the person has the most devices allowed.
+var ErrTooManyDevices = errors.New("notify: the person has too many devices")

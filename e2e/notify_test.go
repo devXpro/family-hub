@@ -97,9 +97,20 @@ type fakeRelay struct {
 	t    *testing.T
 	mu   sync.Mutex
 	sent []pushrelay.SendRequest
+	// infoReads counts the hub's GET /v1/info.
+	infoReads int
 }
 
 func (r *fakeRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.Method == http.MethodGet && req.URL.Path == pushrelay.InfoPath {
+		r.mu.Lock()
+		r.infoReads++
+		r.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(pushrelay.Info{Version: "test", Topics: []string{ringBundle, ringBundle + ".voip"},
+			Envs: []string{pushrelay.EnvProduction}})
+		return
+	}
 	body, _ := io.ReadAll(req.Body)
 	_, err := pushrelay.Verify(req.Header.Get("Authorization"), req.Method, req.URL.Path, body, time.Now())
 	if !assert.NoError(r.t, err) || req.URL.Path != pushrelay.SendPath {
@@ -196,8 +207,14 @@ func TestEndToEndNotify(t *testing.T) {
 	voip, alert := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
 	h.secret(voip)
 	h.secret(alert)
+	// A development build (sandbox) is refused: the relay serves production only.
 	code, raw = phone.do(http.MethodPut, "/api/me/devices/"+deviceID, map[string]any{"platform": "ios",
 		"bundle": ringBundle, "env": "sandbox", "voip_token": voip, "alert_token": alert,
+		"seal_key": base64.StdEncoding.EncodeToString(sealKey), "name": "iPhone"})
+	require.Equal(t, http.StatusConflict, code, "%s", raw)
+	assert.Contains(t, string(raw), `"error":"env_unsupported"`)
+	code, raw = phone.do(http.MethodPut, "/api/me/devices/"+deviceID, map[string]any{"platform": "ios",
+		"bundle": ringBundle, "env": "production", "voip_token": voip, "alert_token": alert,
 		"seal_key": base64.StdEncoding.EncodeToString(sealKey), "name": "iPhone"})
 	require.Equal(t, http.StatusCreated, code, "%s", raw)
 	var reg struct {
@@ -233,7 +250,12 @@ func TestEndToEndNotify(t *testing.T) {
 	assert.Equal(t, voip, push.Token)
 	assert.Equal(t, pushrelay.PushVoIP, push.PushType)
 	assert.Equal(t, ringBundle+".voip", push.Topic)
-	assert.Equal(t, pushrelay.EnvSandbox, push.Env)
+	assert.Equal(t, pushrelay.EnvProduction, push.Env)
+	assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, push.ID, "an apns-id per push")
+	assert.Empty(t, push.CollapseID, "a call has no collapse id")
+	relay.mu.Lock()
+	assert.Positive(t, relay.infoReads, "the hub read the relay's environments")
+	relay.mu.Unlock()
 	assert.NotContains(t, string(push.Payload), marker, "the relay never sees the text")
 	var outer struct {
 		R string `json:"r"`

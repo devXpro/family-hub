@@ -22,8 +22,11 @@ const (
 	maxOutboxBytes = 1 << 20
 	// outboxSlack is how much longer than its wait an outbox request may take.
 	outboxSlack = 10 * time.Second
-	// notifyTimeout bounds an acknowledgement or a result.
-	notifyTimeout = 15 * time.Second
+	// ackTimeout bounds an acknowledgement.
+	ackTimeout = 15 * time.Second
+	// resultTimeout bounds a result: a module that answers slowly delays only its own results (internal/notify runs
+	// a results loop per module), and the hub tries again later.
+	resultTimeout = 5 * time.Second
 )
 
 // Outbox is GET /hub/v1/outbox?wait=<wait> of module m (scope outbox, clt hub, no account or person). An answer
@@ -54,7 +57,7 @@ func (c *Caller) OutboxAck(ctx context.Context, m core.ModuleID, ids []string) e
 		return fmt.Errorf("gateway: encode the acknowledgement: %w", err)
 	}
 	return c.callLimit(ctx, zapcore.DebugLevel, m, subject{}, contract.ScopeOutbox, http.MethodPost,
-		contract.PathOutboxAck, body, notifyTimeout, 0, nil)
+		contract.PathOutboxAck, body, ackTimeout, 0, nil)
 }
 
 // NotifyResult is POST /hub/v1/notify/result of module m (scope notify), with the identity of person p of account a:
@@ -69,5 +72,5 @@ func (c *Caller) NotifyResult(ctx context.Context, m core.ModuleID, a core.Accou
 		return fmt.Errorf("gateway: encode the result: %w", err)
 	}
 	return c.callLimit(ctx, zapcore.DebugLevel, m, subject{person: p, account: a}, contract.ScopeNotify,
-		http.MethodPost, contract.PathNotifyResult, body, notifyTimeout, 0, nil)
+		http.MethodPost, contract.PathNotifyResult, body, resultTimeout, 0, nil)
 }

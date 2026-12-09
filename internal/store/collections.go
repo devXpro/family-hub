@@ -29,13 +29,20 @@ func collections() map[string][]mongo.IndexModel {
 		// person_setups came after the first migration; ensureCollections makes it on a database that lacks it.
 		colPersonSetups: {asc("account_id"), asc("module_id"), asc("person_id")},
 		// The notification service's (notify.go), also made on a database that lacks them.
-		colNotifyDevices:  {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token")},
+		colNotifyDevices: {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token"),
+			// A person's devices hold distinct slots, so parallel registrations cannot pass the limit.
+			{Keys: bson.D{{Key: "person_id", Value: 1}, {Key: "slot", Value: 1}}, Options: options.Index().
+				SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "slot", Value: bson.D{{Key: "$exists", Value: true}}}})}},
 		colNotifySwitches: {asc("account_id"), asc("person_id"), asc("module_id")},
 		colNotifyItems: {
 			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "item_id", Value: 1}},
 				Options: options.Index().SetUnique(true)},
 			{Keys: bson.D{{Key: "state", Value: 1}, {Key: "next_at", Value: 1}}},
 			{Keys: bson.D{{Key: "result_pending", Value: 1}, {Key: "result_next_at", Value: 1}}},
+			// Per module: the due items, the open ones and the due results, so no module waits behind another.
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "state", Value: 1}, {Key: "next_at", Value: 1}}},
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "result_pending", Value: 1},
+				{Key: "result_next_at", Value: 1}}},
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,7 +21,6 @@ import (
 )
 
 const (
-	relayPause  = 10 * time.Minute // the relay refused the hub's pushes: nothing is sent for this long
 	callGrace   = 15 * time.Second // a call ends missed this long after it stops ringing
 	capsKeep    = time.Hour        // the capabilities of a call are kept this long after it ends
 	roundLease  = time.Minute      // a round that dies in the middle is tried again after this
@@ -39,8 +39,9 @@ var droppingReasons = []string{"BadDeviceToken", "DeviceTokenNotForTopic"}
 // outcome is what became of one push.
 type outcome struct {
 	status     string        // TargetSent, TargetPending, TargetDropped or TargetFailed
-	retryAfter time.Duration // the relay's Retry-After
-	pause      bool          // the relay refuses the hub's pushes
+	retryAfter time.Duration // the relay's Retry-After, or the rest of a pause
+	pause      bool          // the relay refuses the hub's pushes of env (Apple refuses its key)
+	env        string        // the device's environment
 }
 
 // Deliver runs one round of item id when it is due: the checks and the devices at the first round, then a push to
@@ -59,7 +60,8 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	if it.State == StateDone || it.NextAt.After(now) {
 		return nil
 	}
-	if len(it.Targets) == 0 {
+	first := len(it.Targets) == 0
+	if first {
 		done, err := s.start(ctx, &it, now)
 		if err != nil {
 			return err
@@ -74,10 +76,20 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			sendable = append(sendable, i)
 		}
 	}
-	until, paused := s.paused(now)
-	if len(sendable) == 0 || paused {
-		s.settle(&it, now, until)
+	if len(sendable) == 0 {
+		s.settle(&it, now, now)
 		return s.save(ctx, it)
+	}
+	if !first && !it.Test {
+		// A later round that sends again: the switches, the module and the membership are checked again (SR1-19).
+		res, err := s.checks(ctx, it, now, false)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			s.finish(&it, *res, now)
+			return s.save(ctx, it)
+		}
 	}
 
 	// Claim the round: the capabilities first (a device may answer as soon as it rings), and a lease.
@@ -120,12 +132,9 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	retryAt := now.Add(backoff(it.Attempts))
 	for _, o := range outcomes {
 		if o.pause {
-			s.pause(now)
+			s.pause(o.env, now)
 		}
 		retryAt = laterOf(retryAt, now.Add(o.retryAfter))
-	}
-	if until, paused := s.paused(now); paused {
-		retryAt = laterOf(retryAt, until)
 	}
 	return s.merge(ctx, it.ID, outcomes, retryAt)
 }
@@ -140,6 +149,14 @@ func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool
 		if res != nil {
 			s.finish(it, *res, now)
 			return true, nil
+		}
+		if it.Urgent && it.Kind == contract.NotifyAlert {
+			key := string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module)
+			if ok, _ := s.urgent.allow(now, []string{key}, []int{limitUrgent}); !ok {
+				it.Urgent = false // too many urgent alerts this hour: an ordinary one (SR1-22)
+				s.log.Info("notify: an urgent alert goes as an ordinary one: the module sent too many this hour",
+					zap.String("notification", it.ID), zap.String("module", string(it.Module)))
+			}
 		}
 	}
 	targets, err := s.targets(ctx, *it)
@@ -160,6 +177,26 @@ func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool
 // admit is the checks of docs/CONTRACT.md, "Notifications", in their order, and the refusal or the final result of
 // the first that fails; nil admits the item. The limits count only an item that passed every other check.
 func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, error) {
+	if res, err := s.checks(ctx, it, now, true); res != nil || err != nil {
+		return res, err
+	}
+	perPerson := limitAlertsPerson
+	if it.Kind == contract.NotifyCall {
+		perPerson = limitCallsPerson
+	}
+	keys := []string{"p|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module) + "|" + it.Kind,
+		"m|" + string(it.Module)}
+	if ok, _ := s.limits.allow(now, keys, []int{perPerson, limitModule}); !ok {
+		return &Result{State: contract.ResultRefused, Reason: contract.RefusedRateLimited}, nil
+	}
+	return nil, nil
+}
+
+// checks are admit's checks but the limits: the kind is declared, the module is switched on for the account and
+// visible to it, the person is an active member of the account, the item has not expired (first round only: later,
+// an alert fails at its deadline and a call rings to its end), and the person's switch is on. Every round that sends
+// runs them (SR1-19), so a switch turned off, a module switched off or hidden, or a person who left stops a retry.
+func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool) (*Result, error) {
 	refused := func(reason string) *Result {
 		return &Result{State: contract.ResultRefused, Reason: reason}
 	}
@@ -187,7 +224,7 @@ func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, e
 	if err != nil || p.AccountID != it.Account || !p.Active(now) {
 		return refused(contract.RefusedPerson), nil
 	}
-	if !now.Before(it.ExpiresAt) {
+	if first && !now.Before(it.ExpiresAt) {
 		return &Result{State: contract.ResultExpired}, nil
 	}
 	sw, err := s.switchOf(ctx, it.Account, it.Person, it.Module)
@@ -196,15 +233,6 @@ func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, e
 	}
 	if !switchOn(sw, it.Kind) {
 		return &Result{State: contract.ResultOff}, nil
-	}
-	perPerson := limitAlertsPerson
-	if it.Kind == contract.NotifyCall {
-		perPerson = limitCallsPerson
-	}
-	keys := []string{"p|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module) + "|" + it.Kind,
-		"m|" + string(it.Module)}
-	if ok, _ := s.limits.allow(now, keys, []int{perPerson, limitModule}); !ok {
-		return refused(contract.RefusedRateLimited), nil
 	}
 	return nil, nil
 }
@@ -300,12 +328,21 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		log.Warn("notify: no push relay client is wired")
 		return outcome{status: TargetPending}
 	}
+	if until, paused := s.paused(d.Env, now); paused {
+		return outcome{status: TargetPending, retryAfter: until.Sub(now), env: d.Env}
+	}
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	ans, err := s.Relay.Send(sctx, pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic,
-		Priority: priorityNow, Expiration: expiration.Unix(), Payload: payload})
+	req := pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic, Priority: priorityNow,
+		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
+	if it.Call == nil {
+		req.CollapseID = it.ID // a second push of the same alert replaces the first on the device
+	}
+	ans, err := s.Relay.Send(sctx, req)
 	if err != nil {
-		return s.refused(log, err)
+		o := s.refused(log, err)
+		o.env = d.Env
+		return o
 	}
 	switch {
 	case ans.Status == 200:
@@ -346,6 +383,11 @@ func (s *Service) refused(log *zap.Logger, err error) outcome {
 		// Most likely the hub's clock: it may be right again soon.
 		log.Error("notify: the push relay refuses the hub's signature; check the hub's clock")
 		return outcome{status: TargetPending}
+	case code == pushrelay.RefusedEnv || code == pushrelay.RefusedTopic:
+		// About this device only (a development build, an app the relay does not serve): never a pause.
+		log.Warn("notify: the push relay does not serve the device's environment or topic; it gets no pushes",
+			zap.String("code", code))
+		return outcome{status: TargetFailed}
 	case code == "" || r.Status >= http.StatusInternalServerError:
 		// Not the relay's own answer (a proxy's page), or a server error: tried again while the item lives.
 		log.Warn("notify: the push relay's address answers with an error", zap.Int("status", r.Status))
@@ -387,12 +429,14 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	if it.Call != nil {
 		p.T0, p.Exp = it.Call.T0.UnixMilli(), it.Call.Exp.UnixMilli()
 		p.Cap, p.API = s.capFor(it.ID, t.Device), s.Site.PublicURL+PublicPrefix
+	} else {
+		p.T0 = it.TakenAt.UnixMilli() // an alert: when the hub took it, the same in every push of it
 	}
 	return p
 }
 
-// capFor is the capability of device for call id: HMAC under the relay key's capability key, base64url without
-// padding, so the same push sent again carries the same one. Only its sha256 is stored.
+// capFor is the capability of device for call id: an HMAC under the hub's key of capabilities (CapKeyFile), in
+// base64url without padding, so the same push sent again carries the same one. Only its sha256 is stored.
 func (s *Service) capFor(id, device string) string {
 	m := hmac.New(sha256.New, s.capKey)
 	m.Write([]byte(id + "|" + device))
@@ -485,7 +529,7 @@ func (s *Service) finish(it *Item, r Result, now time.Time) {
 	}
 	it.Title, it.Subtitle, it.Body, it.Speech, it.URL = "", "", "", "", ""
 	if !it.Test {
-		kick(s.results)
+		s.kickResults(it.Module)
 	}
 }
 
@@ -546,4 +590,15 @@ func laterOf(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// apnsID is the apns-id of the push of notification id to device: a UUID (version 8, RFC 9562) made of the SHA-256
+// of both, so a push sent again carries the same one.
+func apnsID(id, device string) string {
+	sum := sha256.Sum256([]byte("family hub apns-id v1|" + id + "|" + device))
+	b := sum[:16]
+	b[6] = b[6]&0x0f | 0x80
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }

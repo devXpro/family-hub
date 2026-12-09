@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -50,21 +51,100 @@ type notifyDeviceDoc struct {
 	CredentialID []byte    `bson:"credential_id,omitempty"`
 	CreatedAt    time.Time `bson:"created_at"`
 	LastUsedAt   time.Time `bson:"last_used_at"`
+	// Slot is the device's place among its person's, 1 to the limit, unique per person (AddDevice); 0 (left out): a
+	// device PutDevice inserted.
+	Slot int `bson:"slot,omitempty"`
 }
 
-// PutDevice inserts or replaces the device; its seal key is stored sealed with the settings key only.
-func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
+// deviceDoc is the document of d without its slot; its seal key is sealed with the settings key.
+func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 	if n.s.key == nil {
-		return errors.New("store: no settings key to seal a device's key")
+		return notifyDeviceDoc{}, errors.New("store: no settings key to seal a device's key")
 	}
 	sealed, err := n.s.key.sealFor(sealKeyAAD+d.ID, string(d.SealKey))
 	if err != nil {
+		return notifyDeviceDoc{}, err
+	}
+	return notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
+		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
+		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
+		LastUsedAt: d.LastUsedAt}, nil
+}
+
+// PutDevice inserts or replaces the device; its seal key is stored sealed with the settings key only. A device's
+// slot (AddDevice) stays as it is.
+func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
+	doc, err := n.deviceDoc(d)
+	if err != nil {
 		return err
 	}
-	return n.s.c(colNotifyDevices).upsert(ctx, d.ID, notifyDeviceDoc{ID: d.ID, Account: string(d.Account),
-		Person: string(d.Person), Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken,
-		AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash,
-		CredentialID: d.CredentialID, CreatedAt: d.CreatedAt, LastUsedAt: d.LastUsedAt})
+	c := n.s.c(colNotifyDevices)
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return c.wrap("put", err)
+	}
+	var set bson.D
+	if err := bson.Unmarshal(raw, &set); err != nil {
+		return c.wrap("put", err)
+	}
+	set = slices.DeleteFunc(set, func(e bson.E) bool { return e.Key == "_id" })
+	// Fields that are empty are left out of the document; unset them so that a replace is a replace.
+	var unset bson.D
+	for _, f := range []string{"credential_id"} {
+		if !slices.ContainsFunc(set, func(e bson.E) bool { return e.Key == f }) {
+			unset = append(unset, bson.E{Key: f, Value: ""})
+		}
+	}
+	update := bson.D{{Key: "$set", Value: set}}
+	if len(unset) > 0 {
+		update = append(update, bson.E{Key: "$unset", Value: unset})
+	}
+	if _, err := c.c.UpdateOne(ctx, idIs(d.ID), update, options.UpdateOne().SetUpsert(true)); err != nil {
+		return c.wrap("put", err)
+	}
+	return nil
+}
+
+// AddDevice inserts a new device into one of its person's free slots (1 to limit). The unique index on
+// (person_id, slot) lets one of two parallel registrations for the last slot through only: the other one looks again
+// and finds none free.
+func (n notifyStore) AddDevice(ctx context.Context, d notify.Device, limit int) error {
+	doc, err := n.deviceDoc(d)
+	if err != nil {
+		return err
+	}
+	c := n.s.c(colNotifyDevices)
+	for range limit + 1 {
+		held, err := findAll[struct {
+			Slot int `bson:"slot"`
+		}](ctx, c, kv("person_id", string(d.Person)), nil)
+		if err != nil {
+			return err
+		}
+		if len(held) >= limit {
+			return notify.ErrTooManyDevices
+		}
+		taken := map[int]bool{}
+		for _, h := range held {
+			taken[h.Slot] = true
+		}
+		slot := 1
+		for taken[slot] {
+			slot++
+		}
+		doc.Slot = slot
+		_, err = c.c.InsertOne(ctx, doc)
+		if err == nil {
+			return nil
+		}
+		if !mongo.IsDuplicateKeyError(err) {
+			return c.wrap("add", err)
+		}
+		if _, gerr := findOne[notifyDeviceDoc](ctx, c, idIs(d.ID)); gerr == nil {
+			return c.wrap("add", core.ErrConflict)
+		}
+	}
+	return notify.ErrTooManyDevices
 }
 
 // device is the stored device; a seal key that does not open (a new settings key) is nil.
@@ -106,23 +186,48 @@ func (n notifyStore) DeleteDevice(ctx context.Context, id string) error {
 	return n.s.c(colNotifyDevices).deleteOne(ctx, idIs(id))
 }
 
-func (n notifyStore) DeleteDevicesWithToken(ctx context.Context, token, except string) ([]string, error) {
-	c := n.s.c(colNotifyDevices)
-	filter := bson.D{
-		{Key: "_id", Value: bson.D{{Key: "$ne", Value: except}}},
-		{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}},
-	}
+func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) {
 	docs, err := findAll[struct {
-		ID string `bson:"_id"`
-	}](ctx, c, filter, nil)
-	if err != nil || len(docs) == 0 {
+		ID           string `bson:"_id"`
+		Account      string `bson:"account_id"`
+		Person       string `bson:"person_id"`
+		CredentialID []byte `bson:"credential_id"`
+	}](ctx, n.s.c(colNotifyDevices), kv("credential_id", bson.D{{Key: "$exists", Value: true}}), idIs(1))
+	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, len(docs))
-	for i, d := range docs {
-		ids[i] = d.ID
+	out := make([]notify.Device, 0, len(docs))
+	for _, d := range docs {
+		if len(d.CredentialID) > 0 {
+			out = append(out, notify.Device{ID: d.ID, Account: core.AccountID(d.Account),
+				Person: core.PersonID(d.Person), CredentialID: d.CredentialID})
+		}
 	}
-	return ids, c.deleteMany(ctx, bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: ids}}}})
+	return out, nil
+}
+
+func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]notify.Device, error) {
+	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices),
+		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}}}, idIs(1))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]notify.Device, len(docs))
+	for i, d := range docs {
+		out[i] = n.device(d)
+	}
+	return out, nil
+}
+
+func (n notifyStore) ClearToken(ctx context.Context, id, token string) error {
+	c := n.s.c(colNotifyDevices)
+	for _, field := range []string{"voip_token", "alert_token"} {
+		if err := c.updateMany(ctx, bson.D{{Key: "_id", Value: id}, {Key: field, Value: token}},
+			bson.D{{Key: "$set", Value: kv(field, "")}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (n notifyStore) TouchDevice(ctx context.Context, id string, at time.Time) error {
@@ -319,18 +424,49 @@ func (n notifyStore) listItems(ctx context.Context, filter, sort bson.D, limit i
 	return out, nil
 }
 
-func (n notifyStore) ListDue(ctx context.Context, now time.Time, limit int) ([]notify.Item, error) {
+func (n notifyStore) DueModules(ctx context.Context, now time.Time) ([]core.ModuleID, error) {
+	c := n.s.c(colNotifyItems)
+	var ids []string
+	if err := c.c.Distinct(ctx, "module_id", bson.D{
+		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
+		{Key: "next_at", Value: bson.D{{Key: "$lte", Value: now}}},
+	}).Decode(&ids); err != nil {
+		return nil, c.wrap("distinct", err)
+	}
+	out := make([]core.ModuleID, len(ids))
+	for i, id := range ids {
+		out[i] = core.ModuleID(id)
+	}
+	return out, nil
+}
+
+func (n notifyStore) ListDue(ctx context.Context, m core.ModuleID, now time.Time, limit int) ([]notify.Item, error) {
 	return n.listItems(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
 		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
 		{Key: "next_at", Value: bson.D{{Key: "$lte", Value: now}}},
 	}, bson.D{{Key: "next_at", Value: 1}, {Key: "_id", Value: 1}}, limit)
 }
 
-func (n notifyStore) ListResultsDue(ctx context.Context, now time.Time, limit int) ([]notify.Item, error) {
+func (n notifyStore) ListResultsDue(ctx context.Context, m core.ModuleID, now time.Time,
+	limit int) ([]notify.Item, error) {
 	return n.listItems(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
 		{Key: "result_pending", Value: true},
 		{Key: "result_next_at", Value: bson.D{{Key: "$lte", Value: now}}},
 	}, bson.D{{Key: "result_next_at", Value: 1}, {Key: "_id", Value: 1}}, limit)
+}
+
+func (n notifyStore) CountOpen(ctx context.Context, m core.ModuleID, limit int) (int, error) {
+	c := n.s.c(colNotifyItems)
+	count, err := c.c.CountDocuments(ctx, bson.D{
+		{Key: "module_id", Value: string(m)},
+		{Key: "state", Value: bson.D{{Key: "$in", Value: openStates}}},
+	}, options.Count().SetLimit(int64(limit)))
+	if err != nil {
+		return 0, c.wrap("count", err)
+	}
+	return int(count), nil
 }
 
 func (n notifyStore) ListOpen(ctx context.Context, a core.AccountID, p core.PersonID) ([]notify.Item, error) {

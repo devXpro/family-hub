@@ -24,12 +24,18 @@ Contents: [configuration](#configuration) · [devices](#devices) · [switches](#
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's base URL; `off` turns pushes off (every outbox item ends `refused`/`disabled`, registering a device and a test answer 409 `push_off` while listing, switching and deleting devices still work, discovery says `"push": false`). |
+| `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's origin, without a path, query or credentials (a path is refused at the start: requests are signed over the relay's own paths); `off` turns pushes off (every outbox item ends `refused`/`disabled`, registering a device and a test answer 409 `push_off` while listing, switching and deleting devices still work, discovery says `"push": false`). |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | `platform:bundle` pairs whose devices may register. |
 
 The hub signs its requests to the relay with an Ed25519 key of its own, made at the first start and kept in the data
 directory (`data/hub/keys/push-relay.key`, 0600); it is never the key the hub signs module identities with. The relay keeps
-no state about hubs, so a new key changes nothing but the hub's rate-limit bucket.
+no state about hubs, so a new key changes nothing but the hub's rate-limit bucket. The call capabilities are made with
+another key, `data/hub/keys/call-cap.key` (32 random bytes, 0600, made at the first start): the key that identifies
+the hub to the relay cannot make one. A new `call-cap.key` ends only the calls ringing at that moment.
+
+The hub reads the relay's `GET /v1/info` at the start and every 10 minutes, and keeps the last good answer: the
+environments it lists (`envs`) are the ones devices may register for. Until the relay has answered, and for a relay
+that lists none, that is `production` alone.
 
 The discovery document (`GET /.well-known/family-hub`) gains `"push": true` when the hub can send; the app offers
 notifications and calls only then.
@@ -61,7 +67,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 |---|---|
 | `platform` | `ios` or `watchos` |
 | `bundle` | the bundle `FH_APP_BUNDLES` names for the platform |
-| `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build) |
+| `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build); only an environment the relay serves (its `/v1/info`), else 409 `env_unsupported` |
 | `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device |
 | `alert_token` | `ios` only, optional, hex of 16–100 bytes: the notification token. Required for alerts |
 | `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
@@ -72,12 +78,19 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
   its sha256 and shows it this once.
 - **200** `{"device": Device}` for a device of the same person: every field given replaces the stored one.
-- **409** `device_taken`: the id belongs to another person. **409** `too_many_devices`: the person has 8. **409**
-  `push_off`: the hub sends no pushes. **400** `invalid`.
+- **409** `device_taken`: the id belongs to another person. **409** `too_many_devices`: the person has 8 (also when
+  registrations race in parallel: each device holds one of its person's 8 places). **409** `env_unsupported`: the
+  relay does not serve `env` (a development build on a relay whose key is for production); the message says which
+  environments it serves. An update that does not name `env` is never refused for it. **409** `push_off`: the hub
+  sends no pushes. **400** `invalid`.
 - The device remembers **the passkey the session signed in with**, and lives as long as it does: see
   [lifecycle](#lifecycle). An app registers its watch with its own session: the watch's entry is bound to the phone's
   passkey.
-- A device whose `voip_token` or `alert_token` another device of the hub already has replaces that one (a reinstall).
+- A token belongs to one install of the app. When a device registers (or [updates](#the-devices-own-updates)) a
+  `voip_token` or `alert_token` that another device of the hub holds: a device of **the same person** is its reinstall
+  and is deleted; on **another person's** device only that token is cleared (that device gets no pushes of that kind
+  until its app registers its token again), and the hub logs both device ids. A token never deletes a stranger's
+  device.
 
 `Device`, as every device API answers it:
 
@@ -94,7 +107,9 @@ Any session of the person, the browser's too (the web lists and switches devices
 
 - `GET` → `{"devices": [Device, …]}`: the viewer's own devices on this hub.
 - `PATCH` `{"ring": false}` → 200 `{"device": Device}`.
-- `DELETE` → 204. The app deletes its devices (the watch's too) when it signs out of the hub.
+- `DELETE` → 204. The app deletes its devices (the watch's too) when it signs out of the hub. A device deleted on the
+  web while its app still has a session registers again the next time the app starts: to cut a phone off, delete its
+  passkey (see [lifecycle](#lifecycle)).
 
 ### `POST /api/me/devices/{device}/test`
 
@@ -140,13 +155,17 @@ switched off ends `off` without being sent.
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
 | `alert` | an alert push to every `ios` device of the person with an `alert_token` (a paired watch shows the phone's notifications itself) | `no_devices` |
 
+Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
+another for each device).
+
 **VoIP push** (calls): topic `<bundle>.voip`, push type `voip`, priority 10, expiration `exp` (the end of the ring, in
 seconds), no collapse id, body `{"r": "<device>", "s": "<sealed>"}`, at most 5120 bytes. The app reports a call to
 CallKit for every VoIP push, one it cannot open too (Apple stops delivering VoIP pushes to an app that does not):
 an unreadable one rings as «Family Hub» and ends at once.
 
-**Alert push**: topic `<bundle>`, push type `alert`, priority 10, expiration the item's `expires_at`, at most 4096
-bytes (the hub shortens `body` to fit):
+**Alert push**: topic `<bundle>`, push type `alert`, priority 10, expiration the item's `expires_at`, collapse id the
+notification id (a second push of the same alert replaces the first on the device), at most 4096 bytes (the hub
+shortens `body`, and a call's `speech`, to fit; every other field fits whole at the contract's longest):
 
 ```json
 {"aps": {"alert": {"title-loc-key": "PUSH_TITLE", "loc-key": "PUSH_BODY"}, "sound": "default",
@@ -154,15 +173,31 @@ bytes (the hub shortens `body` to fit):
  "r": "<device>", "s": "<sealed>"}
 ```
 
-`interruption-level` is `time-sensitive` for an `urgent` item. The app's Notification Service Extension opens `s` and
+`interruption-level` is `time-sensitive` for an `urgent` item, at most 10 per person per module in an hour; past that
+an urgent item goes as `active`. The app's Notification Service Extension opens `s` and
 replaces the content: the title, the subtitle (else the module's name), the body, the thread (the module), and
 `userInfo` with `hub`, `module` and `url`. When it cannot, the app's own strings `PUSH_TITLE` and `PUSH_BODY` stay
 («Family Hub», «Новое уведомление»). A tap opens `url`, else the module's tab, else the app.
 
 **Apple's answers** (through the relay): 200 is sent; 410, 400 `BadDeviceToken` and 400 `DeviceTokenNotForTopic` drop
 that token (a device without a `voip_token` is dropped); 429, 5xx, an unreachable relay or a relay's `rate_limited` are
-retried with backoff while the item is alive (a call: until its ring would end). A relay that answers `refused` (Apple
-refuses its key) stops the hub sending for 10 minutes; items fail as they expire.
+retried with backoff while the item is alive (a call: until its ring would end). The relay's `env` and `topic`
+refusals fail that device only. A relay that answers `refused` (Apple refuses its key itself) stops the hub sending
+pushes **of that device's environment** for 10 minutes; the other environment goes on, and items fail as they expire.
+
+Every round that sends again checks the person's switch, the module (switched on for the account and visible to it)
+and the person's membership again, as the first did: an alert retried after the person switched alerts off ends
+`off`, and so on.
+
+**Delivery is at least once.** A push may reach a device twice: the hub sends a round again when it died in the
+middle (after a minute), and the relay tries a connection that failed once more. A push sent again carries the same
+`id`, `t0`, apns-id and, for an alert, collapse id. Devices deduplicate by `id`: the app shows, rings and opens each
+notification once, and drops a call whose `exp` has passed.
+
+**The intake.** The hub takes a module's outbox items at most 100 at once and then 60 a minute (what it does not take
+it does not acknowledge: it stays in the module's outbox), and does not ask a module with more than 500 items open in
+the hub until they are fewer. Each module's results go back through a loop of its own, and the modules take turns in
+the queue of due items: one module's flood or slowness does not hold back another's calls.
 
 ## The sealed payload
 
@@ -198,23 +233,29 @@ refuses its key) stops the hub sending for 10 minutes; items fail as they expire
   `/api/notify/public/v1`.
 - Calls carry `t0` (when the hub sent the push, Unix milliseconds), `exp` (when it stops ringing, `t0` + `ring_for`),
   the device's own capability `cap` and `api`. The app does not ring a call whose `exp` has passed.
+- Alerts carry `t0` too: when the hub took the item, the same in every push of it. An alert has no `exp`, `cap` or
+  `api`, so `t0` alone does not make a payload a call (the app tells them apart by `kind` and `exp`).
 
 ## Calls
 
 A call is `ringing` until it is `answered` or `declined` on one of the devices, or `missed` once `exp` plus 15 seconds
 pass. Each device of the call has its own capability, 32 bytes in base64url without padding (an HMAC of the call and
-the device under a key derived from the hub's relay key, so a push sent again carries the same one); the hub keeps its
-sha256 until the call ends plus an hour.
+the device under the hub's `call-cap.key`, so a push sent again carries the same one); the hub keeps its sha256 until
+the call ends plus an hour.
 
-All three routes are public (no session: the device may be locked and the session gone) and under the hub's public
-limits per client address (GET 120 a minute, burst 30; POST 30 a minute, burst 10). An unknown call or a wrong
+All three routes are public (no session: the device may be locked and the session gone). A request with a valid
+capability of the call is never limited, so a ringing device always gets through; any other request is under the hub's
+public limits per client address (IPv6 per /64; GET 120 a minute, burst 30; POST 30 a minute, burst 10; the hub keeps
+the 4096 addresses seen last, and a new one takes the place of the one seen longest ago). An unknown call or a wrong
 capability is always 404 `{"error":"not_found"}`.
 
 - `GET /api/notify/public/v1/calls/{call}?cap=<cap>` → 200 `{"state": "ringing"}`, or `answered`/`declined` with
   `"device": "iPhone"`, or `missed`. Any capability of the call. While it rings, the app asks every 3 s (± 0.5 s) and
   stops ringing once another device has answered or declined.
 - `POST /api/notify/public/v1/calls/{call}/answer` and `…/decline`, body `{"cap": "<cap>", "device": "<device>"}` → 204.
-  Only the capability of that device. The first answer or decline while the call rings decides; a later one answers
+  `device` is optional: with it, only the capability of that device; without it, any capability of the call (it names
+  its device anyway, and the result says which kind answered). The app sends it. The first answer or decline while
+  the call rings decides; a later one answers
   204 and changes nothing. The app retries on 408, 429, 5xx and network errors (1 s, doubling, `Retry-After` up to
   60 s) until `exp` plus 15 seconds.
 - On answer the app reads `speech` (else `title`, then `body`) aloud with the system voice of the text's language,
@@ -331,11 +372,17 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
 | Event | What happens to devices |
 |---|---|
 | The app signs out of the hub | it deletes its devices (`DELETE`) |
-| The passkey the device was registered with is deleted | its devices are dropped (checked before every delivery) |
+| The passkey the device was registered with is deleted | its devices are dropped within a minute (a sweep every minute, and before every delivery); the person's other sessions end with it |
 | The person leaves the account, is disabled, reaches the end of their term or is erased | their devices are dropped |
 | Apple answers 410, `BadDeviceToken` or `DeviceTokenNotForTopic` | that token is dropped; a device without a VoIP token is dropped |
-| The person deletes a device on the web or in the app | it is dropped |
+| The person deletes a device on the web or in the app | it is dropped; while its app still has a session it registers again when it starts |
+| Another device registers its token | a device of the same person is replaced; another person's loses that token only |
 | «Выйти на других устройствах» | sessions end; devices stay (they are bound to passkeys, not to sessions) |
+
+**A lost or stolen phone.** Delete its passkey on the passkeys page (`DELETE /api/me/passkeys/:id`, with a step-up):
+that ends every other session of the person, the phone's too, so it cannot register again, and drops its devices (the
+watch's too) within a minute, with their secrets. Deleting only the device is not enough while the phone has a session.
+A device registered by a session that named no passkey (before gatekeeper v0.7.0) is bound to none: delete it too.
 
 ## Threats
 
@@ -346,7 +393,13 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
   be sent again: the relay refuses a signature it has sent.
 - **A stolen device secret** lets its holder change that device's tokens: send its pushes to another device, which
   cannot open them, or stop them. It never reads a payload or answers a call.
+- **A token someone has seen** (another hub's operator, a leaked backup) registered on this hub by another person
+  clears that token on its device here, which then gets no pushes of that kind until its app registers again; it never
+  deletes the device, and the hub logs both device ids. Pushes to it from the other person's device do not open.
 - **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only.
+  The capabilities are made with `call-cap.key`, which nothing else uses: `push-relay.key` cannot forge one.
+- **Duplicates**: delivery is at least once; every push names its notification (`id`, `t0`, apns-id, an alert's
+  collapse id), and devices deduplicate by `id`.
 - **A module** chooses only the person and the text; the hub decides the devices, checks the account and the switches,
   and limits the rate.
 - **Anyone who has seen a device token** (the operator of any hub the person ever connected to, a hub's leaked

@@ -431,15 +431,16 @@ FH_PUSH_RELAY=https://push.devxpro.net    # the default; "off" turns pushes off
 FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp
 ```
 
-- `FH_PUSH_RELAY`: the relay's base URL (`https`; plain `http` only for `localhost`), or `off`. With `off` every item
-  of a module ends `refused` (`disabled`), devices cannot register (409 `push_off`) and the discovery document says
-  `"push": false`, so the app offers no notifications.
+- `FH_PUSH_RELAY`: the relay's origin, without a path (`https`; plain `http` only for `localhost`), or `off`. With
+  `off` every item of a module ends `refused` (`disabled`), devices cannot register (409 `push_off`) and the discovery
+  document says `"push": false`, so the app offers no notifications.
 - `FH_APP_BUNDLES`: the app whose devices may register, per platform. Change it only for a build of the app of your
   own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`).
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
-  (Ed25519, 0600). It is in the folder, so the backup below covers it; a lost key is made again and changes nothing
-  but the hub's rate-limit bucket at the relay. The devices' seal keys are kept sealed with `settings.key`: losing that
-  one means the app has to register its devices again.
+  (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
+  in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
+  rate-limit bucket at the relay, a lost capability key only ends the calls ringing then. The devices' seal keys are
+  kept sealed with `settings.key`: losing that one means the app has to register its devices again.
 - The hub reaches the relay over HTTPS from its own container; nothing comes in from it.
 
 ## Alerts

@@ -46,10 +46,16 @@ var Module = fx.Module("notify", fx.Provide(newFx))
 // errNoModuleClient: the graph's module caller cannot make the notification calls.
 var errNoModuleClient = errors.New("notify: the module caller does not make the outbox and result calls")
 
+// errNoCapKey: the graph's RelayKey was not loaded with LoadRelayKey, so it has no key of call capabilities.
+var errNoCapKey = errors.New("notify: no key of call capabilities (" + CapKeyFile + ")")
+
 func newFx(p Params) (Results, error) {
 	mc, ok := p.Caller.(ModuleClient)
 	if !ok {
 		return Results{}, errNoModuleClient
+	}
+	if len(p.Key.Cap) != capKeyBytes {
+		return Results{}, errNoCapKey
 	}
 	relay := p.Relay
 	if relay == nil && p.Config.On() {

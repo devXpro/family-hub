@@ -83,6 +83,28 @@ func (m *memStore) PutDevice(_ context.Context, d Device) error {
 	return nil
 }
 
+func (m *memStore) AddDevice(_ context.Context, d Device, limit int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail(); err != nil {
+		return err
+	}
+	if _, ok := m.devices[d.ID]; ok {
+		return core.ErrConflict
+	}
+	n := 0
+	for _, o := range m.devices {
+		if o.Person == d.Person {
+			n++
+		}
+	}
+	if n >= limit {
+		return ErrTooManyDevices
+	}
+	m.devices[d.ID] = d
+	return nil
+}
+
 func (m *memStore) GetDevice(_ context.Context, id string) (Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -121,17 +143,43 @@ func (m *memStore) DeleteDevice(_ context.Context, id string) error {
 	return nil
 }
 
-func (m *memStore) DeleteDevicesWithToken(_ context.Context, token, except string) ([]string, error) {
+func (m *memStore) BoundDevices(context.Context) ([]Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []string
-	for id, d := range m.devices {
-		if id != except && (d.VoIPToken == token || d.AlertToken == token) {
-			out = append(out, id)
-			delete(m.devices, id)
+	var out []Device
+	for _, d := range m.devices {
+		if len(d.CredentialID) > 0 {
+			out = append(out, Device{ID: d.ID, Account: d.Account, Person: d.Person, CredentialID: d.CredentialID})
 		}
 	}
 	return out, nil
+}
+
+func (m *memStore) DevicesWithToken(_ context.Context, token string) ([]Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Device
+	for _, d := range m.devices {
+		if d.VoIPToken == token || d.AlertToken == token {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ClearToken(_ context.Context, id, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; ok {
+		if d.VoIPToken == token {
+			d.VoIPToken = ""
+		}
+		if d.AlertToken == token {
+			d.AlertToken = ""
+		}
+		m.devices[id] = d
+	}
+	return nil
 }
 
 func (m *memStore) TouchDevice(_ context.Context, id string, at time.Time) error {
@@ -227,14 +275,32 @@ func (m *memStore) list(keep func(Item) bool, less func(a, b Item) bool, limit i
 	return out
 }
 
-func (m *memStore) ListDue(_ context.Context, now time.Time, limit int) ([]Item, error) {
-	return m.list(func(it Item) bool { return it.State != StateDone && !it.NextAt.After(now) },
+func (m *memStore) DueModules(_ context.Context, now time.Time) ([]core.ModuleID, error) {
+	seen := map[core.ModuleID]bool{}
+	var out []core.ModuleID
+	for _, it := range m.list(func(it Item) bool { return it.State != StateDone && !it.NextAt.After(now) },
+		func(a, b Item) bool { return a.Module < b.Module }, 0) {
+		if !seen[it.Module] {
+			seen[it.Module] = true
+			out = append(out, it.Module)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) ListDue(_ context.Context, mod core.ModuleID, now time.Time, limit int) ([]Item, error) {
+	return m.list(func(it Item) bool { return it.Module == mod && it.State != StateDone && !it.NextAt.After(now) },
 		func(a, b Item) bool { return a.NextAt.Before(b.NextAt) }, limit), nil
 }
 
-func (m *memStore) ListResultsDue(_ context.Context, now time.Time, limit int) ([]Item, error) {
-	return m.list(func(it Item) bool { return it.ResultPending && !it.ResultNextAt.After(now) },
+func (m *memStore) ListResultsDue(_ context.Context, mod core.ModuleID, now time.Time, limit int) ([]Item, error) {
+	return m.list(func(it Item) bool { return it.Module == mod && it.ResultPending && !it.ResultNextAt.After(now) },
 		func(a, b Item) bool { return a.ResultNextAt.Before(b.ResultNextAt) }, limit), nil
+}
+
+func (m *memStore) CountOpen(_ context.Context, mod core.ModuleID, limit int) (int, error) {
+	return len(m.list(func(it Item) bool { return it.Module == mod && it.State != StateDone },
+		func(a, b Item) bool { return a.ID < b.ID }, limit)), nil
 }
 
 func (m *memStore) ListOpen(_ context.Context, a core.AccountID, p core.PersonID) ([]Item, error) {
@@ -437,6 +503,8 @@ type fakeModules struct {
 	acks      map[core.ModuleID][][]string
 	results   []sentResult
 	resultErr error
+	ackErr    error         // OutboxAck fails with it
+	slow      core.ModuleID // NotifyResult of this module never answers
 	inFlight  int
 	maxFlight int
 }
@@ -476,13 +544,20 @@ func (f *fakeModules) Outbox(ctx context.Context, m core.ModuleID, _ int) (contr
 func (f *fakeModules) OutboxAck(_ context.Context, m core.ModuleID, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.ackErr != nil {
+		return f.ackErr
+	}
 	f.acks[m] = append(f.acks[m], ids)
 	f.outbox[m] = slices.DeleteFunc(f.outbox[m], func(it contract.OutboxItem) bool { return slices.Contains(ids, it.ID) })
 	return nil
 }
 
-func (f *fakeModules) NotifyResult(_ context.Context, m core.ModuleID, a core.AccountID, p core.PersonID,
+func (f *fakeModules) NotifyResult(ctx context.Context, m core.ModuleID, a core.AccountID, p core.PersonID,
 	r contract.NotifyResult) error {
+	if m == f.slow {
+		<-ctx.Done() // a module that never answers in time
+		return ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.resultErr != nil {
@@ -503,6 +578,10 @@ type fakeRelay struct {
 	mu      sync.Mutex
 	sent    []pushrelay.SendRequest
 	answers map[string][]relayAnswer // by token: answered in order, the last one again
+	// info and infoErr answer Info.
+	info      pushrelay.Info
+	infoErr   error
+	infoReads int
 }
 
 type relayAnswer struct {
@@ -536,6 +615,13 @@ func (f *fakeRelay) Send(_ context.Context, req pushrelay.SendRequest) (pushrela
 		f.answers[req.Token] = a[1:]
 	}
 	return next.ans, next.err
+}
+
+func (f *fakeRelay) Info(context.Context) (pushrelay.Info, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.infoReads++
+	return f.info, f.infoErr
 }
 
 func (f *fakeRelay) pushes() []pushrelay.SendRequest {
@@ -606,7 +692,7 @@ func newEnvWith(t *testing.T, relay string) *env {
 	e.logs = logs
 	e.svc = New(Deps{Config: cfg, Site: gk.Site{PublicURL: hubURL, ClientIP: gk.ClientIPRemote}, Store: e.st,
 		Hub: e.hub, Registry: e.reg, Modules: e.mods, Relay: e.relay,
-		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32))},
+		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32)), Cap: bytes.Repeat([]byte{4}, 32)},
 		Sessions: fakeSessions{}, Credential: func(core.Viewer) []byte { return e.cred }, Log: zap.New(zc)},
 		Options{Now: e.clk.now})
 	gin.SetMode(gin.TestMode)

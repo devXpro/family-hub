@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"golang.org/x/time/rate"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
@@ -77,7 +78,7 @@ func TestOutboxLoopBacksOff(t *testing.T) {
 	lctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
-		e.svc.pollOutbox(lctx, "notes")
+		e.svc.pollOutbox(lctx, "notes", rate.NewLimiter(intakeRate, intakeBurst))
 		close(done)
 	}()
 	time.Sleep(1500 * time.Millisecond)
@@ -99,8 +100,7 @@ func TestRelayKey(t *testing.T) {
 	k2, err := LoadRelayKey(dir, nil)
 	require.NoError(t, err)
 	assert.Equal(t, k1.Private, k2.Private, "made once, read after")
-	assert.Len(t, k1.CapKey(), 32)
-	assert.NotEqual(t, k1.Private.Seed(), k1.CapKey(), "the capability key is derived, not the seed")
+	assert.Equal(t, k1.Cap, k2.Cap, "made once, read after")
 	assert.Len(t, k1.Sign([]byte("m")), 64)
 
 	require.NoError(t, os.Chmod(filepath.Join(dir, RelayKeyFile), 0o644)) //nolint:gosec // G302: opened up on purpose
@@ -117,6 +117,45 @@ func TestRelayKey(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// TestSR1CapKeyIsItsOwnSecret (SR1-17): the key of call capabilities is a random secret of its own in call-cap.key
+// (0600), not derived from push-relay.key: a new relay key keeps the capabilities, a new capability key changes them,
+// and a broken file stops the start.
+func TestSR1CapKeyIsItsOwnSecret(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "keys")
+	k, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	require.Len(t, k.Cap, 32)
+	st, err := os.Stat(filepath.Join(dir, CapKeyFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())
+	capOf := func(k RelayKey) string {
+		return New(Deps{Key: k}, Options{}).capFor("ntf_aaaaaaaaaaaaaaaa", "dDevice-0000000001")
+	}
+	before := capOf(k)
+
+	require.NoError(t, os.Remove(filepath.Join(dir, RelayKeyFile)))
+	k2, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	assert.NotEqual(t, k.Private, k2.Private)
+	assert.Equal(t, before, capOf(k2), "the relay key does not make the capabilities")
+
+	require.NoError(t, os.Remove(filepath.Join(dir, CapKeyFile)))
+	k3, err := LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, k2.Private, k3.Private)
+	assert.NotEqual(t, before, capOf(k3))
+
+	require.NoError(t, os.Chmod(filepath.Join(dir, CapKeyFile), 0o644)) //nolint:gosec // G302: opened up on purpose
+	_, err = LoadRelayKey(dir, nil)
+	require.NoError(t, err)
+	st, err = os.Stat(filepath.Join(dir, CapKeyFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm(), "tightened")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, CapKeyFile), []byte("junk"), 0o600))
+	_, err = LoadRelayKey(dir, nil)
+	assert.Error(t, err, "a file that is not a key stops the start")
+}
+
 func TestParseConfig(t *testing.T) {
 	c, err := ParseConfig(DefaultRelay, DefaultBundles)
 	require.NoError(t, err)
@@ -131,10 +170,24 @@ func TestParseConfig(t *testing.T) {
 	for _, bad := range [][2]string{
 		{"ftp://push.example.com", DefaultBundles}, {"https://push.example.com?x=1", DefaultBundles},
 		{"push.example.com", DefaultBundles}, {DefaultRelay, ""}, {DefaultRelay, "ios"},
+		{"https://push.example.com?", DefaultBundles},
 	} {
 		_, err := ParseConfig(bad[0], bad[1])
 		assert.Error(t, err, "%q", bad)
 	}
+}
+
+// TestRelayWithAPathIsRefused (SR1-13): the client signs pushrelay.SendPath but posts to base+SendPath, so a relay
+// address with a path would fail every request's signature; the setting is refused at the start instead.
+func TestRelayWithAPathIsRefused(t *testing.T) {
+	for _, relay := range []string{"https://example.com/push", "https://example.com/push/", "http://localhost:8099/v1"} {
+		_, err := ParseConfig(relay, DefaultBundles)
+		require.Error(t, err, relay)
+		assert.Contains(t, err.Error(), "without a path")
+	}
+	c, err := ParseConfig("https://push.example.com/", DefaultBundles)
+	require.NoError(t, err)
+	assert.Equal(t, "https://push.example.com", c.Relay, "a bare trailing slash is the origin")
 }
 
 // TestCapabilitiesAreStable: the same call and device give the same capability after a restart with the same key,
@@ -142,7 +195,7 @@ func TestParseConfig(t *testing.T) {
 func TestCapabilitiesAreStable(t *testing.T) {
 	e := newEnv(t)
 	a := e.svc.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-iPhone-000001")
-	other := New(Deps{Key: RelayKey{Private: e.svc.Key.Private}}, Options{})
+	other := New(Deps{Key: RelayKey{Cap: e.svc.Key.Cap}}, Options{})
 	assert.Equal(t, a, other.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-iPhone-000001"))
 	assert.NotEqual(t, a, e.svc.capFor("ntf_aaaaaaaaaaaaaaaa", "dAlice-Watch-0000001"))
 	assert.NotEqual(t, a, e.svc.capFor("ntf_bbbbbbbbbbbbbbbb", "dAlice-iPhone-000001"))

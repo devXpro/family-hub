@@ -3,7 +3,6 @@ package notify
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -22,34 +21,39 @@ const (
 	resultBatch      = 100
 )
 
-// sendResults sends the due results: the modules in parallel, each module's one at a time.
-func (s *Service) sendResults(ctx context.Context) {
-	due, err := s.Store.ListResultsDue(ctx, s.now(), resultBatch)
+// resultsLoop sends module m's due results every ResultsEvery and whenever kickCh fires, until ctx ends. Each module
+// has its own loop, batch and timer (SR1-06): a slow module delays only its own results.
+func (s *Service) resultsLoop(ctx context.Context, m core.ModuleID, kickCh <-chan struct{}) {
+	t := time.NewTicker(s.opts.ResultsEvery)
+	defer t.Stop()
+	for {
+		s.sendResults(ctx, m)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-kickCh:
+		}
+	}
+}
+
+// sendResults sends module m's due results, at most resultBatch, one at a time.
+func (s *Service) sendResults(ctx context.Context, m core.ModuleID) {
+	due, err := s.Store.ListResultsDue(ctx, m, s.now(), resultBatch)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.log.Warn("notify: cannot list the due results", zap.Error(err))
+			s.log.Warn("notify: cannot list the due results", zap.String("module", string(m)), zap.Error(err))
 		}
 		return
 	}
-	byModule := map[core.ModuleID][]Item{}
 	for _, it := range due {
-		byModule[it.Module] = append(byModule[it.Module], it)
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.SendResult(ctx, it); err != nil && ctx.Err() == nil {
+			s.log.Warn("notify: cannot record a result's delivery", zap.String("notification", it.ID), zap.Error(err))
+		}
 	}
-	var wg sync.WaitGroup
-	for _, items := range byModule {
-		wg.Go(func() {
-			for _, it := range items {
-				if ctx.Err() != nil {
-					return
-				}
-				if err := s.SendResult(ctx, it); err != nil && ctx.Err() == nil {
-					s.log.Warn("notify: cannot record a result's delivery", zap.String("notification", it.ID),
-						zap.Error(err))
-				}
-			}
-		})
-	}
-	wg.Wait()
 }
 
 // SendResult sends item it's result to its module once, and records the outcome: taken, to be sent again, or dropped

@@ -10,22 +10,25 @@ package notify
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"sync"
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/time/rate"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// Relay sends one push through the push relay: the answer is Apple's (pushrelay.Answer); an error is the relay's
-// refusal (*pushrelay.RefusalError) or no answer at all. The hub's client is internal/pushrelay's Client; tests use a
-// fake.
+// Relay is the hub's push relay. Send sends one push: the answer is Apple's (pushrelay.Answer); an error is the
+// relay's refusal (*pushrelay.RefusalError) or no answer at all. Info is the relay's GET /v1/info. The hub's client
+// is internal/pushrelay's Client; tests use a fake.
 type Relay interface {
 	Send(ctx context.Context, req pushrelay.SendRequest) (pushrelay.Answer, error)
+	Info(ctx context.Context) (pushrelay.Info, error)
 }
 
 // ModuleClient makes the hub's signed calls of the notification contract to a module (internal/gateway's Caller).
@@ -92,13 +95,13 @@ type Service struct {
 
 	limits *windows
 	tests  *windows
+	urgent *windows
 	public *publicLimits
 
-	pauseMu     sync.Mutex
-	pausedUntil time.Time // the relay refused the hub's pushes (pushrelay.RefusedKey): nothing is sent until then
+	relay relayState // the environments the relay serves, and the paused ones
 
-	wake    chan struct{}
-	results chan struct{}
+	wake   chan struct{}
+	intake map[core.ModuleID]*rate.Limiter // per module: the items the hub takes (intakeRate), under loopMu
 
 	flightMu sync.Mutex
 	inFlight map[string]bool
@@ -121,11 +124,14 @@ func New(d Deps, o Options) *Service {
 		d.Credential = func(v core.Viewer) []byte { return v.Session.CredentialID }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(), tests: newWindows(),
-		public: newPublicLimits(), wake: make(chan struct{}, 1), results: make(chan struct{}, 1),
+	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(limitWindow), tests: newWindows(limitWindow), urgent: newWindows(urgentWindow),
+		public: newPublicLimits(), wake: make(chan struct{}, 1), intake: map[core.ModuleID]*rate.Limiter{},
 		inFlight: map[string]bool{}, workers: make(chan struct{}, o.withDefaults().Workers), loops: map[core.ModuleID]*outboxLoop{}, ctx: ctx, cancel: cancel}
-	if d.Key.Private != nil {
-		s.capKey = d.Key.CapKey()
+	s.capKey = d.Key.Cap
+	if len(s.capKey) == 0 {
+		// No key loaded (a test): the capabilities last as long as this process. newFx refuses this.
+		s.capKey = make([]byte, capKeyBytes)
+		_, _ = rand.Read(s.capKey) // crypto/rand.Read never returns an error since Go 1.24
 	}
 	return s
 }
@@ -133,15 +139,16 @@ func New(d Deps, o Options) *Service {
 // now is the service's clock in UTC, at the millisecond the store keeps.
 func (s *Service) now() time.Time { return s.opts.Now().UTC().Truncate(time.Millisecond) }
 
-// OnStart runs the background work: the dispatcher of due items, the results, the outbox loops and the sweeper.
+// OnStart runs the background work: the dispatcher of due items, the outbox and results loops of the modules, the
+// sweeper and the reader of the relay's info.
 func (s *Service) OnStart(context.Context) error {
 	if s.Config.On() && s.Relay == nil {
 		s.log.Error("notify: pushes are on but no push relay client is wired; every push fails")
 	}
 	s.every(s.opts.DispatchEvery, s.wake, s.dispatch)
-	s.every(s.opts.ResultsEvery, s.results, s.sendResults)
 	s.every(s.opts.SyncEvery, nil, s.syncLoops)
 	s.every(s.opts.SweepEvery, nil, s.sweep)
+	s.every(relayInfoEvery, nil, s.refreshRelayInfo)
 	return nil
 }
 
@@ -186,9 +193,14 @@ func kick(ch chan struct{}) {
 	}
 }
 
-// dispatch delivers the due items, at most Workers at once, each item by one goroutine at a time.
+// dispatchBatch bounds the due items one look takes, all modules together, and each module's.
+const dispatchBatch = 100
+
+// dispatch delivers the due items, at most Workers at once, each item by one goroutine at a time. The modules take
+// turns (SR1-06): one bounded query per module, then one item of each in turn, so a module with many due items never
+// holds back another's.
 func (s *Service) dispatch(ctx context.Context) {
-	due, err := s.Store.ListDue(ctx, s.now(), 100)
+	due, err := s.dueItems(ctx, s.now())
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("notify: cannot list the due items", zap.Error(err))
@@ -215,6 +227,36 @@ func (s *Service) dispatch(ctx context.Context) {
 	}
 }
 
+// dueItems are at most dispatchBatch due items, the modules in turn, each module's oldest first.
+func (s *Service) dueItems(ctx context.Context, now time.Time) ([]Item, error) {
+	mods, err := s.Store.DueModules(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	lists := make([][]Item, 0, len(mods))
+	for _, m := range mods {
+		l, err := s.Store.ListDue(ctx, m, now, dispatchBatch)
+		if err != nil {
+			return nil, err
+		}
+		lists = append(lists, l)
+	}
+	var out []Item
+	for i := 0; len(out) < dispatchBatch; i++ {
+		took := false
+		for _, l := range lists {
+			if i < len(l) && len(out) < dispatchBatch {
+				out = append(out, l[i])
+				took = true
+			}
+		}
+		if !took {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) claim(id string) bool {
 	s.flightMu.Lock()
 	defer s.flightMu.Unlock()
@@ -231,18 +273,37 @@ func (s *Service) release(id string) {
 	delete(s.inFlight, id)
 }
 
-// sweep forgets the capabilities of calls that ended more than an hour ago, the limits' old counts, and everything
-// of a module the registry no longer has.
+// sweep forgets the capabilities of calls that ended more than an hour ago, the limits' old counts, everything of a
+// module the registry no longer has, and the devices whose passkey is gone.
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.limits.sweep(now)
 	s.tests.sweep(now)
+	s.urgent.sweep(now)
 	if err := s.Store.PurgeCaps(ctx, now); err != nil && ctx.Err() == nil {
 		s.log.Warn("notify: cannot forget old capabilities", zap.Error(err))
 	}
 	if err := s.dropRemovedModules(ctx); err != nil && ctx.Err() == nil {
 		s.log.Warn("notify: cannot drop the data of removed modules", zap.Error(err))
 	}
+	if err := s.dropUnboundDevices(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("notify: cannot drop the devices of deleted passkeys", zap.Error(err))
+	}
+}
+
+// dropUnboundDevices deletes every device whose passkey is gone or no longer its person's (SR1-18), so a lost phone
+// is cut off within a sweep of its passkey's deletion, not at its person's next push.
+func (s *Service) dropUnboundDevices(ctx context.Context) error {
+	devices, err := s.Store.BoundDevices(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range devices {
+		if _, err := s.alive(ctx, d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // dropRemovedModules deletes the items and switches of every module the registry no longer has.
@@ -315,22 +376,4 @@ func (s *Service) end(ctx context.Context, it Item, r Result) error {
 		}
 	}
 	return errors.New("notify: the item keeps changing")
-}
-
-// paused reports until when the relay refuses the hub's pushes, if it does at now.
-func (s *Service) paused(now time.Time) (time.Time, bool) {
-	s.pauseMu.Lock()
-	defer s.pauseMu.Unlock()
-	return s.pausedUntil, now.Before(s.pausedUntil)
-}
-
-// pause stops sending until now + relayPause.
-func (s *Service) pause(now time.Time) {
-	s.pauseMu.Lock()
-	defer s.pauseMu.Unlock()
-	if until := now.Add(relayPause); until.After(s.pausedUntil) {
-		s.pausedUntil = until
-		s.log.Error("notify: the push relay refuses the hub's pushes (Apple refuses its key); sending stops for a while",
-			zap.Time("until", until))
-	}
 }

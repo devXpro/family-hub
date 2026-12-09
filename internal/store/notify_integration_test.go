@@ -4,6 +4,9 @@ package store_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,7 +70,7 @@ func TestNotifyDevices(t *testing.T) {
 	assert.Nil(t, got.SealKey, "another settings key does not open it")
 	assert.Equal(t, d1.VoIPToken, got.VoIPToken)
 
-	// Touch, clear the alert token, delete holders of a token.
+	// Touch, clear the alert token, find and clear the holders of a token.
 	later := now.Add(time.Minute)
 	require.NoError(t, n.TouchDevice(ctx, d3.ID, later))
 	require.NoError(t, n.ClearAlertToken(ctx, d3.ID))
@@ -77,12 +80,27 @@ func TestNotifyDevices(t *testing.T) {
 	assert.Equal(t, later, got.LastUsedAt)
 	assert.Empty(t, got.AlertToken)
 
-	gone, err := n.DeleteDevicesWithToken(ctx, "aa02", "dNew-device-000000001")
+	holders, err := n.DevicesWithToken(ctx, "aa02")
 	require.NoError(t, err)
-	assert.Equal(t, []string{d2.ID}, gone)
-	gone, err = n.DeleteDevicesWithToken(ctx, "aa01", d1.ID)
+	require.Len(t, holders, 1)
+	assert.Equal(t, d2.ID, holders[0].ID)
+	assert.Equal(t, d2.SealKey, holders[0].SealKey, "a whole device")
+	holders, err = n.DevicesWithToken(ctx, "zz99")
 	require.NoError(t, err)
-	assert.Empty(t, gone, "the device itself is not its own holder")
+	assert.Empty(t, holders)
+	d4 := testDevice("dBella-Watch-0000004", "acc_a", "per_bella", "cc01", now)
+	d4.AlertToken = "cc01"
+	require.NoError(t, n.PutDevice(ctx, d4))
+	require.NoError(t, n.ClearToken(ctx, d4.ID, "cc01"))
+	require.NoError(t, n.ClearToken(ctx, d2.ID, "cc01"), "a token the device does not hold changes nothing")
+	require.NoError(t, n.ClearToken(ctx, "dNobody-0000000000", "cc01"), "a missing device is fine")
+	got, err = n.GetDevice(ctx, d4.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.VoIPToken)
+	assert.Empty(t, got.AlertToken)
+	got, err = n.GetDevice(ctx, d2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "aa02", got.VoIPToken)
 
 	require.NoError(t, n.DeleteDevice(ctx, d1.ID))
 	assert.ErrorIs(t, n.DeleteDevice(ctx, d1.ID), core.ErrNotFound)
@@ -144,16 +162,37 @@ func TestNotifyItems(t *testing.T) {
 	got.Version = 1
 	assert.Equal(t, got, cur)
 
-	due, err := n.ListDue(ctx, now, 10)
+	due, err := n.ListDue(ctx, "notes", now, 10)
 	require.NoError(t, err)
-	require.Len(t, due, 0, "the call is due at its end, the other item a second later")
-	due, err = n.ListDue(ctx, exp, 10)
+	require.Len(t, due, 0, "the call is due at its end")
+	mods, err := n.DueModules(ctx, now)
 	require.NoError(t, err)
-	require.Len(t, due, 2)
-	assert.Equal(t, "ntf_cccccccccccccccc", due[0].ID, "the earliest first")
+	assert.Empty(t, mods, "the other item is due a second later")
+	mods, err = n.DueModules(ctx, exp)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []core.ModuleID{"notes", "hello"}, mods)
+	require.NoError(t, n.InsertItem(ctx, testItem("ntf_dddddddddddddddd", "notes", "r2", now.Add(2*time.Second))))
+	due, err = n.ListDue(ctx, "notes", exp, 10)
+	require.NoError(t, err)
+	require.Len(t, due, 2, "notes' only")
+	assert.Equal(t, "ntf_dddddddddddddddd", due[0].ID, "the earliest first")
+	due, err = n.ListDue(ctx, "hello", exp, 10)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	assert.Equal(t, "ntf_cccccccccccccccc", due[0].ID)
+	count, err := n.CountOpen(ctx, "notes", 10)
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+	count, err = n.CountOpen(ctx, "notes", 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count, "up to the limit")
 	open, err := n.ListOpen(ctx, "acc_a", "per_alice")
 	require.NoError(t, err)
-	assert.Len(t, open, 2)
+	assert.Len(t, open, 3)
+	dd, err := n.GetItem(ctx, "ntf_dddddddddddddddd")
+	require.NoError(t, err)
+	dd.State = notify.StateDone
+	require.NoError(t, n.UpdateItem(ctx, dd))
 
 	// Done, with a result pending, and capabilities until an hour after the end.
 	end := exp.Add(15 * time.Second)
@@ -162,13 +201,19 @@ func TestNotifyItems(t *testing.T) {
 	cur.ResultPending, cur.ResultNextAt, cur.CapsUntil = true, end, &until
 	cur.Call.State, cur.Call.EndedAt = notify.CallMissed, &end
 	require.NoError(t, n.UpdateItem(ctx, cur))
-	due, err = n.ListDue(ctx, until, 10)
+	due, err = n.ListDue(ctx, "notes", until, 10)
 	require.NoError(t, err)
-	assert.Len(t, due, 1, "a done item is never due")
-	results, err := n.ListResultsDue(ctx, end, 10)
+	assert.Empty(t, due, "a done item is never due")
+	count, err = n.CountOpen(ctx, "notes", 10)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+	results, err := n.ListResultsDue(ctx, "notes", end, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, contract.ResultMissed, results[0].Result.State)
+	results, err = n.ListResultsDue(ctx, "hello", end, 10)
+	require.NoError(t, err)
+	assert.Empty(t, results, "per module")
 	open, err = n.ListOpen(ctx, "acc_a", "per_alice")
 	require.NoError(t, err)
 	assert.Len(t, open, 1)
@@ -281,4 +326,66 @@ func TestNotifyDropPerson(t *testing.T) {
 	list, err = n.ListDevices(ctx, "per_bella")
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
+}
+
+// TestNotifyDeviceLimitHoldsInParallel (SR1-20): registrations of one person in parallel never pass the limit, each
+// device holds a slot of its own that an update keeps, and an id taken is a conflict.
+func TestNotifyDeviceLimitHoldsInParallel(t *testing.T) {
+	s, db := newStoreDB(t)
+	n := s.Notify()
+	now := ms()
+	var wg sync.WaitGroup
+	errs := make([]error, 20)
+	for i := range errs {
+		wg.Go(func() {
+			d := testDevice(fmt.Sprintf("dAlice-device-%06d", i), "acc_a", "per_alice", fmt.Sprintf("aa%02x", i), now)
+			errs[i] = n.AddDevice(ctx, d, 8)
+		})
+	}
+	wg.Wait()
+	added, refused := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			added++
+		case errors.Is(err, notify.ErrTooManyDevices):
+			refused++
+		default:
+			t.Errorf("unexpected: %v", err)
+		}
+	}
+	assert.Equal(t, 8, added)
+	assert.Equal(t, 12, refused)
+	list, err := n.ListDevices(ctx, "per_alice")
+	require.NoError(t, err)
+	require.Len(t, list, 8)
+	slots := map[int32]bool{}
+	for _, d := range list {
+		slot, _ := rawDoc(t, db, "notify_devices", d.ID)["slot"].(int32)
+		assert.True(t, slot >= 1 && slot <= 8, "slot %d", slot)
+		slots[slot] = true
+	}
+	assert.Len(t, slots, 8, "distinct slots")
+
+	// An update keeps the slot and replaces the rest; a credential left out is gone.
+	d := list[0]
+	slot := rawDoc(t, db, "notify_devices", d.ID)["slot"]
+	d.Ring, d.CredentialID = false, nil
+	require.NoError(t, n.PutDevice(ctx, d))
+	raw := rawDoc(t, db, "notify_devices", d.ID)
+	assert.Equal(t, slot, raw["slot"])
+	assert.Equal(t, false, raw["ring"])
+	assert.NotContains(t, raw, "credential_id")
+	got, err := n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d, got)
+
+	// A freed slot is taken again; an id that exists is a conflict; another person has places of their own.
+	require.NoError(t, n.DeleteDevice(ctx, list[3].ID))
+	require.NoError(t, n.AddDevice(ctx, testDevice("dAlice-device-new001", "acc_a", "per_alice", "bb01", now), 8))
+	assert.ErrorIs(t, n.AddDevice(ctx, testDevice("dAlice-device-new002", "acc_a", "per_alice", "bb02", now), 8),
+		notify.ErrTooManyDevices)
+	assert.ErrorIs(t, n.AddDevice(ctx, testDevice("dAlice-device-new001", "acc_a", "per_bella", "bb03", now), 8),
+		core.ErrConflict)
+	require.NoError(t, n.AddDevice(ctx, testDevice("dBella-device-000001", "acc_a", "per_bella", "bb04", now), 8))
 }
