@@ -30,15 +30,15 @@ import (
 
 // Ids of the fixtures: the forms core.NewID makes.
 const (
-	accA   core.AccountID = "acc_aaaaaaaaaaaaaaaa"
-	accB   core.AccountID = "acc_bbbbbbbbbbbbbbbb"
-	alice  core.PersonID  = "per_aliceaaaaaaaaaaa"
-	bella  core.PersonID  = "per_bellaaaaaaaaaaaa"
-	carlos core.PersonID  = "per_carlosaaaaaaaaaa"
-	dana   core.PersonID  = "per_danaaaaaaaaaaaaa" // of account B
-	hubURL                = "https://hub.example.com"
-	iosApp                = "com.example.familyhub"
-	watchApp              = "com.example.familyhub.watchkitapp"
+	accA     core.AccountID = "acc_aaaaaaaaaaaaaaaa"
+	accB     core.AccountID = "acc_bbbbbbbbbbbbbbbb"
+	alice    core.PersonID  = "per_aliceaaaaaaaaaaa"
+	bella    core.PersonID  = "per_bellaaaaaaaaaaaa"
+	carlos   core.PersonID  = "per_carlosaaaaaaaaaa"
+	dana     core.PersonID  = "per_danaaaaaaaaaaaaa" // of account B
+	hubURL                  = "https://hub.example.com"
+	iosApp                  = "com.example.familyhub"
+	watchApp                = "com.example.familyhub.watchkitapp"
 )
 
 // memStore is Store in memory.
@@ -317,8 +317,8 @@ func (m *memStore) item(t *testing.T, id string) Item {
 	return it
 }
 
-// onlyItem returns the one item of module mod with the module's id itemID.
-func (m *memStore) byItemID(t *testing.T, mod core.ModuleID, itemID string) Item {
+// byItemID returns the item of module mod with the module's id itemID.
+func (m *memStore) byItemID(t *testing.T, mod core.ModuleID, itemID string) Item { //nolint:unparam // one module yet
 	t.Helper()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -395,7 +395,7 @@ type fakeHub struct {
 	passkeys map[string]core.Passkey // by credential id
 }
 
-func (h *fakeHub) People() core.PersonStore     { return fakePeople{h: h} }
+func (h *fakeHub) People() core.PersonStore    { return fakePeople{h: h} }
 func (h *fakeHub) Passkeys() core.PasskeyStore { return fakePasskeys{h: h} }
 
 type fakePeople struct {
@@ -592,9 +592,9 @@ func newEnvWith(t *testing.T, relay string) *env {
 	cfg, err := ParseConfig(relay, "ios:"+iosApp+",watchos:"+watchApp)
 	require.NoError(t, err)
 	e := &env{t: t, clk: &clock{t: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}, st: newMemStore(),
-		reg: &fakeRegistry{modules: map[core.ModuleID]core.Module{}, enabled: map[string]bool{}},
-		hub: &fakeHub{people: map[core.PersonID]core.Person{}, passkeys: map[string]core.Passkey{}},
-		mods: &fakeModules{outbox: map[core.ModuleID][]contract.OutboxItem{}, acks: map[core.ModuleID][][]string{}},
+		reg:   &fakeRegistry{modules: map[core.ModuleID]core.Module{}, enabled: map[string]bool{}},
+		hub:   &fakeHub{people: map[core.PersonID]core.Person{}, passkeys: map[string]core.Passkey{}},
+		mods:  &fakeModules{outbox: map[core.ModuleID][]contract.OutboxItem{}, acks: map[core.ModuleID][][]string{}},
 		relay: &fakeRelay{answers: map[string][]relayAnswer{}}, devKeys: map[string][]byte{}}
 	e.reg.put(core.Module{ID: "notes", Name: "Hello notes", State: core.ModuleRunning},
 		contract.Manifest{ID: "notes", Name: "Hello notes", Notify: []string{contract.NotifyAlert, contract.NotifyCall}})
@@ -609,7 +609,7 @@ func newEnvWith(t *testing.T, relay string) *env {
 	e.logs = logs
 	e.svc = New(Deps{Config: cfg, Site: gk.Site{PublicURL: hubURL, ClientIP: gk.ClientIPRemote}, Store: e.st,
 		Hub: e.hub, Registry: e.reg, Modules: e.mods, Relay: e.relay,
-		Key:  RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32))},
+		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32))},
 		Sessions: fakeSessions{}, Credential: func(core.Viewer) []byte { return e.cred }, Log: zap.New(zc)},
 		Options{Now: e.clk.now})
 	gin.SetMode(gin.TestMode)
@@ -650,7 +650,7 @@ func (e *env) deliver(id string) Item {
 func (e *env) device(id string, p core.PersonID, watch bool) Device {
 	e.t.Helper()
 	person := e.hub.people[p]
-	key := bytes.Repeat([]byte{byte(len(e.devKeys) + 1)}, 32)
+	key := bytes.Repeat([]byte{byte(len(e.devKeys) + 1)}, 32) //nolint:gosec // G115: a handful of devices
 	d := Device{ID: id, Account: person.AccountID, Person: p, Platform: PlatformIOS, Bundle: iosApp,
 		Env: pushrelay.EnvProduction, VoIPToken: tokenHex(id, "v"), AlertToken: tokenHex(id, "a"), SealKey: key,
 		Name: DeviceIPhone, Ring: true, CreatedAt: e.clk.now()}
@@ -688,7 +688,7 @@ func (e *env) open(req pushrelay.SendRequest) (Plain, map[string]any) {
 }
 
 // fakeSessions is core.Sessions: the person of X-Test-Person with the session kind of X-Test-Kind.
-type fakeSessions struct{ hub *fakeHub }
+type fakeSessions struct{}
 
 func (f fakeSessions) Viewer(r *http.Request) (core.Viewer, error) {
 	p := core.PersonID(r.Header.Get("X-Test-Person"))

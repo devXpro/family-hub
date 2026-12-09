@@ -119,7 +119,7 @@ func mustSeal(t *testing.T, n int) string {
 	return s
 }
 
-func openPayload(t *testing.T, key []byte, bundle, device string, payload []byte) (Plain, map[string]any) {
+func openPayload(t *testing.T, key []byte, bundle, device string, payload []byte) (Plain, map[string]any) { //nolint:unparam // a watch's bundle opens the same way
 	t.Helper()
 	var outer map[string]any
 	require.NoError(t, json.Unmarshal(payload, &outer))
