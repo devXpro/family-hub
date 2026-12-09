@@ -30,6 +30,14 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
     case rateLimited
     /// 502: a module (or the deployer) failed; `module` and `reason` may say which and why.
     case upstream
+    /// 422 from a tab action: the module refused it; `HubError.refusal` is its sentence for the person.
+    case actionRefused
+    /// 409 from the device API: this hub sends no pushes (its `push` is off).
+    case pushOff
+    /// 409 from `PUT /api/me/devices/{device}`: the device id belongs to another person (make a new entry).
+    case deviceTaken
+    /// 409 from `PUT /api/me/devices/{device}`: the person has 8 devices on this hub.
+    case tooManyDevices
     /// 500: something broke on the hub.
     case `internal`
     /// HubKit's: the hub did not answer, or answered something that is not its JSON (a proxy's error page).
@@ -58,6 +66,10 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case "attestation_invalid": self = .attestationInvalid
         case "rate_limited": self = .rateLimited
         case "upstream": self = .upstream
+        case "action_refused": self = .actionRefused
+        case "push_off": self = .pushOff
+        case "device_taken": self = .deviceTaken
+        case "too_many_devices": self = .tooManyDevices
         case "internal": self = .internal
         default: self = .other(wire)
         }
@@ -80,6 +92,10 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case .attestationInvalid: "attestation_invalid"
         case .rateLimited: "rate_limited"
         case .upstream: "upstream"
+        case .actionRefused: "action_refused"
+        case .pushOff: "push_off"
+        case .deviceTaken: "device_taken"
+        case .tooManyDevices: "too_many_devices"
         case .internal: "internal"
         case .unreachable: "unreachable"
         case .offline: "offline"
@@ -139,6 +155,9 @@ public struct HubError: Error, Sendable, Hashable, CustomStringConvertible {
     public var needsStepUp: Bool { code == .stepUpRequired }
     /// True for the hub (or the network) not answering: the app's offline and unreachable states.
     public var isConnectivity: Bool { code == .offline || code == .unreachable }
+    /// The module's sentence for the person when it refused a tab action (`action_refused`): show it as plain text.
+    /// Nil for any other error.
+    public var refusal: String? { code == .actionRefused && !message.isEmpty ? message : nil }
 
     public var description: String {
         var s = "HubError(\(code.wire)"

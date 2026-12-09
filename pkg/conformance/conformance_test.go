@@ -57,6 +57,8 @@ type faults struct {
 	deleteUnguarded     bool // account delete takes any request
 	// setupState, when set, is the setup state the module answers (its fields are filled in).
 	setupState func() contract.SetupState
+	// extra adds routes to the module's mux; guard wraps a handler in the verifier of a scope.
+	extra func(mux *http.ServeMux, guard func(scope string, h http.Handler) http.Handler)
 }
 
 // module is a small module under test: the go-sdk behind contract.Verifier.
@@ -202,6 +204,9 @@ func module(t *testing.T, f faults) (*httptest.Server, *contract.Signer) {
 		mux.Handle("/api/public/", public)
 	default:
 		mux.Handle("/api/public/", shared.PublicMiddleware()(public))
+	}
+	if f.extra != nil {
+		f.extra(mux, guard)
 	}
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)

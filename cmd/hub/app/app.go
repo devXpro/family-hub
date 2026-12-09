@@ -21,6 +21,7 @@ import (
 	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/internal/people"
 	"github.com/devXpro/family-hub/internal/store"
+	"github.com/devXpro/family-hub/internal/tabs"
 	"github.com/devXpro/family-hub/internal/web"
 	"github.com/devXpro/family-hub/internal/wellknown"
 )
@@ -49,6 +50,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		alerts.Module,
 		notify.Module,
 		admin.Module,
+		tabs.Module,
 		web.Module,
 		wellknown.Module,
 		httpx.Module,
