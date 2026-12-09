@@ -35,17 +35,11 @@ type callState struct {
 	Device string `json:"device,omitempty"`
 }
 
-// getCall is GET …/calls/{call}?cap=: the state of the call for any of its capabilities.
+// getCall is GET …/calls/{call}?cap=: the state of the call for any of its capabilities. A request with a valid
+// capability is not charged to its address (SR1-12): only a ringing device has one, and it must always get through.
 func (s *Service) getCall(c *gin.Context) {
-	if !s.allowPublic(c, false) {
-		return
-	}
-	it, err := s.callOf(c.Request.Context(), c.Param("call"))
-	if err == nil && targetOfCap(it, c.Query("cap"), "") < 0 {
-		err = errNoCall
-	}
-	if err != nil {
-		s.failPublic(c, err)
+	it, ok := s.callWithCap(c, c.Query("cap"), "", false)
+	if !ok {
 		return
 	}
 	st := callState{State: it.Call.State}
@@ -59,15 +53,18 @@ func (s *Service) getCall(c *gin.Context) {
 }
 
 // answerCall is POST …/calls/{call}/answer or …/decline: the first answer or decline of a ringing call decides it,
-// with the capability of the device named; a later one changes nothing.
+// with the capability of the device named (any of the call's when none is named); a later one changes nothing. A
+// request with a valid capability is not charged to its address.
 func (s *Service) answerCall(state string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !s.allowPublic(c, true) {
-			return
-		}
 		var body callAnswer
 		if err := decodeBody(c, &body, maxPublicBody); err != nil {
-			s.fail(c, err)
+			if s.allowPublic(c, true) {
+				s.fail(c, err)
+			}
+			return
+		}
+		if _, ok := s.callWithCap(c, body.Cap, body.Device, true); !ok {
 			return
 		}
 		if err := s.Answer(c.Request.Context(), c.Param("call"), body.Cap, body.Device, state); err != nil {
@@ -76,6 +73,24 @@ func (s *Service) answerCall(state string) gin.HandlerFunc {
 		}
 		c.Status(http.StatusNoContent)
 	}
+}
+
+// callWithCap is the call of the route when capability (of device, when not empty) is one of its own. Otherwise the
+// request is charged to its client address (write: the POST bucket) and answered: 429 past the limit, else the one
+// 404; ok is false then.
+func (s *Service) callWithCap(c *gin.Context, capability, device string, write bool) (Item, bool) {
+	it, err := s.callOf(c.Request.Context(), c.Param("call"))
+	if err == nil && targetOfCap(it, capability, device) >= 0 {
+		return it, true
+	}
+	if !s.allowPublic(c, write) {
+		return Item{}, false
+	}
+	if err == nil {
+		err = errNoCall
+	}
+	s.failPublic(c, err)
+	return Item{}, false
 }
 
 // Answer records that device answered (CallAnswered) or declined (CallDeclined) call id with its capability. A

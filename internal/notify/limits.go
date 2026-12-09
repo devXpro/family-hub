@@ -98,7 +98,8 @@ type addressBucket struct {
 func newPublicLimits() *publicLimits { return &publicLimits{address: map[string]*addressBucket{}} }
 
 // allow takes one request of addr at now from its write bucket (write) or its GET bucket, or says how long until
-// there is one. With maxPublicAddresses addresses seen in the last minute, a new one is refused.
+// there is one. With maxPublicAddresses addresses seen in the last minute, a new one takes the place of the one seen
+// longest ago.
 func (l *publicLimits) allow(addr string, write bool, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -114,7 +115,7 @@ func (l *publicLimits) allow(addr string, write bool, now time.Time) (bool, time
 	b, ok := l.address[key]
 	if !ok {
 		if len(l.address) >= maxPublicAddresses {
-			return false, publicAddressIdle
+			l.evictOldest()
 		}
 		b = &addressBucket{
 			get:  rate.NewLimiter(rate.Limit(publicGetPerMinute)/60, publicGetBurst),
@@ -146,4 +147,17 @@ func addressKey(addr string) string {
 		return ip.To4().String()
 	}
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
+// evictOldest forgets the address seen longest ago (SR1-12): a full table makes room, and never refuses everyone.
+// l.mu is held.
+func (l *publicLimits) evictOldest() {
+	var oldest string
+	var at time.Time
+	for k, b := range l.address {
+		if oldest == "" || b.seen.Before(at) {
+			oldest, at = k, b.seen
+		}
+	}
+	delete(l.address, oldest)
 }

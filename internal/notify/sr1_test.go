@@ -464,3 +464,44 @@ func TestSR1SlowModuleDelaysOnlyItself(t *testing.T) {
 	require.Len(t, due, dispatchBatch)
 	assert.Contains(t, []string{due[0].ID, due[1].ID}, "ntf_notes00000000002")
 }
+
+// TestSR1PublicAddressTableCannotLockOut (SR1-12): with the address table full, a new address takes the place of the
+// one seen longest ago instead of being refused; and a ringing device with its valid capability gets through even
+// when its address has spent its buckets.
+func TestSR1PublicAddressTableCannotLockOut(t *testing.T) {
+	l := newPublicLimits()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	for i := range maxPublicAddresses {
+		ok, _ := l.allow(fmt.Sprintf("2001:db8:%x:%x::1", i/0x10000, i%0x10000), false, now.Add(time.Duration(i)))
+		require.True(t, ok)
+	}
+	ok, _ := l.allow("192.0.2.77", false, now.Add(time.Second))
+	assert.True(t, ok, "a new address is not refused")
+	l.mu.Lock()
+	assert.Len(t, l.address, maxPublicAddresses)
+	_, oldest := l.address[addressKey("2001:db8:0:0::1")]
+	l.mu.Unlock()
+	assert.False(t, oldest, "the one seen longest ago made room")
+
+	e := newEnv(t)
+	e.device("dAlice-iPhone-000001", alice, false)
+	ids := e.take(e.item("c1", contract.NotifyCall, alice))
+	e.deliver(ids[0])
+	capability := e.capOf("dAlice-iPhone-000001")
+	bad := PublicPrefix + "/calls/" + ids[0] + "?cap=wrong"
+	drain := func(method, path string, body any) {
+		for range 100 {
+			if e.do(nobody, method, path, body).code == http.StatusTooManyRequests {
+				return
+			}
+		}
+		t.Fatal("never limited")
+	}
+	drain(http.MethodGet, bad, nil)
+	drain(http.MethodPost, PublicPrefix+"/calls/"+ids[0]+"/decline", map[string]any{"cap": "wrong"})
+	a := e.do(nobody, http.MethodGet, PublicPrefix+"/calls/"+ids[0]+"?cap="+capability, nil)
+	assert.Equal(t, http.StatusOK, a.code, "a valid capability is not charged")
+	assert.Equal(t, http.StatusNoContent, e.do(nobody, http.MethodPost, PublicPrefix+"/calls/"+ids[0]+"/answer",
+		map[string]any{"cap": capability, "device": "dAlice-iPhone-000001"}).code)
+	assert.Equal(t, http.StatusTooManyRequests, e.do(nobody, http.MethodGet, bad, nil).code, "a wrong one still is")
+}
