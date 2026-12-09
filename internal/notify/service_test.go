@@ -131,10 +131,24 @@ func TestParseConfig(t *testing.T) {
 	for _, bad := range [][2]string{
 		{"ftp://push.example.com", DefaultBundles}, {"https://push.example.com?x=1", DefaultBundles},
 		{"push.example.com", DefaultBundles}, {DefaultRelay, ""}, {DefaultRelay, "ios"},
+		{"https://push.example.com?", DefaultBundles},
 	} {
 		_, err := ParseConfig(bad[0], bad[1])
 		assert.Error(t, err, "%q", bad)
 	}
+}
+
+// TestRelayWithAPathIsRefused (SR1-13): the client signs pushrelay.SendPath but posts to base+SendPath, so a relay
+// address with a path would fail every request's signature; the setting is refused at the start instead.
+func TestRelayWithAPathIsRefused(t *testing.T) {
+	for _, relay := range []string{"https://example.com/push", "https://example.com/push/", "http://localhost:8099/v1"} {
+		_, err := ParseConfig(relay, DefaultBundles)
+		require.Error(t, err, relay)
+		assert.Contains(t, err.Error(), "without a path")
+	}
+	c, err := ParseConfig("https://push.example.com/", DefaultBundles)
+	require.NoError(t, err)
+	assert.Equal(t, "https://push.example.com", c.Relay, "a bare trailing slash is the origin")
 }
 
 // TestCapabilitiesAreStable: the same call and device give the same capability after a restart with the same key,

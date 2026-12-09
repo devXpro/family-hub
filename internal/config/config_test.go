@@ -254,6 +254,7 @@ func TestPush(t *testing.T) {
 	for env, want := range map[string]string{
 		"FH_PUSH_RELAY=http://push.example.com":      "FH_PUSH_RELAY",
 		"FH_PUSH_RELAY=https://u:p@push.example.com": "FH_PUSH_RELAY",
+		"FH_PUSH_RELAY=https://example.com/push":     "without a path",
 		"FH_APP_BUNDLES=android:com.example.app":     "FH_APP_BUNDLES",
 		"FH_APP_BUNDLES=ios:a.b,ios:c.d":             "twice",
 		"FH_APP_BUNDLES=ios:not a bundle":            "reverse-DNS",

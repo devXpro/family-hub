@@ -38,9 +38,9 @@ var bundlePattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 // maxBundle bounds a bundle id: Apple's own limit is 155 characters.
 const maxBundle = 155
 
-// ParseConfig reads FH_PUSH_RELAY (relay: an https base URL, http only for localhost, or RelayOff) and FH_APP_BUNDLES
-// (bundles: platform:bundle pairs separated by ",", each platform at most once). A hub that sends needs at least one
-// bundle.
+// ParseConfig reads FH_PUSH_RELAY (relay: an https origin without a path, http only for localhost, or RelayOff) and
+// FH_APP_BUNDLES (bundles: platform:bundle pairs separated by ",", each platform at most once). A hub that sends needs
+// at least one bundle.
 func ParseConfig(relay, bundles string) (Config, error) {
 	var c Config
 	relay = strings.TrimSpace(relay)
@@ -50,8 +50,12 @@ func ParseConfig(relay, bundles string) (Config, error) {
 		switch {
 		case err != nil || u.Host == "" || u.Opaque != "":
 			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
-		case u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be a base URL without credentials, query or fragment", relay)
+		case u.Path != "" && u.Path != "/":
+			// The relay's requests are signed over their path (pushrelay.SendPath), which a base path would change.
+			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be the relay's origin without a path, e.g. %s", relay,
+				DefaultRelay)
 		case u.Scheme != "https" && (u.Scheme != "http" || !local):
 			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must use https", relay)
 		}
