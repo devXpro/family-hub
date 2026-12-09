@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
@@ -32,6 +33,8 @@ const (
 	codeInvalid   = "invalid"
 	codeRefused   = "action_refused"
 	codeInternal  = "internal"
+	// codeRateLimited is the code httpx gives the write limit's 429 too (httpsec.CodeRateLimited).
+	codeRateLimited = "rate_limited"
 )
 
 // defaultLang is what the module is asked for when the request names no language, or one that is no language tag.
@@ -61,12 +64,16 @@ type Deps struct {
 	Modules  *modules.Service
 	Caller   Caller
 	Log      *zap.Logger
+	// Now is the clock of the read limit; time.Now when nil.
+	Now func() time.Time
 }
 
 // Handler serves GET /api/account/modules/{id}/tab and POST /api/account/modules/{id}/tab/action.
 type Handler struct {
 	Deps
-	log *zap.Logger
+	log   *zap.Logger
+	now   func() time.Time
+	reads *readLimit
 }
 
 var _ core.RouteRegistrar = (*Handler)(nil)
@@ -77,7 +84,11 @@ func New(d Deps) *Handler {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	return &Handler{Deps: d, log: log}
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Handler{Deps: d, log: log, now: now, reads: newReadLimit()}
 }
 
 // Params is what the fx module needs. Caller is the gateway's core.ModuleCaller, which must also be a Caller.
@@ -127,10 +138,14 @@ func (h *Handler) failUpstream(c *gin.Context, m core.ModuleID) {
 		Message: "the module " + string(m) + " did not answer"})
 }
 
-// get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang.
+// get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang. A person
+// reads a module's tab 60 times a minute at most (burst 20); past that it is 429 with Retry-After.
 func (h *Handler) get(c *gin.Context) {
 	m, ok := h.tabModule(c)
 	if !ok {
+		return
+	}
+	if !h.admitRead(c) {
 		return
 	}
 	doc, err := h.Caller.Tab(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")))

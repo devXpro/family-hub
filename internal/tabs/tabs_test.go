@@ -93,6 +93,8 @@ type env struct {
 	acc    core.Account
 	owner  core.Person
 	member core.Person
+	// frozen, when not zero, is the clock of the handler's read limit.
+	frozen time.Time
 }
 
 func newEnv(t *testing.T) *env {
@@ -108,9 +110,14 @@ func newEnv(t *testing.T) *env {
 	mods := modules.New(st, dep, log, nil, modules.Options{})
 	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
 	caller := &fakeCaller{}
-	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Log: log})
-	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, logs: logs,
-		engine: httpx.NewEngine([]core.RouteRegistrar{h}, site, httpx.Config{}, a, zap.NewNop())}
+	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, logs: logs}
+	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Log: log, Now: func() time.Time {
+		if !e.frozen.IsZero() {
+			return e.frozen
+		}
+		return time.Now()
+	}})
+	e.engine = httpx.NewEngine([]core.RouteRegistrar{h}, site, httpx.Config{}, a, zap.NewNop())
 	e.acc = core.Account{ID: core.AccountID(core.NewID(core.PrefixAccount)), Name: "Alice's family", CreatedAt: time.Now().UTC()}
 	require.NoError(t, st.Accounts().Create(t.Context(), e.acc))
 	e.owner = e.person(e.acc, "Alice", core.RoleOwner)
@@ -462,7 +469,8 @@ func TestTabActionNeedsCSRFChecks(t *testing.T) {
 	assert.Equal(t, http.StatusOK, e.do(http.MethodPost, path, body, tok).Code)
 }
 
-// TestTabActionIsWriteLimited: tab actions count against the per-person write limit of the account API; reads do not.
+// TestTabActionIsWriteLimited: tab actions count against the per-person write limit of the account API; reads have
+// their own limit (TestTabReadIsLimited).
 func TestTabActionIsWriteLimited(t *testing.T) {
 	e := newEnv(t)
 	e.module("notes", core.Visibility{All: true}, notesTab)
@@ -475,9 +483,43 @@ func TestTabActionIsWriteLimited(t *testing.T) {
 	}
 	assert.InDelta(t, 60, codes[http.StatusOK], 2, "%v", codes)
 	assert.Equal(t, 100, codes[http.StatusOK]+codes[http.StatusTooManyRequests], "%v", codes)
-	for range 100 {
-		require.Equal(t, http.StatusOK, e.do(http.MethodGet, "/api/account/modules/notes/tab", nil, tok).Code)
+}
+
+// TestTabReadIsLimited (SR1-22): a person's tab reads are limited to 60 a minute with a burst of 20; past that it is
+// 429 rate_limited with Retry-After, the module is not asked, and the bucket refills with time. Other people and the
+// write limit are not affected.
+func TestTabReadIsLimited(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", core.Visibility{All: true}, notesTab)
+	e.enable("notes")
+	e.caller.doc = sampleDoc()
+	tok, other := e.session(e.owner), e.session(e.member)
+	e.frozen = time.Unix(1_800_000_000, 0)
+	const path = "/api/account/modules/notes/tab"
+
+	for i := range 20 {
+		require.Equal(t, http.StatusOK, e.do(http.MethodGet, path, nil, tok).Code, "read %d", i)
 	}
+	w := e.do(http.MethodGet, path, nil, tok)
+	require.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	assert.Equal(t, "rate_limited", errOf(t, w).Error)
+	assert.Equal(t, "1", w.Header().Get("Retry-After"))
+	assert.Len(t, e.caller.tabs, 20, "the refused read did not reach the module")
+
+	// Another person has a bucket of their own, and actions keep the write limit.
+	assert.Equal(t, http.StatusOK, e.do(http.MethodGet, path, nil, other).Code)
+	body := map[string]string{"section": "s", "row": "r", "action": "a"}
+	assert.Equal(t, http.StatusOK, e.do(http.MethodPost, path+"/action", body, tok).Code)
+
+	// 60 a minute is one a second.
+	e.frozen = e.frozen.Add(time.Second)
+	assert.Equal(t, http.StatusOK, e.do(http.MethodGet, path, nil, tok).Code)
+	assert.Equal(t, http.StatusTooManyRequests, e.do(http.MethodGet, path, nil, tok).Code)
+	e.frozen = e.frozen.Add(time.Minute)
+	for range 20 {
+		require.Equal(t, http.StatusOK, e.do(http.MethodGet, path, nil, tok).Code)
+	}
+	assert.Equal(t, http.StatusTooManyRequests, e.do(http.MethodGet, path, nil, tok).Code)
 }
 
 // TestTabDoesNotLogContent: the hub's log of a tab call names the module and the rule broken, never the document.
