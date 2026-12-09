@@ -3,8 +3,9 @@ import Foundation
 import DeviceCheck
 #endif
 
-/// The real App Attest, on `DCAppAttestService`. Every build attests in production (the app's
-/// `com.apple.developer.devicecheck.appattest-environment` entitlement says so).
+/// The real App Attest, on `DCAppAttestService`. TestFlight and App Store builds attest in production (Apple ignores
+/// the environment entitlement there, and the app carries none); a build run from Xcode on a device attests in
+/// development, which a hub accepts only with its development switch on. The simulator cannot attest.
 public struct LiveAppAttester: AppAttester {
     public init() {}
 

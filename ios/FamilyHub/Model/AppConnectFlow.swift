@@ -25,7 +25,7 @@ final class AppConnectFlow {
     /// The sheet is open or the code is being exchanged.
     private(set) var busy = false
     /// The approved code of a run whose attestation failed at Apple's service: the grant is not burned, so the person
-    /// may try again without signing in again, while the code lives (5 minutes).
+    /// may try again without signing in again, while the code lives (2 minutes).
     private var pending: (code: AppConnectCallback.Code, pkce: AppConnectPKCE)?
 
     init(origin: HubOrigin, document: DiscoveryDocument, api: any HubAPI, model: AppModel) {
