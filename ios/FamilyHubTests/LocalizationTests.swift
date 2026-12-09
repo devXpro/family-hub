@@ -9,21 +9,10 @@ struct LocalizationTests {
     /// Every language besides English, the source.
     static let languages = ["ru", "uk", "de", "pl", "es", "fr", "it", "pt-BR", "nl", "tr", "ar", "zh-Hans", "zh-Hant"]
 
-    /// The app's strings are written in English and Russian from the first build.
-    static let writtenLanguages = ["ru"]
+    /// All 14 languages are complete: English is the source, and every other language must have every string.
+    static let requiredLanguages = languages
 
-    /// THE FLAG: while it is true, the 12 languages besides English and Russian may lack translations (whatever they
-    /// have must still pass every check). The translation package (L2) fills them and deletes this flag, so that from
-    /// then on all 14 languages must be complete.
-    static let untranslatedLanguagesAllowed = true
-
-    static var requiredLanguages: [String] {
-        untranslatedLanguagesAllowed ? writtenLanguages : languages
-    }
-
-    static var optionalLanguages: [String] {
-        languages.filter { !requiredLanguages.contains($0) }
-    }
+    static let optionalLanguages: [String] = []
 
     /// The folder of the source catalogues, in the repository: the app bundle holds only the compiled tables.
     static let resources = URL(fileURLWithPath: #filePath)
@@ -93,7 +82,7 @@ struct LocalizationTests {
         let strings = try Self.catalogue("InfoPlist")
         for key in ["NSFaceIDUsageDescription", "NSCameraUsageDescription"] {
             let localizations = try #require(strings[key]?["localizations"] as? [String: Any], "\(key)")
-            for language in ["en"] + Self.writtenLanguages {
+            for language in ["en"] + Self.languages {
                 let value = CatalogueCheck.units(localizations[language])[""]?["value"] as? String ?? ""
                 #expect(!value.isEmpty, "\(key) [\(language)]")
             }
@@ -108,6 +97,8 @@ struct LocalizationTests {
         resource.locale = Locale(identifier: "ru_RU")
         #expect(String(localized: resource) == "Войти")
         resource.locale = Locale(identifier: "de_DE")
+        #expect(String(localized: resource) == "Anmelden")
+        resource.locale = Locale(identifier: "en_US")
         #expect(String(localized: resource) == "Sign in")
         var placeholder = L.linkHub("https://hub.example.org")
         placeholder.locale = Locale(identifier: "ru_RU")

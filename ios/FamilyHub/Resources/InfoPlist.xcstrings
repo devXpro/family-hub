@@ -95,16 +95,88 @@
       "comment" : "iOS asks for camera access with this text when the person scans a hub's QR code (an invite or a device link). One sentence.",
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم Family Hub الكاميرا لمسح رمز QR الخاص بالمركز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub verwendet die Kamera, um den QR-Code eines Hubs zu scannen."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Family Hub uses the camera to scan a hub's QR code."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub usa la cámara para escanear el código QR de un hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub utilise l’appareil photo pour scanner le code QR d’un hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub usa la fotocamera per scansionare il codice QR di un hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub gebruikt de camera om de QR-code van een hub te scannen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub używa aparatu do skanowania kodu QR huba."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Family Hub usa a câmera para escanear o código QR de um hub."
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Family Hub использует камеру, чтобы сканировать QR-код хаба."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub, bir hub’ın QR kodunu taramak için kamerayı kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub використовує камеру, щоб сканувати QR-код хаба."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub 使用相机扫描中枢的二维码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub 使用相機掃描中樞的 QR 碼。"
           }
         }
       }
@@ -113,16 +185,88 @@
       "comment" : "iOS asks for Face ID access with this text the first time the app confirms the person before signing in to a hub. One sentence.",
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يطلب Family Hub استخدام Face ID للتأكد من هويتك قبل تسجيل دخولك إلى المركز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub fragt Face ID an, um zu bestätigen, dass du es bist, bevor du bei einem Hub angemeldet wirst."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Family Hub asks for Face ID to confirm it's you before it signs you in to a hub."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub solicita Face ID para confirmar que eres tú antes de iniciar tu sesión en un hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub demande Face ID pour confirmer que c’est vous avant de vous connecter à un hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub richiede Face ID per confermare che sei tu prima di farti accedere a un hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub vraagt om Face ID om te bevestigen dat jij het bent voordat je op een hub wordt ingelogd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub prosi o Face ID, aby potwierdzić Twoją tożsamość przed zalogowaniem do huba."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Family Hub solicita o Face ID para confirmar que é você antes de entrar em um hub."
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Family Hub запрашивает Face ID, чтобы убедиться, что это вы, прежде чем войти в хаб."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub, bir hub’da oturum açmadan önce sizin olduğunuzu onaylamak için Face ID’yi kullanmak ister."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub запитує Face ID, щоб підтвердити, що це ви, перш ніж ви ввійдете в хаб."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub 请求使用面容ID，以便在登录中枢之前确认是你本人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Hub 要求使用 Face ID，以便在登入中樞之前確認是你本人。"
           }
         }
       }

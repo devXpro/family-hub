@@ -209,9 +209,8 @@ zh-Hant.
 - `FamilyHub/Resources/Localizable.xcstrings` holds the app's strings, with a comment for the translator on each.
 - `FamilyHub/Resources/InfoPlist.xcstrings` holds the permission texts and `CFBundleDisplayName`, which is
   "Family Hub" in every language (its 14 entries are also what gives the app its 14 `.lproj` folders).
-- English is the source. Russian is written together with it. Until the translation round, the other 12 languages
-  may be empty: `LocalizationTests.untranslatedLanguagesAllowed` is the one flag that allows that, and the
-  translation round deletes it.
+- English is the source. Russian is written together with it; the other 12 languages came from the translation
+  round (`scripts/l10n/`). All 14 are required to be complete: a new string needs all of them before it passes.
 - `LocalizationTests` fails on a missing (where required), unfinished or stale translation, on plural forms that do
   not match a language's CLDR categories, and on placeholders that differ from the source.
 - To add a string: write it where it is shown (`Text("…", comment: "…")`, `String(localized: "…", comment: "…")`),
