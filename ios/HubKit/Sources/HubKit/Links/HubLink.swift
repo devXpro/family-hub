@@ -1,14 +1,14 @@
 import Foundation
 
 /// A link that brings a hub into the app: the one parser of the gatekeeper's `docs/NATIVE.md` ("One parser in the
-/// app"). Universal links, the app's own URL scheme, QR codes and pasted text all go through it.
+/// app"). The app's own URL scheme, QR codes and pasted text all go through it.
 ///
 /// Two forms are accepted:
 ///
 /// - `https://<host>[:port]/join#…t=<token>`: an invite, a device link or a recovery link. `https` only, no userinfo,
 ///   the path exactly `/join`; the fragment's `&`-separated pairs hold `t`, exactly once, with 43 base64url
 ///   characters. A query is ignored. Gives the hub's origin and the token.
-/// - `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery]`, in the app's own scheme. Gives the hub's
+/// - `<scheme>://open?hub=<https origin>[&kind=invite|device|recovery|connect]`, in the app's own scheme. Gives the hub's
 ///   origin and a hint of the link's kind, **never a token**: any app can claim a custom scheme, so a `t` (and any
 ///   other parameter, and the fragment) is ignored, never read. `hub` is `https://host[:port]` and nothing after it.
 ///
@@ -39,7 +39,7 @@ public enum HubLink: Hashable, Sendable {
         }
     }
 
-    /// Parses a link the system handed to the app (a universal link or the app's own scheme).
+    /// Parses a link the system handed to the app (the app's own scheme).
     ///
     /// - Parameter appScheme: the app's custom URL scheme, without `://` (Family Hub's is `familyhub`).
     public init(url: URL, appScheme: String) throws(ParseError) {
@@ -185,9 +185,10 @@ public enum HubLink: Hashable, Sendable {
 }
 
 extension HubLink {
-    /// The kind hint of an app link.
+    /// The kind hint of an app link. `connect` comes from the hub's pages after joining on the web and from the
+    /// Passkeys page: the app connects through the hub's page (`AppConnect`), no link is pasted.
     public enum Kind: String, Sendable, CaseIterable {
-        case invite, device, recovery
+        case invite, device, recovery, connect
     }
 
     /// A one-time link's token: 43 base64url characters. A secret: its description is redacted, so printing a link
@@ -230,7 +231,7 @@ extension HubLink {
         case badAppLink
         /// An app link without `hub`.
         case missingHub
-        /// An app link whose `kind` is not `invite`, `device` or `recovery`, or appears twice.
+        /// An app link whose `kind` is not `invite`, `device`, `recovery` or `connect`, or appears twice.
         case badKind
     }
 }

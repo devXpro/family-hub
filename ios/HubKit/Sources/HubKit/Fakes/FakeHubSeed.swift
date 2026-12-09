@@ -35,8 +35,7 @@ extension FakeHub {
         case personalOffOwner = "personal-off-owner"
         /// The notebook hidden from the family by the superadmin, while Alice and Bob are signed in to it.
         case personalHidden = "personal-hidden"
-        /// Alice, whose only way in is the app's key: no browser passkey, one app session. For a hub whose domain is
-        /// not built into the app (the app's own key, not Apple passkeys).
+        /// Alice, whose only way in is the app's key: no browser passkey, one app session.
         case appKeyOnly = "app-key-only"
         /// Alice with live recovery links: one for Bob in her family, one for Marek (an owner, as the superadmin sees
         /// him).

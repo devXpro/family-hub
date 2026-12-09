@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// The app as its own WebAuthn authenticator and client, for a hub whose domain is not built into the app
-/// (`docs/NATIVE.md`, "The app authenticator"). One per hub: it signs only for that hub's RP ID and origin.
+/// The app as its own WebAuthn authenticator and client, the app's one way to sign in to any hub (`docs/NATIVE.md`,
+/// "The app authenticator"). One per hub: it signs only for that hub's RP ID and origin.
 ///
 /// - One P-256 key per (origin, RP ID, user handle), kept by an `AppKeyStore` (the iCloud Keychain in the app) with its
 ///   credential id (`SHA-256(0x04 || X || Y)`), RP ID, origin and user handle.

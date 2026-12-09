@@ -126,7 +126,7 @@ struct DiscoveryTests {
         #expect(Discovery.verdict(for: .document(d), linkOrigin: hub) == .ok(d))
     }
 
-    /// A hub on another origin that declares a built-in domain's RP ID is not a hub at all.
+    /// A hub on another origin that declares another domain's RP ID is not a hub at all.
     @Test func aHubCannotClaimAnotherDomainsRPID() throws {
         let evil = try #require(HubOrigin("https://evil.example.net"))
         var d = try Self.doc(Self.native.replacingOccurrences(of: "https://hub.example.org",

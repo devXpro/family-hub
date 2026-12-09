@@ -1,7 +1,7 @@
 import Foundation
 
-/// Why a passkey ceremony gave no credential, on either sign-in path (`AppAuthenticator`, `PlatformPasskeys`), or why
-/// a key of the app authenticator could not be kept.
+/// Why a ceremony of the app authenticator (`AppAuthenticator`) gave no credential, or why one of its keys could not be
+/// kept.
 public enum PasskeyError: Error, Equatable, Sendable {
     /// The server's options are not WebAuthn options this client can use: not JSON, a missing member, a challenge
     /// shorter than 16 bytes or not canonical base64url, a user handle that is empty or longer than 64 bytes.
@@ -27,7 +27,7 @@ public enum PasskeyError: Error, Equatable, Sendable {
     case keyNotPending
     /// A stored private key is unreadable or does not belong to its credential id.
     case corruptKey
-    /// The person cancelled Face ID, the passcode or the system sheet.
+    /// The person cancelled Face ID or the passcode.
     case cancelled
     /// Face ID or the passcode failed.
     case userVerificationFailed
@@ -35,9 +35,4 @@ public enum PasskeyError: Error, Equatable, Sendable {
     case userVerificationUnavailable
     /// The Keychain refused (an `OSStatus`).
     case keychain(OSStatus)
-    /// The system's passkey API failed (an `ASAuthorizationError` code).
-    case platformFailed(code: Int)
-    /// The system's passkey API answered with something other than the expected credential, or without a field the
-    /// credential needs.
-    case unexpectedResponse
 }

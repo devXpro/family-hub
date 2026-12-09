@@ -39,7 +39,7 @@ struct HubLinkTests {
         #expect(link.token?.value == Self.token)
     }
 
-    @Test func aUniversalLinkURLIsParsedTheSameWay() throws {
+    @Test func aLinkURLIsParsedTheSameWay() throws {
         let url = try #require(URL(string: "https://hub.example.org/join#t=\(Self.token)"))
         let link = try HubLink(url: url, appScheme: Self.scheme)
         #expect(link == .join(hub: try Self.origin("https://hub.example.org"), token: HubLink.Token(value: Self.token)))
@@ -184,6 +184,7 @@ struct HubLinkTests {
          HubLink.Kind?.some(.device)),
         ("familyhub://open?hub=https%3A%2F%2Fhub.example.org&kind=invite", "https://hub.example.org", .invite),
         ("familyhub://open?kind=recovery&hub=https%3A%2F%2Fhub.example.org", "https://hub.example.org", .recovery),
+        ("familyhub://open?hub=https%3A%2F%2Fhub.example.org&kind=connect", "https://hub.example.org", .connect),
         ("familyhub://open?hub=https%3A%2F%2Fhub.example.org", "https://hub.example.org", nil),
         ("familyhub://open?hub=https://hub.example.org:8443", "https://hub.example.org:8443", nil),
         ("familyhub://open?hub=https%3A%2F%2Fhub.example.org%3A443", "https://hub.example.org", nil),
