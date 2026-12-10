@@ -284,6 +284,7 @@ grep -q "^Authority=Apple Distribution: .*($TEAM)" <<<"$(codesign -dvv "$APPEX" 
 XENT=$(codesign -d --entitlements - --xml "$APPEX" 2>/dev/null)
 [ "$(printf '%s' "$XENT" | plutil -extract application-identifier raw -o - -)" = "$TEAM.$NSE_BUNDLE" ] || die "the extension's application-identifier is not $TEAM.$NSE_BUNDLE"
 if printf '%s' "$XENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - >/dev/null 2>&1; then die "the extension has associated domains"; fi
+if printf '%s' "$XENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "the extension has app groups"; fi
 XGTA=$(printf '%s' "$XENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
 { [ -z "$XGTA" ] || [ "$XGTA" = false ]; } || die "the extension's get-task-allow is $XGTA"
 XKAG=$(printf '%s' "$XENT" | plutil -extract keychain-access-groups json -o - - 2>/dev/null) || die "the extension has no keychain-access-groups"
@@ -291,7 +292,7 @@ XKAG=$(printf '%s' "$XENT" | plutil -extract keychain-access-groups json -o - - 
 for key in CFBundleShortVersionString CFBundleVersion; do
   [ "$(plutil -extract $key raw -o - "$APPEX/Info.plist")" = "$(plutil -extract $key raw -o - "$INFO")" ] || die "the extension's $key differs from the app's"
 done
-echo "$NSE_BUNDLE: Apple Distribution ($TEAM), keychain-access-groups $XKAG, the app's version"
+echo "$NSE_BUNDLE: Apple Distribution ($TEAM), no app groups, keychain-access-groups $XKAG, the app's version"
 
 # The watch app: inside the app, signed for the App Store, push in production on its own tokens, time-sensitive alerts,
 # the shared group's name only (its own Keychain), standalone, PushKit's background mode, the app's version, its icon and
@@ -330,8 +331,10 @@ for language in $LANGUAGES; do
 done
 # The alerts' fallback words (PUSH_TITLE, PUSH_BODY): the system looks them up in the watch app's bundle.
 for language in $LANGUAGES; do
-  [ -n "$(plutil -extract PUSH_BODY raw -o - "$WATCH/$language.lproj/Localizable.strings" 2>/dev/null)" ] \
-    || die "the watch app has no PUSH_BODY in $language.lproj/Localizable.strings"
+  for key in PUSH_TITLE PUSH_BODY; do
+    [ -n "$(plutil -extract "$key" raw -o - "$WATCH/$language.lproj/Localizable.strings" 2>/dev/null)" ] \
+      || die "the watch app has no $key in $language.lproj/Localizable.strings"
+  done
 done
 echo "$WATCH_BUNDLE: Apple Distribution ($TEAM), push $WAPS, time-sensitive, keychain-access-groups $WKAG, standalone, voip, the app's version"
 
@@ -347,6 +350,7 @@ grep -q "^Authority=Apple Distribution: .*($TEAM)" <<<"$(codesign -dvv "$WAPPEX"
 WXENT=$(codesign -d --entitlements - --xml "$WAPPEX" 2>/dev/null)
 [ "$(printf '%s' "$WXENT" | plutil -extract application-identifier raw -o - -)" = "$TEAM.$WNSE_BUNDLE" ] || die "the watch's extension's application-identifier is not $TEAM.$WNSE_BUNDLE"
 if printf '%s' "$WXENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - >/dev/null 2>&1; then die "the watch's extension has associated domains"; fi
+if printf '%s' "$WXENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "the watch's extension has app groups"; fi
 WXGTA=$(printf '%s' "$WXENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
 { [ -z "$WXGTA" ] || [ "$WXGTA" = false ]; } || die "the watch's extension's get-task-allow is $WXGTA"
 WXKAG=$(printf '%s' "$WXENT" | plutil -extract keychain-access-groups json -o - - 2>/dev/null) || die "the watch's extension has no keychain-access-groups"
@@ -355,7 +359,7 @@ WXKAG=$(printf '%s' "$WXENT" | plutil -extract keychain-access-groups json -o - 
 for key in CFBundleShortVersionString CFBundleVersion; do
   [ "$(plutil -extract $key raw -o - "$WAPPEX/Info.plist")" = "$(plutil -extract $key raw -o - "$INFO")" ] || die "the watch's extension's $key differs from the app's"
 done
-echo "$WNSE_BUNDLE: Apple Distribution ($TEAM), keychain-access-groups $WXKAG, the app's version"
+echo "$WNSE_BUNDLE: Apple Distribution ($TEAM), no app groups, keychain-access-groups $WXKAG, the app's version"
 if plutil -extract FHBuiltInDomains raw -o - "$INFO" >/dev/null 2>&1; then die "unexpected FHBuiltInDomains in the Info.plist"; fi
 V=$(plutil -extract CFBundleShortVersionString raw -o - "$INFO"); N=$(plutil -extract CFBundleVersion raw -o - "$INFO")
 [ "$V" = "$VERSION" ] && [ "$N" = "$BUILD" ] || die "version $V ($N), expected $VERSION ($BUILD)"
