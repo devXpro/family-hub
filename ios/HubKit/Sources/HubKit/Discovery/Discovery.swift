@@ -95,20 +95,25 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     public var app: AppLinks?
     /// The hub sends pushes (docs/PUSH.md): offer notifications and calls only then. A missing key is false.
     public var push: Bool
+    /// The hub takes an Apple Watch's own alert token and sends its alerts to the watch too (hub v1.9.0 and later). A
+    /// missing key is false: an older hub refuses a `watchos` device's `alert_token`, so the app never sends it one.
+    public var watchAlerts: Bool
 
     enum CodingKeys: String, CodingKey {
         case name, version, gatekeeper, app, push
         case apiLevel = "api_level"
+        case watchAlerts = "watch_alerts"
     }
 
     public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
-                push: Bool = false) {
+                push: Bool = false, watchAlerts: Bool = false) {
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
         self.gatekeeper = gatekeeper
         self.app = app
         self.push = push
+        self.watchAlerts = watchAlerts
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +124,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         gatekeeper = try c.decode(Gatekeeper.self, forKey: .gatekeeper)
         app = try c.decodeIfPresent(AppLinks.self, forKey: .app)
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? false
+        watchAlerts = try c.decodeIfPresent(Bool.self, forKey: .watchAlerts) ?? false
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.

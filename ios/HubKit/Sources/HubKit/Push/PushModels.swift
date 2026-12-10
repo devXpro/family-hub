@@ -74,7 +74,8 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
     public var env: PushEnvironment
     /// Hex of the PushKit token: required to ring the device.
     public var voipToken: String?
-    /// `ios` only, hex of the notification token: required for alerts.
+    /// Hex of the notification token: required for alerts. A `watchos` device's only on a hub whose discovery says
+    /// `watch_alerts` (an older one refuses it with 400).
     public var alertToken: String?
     /// Standard base64 of the device's 32-byte seal key. The hub never returns it.
     public var sealKey: String
