@@ -154,6 +154,9 @@ for entry in "${TARGETS[@]}"; do
   IFS='|' read -r t b _ <<<"$entry"
   echo "$b ($(bundle_resource "$b")): ok (capabilities left as they are)"
 done
+# A bundle id registered just now is not in the list read above (each lookup runs in a subshell): read the list again,
+# or the profiles' step would try to register it a second time ("not available") and get no id.
+BUNDLE_IDS_JSON=$(asc bundle-ids list --paginate --output json)
 
 # --- 4. profiles -----------------------------------------------------------------------------------------------
 step "App Store profiles"
