@@ -7,7 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [1.9.0] - 2026-12-10
 
 Alerts reach the Apple Watch by themselves, not only through the iPhone. A hub-only upgrade: the deployer does not
-change, so no module restarts. No `.env` change.
+change, so no module restarts. No `.env` change. The push relay changes too (a budget per push type): whoever runs
+their own relay rebuilds it (`deploy/pushrelay`); a hub on the official relay needs nothing more.
 
 ### Added
 
