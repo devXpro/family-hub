@@ -95,7 +95,7 @@ func TestTheTablesAreCapped(t *testing.T) {
 	})
 	t.Run("hub keys", func(t *testing.T) {
 		r := newRig(t)
-		r.s.perKey.max = 1
+		r.s.perKey[PushVoIP].max = 1
 		h := newHub(t)
 		require.Equal(t, http.StatusOK, r.signed(h, voip(token(1))).Code)
 		requireBusy(t, r.signed(newHub(t), voip(token(1))))
