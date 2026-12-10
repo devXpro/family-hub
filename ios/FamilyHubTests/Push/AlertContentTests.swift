@@ -123,6 +123,25 @@ struct AlertContentTests {
         // A day after the last arrival it is a new one.
         let later = arrive(at: now.addingTimeInterval(60 + PushSeen.alertWindow + 60))
         #expect(later.sound != nil && later.interruptionLevel == .timeSensitive)
+        // While the app is open (both `willPresent` handlers): the duplicate only goes to the list.
+        #expect(ForegroundPresentation.options(for: first) == [.banner, .list, .sound])
+        #expect(ForegroundPresentation.options(for: again) == [.list])
+        #expect(ForegroundPresentation.options(for: later) == [.banner, .list, .sound])
+    }
+
+    /// While the app is open, a notification the extension made quiet (passive) neither banners nor sounds; any other
+    /// level shows in full.
+    @Test(arguments: [UNNotificationInterruptionLevel.passive, .active, .timeSensitive, .critical])
+    func theForegroundPresentationFollowsTheQuietMark(level: UNNotificationInterruptionLevel) {
+        let content = UNMutableNotificationContent()
+        content.title = "Trip tomorrow"
+        content.interruptionLevel = level
+        let options = ForegroundPresentation.options(for: content)
+        if level == .passive {
+            #expect(options == [.list])
+        } else {
+            #expect(options == [.banner, .list, .sound])
+        }
     }
 
     /// A push the entry cannot open leaves the extension nothing to apply: the fallback words stay.

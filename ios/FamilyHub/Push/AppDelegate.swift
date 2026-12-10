@@ -26,8 +26,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {}
 }
 
-/// The notification centre's delegate: alerts show while the app is in front, and a tap goes to whoever handles it
-/// (`PushCenter.openNotification`), kept until there is one when the tap launched the app.
+/// The notification centre's delegate: alerts show while the app is in front (a quiet duplicate only in the list),
+/// and a tap goes to whoever handles it (`PushCenter.openNotification`), kept until there is one when the tap
+/// launched the app.
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let shared = NotificationRouter()
 
@@ -50,7 +51,7 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Send
         Logger(subsystem: PushConfig.appBundle, category: "notifications")
             .notice("presented: \(content.title, privacy: .public) | \(content.subtitle, privacy: .public) | \(content.body, privacy: .public) | thread \(content.threadIdentifier, privacy: .public)")
         #endif
-        completionHandler([.banner, .list, .sound])
+        completionHandler(ForegroundPresentation.options(for: notification.request.content))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
