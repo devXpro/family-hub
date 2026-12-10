@@ -208,7 +208,8 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   with the opened title, the sender (always the hub's `module_name`, else the module's id; never the module's own
   `subtitle`, which becomes the text's first line), text and thread. It writes nothing into `userInfo`. A notification
   it showed in the last 24 h (the same hub and id, list `alerts`) goes to the list quietly (passive, no sound): hiding
-  it altogether needs Apple's filtering entitlement. In front they show as banners.
+  it altogether needs Apple's filtering entitlement. In front they show as banners, but a quiet one only goes to the
+  list (`ForegroundPresentation`, in `Shared/`: both `willPresent` handlers answer `[.list]` for a passive one).
 - **A tap** opens `r`/`s` again and uses only the opened `url`, `module`, `hub` and `kind`; no other `userInfo` key is
   trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`) just
   opens the app. A link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
@@ -249,12 +250,24 @@ is on the iPhone's «Уведомления и звонки», as the hub lists 
     `push.watchAlerts`), and tells the watch per hub (`PhoneReport.Hub.watchAlerts`); the watch's own updates carry it
     only to those hubs. Everywhere else the watch's calls work exactly as in 0.3.0, and the iPhone's notifications reach
     the wrist as before (forwarded while the iPhone is locked);
+  - **a refused alert token never takes the calls down.** A request that carried the watch's alert token and got
+    `400 invalid` (a hub that went back to v1.8.0 while `push.watchAlerts` still says otherwise, or one whose word is
+    wrong) goes once more without it: the iPhone's put drops that hub's `push.watchAlerts` until its next discovery
+    (the watch hears it in the report), and the watch's own update marks the hub (`push.alertRefused`) until the
+    iPhone's report says the hub does not take it, then that it does. No loop: the alert token is tried again only
+    after such a fresh word;
+  - **a lost alert token comes back.** The hub clears a watch's alert token on its own (Apple's 410, another device
+    registering with it), and the watch sends its tokens only when they change. So the iPhone puts each watch entry
+    once a launch, as its own (`register` forgets what it last sent): an entry the watch has its secret for gets only
+    its alert token, on a hub that takes it (the watch keeps its VoIP token current itself, and the iPhone's copy may
+    be older);
   - the permission: the watch app asks for itself (Apple's page: "your watchOS app or iOS app must request
     authorization"; the iPhone's answer belongs to the iPhone app), once a hub sends its alerts to this watch and the app
     is on screen (`WatchAppModel.checkNotifications`). A no shows «Notifications are off on this watch…» with where to
     allow them (the Watch app on the iPhone, Notifications, Family Hub). Calls need no permission;
   - `WatchNotificationRouter`, the notification centre's delegate set at launch: `willPresent` shows the banner while
-    the app is open (without it watchOS silences the notification); a tap just opens the app (no links on the watch);
+    the app is open (without it watchOS silences the notification), a quiet duplicate only in the list; a tap just
+    opens the app (no links on the watch);
   - **`FamilyHubWatchNotifications`**, the watch's Notification Service Extension
     (`com.devxpro.familyhub.watchkitapp.notify`, in the watch app's `PlugIns`), is the iPhone's `NotificationService`
     and `AlertContent` compiled for watchOS: it opens `r`/`s` with the watch's own entry (`PushOpener` with
@@ -287,9 +300,10 @@ is on the iPhone's «Уведомления и звонки», as the hub lists 
   latest wins; a delete waits for a put already on its way, so it never lands first.
 - **Checking it**: a watch simulator cannot be created on the build Mac, so the watch target (with its extension) is
   built for `generic/platform=watchOS Simulator` and in the Release archive, and its logic runs in the iPhone app's
-  tests (`WatchHandshakeTests`, `WatchCallTests`, `WatchAlertTests`: both sides over a loopback line, on FakeHub, also
-  one acting like v1.8.0 with `Conditions.watchAlerts` off; `WatchAlertContentTests` for the extension). The real watch
-  is tested through TestFlight.
+  tests (`WatchHandshakeTests`, `WatchCallTests`, `WatchAlertTests`, `WatchAlertRefusalTests`: both sides over a
+  loopback line, on FakeHub, also one acting like v1.8.0 with `Conditions.watchAlerts` off and one that says
+  `watch_alerts` but refuses the token, `Conditions.refusesWatchAlertToken`; `WatchAlertContentTests` for the
+  extension). The real watch is tested through TestFlight.
 
 ## Colours
 
@@ -374,8 +388,9 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage strings and the 14 languages; and the watch app inside it
   (`Watch/FamilyHubWatch.app`): its distribution signature, push in production, time-sensitive alerts, the shared group
   only, standalone, `[audio, voip]`, the app's version and build, its icon, its 13 translated tables and the fallback
-  words in all 14 languages; and the watch's extension inside it (`PlugIns/FamilyHubWatchNotifications.appex`): its
-  distribution signature, bundle id, application-identifier, the shared group only, the app's version and build.
+  words (`PUSH_TITLE` and `PUSH_BODY`) in all 14 languages; and the watch's extension inside it
+  (`PlugIns/FamilyHubWatchNotifications.appex`): its distribution signature, bundle id, application-identifier, no app
+  groups, the shared group only, the app's version and build. The iPhone's extension has no app groups either.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
   and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.
