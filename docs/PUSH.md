@@ -170,6 +170,12 @@ current) and opens the sealed payload with its own Notification Service Extensio
 device and sent to its device's bundle as the topic (the watch's is `<watch bundle>`, by default
 `com.devxpro.familyhub.watchkitapp`); all of them carry the same collapse id, the notification id.
 
+The app (0.4.0 and later) sends a watch's `alert_token` only to a hub whose discovery says `watch_alerts`, in the
+phone's put of the watch's device and in the watch's own token updates; on an older hub the watch registers without it,
+so its calls keep working. The watch's extension (`com.devxpro.familyhub.watchkitapp.notify`) opens pushes sealed for
+the watch app's bundle, and the watch app's own bundle carries `PUSH_TITLE` and `PUSH_BODY`, so a push the extension
+cannot open shows the fallback words there too.
+
 **VoIP push** (calls): topic `<bundle>.voip`, push type `voip`, priority 10, expiration `exp` (the end of the ring, in
 seconds), no collapse id, body `{"r": "<device>", "s": "<sealed>"}`, at most 5120 bytes. The app reports a call to
 CallKit for every VoIP push, one it cannot open too (Apple stops delivering VoIP pushes to an app that does not):

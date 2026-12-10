@@ -4,6 +4,31 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-10
+
+Alerts reach the Apple Watch by themselves, not only through the iPhone. A hub-only upgrade: the deployer does not
+change, so no module restarts. No `.env` change.
+
+### Added
+
+- **Alerts to the watch** ([docs/PUSH.md, "Delivery"](docs/PUSH.md#delivery)): a `watchos` device may have an
+  `alert_token` too (`PUT /api/me/devices/{device}` and the device's own `POST …/devices/{device}/tokens`), and an alert
+  goes to every device of the person with one, iPhone and watch alike: each push sealed for its own device and sent to
+  its own bundle's topic, all with the same collapse id, as Apple asks for an independent watch app (send to both; the
+  system shows one notification at the best destination). A test alert works for a watch with an alert token.
+- **Discovery** says `"watch_alerts": true` whenever `push` is true: the app sends a watch's alert token only to a hub
+  that says so, since v1.8.0 refuses one.
+- **The iPhone app, Family Hub AI 0.4.0** (`ios/`): the watch registers its own alert token (through the iPhone, then
+  its own token updates) on hubs that say `watch_alerts`, asks for the notification permission itself, and opens the
+  sealed alerts with its own Notification Service Extension (`com.devxpro.familyhub.watchkitapp.notify`); its bundle
+  carries the fallback words; urgent alerts are time-sensitive on the watch too. On an older hub the watch keeps
+  ringing as before.
+
+### Changed
+
+- «Уведомления и звонки» (web): the notifications hint says a banner on the phone or the watch, in all 14 languages.
+- The hub's version is 1.9.0.
+
 ## [1.8.0] - 2026-12-09
 
 Pushes and calls for every module through the official iPhone app and its push relay, and a tab of its own for any
