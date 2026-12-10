@@ -64,6 +64,7 @@ func TestEndToEndAppLinks(t *testing.T) {
 			"app_attest": true
 		},
 		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"},
-		"push": true
+		"push": true,
+		"watch_alerts": true
 	}`, string(body))
 }
