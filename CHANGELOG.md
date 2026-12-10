@@ -28,6 +28,21 @@ change, so no module restarts. No `.env` change.
 
 - «Уведомления и звонки» (web): the notifications hint says a banner on the phone or the watch, in all 14 languages.
 - The hub's version is 1.9.0.
+- **An alert stays open for the devices that have not taken it** ([docs/PUSH.md, "Delivery"](docs/PUSH.md#delivery)):
+  the first device that took it decides `delivered`, which the module hears when the item finishes (every device settled,
+  or the alert's deadline); a push that got a 429 or a 5xx is tried again, one already sent never is. Until now the
+  alert finished after the first device, and the other's push (the watch's, say) was lost.
+- **The relay's hub-key budget is per push type** ([docs/PUSH.md, "Limits"](docs/PUSH.md#limits)): alerts and calls
+  each have 1800 an hour (burst 200), and a key's bucket is spent only for a push the device's buckets admitted, with
+  the device's tokens given back when the key's own bucket refuses. With the fan-out of alerts to the watch, a module's
+  alert flood no longer makes the relay refuse the hub's calls.
+- A 410 or a `BadDeviceToken` for a device's token clears only that token, and deletes a device for a VoIP token only
+  while it still holds it: a token the device sent meanwhile stays. The docs say when an app sends a cleared token again.
+
+### Security
+
+- PUSH.md "Threats" names the watch's alert token as a new handle: anyone who has seen it can send it the relay-shaped
+  push, which can show only the fallback words. The fix is the deferred binding of tokens to hubs.
 
 ## [1.8.0] - 2026-12-09
 

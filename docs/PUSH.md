@@ -92,7 +92,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 - A token belongs to one install of the app. When a device registers (or [updates](#the-devices-own-updates)) a
   `voip_token` or `alert_token` that another device of the hub holds: a device of **the same person** is its reinstall
   and is deleted; on **another person's** device only that token is cleared (that device gets no pushes of that kind
-  until its app registers its token again), and the hub logs both device ids. A token never deletes a stranger's
+  until its app sends the token again: the iPhone's own entry does so at every launch, and a watch's entries are put
+  again once per launch too, from the phone), and the hub logs both device ids. A token never deletes a stranger's
   device.
 
 `Device`, as every device API answers it:
@@ -207,15 +208,28 @@ A tap opens the payload again and acts only on what it opened, never on another 
 its host, in ASCII, and confirmed. Delivery is at least once, so the app shows each notification `id` loudly once (a
 repeat comes quietly) and acts on a tap of it once.
 
+**An alert's result.** An alert stays open for every device that has not taken it yet, whatever the others did, until
+its deadline (its `expires_at`, at most a day after the hub took it): a device whose push is answered 429 or 5xx, or
+whom the relay could not reach, is tried again with backoff (2 s, doubled each time, at most 5 minutes, or the relay's
+`Retry-After` when it is longer). A push already sent is never sent again. The module's result is decided by the first
+device that took it, `delivered`, and is reported **once, when the item finishes**: when every device has settled (took
+it, was dropped or failed for good), or at the deadline. A module therefore waits for `delivered` at most until the
+alert's deadline when one device keeps failing (a day for an alert without `expires_at`), and gets `failed` when no
+device took it by then. The texts are kept until the item finishes. A change after the first device took it (the
+person switches alerts off, the module is switched off) does not turn the result into `off` or `refused`: it stays
+`delivered`.
+
 **Apple's answers** (through the relay): 200 is sent; 410, 400 `BadDeviceToken` and 400 `DeviceTokenNotForTopic` drop
-that token (a device without a `voip_token` is dropped); 429, 5xx, an unreachable relay or a relay's `rate_limited` are
+that token, and only that token: the alert token is cleared while the device still holds it, and a device is deleted for
+a VoIP token that Apple refused (a device without a `voip_token` is dropped) only while it still holds it, so a token
+the device sent while the push was with Apple stays; 429, 5xx, an unreachable relay or a relay's `rate_limited` are
 retried with backoff while the item is alive (a call: until its ring would end). The relay's `env` and `topic`
 refusals fail that device only. A relay that answers `refused` (Apple refuses its key itself) stops the hub sending
 pushes **of that device's environment** for 10 minutes; the other environment goes on, and items fail as they expire.
 
 Every round that sends again checks the person's switch, the module (switched on for the account and visible to it)
 and the person's membership again, as the first did: an alert retried after the person switched alerts off ends
-`off`, and so on.
+`off`, and so on (unless a device took the alert already: then it ends `delivered`).
 
 **Delivery is at least once.** A push may reach a device twice: the hub sends a round again when it died in the
 middle (after a minute), and the relay tries a connection that failed once more. A push sent again carries the same
@@ -351,7 +365,8 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
 |---|---|---|---|
 | per IPv6 /48 | 7200 | 600 | before the signature is checked, so unsigned requests count too |
 | per client address | 3600 | 300 | before the signature is checked |
-| per hub key | 1800 | 200 | after the signature |
+| per hub key, `voip` | 1800 | 200 | after the request's rules, and only for a push the two buckets below admitted |
+| per hub key, `alert` | 1800 | 200 | the same, its own bucket |
 | per hub key and device token, `voip` | 30 | 10 | after the request's rules |
 | per hub key and device token, `alert` | 60 | 20 | after the request's rules |
 | per device token, `voip` | 60 | 20 | after the request's rules |
@@ -360,6 +375,15 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
 - The client address is the TCP peer's, unless the peer is one of the relay's trusted proxies
   (`PUSHRELAY_TRUSTED_PROXIES`): then it is `CF-Connecting-IP`, else the right-most `X-Forwarded-For` hop that is not a
   trusted proxy. An IPv6 client counts by its /64, and by its /48 as well.
+- **The hub key has a bucket for each push type**, so a module's flood of alerts can never spend the budget of calls.
+  A key's bucket is spent last: a push the per-key-and-device or the per-device bucket refuses costs the key nothing,
+  and when the key's own bucket refuses a push, the tokens of the device's two buckets come back.
+- **Fan-out.** An alert is one push for every device of the person with an alert token (an iPhone and a watch: two), and
+  each one counts against its device's own buckets. The hub lets a module send 30 alerts per person in 10 minutes
+  (180 an hour); a hub's share of one device is 60 an hour (burst 20), so what is over it is refused with 429 and
+  tried again by the hub until the alert's deadline. At most the sum of its devices' shares reaches the key's `alert`
+  bucket: 1800 an hour are 30 devices at their share, and a hub with more alert devices than that reaches the key's
+  budget, which slows alerts and never calls.
 - A hub spends at most half of a device's budget, so that another hub that knows the device's token cannot keep the
   device's own hub from it. A reminder rings at most 5 times in 10 minutes, 30 an hour: one hub's share holds it.
   Whoever makes many keys still shares the device's budget; only binding tokens to hubs would end that.
@@ -422,8 +446,10 @@ A device registered by a session that named no passkey (before gatekeeper v0.7.0
 - **A stolen device secret** lets its holder change that device's tokens: send its pushes to another device, which
   cannot open them, or stop them. It never reads a payload or answers a call.
 - **A token someone has seen** (another hub's operator, a leaked backup) registered on this hub by another person
-  clears that token on its device here, which then gets no pushes of that kind until its app registers again; it never
-  deletes the device, and the hub logs both device ids. Pushes to it from the other person's device do not open.
+  clears that token on its device here, which then gets no pushes of that kind until its app sends it again (at the
+  next launch of the iPhone app, which puts its own entry and its watch's every time; a watch's own token update goes
+  out only when its token changes, so a watch waits for the phone's put); it never deletes the device, and the hub logs
+  both device ids. Pushes to it from the other person's device do not open.
 - **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only.
   The capabilities are made with `call-cap.key`, which nothing else uses: `push-relay.key` cannot forge one.
 - **Duplicates**: delivery is at least once; every push names its notification (`id`, `t0`, apns-id, an alert's
@@ -437,3 +463,9 @@ A device registered by a session that named no passkey (before gatekeeper v0.7.0
   time-sensitive at worst) or, for a VoIP push, a brief ring it ends at once. They choose no word, link or sound. Their
   key spends at most half of the device's budget, so the device's own hub keeps ringing it; many keys share the
   device's budget among them. Binding tokens to the hubs the app is signed in to would end this.
+- **The watch's alert token is a new handle.** The Apple Watch app has an alert token of its own, so a watch can be
+  reached on its own: anyone who has seen it (the operator of any hub the person connected the watch to, a leaked
+  backup, the relay's operator, Cloudflare) can send it the relay-shaped push, up to the per-device limits. That push
+  shows only the fallback words, «Family Hub» and «Новое уведомление», `time-sensitive` at worst; no text of theirs can
+  appear, since the relay forwards only the sealed shape's own keys. The fix is the same binding of tokens to hubs as
+  above (the review's SR1-03); it is deferred.
