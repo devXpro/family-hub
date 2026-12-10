@@ -85,14 +85,19 @@ struct WatchHarness {
     let watchStore: InMemoryPushKeyStore
     let watchAPI: RecordingPublicAPI
     let watchToken: TokenBox
+    /// The watch's own alert token (none unless the test gives one).
+    let watchAlertToken: TokenBox
     let watch: WatchRegistration
 
     var bridge: WatchBridge { model.push.watch! }
 
-    /// - Parameter phonePasses: which of the iPhone's contexts reach the watch (nil: all).
-    static func make(decision: PushCenter.Decision = .allowed,
-                     phonePasses: (([String: Any]) -> Bool)? = nil) async -> WatchHarness {
-        let hub = PushFlowTests.hub()
+    /// - Parameters:
+    ///   - phonePasses: which of the iPhone's contexts reach the watch (nil: all).
+    ///   - watchAlerts: the hub takes a watch's alert token (v1.9.0); false behaves like v1.8.0.
+    ///   - alertToken: the watch's own alert token.
+    static func make(decision: PushCenter.Decision = .allowed, phonePasses: (([String: Any]) -> Bool)? = nil,
+                     watchAlerts: Bool = true, alertToken: Data? = nil) async -> WatchHarness {
+        let hub = PushFlowTests.hub(watchAlerts: watchAlerts)
         let scripted = ScriptedHub(hub)
         let (phoneLine, watchLine) = LoopbackChannel.pair()
         phoneLine.passes = phonePasses
@@ -105,8 +110,10 @@ struct WatchHarness {
         let watchStore = InMemoryPushKeyStore()
         let watchAPI = RecordingPublicAPI(hubs: [hub])
         let watchToken = TokenBox()
+        let watchAlertToken = TokenBox(alertToken)
         let watch = WatchRegistration(store: watchStore, publicAPI: watchAPI, channel: watchLine,
                                       environment: .sandbox, token: { watchToken.token },
+                                      alertToken: { watchAlertToken.token },
                                       retryDelays: [.milliseconds(10), .milliseconds(10), .milliseconds(10)],
                                       defaults: UserDefaults(suiteName: "familyhub.tests.watch.\(UUID().uuidString)")!)
         watch.start()
@@ -116,7 +123,8 @@ struct WatchHarness {
         await model.start()
         await model.push.registrar.idle()
         return WatchHarness(hub: hub, scripted: scripted, model: model, phoneLine: phoneLine, watchLine: watchLine,
-                            watchStore: watchStore, watchAPI: watchAPI, watchToken: watchToken, watch: watch)
+                            watchStore: watchStore, watchAPI: watchAPI, watchToken: watchToken,
+                            watchAlertToken: watchAlertToken, watch: watch)
     }
 
     /// The watch's one entry, if any.

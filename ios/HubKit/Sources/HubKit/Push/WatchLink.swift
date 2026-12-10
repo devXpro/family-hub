@@ -10,10 +10,15 @@ import Foundation
 // The contexts hold seal keys and secrets: WatchConnectivity's channel is the system's own, encrypted, between one
 // iPhone and its paired watch. Neither side logs them, and `description` never prints them.
 
-/// The watch's device as the iPhone registers it: its PushKit token, the APNs environment and its bundle.
+/// The watch's device as the iPhone registers it: its PushKit token, its alert token, the APNs environment and its
+/// bundle.
 public struct WatchDevice: Sendable, Hashable, Codable {
     /// Lowercase hex of the watch's PushKit token; nil until the system gave one.
     public var voipToken: String?
+    /// Lowercase hex of the watch's own notification token; nil until the system gave one, and in the report of a
+    /// watch app older than 0.4.0 (the key is optional both ways). Sent only to a hub whose discovery says
+    /// `watch_alerts`.
+    public var alertToken: String?
     public var env: PushEnvironment
     /// The watch app's bundle (`com.devxpro.familyhub.watchkitapp`).
     public var bundle: String
@@ -21,10 +26,12 @@ public struct WatchDevice: Sendable, Hashable, Codable {
     enum CodingKeys: String, CodingKey {
         case env, bundle
         case voipToken = "voip_token"
+        case alertToken = "alert_token"
     }
 
-    public init(voipToken: String?, env: PushEnvironment, bundle: String) {
+    public init(voipToken: String?, alertToken: String? = nil, env: PushEnvironment, bundle: String) {
         self.voipToken = voipToken
+        self.alertToken = alertToken
         self.env = env
         self.bundle = bundle
     }
@@ -103,7 +110,8 @@ public struct WatchReport: Sendable, Hashable, Codable, CustomStringConvertible 
 
     /// Never prints a seal key.
     public var description: String {
-        "WatchReport(token: \(device.voipToken == nil ? "none" : "yes"), \(device.env.rawValue), "
+        "WatchReport(token: \(device.voipToken == nil ? "none" : "yes"), "
+            + "alert token: \(device.alertToken == nil ? "none" : "yes"), \(device.env.rawValue), "
             + entries.map { "\($0.entry.deviceID.prefix(6))…:\($0.state.rawValue)" }.joined(separator: ", ") + ")"
     }
 }
@@ -138,6 +146,9 @@ public struct PhoneReport: Sendable, Hashable, Codable, CustomStringConvertible 
         public var deviceID: String?
         /// That entry's secret, while the watch has not got it.
         public var secret: String?
+        /// The hub takes the watch's own alert token (its discovery says `watch_alerts`): the watch's own token
+        /// updates carry it there, and only there. A missing key is false (an iPhone app older than 0.4.0).
+        public var watchAlerts: Bool
 
         public var id: String { "\(origin.string) \(personID)" }
 
@@ -145,16 +156,29 @@ public struct PhoneReport: Sendable, Hashable, Codable, CustomStringConvertible 
             case origin, name, state, secret
             case personID = "person_id"
             case deviceID = "device_id"
+            case watchAlerts = "watch_alerts"
         }
 
         public init(origin: HubOrigin, personID: String, name: String, state: HubState, deviceID: String? = nil,
-                    secret: String? = nil) {
+                    secret: String? = nil, watchAlerts: Bool = false) {
             self.origin = origin
             self.personID = personID
             self.name = name
             self.state = state
             self.deviceID = deviceID
             self.secret = secret
+            self.watchAlerts = watchAlerts
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            origin = try c.decode(HubOrigin.self, forKey: .origin)
+            personID = try c.decode(String.self, forKey: .personID)
+            name = try c.decode(String.self, forKey: .name)
+            state = try c.decode(HubState.self, forKey: .state)
+            deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
+            secret = try c.decodeIfPresent(String.self, forKey: .secret)
+            watchAlerts = try c.decodeIfPresent(Bool.self, forKey: .watchAlerts) ?? false
         }
     }
 
@@ -170,8 +194,9 @@ public struct PhoneReport: Sendable, Hashable, Codable, CustomStringConvertible 
 
     /// Never prints a secret.
     public var description: String {
-        "PhoneReport(" + hubs.map { "\($0.origin):\($0.state.rawValue)\($0.secret == nil ? "" : "+secret")" }
-            .joined(separator: ", ") + ", dropped \(dropped.count))"
+        "PhoneReport(" + hubs.map {
+            "\($0.origin):\($0.state.rawValue)\($0.secret == nil ? "" : "+secret")\($0.watchAlerts ? "+alerts" : "")"
+        }.joined(separator: ", ") + ", dropped \(dropped.count))"
     }
 }
 

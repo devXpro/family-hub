@@ -172,7 +172,7 @@ extension FakeHub: PushPublicAPI {
         let v = try viewer()
         if conditions.pushOff { throw fail(409, "push_off", "this hub sends no pushes") }
         guard PushDeviceEntry.isDeviceID(id), Self.bundles[r.platform] == r.bundle, r.name == r.platform.deviceName,
-              Self.isToken(r.voipToken), Self.isToken(r.alertToken), r.platform == .ios || r.alertToken == nil,
+              Self.isToken(r.voipToken), Self.isToken(r.alertToken), takesAlertToken(r.platform) || r.alertToken == nil,
               let key = Data(base64Encoded: r.sealKey), key.count == 32
         else { throw fail(400, "invalid", "a field of the device is wrong") }
         if let i = db.push.devices.firstIndex(where: { $0.id == id }) {
@@ -209,6 +209,12 @@ extension FakeHub: PushPublicAPI {
             o.id != d.id && ((d.voipToken != nil && o.voipToken == d.voipToken)
                 || (d.alertToken != nil && o.alertToken == d.alertToken))
         }
+    }
+
+    /// Whether a device of the platform may have an alert token: an iPhone always, a watch only on a hub that sends
+    /// its alerts to it (`watchAlerts`, v1.9.0).
+    private func takesAlertToken(_ platform: PushPlatform) -> Bool {
+        platform == .ios || conditions.watchAlerts
     }
 
     public func devices() async throws -> [PushDevice] {
@@ -249,11 +255,11 @@ extension FakeHub: PushPublicAPI {
 
     // MARK: Sending
 
-    /// The devices of a person that take `kind` (docs/PUSH.md "Delivery").
+    /// The devices of a person that take `kind` (docs/PUSH.md "Delivery"): an alert goes to every device with an
+    /// alert token, the iPhone's and the watch's, each sealed for its own bundle.
     private func targets(of person: String, kind: NotifyKind) -> [MDevice] {
         db.push.devices.filter { d in
-            d.person == person && (kind == .call ? d.ring && d.voipToken != nil
-                : d.platform == .ios && d.alertToken != nil)
+            d.person == person && (kind == .call ? d.ring && d.voipToken != nil : d.alertToken != nil)
         }
     }
 
@@ -349,7 +355,8 @@ extension FakeHub: PushPublicAPI {
         try await gate()
         let i = try ownDevice(entry)
         guard voipToken.map({ !$0.isEmpty && Self.isToken($0) }) ?? true,
-              alertToken.map({ $0.isEmpty || Self.isToken($0) }) ?? true
+              alertToken.map({ $0.isEmpty || Self.isToken($0) }) ?? true,
+              takesAlertToken(db.push.devices[i].platform) || alertToken == nil
         else { throw fail(400, "invalid", "a malformed token") }
         if let voipToken { db.push.devices[i].voipToken = voipToken }
         if let alertToken { db.push.devices[i].alertToken = alertToken.isEmpty ? nil : alertToken }

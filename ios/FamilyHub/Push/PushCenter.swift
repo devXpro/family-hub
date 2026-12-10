@@ -209,7 +209,8 @@ final class PushCenter {
                   case .ok(let document)? = try? await model.discover(saved.origin), document.push
             else { continue }
             let api = model.env.connector.client(for: document, origin: saved.origin, personID: saved.personID)
-            registrar.register(.init(origin: saved.origin, personID: saved.personID, api: api))
+            registrar.register(.init(origin: saved.origin, personID: saved.personID, api: api,
+                                     watchAlerts: document.watchAlerts))
         }
         watch?.sync()
     }
@@ -229,7 +230,7 @@ final class PushCenter {
 
     private func target(_ hub: ActiveHub) -> PushRegistrar.Target? {
         guard let api = hub.api, let me = hub.me else { return nil }
-        return .init(origin: hub.origin, personID: me.person.id, api: api)
+        return .init(origin: hub.origin, personID: me.person.id, api: api, watchAlerts: hub.document?.watchAlerts == true)
     }
 
     // MARK: Taps

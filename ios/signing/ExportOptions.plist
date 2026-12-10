@@ -20,6 +20,8 @@
 		<string>FamilyHubNotifications AppStore</string>
 		<key>com.devxpro.familyhub.watchkitapp</key>
 		<string>FamilyHubWatch AppStore</string>
+		<key>com.devxpro.familyhub.watchkitapp.notify</key>
+		<string>FamilyHubWatchNotifications AppStore</string>
 	</dict>
 	<key>uploadSymbols</key>
 	<true/>

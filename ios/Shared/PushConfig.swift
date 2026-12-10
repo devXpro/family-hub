@@ -30,7 +30,7 @@ enum PushConfig {
 
     /// The lists of notifications already handled (`PushSeen`), one per use.
     enum SeenList: String {
-        /// The alerts the extension showed.
+        /// The alerts the extension showed (the iPhone's, or the watch's in the watch's own Keychain).
         case alerts
         /// The alerts whose tap the app acted on.
         case taps

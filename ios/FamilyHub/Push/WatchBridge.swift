@@ -7,10 +7,12 @@ import OSLog
 /// - The watch reports its token and its entries (`WatchReport`). Each entry of a hub where this iPhone is registered
 ///   (its own entry is there) for the same person, and whose watch device was not removed on the settings page, is
 ///   kept in the iPhone's store, and the registrar puts it with the hub's session (platform `watchos`, the watch's
-///   bundle, «Apple Watch», ring on) while the watch has no secret for it. A watch entry the watch no longer reports,
-///   or replaced by another one of the same hub, is deleted at the hub.
-/// - The iPhone reports back (`PhoneReport`): each saved hub, where the watch stands there, the secrets the watch is
-///   still waiting for, and the watch entries it deleted (`dropped`: never registered again, the watch makes new ones).
+///   bundle, «Apple Watch», ring on, the watch's alert token on a hub whose discovery says `watch_alerts`) while the
+///   watch has no secret for it. A watch entry the watch no longer reports, or replaced by another one of the same
+///   hub, is deleted at the hub.
+/// - The iPhone reports back (`PhoneReport`): each saved hub, where the watch stands there, whether it takes the
+///   watch's alert token (`watch_alerts`), the secrets the watch is still waiting for, and the watch entries it
+///   deleted (`dropped`: never registered again, the watch makes new ones).
 /// - Signing out of a hub or removing it deletes the watch's device there with the iPhone's own (`PushRegistrar`);
 ///   the watch, told, forgets its entry.
 @MainActor
@@ -153,7 +155,8 @@ final class WatchBridge: WatchDeviceSource {
             let secret = mine.flatMap { watchStates[$0.deviceID] == .registered ? nil : $0.secret }
             return PhoneReport.Hub(origin: hub.origin, personID: hub.personID, name: hub.name, state: state,
                                    deviceID: state.wantsEntry ? mine?.deviceID : nil,
-                                   secret: state.wantsEntry ? secret : nil)
+                                   secret: state.wantsEntry ? secret : nil,
+                                   watchAlerts: state.wantsEntry && registrar.takesWatchAlerts(hub.origin))
         }
         return PhoneReport(hubs: hubs, dropped: dropped)
     }

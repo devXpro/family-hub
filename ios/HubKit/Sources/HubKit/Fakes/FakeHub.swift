@@ -29,11 +29,17 @@ public actor FakeHub: HubAPI {
         public var appAttest = false
         /// The hub sends no pushes: discovery says `push: false`, the device API answers `409 push_off`.
         public var pushOff = false
+        /// The hub sends alerts to an Apple Watch's own alert token too (hub v1.9.0): discovery says `watch_alerts`
+        /// with `push`. Off, it behaves like v1.8.0: no `watch_alerts`, and a `watchos` device's `alert_token` is
+        /// refused with `400 invalid`, in the session's put and in the device's own token update.
+        public var watchAlerts = true
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
-                    appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false) {
+                    appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
+                    watchAlerts: Bool = true) {
             self.pushOff = pushOff
+            self.watchAlerts = watchAlerts
             self.appConnect = appConnect
             self.appAttest = appAttest
             self.offline = offline
@@ -188,7 +194,8 @@ public actor FakeHub: HubAPI {
         return .document(DiscoveryDocument(name: "Family Hub", version: "1.5.0", apiLevel: api, gatekeeper: gk,
                                            app: .init(scheme: "familyhub",
                                                       appStoreURL: "https://apps.apple.com/app/id0000000000"),
-                                           push: !conditions.pushOff))
+                                           push: !conditions.pushOff,
+                                           watchAlerts: !conditions.pushOff && conditions.watchAlerts))
     }
 
     public func currentSession() -> StoredSession? {

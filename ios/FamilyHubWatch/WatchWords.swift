@@ -69,6 +69,13 @@ enum WatchWords {
               comment: "What the ringing screen shows under «Family Hub» for the hub's test call to this watch. Short.")
     }
 
+    static var notificationsOff: LocalizedStringResource {
+        .init("watch.notifications.off",
+              defaultValue: "Notifications are off on this watch. Allow them in the Watch app on your iPhone: Notifications, Family Hub.",
+              table: "Watch",
+              comment: "Watch status, one line under the hubs: the hub sends its notifications to this watch, but they are not allowed on it. Says where to allow them: the Watch app on the iPhone, its «Notifications» list, then «Family Hub». Watch screen: short.")
+    }
+
     static var testCallSpeech: LocalizedStringResource {
         .init("watch.test.call.speech", defaultValue: "This is a test call from Family Hub. Calls reach this watch.",
               table: "Watch", comment: "Read aloud when the person answers a test call on the Apple Watch.")

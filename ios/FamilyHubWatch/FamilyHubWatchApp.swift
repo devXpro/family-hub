@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct FamilyHubWatchApp: App {
+    /// The watch's alert token and the notification centre's delegate.
+    @WKApplicationDelegateAdaptor private var delegate: WatchAppDelegate
     @State private var model: WatchAppModel
 
     init() {

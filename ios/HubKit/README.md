@@ -226,7 +226,8 @@ the pure parts; none of it opens a sheet.
 
 The contracts are the hub's [docs/PUSH.md](../../docs/PUSH.md) (devices, switches, the sealed payload, the public call
 API) and [docs/CONTRACT.md](../../docs/CONTRACT.md#tabs), "Tabs". Discovery's `push` (`DiscoveryDocument.push`, false
-when absent) says whether to offer notifications and calls at all.
+when absent) says whether to offer notifications and calls at all; its `watch_alerts` (`DiscoveryDocument.watchAlerts`,
+false when absent, hub v1.9.0) whether the hub takes an Apple Watch's own alert token (an older hub refuses it).
 
 - **Session calls** (`HubAPI`, through the app's one call helper): `registerDevice(id:_:)` (`PUT /api/me/devices/{id}`,
   an app session only; a new device answers its `secret` once), `devices()`, `setDeviceRing(id:ring:)`,
@@ -269,16 +270,18 @@ when absent) says whether to offer notifications and calls at all.
   password per list (service `com.devxpro.familyhub.push.seen`, after first unlock, never synchronized); a Keychain
   that fails answers "first" (a duplicate beats a lost notification). `InMemoryPushSeenStore` is the fake.
 - **`WatchLink`**: what the iPhone app and its watch app tell each other over WatchConnectivity's application context
-  (ios/README.md, "The watch"). `WatchReport` (the watch's `WatchDevice`: PushKit token, environment, bundle; and its
-  entries' public parts with a state, `new`, `registered` or `rejected` with the `WatchLink.tag` of the refused secret)
-  and `PhoneReport` (each hub with the watch's state there, `on`, `waiting`, `phone_off` or `watch_off`, the watch
-  entry's id and, while the watch waits for it, its secret; and the `dropped` ids). A malformed entry fails the whole
-  report; `description` never prints a key or a secret.
+  (ios/README.md, "The watch"). `WatchReport` (the watch's `WatchDevice`: PushKit token, alert token, optional both
+  ways, environment, bundle; and its entries' public parts with a state, `new`, `registered` or `rejected` with the
+  `WatchLink.tag` of the refused secret) and `PhoneReport` (each hub with the watch's state there, `on`, `waiting`,
+  `phone_off` or `watch_off`, the watch entry's id and, while the watch waits for it, its secret, and `watch_alerts`,
+  false when absent; and the `dropped` ids). A malformed entry fails the whole report; `description` never prints a key
+  or a secret.
 - **`FakeHub`** implements all of it, and `PushPublicAPI`: devices with the hub's rules (bundles, hex tokens, 8 per
   person, `device_taken`, a reinstall takes the tokens over), switches on until set (the `default` seed turns the
   photo album's alerts off, and gives Alice an old iPhone that takes no pushes), test calls and alerts (5 in 10
   minutes), and `notify(moduleID:kind:title:...)`, a module's notification sealed with each device's own key: the
   pushes wait in `sentPushes()` / `takePushes()` (`FakePush.dictionary` is what the app's handlers receive), and a
-  call's state follows answers, declines and `exp` + 15 s on the hub's clock. `Conditions(pushOff: true)` is a hub that
-  sends nothing. The `school` module has a sample tab (sections, every badge tone, actions with a confirm, one the
+  call's state follows answers, declines and `exp` + 15 s on the hub's clock. An alert goes to every device with an
+  alert token, a watch's too. `Conditions(pushOff: true)` is a hub that sends nothing; `Conditions(watchAlerts: false)`
+  acts like hub v1.8.0 (no `watch_alerts`, a watch's alert token refused with 400). The `school` module has a sample tab (sections, every badge tone, actions with a confirm, one the
   module refuses, and a link row), kept per person, so actions change it.

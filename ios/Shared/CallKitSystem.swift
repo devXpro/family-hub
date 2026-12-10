@@ -5,6 +5,8 @@ import PushKit
 #if os(iOS)
 import UIKit
 import UserNotifications
+#elseif os(watchOS)
+import WatchKit
 #endif
 
 extension CallEnd {
@@ -20,7 +22,7 @@ extension CallEnd {
 }
 
 /// The system's side of pushes and calls (ported from VoxBridge's `CallKitSystem`), on the iPhone and on the watch:
-/// CallKit's provider and PushKit's registry; on the iPhone also the notification permission and the alert token.
+/// CallKit's provider, PushKit's registry and the alert token; on the iPhone also the notification permission.
 ///
 /// The one object that holds the `CXProvider` and the `PKPushRegistry`, made first thing in the app's `init`: a VoIP
 /// push launches the app in the background, and the system wants the call reported inside the callback that brings
@@ -42,11 +44,11 @@ final class CallKitSystem: NSObject, CallSystem {
         didSet { if voipToken != oldValue { onTokens?() } }
     }
 
-    #if os(iOS)
+    /// The alert token (`registerForRemoteNotifications`): the iPhone's from `AppDelegate`, the watch's from
+    /// `WatchAppDelegate`.
     private(set) var alertToken: Data? {
         didSet { if alertToken != oldValue { onTokens?() } }
     }
-    #endif
 
     private let provider: CXProvider
     private var registry: PKPushRegistry?
@@ -64,10 +66,12 @@ final class CallKitSystem: NSObject, CallSystem {
         provider.setDelegate(self, queue: .main)
         #if os(iOS)
         AppDelegate.onAlertToken = { [weak self] token in self?.alertToken = token }
+        #elseif os(watchOS)
+        WatchAppDelegate.onAlertToken = { [weak self] token in self?.alertToken = token }
         #endif
     }
 
-    /// Makes the PushKit registry (once), and on the iPhone asks for the alert token.
+    /// Makes the PushKit registry (once), and asks for the alert token.
     func start() {
         if registry == nil {
             let registry = PKPushRegistry(queue: .main)
@@ -76,10 +80,12 @@ final class CallKitSystem: NSObject, CallSystem {
             self.registry = registry
             voipToken = registry.pushToken(for: .voIP)
         }
-        #if os(iOS)
         // The token comes whether or not alerts are allowed; what they show depends on the permission. Asked on the
         // next turn: `start` may run in the app's `init`, before the application finished launching.
+        #if os(iOS)
         Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
+        #elseif os(watchOS)
+        Task { @MainActor in WKApplication.shared().registerForRemoteNotifications() }
         #endif
     }
 }

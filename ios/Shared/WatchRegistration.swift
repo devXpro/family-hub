@@ -9,10 +9,12 @@ import Observation
 ///   keeps one device entry (a random id, a random seal key, in its own Keychain), and takes the secret the iPhone
 ///   hands back for it; an entry of a hub no longer wanted, or one the iPhone dropped, is forgotten here and deleted at
 ///   the hub with its own secret.
-/// - It reports back (`WatchReport`): its PushKit token, environment and bundle, and its entries with their state
-///   (`new`: the iPhone puts it with its session; `registered`; `rejected`: the hub refused its secret).
+/// - It reports back (`WatchReport`): its PushKit token, its alert token, environment and bundle, and its entries with
+///   their state (`new`: the iPhone puts it with its session; `registered`; `rejected`: the hub refused its secret).
 /// - Its token changes go from the watch itself, with each entry's secret, over its own network (`PushRegistrar`,
-///   platform `watchos`); an entry without a secret waits for the iPhone, which has the new token in the report.
+///   platform `watchos`); an entry without a secret waits for the iPhone, which has the new tokens in the report.
+/// - The alert token goes only to a hub the iPhone says takes it (`PhoneReport.Hub.watchAlerts`, the hub's discovery
+///   `watch_alerts`): an older hub refuses a watch's alert token, and the watch's calls must keep working there.
 @Observable
 @MainActor
 final class WatchRegistration {
@@ -40,6 +42,8 @@ final class WatchRegistration {
     private(set) var hubs: [HubStatus] = []
     /// The iPhone has reported at least once.
     private(set) var heardFromPhone = false
+    /// A hub where the watch is wanted sends its alerts to the watch itself: notifications are worth asking for here.
+    private(set) var alertsWanted = false
 
     @ObservationIgnored let registrar: PushRegistrar
     @ObservationIgnored private let store: any PushKeyStore
@@ -47,9 +51,16 @@ final class WatchRegistration {
     @ObservationIgnored private let bundle: String
     @ObservationIgnored private let environment: PushEnvironment
     @ObservationIgnored private let token: @MainActor () -> Data?
+    @ObservationIgnored private let alertToken: @MainActor () -> Data?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var phone: PhoneReport?
     @ObservationIgnored private var lastSent: WatchReport?
+    @ObservationIgnored private let alertHubs: AlertHubs
+
+    /// The hubs the iPhone says take the watch's alert token.
+    @MainActor private final class AlertHubs {
+        var origins: Set<HubOrigin> = []
+    }
 
     /// - Parameters:
     ///   - store: the watch's device entries (its own Keychain).
@@ -57,19 +68,25 @@ final class WatchRegistration {
     ///   - channel: the line to the iPhone app.
     ///   - bundle: the watch app's bundle.
     ///   - token: the watch's PushKit token.
+    ///   - alertToken: the watch's own notification token.
     ///   - defaults: the tokens last sent, the tags of refused secrets.
     init(store: any PushKeyStore, publicAPI: any PushPublicAPI, channel: any WatchChannel,
          bundle: String = PushConfig.watchBundle, environment: PushEnvironment, token: @escaping @MainActor () -> Data?,
+         alertToken: @escaping @MainActor () -> Data? = { nil },
          retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)], defaults: UserDefaults) {
         self.store = store
         self.channel = channel
         self.bundle = bundle
         self.environment = environment
         self.token = token
+        self.alertToken = alertToken
         self.defaults = defaults
+        // The hubs that take the alert token, as the iPhone last said: set below, read on every word.
+        let alertHubs = AlertHubs()
+        self.alertHubs = alertHubs
         registrar = PushRegistrar(store: store, publicAPI: publicAPI, bundle: bundle, environment: environment,
-                                  tokens: { (token(), nil) }, retryDelays: retryDelays, defaults: defaults,
-                                  platform: .watchos)
+                                  tokens: { (token(), alertToken()) }, retryDelays: retryDelays, defaults: defaults,
+                                  platform: .watchos, takesAlertToken: { alertHubs.origins.contains($0) })
         registrar.onChange = { [weak self] in self?.entryChanged($0) }
         channel.onContext = { [weak self] in self?.received($0) }
         // The line came up, or the iPhone app was installed: what was sent before may never have arrived.
@@ -99,6 +116,7 @@ final class WatchRegistration {
         guard let phone = WatchLink.phoneReport(from: context) else { return }
         self.phone = phone
         heardFromPhone = true
+        alertHubs.origins = Set(phone.hubs.filter { $0.state.wantsEntry && $0.watchAlerts }.map(\.origin))
         let dropped = Set(phone.dropped)
         let wanted = phone.hubs.filter(\.state.wantsEntry)
         for entry in entries() {
@@ -115,7 +133,8 @@ final class WatchRegistration {
                 setRejected(entry.deviceID, nil)
             }
         }
-        registrar.tokensChanged() // a secret just taken sends the token the hub may not have
+        // A secret just taken sends the tokens the hub may not have; a hub that now takes the alert token gets it.
+        registrar.tokensChanged()
         updateStatus()
         report()
     }
@@ -143,6 +162,7 @@ final class WatchRegistration {
             }
             return HubStatus(id: hub.id, name: hub.name, state: state)
         }
+        alertsWanted = !alertHubs.origins.isEmpty
     }
 
     // MARK: The watch's report
@@ -156,7 +176,8 @@ final class WatchRegistration {
     }
 
     func watchReport() -> WatchReport {
-        let device = WatchDevice(voipToken: token().map(PushToken.hex), env: environment, bundle: bundle)
+        let device = WatchDevice(voipToken: token().map(PushToken.hex), alertToken: alertToken().map(PushToken.hex),
+                                 env: environment, bundle: bundle)
         let items = entries().map { entry -> WatchReport.Entry in
             if entry.isRegistered { return .init(entry, state: .registered) }
             if let tag = rejected[entry.deviceID] { return .init(entry, state: .rejected, rejected: tag) }
