@@ -33,13 +33,17 @@ public actor FakeHub: HubAPI {
         /// with `push`. Off, it behaves like v1.8.0: no `watch_alerts`, and a `watchos` device's `alert_token` is
         /// refused with `400 invalid`, in the session's put and in the device's own token update.
         public var watchAlerts = true
+        /// Discovery says `watch_alerts` (with `watchAlerts`), yet a `watchos` device's `alert_token` is refused with
+        /// `400 invalid` all the same: a hub whose word is wrong.
+        public var refusesWatchAlertToken = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
-                    watchAlerts: Bool = true) {
+                    watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false) {
             self.pushOff = pushOff
             self.watchAlerts = watchAlerts
+            self.refusesWatchAlertToken = refusesWatchAlertToken
             self.appConnect = appConnect
             self.appAttest = appAttest
             self.offline = offline

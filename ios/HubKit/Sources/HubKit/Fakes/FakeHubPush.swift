@@ -114,6 +114,18 @@ extension FakeHub: PushPublicAPI {
     /// Acts as another person of the seed from now on (tests of what one person may do to another's devices).
     func actAs(_ person: String) { db.viewer = person }
 
+    /// The tokens the hub keeps for a device (nil for an unknown id).
+    public func tokens(ofDevice id: String) -> (voip: String?, alert: String?)? {
+        db.push.devices.first { $0.id == id }.map { ($0.voipToken, $0.alertToken) }
+    }
+
+    /// The hub clears a device's alert token, as the real one does after Apple's `410` or when another device
+    /// registers with the same token.
+    public func clearAlertToken(ofDevice id: String) {
+        guard let i = db.push.devices.firstIndex(where: { $0.id == id }) else { return }
+        db.push.devices[i].alertToken = nil
+    }
+
     /// Every push sent so far, oldest first.
     public func sentPushes() -> [FakePush] { db.push.pushes }
 
@@ -181,8 +193,9 @@ extension FakeHub: PushPublicAPI {
             d.platform = r.platform
             d.bundle = r.bundle
             d.env = r.env
-            d.voipToken = r.voipToken
-            d.alertToken = r.alertToken
+            // As the hub's `applyDevice`: a token left out keeps the one the hub has.
+            if let voip = r.voipToken { d.voipToken = voip }
+            if let alert = r.alertToken { d.alertToken = alert }
             d.sealKey = key
             d.name = r.name
             if let ring = r.ring { d.ring = ring }
@@ -212,9 +225,9 @@ extension FakeHub: PushPublicAPI {
     }
 
     /// Whether a device of the platform may have an alert token: an iPhone always, a watch only on a hub that sends
-    /// its alerts to it (`watchAlerts`, v1.9.0).
+    /// its alerts to it (`watchAlerts`, v1.9.0) and does not refuse them anyway (`refusesWatchAlertToken`).
     private func takesAlertToken(_ platform: PushPlatform) -> Bool {
-        platform == .ios || conditions.watchAlerts
+        platform == .ios || (conditions.watchAlerts && !conditions.refusesWatchAlertToken)
     }
 
     public func devices() async throws -> [PushDevice] {

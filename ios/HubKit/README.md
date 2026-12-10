@@ -283,5 +283,8 @@ false when absent, hub v1.9.0) whether the hub takes an Apple Watch's own alert 
   pushes wait in `sentPushes()` / `takePushes()` (`FakePush.dictionary` is what the app's handlers receive), and a
   call's state follows answers, declines and `exp` + 15 s on the hub's clock. An alert goes to every device with an
   alert token, a watch's too. `Conditions(pushOff: true)` is a hub that sends nothing; `Conditions(watchAlerts: false)`
-  acts like hub v1.8.0 (no `watch_alerts`, a watch's alert token refused with 400). The `school` module has a sample tab (sections, every badge tone, actions with a confirm, one the
+  acts like hub v1.8.0 (no `watch_alerts`, a watch's alert token refused with 400);
+  `Conditions(refusesWatchAlertToken: true)` says `watch_alerts` and refuses it all the same. A put keeps the tokens it
+  leaves out, as the hub does; `tokens(ofDevice:)` and `clearAlertToken(ofDevice:)` show and clear what the hub keeps
+  (after Apple's 410). The `school` module has a sample tab (sections, every badge tone, actions with a confirm, one the
   module refuses, and a link row), kept per person, so actions change it.

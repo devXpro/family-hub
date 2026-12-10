@@ -14,7 +14,9 @@ import Observation
 /// - Its token changes go from the watch itself, with each entry's secret, over its own network (`PushRegistrar`,
 ///   platform `watchos`); an entry without a secret waits for the iPhone, which has the new tokens in the report.
 /// - The alert token goes only to a hub the iPhone says takes it (`PhoneReport.Hub.watchAlerts`, the hub's discovery
-///   `watch_alerts`): an older hub refuses a watch's alert token, and the watch's calls must keep working there.
+///   `watch_alerts`): an older hub refuses a watch's alert token, and the watch's calls must keep working there. A hub
+///   that refuses it all the same (`400 invalid`) gets the VoIP token again without it, and the alert token only after
+///   the iPhone has said that hub does not take it, then that it does (`PushRegistrar.alertHubsChanged`).
 @Observable
 @MainActor
 final class WatchRegistration {
@@ -117,6 +119,7 @@ final class WatchRegistration {
         self.phone = phone
         heardFromPhone = true
         alertHubs.origins = Set(phone.hubs.filter { $0.state.wantsEntry && $0.watchAlerts }.map(\.origin))
+        registrar.alertHubsChanged(alertHubs.origins)
         let dropped = Set(phone.dropped)
         let wanted = phone.hubs.filter(\.state.wantsEntry)
         for entry in entries() {

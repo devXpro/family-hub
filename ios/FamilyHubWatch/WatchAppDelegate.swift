@@ -24,13 +24,13 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
 }
 
 /// The notification centre's delegate on the watch: an alert shows while the app is open (without this delegate
-/// watchOS silences it), and a tap just opens the app (no links on the watch).
+/// watchOS silences it; a quiet duplicate only in the list), and a tap just opens the app (no links on the watch).
 final class WatchNotificationRouter: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let shared = WatchNotificationRouter()
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
+        completionHandler(ForegroundPresentation.options(for: notification.request.content))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

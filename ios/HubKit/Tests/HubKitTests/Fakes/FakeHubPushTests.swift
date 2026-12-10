@@ -41,7 +41,7 @@ struct FakeHubPushTests {
         #expect(!off.push)
     }
 
-    @Test func aNewDeviceGetsASecretOnceAndAnUpdateReplacesItsValues() async throws {
+    @Test func aNewDeviceGetsASecretOnceAndAnUpdateReplacesTheValuesItGives() async throws {
         let hub = FakeHub()
         let store = InMemoryPushKeyStore()
         let phone = try await register(hub, store: store)
@@ -51,12 +51,45 @@ struct FakeHubPushTests {
         let mine = try #require(listed.first { $0.id == phone.deviceID })
         #expect(mine.ring && mine.alerts && mine.name == "iPhone" && mine.platform == .ios)
 
-        // Again: the values are replaced, no new secret.
-        var again = registration(phone, voip: String(repeating: "c3", count: 32))
+        // Again: the values given are replaced, no new secret; a token left out stays, as on the hub.
+        let voip = String(repeating: "c3", count: 32)
+        var again = registration(phone, voip: voip)
         again.ring = false
         let answer = try await hub.registerDevice(id: phone.deviceID, again)
         #expect(answer.secret == nil)
-        #expect(!answer.device.ring && !answer.device.alerts)
+        #expect(!answer.device.ring && answer.device.alerts)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.voip == voip)
+        // Only the alert token: the VoIP token stays.
+        let alertOnly = registration(phone, alert: String(repeating: "d4", count: 32))
+        _ = try await hub.registerDevice(id: phone.deviceID, alertOnly)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.voip == voip)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.alert == String(repeating: "d4", count: 32))
+        // Cleared by the hub (a 410, another device with the token): the device takes no alerts.
+        await hub.clearAlertToken(ofDevice: phone.deviceID)
+        #expect(try await hub.devices().first { $0.id == phone.deviceID }?.alerts == false)
+    }
+
+    /// A hub that says `watch_alerts` yet refuses a watch's alert token: 400 in the put and in the token route, while
+    /// the watch without it registers.
+    @Test func aHubCanRefuseTheWatchsAlertTokenWhileItSaysWatchAlerts() async throws {
+        let hub = FakeHub(conditions: .init(refusesWatchAlertToken: true))
+        guard case .document(let document) = try await hub.discovery() else { Issue.record("no document"); return }
+        #expect(document.watchAlerts)
+        let watch = PushDeviceEntry.make(origin: hub.origin, personID: "per_alice", platform: .watchos)
+        let voip = String(repeating: "ab", count: 32)
+        let alert = String(repeating: "cd", count: 32)
+        await #expect(throws: HubError.self) {
+            try await hub.registerDevice(id: watch.deviceID, registration(watch, bundle: Self.watchBundle, voip: voip,
+                                                                          alert: alert))
+        }
+        var entry = watch
+        entry.secret = try await hub.registerDevice(id: watch.deviceID,
+                                                    registration(watch, bundle: Self.watchBundle, voip: voip)).secret
+        #expect(entry.isRegistered)
+        await #expect(throws: HubError.self) {
+            try await hub.updateTokens(entry, voipToken: nil, alertToken: alert)
+        }
+        try await hub.updateTokens(entry, voipToken: String(repeating: "ef", count: 32), alertToken: nil)
     }
 
     @Test func registeringFollowsTheHubsRules() async throws {
