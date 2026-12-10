@@ -160,6 +160,7 @@ func TestEndToEndNotify(t *testing.T) {
 	code, raw := phone.do(http.MethodGet, "/.well-known/family-hub", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	assert.Contains(t, string(raw), `"push":true`)
+	assert.Contains(t, string(raw), `"watch_alerts":true`, "the hub says it sends a watch's alerts too")
 
 	// Alice signs in with the app (the session in the header) and switches the module on.
 	link := h.adminRun("setup-link")
@@ -305,6 +306,67 @@ func TestEndToEndNotify(t *testing.T) {
 	assert.Equal(t, string(acc), claims[0].Account)
 	assert.Equal(t, string(person), claims[0].Subject)
 	assert.Equal(t, contract.ClientHub, claims[0].Client)
+
+	// The watch registers with the phone's session, with an alert token of its own; an alert of the module then goes to
+	// the phone and to the watch: two pushes with one collapse id, each opening for its own device only.
+	watchKey := make([]byte, 32)
+	_, _ = rand.Read(watchKey)
+	h.secret(base64.StdEncoding.EncodeToString(watchKey))
+	const watchID = "dAlice-Watch-e2e-0001"
+	watchVoIP, watchAlert := strings.Repeat("d4", 32), strings.Repeat("e5", 32)
+	h.secret(watchVoIP)
+	h.secret(watchAlert)
+	code, raw = phone.do(http.MethodPut, "/api/me/devices/"+watchID, map[string]any{"platform": "watchos",
+		"bundle": ringBundle + ".watchkitapp", "env": "production", "voip_token": watchVoIP, "alert_token": watchAlert,
+		"seal_key": base64.StdEncoding.EncodeToString(watchKey), "name": "Apple Watch"})
+	require.Equal(t, http.StatusCreated, code, "%s", raw)
+	var watchReg struct {
+		Secret string `json:"secret"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &watchReg))
+	h.secret(watchReg.Secret)
+	alertMarker := "Walk-marker-" + randHex(6)
+	h.secret(alertMarker)
+	require.NoError(t, fixture.box.Add(contract.OutboxItem{ID: "walk:1", Account: string(acc), Person: string(person),
+		Kind: contract.NotifyAlert, Title: alertMarker, CreatedAt: time.Now().UTC().Format(time.RFC3339)}))
+	var alerts []pushrelay.SendRequest
+	require.Eventually(t, func() bool {
+		alerts = nil
+		for _, p := range relay.pushes() {
+			if p.PushType == pushrelay.PushAlert {
+				alerts = append(alerts, p)
+			}
+		}
+		return len(alerts) >= 2
+	}, 30*time.Second, 50*time.Millisecond, "the alert never reached both devices")
+	require.Len(t, alerts, 2)
+	byTopic := map[string]pushrelay.SendRequest{alerts[0].Topic: alerts[0], alerts[1].Topic: alerts[1]}
+	for topic, c := range map[string]struct {
+		key         []byte
+		device, tok string
+	}{ringBundle: {sealKey, deviceID, alert}, ringBundle + ".watchkitapp": {watchKey, watchID, watchAlert}} {
+		req, ok := byTopic[topic]
+		require.True(t, ok, topic)
+		assert.Equal(t, c.tok, req.Token)
+		assert.NotEmpty(t, req.CollapseID)
+		assert.Equal(t, alerts[0].CollapseID, req.CollapseID, "the same collapse id on both devices")
+		assert.NotContains(t, string(req.Payload), alertMarker)
+		var o struct {
+			R string `json:"r"`
+			S string `json:"s"`
+		}
+		require.NoError(t, json.Unmarshal(req.Payload, &o))
+		assert.Equal(t, c.device, o.R)
+		padded, err := notify.Open(c.key, notify.AAD(topic, c.device), o.S)
+		require.NoError(t, err, topic)
+		var ap notify.Plain
+		require.NoError(t, json.Unmarshal(bytes.TrimRight(padded, "\x00"), &ap))
+		assert.Equal(t, "alert", ap.Kind)
+		assert.Equal(t, alertMarker, ap.Title)
+	}
+	assert.NotEqual(t, alerts[0].ID, alerts[1].ID, "an apns-id for each device")
+	code, _ = phone.do(http.MethodDelete, "/api/me/devices/"+watchID, nil)
+	assert.Equal(t, http.StatusNoContent, code)
 
 	// The device updates its own token with its secret, then deletes itself.
 	devPath := "/api/notify/public/v1/devices/" + deviceID

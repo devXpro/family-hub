@@ -111,6 +111,14 @@ describe('the devices', () => {
     expect(within(phone).getByText(/Последний раз/)).toBeInTheDocument()
   })
 
+  it('give a watch with its own alert token both test buttons', () => {
+    const base = state()
+    show(NotifyPage, state({ devices: (base.devices ?? []).map((d) => (d.platform === 'watchos' ? { ...d, alerts: true } : d)) }))
+    const watch = screen.getByRole('region', { name: 'Apple Watch' })
+    expect(within(watch).getByRole('button', { name: 'Тестовый звонок' })).toBeInTheDocument()
+    expect(within(watch).getByRole('button', { name: 'Тестовое уведомление' })).toBeInTheDocument()
+  })
+
   it('switch ringing with a PATCH', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state(), () => json({ device: {} }))

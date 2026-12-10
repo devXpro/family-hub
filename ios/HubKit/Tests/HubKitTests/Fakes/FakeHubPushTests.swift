@@ -41,7 +41,7 @@ struct FakeHubPushTests {
         #expect(!off.push)
     }
 
-    @Test func aNewDeviceGetsASecretOnceAndAnUpdateReplacesItsValues() async throws {
+    @Test func aNewDeviceGetsASecretOnceAndAnUpdateReplacesTheValuesItGives() async throws {
         let hub = FakeHub()
         let store = InMemoryPushKeyStore()
         let phone = try await register(hub, store: store)
@@ -51,12 +51,45 @@ struct FakeHubPushTests {
         let mine = try #require(listed.first { $0.id == phone.deviceID })
         #expect(mine.ring && mine.alerts && mine.name == "iPhone" && mine.platform == .ios)
 
-        // Again: the values are replaced, no new secret.
-        var again = registration(phone, voip: String(repeating: "c3", count: 32))
+        // Again: the values given are replaced, no new secret; a token left out stays, as on the hub.
+        let voip = String(repeating: "c3", count: 32)
+        var again = registration(phone, voip: voip)
         again.ring = false
         let answer = try await hub.registerDevice(id: phone.deviceID, again)
         #expect(answer.secret == nil)
-        #expect(!answer.device.ring && !answer.device.alerts)
+        #expect(!answer.device.ring && answer.device.alerts)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.voip == voip)
+        // Only the alert token: the VoIP token stays.
+        let alertOnly = registration(phone, alert: String(repeating: "d4", count: 32))
+        _ = try await hub.registerDevice(id: phone.deviceID, alertOnly)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.voip == voip)
+        #expect(await hub.tokens(ofDevice: phone.deviceID)?.alert == String(repeating: "d4", count: 32))
+        // Cleared by the hub (a 410, another device with the token): the device takes no alerts.
+        await hub.clearAlertToken(ofDevice: phone.deviceID)
+        #expect(try await hub.devices().first { $0.id == phone.deviceID }?.alerts == false)
+    }
+
+    /// A hub that says `watch_alerts` yet refuses a watch's alert token: 400 in the put and in the token route, while
+    /// the watch without it registers.
+    @Test func aHubCanRefuseTheWatchsAlertTokenWhileItSaysWatchAlerts() async throws {
+        let hub = FakeHub(conditions: .init(refusesWatchAlertToken: true))
+        guard case .document(let document) = try await hub.discovery() else { Issue.record("no document"); return }
+        #expect(document.watchAlerts)
+        let watch = PushDeviceEntry.make(origin: hub.origin, personID: "per_alice", platform: .watchos)
+        let voip = String(repeating: "ab", count: 32)
+        let alert = String(repeating: "cd", count: 32)
+        await #expect(throws: HubError.self) {
+            try await hub.registerDevice(id: watch.deviceID, registration(watch, bundle: Self.watchBundle, voip: voip,
+                                                                          alert: alert))
+        }
+        var entry = watch
+        entry.secret = try await hub.registerDevice(id: watch.deviceID,
+                                                    registration(watch, bundle: Self.watchBundle, voip: voip)).secret
+        #expect(entry.isRegistered)
+        await #expect(throws: HubError.self) {
+            try await hub.updateTokens(entry, voipToken: nil, alertToken: alert)
+        }
+        try await hub.updateTokens(entry, voipToken: String(repeating: "ef", count: 32), alertToken: nil)
     }
 
     @Test func registeringFollowsTheHubsRules() async throws {
@@ -66,7 +99,6 @@ struct FakeHubPushTests {
         let hex = String(repeating: "ab", count: 32)
         let refused: [(String, PushDeviceEntry, DeviceRegistration)] = [
             ("a watch with the iPhone's bundle", watch, registration(watch, voip: hex)),
-            ("a watch with an alert token", watch, registration(watch, bundle: Self.watchBundle, alert: hex)),
             ("a token that is not hex", phone, registration(phone, voip: "zz")),
             ("a token too short", phone, registration(phone, voip: "abcd")),
             ("a seal key of 16 bytes", phone, registration(phone, sealKey: Data(count: 16).base64EncodedString())),
@@ -81,6 +113,72 @@ struct FakeHubPushTests {
         let w = try await hub.registerDevice(id: watch.deviceID,
                                              registration(watch, bundle: Self.watchBundle, voip: hex))
         #expect(w.device.platform == .watchos && w.device.name == "Apple Watch" && !w.device.alerts)
+        // And with its own alert token (hub v1.9.0): it shows alerts.
+        let alerts = try await hub.registerDevice(id: watch.deviceID, registration(
+            watch, bundle: Self.watchBundle, voip: hex, alert: String(repeating: "cd", count: 32)))
+        #expect(alerts.device.alerts)
+    }
+
+    @Test func discoverySaysWatchAlertsWithPushOnly() async throws {
+        for (conditions, push, watchAlerts) in [(FakeHub.Conditions(), true, true),
+                                                (.init(watchAlerts: false), true, false),
+                                                (.init(pushOff: true), false, false)] {
+            guard case .document(let d) = try await FakeHub(conditions: conditions).discovery() else {
+                Issue.record("no document")
+                return
+            }
+            #expect(d.push == push && d.watchAlerts == watchAlerts, "\(conditions)")
+        }
+    }
+
+    /// A hub like v1.8.0 refuses a watch's alert token, in the session's put and in the device's own update, and
+    /// takes the watch's calls all the same.
+    @Test func aHubWithoutWatchAlertsRefusesAWatchsAlertToken() async throws {
+        let hub = FakeHub(conditions: .init(watchAlerts: false))
+        let store = InMemoryPushKeyStore()
+        var watch = PushDeviceEntry.make(origin: hub.origin, personID: "per_alice", platform: .watchos)
+        let hex = String(repeating: "ab", count: 32)
+        let alert = String(repeating: "cd", count: 32)
+        #expect(await code {
+            _ = try await hub.registerDevice(id: watch.deviceID,
+                                             registration(watch, bundle: Self.watchBundle, voip: hex, alert: alert))
+        } == .invalid)
+        let answer = try await hub.registerDevice(id: watch.deviceID,
+                                                  registration(watch, bundle: Self.watchBundle, voip: hex))
+        watch.secret = answer.secret
+        try store.save(watch)
+        #expect(await code { try await hub.updateTokens(watch, voipToken: nil, alertToken: alert) } == .invalid)
+        try await hub.updateTokens(watch, voipToken: String(repeating: "ef", count: 32), alertToken: nil)
+        // The iPhone's alert token is taken as ever.
+        let phone = try await register(hub, store: store)
+        try await hub.updateTokens(phone, voipToken: nil, alertToken: String(repeating: "99", count: 32))
+    }
+
+    /// An alert goes to the iPhone and to the watch with an alert token, each sealed for its own bundle and device.
+    @Test func anAlertGoesToTheWatchToo() async throws {
+        let hub = FakeHub()
+        let store = InMemoryPushKeyStore()
+        let phone = try await register(hub, store: store)
+        var watch = PushDeviceEntry.make(origin: hub.origin, personID: "per_alice", platform: .watchos)
+        let answer = try await hub.registerDevice(id: watch.deviceID, registration(
+            watch, bundle: Self.watchBundle, voip: String(repeating: "ab", count: 32),
+            alert: String(repeating: "cd", count: 32)))
+        watch.secret = answer.secret
+        try store.save(watch)
+        #expect(await hub.notify(moduleID: "school", kind: .alert, title: "Trip") == .delivered(2))
+        let pushes = await hub.takePushes()
+        #expect(Set(pushes.map(\.device)) == [phone.deviceID, watch.deviceID])
+        #expect(pushes.allSatisfy { $0.type == .alert })
+        let toWatch = try #require(pushes.first { $0.device == watch.deviceID })
+        let opened = try PushOpener(store: store, bundle: Self.watchBundle).open(toWatch.dictionary as [AnyHashable: Any])
+        #expect(opened.payload.title == "Trip")
+        #expect(throws: PushOpenError.cannotOpen) {
+            try PushOpener(store: store, bundle: Self.bundle).open(toWatch.dictionary as [AnyHashable: Any])
+        }
+        // A test alert to the watch.
+        _ = try await hub.testDevice(id: watch.deviceID, kind: .alert)
+        let test = try #require(await hub.takePushes().first)
+        #expect(test.device == watch.deviceID && test.type == .alert && test.payload.kind == .test)
     }
 
     @Test func pushOffRefusesTheDeviceAPI() async throws {
@@ -202,7 +300,7 @@ struct FakeHubPushTests {
         _ = try await register(hub, store: store, platform: .watchos)
         #expect(await hub.notify(moduleID: "school", kind: .alert, title: "Оценка", body: "Математика: 5",
                                  url: "https://school.example.org/grades", urgent: true) == .delivered(1),
-                "alerts go to iPhones only")
+                "a watch without an alert token takes no alerts")
         let push = try #require(await hub.takePushes().first)
         #expect(push.type == .alert && push.device == phone.deviceID)
         #expect(await hub.sentPushes().isEmpty)

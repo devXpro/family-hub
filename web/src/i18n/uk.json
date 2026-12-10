@@ -215,7 +215,7 @@
   "notify.devices.empty.title": "Немає пристроїв",
   "notify.intro": "Дзвінки лунають на телефоні й на годиннику, а сповіщення приходять звичайними банерами.",
   "notify.kind.alert": "Сповіщення",
-  "notify.kind.alert.hint": "Банер на телефоні",
+  "notify.kind.alert.hint": "Банер на телефоні або на годиннику",
   "notify.kind.call": "Дзвінки",
   "notify.kind.call.hint": "Дзвонить на телефоні й на годиннику",
   "notify.modules.empty.text": "Сервіс, який уміє сповіщати й дзвонити, з’явиться тут.",

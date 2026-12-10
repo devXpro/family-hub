@@ -15,7 +15,7 @@ import (
 const (
 	addrPerHour, addrBurst, addrStart    = 3600, 300, 10 // per client address (an IPv6 address per /64)
 	net48PerHour, net48Burst, net48Start = 7200, 600, 20 // per IPv6 /48 as well: one /48 holds 65536 /64s
-	keyPerHour, keyBurst                 = 1800, 200     // per hub key
+	keyPerHour, keyBurst                 = 1800, 200     // per hub key, for each push type
 	voipTokenPerHour, voipTokenBurst     = 60, 20        // per device token, VoIP pushes
 	alertTokenPerHour, alertTokenBurst   = 120, 30       // per device token, alert pushes
 	// Per hub key and device token, inside the device token's own bucket: one key spends at most half of a device's
@@ -84,6 +84,15 @@ func (l *buckets) take(key string) (ok bool, wait time.Duration, full bool) {
 	}
 	b.tokens--
 	return true, 0, false
+}
+
+// give returns one token spent by take on key, up to the burst. It does nothing for a key the table forgot.
+func (l *buckets) give(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b := l.m[key]; b != nil {
+		b.tokens = min(l.burst, b.tokens+1)
+	}
 }
 
 // The bad-token rule: a client address or a hub key more than badMost of whose last badWindow pushes Apple answered

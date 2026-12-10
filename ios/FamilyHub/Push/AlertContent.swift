@@ -2,8 +2,9 @@ import Foundation
 import HubKit
 import UserNotifications
 
-// Compiled into the app and into its Notification Service Extension (project.yml): the extension shows what this
-// maps, the app's tests check the mapping. Foundation and UserNotifications only: the extension has a few MB.
+// Compiled into the app and into the Notification Service Extensions of the iPhone and of the watch (project.yml): the
+// extensions show what this maps, the app's tests check the mapping. Foundation and UserNotifications only: an
+// extension has a few MB.
 
 /// What an alert shows once its sealed payload is open (docs/PUSH.md, "Alert push"): the title, the sender, the text,
 /// the thread (the module) and the interruption level.
@@ -75,7 +76,8 @@ struct AlertContent: Equatable {
 }
 
 /// The app's own words in an alert: the test alert's, and the name a nameless alert falls back to. Read from the
-/// app's string table `Push`, also from the extension (`appBundle`).
+/// containing app's bundle (`appBundle`), also from an extension: the iPhone's in its table `Push`, the watch's in its
+/// table `Watch`.
 struct AlertWords: Equatable {
     var appName = "Family Hub"
     var testTitle: String
@@ -92,6 +94,19 @@ struct AlertWords: Equatable {
                              defaultValue: "Notifications from your family's services reach this iPhone.",
                              table: "Push", bundle: bundle,
                              comment: "Text of the test notification: it proves notifications arrive."))
+    }
+
+    /// The watch app's words, from the watch app's bundle: its test alert says "this Apple Watch".
+    static func fromWatch() -> AlertWords {
+        let bundle = appBundle()
+        return AlertWords(
+            testTitle: String(localized: "watch.test.alert", defaultValue: "Test notification", table: "Watch",
+                              bundle: bundle,
+                              comment: "Title of the test notification the hub sends to this Apple Watch (from «Test notification» on the iPhone's «Notifications and calls»). Watch screen: short."),
+            testBody: String(localized: "watch.test.alert.body",
+                             defaultValue: "Notifications from your family's services reach this Apple Watch.",
+                             table: "Watch", bundle: bundle,
+                             comment: "Text of the test notification on the Apple Watch: it proves notifications reach the watch itself."))
     }
 
     /// The app's bundle: the main bundle in the app, the containing app's in the extension (`App.app/PlugIns/X.appex`).

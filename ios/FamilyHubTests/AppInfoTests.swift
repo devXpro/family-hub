@@ -13,7 +13,7 @@ struct AppInfoTests {
     }
 
     @Test func theVersionIsTwoOhOne() {
-        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.3.0")
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.4.0")
     }
 
     @Test func familyhubLinksOpenTheApp() throws {
@@ -51,6 +51,28 @@ struct AppInfoTests {
         }
         #expect(PushConfig.sharedKeychainGroup(watch) == PushConfig.sharedKeychainGroup())
         #expect(Set(watch.localizations).isSuperset(of: LocalizationTests.languages), "\(watch.localizations.sorted())")
+        // The alerts' fallback words, looked up in the watch app's bundle for a push its extension cannot open.
+        #expect(watch.localizedString(forKey: "PUSH_TITLE", value: "?", table: nil) == "Family Hub")
+        #expect(watch.localizedString(forKey: "PUSH_BODY", value: "?", table: nil)
+            == Bundle.main.localizedString(forKey: "PUSH_BODY", value: "!", table: nil))
+    }
+
+    /// The watch's Notification Service Extension rides inside the watch app: its bundle, the shared group's name for
+    /// the watch's Keychain, the app's version.
+    @Test func theWatchsExtensionIsInside() throws {
+        let watchURL = Bundle.main.bundleURL.appending(path: "Watch/FamilyHubWatch.app")
+        let watch = try #require(Bundle(url: watchURL))
+        let appex = try #require(watch.builtInPlugInsURL.flatMap {
+            Bundle(url: $0.appending(path: "FamilyHubWatchNotifications.appex"))
+        })
+        let info = appex.infoDictionary ?? [:]
+        #expect(appex.bundleIdentifier == "com.devxpro.familyhub.watchkitapp.notify")
+        #expect((info["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String
+            == "com.apple.usernotifications.service")
+        #expect(PushConfig.sharedKeychainGroup(appex) == PushConfig.sharedKeychainGroup())
+        for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
+            #expect(info[key] as? String == Bundle.main.object(forInfoDictionaryKey: key) as? String, "\(key)")
+        }
     }
 
     @Test func reviewKeysAreSet() {

@@ -61,8 +61,8 @@ type Server struct {
 	log       *zap.Logger
 	now       func() time.Time
 	perAddr   *buckets
-	per48     *buckets // IPv6 clients, by /48
-	perKey    *buckets
+	per48     *buckets            // IPv6 clients, by /48
+	perKey    map[string]*buckets // by push type: per hub key
 	perToken  map[string]*buckets // by push type
 	perPair   map[string]*buckets // by push type: per hub key and device token
 	badAddr   *verdicts
@@ -111,7 +111,10 @@ func NewServer(cfg Config) (*Server, error) {
 		trusted: slices.Clone(cfg.TrustedProxies), log: log, now: now, infoReply: info,
 		perAddr: newBuckets(addrPerHour, addrBurst, addrStart, now),
 		per48:   newBuckets(net48PerHour, net48Burst, net48Start, now),
-		perKey:  newBuckets(keyPerHour, keyBurst, keyBurst, now),
+		perKey: map[string]*buckets{
+			PushVoIP:  newBuckets(keyPerHour, keyBurst, keyBurst, now),
+			PushAlert: newBuckets(keyPerHour, keyBurst, keyBurst, now),
+		},
 		perToken: map[string]*buckets{
 			PushVoIP:  newBuckets(voipTokenPerHour, voipTokenBurst, voipTokenBurst, now),
 			PushAlert: newBuckets(alertTokenPerHour, alertTokenBurst, alertTokenBurst, now),
@@ -184,10 +187,6 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		s.tooMany(w, wait, busyOr(full, "Most pushes of this hub named bad device tokens"), zap.String("hub", hub))
 		return
 	}
-	if ok, wait, full := s.perKey.take(string(pub)); !ok {
-		s.tooMany(w, wait, busyOr(full, "This hub sends too many pushes"), zap.String("hub", hub))
-		return
-	}
 	req, status, code, words := s.parse(body)
 	if status != 0 {
 		s.refuse(w, status, code, words, zap.String("hub", hub))
@@ -196,7 +195,8 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	tokenBytes, _ := hex.DecodeString(req.Token)
 	device := tag(tokenBytes)
 	// The hub's own share of the device's budget first, so that a hub past it does not spend the device's.
-	if ok, wait, full := s.perPair[req.PushType].take(string(pub) + device); !ok {
+	pair := string(pub) + device
+	if ok, wait, full := s.perPair[req.PushType].take(pair); !ok {
 		s.tooMany(w, wait, busyOr(full, "This hub sends that device too many pushes"), zap.String("hub", hub),
 			zap.String("token", device))
 		return
@@ -204,6 +204,15 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	if ok, wait, full := s.perToken[req.PushType].take(device); !ok {
 		s.tooMany(w, wait, busyOr(full, "That device gets too many pushes"), zap.String("hub", hub),
 			zap.String("token", device))
+		return
+	}
+	// The hub's budget for this push type last: a push the pair or the token refused costs the hub nothing, so a module's
+	// flood of alerts to a device that refuses them cannot spend what other pushes need. When the hub's budget refuses
+	// it, the device's tokens come back: a refusal of the whole hub is not the device's.
+	if ok, wait, full := s.perKey[req.PushType].take(string(pub)); !ok {
+		s.perPair[req.PushType].give(pair)
+		s.perToken[req.PushType].give(device)
+		s.tooMany(w, wait, busyOr(full, "This hub sends too many pushes"), zap.String("hub", hub))
 		return
 	}
 	switch ok, full := s.replays.claim(sig); {

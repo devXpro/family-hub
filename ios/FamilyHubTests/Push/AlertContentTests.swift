@@ -123,6 +123,25 @@ struct AlertContentTests {
         // A day after the last arrival it is a new one.
         let later = arrive(at: now.addingTimeInterval(60 + PushSeen.alertWindow + 60))
         #expect(later.sound != nil && later.interruptionLevel == .timeSensitive)
+        // While the app is open (both `willPresent` handlers): the duplicate only goes to the list.
+        #expect(ForegroundPresentation.options(for: first) == [.banner, .list, .sound])
+        #expect(ForegroundPresentation.options(for: again) == [.list])
+        #expect(ForegroundPresentation.options(for: later) == [.banner, .list, .sound])
+    }
+
+    /// While the app is open, a notification the extension made quiet (passive) neither banners nor sounds; any other
+    /// level shows in full.
+    @Test(arguments: [UNNotificationInterruptionLevel.passive, .active, .timeSensitive, .critical])
+    func theForegroundPresentationFollowsTheQuietMark(level: UNNotificationInterruptionLevel) {
+        let content = UNMutableNotificationContent()
+        content.title = "Trip tomorrow"
+        content.interruptionLevel = level
+        let options = ForegroundPresentation.options(for: content)
+        if level == .passive {
+            #expect(options == [.list])
+        } else {
+            #expect(options == [.banner, .list, .sound])
+        }
     }
 
     /// A push the entry cannot open leaves the extension nothing to apply: the fallback words stay.
@@ -150,6 +169,95 @@ struct AlertContentTests {
     @Test func theFallbackKeysAreInTheAppsTable() {
         #expect(Bundle.main.localizedString(forKey: "PUSH_TITLE", value: "?", table: nil) == "Family Hub")
         #expect(Bundle.main.localizedString(forKey: "PUSH_BODY", value: "?", table: nil) != "?")
+    }
+}
+
+/// The watch's Notification Service Extension (`FamilyHubWatchNotifications`, the same `NotificationService` and
+/// `AlertContent`): an alert sealed for the watch app's bundle opens with the watch's own entry, one sealed for the
+/// iPhone's does not, the test alert says "this Apple Watch", and a repeat goes quietly.
+@Suite("Alert content on the watch")
+struct WatchAlertContentTests {
+    /// A watch registered with its own alert token on a fake hub (v1.9.0), its entry in the watch's store, and the
+    /// opener the watch's extension makes.
+    static func setUp() async throws -> (FakeHub, PushDeviceEntry, PushOpener) {
+        let hub = FakeHub(scenario: .default, stepUpFresh: true)
+        let store = InMemoryPushKeyStore()
+        var watch = PushDeviceEntry.make(origin: hub.origin, personID: "per_alice", platform: .watchos)
+        let answer = try await hub.registerDevice(id: watch.deviceID, DeviceRegistration(
+            entry: watch, bundle: PushConfig.watchBundle, env: .sandbox, voipToken: randomToken(),
+            alertToken: randomToken(), ring: true))
+        watch.secret = answer.secret
+        try store.save(watch)
+        return (hub, watch, PushOpener(store: store, bundle: PushConfig.watchBundle))
+    }
+
+    static func arriving(_ push: [String: String]) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "Family Hub"
+        content.body = "New notification"
+        content.sound = .default
+        content.userInfo = push
+        return content
+    }
+
+    @Test func anAlertSealedForTheWatchOpensThere() async throws {
+        let (hub, watch, opener) = try await Self.setUp()
+        _ = await hub.notify(moduleID: "school", kind: .alert, title: "Trip tomorrow", body: "Bring lunch",
+                             urgent: true)
+        let push = try #require(await hub.takePushes().first { $0.device == watch.deviceID })
+        let content = Self.arriving(push.dictionary)
+        AlertContent.prepare(content, opener: opener, seen: InMemoryPushSeenStore(), words: .fromWatch())
+        #expect(content.title == "Trip tomorrow")
+        #expect(content.subtitle == push.payload.moduleName)
+        #expect(content.body == "Bring lunch")
+        #expect(content.threadIdentifier == "school")
+        #expect(content.interruptionLevel == .timeSensitive)
+    }
+
+    @Test func anAlertSealedForTheIPhoneDoesNotOpenOnTheWatch() throws {
+        let watch = PushDeviceEntry.make(origin: AlertContentTests.origin, personID: "per_alice", platform: .watchos)
+        let payload = PushPayload(hub: AlertContentTests.origin.string, kind: .alert, id: "ntf_1", module: "school",
+                                  title: "Secret")
+        let sealed = try PushSeal.seal(payload, key: watch.sealKey, bundle: PushConfig.appBundle,
+                                       device: watch.deviceID)
+        let opener = PushOpener(store: InMemoryPushKeyStore([watch]), bundle: PushConfig.watchBundle)
+        #expect(throws: PushOpenError.cannotOpen) { try opener.open(r: watch.deviceID, s: sealed) }
+        let content = Self.arriving(["r": watch.deviceID, "s": sealed])
+        AlertContent.prepare(content, opener: opener, seen: InMemoryPushSeenStore(), words: .fromWatch())
+        #expect(content.title == "Family Hub")
+        #expect(content.body == "New notification")
+        // The same bytes sealed for the watch's bundle open.
+        let forWatch = try PushSeal.seal(payload, key: watch.sealKey, bundle: PushConfig.watchBundle,
+                                         device: watch.deviceID)
+        #expect(try opener.open(r: watch.deviceID, s: forWatch).payload.title == "Secret")
+    }
+
+    @Test func theTestAlertSaysThisAppleWatch() async throws {
+        let (hub, watch, opener) = try await Self.setUp()
+        _ = try await hub.testDevice(id: watch.deviceID, kind: .alert)
+        let push = try #require(await hub.takePushes().first)
+        #expect(push.device == watch.deviceID)
+        let content = Self.arriving(push.dictionary)
+        AlertContent.prepare(content, opener: opener, seen: InMemoryPushSeenStore(), words: .fromWatch())
+        // The tests run in the iPhone app, which has no `Watch` table: the watch's English source words.
+        #expect(content.title == "Test notification")
+        #expect(content.body == "Notifications from your family's services reach this Apple Watch.")
+        #expect(content.body != AlertWords.fromApp().testBody)
+    }
+
+    @Test func aRepeatGoesQuietly() async throws {
+        let (hub, watch, opener) = try await Self.setUp()
+        _ = await hub.notify(moduleID: "school", kind: .alert, title: "Trip tomorrow", urgent: true)
+        let push = try #require(await hub.takePushes().first { $0.device == watch.deviceID })
+        let seen = InMemoryPushSeenStore()
+        let now = Date()
+        let first = Self.arriving(push.dictionary)
+        AlertContent.prepare(first, opener: opener, seen: seen, words: .fromWatch(), now: now)
+        #expect(first.sound != nil && first.interruptionLevel == .timeSensitive)
+        let again = Self.arriving(push.dictionary)
+        AlertContent.prepare(again, opener: opener, seen: seen, words: .fromWatch(), now: now.addingTimeInterval(30))
+        #expect(again.title == "Trip tomorrow")
+        #expect(again.sound == nil && again.interruptionLevel == .passive)
     }
 }
 

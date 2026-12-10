@@ -207,8 +207,8 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 		return invalid("env must be production or sandbox")
 	case !token(d.VoIPToken):
 		return invalid("voip_token must be hex of 16 to 100 bytes")
-	case d.AlertToken != "" && (d.Platform != PlatformIOS || !token(d.AlertToken)):
-		return invalid("alert_token must be hex of 16 to 100 bytes, and only an ios device has one")
+	case d.AlertToken != "" && !token(d.AlertToken):
+		return invalid("alert_token must be hex of 16 to 100 bytes")
 	case len(d.SealKey) != SealKeySize:
 		return invalid("seal_key must be standard base64 of 32 bytes")
 	case d.Name != DeviceIPhone && d.Name != DeviceWatch:
@@ -360,7 +360,7 @@ func (s *Service) testDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if body.Kind == contract.NotifyAlert && (d.Platform != PlatformIOS || d.AlertToken == "") {
+	if body.Kind == contract.NotifyAlert && d.AlertToken == "" {
 		s.fail(c, invalid("the device takes no alerts"))
 		return
 	}
@@ -412,8 +412,8 @@ func (s *Service) deviceTokens(c *gin.Context) {
 	}
 	if body.AlertToken != nil {
 		t := strings.ToLower(*body.AlertToken)
-		if t != "" && (d.Platform != PlatformIOS || !token(t)) {
-			s.fail(c, invalid("alert_token must be hex of 16 to 100 bytes, and only an ios device has one"))
+		if t != "" && !token(t) {
+			s.fail(c, invalid("alert_token must be hex of 16 to 100 bytes"))
 			return
 		}
 		d.AlertToken = t

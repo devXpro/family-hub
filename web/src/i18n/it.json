@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Nessun dispositivo",
   "notify.intro": "Le chiamate squillano sul telefono e sull’orologio; le notifiche arrivano come normali banner.",
   "notify.kind.alert": "Notifiche",
-  "notify.kind.alert.hint": "Un banner sul telefono",
+  "notify.kind.alert.hint": "Un banner sul telefono o sull’orologio",
   "notify.kind.call": "Chiamate",
   "notify.kind.call.hint": "Squilla sul telefono e sull’orologio",
   "notify.modules.empty.text": "Un servizio che può notificare o chiamare comparirà qui.",

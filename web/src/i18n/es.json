@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Sin dispositivos",
   "notify.intro": "Las llamadas suenan en el teléfono y en el reloj; las notificaciones llegan como banners normales.",
   "notify.kind.alert": "Notificaciones",
-  "notify.kind.alert.hint": "Un banner en el teléfono",
+  "notify.kind.alert.hint": "Un banner en el teléfono o en el reloj",
   "notify.kind.call": "Llamadas",
   "notify.kind.call.hint": "Suena en el teléfono y en el reloj",
   "notify.modules.empty.text": "Un servicio que pueda notificar o llamar aparecerá aquí.",

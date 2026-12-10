@@ -4,6 +4,51 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-10
+
+Alerts reach the Apple Watch by themselves, not only through the iPhone. A hub-only upgrade: the deployer does not
+change, so no module restarts. No `.env` change. The push relay changes too (a budget per push type): whoever runs
+their own relay rebuilds it (`deploy/pushrelay`); a hub on the official relay needs nothing more.
+
+### Added
+
+- **Alerts to the watch** ([docs/PUSH.md, "Delivery"](docs/PUSH.md#delivery)): a `watchos` device may have an
+  `alert_token` too (`PUT /api/me/devices/{device}` and the device's own `POST …/devices/{device}/tokens`), and an alert
+  goes to every device of the person with one, iPhone and watch alike: each push sealed for its own device and sent to
+  its own bundle's topic, all with the same collapse id, as Apple asks for an independent watch app (send to both; the
+  system shows one notification at the best destination). A test alert works for a watch with an alert token.
+- **Discovery** says `"watch_alerts": true` whenever `push` is true: the app sends a watch's alert token only to a hub
+  that says so, since v1.8.0 refuses one.
+- **The iPhone app, Family Hub AI 0.4.0** (`ios/`): the watch registers its own alert token (through the iPhone, then
+  its own token updates) on hubs that say `watch_alerts`, asks for the notification permission itself, and opens the
+  sealed alerts with its own Notification Service Extension (`com.devxpro.familyhub.watchkitapp.notify`); its bundle
+  carries the fallback words; urgent alerts are time-sensitive on the watch too. On an older hub the watch keeps
+  ringing as before.
+
+### Changed
+
+- «Уведомления и звонки» (web): the notifications hint says a banner on the phone or the watch, in all 14 languages.
+- The hub's version is 1.9.0.
+- **An alert stays open for the devices that have not taken it** ([docs/PUSH.md, "Delivery"](docs/PUSH.md#delivery)):
+  the first device that took it decides `delivered`, which the module hears when the item finishes (every device settled,
+  or the alert's deadline); a push that got a 429 or a 5xx is tried again, one already sent never is. Until now the
+  alert finished after the first device, and the other's push (the watch's, say) was lost.
+- **The relay's hub-key budget is per push type** ([docs/PUSH.md, "Limits"](docs/PUSH.md#limits)): alerts and calls
+  each have 1800 an hour (burst 200), and a key's bucket is spent only for a push the device's buckets admitted, with
+  the device's tokens given back when the key's own bucket refuses. With the fan-out of alerts to the watch, a module's
+  alert flood no longer makes the relay refuse the hub's calls.
+- A 410 or a `BadDeviceToken` for a device's token clears only that token, and deletes a device for a VoIP token only
+  while it still holds it: a token the device sent meanwhile stays. The docs say when an app sends a cleared token again.
+- The app (0.4.0): a request with a watch's alert token that a hub refuses (400) goes again without it, so the watch's
+  calls never depend on it; the iPhone puts its watch's alert token once a launch, so one the hub cleared comes back;
+  a duplicate the extension made quiet stays in the list, with no banner or sound, while the app is open;
+  `testflight.sh` refuses App Groups in both extensions and needs both fallback words in the watch app.
+
+### Security
+
+- PUSH.md "Threats" names the watch's alert token as a new handle: anyone who has seen it can send it the relay-shaped
+  push, which can show only the fallback words. The fix is the deferred binding of tokens to hubs.
+
 ## [1.8.0] - 2026-12-09
 
 Pushes and calls for every module through the official iPhone app and its push relay, and a tab of its own for any

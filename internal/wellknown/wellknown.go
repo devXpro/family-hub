@@ -34,7 +34,7 @@ const (
 // Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
 // never compared. Bump it with every release tag; a build may set it with
 // -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
-var Version = "1.8.0"
+var Version = "1.9.0"
 
 // APILevel is the level of the hub's own API for apps: 1 at the first release with an app. It grows only on a change
 // that breaks an existing app.
@@ -63,6 +63,10 @@ type Discovery struct {
 	// Push says whether the hub sends pushes (FH_PUSH_RELAY is not off): the app offers notifications and calls
 	// only then (docs/PUSH.md).
 	Push bool `json:"push"`
+	// WatchAlerts says the hub sends alerts to an Apple Watch's own alert token too (since v1.9.0): the app sends the
+	// watch's alert token only to a hub that says so. True whenever Push is; a hub that predates it has no such key,
+	// which a reader takes as false.
+	WatchAlerts bool `json:"watch_alerts"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -113,7 +117,7 @@ func New(o Options) (*Routes, error) {
 	}
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
-			App: appOf(o.Links), Push: o.Push})
+			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}

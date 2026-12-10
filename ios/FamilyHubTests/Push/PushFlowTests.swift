@@ -40,8 +40,9 @@ struct PushFlowTests {
     }
 
     static func hub(_ origin: HubOrigin = TestOrigins.main, scenario: FakeHub.Scenario = .default,
-                    pushOff: Bool = false) -> FakeHub {
-        FakeHub(scenario: scenario, conditions: .init(pushOff: pushOff), stepUpFresh: true, origin: origin)
+                    pushOff: Bool = false, watchAlerts: Bool = true) -> FakeHub {
+        FakeHub(scenario: scenario, conditions: .init(pushOff: pushOff, watchAlerts: watchAlerts), stepUpFresh: true,
+                origin: origin)
     }
 
     /// The viewer's devices on a hub that this app registered (not the seed's old iPhone).

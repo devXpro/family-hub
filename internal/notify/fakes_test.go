@@ -143,6 +143,16 @@ func (m *memStore) DeleteDevice(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) DeleteDeviceWithVoIPToken(_ context.Context, id, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; !ok || d.VoIPToken != token {
+		return core.ErrNotFound
+	}
+	delete(m.devices, id)
+	return nil
+}
+
 func (m *memStore) BoundDevices(context.Context) ([]Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -742,6 +752,15 @@ func (e *env) device(id string, p core.PersonID, watch bool) Device {
 	}
 	require.NoError(e.t, e.st.PutDevice(ctx, d))
 	e.devKeys[id] = key
+	return d
+}
+
+// alertWatch stores a watch of person p that has its own alert token too.
+func (e *env) alertWatch(id string, p core.PersonID) Device {
+	e.t.Helper()
+	d := e.device(id, p, true)
+	d.AlertToken = tokenHex(id, "a")
+	require.NoError(e.t, e.st.PutDevice(ctx, d))
 	return d
 }
 

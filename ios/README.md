@@ -15,8 +15,9 @@ next.
 |---|---|
 | `project.yml` | The XcodeGen spec. `FamilyHub.xcodeproj` is generated from it and ignored by git |
 | `FamilyHub/` | The app (see [The app's code](#the-apps-code)), `Resources/` (string catalogues, `AppIcon.icon`, asset catalogue), the generated `Info.plist` and the entitlements |
-| `FamilyHubNotifications/` | The Notification Service Extension (`com.devxpro.familyhub.notify`): opens an alert's sealed payload and shows its words (see [Pushes and calls](#pushes-and-calls)) |
-| `FamilyHubWatch/` | The watch app (`com.devxpro.familyhub.watchkitapp`): the hub's calls on the wrist (see [The watch](#the-watch)) |
+| `FamilyHubNotifications/` | The Notification Service Extension (`com.devxpro.familyhub.notify`): opens an alert's sealed payload and shows its words (see [Pushes and calls](#pushes-and-calls)); its code is also the watch's extension |
+| `FamilyHubWatch/` | The watch app (`com.devxpro.familyhub.watchkitapp`): the hub's calls and alerts on the wrist (see [The watch](#the-watch)); its own `Localizable.xcstrings` holds only the alerts' fallback words |
+| `FamilyHubWatchNotifications/` | The watch's Notification Service Extension (`com.devxpro.familyhub.watchkitapp.notify`, embedded in the watch app): the generated Info.plist and entitlements; its code is `FamilyHubNotifications/NotificationService.swift` and `AlertContent` |
 | `Shared/` | Code compiled into the app and the watch app: the call core (`CallCoordinator`, `CallKitSystem`, `CallSpeaker`), `PushRegistrar`, `PushConfig` (also in the extension), the watch line (`WatchChannel`), the watch's registration (`WatchRegistration`) and its calls (`WatchCalls`) |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
@@ -207,7 +208,8 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   with the opened title, the sender (always the hub's `module_name`, else the module's id; never the module's own
   `subtitle`, which becomes the text's first line), text and thread. It writes nothing into `userInfo`. A notification
   it showed in the last 24 h (the same hub and id, list `alerts`) goes to the list quietly (passive, no sound): hiding
-  it altogether needs Apple's filtering entitlement. In front they show as banners.
+  it altogether needs Apple's filtering entitlement. In front they show as banners, but a quiet one only goes to the
+  list (`ForegroundPresentation`, in `Shared/`: both `willPresent` handlers answer `[.list]` for a passive one).
 - **A tap** opens `r`/`s` again and uses only the opened `url`, `module`, `hub` and `kind`; no other `userInfo` key is
   trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`) just
   opens the app. A link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
@@ -222,15 +224,58 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
 ## The watch
 
 `FamilyHubWatch` (watchOS 26, `com.devxpro.familyhub.watchkitapp`, embedded in the app's `Watch` folder) rings for the
-hub's calls with CallKit on its own PushKit token, so a call reaches the wrist also when the iPhone is far away and the
-watch is on LTE or Wi-Fi (`WKRunsIndependentlyOfCompanionApp`). Alerts are not its job: the iPhone's notifications show
-on the watch by themselves. Its one screen lists each hub of the iPhone with «Звонки на часы включены» or what is
-missing (the iPhone app), and the last call; «Звонить на это устройство» for «Apple Watch» is on the iPhone's
-«Уведомления и звонки», as the hub lists it.
+hub's calls with CallKit on its own PushKit token, and shows the hub's alerts on its own alert token, so both reach the
+wrist also when the iPhone is far away and the watch is on LTE or Wi-Fi (`WKRunsIndependentlyOfCompanionApp`). Its one
+screen lists each hub of the iPhone with «Звонки на часы включены» or what is missing (the iPhone app), one line when
+the hubs' notifications are not allowed on the watch, and the last call; «Звонить на это устройство» for «Apple Watch»
+is on the iPhone's «Уведомления и звонки», as the hub lists it.
 
-- **Entitlements and Info.plist**: `aps-environment`, the Keychain group `<team>.com.devxpro.familyhub.shared` (its
-  own Keychain on the watch: the device entries), `UIBackgroundModes: [audio, voip]` as VoxBridge's watch, proven on
-  devices (VoxBridge's `mindfulness` runtime session is not needed here).
+- **Entitlements and Info.plist**: `aps-environment`, time-sensitive notifications, the Keychain group
+  `<team>.com.devxpro.familyhub.shared` (its own Keychain on the watch: the device entries, shared with its extension),
+  `UIBackgroundModes: [audio, voip]` as VoxBridge's watch, proven on devices (VoxBridge's `mindfulness` runtime session
+  is not needed here).
+- **Alerts on the watch** (hub v1.9.0 and later). Apple's rule for an independent watch app with an iOS app: "always
+  send the notification to both iPhone and Apple Watch. The system ensures that the user only receives one
+  notification at the best destination"
+  ([Enabling and receiving notifications](https://developer.apple.com/documentation/watchos-apps/enabling-and-receiving-notifications)).
+  So the hub sends each alert to the iPhone and to the watch, each sealed for its own bundle and device, with the same
+  `collapse_id`:
+  - the watch registers for remote notifications at launch (`WKApplication.registerForRemoteNotifications()`;
+    `WatchAppDelegate` through `@WKApplicationDelegateAdaptor`), and its token feeds `CallKitSystem.alertToken` and the
+    registration: it is in the watch's report (`WatchDevice.alertToken`), the iPhone's put of the watch's entry carries
+    it, and so do the watch's own token updates;
+  - **only to a hub whose discovery says `watch_alerts`.** Hub v1.8.0 answers 400 to any `watchos` `alert_token` (in
+    the put and in the token route), so the iPhone puts the watch's alert token only when
+    `PushRegistrar.Target.watchAlerts` (the hub's discovery when the iPhone registered there, kept in
+    `push.watchAlerts`), and tells the watch per hub (`PhoneReport.Hub.watchAlerts`); the watch's own updates carry it
+    only to those hubs. Everywhere else the watch's calls work exactly as in 0.3.0, and the iPhone's notifications reach
+    the wrist as before (forwarded while the iPhone is locked);
+  - **a refused alert token never takes the calls down.** A request that carried the watch's alert token and got
+    `400 invalid` (a hub that went back to v1.8.0 while `push.watchAlerts` still says otherwise, or one whose word is
+    wrong) goes once more without it: the iPhone's put drops that hub's `push.watchAlerts` until its next discovery
+    (the watch hears it in the report), and the watch's own update marks the hub (`push.alertRefused`) until the
+    iPhone's report says the hub does not take it, then that it does. No loop: the alert token is tried again only
+    after such a fresh word;
+  - **a lost alert token comes back.** The hub clears a watch's alert token on its own (Apple's 410, another device
+    registering with it), and the watch sends its tokens only when they change. So the iPhone puts each watch entry
+    once a launch, as its own (`register` forgets what it last sent): an entry the watch has its secret for gets only
+    its alert token, on a hub that takes it (the watch keeps its VoIP token current itself, and the iPhone's copy may
+    be older);
+  - the permission: the watch app asks for itself (Apple's page: "your watchOS app or iOS app must request
+    authorization"; the iPhone's answer belongs to the iPhone app), once a hub sends its alerts to this watch and the app
+    is on screen (`WatchAppModel.checkNotifications`). A no shows «Notifications are off on this watch…» with where to
+    allow them (the Watch app on the iPhone, Notifications, Family Hub). Calls need no permission;
+  - `WatchNotificationRouter`, the notification centre's delegate set at launch: `willPresent` shows the banner while
+    the app is open (without it watchOS silences the notification), a quiet duplicate only in the list; a tap just
+    opens the app (no links on the watch);
+  - **`FamilyHubWatchNotifications`**, the watch's Notification Service Extension
+    (`com.devxpro.familyhub.watchkitapp.notify`, in the watch app's `PlugIns`), is the iPhone's `NotificationService`
+    and `AlertContent` compiled for watchOS: it opens `r`/`s` with the watch's own entry (`PushOpener` with
+    `PushConfig.watchBundle`, the watch's Keychain), keeps the list `alerts`, shows the test alert in the watch's words
+    ("this Apple Watch", table `Watch`, `AlertWords.fromWatch()`), and keeps the fallback words when its time runs out;
+  - the fallback words: an alert's `aps` names `PUSH_TITLE` and `PUSH_BODY`, which the system looks up in the watch
+    app's bundle, so the watch app has its own `Localizable.xcstrings` with those two keys, the same texts as the
+    iPhone's in all 14 languages (`LocalizationTests` compares them).
 - **Calls**: the iPhone's `CallCoordinator` and `CallKitSystem` (in `Shared/`), with the watch's timing
   (`WatchCalls.timing`): a ring that is over within 8 s of its push stays on the screen until then
   (`earliestEnd`; watchOS ended VoxBridge's watch app with 0xBAADCA11 when a reported call ended sooner). The watch
@@ -253,10 +298,12 @@ missing (the iPhone app), and the last call; «Звонить на это уст
     Watch».
 - **One loop per device**: `PushRegistrar` sends every word of a device, its delete included, one at a time, and the
   latest wins; a delete waits for a put already on its way, so it never lands first.
-- **Checking it**: a watch simulator cannot be created on the build Mac, so the watch target is built for
-  `generic/platform=watchOS Simulator` and in the Release archive, and its logic runs in the iPhone app's tests
-  (`WatchHandshakeTests`, `WatchCallTests`: both sides over a loopback line, on FakeHub). The real watch is tested
-  through TestFlight.
+- **Checking it**: a watch simulator cannot be created on the build Mac, so the watch target (with its extension) is
+  built for `generic/platform=watchOS Simulator` and in the Release archive, and its logic runs in the iPhone app's
+  tests (`WatchHandshakeTests`, `WatchCallTests`, `WatchAlertTests`, `WatchAlertRefusalTests`: both sides over a
+  loopback line, on FakeHub, also one acting like v1.8.0 with `Conditions.watchAlerts` off and one that says
+  `watch_alerts` but refuses the token, `Conditions.refusesWatchAlertToken`; `WatchAlertContentTests` for the
+  extension). The real watch is tested through TestFlight.
 
 ## Colours
 
@@ -331,21 +378,25 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   longer fits.
 - The build number is the highest App Store Connect has seen + 1, written into `project.yml` (never committed by the
   script). The archive is refused if it has any warning.
-- Three targets are signed: the app (profile "FamilyHub AppStore"), its extension (profile "FamilyHubNotifications
-  AppStore") and the watch app (profile "FamilyHubWatch AppStore"); `signing/AppStore.xcconfig` and
-  `ExportOptions.plist` name all three. A profile that lacks the target's entitlements (the app's: push and
-  time-sensitive; the watch app's: push) is made again.
+- Four targets are signed: the app (profile "FamilyHub AppStore"), its extension (profile "FamilyHubNotifications
+  AppStore"), the watch app (profile "FamilyHubWatch AppStore") and the watch's extension (profile
+  "FamilyHubWatchNotifications AppStore"); `signing/AppStore.xcconfig` and `ExportOptions.plist` name all four. A
+  profile that lacks the target's entitlements (the app's and the watch app's: push and time-sensitive) is made again.
 - The `.ipa` is checked before an upload: the distribution signature of the app and of the extension, no associated
   domains or app groups, push in production, time-sensitive alerts, the two Keychain groups (the extension: the shared
   one only), the VoIP background mode, the `familyhub` URL scheme, iPhone only, the display name,
   `ITSAppUsesNonExemptEncryption = NO`, the icon, the usage strings and the 14 languages; and the watch app inside it
-  (`Watch/FamilyHubWatch.app`): its distribution signature, push in production, the shared group only, standalone,
-  `[audio, voip]`, the app's version and build, its icon and its 13 translated tables.
+  (`Watch/FamilyHubWatch.app`): its distribution signature, push in production, time-sensitive alerts, the shared group
+  only, standalone, `[audio, voip]`, the app's version and build, its icon, its 13 translated tables and the fallback
+  words (`PUSH_TITLE` and `PUSH_BODY`) in all 14 languages; and the watch's extension inside it
+  (`PlugIns/FamilyHubWatchNotifications.appex`): its distribution signature, bundle id, application-identifier, no app
+  groups, the shared group only, the app's version and build. The iPhone's extension has no app groups either.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
   and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.
 - The script never changes the bundle ids' capabilities: Apple takes every change as a change of the bundle id and
-  invalidates all of its profiles. Push and time-sensitive notifications are switched on in the portal.
+  invalidates all of its profiles. Push and time-sensitive notifications are switched on in the portal, for the app and
+  for the watch app. The watch's extension's bundle id is registered by the script when missing.
 
 ## The app icon
 

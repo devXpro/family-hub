@@ -203,7 +203,7 @@
   "notify.devices.empty.title": "没有设备",
   "notify.intro": "来电会在手机和手表上响铃，通知则以普通横幅的形式送达。",
   "notify.kind.alert": "通知",
-  "notify.kind.alert.hint": "手机上的横幅",
+  "notify.kind.alert.hint": "手机或手表上的横幅",
   "notify.kind.call": "来电",
   "notify.kind.call.hint": "在手机和手表上响铃",
   "notify.modules.empty.text": "能发通知或打电话的服务会显示在这里。",

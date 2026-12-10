@@ -203,7 +203,7 @@
   "notify.devices.empty.title": "沒有裝置",
   "notify.intro": "來電會在手機和手錶上響鈴，通知則以一般橫幅的形式送達。",
   "notify.kind.alert": "通知",
-  "notify.kind.alert.hint": "手機上的橫幅",
+  "notify.kind.alert.hint": "手機或手錶上的橫幅",
   "notify.kind.call": "來電",
   "notify.kind.call.hint": "在手機和手錶上響鈴",
   "notify.modules.empty.text": "能發通知或打電話的服務會顯示在這裡。",

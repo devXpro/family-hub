@@ -1,5 +1,6 @@
 import Foundation
 import HubKit
+import Testing
 @testable import FamilyHub
 
 /// One end of a WatchConnectivity stand-in: what it sends becomes the other end's received context, delivered on a
@@ -85,14 +86,26 @@ struct WatchHarness {
     let watchStore: InMemoryPushKeyStore
     let watchAPI: RecordingPublicAPI
     let watchToken: TokenBox
+    /// The watch's own alert token (none unless the test gives one).
+    let watchAlertToken: TokenBox
     let watch: WatchRegistration
 
     var bridge: WatchBridge { model.push.watch! }
 
-    /// - Parameter phonePasses: which of the iPhone's contexts reach the watch (nil: all).
-    static func make(decision: PushCenter.Decision = .allowed,
-                     phonePasses: (([String: Any]) -> Bool)? = nil) async -> WatchHarness {
-        let hub = PushFlowTests.hub()
+    /// - Parameters:
+    ///   - phonePasses: which of the iPhone's contexts reach the watch (nil: all).
+    ///   - watchAlerts: the hub takes a watch's alert token (v1.9.0); false behaves like v1.8.0.
+    ///   - alertToken: the watch's own alert token.
+    ///   - refusesWatchAlertToken: the hub says `watch_alerts` yet refuses a watch's alert token with 400.
+    static func make(decision: PushCenter.Decision = .allowed, phonePasses: (([String: Any]) -> Bool)? = nil,
+                     watchAlerts: Bool = true, alertToken: Data? = nil,
+                     refusesWatchAlertToken: Bool = false) async -> WatchHarness {
+        let hub = PushFlowTests.hub(watchAlerts: watchAlerts)
+        if refusesWatchAlertToken {
+            var conditions = await hub.conditions
+            conditions.refusesWatchAlertToken = true
+            await hub.setConditions(conditions)
+        }
         let scripted = ScriptedHub(hub)
         let (phoneLine, watchLine) = LoopbackChannel.pair()
         phoneLine.passes = phonePasses
@@ -105,8 +118,10 @@ struct WatchHarness {
         let watchStore = InMemoryPushKeyStore()
         let watchAPI = RecordingPublicAPI(hubs: [hub])
         let watchToken = TokenBox()
+        let watchAlertToken = TokenBox(alertToken)
         let watch = WatchRegistration(store: watchStore, publicAPI: watchAPI, channel: watchLine,
                                       environment: .sandbox, token: { watchToken.token },
+                                      alertToken: { watchAlertToken.token },
                                       retryDelays: [.milliseconds(10), .milliseconds(10), .milliseconds(10)],
                                       defaults: UserDefaults(suiteName: "familyhub.tests.watch.\(UUID().uuidString)")!)
         watch.start()
@@ -116,7 +131,8 @@ struct WatchHarness {
         await model.start()
         await model.push.registrar.idle()
         return WatchHarness(hub: hub, scripted: scripted, model: model, phoneLine: phoneLine, watchLine: watchLine,
-                            watchStore: watchStore, watchAPI: watchAPI, watchToken: watchToken, watch: watch)
+                            watchStore: watchStore, watchAPI: watchAPI, watchToken: watchToken,
+                            watchAlertToken: watchAlertToken, watch: watch)
     }
 
     /// The watch's one entry, if any.
@@ -142,6 +158,31 @@ struct WatchHarness {
 }
 
 extension WatchHarness {
+    /// The iPhone's registration at its next launch: a new registrar on the same entries and memory, with the same watch
+    /// (what `PushCenter` makes at launch).
+    func nextLaunch() -> PushRegistrar {
+        let parts = model.push.parts
+        let system = parts.system
+        let registrar = PushRegistrar(store: parts.store, publicAPI: parts.publicAPI, environment: parts.environment,
+                                      tokens: { (system.voipToken, system.alertToken) },
+                                      retryDelays: parts.retryDelays, defaults: parts.defaults)
+        registrar.watch = bridge
+        return registrar
+    }
+
+    /// The person's target on the hub, as a discovery saying `watchAlerts` makes it (`PushCenter.target`).
+    func target(watchAlerts: Bool) throws -> PushRegistrar.Target {
+        let person = try #require(model.active?.me?.person.id)
+        return .init(origin: hub.origin, personID: person, api: scripted, watchAlerts: watchAlerts)
+    }
+
+    /// Changes the hub's switches.
+    func setHub(_ change: (inout FakeHub.Conditions) -> Void) async {
+        var conditions = await hub.conditions
+        change(&conditions)
+        await hub.setConditions(conditions)
+    }
+
     /// Whether the hub still knows a device: its own update (no change) is taken.
     func hubKnows(_ entry: PushDeviceEntry) async -> Bool {
         (try? await hub.updateTokens(entry, voipToken: nil, alertToken: nil)) != nil

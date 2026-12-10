@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Geen apparaten",
   "notify.intro": "Gesprekken gaan over op je telefoon en horloge; meldingen komen als gewone banners binnen.",
   "notify.kind.alert": "Meldingen",
-  "notify.kind.alert.hint": "Een banner op je telefoon",
+  "notify.kind.alert.hint": "Een banner op je telefoon of horloge",
   "notify.kind.call": "Gesprekken",
   "notify.kind.call.hint": "Gaat over op telefoon en horloge",
   "notify.modules.empty.text": "Een dienst die meldingen kan sturen of kan bellen, verschijnt hier.",

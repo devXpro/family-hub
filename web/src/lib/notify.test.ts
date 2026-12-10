@@ -48,6 +48,7 @@ describe('the devices', () => {
   it('every device takes a test call, only one with an alert token a test banner', () => {
     expect(testKinds(phone)).toEqual(['call', 'alert'])
     expect(testKinds(watch)).toEqual(['call'])
+    expect(testKinds({ ...watch, alerts: true })).toEqual(['call', 'alert'])
   })
 
   it('change the ring of one and drop one', () => {

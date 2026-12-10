@@ -40,6 +40,21 @@ struct DiscoveryTests {
         #expect(d.origin == hub)
     }
 
+    /// `watch_alerts` (hub v1.9.0): the hub takes a watch's own alert token. A missing key is false.
+    @Test func watchAlertsIsFalseUnlessSaid() throws {
+        let old = try Self.doc()
+        #expect(!old.push && !old.watchAlerts)
+        let tail = #""app": {"scheme""#
+        let on = try Self.doc(Self.native.replacingOccurrences(
+            of: tail, with: #""push": true, "watch_alerts": true, "# + tail))
+        #expect(on.push && on.watchAlerts)
+        let off = try Self.doc(Self.native.replacingOccurrences(
+            of: tail, with: #""push": true, "watch_alerts": false, "# + tail))
+        #expect(off.push && !off.watchAlerts)
+        let v180 = try Self.doc(Self.native.replacingOccurrences(of: tail, with: #""push": true, "# + tail))
+        #expect(v180.push && !v180.watchAlerts)
+    }
+
     @Test func appLinksMayBeNullOrHalfSet() throws {
         let none = try Self.doc(Self.native.replacingOccurrences(
             of: #""app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id0000000000"}"#,

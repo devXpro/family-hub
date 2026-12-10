@@ -18,7 +18,7 @@ type Device struct {
 	Bundle     string
 	Env        string // pushrelay.EnvProduction or EnvSandbox
 	VoIPToken  string // hex; a device always has one
-	AlertToken string // hex; ios only, optional
+	AlertToken string // hex; optional, an iPhone's or a watch's own
 	// SealKey is the device's key of sealed payloads. The store keeps it sealed with the hub's settings key; nil when
 	// it cannot be opened any more (a new settings key).
 	SealKey []byte
@@ -141,6 +141,9 @@ type Store interface {
 	ListDevices(ctx context.Context, p core.PersonID) ([]Device, error)
 	// DeleteDevice deletes a device; a missing one is core.ErrNotFound.
 	DeleteDevice(ctx context.Context, id string) error
+	// DeleteDeviceWithVoIPToken deletes device id only while its VoIP token is still token; a missing device, or one
+	// whose token has changed meanwhile, is core.ErrNotFound and stays.
+	DeleteDeviceWithVoIPToken(ctx context.Context, id, token string) error
 	// BoundDevices returns every device that remembers a passkey, with its ID, Account, Person and CredentialID only.
 	BoundDevices(ctx context.Context) ([]Device, error)
 	// DevicesWithToken returns every device of the hub whose VoIP or alert token is token.

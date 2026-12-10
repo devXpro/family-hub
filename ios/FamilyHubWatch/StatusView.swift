@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// The watch's one screen: each hub of the iPhone with whether its calls ring here (or what is missing: the iPhone
-/// app), and the last call. No tabs and no settings: «Звонить на это устройство» for «Apple Watch» is on the iPhone's
-/// «Уведомления и звонки».
+/// app), one line when the hubs' alerts cannot show here, and the last call. No tabs and no settings: «Звонить на это
+/// устройство» for «Apple Watch» is on the iPhone's «Уведомления и звонки».
 struct StatusView: View {
     let model: WatchAppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -13,6 +14,11 @@ struct StatusView: View {
                 lastCall
             }
             .navigationTitle(Text(verbatim: "Family Hub"))
+        }
+        // On screen: asked once, then checked again (the person may have changed it in Settings meanwhile).
+        .task(id: model.registration.alertsWanted) { await model.checkNotifications() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.checkNotifications() } }
         }
     }
 
@@ -37,6 +43,15 @@ struct StatusView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+            }
+        } footer: {
+            if model.notificationsOff {
+                Label {
+                    Text(WatchWords.notificationsOff)
+                } icon: {
+                    Image(systemName: "bell.slash")
+                }
+                .font(.footnote)
             }
         }
     }

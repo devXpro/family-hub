@@ -115,6 +115,29 @@ struct LocalizationTests {
         }
     }
 
+    // MARK: The watch app's own Localizable
+
+    /// The watch app's `Localizable` (FamilyHubWatch/Localizable.xcstrings): only the alerts' fallback words, which the
+    /// system looks up in the watch app's bundle when its extension cannot open a push.
+    static let watchLocalizable = resources.deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "FamilyHubWatch/Localizable.xcstrings")
+
+    @Test func theWatchsFallbackWordsAreTheIPhones() throws {
+        let watch = try CatalogueCheck.entries(Data(contentsOf: Self.watchLocalizable))
+        let phone = try Self.catalogue("Localizable")
+        #expect(Set(watch.keys) == ["PUSH_TITLE", "PUSH_BODY"])
+        #expect(CatalogueCheck.completeness(watch, required: Self.requiredLanguages, optional: []).isEmpty)
+        for key in ["PUSH_TITLE", "PUSH_BODY"] {
+            let mine = try #require(watch[key]?["localizations"] as? [String: Any])
+            let theirs = try #require(phone[key]?["localizations"] as? [String: Any])
+            for language in ["en"] + Self.languages {
+                let a = CatalogueCheck.units(mine[language])[""]?["value"] as? String
+                let b = CatalogueCheck.units(theirs[language])[""]?["value"] as? String
+                #expect(a != nil && a == b, "\(key) [\(language)]: \(a ?? "-") vs \(b ?? "-")")
+            }
+        }
+    }
+
     // MARK: The checks themselves, on small broken catalogues
 
     static func fixture(_ json: String) throws -> CatalogueCheck.Entries {

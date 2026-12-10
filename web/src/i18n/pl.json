@@ -215,7 +215,7 @@
   "notify.devices.empty.title": "Brak urządzeń",
   "notify.intro": "Połączenia dzwonią na telefonie i na zegarku, a powiadomienia przychodzą jako zwykłe banery.",
   "notify.kind.alert": "Powiadomienia",
-  "notify.kind.alert.hint": "Baner na telefonie",
+  "notify.kind.alert.hint": "Baner na telefonie lub na zegarku",
   "notify.kind.call": "Połączenia",
   "notify.kind.call.hint": "Dzwoni na telefonie i na zegarku",
   "notify.modules.empty.text": "Usługa, która potrafi powiadamiać i dzwonić, pojawi się tutaj.",

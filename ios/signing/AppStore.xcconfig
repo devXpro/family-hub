@@ -10,3 +10,4 @@ PROVISIONING_PROFILE_SPECIFIER = $(FH_APPSTORE_PROFILE_$(TARGET_NAME))
 FH_APPSTORE_PROFILE_FamilyHub = FamilyHub AppStore
 FH_APPSTORE_PROFILE_FamilyHubNotifications = FamilyHubNotifications AppStore
 FH_APPSTORE_PROFILE_FamilyHubWatch = FamilyHubWatch AppStore
+FH_APPSTORE_PROFILE_FamilyHubWatchNotifications = FamilyHubWatchNotifications AppStore

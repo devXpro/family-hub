@@ -186,6 +186,10 @@ func (n notifyStore) DeleteDevice(ctx context.Context, id string) error {
 	return n.s.c(colNotifyDevices).deleteOne(ctx, idIs(id))
 }
 
+func (n notifyStore) DeleteDeviceWithVoIPToken(ctx context.Context, id, token string) error {
+	return n.s.c(colNotifyDevices).deleteOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "voip_token", Value: token}})
+}
+
 func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) {
 	docs, err := findAll[struct {
 		ID           string `bson:"_id"`
