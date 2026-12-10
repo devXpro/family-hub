@@ -271,6 +271,96 @@
         }
       }
     },
+    "watch.notifications.off" : {
+      "comment" : "Watch status, one line under the hubs: the hub sends its notifications to this watch, but they are not allowed on it. Says where to allow them: the Watch app on the iPhone, its «Notifications» list, then «Family Hub». Watch screen: short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإشعارات متوقفة على هذه الساعة. اسمح بها في تطبيق Watch على iPhone: الإشعارات، Family Hub."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen sind auf dieser Watch deaktiviert. Erlaube sie in der Watch-App auf deinem iPhone: Mitteilungen, Family Hub."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are off on this watch. Allow them in the Watch app on your iPhone: Notifications, Family Hub."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones están desactivadas en este reloj. Permítelas en la app Watch de tu iPhone: Notificaciones, Family Hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications sont désactivées sur cette montre. Autorisez-les dans l’app Watch de votre iPhone : Notifications, Family Hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le notifiche sono disattivate su questo orologio. Consentile nell’app Watch sul tuo iPhone: Notifiche, Family Hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingen staan uit op deze watch. Sta ze toe in de Watch-app op je iPhone: Meldingen, Family Hub."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiadomienia są wyłączone na tym zegarku. Zezwól na nie w aplikacji Watch na iPhonie: Powiadomienia, Family Hub."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As notificações estão desativadas neste relógio. Permita-as no app Watch do seu iPhone: Notificações, Family Hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления на этих часах выключены. Разрешите их в приложении Watch на iPhone: Уведомления, Family Hub."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu saatte bildirimler kapalı. iPhone'unuzdaki Watch uygulamasından izin verin: Bildirimler, Family Hub."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сповіщення на цьому годиннику вимкнено. Дозвольте їх у програмі Watch на iPhone: Сповіщення, Family Hub."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此手表上的通知已关闭。请在 iPhone 上的 Watch App 中允许：通知，Family Hub。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此手錶上的通知已關閉。請在 iPhone 上的 Watch App 中允許：通知，Family Hub。"
+          }
+        }
+      }
+    },
     "watch.outcome.answered" : {
       "comment" : "How the last call ended: answered on this watch and read aloud. Short.",
       "extractionState" : "extracted_with_value",
@@ -1077,6 +1167,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此手錶的來電已關閉。請在 iPhone 上的 Family Hub 中開啟。"
+          }
+        }
+      }
+    },
+    "watch.test.alert" : {
+      "comment" : "Title of the test notification the hub sends to this Apple Watch (from «Test notification» on the iPhone's «Notifications and calls»). Watch screen: short.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إشعار تجريبي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testmitteilung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test notification"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificación de prueba"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification test"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifica di prova"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testmelding"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiadomienie testowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificação de teste"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тестовое уведомление"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Bildirimi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тестове сповіщення"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試通知"
+          }
+        }
+      }
+    },
+    "watch.test.alert.body" : {
+      "comment" : "Text of the test notification on the Apple Watch: it proves notifications reach the watch itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصل إشعارات خدمات عائلتك إلى ساعة Apple Watch هذه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen der Dienste deiner Familie erreichen diese Apple Watch."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications from your family's services reach this Apple Watch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones de los servicios de tu familia llegan a este Apple Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications des services de votre famille arrivent sur cette Apple Watch."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le notifiche dei servizi della tua famiglia arrivano su questo Apple Watch."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingen van de diensten van je gezin bereiken deze Apple Watch."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiadomienia od usług Twojej rodziny docierają na ten Apple Watch."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As notificações dos serviços da sua família chegam a este Apple Watch."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления от сервисов семьи приходят на эти Apple Watch."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ailenizin hizmetlerinden gelen bildirimler bu Apple Watch'a ulaşıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сповіщення від сервісів сім’ї надходять на цей Apple Watch."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭服务的通知可以送达这只 Apple Watch。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭服務的通知可以送達這只 Apple Watch。"
           }
         }
       }

@@ -7,7 +7,7 @@ options:
   deploymentTarget:
     # Liquid Glass comes with the iOS 26 SDK.
     iOS: "26.0"
-    # The watch app (calls on the wrist), standalone.
+    # The watch app (calls and alerts on the wrist), standalone.
     watchOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
@@ -23,7 +23,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: V79UBK43S9
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -143,9 +143,9 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: NO
         SKIP_INSTALL: YES
   # The watch app (ios/README.md, "The watch"): the hub's calls ring on the wrist with CallKit on the watch's own PushKit
-  # token, also on LTE or Wi-Fi with no iPhone near. It runs without the iPhone app (standalone); the iPhone registers
-  # it with its sessions and hands each device's secret back over WatchConnectivity. Alerts are not its job: the
-  # iPhone's notifications show on the watch by themselves.
+  # token, and the hub's alerts come to the watch's own alert token (a hub whose discovery says `watch_alerts`), also on
+  # LTE or Wi-Fi with no iPhone near; its own Notification Service Extension opens them. It runs without the iPhone app
+  # (standalone); the iPhone registers it with its sessions and hands each device's secret back over WatchConnectivity.
   FamilyHubWatch:
     type: application
     platform: watchOS
@@ -156,19 +156,25 @@ targets:
           - "*.entitlements"
       # The iPhone's call core, the registration and the watch line.
       - path: Shared
-      # Its words (14 languages, checked by LocalizationTests with the app's tables) and the app's icon.
+      # Its words (14 languages, checked by LocalizationTests with the app's tables) and the app's icon. Its own
+      # `Localizable` (FamilyHubWatch/Localizable.xcstrings) holds only the alerts' fallback words, PUSH_TITLE and
+      # PUSH_BODY, which the system looks up in the watch app's bundle for a push the extension cannot open.
       - path: FamilyHub/Resources/Watch.xcstrings
       - path: FamilyHub/Resources/AppIcon.icon
     dependencies:
       - package: HubKit
         product: HubKit
-    # As the iPhone app's: the APNs entitlement (its own token and App ID, com.devxpro.familyhub.watchkitapp; Xcode
-    # writes production into an App Store build) and the shared Keychain group's name (on the watch its own Keychain,
-    # the device entries; `PushConfig.keyStore` finds it in the Info.plist).
+      # The watch's Notification Service Extension, embedded in the watch app's PlugIns.
+      - target: FamilyHubWatchNotifications
+    # As the iPhone app's: the APNs entitlement (its own tokens and App ID, com.devxpro.familyhub.watchkitapp; Xcode
+    # writes production into an App Store build), the time-sensitive interruption level of an urgent alert, and the
+    # shared Keychain group's name (on the watch its own Keychain, the device entries, shared with its extension;
+    # `PushConfig.keyStore` finds it in the Info.plist).
     entitlements:
       path: FamilyHubWatch/FamilyHubWatch.entitlements
       properties:
         aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
     info:
@@ -195,6 +201,44 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         SWIFT_EMIT_LOC_STRINGS: YES
+  # The watch's Notification Service Extension: the iPhone's code (`NotificationService`, `AlertContent`), opening an
+  # alert sealed for the watch app's bundle with the watch's own device entry (the shared group's name, its Keychain on
+  # the watch), with the watch app's words for the test alert. No UI frameworks.
+  FamilyHubWatchNotifications:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: FamilyHubNotifications/NotificationService.swift
+      - path: FamilyHub/Push/AlertContent.swift
+      - path: Shared/PushConfig.swift
+    dependencies:
+      - package: HubKit
+        product: HubKit
+    entitlements:
+      path: FamilyHubWatchNotifications/FamilyHubWatchNotifications.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
+    info:
+      path: FamilyHubWatchNotifications/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamilyHubSharedKeychainGroup: $(DEVELOPMENT_TEAM).com.devxpro.familyhub.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHubWatchNotifications
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.watchkitapp.notify
+        TARGETED_DEVICE_FAMILY: "4"
+        CODE_SIGN_STYLE: Automatic
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # Its words come from the watch app's own tables (AlertWords reads the containing app's bundle).
+        SWIFT_EMIT_LOC_STRINGS: NO
+        SKIP_INSTALL: YES
   FamilyHubTests:
     type: bundle.unit-test
     platform: iOS

@@ -49,6 +49,9 @@ final class PushRegistrar {
         let origin: HubOrigin
         let personID: String
         let api: any HubAPI
+        /// The hub takes a watch's own alert token (discovery's `watch_alerts`, hub v1.9.0): the put of a watch entry
+        /// carries it only then. An older hub refuses it with 400.
+        var watchAlerts = false
     }
 
     private enum Word {
@@ -66,6 +69,9 @@ final class PushRegistrar {
     private let bundle: String
     private let environment: PushEnvironment
     private let tokens: @MainActor () -> (voip: Data?, alert: Data?)
+    /// Whether a hub takes this device's alert token: always on the iPhone; on the watch only where the iPhone said the
+    /// hub's discovery says `watch_alerts`.
+    private let takesAlertToken: @MainActor (HubOrigin) -> Bool
     private let retryDelays: [Duration]
     private let defaults: UserDefaults
     /// The platform of this device's own entries.
@@ -93,10 +99,11 @@ final class PushRegistrar {
     ///   - tokens: this device's VoIP and alert token as the system gave them.
     ///   - defaults: where the tokens last sent are remembered.
     ///   - platform: this device's platform.
+    ///   - takesAlertToken: whether a hub takes this device's alert token (the watch's: only where `watch_alerts`).
     init(store: any PushKeyStore, publicAPI: any PushPublicAPI, bundle: String = PushConfig.appBundle,
          environment: PushEnvironment, tokens: @escaping @MainActor () -> (voip: Data?, alert: Data?),
          retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)], defaults: UserDefaults,
-         platform: PushPlatform = .ios) {
+         platform: PushPlatform = .ios, takesAlertToken: @escaping @MainActor (HubOrigin) -> Bool = { _ in true }) {
         self.store = store
         self.publicAPI = publicAPI
         self.bundle = bundle
@@ -105,6 +112,7 @@ final class PushRegistrar {
         self.retryDelays = retryDelays
         self.defaults = defaults
         self.platform = platform
+        self.takesAlertToken = takesAlertToken
     }
 
     // MARK: Words
@@ -114,6 +122,7 @@ final class PushRegistrar {
     /// (`tokensChanged` comes then).
     func register(_ target: Target) {
         targets[target.origin] = target
+        setWatchAlerts(target.origin, target.watchAlerts)
         do {
             // Another person signed in on this hub before: their entries go, with the devices' own deletes.
             for old in try store.allEntries() where old.origin == target.origin && old.personID != target.personID {
@@ -130,7 +139,7 @@ final class PushRegistrar {
     /// The system gave a new token: each device of this platform whose hub has not got it yet is told.
     func tokensChanged() {
         guard hasTokens, let entries = try? store.allEntries() else { return }
-        for entry in entries where entry.platform == platform && sent(entry.deviceID) != fingerprint {
+        for entry in entries where entry.platform == platform && sent(entry.deviceID) != fingerprint(entry.origin) {
             if entry.isRegistered {
                 say(entry.deviceID, .tokens)
             } else if let target = targets[entry.origin], target.personID == entry.personID {
@@ -143,11 +152,17 @@ final class PushRegistrar {
     /// has a session here is put.
     func watchChanged() {
         guard let entries = try? store.allEntries() else { return }
-        for entry in entries where needsWatchPut(entry) {
-            if let target = targets[entry.origin], target.personID == entry.personID {
+        for entry in entries {
+            if let target = targets[entry.origin], target.personID == entry.personID, needsWatchPut(entry, target) {
                 say(entry.deviceID, .put(target))
             }
         }
+    }
+
+    /// Whether the hub takes the watch's own alert token, as its discovery said when this iPhone last registered there
+    /// (kept across launches, so the watch is not told otherwise before the hub is registered again).
+    func takesWatchAlerts(_ origin: HubOrigin) -> Bool {
+        watchAlertHubs.contains(origin.string)
     }
 
     /// Deletes one device at its hub (with the hub's session when this registrar has one for its person, else its own
@@ -162,6 +177,7 @@ final class PushRegistrar {
     /// the session still works.
     func unregister(origin: HubOrigin, api: (any HubAPI)?) async {
         targets[origin] = nil
+        setWatchAlerts(origin, false)
         let entries = ((try? store.allEntries()) ?? []).filter { $0.origin == origin }
         for entry in entries { drop(entry, api: api) }
         for entry in entries { await loops[entry.deviceID]?.task.value }
@@ -179,25 +195,42 @@ final class PushRegistrar {
         return t.voip != nil || t.alert != nil
     }
 
-    /// This device's tokens as they would be sent now.
-    private var fingerprint: String {
+    /// This device's tokens as a hub gets them: the alert token only where the hub takes it.
+    private func tokens(for origin: HubOrigin) -> (voip: Data?, alert: Data?) {
         let t = tokens()
+        return (t.voip, takesAlertToken(origin) ? t.alert : nil)
+    }
+
+    /// This device's tokens as they would be sent to a hub now.
+    private func fingerprint(_ origin: HubOrigin) -> String {
+        let t = tokens(for: origin)
         return [environment.rawValue, t.voip.map(PushToken.hex) ?? "", t.alert.map(PushToken.hex) ?? ""]
             .joined(separator: "|")
     }
 
-    /// The watch's token as it would be sent now.
-    private func fingerprint(of watch: WatchDevice) -> String {
-        [watch.env.rawValue, watch.voipToken ?? "", ""].joined(separator: "|")
+    /// The watch's tokens as they would be put now: its alert token only on a hub that takes it.
+    private func fingerprint(of watch: WatchDevice, alerts: Bool) -> String {
+        [watch.env.rawValue, watch.voipToken ?? "", alerts ? watch.alertToken ?? "" : ""].joined(separator: "|")
     }
 
-    /// A watch entry the iPhone keeps that the hub has not got with the watch's current token, while the watch waits
+    /// A watch entry the iPhone keeps that the hub has not got with the watch's current tokens, while the watch waits
     /// for the iPhone.
-    private func needsWatchPut(_ entry: PushDeviceEntry) -> Bool {
+    private func needsWatchPut(_ entry: PushDeviceEntry, _ target: Target) -> Bool {
         guard entry.platform == .watchos, platform != .watchos, let watch, let device = watch.watchDevice,
               device.voipToken != nil, watch.phoneRegisters(entry)
         else { return false }
-        return !entry.isRegistered || sent(entry.deviceID) != fingerprint(of: device)
+        return !entry.isRegistered || sent(entry.deviceID) != fingerprint(of: device, alerts: target.watchAlerts)
+    }
+
+    private static let watchAlertsKey = "push.watchAlerts"
+
+    /// The hubs that take the watch's own alert token (their origins).
+    private var watchAlertHubs: Set<String> { Set(defaults.stringArray(forKey: Self.watchAlertsKey) ?? []) }
+
+    private func setWatchAlerts(_ origin: HubOrigin, _ on: Bool) {
+        var hubs = watchAlertHubs
+        if on { hubs.insert(origin.string) } else { hubs.remove(origin.string) }
+        defaults.set(hubs.sorted(), forKey: Self.watchAlertsKey)
     }
 
     private func sent(_ id: String) -> String? { defaults.string(forKey: "push.sent.\(id)") }
@@ -258,18 +291,20 @@ final class PushRegistrar {
             let registration: DeviceRegistration
             let now: String
             if entry.platform == platform {
-                let t = tokens()
+                let t = tokens(for: target.origin)
                 registration = DeviceRegistration(entry: entry, bundle: bundle, env: environment, voipToken: t.voip,
                                                   alertToken: t.alert, ring: entry.isRegistered ? nil : true)
-                now = fingerprint
+                now = fingerprint(target.origin)
             } else {
-                // A watch entry the iPhone keeps: the watch's own token, bundle and environment, no alert token.
+                // A watch entry the iPhone keeps: the watch's own tokens, bundle and environment; its alert token only
+                // on a hub that takes it (an older hub refuses the whole put).
                 guard let device = watch?.watchDevice, let voip = device.voipToken else { return }
                 registration = DeviceRegistration(platform: entry.platform, bundle: device.bundle, env: device.env,
-                                                  voipToken: voip, alertToken: nil,
+                                                  voipToken: voip,
+                                                  alertToken: target.watchAlerts ? device.alertToken : nil,
                                                   sealKey: entry.sealKey.base64EncodedString(),
                                                   name: entry.platform.deviceName, ring: entry.isRegistered ? nil : true)
-                now = fingerprint(of: device)
+                now = fingerprint(of: device, alerts: target.watchAlerts)
             }
             let answer: DeviceRegistered
             do {
@@ -297,8 +332,8 @@ final class PushRegistrar {
                 }
                 return
             }
-            let now = fingerprint
-            let t = tokens()
+            let now = fingerprint(entry.origin)
+            let t = tokens(for: entry.origin)
             do {
                 try await publicAPI.updateTokens(entry, voipToken: t.voip.map(PushToken.hex),
                                                  alertToken: t.alert.map(PushToken.hex))
