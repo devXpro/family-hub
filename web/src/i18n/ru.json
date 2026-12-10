@@ -215,7 +215,7 @@
   "notify.devices.empty.title": "Нет устройств",
   "notify.intro": "Звонки звонят на телефоне и на часах, а уведомления приходят обычными баннерами.",
   "notify.kind.alert": "Уведомления",
-  "notify.kind.alert.hint": "Баннер на телефоне",
+  "notify.kind.alert.hint": "Баннер на телефоне или на часах",
   "notify.kind.call": "Звонки",
   "notify.kind.call.hint": "Звонит на телефоне и на часах",
   "notify.modules.empty.text": "Сервис, который умеет уведомлять и звонить, появится здесь.",

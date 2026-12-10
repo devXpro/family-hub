@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Keine Geräte",
   "notify.intro": "Anrufe klingeln auf dem Telefon und auf der Uhr, Mitteilungen kommen als gewöhnliche Banner.",
   "notify.kind.alert": "Mitteilungen",
-  "notify.kind.alert.hint": "Ein Banner auf dem Telefon",
+  "notify.kind.alert.hint": "Ein Banner auf Telefon oder Uhr",
   "notify.kind.call": "Anrufe",
   "notify.kind.call.hint": "Klingelt auf Telefon und Uhr",
   "notify.modules.empty.text": "Ein Dienst, der Mitteilungen senden oder anrufen kann, erscheint hier.",

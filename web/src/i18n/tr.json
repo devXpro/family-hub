@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Cihaz yok",
   "notify.intro": "Aramalar telefonda ve saatte çalar, bildirimler ise sıradan bannerlar olarak gelir.",
   "notify.kind.alert": "Bildirimler",
-  "notify.kind.alert.hint": "Telefonda bir banner",
+  "notify.kind.alert.hint": "Telefonda veya saatte bir banner",
   "notify.kind.call": "Aramalar",
   "notify.kind.call.hint": "Telefonda ve saatte çalar",
   "notify.modules.empty.text": "Bildirim gönderebilen veya arayabilen bir hizmet burada görünür.",

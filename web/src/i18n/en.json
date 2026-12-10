@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "No devices",
   "notify.intro": "Calls ring your phone and your watch; notifications arrive as ordinary banners.",
   "notify.kind.alert": "Notifications",
-  "notify.kind.alert.hint": "A banner on your phone",
+  "notify.kind.alert.hint": "A banner on your phone or watch",
   "notify.kind.call": "Calls",
   "notify.kind.call.hint": "Rings your phone and watch",
   "notify.modules.empty.text": "A service that can notify or call you will show up here.",

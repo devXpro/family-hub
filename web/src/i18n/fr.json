@@ -207,7 +207,7 @@
   "notify.devices.empty.title": "Aucun appareil",
   "notify.intro": "Les appels sonnent sur le téléphone et sur la montre\u00a0; les notifications arrivent comme de simples bannières.",
   "notify.kind.alert": "Notifications",
-  "notify.kind.alert.hint": "Une bannière sur le téléphone",
+  "notify.kind.alert.hint": "Une bannière sur le téléphone ou sur la montre",
   "notify.kind.call": "Appels",
   "notify.kind.call.hint": "Sonne sur le téléphone et sur la montre",
   "notify.modules.empty.text": "Un service capable de notifier ou d’appeler apparaîtra ici.",

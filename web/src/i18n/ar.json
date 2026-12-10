@@ -221,7 +221,7 @@
   "notify.devices.empty.title": "لا توجد أجهزة",
   "notify.intro": "تُرنّ المكالمات على الهاتف وعلى الساعة، وتصل الإشعارات كلافتات عادية.",
   "notify.kind.alert": "الإشعارات",
-  "notify.kind.alert.hint": "لافتة على الهاتف",
+  "notify.kind.alert.hint": "لافتة على الهاتف أو على الساعة",
   "notify.kind.call": "المكالمات",
   "notify.kind.call.hint": "يرنّ على الهاتف وعلى الساعة",
   "notify.modules.empty.text": "ستظهر هنا أي خدمة تستطيع إرسال الإشعارات أو الاتصال بك.",
