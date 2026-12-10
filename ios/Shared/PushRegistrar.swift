@@ -11,6 +11,9 @@ enum PushEntryChange: Sendable {
     case rejected(PushDeviceEntry)
     /// The entry was deleted at its hub (or tried to be) and forgotten here.
     case forgotten(PushDeviceEntry)
+    /// The hub refused a watch's alert token (`400 invalid` of a request that carried it): the request went again
+    /// without it, and the hub is not sent it again until a fresh discovery says `watch_alerts`.
+    case alertTokenRefused(PushDeviceEntry)
 }
 
 /// The watch whose device entries this iPhone registers with its sessions (`WatchBridge`).
@@ -40,8 +43,13 @@ protocol WatchDeviceSource: AnyObject {
 ///   with a device this app forgot (VoxBridge's bug, fixed there in 0.15.1).
 /// - Signing out of a hub, or removing it: its devices are deleted (the session's `DELETE`, else the device's own),
 ///   their entries forgotten (`unregister`).
+/// - The watch's calls keep working on any hub: a request that carried a watch's alert token and got `400 invalid` goes
+///   once more without it, and that hub is not sent the alert token again until a fresh discovery says `watch_alerts`
+///   (on the iPhone the next `register`; on the watch the iPhone's report saying the hub does not take it, then that
+///   it does).
 ///
-/// The tokens last sent per device are remembered (`defaults`), so a launch sends nothing when nothing changed.
+/// The tokens last sent per device are remembered (`defaults`), so a launch sends nothing when nothing changed; only
+/// the watch's entries are put once a launch (`register`), so that a watch alert token the hub cleared comes back.
 @MainActor
 final class PushRegistrar {
     /// A hub to register with, and the client of the person's session there.
@@ -91,6 +99,8 @@ final class PushRegistrar {
     private var targets: [HubOrigin: Target] = [:]
     /// Devices being deleted or deleted: no other word of theirs is sent.
     private var doomed: Set<String> = []
+    /// The watch entries whose memory `register` forgot this launch: once a launch, as this iPhone's own put.
+    private var refreshed: Set<String> = []
 
     /// - Parameters:
     ///   - store: the device entries.
@@ -130,6 +140,15 @@ final class PushRegistrar {
             }
             let entry = try store.makeEntry(origin: target.origin, personID: target.personID, platform: platform)
             if hasTokens { say(entry.deviceID, .put(target)) }
+            // Once a launch the watch's entries are put too, as this iPhone's own: the hub may have cleared the
+            // watch's alert token (docs/PUSH.md), and nothing else would send it again before the watch's next change.
+            if platform != .watchos {
+                for watchEntry in try store.allEntries() where watchEntry.platform == .watchos
+                    && watchEntry.origin == target.origin && watchEntry.personID == target.personID
+                    && refreshed.insert(watchEntry.deviceID).inserted {
+                    remember(watchEntry.deviceID, nil)
+                }
+            }
             watchChanged()
         } catch {
             log.error("no device entry for a hub: \(String(describing: error), privacy: .public)")
@@ -183,6 +202,13 @@ final class PushRegistrar {
         for entry in entries { await loops[entry.deviceID]?.task.value }
     }
 
+    /// The hubs the iPhone now says take this watch's alert token: a refusal of any other hub is forgotten, so that the
+    /// next word that it does take it (a fresh discovery's) sends the token again.
+    func alertHubsChanged(_ origins: Set<HubOrigin>) {
+        let kept = alertRefusedHubs.filter { origin in origins.contains { $0.string == origin } }
+        if kept != alertRefusedHubs { defaults.set(kept.sorted(), forKey: Self.alertRefusedKey) }
+    }
+
     /// Waits until no word is being sent (tests).
     func idle() async {
         while let loop = loops.values.first { await loop.task.value }
@@ -195,10 +221,10 @@ final class PushRegistrar {
         return t.voip != nil || t.alert != nil
     }
 
-    /// This device's tokens as a hub gets them: the alert token only where the hub takes it.
+    /// This device's tokens as a hub gets them: the alert token only where the hub takes it and did not refuse it.
     private func tokens(for origin: HubOrigin) -> (voip: Data?, alert: Data?) {
         let t = tokens()
-        return (t.voip, takesAlertToken(origin) ? t.alert : nil)
+        return (t.voip, takesAlertToken(origin) && !alertRefusedHubs.contains(origin.string) ? t.alert : nil)
     }
 
     /// This device's tokens as they would be sent to a hub now.
@@ -214,15 +240,37 @@ final class PushRegistrar {
     }
 
     /// A watch entry the iPhone keeps that the hub has not got with the watch's current tokens, while the watch waits
-    /// for the iPhone.
+    /// for the iPhone; or, once a launch (`register` forgot what was sent), the watch's alert token on a hub that takes
+    /// it, while the watch sends its own tokens.
     private func needsWatchPut(_ entry: PushDeviceEntry, _ target: Target) -> Bool {
         guard entry.platform == .watchos, platform != .watchos, let watch, let device = watch.watchDevice,
-              device.voipToken != nil, watch.phoneRegisters(entry)
+              device.voipToken != nil
         else { return false }
+        guard watch.phoneRegisters(entry) else {
+            return entry.isRegistered && target.watchAlerts && device.alertToken != nil && sent(entry.deviceID) == nil
+        }
         return !entry.isRegistered || sent(entry.deviceID) != fingerprint(of: device, alerts: target.watchAlerts)
     }
 
     private static let watchAlertsKey = "push.watchAlerts"
+    private static let alertRefusedKey = "push.alertRefused"
+
+    /// The hubs that refused this watch's own alert token (on the watch), until the iPhone's report says they do not
+    /// take it (`alertHubsChanged`).
+    private var alertRefusedHubs: Set<String> { Set(defaults.stringArray(forKey: Self.alertRefusedKey) ?? []) }
+
+    /// A hub refused a watch's alert token: on the iPhone its `watch_alerts` is dropped until its next discovery (and
+    /// the watch is told so with the iPhone's report); on the watch the hub is marked until the iPhone's report says it.
+    private func alertTokenRefused(_ entry: PushDeviceEntry) {
+        log.notice("a hub refused the watch's alert token: sent again without it")
+        if platform == .watchos {
+            defaults.set((alertRefusedHubs.union([entry.origin.string])).sorted(), forKey: Self.alertRefusedKey)
+        } else {
+            setWatchAlerts(entry.origin, false)
+            targets[entry.origin]?.watchAlerts = false
+        }
+        onChange?(.alertTokenRefused(entry))
+    }
 
     /// The hubs that take the watch's own alert token (their origins).
     private var watchAlertHubs: Set<String> { Set(defaults.stringArray(forKey: Self.watchAlertsKey) ?? []) }
@@ -297,10 +345,11 @@ final class PushRegistrar {
                 now = fingerprint(target.origin)
             } else {
                 // A watch entry the iPhone keeps: the watch's own tokens, bundle and environment; its alert token only
-                // on a hub that takes it (an older hub refuses the whole put).
-                guard let device = watch?.watchDevice, let voip = device.voipToken else { return }
+                // on a hub that takes it (an older hub refuses the whole put). A watch that has its secret sends its
+                // VoIP token itself, and the iPhone's copy may be older: only the alert token goes then.
+                guard let watch, let device = watch.watchDevice, let voip = device.voipToken else { return }
                 registration = DeviceRegistration(platform: entry.platform, bundle: device.bundle, env: device.env,
-                                                  voipToken: voip,
+                                                  voipToken: watch.phoneRegisters(entry) ? voip : nil,
                                                   alertToken: target.watchAlerts ? device.alertToken : nil,
                                                   sealKey: entry.sealKey.base64EncodedString(),
                                                   name: entry.platform.deviceName, ring: entry.isRegistered ? nil : true)
@@ -317,6 +366,15 @@ final class PushRegistrar {
                 doomed.insert(id)
                 onChange?(.forgotten(entry))
                 if entry.platform == platform { register(target) }
+                return
+            } catch let error as HubError where error.code == .invalid && entry.platform == .watchos
+                && registration.alertToken != nil {
+                // The hub refused the watch's alert token: the rest goes again without it, the hub marked.
+                alertTokenRefused(entry)
+                guard registration.voipToken != nil else { return }
+                var plain = target
+                plain.watchAlerts = false
+                try await send(.put(plain), id)
                 return
             }
             if let secret = answer.secret, store.entry(deviceIDIfPresent: id) != nil {
@@ -337,6 +395,11 @@ final class PushRegistrar {
             do {
                 try await publicAPI.updateTokens(entry, voipToken: t.voip.map(PushToken.hex),
                                                  alertToken: t.alert.map(PushToken.hex))
+            } catch let error as HubError where error.code == .invalid && platform == .watchos && t.alert != nil {
+                // The hub refused the watch's alert token: the VoIP token goes again without it, the hub marked.
+                alertTokenRefused(entry)
+                try await send(.tokens, id)
+                return
             } catch let error as HubError where error.code == .notFound {
                 // The hub dropped the device (its passkey went) or the secret is not its own: register again.
                 let refused = entry
