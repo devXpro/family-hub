@@ -18,7 +18,7 @@ type Device struct {
 	Bundle     string
 	Env        string // pushrelay.EnvProduction or EnvSandbox
 	VoIPToken  string // hex; a device always has one
-	AlertToken string // hex; ios only, optional
+	AlertToken string // hex; optional, an iPhone's or a watch's own
 	// SealKey is the device's key of sealed payloads. The store keeps it sealed with the hub's settings key; nil when
 	// it cannot be opened any more (a new settings key).
 	SealKey []byte

@@ -38,7 +38,10 @@ environments it lists (`envs`) are the ones devices may register for. Until the 
 that lists none, that is `production` alone.
 
 The discovery document (`GET /.well-known/family-hub`) gains `"push": true` when the hub can send; the app offers
-notifications and calls only then.
+notifications and calls only then. It also says `"watch_alerts": true` whenever `push` is true (false otherwise): this
+hub takes an `alert_token` from a `watchos` device and sends alerts to it too. A hub older than v1.9.0 has no such key
+(read it as false) and answers 400 to a watch's `alert_token`, so the app sends the watch's alert token only to a hub
+that says so.
 
 ## Devices
 
@@ -69,7 +72,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `bundle` | the bundle `FH_APP_BUNDLES` names for the platform |
 | `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build); only an environment the relay serves (its `/v1/info`), else 409 `env_unsupported` |
 | `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device |
-| `alert_token` | `ios` only, optional, hex of 16–100 bytes: the notification token. Required for alerts |
+| `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device |
 | `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
 | `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
 | `ring` | optional, default `true` on creation: «Звонить на это устройство» |
@@ -153,10 +156,19 @@ switched off ends `off` without being sent.
 | Kind | Sent to | When there is none |
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
-| `alert` | an alert push to every `ios` device of the person with an `alert_token` (a paired watch shows the phone's notifications itself) | `no_devices` |
+| `alert` | an alert push to every device of the person with an `alert_token`, `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
+
+**An alert goes to the iPhone and to the watch.** This is Apple's rule for an independent watchOS app that has an iOS
+app: send the notification to both, and the system shows the person one notification at the best destination
+([Enabling and receiving notifications](https://developer.apple.com/documentation/watchos-apps/enabling-and-receiving-notifications),
+"Send notifications directly to Apple Watch"). The app does its part: the watch app registers its own alert token (the
+phone registers the watch's device with it, then the watch's own [token updates](#the-devices-own-updates) keep it
+current) and opens the sealed payload with its own Notification Service Extension. Each push is sealed for its own
+device and sent to its device's bundle as the topic (the watch's is `<watch bundle>`, by default
+`com.devxpro.familyhub.watchkitapp`); all of them carry the same collapse id, the notification id.
 
 **VoIP push** (calls): topic `<bundle>.voip`, push type `voip`, priority 10, expiration `exp` (the end of the ring, in
 seconds), no collapse id, body `{"r": "<device>", "s": "<sealed>"}`, at most 5120 bytes. The app reports a call to

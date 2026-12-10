@@ -40,7 +40,7 @@ func TestAlertIsDelivered(t *testing.T) {
 	assert.Empty(t, it.Title+it.Body+it.Subtitle+it.URL, "the texts are forgotten once done")
 
 	pushes := e.relay.pushes()
-	require.Len(t, pushes, 1, "alerts go to the iPhone only: the watch shows the phone's")
+	require.Len(t, pushes, 1, "a watch without an alert token of its own gets none")
 	req := pushes[0]
 	assert.Equal(t, phone.AlertToken, req.Token)
 	assert.Equal(t, pushrelay.PushAlert, req.PushType)
@@ -67,6 +67,77 @@ func TestAlertIsDelivered(t *testing.T) {
 	assert.Equal(t, sentResult{Module: "notes", Account: accA, Person: alice, Result: contract.NotifyResult{ID: "r1",
 		State: contract.ResultDelivered, At: e.clk.now().Format(timeFormat)}}, res[0])
 	assert.False(t, e.st.item(t, ids[0]).ResultPending)
+}
+
+// TestAlertGoesToThePhoneAndTheWatch: an alert reaches every device with an alert token, each on its own bundle, sealed
+// for it alone, and the same collapse id lets the system show one notification at the best destination.
+func TestAlertGoesToThePhoneAndTheWatch(t *testing.T) {
+	e := newEnv(t)
+	phone := e.device("dAlice-iPhone-000001", alice, false)
+	watch := e.alertWatch("dAlice-Watch-0000001", alice)
+	oi := e.item("r1", contract.NotifyAlert, alice)
+	ids := e.take(oi)
+
+	it := e.deliver(ids[0])
+	assert.Equal(t, contract.ResultDelivered, result(t, it))
+	assert.Equal(t, []string{TargetSent, TargetSent}, []string{it.Targets[0].Status, it.Targets[1].Status})
+
+	byToken := map[string]pushrelay.SendRequest{}
+	for _, req := range e.relay.pushes() {
+		byToken[req.Token] = req
+	}
+	require.Len(t, byToken, 2, "two relay requests")
+	pr, wr := byToken[phone.AlertToken], byToken[watch.AlertToken]
+	assert.Equal(t, iosApp, pr.Topic)
+	assert.Equal(t, watchApp, wr.Topic)
+	for _, r := range []pushrelay.SendRequest{pr, wr} {
+		assert.Equal(t, pushrelay.PushAlert, r.PushType)
+		assert.Equal(t, ids[0], r.CollapseID, "the same collapse id on every device")
+		assert.Equal(t, pushrelay.EnvProduction, r.Env)
+	}
+	assert.NotEqual(t, pr.ID, wr.ID, "an apns-id of its own for each device")
+	assert.Equal(t, apnsID(ids[0], phone.ID), pr.ID)
+	assert.Equal(t, apnsID(ids[0], watch.ID), wr.ID)
+
+	// Each payload opens with its own device's key and AAD, and with no other's.
+	for _, c := range []struct {
+		req   pushrelay.SendRequest
+		dev   Device
+		other Device
+	}{{pr, phone, watch}, {wr, watch, phone}} {
+		p, outer := e.open(c.req)
+		assert.Equal(t, c.dev.ID, outer["r"])
+		assert.Equal(t, ids[0], p.ID)
+		assert.Equal(t, "alert", p.Kind)
+		sealed := outer["s"].(string)
+		_, err := Open(e.devKeys[c.dev.ID], AAD(c.dev.Bundle, c.dev.ID), sealed)
+		require.NoError(t, err)
+		_, err = Open(e.devKeys[c.other.ID], AAD(c.dev.Bundle, c.dev.ID), sealed)
+		assert.Error(t, err, "another device's key")
+		_, err = Open(e.devKeys[c.dev.ID], AAD(c.other.Bundle, c.dev.ID), sealed)
+		assert.Error(t, err, "another bundle")
+		_, err = Open(e.devKeys[c.dev.ID], AAD(c.dev.Bundle, c.other.ID), sealed)
+		assert.Error(t, err, "another device id")
+	}
+}
+
+// TestAlertToAWatchAlone: a person whose only device is a watch with an alert token gets the alert; a watch without
+// one gets none.
+func TestAlertToAWatchAlone(t *testing.T) {
+	e := newEnv(t)
+	watch := e.alertWatch("dAlice-Watch-0000001", alice)
+	ids := e.take(e.item("r1", contract.NotifyAlert, alice))
+	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
+	pushes := e.relay.pushes()
+	require.Len(t, pushes, 1)
+	assert.Equal(t, watch.AlertToken, pushes[0].Token)
+	assert.Equal(t, watchApp, pushes[0].Topic)
+
+	e2 := newEnv(t)
+	e2.device("dAlice-Watch-0000001", alice, true)
+	ids = e2.take(e2.item("r1", contract.NotifyAlert, alice))
+	assert.Equal(t, contract.ResultNoDevices, result(t, e2.deliver(ids[0])))
+	assert.Empty(t, e2.relay.pushes())
 }
 
 // capOf is the capability of the push sent to device.
@@ -464,6 +535,17 @@ func TestAppleAnswers(t *testing.T) {
 	d, err := e.st.GetDevice(ctx, phone.ID)
 	require.NoError(t, err)
 	assert.Empty(t, d.AlertToken, "the alert token is cleared, the device stays")
+
+	// A watch's own alert token that Apple refuses for good is cleared, as an iPhone's; the watch stays.
+	ew := newEnv(t)
+	w := ew.alertWatch("dAlice-Watch-0000001", alice)
+	ew.relay.answer(w.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 410, Reason: "Unregistered"}})
+	wids := ew.take(ew.item("a1", contract.NotifyAlert, alice))
+	assert.Equal(t, contract.ResultFailed, result(t, ew.deliver(wids[0])))
+	wd, err := ew.st.GetDevice(ctx, w.ID)
+	require.NoError(t, err)
+	assert.Empty(t, wd.AlertToken, "the watch's alert token is cleared")
+	assert.NotEmpty(t, wd.VoIPToken, "its VoIP token is not")
 
 	// 429, then 503, then 200: tried again with backoff while the item lives.
 	e2 := newEnv(t)

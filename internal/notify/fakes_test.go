@@ -745,6 +745,15 @@ func (e *env) device(id string, p core.PersonID, watch bool) Device {
 	return d
 }
 
+// alertWatch stores a watch of person p that has its own alert token too.
+func (e *env) alertWatch(id string, p core.PersonID) Device {
+	e.t.Helper()
+	d := e.device(id, p, true)
+	d.AlertToken = tokenHex(id, "a")
+	require.NoError(e.t, e.st.PutDevice(ctx, d))
+	return d
+}
+
 // tokenHex is a made-up 32-byte token of a device.
 func tokenHex(device, kind string) string {
 	return fmt.Sprintf("%x", []byte(strings.Repeat(kind+device, 4)[:32]))

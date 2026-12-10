@@ -253,7 +253,7 @@ func (s *Service) targets(ctx context.Context, it Item) ([]Target, error) {
 			continue
 		case it.Kind == contract.NotifyCall && (d.VoIPToken == "" || !d.Ring && !it.Test):
 			continue
-		case it.Kind == contract.NotifyAlert && (d.Platform != PlatformIOS || d.AlertToken == ""):
+		case it.Kind == contract.NotifyAlert && d.AlertToken == "":
 			continue
 		}
 		alive, err := s.alive(ctx, d)

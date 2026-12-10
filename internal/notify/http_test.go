@@ -16,6 +16,7 @@ import (
 	gk "github.com/devXpro/mcp-gatekeeper/core"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -129,6 +130,79 @@ func TestRegisterDevice(t *testing.T) {
 	assert.Equal(t, "push_off", a.body["error"])
 }
 
+// TestWatchAlertToken: a watch takes an alert token of its own, on registration, in an update and in its own token
+// route, by the iPhone's rules; its Device says it takes alerts, and a test alert reaches it.
+func TestWatchAlertToken(t *testing.T) {
+	e := newEnv(t)
+	watchBody := func(alert any) map[string]any {
+		b := map[string]any{"platform": "watchos", "bundle": watchApp, "env": "production",
+			"voip_token": tokenHex("dAlice-Watch-0000001", "v"), "seal_key": b64(bytes.Repeat([]byte{0x42}, 32)),
+			"name": "Apple Watch"}
+		if alert != nil {
+			b["alert_token"] = alert
+		}
+		return b
+	}
+	path := "/api/me/devices/dAlice-Watch-0000001"
+	alert := tokenHex("dAlice-Watch-0000001", "a")
+
+	// Registration with an alert token; a bad one is still refused, and so is an upper-case one stored lower-case.
+	a := e.do(aliceApp, http.MethodPut, path, watchBody(strings.Repeat("cd", 15)))
+	assert.Equal(t, http.StatusBadRequest, a.code)
+	assert.Equal(t, "invalid", a.body["error"])
+	assert.NotContains(t, a.body["message"], "only an ios device")
+	a = e.do(aliceApp, http.MethodPut, path, watchBody(strings.ToUpper(alert)))
+	require.Equal(t, http.StatusCreated, a.code, "%v", a.body)
+	secret := a.body["secret"].(string)
+	e.devKeys["dAlice-Watch-0000001"] = bytes.Repeat([]byte{0x42}, 32)
+	assert.Equal(t, true, a.body["device"].(map[string]any)["alerts"], "alerts follows the alert token")
+	d, err := e.st.GetDevice(ctx, "dAlice-Watch-0000001")
+	require.NoError(t, err)
+	assert.Equal(t, alert, d.AlertToken)
+
+	// The phone's own update can clear and set it again.
+	a = e.do(aliceApp, http.MethodPut, path, map[string]any{"alert_token": ""})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	assert.Equal(t, false, a.body["device"].(map[string]any)["alerts"])
+	a = e.do(aliceApp, http.MethodPut, path, map[string]any{"alert_token": alert})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	assert.Equal(t, true, a.body["device"].(map[string]any)["alerts"])
+
+	// The watch's own token route.
+	tokens := PublicPrefix + path[len("/api/me"):] + "/tokens"
+	own := func(body map[string]any) answer {
+		return e.do(nobody, http.MethodPost, tokens, body, "Authorization", "Device "+secret)
+	}
+	assert.Equal(t, http.StatusNoContent, own(map[string]any{"alert_token": ""}).code)
+	d, _ = e.st.GetDevice(ctx, "dAlice-Watch-0000001")
+	assert.Empty(t, d.AlertToken)
+	b := own(map[string]any{"alert_token": "not-hex"})
+	assert.Equal(t, http.StatusBadRequest, b.code)
+	assert.NotContains(t, b.body["message"], "only an ios device")
+	e.clk.add(time.Minute) // the address's POST bucket fills again
+	newAlert := strings.Repeat("0e", 32)
+	assert.Equal(t, http.StatusNoContent, own(map[string]any{"alert_token": strings.ToUpper(newAlert)}).code)
+	d, _ = e.st.GetDevice(ctx, "dAlice-Watch-0000001")
+	assert.Equal(t, newAlert, d.AlertToken)
+
+	// A test alert to the watch: its own push, to its own topic.
+	a = e.do(aliceBrowser, http.MethodPost, path+"/test", map[string]any{"kind": "alert"})
+	require.Equal(t, http.StatusAccepted, a.code, "%v", a.body)
+	e.deliver(a.body["id"].(string))
+	pushes := e.relay.pushes()
+	require.Len(t, pushes, 1)
+	assert.Equal(t, newAlert, pushes[0].Token)
+	assert.Equal(t, watchApp, pushes[0].Topic)
+	assert.Equal(t, pushrelay.PushAlert, pushes[0].PushType)
+	p, _ := e.open(pushes[0])
+	assert.Equal(t, KindTest, p.Kind)
+
+	// Without an alert token a test alert is refused, as before.
+	assert.Equal(t, http.StatusNoContent, own(map[string]any{"alert_token": ""}).code)
+	a = e.do(aliceBrowser, http.MethodPost, path+"/test", map[string]any{"kind": "alert"})
+	assert.Equal(t, http.StatusBadRequest, a.code)
+}
+
 func TestRegisterDeviceRules(t *testing.T) {
 	e := newEnv(t)
 	good := func() map[string]any {
@@ -137,18 +211,22 @@ func TestRegisterDeviceRules(t *testing.T) {
 			"seal_key": b64(bytes.Repeat([]byte{1}, 32)), "name": "iPhone"}
 	}
 	for name, change := range map[string]func(map[string]any){
-		"no voip token":    func(b map[string]any) { delete(b, "voip_token") },
-		"android":          func(b map[string]any) { b["platform"] = "android" },
-		"another bundle":   func(b map[string]any) { b["bundle"] = "com.example.other" },
-		"watch's bundle":   func(b map[string]any) { b["bundle"] = watchApp },
-		"env":              func(b map[string]any) { b["env"] = "staging" },
-		"short token":      func(b map[string]any) { b["voip_token"] = strings.Repeat("ab", 15) },
-		"long token":       func(b map[string]any) { b["voip_token"] = strings.Repeat("ab", 101) },
-		"not hex":          func(b map[string]any) { b["voip_token"] = strings.Repeat("zz", 32) },
-		"short key":        func(b map[string]any) { b["seal_key"] = b64(make([]byte, 16)) },
-		"key not base64":   func(b map[string]any) { b["seal_key"] = "!!" },
-		"a person's name":  func(b map[string]any) { b["name"] = "Alice's phone" },
-		"watch with alert": func(b map[string]any) { b["platform"], b["bundle"] = "watchos", watchApp },
+		"no voip token":   func(b map[string]any) { delete(b, "voip_token") },
+		"android":         func(b map[string]any) { b["platform"] = "android" },
+		"another bundle":  func(b map[string]any) { b["bundle"] = "com.example.other" },
+		"watch's bundle":  func(b map[string]any) { b["bundle"] = watchApp },
+		"env":             func(b map[string]any) { b["env"] = "staging" },
+		"short token":     func(b map[string]any) { b["voip_token"] = strings.Repeat("ab", 15) },
+		"long token":      func(b map[string]any) { b["voip_token"] = strings.Repeat("ab", 101) },
+		"not hex":         func(b map[string]any) { b["voip_token"] = strings.Repeat("zz", 32) },
+		"short key":       func(b map[string]any) { b["seal_key"] = b64(make([]byte, 16)) },
+		"key not base64":  func(b map[string]any) { b["seal_key"] = "!!" },
+		"a person's name": func(b map[string]any) { b["name"] = "Alice's phone" },
+		"watch with a bad alert token": func(b map[string]any) {
+			b["platform"], b["bundle"], b["alert_token"] = "watchos", watchApp, strings.Repeat("cd", 15)
+		},
+		"short alert token":   func(b map[string]any) { b["alert_token"] = strings.Repeat("cd", 15) },
+		"alert token not hex": func(b map[string]any) { b["alert_token"] = strings.Repeat("zz", 32) },
 	} {
 		body := good()
 		change(body)

@@ -63,6 +63,10 @@ type Discovery struct {
 	// Push says whether the hub sends pushes (FH_PUSH_RELAY is not off): the app offers notifications and calls
 	// only then (docs/PUSH.md).
 	Push bool `json:"push"`
+	// WatchAlerts says the hub sends alerts to an Apple Watch's own alert token too (since v1.9.0): the app sends the
+	// watch's alert token only to a hub that says so. True whenever Push is; a hub that predates it has no such key,
+	// which a reader takes as false.
+	WatchAlerts bool `json:"watch_alerts"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -113,7 +117,7 @@ func New(o Options) (*Routes, error) {
 	}
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
-			App: appOf(o.Links), Push: o.Push})
+			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
