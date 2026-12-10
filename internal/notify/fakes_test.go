@@ -143,6 +143,16 @@ func (m *memStore) DeleteDevice(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) DeleteDeviceWithVoIPToken(_ context.Context, id, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; !ok || d.VoIPToken != token {
+		return core.ErrNotFound
+	}
+	delete(m.devices, id)
+	return nil
+}
+
 func (m *memStore) BoundDevices(context.Context) ([]Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

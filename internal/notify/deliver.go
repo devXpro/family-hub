@@ -72,7 +72,7 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	}
 	var sendable []int
 	for i, t := range it.Targets {
-		if t.Status == TargetPending && (it.Call == nil || now.Before(it.Call.Exp)) {
+		if t.Status == TargetPending && now.Before(s.lastTry(it)) {
 			sendable = append(sendable, i)
 		}
 	}
@@ -87,6 +87,10 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			return err
 		}
 		if res != nil {
+			if it.Kind == contract.NotifyAlert && slices.ContainsFunc(it.Targets, sentTo) {
+				// A device took it already: the module's result stays `delivered`, whatever changed since.
+				res = &Result{State: contract.ResultDelivered}
+			}
 			s.finish(&it, *res, now)
 			return s.save(ctx, it)
 		}
@@ -399,15 +403,16 @@ func (s *Service) refused(log *zap.Logger, err error) outcome {
 }
 
 // dropToken forgets the token Apple refused for good: a device without a VoIP token is dropped, an alert token
-// cleared.
+// cleared. Only that token: a device that sent a new one while the push was with Apple (a watch updating its tokens)
+// keeps it.
 func (s *Service) dropToken(ctx context.Context, log *zap.Logger, d Device, pushType string, ans pushrelay.Answer) {
 	var err error
 	if pushType == pushrelay.PushVoIP {
-		err = s.Store.DeleteDevice(ctx, d.ID)
+		err = s.Store.DeleteDeviceWithVoIPToken(ctx, d.ID, d.VoIPToken)
 		log.Info("notify: Apple refused the device's VoIP token; the device is dropped", zap.Int("status", ans.Status),
 			zap.String("reason", ans.Reason))
 	} else {
-		err = s.Store.ClearAlertToken(ctx, d.ID)
+		err = s.Store.ClearToken(ctx, d.ID, d.AlertToken)
 		log.Info("notify: Apple refused the device's alert token; it is cleared", zap.Int("status", ans.Status),
 			zap.String("reason", ans.Reason))
 	}
@@ -483,12 +488,14 @@ func (s *Service) settle(it *Item, now, retryAt time.Time) {
 		}
 	}
 	if it.Call == nil {
+		// An alert stays open for the targets that have not taken it until its deadline, whatever the others did; the
+		// first device that took it decides `delivered`, which the module hears when the item finishes.
 		deadline := s.deadline(*it)
 		switch {
-		case sent > 0:
-			s.finish(it, Result{State: contract.ResultDelivered}, now)
 		case pending > 0 && now.Before(deadline):
 			it.State, it.NextAt = StatePending, earlierOf(laterOf(retryAt, now), deadline)
+		case sent > 0:
+			s.finish(it, Result{State: contract.ResultDelivered}, now)
 		default:
 			s.finish(it, Result{State: contract.ResultFailed}, now)
 		}
@@ -539,6 +546,17 @@ func (s *Service) save(ctx context.Context, it Item) error {
 		return err
 	}
 	return nil
+}
+
+// sentTo reports whether target t took its push.
+func sentTo(t Target) bool { return t.Status == TargetSent }
+
+// lastTry is the moment after which a pending target is not pushed to again: a call's ring end, an alert's deadline.
+func (s *Service) lastTry(it Item) time.Time {
+	if it.Call != nil {
+		return it.Call.Exp
+	}
+	return s.deadline(it)
 }
 
 // deadline is the last moment an alert is tried: its expiry, at most itemMaxLife after the hub took it.

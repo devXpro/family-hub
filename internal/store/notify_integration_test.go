@@ -102,6 +102,16 @@ func TestNotifyDevices(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "aa02", got.VoIPToken)
 
+	// A device is deleted for a refused VoIP token only while it still holds that token (SR2-03).
+	assert.ErrorIs(t, n.DeleteDeviceWithVoIPToken(ctx, d2.ID, "old-token"), core.ErrNotFound, "a newer token")
+	assert.ErrorIs(t, n.DeleteDeviceWithVoIPToken(ctx, "dNobody-0000000000", "aa02"), core.ErrNotFound, "a missing device")
+	got, err = n.GetDevice(ctx, d2.ID)
+	require.NoError(t, err, "the device with a newer token stays")
+	assert.Equal(t, "aa02", got.VoIPToken)
+	require.NoError(t, n.DeleteDeviceWithVoIPToken(ctx, d2.ID, "aa02"))
+	_, err = n.GetDevice(ctx, d2.ID)
+	assert.ErrorIs(t, err, core.ErrNotFound)
+
 	require.NoError(t, n.DeleteDevice(ctx, d1.ID))
 	assert.ErrorIs(t, n.DeleteDevice(ctx, d1.ID), core.ErrNotFound)
 	_, err = n.GetDevice(ctx, d1.ID)
