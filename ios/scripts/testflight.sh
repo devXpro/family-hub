@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds Family Hub for the App Store, checks the .ipa, uploads it to App Store Connect, waits for the processing and
 # checks that the internal TestFlight group has the build. The app, its Notification Service Extension
-# (FamilyHubNotifications) and its watch app (FamilyHubWatch), each with its own App Store profile; push (APNs,
-# time-sensitive alerts) and the Keychain group the app shares with the extension (the watch: the same group's name, its
-# own Keychain); no Associated Domains, no App Groups; the internal group only (external testing comes later), and no
+# (FamilyHubNotifications), its watch app (FamilyHubWatch) and the watch's Notification Service Extension
+# (FamilyHubWatchNotifications), each with its own App Store profile; push (APNs, time-sensitive alerts on the iPhone and
+# on the watch) and the Keychain group the app shares with the extension (the watch and its extension: the same group's
+# name, the watch's own Keychain); no Associated Domains, no App Groups; the internal group only (external testing comes later), and no
 # git (the build number is written into project.yml, nothing is committed).
 #
 #   ios/scripts/testflight.sh [--notes "What to test"] [--dry-run]
@@ -16,14 +17,16 @@
 #  3. each target's bundle id, registered when missing (its capabilities are never changed here: any change invalidates
 #     every profile of the bundle; push and time-sensitive notifications are switched on in the portal);
 #  4. each target's App Store profile: kept when active, not expiring within 14 days, made for that certificate and
-#     carrying the target's entitlements (the app's: push and time-sensitive; the watch app's: push); otherwise deleted,
+#     carrying the target's entitlements (the app's and the watch app's: push and time-sensitive); otherwise deleted,
 #     created again (it then takes the bundle id's current capabilities) and installed;
 #  5. xcodegen, archive (refused with any warning) and export with ios/signing;
 #  6. the .ipa: the distribution signature of the app and of its extension, NO associated domains, no app groups, push
 #     in production and time-sensitive alerts on the app, no get-task-allow, the Keychain groups (the app's own and the
 #     shared one; the extension only the shared one), the version and build, the URL scheme, the VoIP background mode,
 #     iPhone only, the icon, the languages and the Info.plist keys; the watch app inside it (Watch/FamilyHubWatch.app):
-#     its signature, push in production, the shared group only, standalone, the VoIP background mode, the app's version;
+#     its signature, push in production, time-sensitive alerts, the shared group only, standalone, the VoIP background
+#     mode, the app's version; and the watch's extension inside the watch app (PlugIns/FamilyHubWatchNotifications.appex):
+#     its signature, bundle id, application-identifier, the shared group only, the app's version;
 #  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build.
 # --dry-run stops after step 6: no upload, and project.yml keeps its build number. It works before the App Store
 # Connect app record exists (APP_ID empty: the build number comes from project.yml).
@@ -48,14 +51,20 @@ PROFILE_NAME="FamilyHub AppStore"
 NSE_TARGET=FamilyHubNotifications
 NSE_BUNDLE=com.devxpro.familyhub.notify
 NSE_PROFILE_NAME="FamilyHubNotifications AppStore"
-# The watch app: its bundle and profile (calls on the wrist; signing/AppStore.xcconfig and ExportOptions.plist name it).
+# The watch app: its bundle and profile (calls and alerts on the wrist; signing/AppStore.xcconfig and ExportOptions.plist
+# name it).
 WATCH_TARGET=FamilyHubWatch
 WATCH_BUNDLE=com.devxpro.familyhub.watchkitapp
 WATCH_PROFILE_NAME="FamilyHubWatch AppStore"
+# The watch's Notification Service Extension, inside the watch app: its bundle and profile.
+WNSE_TARGET=FamilyHubWatchNotifications
+WNSE_BUNDLE=com.devxpro.familyhub.watchkitapp.notify
+WNSE_PROFILE_NAME="FamilyHubWatchNotifications AppStore"
 # The Keychain group the app shares with the extension (the push device entries).
 SHARED_GROUP="$TEAM.com.devxpro.familyhub.shared"
 # Every target that is signed: target, bundle id, profile name.
-TARGETS=("$TARGET|$BUNDLE|$PROFILE_NAME" "$NSE_TARGET|$NSE_BUNDLE|$NSE_PROFILE_NAME" "$WATCH_TARGET|$WATCH_BUNDLE|$WATCH_PROFILE_NAME")
+TARGETS=("$TARGET|$BUNDLE|$PROFILE_NAME" "$NSE_TARGET|$NSE_BUNDLE|$NSE_PROFILE_NAME" "$WATCH_TARGET|$WATCH_BUNDLE|$WATCH_PROFILE_NAME"
+         "$WNSE_TARGET|$WNSE_BUNDLE|$WNSE_PROFILE_NAME")
 LANGUAGES="en ru uk de pl es fr it pt-BR nl tr ar zh-Hans zh-Hant"
 
 IOS_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -151,9 +160,9 @@ step "App Store profiles"
 LIMIT=$(date -u -v+14d +%Y-%m-%dT%H:%M:%S)
 mkdir -p "$PROFILES_DIR"
 
-# Prints why a downloaded profile does not fit its bundle id, nothing when it does. The app's profile must carry push
-# (production) and time-sensitive notifications, the watch app's push: one made before those capabilities were switched
-# on does not.
+# Prints why a downloaded profile does not fit its bundle id, nothing when it does. The app's and the watch app's
+# profiles must carry push (production) and time-sensitive notifications: one made before those capabilities were
+# switched on does not.
 profile_problem() { # file bundle
   local plist="$WORK/profile.plist" i=0 found=no
   security cms -D -i "$1" > "$plist" 2>/dev/null || { echo "unreadable"; return; }
@@ -173,6 +182,8 @@ profile_problem() { # file bundle
   if [ "$2" = "$WATCH_BUNDLE" ]; then
     [ "$(plutil -extract Entitlements.aps-environment raw -o - "$plist" 2>/dev/null)" = production ] \
       || { echo "without push (aps-environment production)"; return; }
+    [ "$(plutil -extract "Entitlements.com\.apple\.developer\.usernotifications\.time-sensitive" raw -o - "$plist" 2>/dev/null)" = true ] \
+      || { echo "without time-sensitive notifications"; return; }
   fi
 }
 
@@ -282,8 +293,9 @@ for key in CFBundleShortVersionString CFBundleVersion; do
 done
 echo "$NSE_BUNDLE: Apple Distribution ($TEAM), keychain-access-groups $XKAG, the app's version"
 
-# The watch app: inside the app, signed for the App Store, push in production on its own token, the shared group's name
-# only (its own Keychain), standalone, PushKit's background mode, the app's version, its icon and words.
+# The watch app: inside the app, signed for the App Store, push in production on its own tokens, time-sensitive alerts,
+# the shared group's name only (its own Keychain), standalone, PushKit's background mode, the app's version, its icon and
+# words, the alerts' fallback words.
 WATCH="$APP/Watch/$WATCH_TARGET.app"
 [ -d "$WATCH" ] || die "no $WATCH_TARGET.app in the app's Watch folder"
 WINFO="$WATCH/Info.plist"
@@ -295,7 +307,9 @@ WENT=$(codesign -d --entitlements - --xml "$WATCH" 2>/dev/null)
 if printf '%s' "$WENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - >/dev/null 2>&1; then die "the watch app has associated domains"; fi
 if printf '%s' "$WENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "the watch app has app groups"; fi
 WAPS=$(printf '%s' "$WENT" | plutil -extract aps-environment raw -o - - 2>/dev/null || true)
-[ "$WAPS" = production ] || die "the watch app's aps-environment is \"$WAPS\", expected production (calls on the wrist)"
+[ "$WAPS" = production ] || die "the watch app's aps-environment is \"$WAPS\", expected production (calls and alerts on the wrist)"
+[ "$(printf '%s' "$WENT" | plutil -extract "com\.apple\.developer\.usernotifications\.time-sensitive" raw -o - - 2>/dev/null)" = true ] \
+  || die "the watch app has no time-sensitive notifications entitlement"
 WGTA=$(printf '%s' "$WENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
 { [ -z "$WGTA" ] || [ "$WGTA" = false ]; } || die "the watch app's get-task-allow is $WGTA"
 WKAG=$(printf '%s' "$WENT" | plutil -extract keychain-access-groups json -o - - 2>/dev/null) || die "the watch app has no keychain-access-groups"
@@ -314,7 +328,34 @@ for language in $LANGUAGES; do
   [ "$language" = en ] && continue # the source: its words are in the code
   [ -f "$WATCH/$language.lproj/Watch.strings" ] || die "the watch app has no $language.lproj/Watch.strings"
 done
-echo "$WATCH_BUNDLE: Apple Distribution ($TEAM), push $WAPS, keychain-access-groups $WKAG, standalone, voip, the app's version"
+# The alerts' fallback words (PUSH_TITLE, PUSH_BODY): the system looks them up in the watch app's bundle.
+for language in $LANGUAGES; do
+  [ -n "$(plutil -extract PUSH_BODY raw -o - "$WATCH/$language.lproj/Localizable.strings" 2>/dev/null)" ] \
+    || die "the watch app has no PUSH_BODY in $language.lproj/Localizable.strings"
+done
+echo "$WATCH_BUNDLE: Apple Distribution ($TEAM), push $WAPS, time-sensitive, keychain-access-groups $WKAG, standalone, voip, the app's version"
+
+# The watch's Notification Service Extension: inside the watch app, signed for the App Store, the shared group's name
+# only (the watch's Keychain), the app's version.
+WAPPEX="$WATCH/PlugIns/$WNSE_TARGET.appex"
+[ -d "$WAPPEX" ] || die "no $WNSE_TARGET.appex in the watch app"
+[ "$(plutil -extract CFBundleIdentifier raw -o - "$WAPPEX/Info.plist")" = "$WNSE_BUNDLE" ] || die "the watch's extension's bundle id is not $WNSE_BUNDLE"
+[ "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$WAPPEX/Info.plist")" = com.apple.usernotifications.service ] \
+  || die "the watch's extension is not a notification service extension"
+codesign --verify --strict "$WAPPEX" || die "the watch's extension's signature does not verify"
+grep -q "^Authority=Apple Distribution: .*($TEAM)" <<<"$(codesign -dvv "$WAPPEX" 2>&1)" || die "the watch's extension is not signed with Apple Distribution ($TEAM)"
+WXENT=$(codesign -d --entitlements - --xml "$WAPPEX" 2>/dev/null)
+[ "$(printf '%s' "$WXENT" | plutil -extract application-identifier raw -o - -)" = "$TEAM.$WNSE_BUNDLE" ] || die "the watch's extension's application-identifier is not $TEAM.$WNSE_BUNDLE"
+if printf '%s' "$WXENT" | plutil -extract "com\.apple\.developer\.associated-domains" json -o - - >/dev/null 2>&1; then die "the watch's extension has associated domains"; fi
+WXGTA=$(printf '%s' "$WXENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
+{ [ -z "$WXGTA" ] || [ "$WXGTA" = false ]; } || die "the watch's extension's get-task-allow is $WXGTA"
+WXKAG=$(printf '%s' "$WXENT" | plutil -extract keychain-access-groups json -o - - 2>/dev/null) || die "the watch's extension has no keychain-access-groups"
+[ "$(jq -c '.' <<<"$WXKAG")" = "[\"$SHARED_GROUP\"]" ] || die "the watch's extension's keychain-access-groups is $WXKAG, expected [\"$SHARED_GROUP\"]"
+[ "$(plutil -extract FamilyHubSharedKeychainGroup raw -o - "$WAPPEX/Info.plist" 2>/dev/null)" = "$SHARED_GROUP" ] || die "the watch's extension's FamilyHubSharedKeychainGroup is not $SHARED_GROUP"
+for key in CFBundleShortVersionString CFBundleVersion; do
+  [ "$(plutil -extract $key raw -o - "$WAPPEX/Info.plist")" = "$(plutil -extract $key raw -o - "$INFO")" ] || die "the watch's extension's $key differs from the app's"
+done
+echo "$WNSE_BUNDLE: Apple Distribution ($TEAM), keychain-access-groups $WXKAG, the app's version"
 if plutil -extract FHBuiltInDomains raw -o - "$INFO" >/dev/null 2>&1; then die "unexpected FHBuiltInDomains in the Info.plist"; fi
 V=$(plutil -extract CFBundleShortVersionString raw -o - "$INFO"); N=$(plutil -extract CFBundleVersion raw -o - "$INFO")
 [ "$V" = "$VERSION" ] && [ "$N" = "$BUILD" ] || die "version $V ($N), expected $VERSION ($BUILD)"
