@@ -61,7 +61,7 @@ type Server struct {
 	log       *zap.Logger
 	now       func() time.Time
 	perAddr   *buckets
-	per48     *buckets // IPv6 clients, by /48
+	per48     *buckets            // IPv6 clients, by /48
 	perKey    map[string]*buckets // by push type: per hub key
 	perToken  map[string]*buckets // by push type
 	perPair   map[string]*buckets // by push type: per hub key and device token
