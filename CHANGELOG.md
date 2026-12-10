@@ -38,6 +38,10 @@ change, so no module restarts. No `.env` change.
   alert flood no longer makes the relay refuse the hub's calls.
 - A 410 or a `BadDeviceToken` for a device's token clears only that token, and deletes a device for a VoIP token only
   while it still holds it: a token the device sent meanwhile stays. The docs say when an app sends a cleared token again.
+- The app (0.4.0): a request with a watch's alert token that a hub refuses (400) goes again without it, so the watch's
+  calls never depend on it; the iPhone puts its watch's alert token once a launch, so one the hub cleared comes back;
+  a duplicate the extension made quiet stays in the list, with no banner or sound, while the app is open;
+  `testflight.sh` refuses App Groups in both extensions and needs both fallback words in the watch app.
 
 ### Security
 

@@ -72,7 +72,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `bundle` | the bundle `FH_APP_BUNDLES` names for the platform |
 | `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build); only an environment the relay serves (its `/v1/info`), else 409 `env_unsupported` |
 | `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device |
-| `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device |
+| `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device. A request that carries a watch's `alert_token` and gets 400 `invalid` is sent once more without it (the VoIP token and a first registration always go); the app sends that hub the watch's alert token again only after a fresh discovery says `watch_alerts` |
 | `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
 | `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
 | `ring` | optional, default `true` on creation: «Звонить на это устройство» |
@@ -80,7 +80,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
   its sha256 and shows it this once.
-- **200** `{"device": Device}` for a device of the same person: every field given replaces the stored one.
+- **200** `{"device": Device}` for a device of the same person: every field given replaces the stored one, and a field
+  left out keeps its value (the app may send a watch's `alert_token` alone).
 - **409** `device_taken`: the id belongs to another person. **409** `too_many_devices`: the person has 8 (also when
   registrations race in parallel: each device holds one of its person's 8 places). **409** `env_unsupported`: the
   relay does not serve `env` (a development build on a relay whose key is for production); the message says which
