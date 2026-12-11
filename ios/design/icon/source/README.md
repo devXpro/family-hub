@@ -1,8 +1,9 @@
 # App icon source
 
 `little-world-source.jpeg` is the original artwork of the app icon: a little world, a small planet with one home (its
-window lit), one tree and a path to the door, on a deep blue; 1254×1254, full bleed, no transparency. It replaced the
-«tree of light» on 2026-12-11 (the tree's ~30 glowing dots rippled at small sizes); that artwork is in git history.
+window lit), one tree and a path to the door, on a deep blue, framed close; 1024×1024, full bleed, no transparency. It
+replaced the "tree of light" on 2026-12-11 (the tree's ~30 glowing dots rippled at small sizes); that artwork, and the
+first, wider framing of the little world, are in git history.
 
 The app uses it in two places:
 
