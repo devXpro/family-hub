@@ -1,7 +1,20 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import testKey from '../../../pkg/contract/sealed/testdata/test-key.json'
 import vector from '../../../pkg/contract/sealed/testdata/webcrypto-vector.json'
-import { importSealKey, MAX_SEALED_BYTES, seal, SEAL_ALG, SealError, sealedBytes, sealLabel, type SealTarget } from './sealed'
+import formVector from '../../../docs/snippets/sealed-form-vector.json'
+import {
+  importSealKey,
+  MAX_SEALED_BYTES,
+  seal,
+  SEAL_ALG,
+  SealError,
+  sealedBytes,
+  sealForm,
+  sealFormLabel,
+  sealLabel,
+  type FormSealTarget,
+  type SealTarget,
+} from './sealed'
 import type { SealKey } from './types'
 
 // The module's side is played here with a key pair made by WebCrypto: what seal gives must open with the private key
@@ -148,5 +161,55 @@ describe('the Go package’s vector (pkg/contract/sealed/testdata)', () => {
   it('the committed vector, sealed by the Node script Go checks, opens the same way', async () => {
     expect(vector.kid).toBe(testKey.kid)
     expect(await open(vector.value, label(vector.kid, binding), priv)).toBe(vector.plaintext)
+  })
+})
+
+describe('sealForm: a sealed field of a module form (docs/snippets/sealed-form-vector.json)', () => {
+  const at: FormSealTarget = { module: formVector.module, account: formVector.account, person: formVector.person, form: formVector.form, field: formVector.field }
+  const labelOf = (t: FormSealTarget, kid = formVector.kid) => sealFormLabel(t, kid)
+  let priv: CryptoKey
+
+  beforeAll(async () => {
+    const der = Uint8Array.from(atob(testKey.pkcs8), (c) => c.charCodeAt(0))
+    priv = await crypto.subtle.importKey('pkcs8', der, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt'])
+  })
+
+  it('names the label as the vector says, apart from the setup label', () => {
+    expect(formVector.kid).toBe(testKey.kid)
+    expect(labelOf(at)).toBe(formVector.form_label)
+    expect(sealLabel(at, formVector.kid)).toBe(formVector.setup_label)
+    expect(formVector.form_label).not.toBe(formVector.setup_label)
+  })
+
+  it('opens the value Go sealed under the form label only', async () => {
+    expect(await open(formVector.value, formVector.form_label, priv)).toBe(formVector.plaintext)
+    await expect(open(formVector.value, formVector.setup_label, priv), 'the setup label').rejects.toThrow()
+    for (const other of formVector.must_not_open_as) {
+      await expect(open(formVector.value, labelOf(other), priv), JSON.stringify(other)).rejects.toThrow()
+    }
+  })
+
+  it('the value Go sealed for setup does not open as the form field', async () => {
+    expect(await open(formVector.setup_value, formVector.setup_label, priv)).toBe(formVector.plaintext)
+    await expect(open(formVector.setup_value, formVector.form_label, priv)).rejects.toThrow()
+  })
+
+  it('the real sealForm, to the test key and the vector’s binding, opens with its private key under the form label only', async () => {
+    const value = await sealForm({ kid: testKey.kid, alg: SEAL_ALG, spki: testKey.spki }, formVector.plaintext, at)
+    expect(value.startsWith(`sealed.v1.${testKey.kid}.`)).toBe(true)
+    expect(await open(value, formVector.form_label, priv)).toBe(formVector.plaintext)
+    await expect(open(value, formVector.setup_label, priv), 'the setup label').rejects.toThrow()
+    for (const other of formVector.must_not_open_as) {
+      await expect(open(value, labelOf(other), priv), JSON.stringify(other)).rejects.toThrow()
+    }
+  })
+
+  it('binds a value to its form and keeps the key checks and the length limit of seal', async () => {
+    const value = await sealForm(key, 'hunter2', at)
+    expect(await open(value, sealFormLabel(at, 'k1'))).toBe('hunter2')
+    await expect(open(value, sealFormLabel({ ...at, form: 'other_form' }, 'k1'))).rejects.toThrow()
+    await expect(open(value, sealLabel(at, 'k1'))).rejects.toThrow()
+    await expect(sealForm(null, 'hunter2', at)).rejects.toMatchObject({ name: 'SealError', reason: 'key' })
+    await expect(sealForm(key, 'a'.repeat(319), at)).rejects.toMatchObject({ reason: 'too_long' })
   })
 })
