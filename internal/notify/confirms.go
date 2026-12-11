@@ -292,13 +292,29 @@ func (s *Service) HoldsAgreeKey(ctx context.Context, a core.AccountID, p core.Pe
 	if kid == "" {
 		return false, nil
 	}
-	devices, err := s.Store.ListDevices(ctx, p)
+	kids, err := s.AgreeKIDs(ctx, a, p)
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(devices, func(d Device) bool {
-		return d.Account == a && d.Platform == PlatformIOS && d.Keys != nil && confirm.KID(d.Keys.Agree) == kid
-	}), nil
+	return slices.Contains(kids, kid), nil
+}
+
+// AgreeKIDs are the key ids (confirm.KID) of the key agreement keys of person p's iPhones in account a, sorted and
+// without repeats: the keys a form's bundle may be sealed to (HoldsAgreeKey). The app checks that its own key is
+// among them before the person fills such a form in; it seals to its own key, never to one of these.
+func (s *Service) AgreeKIDs(ctx context.Context, a core.AccountID, p core.PersonID) ([]string, error) {
+	devices, err := s.Store.ListDevices(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	kids := []string{}
+	for _, d := range devices {
+		if d.Account == a && d.Platform == PlatformIOS && d.Keys != nil {
+			kids = append(kids, confirm.KID(d.Keys.Agree))
+		}
+	}
+	slices.Sort(kids)
+	return slices.Compact(kids), nil
 }
 
 // confirmOf is confirmation id while its capabilities are kept, or errNoCall.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -864,6 +865,22 @@ func TestHoldsAgreeKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tt.want, got, name)
 	}
+
+	// The ids a form's bundle may be sealed to: her iPhones' agree keys, sorted; not a phone without keys.
+	k2 := newPhone(t, "dAlice-iPhone-000002")
+	e.keyed(k2, alice)
+	e.device("dAlice-iPhone-000003", alice, false)
+	want := []string{kid, confirm.KID(k2.agreePub())}
+	slices.Sort(want)
+	kids, err := e.svc.AgreeKIDs(ctx, accA, alice)
+	require.NoError(t, err)
+	assert.Equal(t, want, kids)
+	kids, err = e.svc.AgreeKIDs(ctx, accA, bella)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, kids, "none, as an empty list")
+	kids, err = e.svc.AgreeKIDs(ctx, accB, alice)
+	require.NoError(t, err)
+	assert.Empty(t, kids, "not another account's")
 }
 
 // TestConfirmErasePerson: a person who leaves ends their open confirmations refused, and their capabilities at once.
