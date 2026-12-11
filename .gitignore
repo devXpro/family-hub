@@ -14,3 +14,6 @@ node_modules/
 *.token
 coverage.out
 .DS_Store
+
+# The binary `go build` leaves in examples/hello (never commit it)
+/examples/hello/hello
