@@ -35,6 +35,10 @@ import UserNotifications
 ///   `none` is an older hub without pins (no `tab_pins`).
 /// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
 ///   line each (the UI tests' record of what was sent).
+/// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
+///   a Face ID that says yes) and registered once the tabs show. `-fakeConfirm login|show|plain|mismatch|changed|banner`
+///   does that too, then the fake module asks and the confirmation sheet opens as from a tapped push (`banner`: it
+///   waits in the pending banner; `changed`: the receiver was trusted before with another key).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.

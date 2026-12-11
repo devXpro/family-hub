@@ -16,7 +16,8 @@ struct ConfirmSheet: View {
                 .navigationTitle(Text(L.Confirm.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if !model.isDeciding || model.phase == .ready {
+                    // While it loads or waits for a decision; an outcome or a problem has its own «Close».
+                    if model.phase == .loading || model.phase == .ready {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(role: .cancel) { close() } label: { Text(L.Confirm.close) }
                                 .accessibilityIdentifier("confirm.close")
