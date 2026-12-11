@@ -413,7 +413,7 @@ describe('the form sheet', () => {
 describe('the client rule: a field this app does not know', () => {
   it.each([
     ['an unknown type', { when: { type: 'color' } }],
-    ['a seal other than "module"', { password: { seal: 'device' } }],
+    ['a seal this app has never heard of', { password: { seal: 'hpke' } }],
   ])('%s: nothing is drawn, "Update needed", nothing is sent', async (_name, over) => {
     const h = hub({ get: () => json(formDef(k1.key, { fields: fields(over) })) })
     const { onDone } = sheet()
@@ -424,6 +424,25 @@ describe('the client rule: a field this app does not know', () => {
     expect(within(screen.getByRole('dialog')).queryAllByRole('textbox')).toHaveLength(0)
     expect(h.posts).toHaveLength(0)
     expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('a field sealed to the device is the app’s: "Use the Family Hub app on your iPhone", nothing drawn, nothing sent', async () => {
+    const h = hub({ get: () => json(formDef(null, { fields: fields({ password: { seal: 'device' } }) })) })
+    const { onDone } = sheet()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use the Family Hub app on your iPhone')
+    expect(screen.queryByText('Update needed: reload the page')).toBeNull()
+    expect(screen.queryByLabelText('Site')).toBeNull()
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull()
+    expect(within(screen.getByRole('dialog')).queryAllByRole('textbox')).toHaveLength(0)
+    expect(h.posts).toHaveLength(0)
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('a field of an unknown type next to one sealed to the device is still "Update needed"', async () => {
+    hub({ get: () => json(formDef(null, { fields: fields({ password: { seal: 'device' }, when: { type: 'color' } }) })) })
+    sheet()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Update needed: reload the page')
   })
 
   it('a seal of "module" is the sealed field it always was', async () => {

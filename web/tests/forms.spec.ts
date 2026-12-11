@@ -114,6 +114,25 @@ test('a form with a field of a type this client does not know says "Update neede
   expect(posts).toEqual([])
 })
 
+test('a form with a field sealed to the iPhone says to use the app, draws nothing and sends nothing', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/forms/')) sent.push(r.url())
+  })
+  await open(page, '/tab/chores', 'tabs-forms')
+  await page.getByRole('button', { name: 'Door code' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Door code' })
+  await expect(sheet.getByRole('alert')).toHaveText('Use the Family Hub app on your iPhone')
+  await expect(sheet.getByRole('textbox')).toHaveCount(0)
+  await expect(sheet.getByLabel('Code')).toHaveCount(0)
+  await expect(sheet.getByLabel('Name')).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await expect(page.getByText('Update needed: reload the page')).toHaveCount(0)
+  expect(sent).toEqual([])
+  await csp.expectClean()
+})
+
 test('the same module without forms has no buttons under the title', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
   await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()

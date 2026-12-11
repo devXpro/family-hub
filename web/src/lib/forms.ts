@@ -69,8 +69,29 @@ export type FormResult = TabActionResult
 /** formsPath is the hub's route of a form of module id (under /api). */
 export const formsPath = (id: string, form: string) => `/account/modules/${encodeURIComponent(id)}/forms/${encodeURIComponent(form)}`
 
-/** formReady: every field of the form is one this app draws; false = say "Update needed" and send nothing. */
-export const formReady = (fields: readonly { type: string; seal?: string }[] | null | undefined): boolean => (fields ?? []).every(fieldKnown)
+/** The `seal` of a field the web can never take: its value is sealed to the person's own iPhone, in the app. */
+export const SEAL_DEVICE = 'device'
+
+/** deviceOnly: a field sealed to the person's own device (`seal: device`), which only the iPhone app can fill. */
+export const deviceOnly = (f: { seal?: string }): boolean => f.seal === SEAL_DEVICE
+
+/** What the web does with a form: draw it, say "Use the Family Hub app on your iPhone", or say "Update needed". */
+export type FormVerdict = 'ready' | 'device' | 'update'
+
+/**
+ * formVerdict applies the client rule to a whole form. One field sealed to the device makes the form the app's, and
+ * the web sends nothing, not even the other fields (the module would take a submission that lost its sealed values);
+ * a field of an unknown type or seal (a newer contract) is "update needed" first, as the web may not know what else
+ * the form needs.
+ */
+export function formVerdict(fields: readonly { type: string; seal?: string }[] | null | undefined): FormVerdict {
+  const all = fields ?? []
+  if (!all.every((f) => (deviceOnly(f) && KNOWN_FIELD_TYPES.includes(f.type)) || fieldKnown(f))) return 'update'
+  return all.some(deviceOnly) ? 'device' : 'ready'
+}
+
+/** formReady: every field of the form is one this app draws; false = say why in the sheet and send nothing. */
+export const formReady = (fields: readonly { type: string; seal?: string }[] | null | undefined): boolean => formVerdict(fields) === 'ready'
 
 // ---------------------------------------------------------------- datetime
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { fieldKnown, formReady, formsPath, KNOWN_FIELD_TYPES, setupFieldKnown, toLocalInput, toRfc3339 } from './forms'
+import { deviceOnly, fieldKnown, formReady, formsPath, formVerdict, KNOWN_FIELD_TYPES, setupFieldKnown, toLocalInput, toRfc3339 } from './forms'
 
 // The client rule of the contract (a field this app does not know is never drawn) and the date-time conversions of
 // the `datetime` field. The zone is the one of the machine in production, so these tests set it themselves.
@@ -38,6 +38,22 @@ describe('fieldKnown, formReady', () => {
     expect(formReady([{ type: 'text' }, { type: 'sealed', seal: 'device' }])).toBe(false)
     expect(formReady(null)).toBe(true)
     expect(formReady([])).toBe(true)
+  })
+
+  it('the verdict: draw it, say it is the iPhone app’s, or say an update is needed', () => {
+    expect(formVerdict(null)).toBe('ready')
+    expect(formVerdict([{ type: 'text' }, { type: 'sealed', seal: 'module' }])).toBe('ready')
+    expect(formVerdict([{ type: 'text' }, { type: 'sealed', seal: 'device' }])).toBe('device')
+    expect(formVerdict([{ type: 'sealed', seal: 'device' }, { type: 'sealed', seal: 'module' }, { type: 'datetime' }])).toBe('device')
+    // an unknown type or seal anywhere wins: the web cannot tell what else the form needs
+    expect(formVerdict([{ type: 'sealed', seal: 'device' }, { type: 'color' }])).toBe('update')
+    expect(formVerdict([{ type: 'color', seal: 'device' }])).toBe('update')
+    expect(formVerdict([{ type: 'text' }, { type: 'sealed', seal: 'hpke' }])).toBe('update')
+  })
+
+  it('only "device" is sealed to the iPhone', () => {
+    expect(deviceOnly({ seal: 'device' })).toBe(true)
+    for (const seal of [undefined, '', 'module', 'Device', 'hpke']) expect(deviceOnly({ seal }), String(seal)).toBe(false)
   })
 })
 
