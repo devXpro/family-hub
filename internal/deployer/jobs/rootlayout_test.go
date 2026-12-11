@@ -25,7 +25,7 @@ func writeDirState(t *testing.T, h *harness) {
 	at := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	man := contract.Manifest{Contract: 1, ID: "school", Name: "School", Version: "1.0.0",
 		HTTP: contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"}, Secrets: []string{"SCHOOL_SEND_MODE"},
-		LegacyREST: true}
+		LegacyREST: true} //nolint:staticcheck // the deprecated field on purpose: old manifests still parse
 	v := func(commit string) version {
 		return version{Repo: schoolRepo, Path: "app", Commit: commit, Manifest: man, DeployedAt: at}
 	}

@@ -20,6 +20,11 @@ make vuln                               # govulncheck of the root module and of 
 
 `PKGS` narrows `lint` and `test`, e.g. `make test PKGS=./internal/core/...`.
 
+The toolchain is Go 1.27 (`go.mod`'s `toolchain` line; its `go` line stays 1.26 so modules that import the contract need
+no newer Go). Lint with golangci-lint v2.16.0, as CI does, built with Go 1.27 or later: one built with an older Go
+refuses to run ("the Go language version used to build golangci-lint is lower than the targeted Go version"). Install
+it with `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`.
+
 The hub embeds the web app (`internal/web/dist`), so build it once (`make web`) before the Go packages that serve it can
 be tested. `npm run build` writes into `internal/web/dist` and `npm ci` rewrites `web/node_modules`: do not run them
 while another task builds the app.

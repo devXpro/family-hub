@@ -96,9 +96,9 @@ func TestSealVectors(t *testing.T) {
 	assert.ErrorIs(t, err, ErrSealed)
 	_, err = Open(bytes.Repeat([]byte{1}, 32), nil, "AAAA")
 	assert.ErrorIs(t, err, ErrSealed, "shorter than a nonce and a tag")
-	_, err = SealWith([]byte("short"), make([]byte, 12), nil, nil)
+	_, err = SealWith([]byte("short"), make([]byte, 12), nil, nil) //nolint:gosec // a deliberately bad key: SealWith must refuse it
 	assert.Error(t, err)
-	_, err = SealWith(bytes.Repeat([]byte{1}, 32), make([]byte, 8), nil, nil)
+	_, err = SealWith(bytes.Repeat([]byte{1}, 32), make([]byte, 8), nil, nil) //nolint:gosec // a deliberately short nonce: SealWith must refuse it
 	assert.Error(t, err)
 }
 

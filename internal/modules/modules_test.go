@@ -371,8 +371,8 @@ func TestResumeWipesAfterARestart(t *testing.T) {
 		OnJobEnd: func(j deployapi.Job) { ended <- j }, OnSync: func(err error) { synced <- err }})
 	t.Cleanup(func() { require.NoError(t, s2.OnStop(context.Background())) })
 	require.NoError(t, s2.OnStart(ctx))
-	<-synced
-	<-synced
+	<-synced //nolint:errcheck // the first sync: only that it ran matters here
+	<-synced //nolint:errcheck // the second: resuming ran before it
 	require.NoError(t, s2.OnStop(ctx))
 	select {
 	case j := <-ended:
@@ -536,7 +536,7 @@ func TestWatch(t *testing.T) {
 	deadline := time.After(10 * time.Second)
 	for {
 		select {
-		case <-synced:
+		case <-synced: //nolint:errcheck // a sync ran: look again
 		case <-deadline:
 			t.Fatal("the registry did not catch up with the finished job")
 		}
@@ -552,7 +552,7 @@ func TestWatch(t *testing.T) {
 	assert.Equal(t, deployapi.JobSucceeded, got.State)
 	for {
 		select {
-		case <-synced:
+		case <-synced: //nolint:errcheck // a sync ran: look again
 		case <-deadline:
 			t.Fatal("no sync after a finished job was read")
 		}
@@ -584,7 +584,7 @@ func TestStartConverges(t *testing.T) {
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
-		case <-synced:
+		case <-synced: //nolint:errcheck // a sync ran: look again
 		case <-deadline:
 			t.Fatal("the registry did not catch up with the modules the deployer started")
 		}
@@ -633,7 +633,7 @@ func quiet(t *testing.T, synced <-chan error, n int) {
 	t.Helper()
 	for i := 0; ; i++ {
 		select {
-		case <-synced:
+		case <-synced: //nolint:errcheck // counting syncs: their errors are not this helper's point
 			require.Less(t, i, n, "the syncs after start did not slow down")
 		case <-time.After(100 * time.Millisecond):
 			return

@@ -302,7 +302,7 @@ func (h *Host) waitHealthy(ctx context.Context, network, name string, m contract
 		case res := <-wait.Result:
 			stopped <- h.howStopped(context.WithoutCancel(ctx), name, res.StatusCode)
 			cancel()
-		case <-wait.Error:
+		case <-wait.Error: //nolint:errcheck // the wait ends with the context (healthy, or the timeout): nothing to report
 		}
 	}()
 	base := "http://" + name + ":" + strconv.Itoa(m.HTTP.Port)
