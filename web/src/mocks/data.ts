@@ -23,6 +23,7 @@ export const SCENARIOS = [
   'tabs-member',
   'tabs-unpinned',
   'tabs-old-hub',
+  'tabs-forms',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -170,6 +171,15 @@ export interface MAudit {
   ip?: string
 }
 
+/** MChoreForms is the state of the mock module's forms: the rows "Add" made, the renames, and whether the key trap went off. */
+export interface MChoreForms {
+  added: { id: string; title: string; due?: string; code?: boolean }[]
+  renamed: Record<string, string>
+  /** a form whose title is "expire" replaces the module's key once, so the first send gets key_expired */
+  expired: boolean
+  seq: number
+}
+
 /** MChores is what the people did on the chores tab (the mock module keeps it): the rows' state, by row id. */
 export interface MChores {
   done: string[]
@@ -177,6 +187,8 @@ export interface MChores {
   later: string[]
   /** how many of the next reads of the tab fail with 502 upstream (the module does not answer); a test sets it */
   fail?: number
+  /** the scenario "tabs-forms": the module also has forms (see chores.ts); what was added, renamed, and the key trap */
+  forms?: MChoreForms
 }
 
 /** MNotify is the push side of the mock hub: whether it can send, the viewer's devices and switches, and their tests. */
@@ -610,7 +622,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     case 'tabs':
     case 'tabs-member':
     case 'tabs-unpinned':
-    case 'tabs-old-hub': {
+    case 'tabs-old-hub':
+    case 'tabs-forms': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
         id: 'chores',
@@ -625,7 +638,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.allowlist.push('github.com/example/chores-module@main')
       s.switches.push({ account: 'acc_family', module: 'chores', enabled: true, set: {}, healthy: true })
       s.modules = s.modules.map((m) => (m.id === 'photos' ? { ...m, manifest: { ...PHOTOS, notify: ['alert'] } } : m))
-      s.chores = { done: [], gone: [], later: [] }
+      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }) }
       s.notify = {
         push: true,
         devices: [

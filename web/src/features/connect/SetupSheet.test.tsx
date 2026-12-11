@@ -489,7 +489,7 @@ describe('the reset: "Sign out" and "Reset setup"', () => {
   })
 })
 
-describe('a setup field’s autocomplete token, its datetime, and fields of a newer contract', () => {
+describe('a setup field’s autocomplete token, and fields of a newer contract', () => {
   const state = (fields: SetupField[], key: SealKey | null = null): SetupState => ({ fields, configured: false, key })
 
   it('puts the token of each field on its input; a sealed field that names one is open to a password manager', async () => {
@@ -517,23 +517,9 @@ describe('a setup field’s autocomplete token, its datetime, and fields of a ne
     expect(h.puts).toHaveLength(0)
   })
 
-  it('a datetime field is a date-time picker; it goes out as RFC 3339 with the browser’s offset', async () => {
-    const user = userEvent.setup()
-    const h = hub('diary', {
-      get: () => json(state([{ key: 'when', label: { en: 'When' }, type: 'datetime', required: true, set: false }])),
-      put: () => json({ ...state([]), configured: true }),
-    })
-    sheet(diary, 'owner')
-    const when = await screen.findByLabelText('When')
-    expect(when).toHaveAttribute('type', 'datetime-local')
-    await user.type(when, '2026-12-12T09:00')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(h.puts).toHaveLength(1))
-    expect(h.puts[0].values.when).toMatch(/^2026-12-12T09:00:00[+-]\d\d:\d\d$/)
-  })
-
   it.each([
     ['a field of an unknown type', { type: 'color' }],
+    ['a datetime field (forms only)', { type: 'datetime' }],
     ['a sealed field with a seal this app does not know', { type: 'sealed', seal: 'device' }],
   ])('%s: the step is not drawn, "Update needed", nothing is sent', async (_name, over) => {
     const h = hub('diary', {

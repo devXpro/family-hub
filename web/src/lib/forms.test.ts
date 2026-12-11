@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { fieldKnown, formReady, formsPath, KNOWN_FIELD_TYPES, toLocalInput, toRfc3339 } from './forms'
+import { fieldKnown, formReady, formsPath, KNOWN_FIELD_TYPES, setupFieldKnown, toLocalInput, toRfc3339 } from './forms'
 
 // The client rule of the contract (a field this app does not know is never drawn) and the date-time conversions of
 // the `datetime` field. The zone is the one of the machine in production, so these tests set it themselves.
@@ -25,6 +25,13 @@ describe('fieldKnown, formReady', () => {
     for (const seal of ['device', 'Module', 'hpke']) expect(fieldKnown({ type: 'sealed', seal }), seal).toBe(false)
   })
 
+  it('a setup field is never a datetime', () => {
+    expect(setupFieldKnown({ type: 'text' })).toBe(true)
+    expect(setupFieldKnown({ type: 'sealed', seal: 'module' })).toBe(true)
+    expect(setupFieldKnown({ type: 'datetime' })).toBe(false)
+    expect(setupFieldKnown({ type: 'color' })).toBe(false)
+  })
+
   it('a form is ready only when every one of its fields is known', () => {
     expect(formReady([{ type: 'text' }, { type: 'sealed', seal: 'module' }])).toBe(true)
     expect(formReady([{ type: 'text' }, { type: 'color' }])).toBe(false)
@@ -45,6 +52,7 @@ describe('datetime', () => {
   it('shows an RFC 3339 prefill in the browser’s time zone, to the minute', () => {
     process.env.TZ = 'Europe/Warsaw'
     expect(toLocalInput('2026-12-12T09:00:00+01:00')).toBe('2026-12-12T09:00')
+    expect(toLocalInput('2026-12-12T09:00+01:00')).toBe('2026-12-12T09:00') // seconds are optional, as the hub's modules send it
     expect(toLocalInput('2026-12-12T08:00:00Z')).toBe('2026-12-12T09:00')
     expect(toLocalInput('2026-12-12T03:00:00-05:00')).toBe('2026-12-12T09:00')
     // Summer time: the same instant is two hours after UTC.

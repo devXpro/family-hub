@@ -57,12 +57,12 @@ export interface FHAccount extends Account {
 export type Label = string | Record<string, string>
 
 /** A setup field's type; a sealed one is encrypted in the browser to the module's key (SetupState.key). */
-export type SetupFieldType = 'text' | 'secret' | 'sealed' | 'datetime'
+export type SetupFieldType = 'text' | 'secret' | 'sealed'
 
 export interface SetupField {
   key: string
   label: Label
-  /** a SetupFieldType, or a type of a newer contract that this client does not draw (lib/forms.ts fieldKnown) */
+  /** a SetupFieldType, or a type of a newer contract that this client does not draw (lib/forms.ts setupFieldKnown) */
   type: string
   required: boolean
   set: boolean

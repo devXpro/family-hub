@@ -266,12 +266,23 @@ npx --prefix web playwright install chromium
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
-  limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
+  limit, and the Go package's TEST-ONLY vector below; `sealForm` against `docs/snippets/sealed-form-vector.json`:
+  the form label opens the Go-sealed value, the setup label and the `must_not_open_as` bindings do not), module forms
+  (`src/features/tabs/FormSheet.test.tsx`: every field type, the prefill, the autocomplete tokens of
+  `docs/snippets/autocomplete.json` in `field-input.test.tsx`, a datetime sent as RFC 3339 with the offset, the form label,
+  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal;
+  `lib/forms.test.ts` for the date-time conversions in two zones; document actions and form actions in
+  `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
   "start over", "sign out" and "reset setup"), the card's own setup row and status of a personal setup, and
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) "Sign out" of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's "My …" row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
+- **Playwright forms** (`web/tests/forms.spec.ts`, scenario `tabs-forms`, the same project and CSP): the document's buttons
+  under the title, "Add" opening a form whose due time arrives with the offset and whose sealed door code the mock
+  module opens under the form label, a refusal at its field, a replaced key answered with one more POST, a row's "Edit"
+  with the module's prefill and notice, a document action posted with an empty section and row, a form of an unknown
+  field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
 - **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,

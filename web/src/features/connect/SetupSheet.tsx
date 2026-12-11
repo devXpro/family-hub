@@ -28,7 +28,7 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
-import { fieldKnown, toRfc3339 } from '@/lib/forms'
+import { setupFieldKnown } from '@/lib/forms'
 import { qk, useSetup } from '@/lib/queries'
 import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
 import { isPersonal, setupErrorText, stepOf, type StepAt } from '@/lib/setup'
@@ -151,9 +151,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
     setTooLong(long)
     if (need.length > 0 || long.length > 0) return
     // Only this step's fields are sent, and of them only the filled ones.
-    const v = Object.fromEntries(
-      fields.filter((f) => values[f.key]?.trim()).map((f) => [f.key, f.type === 'datetime' ? (toRfc3339(values[f.key]) ?? values[f.key]) : values[f.key]]),
-    )
+    const v = Object.fromEntries(fields.filter((f) => values[f.key]?.trim()).map((f) => [f.key, values[f.key]]))
     if (Object.keys(v).length === 0) return onDone()
     setNotice(undefined)
     const sealed = fields.filter((f) => f.type === 'sealed' && f.key in v).map((f) => f.key)
@@ -185,8 +183,8 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
       : code && setupErrorText(m, code, lang, t, { fields: sealedNames }, code === state.error ? state.error_text : undefined)
   const note = at && label(state.note ?? at.step.note ?? undefined, lang)
   const last = !at || at.index === at.total - 1
-  // A field of a newer contract (a type or a seal this app does not know) is not drawn and nothing is sent.
-  if (!fields.every(fieldKnown)) return <UpdateNeeded />
+  // A field of a newer contract (a type or a seal this app does not know; a datetime is for forms only) is not drawn and nothing is sent.
+  if (!fields.every(setupFieldKnown)) return <UpdateNeeded />
   return (
     <form
       id="setup-form"

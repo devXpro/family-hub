@@ -383,6 +383,15 @@ describe('the form sheet', () => {
     expect(field('Login')).toHaveValue('alice')
   })
 
+  it('a module that will not open the form (422 on GET): its sentence, no form, nothing to send', async () => {
+    const h = hub({ get: () => json({ error: 'form_refused', message: 'This note no longer exists.', field: 'text' }, 422) })
+    sheet()
+    expect(await screen.findByText('This note no longer exists.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Site')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull()
+    expect(h.posts).toHaveLength(0)
+  })
+
   it('says why the form did not load, with a retry', async () => {
     const user = userEvent.setup()
     const h = hub({ get: (n) => (n === 1 ? json({ error: 'upstream', message: 'down' }, 502) : json(formDef())) })

@@ -79,6 +79,8 @@ function FormBody({
   onGone: () => void
 }) {
   const { t } = useTranslation()
+  // The module will not open the form now (422 form_refused, also on GET): its own sentence, and no form.
+  if (isApiError(query.error, 'form_refused')) return <ErrorState compact text={query.error.message} onRetry={() => void query.refetch()} />
   if (query.error) return <ErrorState compact text={errorText(query.error, t)} onRetry={() => void query.refetch()} />
   if (!query.data) {
     return (

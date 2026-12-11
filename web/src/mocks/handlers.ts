@@ -8,8 +8,8 @@ import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
-import { personalPut, sealedForm, sealingKey, signOut } from './personal'
-import { choresAction, choresDocument } from './chores'
+import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
+import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
 
 // ---------------------------------------------------------------- state
 
@@ -926,6 +926,69 @@ export const handlers = [
     const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
     save()
     return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(out.result)
+  }),
+
+  // ------------------------------------------------ module forms (docs/CONTRACT.md "Forms", DESIGN.md §8.9)
+  http.get('/api/account/modules/:id/forms/:form', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    const q = new URL(request.url).searchParams
+    const def = m.id === 'chores' && db.chores && choresForm(db.chores, q.get('lang') ?? 'en', String(params.form), { section: q.get('section') ?? '', row: q.get('row') ?? '', action: q.get('action') ?? '' })
+    if (!def) return fail(404, 'not_found', 'no such form')
+    // The module's key goes with a form that has a sealed field.
+    const key = def.fields?.some((f) => f.type === 'sealed') ? await sealingKey() : undefined
+    return HttpResponse.json({ ...def, ...(key && { key: { kid: key.kid, alg: 'RSA-OAEP-256', spki: key.spki } }) })
+  }),
+
+  http.post('/api/account/modules/:id/forms/:form', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    const b = await body<{ values?: Record<string, string>; section?: string; row?: string; action?: string }>(request)
+    const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
+    const opener = { section: b.section ?? '', row: b.row ?? '', action: b.action ?? '' }
+    const form = String(params.form)
+    const def = m.id === 'chores' && db.chores && choresForm(db.chores, lang, form, opener)
+    if (!def || !db.chores?.forms) return fail(404, 'not_found', 'no such form')
+    // The hub's own checks: the form's keys only, 4 KiB at most, and a sealed field takes "" or a sealed value, never a plaintext.
+    const values = b.values ?? {}
+    const keys = (def.fields ?? []).map((f) => f.key)
+    for (const [k, val] of Object.entries(values)) {
+      const f = def.fields?.find((x) => x.key === k)
+      if (!f || typeof val !== 'string' || val.length > 4096) return fail(400, 'invalid', 'check what you entered')
+      if (f.type === 'sealed' && !sealedForm(val)) return fail(400, 'invalid', `the value of ${k} must be sealed in the browser`)
+      if (f.type === 'datetime' && val !== '' && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2}|Z)$/.test(val)) return fail(400, 'invalid', 'check what you entered')
+    }
+    if (!Object.keys(values).every((k) => keys.includes(k))) return fail(400, 'invalid', 'check what you entered')
+    // The module replaces its key once when the title is "expire": a value sealed to the old key is key_expired.
+    const sealedField = def.fields?.find((f) => f.type === 'sealed')
+    if (values.title?.trim() === 'expire' && !db.chores.forms.expired) {
+      db.chores.forms.expired = true
+      rotateKey()
+      save()
+    }
+    let code = false
+    for (const f of def.fields ?? []) {
+      if (f.type !== 'sealed' || !values[f.key]) continue
+      const opened = await openForm(values[f.key], { module: m.id, account: v.account, person: v.id, form, field: f.key })
+      if ('error' in opened) {
+        if (opened.error === 'refused') return fail(400, 'invalid', 'check what you entered')
+        return fail(422, 'form_refused', 'The form expired. Send it again.', { field: sealedField?.key, code: 'key_expired' })
+      }
+      code = opened.plain.length > 0
+    }
+    const out = choresFormSend(db.chores, lang, form, opener, values, code)
+    save()
+    return out.refused ? fail(422, 'form_refused', out.refused.message, { ...(out.refused.field && { field: out.refused.field }), ...(out.refused.code && { code: out.refused.code }) }) : HttpResponse.json(out.result)
   }),
 
   // ------------------------------------------------ the viewer's tab bar (docs/CONTRACT.md "Tabs", PLAN §9)

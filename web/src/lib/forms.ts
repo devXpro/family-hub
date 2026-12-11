@@ -3,10 +3,10 @@
 // same rule, so it lives here for both.
 
 import type { TabActionResult } from './tabs'
-import type { Label, SealKey, SetupFieldType } from './types'
+import type { Label, SealKey } from './types'
 
 /** The field types this app draws. A form or setup step with another one (a newer contract) is not drawn at all. */
-export const KNOWN_FIELD_TYPES: readonly SetupFieldType[] = ['text', 'secret', 'sealed', 'datetime']
+export const KNOWN_FIELD_TYPES: readonly string[] = ['text', 'secret', 'sealed', 'datetime']
 
 /** The `seal` values this app understands: absent or "module" (sealed to the module's key). */
 const KNOWN_SEALS = ['', 'module']
@@ -17,8 +17,11 @@ const KNOWN_SEALS = ['', 'module']
  * wrong place, or send it in the clear.
  */
 export function fieldKnown(f: { type: string; seal?: string }): boolean {
-  return (KNOWN_FIELD_TYPES as readonly string[]).includes(f.type) && KNOWN_SEALS.includes(f.seal ?? '')
+  return KNOWN_FIELD_TYPES.includes(f.type) && KNOWN_SEALS.includes(f.seal ?? '')
 }
+
+/** setupFieldKnown: a setup field is a form field that is not a `datetime`, which the contract allows in forms only. */
+export const setupFieldKnown = (f: { type: string; seal?: string }): boolean => f.type !== 'datetime' && fieldKnown(f)
 
 /** One field of a form, as GET /api/account/modules/{id}/forms/{form} sends it. */
 export interface FormField {

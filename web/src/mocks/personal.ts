@@ -123,3 +123,24 @@ export async function personalPut(p: MPersonal, setup: ManifestSetupField[], val
   // Signed in: the code is used up, and the password was never kept.
   Object.assign(p, { set: { login: true }, step: undefined, configured: true })
 }
+
+/**
+ * openForm is sealed.OpenForm: a sealed field of a module form, opened with the module's key under the form label of
+ * CONTRACT.md (fh-sealed-form/v1|module|account|person|form|field|kid). A value sealed to another key is key_expired;
+ * one that does not open (another module, account, person, form or field, or sealed for setup) is refused.
+ */
+export async function openForm(
+  value: string,
+  at: { module: string; account: string; person: string; form: string; field: string },
+): Promise<{ plain: string } | { error: 'key_expired' | 'refused' }> {
+  const v = parseSealed(value)
+  if (!v) return { error: 'refused' }
+  const key = await sealingKey()
+  if (v.kid !== key.kid) return { error: 'key_expired' }
+  const label = new TextEncoder().encode(['fh-sealed-form/v1', at.module, at.account, at.person, at.form, at.field, v.kid].join('|'))
+  try {
+    return { plain: new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP', label }, key.pair.privateKey, v.ciphertext)) }
+  } catch {
+    return { error: 'refused' }
+  }
+}
