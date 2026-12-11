@@ -349,7 +349,7 @@ struct ModuleFormTests {
 
     @Test(arguments: [
         FormField(key: "color", label: LocalizedText(["en": "Colour"]), type: .other("color")),
-        FormField(key: "pin", label: LocalizedText(["en": "PIN"]), type: .sealed, seal: "device"),
+        FormField(key: "pin", label: LocalizedText(["en": "PIN"]), type: .sealed, seal: "elsewhere"),
     ])
     func aFieldOfANewerContractIsNotDrawnAndNothingIsSent(field: FormField) async throws {
         let (fake, scripted) = scripted()
