@@ -41,10 +41,20 @@ export function FieldInput({ field, value, onChange, ...props }: FieldInputProps
 /** UpdateNeeded takes the place of a form or setup step this app cannot draw (a field of a newer contract). */
 export function UpdateNeeded() {
   const { t } = useTranslation()
+  return <Notice text={t('form.update_needed')} />
+}
+
+/** DeviceOnly takes the place of a form with a field sealed to the person's own iPhone, which only the app can fill. */
+export function DeviceOnly() {
+  const { t } = useTranslation()
+  return <Notice text={t('form.device_only')} />
+}
+
+function Notice({ text }: { text: string }) {
   return (
     <div role="alert" className="flex gap-3 rounded-lg bg-fill p-3.5">
       <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
-      <p className="type-subheadline">{t('form.update_needed')}</p>
+      <p className="type-subheadline">{text}</p>
     </div>
   )
 }

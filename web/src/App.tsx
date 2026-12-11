@@ -1,14 +1,16 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { InstallModule, ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from '@/features/connect/slots'
+import { ConfirmsSection } from '@/features/confirms/ConfirmsSection'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
 import { readAppLinks } from '@/lib/applinks'
-import { qk, useAlerts } from '@/lib/queries'
+import { openConfirms } from '@/lib/confirms'
+import { qk, useAlerts, useConfirms } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
 import { registerTabLabels, tabDefs } from '@/lib/tabs'
@@ -44,6 +46,7 @@ const routes: RouteObject[] = [
   // The same screen for a module that is not in the tab bar: reached from its service card, under "Services".
   lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
+  lazyPage('account/confirmations', { page: 'account/confirmations', tab: 'account', depth: 1 }, async () => (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage),
   admin('admin', 'AdminHome', { page: 'admin', tab: 'admin', depth: 0 }),
   admin('admin/deploy', 'AdminDeploy', { page: 'admin/deploy', tab: 'admin', depth: 1 }),
   admin('admin/modules/:id', 'AdminModule', { page: 'admin/module', tab: 'admin', depth: 1 }),
@@ -75,10 +78,24 @@ export const connect: ConnectSlots = {
   collapsibleConnect: true,
 }
 
-/** useBadges marks "Services" when a service needs the owner or is unwell, and "Admin" when a module failed or an
- * admin alert is active. A personal setup has no family-wide "configured": such a service marks it only when down. */
+/** AccountSections are the hub's own sections of "Family": the confirmations that wait (only while there are any), then
+ * "Notifications and calls". */
+function AccountSections() {
+  return (
+    <>
+      <ConfirmsSection />
+      <NotifySection />
+    </>
+  )
+}
+
+/** useBadges marks "Services" when a service needs the owner or is unwell, "Admin" when a module failed or an
+ * admin alert is active, and "Family" while a confirmation waits for the viewer's answer. A personal setup has no
+ * family-wide "configured": such a service marks it only when down. */
 function useBadges(me: Me) {
   const account = useAccount<FHAccount>()
+  const confirms = useConfirms()
+  const now = useNow(10_000)
   const modules = useQuery({
     queryKey: qk.adminModules,
     queryFn: async () => (await api.get<AdminModule[] | null>('/admin/modules')) ?? [],
@@ -91,6 +108,7 @@ function useBadges(me: Me) {
       (m) => m.enabled && (isPersonal(m) ? !m.healthy : (owner && !m.configured) || (m.configured && !m.healthy)),
     ),
     admin: adminBadge(modules.data, alerts.data),
+    account: openConfirms(confirms.data, now).length > 0,
   }
 }
 
@@ -114,7 +132,7 @@ export function App() {
       ResourceTile={ModuleTile}
       useBadges={useBadges}
       useTabs={useModuleTabs}
-      AccountSection={NotifySection}
+      AccountSection={AccountSections}
       connect={connect}
       setupDoneTo="/admin"
       {...(appLinks && { appLinks })}

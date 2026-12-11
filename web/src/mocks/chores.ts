@@ -109,6 +109,7 @@ export function choresDocument(c: MChores, lang: string): TabDocument {
       actions: [
         { id: 'add', title: w(lang, { pl: 'Dodaj', en: 'Add' }), form: 'new_chore' },
         { id: 'clear', title: w(lang, { pl: 'Wyczyść gotowe', en: 'Clear done' }) },
+        { id: 'code', title: w(lang, { pl: 'Kod do drzwi', en: 'Door code' }), form: 'door_code' },
       ],
     }),
   }
@@ -166,6 +167,15 @@ function formDefs(lang: string, c: MChores, opener: FormOpener): Record<string, 
       title: t('Zmień nazwę', 'Rename'),
       fields: [{ key: 'title', label: t('Tytuł', 'Title'), type: 'text', required: true, value: rowTitle }],
       notice: w(lang, { pl: 'Zmiana dotyczy wszystkich urządzeń.', en: 'The change reaches every device.' }),
+    },
+    // A field sealed to the person's own iPhone: the web says so and sends nothing (the hub would refuse it anyway).
+    door_code: {
+      id: 'door_code',
+      title: t('Kod do drzwi', 'Door code'),
+      fields: [
+        { key: 'label', label: t('Nazwa', 'Name'), type: 'text', required: true },
+        { key: 'code', label: t('Kod', 'Code'), type: 'sealed', required: true, seal: 'device' },
+      ],
     },
     // A field type this client has never heard of: it must say "Update needed" and send nothing.
     future: {

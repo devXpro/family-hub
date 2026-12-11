@@ -940,8 +940,8 @@ export const handlers = [
     const q = new URL(request.url).searchParams
     const def = m.id === 'chores' && db.chores && choresForm(db.chores, q.get('lang') ?? 'en', String(params.form), { section: q.get('section') ?? '', row: q.get('row') ?? '', action: q.get('action') ?? '' })
     if (!def) return fail(404, 'not_found', 'no such form')
-    // The module's key goes with a form that has a sealed field.
-    const key = def.fields?.some((f) => f.type === 'sealed') ? await sealingKey() : undefined
+    // The module's key goes with a form that has a field sealed to the module (never one sealed to the device).
+    const key = def.fields?.some((f) => f.type === 'sealed' && f.seal !== 'device') ? await sealingKey() : undefined
     return HttpResponse.json({ ...def, ...(key && { key: { kid: key.kid, alg: 'RSA-OAEP-256', spki: key.spki } }) })
   }),
 
@@ -961,6 +961,8 @@ export const handlers = [
     if (!def || !db.chores?.forms) return fail(404, 'not_found', 'no such form')
     // The hub's own checks: the form's keys only, 4 KiB at most, and a sealed field takes "" or a sealed value, never a plaintext.
     const values = b.values ?? {}
+    // The hub takes no value of a field sealed to the device from the web: its key never travels in `values`, and there is no bundle.
+    if ((def.fields ?? []).some((f) => f.seal === 'device') || (b as { bundle?: string }).bundle) return fail(400, 'invalid', 'this hub does not take values sealed to the device from the web')
     const keys = (def.fields ?? []).map((f) => f.key)
     for (const [k, val] of Object.entries(values)) {
       const f = def.fields?.find((x) => x.key === k)
@@ -989,6 +991,40 @@ export const handlers = [
     const out = choresFormSend(db.chores, lang, form, opener, values, code)
     save()
     return out.refused ? fail(422, 'form_refused', out.refused.message, { ...(out.refused.field && { field: out.refused.field }), ...(out.refused.code && { code: out.refused.code }) }) : HttpResponse.json(out.result)
+  }),
+
+  // ------------------------------------------------ confirmations (docs/PUSH.md "Confirmations", session routes)
+  http.get('/api/me/confirms', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    if (!db.confirms) return fail(404, 'not_found', 'not found')
+    const now = Date.now()
+    const mine = db.confirms.filter((c) => c.person === db.session && !c.decided && new Date(c.expires_at).getTime() > now)
+    // Newest first; the hub's own fields only.
+    const list = mine
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map(({ person: _person, decided: _decided, ...c }) => c)
+    return HttpResponse.json({ confirms: list.length > 0 ? list : null })
+  }),
+
+  http.post('/api/me/confirms/:id', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const c = db.confirms?.find((x) => x.id === params.id && x.person === db.session)
+    if (!c) return fail(404, 'not_found', 'no such confirmation')
+    const { decision } = await body<{ decision?: string }>(request)
+    if (decision !== 'approved' && decision !== 'denied') return fail(400, 'invalid', 'check what you entered')
+    // The hub's order: a phone-only one is refused first, then the step-up of an approval, then what became of it.
+    if (decision === 'approved' && !c.web) return fail(403, 'device_required', 'approve this on your iPhone')
+    if (decision === 'approved' && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'this needs a fresh passkey')
+    if (c.decided) return fail(409, 'decided', 'already decided', { state: c.decided.decision })
+    if (new Date(c.expires_at).getTime() <= Date.now()) return fail(410, 'expired', 'this confirmation has expired')
+    c.decided = { decision, via: decision === 'approved' ? 'passkey' : 'session' }
+    audit(`confirm.${decision}`, { target: c.id })
+    save()
+    return noContent()
   }),
 
   // ------------------------------------------------ the viewer's tab bar (docs/CONTRACT.md "Tabs", PLAN §9)

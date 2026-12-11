@@ -18,8 +18,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, Info } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
-import { formReady, formsPath, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
+import { DeviceOnly, FieldInput, UpdateNeeded } from '@/components/ui/field-input'
+import { formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
 import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
 
@@ -109,7 +109,10 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   const [tooLong, setTooLong] = useState<string[]>([])
   const nameOf = (f: FormField) => label(f.label, lang) || f.key
 
-  if (!formReady(fields)) return <UpdateNeeded />
+  // Not for the web: a field of a newer contract, or one sealed to the person's iPhone. Nothing is drawn or sent.
+  const verdict = formVerdict(fields)
+  if (verdict === 'update') return <UpdateNeeded />
+  if (verdict === 'device') return <DeviceOnly />
 
   const ready = fields.every((f) => !f.required || values[f.key]?.trim())
 

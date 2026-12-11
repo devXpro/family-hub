@@ -4,6 +4,7 @@
 
 import { api, qk as gatekeeperKeys, seg } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
+import type { ConfirmList } from './confirms'
 import { jobDone } from './status'
 import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
@@ -24,6 +25,7 @@ export const qk = {
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
   icons: ['icons'] as const,
   notify: ['me', 'notify'] as const,
+  confirms: ['me', 'confirms'] as const,
   tab: (id: string) => ['tab', id] as const,
   /** one open form: the same form read again is a fresh one (its key, its prefill), never kept */
   form: (id: string, form: string, opener: FormOpener, lang: string) => ['form', id, form, opener.section, opener.row, opener.action, lang] as const,
@@ -103,6 +105,21 @@ export function usePlan(repo: string, ref: string, enabled: boolean) {
 /** useNotify is the viewer's switches and devices (GET /api/me/notify); it also says whether the hub can send pushes. */
 export function useNotify() {
   return useQuery({ queryKey: qk.notify, queryFn: () => api.get<NotifyState>('/me/notify') })
+}
+
+/**
+ * useConfirms is the viewer's open confirmations (GET /api/me/confirms), read again every 15 s while the page is on
+ * screen: they live for minutes. A hub older than the route answers 404, which reads as "none" (no retry, no row).
+ */
+export function useConfirms(enabled = true) {
+  return useQuery({
+    queryKey: qk.confirms,
+    queryFn: () => api.get<ConfirmList>('/me/confirms'),
+    enabled,
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 15_000,
+  })
 }
 
 /**

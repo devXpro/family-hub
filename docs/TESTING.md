@@ -324,6 +324,12 @@ npx --prefix web playwright install chromium
   module opens under the form label, a refusal at its field, a replaced key answered with one more POST, a row's "Edit"
   with the module's prefill and notice, a document action posted with an empty section and row, a form of an unknown
   field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
+- **Playwright confirmations** (`web/tests/confirms.spec.ts`, scenario `confirms`, the same project and CSP): the dot on "Family"
+  and the row with the number of open questions (and neither on a hub without them), each question's service, title,
+  lines, code, expiry and receiver, Bob's question never shown to Alice, a phone-only question with no Approve and its
+  sentence, Deny with the session only, Approve through the passkey step-up (and a cancelled one leaving the question
+  open), the empty list and the dot going, the key fingerprints on the devices page, axe on all three pages in both
+  themes. `web/tests/forms.spec.ts` also opens a form with a field sealed to the iPhone: the sentence, no input, no POST.
 - **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,

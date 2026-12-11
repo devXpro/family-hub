@@ -2,6 +2,7 @@
 // in sessionStorage: a test walks setup → consent → connect → admin across reloads in one tab.
 
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
+import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
 import type { Manifest, ModuleState } from '@/lib/types'
 
@@ -24,6 +25,7 @@ export const SCENARIOS = [
   'tabs-unpinned',
   'tabs-old-hub',
   'tabs-forms',
+  'confirms',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -191,6 +193,12 @@ export interface MChores {
   forms?: MChoreForms
 }
 
+/** MConfirm is a confirmation of the mock hub: what the module asked, whose it is, and how it was decided (if it was). */
+export interface MConfirm extends Confirm {
+  person: string
+  decided?: { decision: 'approved' | 'denied'; via: 'passkey' | 'session' }
+}
+
 /** MNotify is the push side of the mock hub: whether it can send, the viewer's devices and switches, and their tests. */
 export interface MNotify {
   push: boolean
@@ -229,6 +237,8 @@ export interface MockState {
   watched: string[]
   /** pushes and calls; without it the hub cannot send (the scenarios that have no app) */
   notify?: MNotify
+  /** the open confirmations (the scenario "confirms"); without it the hub has no such route (an old hub) */
+  confirms?: MConfirm[]
   /** the chores module's tab: what was done to its rows */
   chores?: MChores
   /** the viewer's "Show in tab bar" pins by module id; without it the hub knows no pins and sends none (an old hub) */
@@ -623,7 +633,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     case 'tabs-member':
     case 'tabs-unpinned':
     case 'tabs-old-hub':
-    case 'tabs-forms': {
+    case 'tabs-forms':
+    case 'confirms': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
         id: 'chores',
@@ -642,7 +653,16 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.notify = {
         push: true,
         devices: [
-          { id: 'dev_iphone_0123456789', platform: 'ios', name: 'iPhone', ring: true, alerts: true, created_at: ago(9 * D), last_used_at: ago(20 * 60_000) },
+          {
+            id: 'dev_iphone_0123456789',
+            platform: 'ios',
+            name: 'iPhone',
+            ring: true,
+            alerts: true,
+            created_at: ago(9 * D),
+            last_used_at: ago(20 * 60_000),
+            ...(scenario === 'confirms' && { keys: { sign: 'YWKM KTLR HZN7 PWC2', agree: 'B3DF 6SAX B3X2 OPHT', set_at: ago(2 * D) } }),
+          },
           { id: 'dev_watch_0123456789a', platform: 'watchos', name: 'Apple Watch', ring: true, alerts: false, created_at: ago(9 * D), last_used_at: ago(3 * H) },
         ],
         switches: {},
@@ -651,6 +671,37 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       // The tab is pinned, except in "tabs-unpinned" (a pin never set is off); "tabs-old-hub" has no pins at all.
       if (scenario !== 'tabs-old-hub') s.pins = scenario === 'tabs-unpinned' ? {} : { chores: true }
       if (scenario === 'tabs-member') s.session = 'per_bob'
+      if (scenario === 'confirms') {
+        // Three questions of the chores module for Alice (the viewer): one the web may approve, one that needs the phone, one
+        // that names a receiver; and one of Bob's, which she never sees.
+        const open = (id: string, over: Partial<MConfirm>): MConfirm => ({
+          id,
+          module: 'chores',
+          module_name: 'Chores',
+          title: 'Hand over the chores?',
+          lines: [],
+          requires: 'any',
+          created_at: ago(30_000),
+          expires_at: ahead(5 * 60_000),
+          web: true,
+          person: 'per_alice',
+          ...over,
+        })
+        s.confirms = [
+          open('ntf_web', { title: 'Hand over the chores?', lines: ['To: Bob', 'Until: Sunday'], code: '4821' }),
+          open('ntf_phone', { title: 'Show the door code?', lines: ['Door: Front'], requires: 'device', web: false, code: 'K7QX', created_at: ago(20_000), expires_at: ahead(4 * 60_000) }),
+          open('ntf_receiver', {
+            title: 'Log in to example.com?',
+            lines: ['Site: https://login.example.com'],
+            requires: 'device',
+            web: false,
+            created_at: ago(10_000),
+            expires_at: ahead(2 * 60_000),
+            receiver: { name: 'Mac (Agent)', fingerprint: 'YWKM KTLR HZN7 PWC2' },
+          }),
+          open('ntf_bob', { title: 'Secret of Bob', person: 'per_bob' }),
+        ]
+      }
       break
     }
   }
