@@ -47,9 +47,12 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
     /// `sign`'s signature over `keysStatement`; nil until Face ID made it.
     public var proof: Data?
     public let createdAt: Date
+    /// The system's hash of the enrolled faces when the keys were proven (`LAContext.domainState.biometry`); nil for
+    /// software keys. Another hash at an unlock is the one sure sign that the keys are gone for good.
+    public var biometry: Data?
 
     enum CodingKeys: String, CodingKey {
-        case origin, kind, proof
+        case origin, kind, proof, biometry
         case deviceID = "device_id"
         case signBlob = "sign_blob"
         case agreeBlob = "agree_blob"
@@ -86,6 +89,13 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
     public var signFingerprint: String { ConfirmFormat.fingerprint(signPublic) }
     public var agreeFingerprint: String { ConfirmFormat.fingerprint(agreePublic) }
 
+    /// Face ID was enrolled again since the keys were proven: `current` is a hash, and not the one saved then. Keys
+    /// of `biometryCurrentSet` never work again after that. Unknown either way (no hash) is not a change.
+    public func facesChanged(_ current: Data?) -> Bool {
+        guard let biometry, let current else { return false }
+        return biometry != current
+    }
+
     /// Never prints a blob.
     public var description: String {
         "DeviceKeyRecord(\(deviceID), \(origin), \(kind.rawValue), sign \(signKID), agree \(agreeKID), proof: \(proof != nil))"
@@ -96,13 +106,16 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
 public final class UnlockedDeviceKeys: Sendable {
     public let signPublic: Data
     public let agreePublic: Data
+    /// The enrolled faces' hash of this unlock's Face ID (`DeviceKeyRecord.biometry`); nil for software keys.
+    public let biometry: Data?
     private let signer: @Sendable (Data) throws -> Data
     private let opener: @Sendable (Data, Data) throws -> Data
 
-    init(signPublic: Data, agreePublic: Data, sign: @escaping @Sendable (Data) throws -> Data,
+    init(signPublic: Data, agreePublic: Data, biometry: Data? = nil, sign: @escaping @Sendable (Data) throws -> Data,
          open: @escaping @Sendable (Data, Data) throws -> Data) {
         self.signPublic = signPublic
         self.agreePublic = agreePublic
+        self.biometry = biometry
         self.signer = sign
         self.opener = open
     }
@@ -171,6 +184,9 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
         } catch {
             throw .failed
         }
+        // Face ID enrolled again since the keys were made: they never work again.
+        let faces = context.domainState.biometry.stateHash
+        guard !record.facesChanged(faces) else { throw .invalidated }
         let sign: SecureEnclave.P256.Signing.PrivateKey
         let agree: SecureEnclave.P256.KeyAgreement.PrivateKey
         do {
@@ -185,13 +201,14 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
               agree.publicKey.x963Representation == record.agreePublic
         else { throw .invalidated }
         return UnlockedDeviceKeys(
-            signPublic: record.signPublic, agreePublic: record.agreePublic,
+            signPublic: record.signPublic, agreePublic: record.agreePublic, biometry: faces,
             sign: { message in
                 do {
                     return try sign.signature(for: message).rawRepresentation
                 } catch {
-                    // The key's access control no longer holds: Face ID was enrolled again.
-                    throw DeviceKeyError.invalidated
+                    // The keys loaded with this Face ID and the faces are the ones they were made with: a failure
+                    // here is passing (the phone locked, say), not the keys gone. The person tries again.
+                    throw DeviceKeyError.failed
                 }
             },
             open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
@@ -369,6 +386,7 @@ public struct DeviceKeyring: Sendable {
         } catch {
             throw .failed
         }
+        record.biometry = keys.biometry
         try store.save(record)
         return record
     }

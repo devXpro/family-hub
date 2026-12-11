@@ -42,10 +42,10 @@ extension ScriptedHub {
         return try await base.notifySettings()
     }
 
-    func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+    func setNotify(moduleID: String, alert: Bool?, call: Bool?, confirm: Bool?) async throws {
         intercept("setNotify")
         try check("setNotify")
-        try await base.setNotify(moduleID: moduleID, alert: alert, call: call)
+        try await base.setNotify(moduleID: moduleID, alert: alert, call: call, confirm: confirm)
     }
 
     func tabPins() async throws -> [TabPin] {

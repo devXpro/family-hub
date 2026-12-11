@@ -472,10 +472,11 @@ public actor HubClient: HubAPI {
         try await call(NotifySettings.self, "GET", "/api/me/notify")
     }
 
-    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?, confirm: Bool?) async throws {
         var body: [String: Bool] = [:]
         if let alert { body["alert"] = alert }
         if let call { body["call"] = call }
+        if let confirm { body["confirm"] = confirm }
         try await perform("PUT", "/api/me/notify/\(Self.seg(moduleID))", body: body)
     }
 

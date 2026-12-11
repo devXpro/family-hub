@@ -167,6 +167,8 @@ struct PushTabsClientTests {
         #expect(String(decoding: body, as: UTF8.self) == #"{"alert":false}"#)
         try await c.setNotify(moduleID: "notes", alert: true, call: false)
         #expect(String(decoding: try #require(log.last).1, as: UTF8.self) == #"{"alert":true,"call":false}"#)
+        try await c.setNotify(moduleID: "notes", alert: nil, call: nil, confirm: false)
+        #expect(String(decoding: try #require(log.last).1, as: UTF8.self) == #"{"confirm":false}"#)
     }
 
     @Test func pushOffSettingsDecodeWithNothingInThem() throws {

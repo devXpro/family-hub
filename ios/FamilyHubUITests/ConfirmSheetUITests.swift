@@ -65,6 +65,24 @@ final class ConfirmSheetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Mac (Paseo)"].waitForNonExistence(timeout: 5))
     }
 
+    /// SR1 M3: another receiver of the same name is trusted for the module, so the trust step warns, lists it, and
+    /// makes neither button the filled default; the sheet names the module with its id.
+    func testANewReceiverNamedLikeATrustedOneIsWarnedAbout() throws {
+        let app = launch("twin")
+        XCTAssertTrue(app.staticTexts["Log in to example.com?"].waitForExistence(timeout: 15))
+        let from = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· school")).firstMatch
+        XCTAssertTrue(from.exists, "the module's id after its name:\n\(app.debugDescription)")
+        app.buttons["confirm.approve"].tap()
+
+        XCTAssertTrue(app.staticTexts["Trust Mac (Paseo)?"].waitForExistence(timeout: 5))
+        let warning = app.descendants(matching: .any)["confirm.trust.warning.samename"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "the same-name warning:\n\(app.debugDescription)")
+        XCTAssertTrue(app.descendants(matching: .any)["confirm.trust.trusted"].exists, "the trusted one is listed")
+        shoot(app, "fxa-trust-twin")
+        app.buttons["confirm.distrust"].tap()
+        outcome(app, "Denied")
+    }
+
     func testDenyingEndsTheRequest() throws {
         let app = launch("plain")
         XCTAssertTrue(app.staticTexts["Send the message?"].waitForExistence(timeout: 15))

@@ -70,6 +70,13 @@ extension L {
                   comment: "Under a receiver on the confirmation sheet when this iPhone has never trusted it.")
         }
 
+        static var receiverUnknown: LocalizedStringResource {
+            .init("confirm.receiver.unknown",
+                  defaultValue: "This iPhone couldn't check whether you trust it. Approve to try again.",
+                  table: "Confirm",
+                  comment: "Under a receiver on the confirmation sheet when this iPhone could not read its list of trusted receivers.")
+        }
+
         static func receiverPinned(_ date: String) -> LocalizedStringResource {
             .init("confirm.receiver.pinned", defaultValue: "Trusted since \(date)", table: "Confirm",
                   comment: "Under a receiver on the confirmation sheet. Placeholder: a date such as \"12 Dec 2026\".")
@@ -121,6 +128,38 @@ extension L {
                   defaultValue: "Compare this fingerprint with the one the receiver shows. Trust it only if they match. This iPhone will then send to it only while its key stays the same.",
                   table: "Confirm",
                   comment: "Explanation in the trust step for a new receiver.")
+        }
+
+        static var trustSameNameTitle: LocalizedStringResource {
+            .init("confirm.trust.samename.title", defaultValue: "You already trust a receiver with this name",
+                  table: "Confirm",
+                  comment: "Loud warning in the trust step: a receiver the person trusts for this service has the same name as the new one, so the new one may be posing as it.")
+        }
+
+        static func trustSameNameText(module: String, name: String, date: String,
+                                      fingerprint: String) -> LocalizedStringResource {
+            .init("confirm.trust.samename.text",
+                  defaultValue: "\(module) already sends to \(name), which you trusted on \(date) with fingerprint \(fingerprint). This is a different receiver with another key.",
+                  table: "Confirm",
+                  comment: "Under the same-name warning in the trust step. Placeholders: the service's name (e.g. \"Vault\"), the trusted receiver's name (e.g. \"Mac (Paseo)\"), a date such as \"3 Dec 2026\", and a fingerprint such as \"YWKM KTLR HZN7 PWC2\".")
+        }
+
+        static func trustAnotherTitle(_ module: String) -> LocalizedStringResource {
+            .init("confirm.trust.another.title", defaultValue: "\(module) already has a receiver you trust",
+                  table: "Confirm",
+                  comment: "Warning in the trust step: the service asks to send to a new receiver while the person already trusts another one for it. Placeholder: the service's name, e.g. \"Vault\".")
+        }
+
+        static var trustRepair: LocalizedStringResource {
+            .init("confirm.trust.repair",
+                  defaultValue: "A receiver that was set up again gets a new key and has to be trusted again. If you didn't just set one up yourself, someone may be trying to get your data: tap Don't Trust.",
+                  table: "Confirm",
+                  comment: "In the trust step's warning: why a new receiver can be expected (re-pairing), and what to do otherwise. «Don't Trust» is the button of the same step.")
+        }
+
+        static func trustTrusted(_ module: String) -> LocalizedStringResource {
+            .init("confirm.trust.trusted", defaultValue: "Already trusted for \(module)", table: "Confirm",
+                  comment: "Header above the receivers the person already trusts for this service, in the trust step of a new one. Placeholder: the service's name, e.g. \"Vault\".")
         }
 
         static var trust: LocalizedStringResource {
@@ -193,6 +232,13 @@ extension L {
                   defaultValue: "Face ID changed, so this iPhone's confirmation keys no longer work. Turn confirmations on again in Family → Notifications and calls.",
                   table: "Confirm",
                   comment: "The Secure Enclave keys became unusable (Face ID was enrolled again). «Family» is the tab, «Notifications and calls» its row.")
+        }
+
+        static var notSent: LocalizedStringResource {
+            .init("confirm.notsent",
+                  defaultValue: "Something went wrong on this iPhone, so nothing was sent. Your confirmation keys are kept. Try again.",
+                  table: "Confirm",
+                  comment: "After Face ID, this iPhone failed on its own (e.g. its storage was locked for a moment); nothing was sent and nothing was lost.")
         }
 
         static var otherDevice: LocalizedStringResource {
@@ -298,6 +344,11 @@ extension L {
             .init("confirm.settings.notregistered", defaultValue: "The hub didn't take this iPhone's keys. Try again later.",
                   table: "Confirm",
                   comment: "The keys were made but the hub does not list them for this iPhone.")
+        }
+
+        static var stepUpKeys: LocalizedStringResource {
+            .init("confirm.stepup.keys", defaultValue: "register this iPhone's confirmation keys", table: "Confirm",
+                  comment: "Completes «To …, confirm with Face ID» (the passkey step-up): the hub asks for it before it takes new confirmation keys for this iPhone. Lowercase.")
         }
 
         static var faceIDEnable: LocalizedStringResource {

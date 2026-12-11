@@ -21,6 +21,8 @@ struct ModuleFormSheet: View {
                     } else {
                         LoadingRows(count: 2)
                     }
+                } else if form.weakened != nil {
+                    WeakenedFormView()
                 } else if !form.isDrawable {
                     UpdateAppView()
                 } else if let gate = form.deviceGate, gate != .ready {
@@ -87,7 +89,8 @@ private struct ModuleFormFields: View {
             Section {
                 ForEach(form.fields) { field in
                     FieldRow(field: FieldSpec(key: field.key, label: form.label(field), type: field.type,
-                                              required: field.required, autocomplete: field.autocomplete),
+                                              required: field.required, autocomplete: field.autocomplete,
+                                              sealedToDevice: field.sealsToDevice),
                              value: binding(field.key), error: error(field), focus: $focus)
                 }
             }
@@ -172,6 +175,19 @@ private struct DeviceGateView: View {
             left = false
             Task { await form.load() }
         }
+    }
+}
+
+/// A form that no longer seals to this iPhone a field it once did (`ModuleFormModel.weakened`): nothing is drawn and
+/// nothing is sent.
+private struct WeakenedFormView: View {
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(L.Tabs.weakenedTitle) } icon: { Image(systemName: "lock.trianglebadge.exclamationmark") }
+        } description: {
+            Text(L.Tabs.weakenedText)
+        }
+        .accessibilityIdentifier("form.weakened")
     }
 }
 

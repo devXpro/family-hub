@@ -811,6 +811,96 @@
         }
       }
     },
+    "ios.tabs.form.sealed.device.hint" : {
+      "comment" : "Under a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُشفّر لهذا الـ iPhone: لا يمكن فتحه إلا على الـ iPhone الخاص بك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für dieses iPhone versiegelt: Nur dein iPhone kann es öffnen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sealed to this iPhone: only your iPhone can open it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sellado para este iPhone: solo tu iPhone puede abrirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scellé pour cet iPhone : seul votre iPhone peut l'ouvrir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigillato per questo iPhone: solo il tuo iPhone può aprirlo."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verzegeld voor deze iPhone: alleen jouw iPhone kan het openen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapieczętowane dla tego iPhone'a: tylko Twój iPhone może to otworzyć."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selado para este iPhone: só o seu iPhone pode abri-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запечатано для этого iPhone: открыть может только ваш iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone için mühürlendi: yalnızca sizin iPhone'unuz açabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запечатано для цього iPhone: відкрити може лише ваш iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已为这部 iPhone 加密：只有您的 iPhone 能打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已為這部 iPhone 加密：只有你的 iPhone 能打開。"
+          }
+        }
+      }
+    },
     "ios.tabs.form.update.text" : {
       "comment" : "Under the title, instead of a service's form that this version of the app cannot show. Nothing was sent. Keep \"Family Hub\" and \"App Store\" as they are.",
       "extractionState" : "extracted_with_value",
@@ -987,6 +1077,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請更新 App"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.weakened.text" : {
+      "comment" : "Under the title. A field that only this iPhone could open would now go to the hub or the service; the app refuses the form. Nothing was sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّر هذا النموذج بطريقة قد تكشف كلمة مرورك، لذلك لم يُرسل شيء. تواصل مع من يدير المركز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Formular hat sich so geändert, dass dein Passwort offengelegt würde, daher wurde nichts gesendet. Wende dich an die Person, die den Hub betreibt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This form changed in a way that would expose your password, so nothing was sent. Contact whoever runs the hub."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulario cambió de una forma que expondría tu contraseña, así que no se envió nada. Contacta con quien administra el hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce formulaire a changé d'une manière qui exposerait votre mot de passe, rien n'a donc été envoyé. Contactez la personne qui gère le hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo modulo è cambiato in un modo che esporrebbe la tua password, quindi non è stato inviato nulla. Contatta chi gestisce l'hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit formulier is zo gewijzigd dat je wachtwoord zichtbaar zou worden, dus er is niets verzonden. Neem contact op met wie de hub beheert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten formularz zmienił się w sposób, który ujawniłby Twoje hasło, więc nic nie wysłano. Skontaktuj się z osobą, która zarządza hubem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulário mudou de um jeito que exporia sua senha, então nada foi enviado. Fale com quem administra o hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта форма изменилась так, что ваш пароль оказался бы раскрыт, поэтому ничего не отправлено. Свяжитесь с тем, кто управляет хабом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form parolanızı açığa çıkaracak şekilde değişti, bu yüzden hiçbir şey gönderilmedi. Hub'ı yöneten kişiyle iletişime geçin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця форма змінилася так, що ваш пароль було б розкрито, тому нічого не надіслано. Зв'яжіться з тим, хто керує хабом."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表单的更改会暴露您的密码，因此未发送任何内容。请联系中枢的管理者。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表單的變更會洩露你的密碼，因此未傳送任何內容。請聯絡中樞的管理者。"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.weakened.title" : {
+      "comment" : "Title shown instead of a service's form that no longer protects a password the way it did before on this iPhone. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّر هذا النموذج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Formular hat sich geändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This form changed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulario ha cambiado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce formulaire a changé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo modulo è cambiato"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit formulier is gewijzigd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten formularz się zmienił"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulário mudou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта форма изменилась"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form değişti"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця форма змінилася"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表单已更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表單已變更"
           }
         }
       }

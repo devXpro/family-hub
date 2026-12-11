@@ -21,7 +21,7 @@ struct ConfirmBanner: View {
                             .foregroundStyle(Color.accentColor)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L.Confirm.banner).font(.subheadline.weight(.semibold))
-                            Text(verbatim: "\(first.moduleName): \(first.title)")
+                            Text(verbatim: "\(ConfirmRequest.moduleLabel(first.moduleName, module: first.module)): \(first.title)")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
@@ -149,6 +149,7 @@ struct ConfirmSettingsSection: View {
                 model.showToast(L.Confirm.notRegistered, symbol: "exclamationmark.triangle.fill", haptic: .warning)
             }
         } catch DeviceKeyError.cancelled {
+        } catch is CancellationError {
         } catch {
             self.error = error
         }

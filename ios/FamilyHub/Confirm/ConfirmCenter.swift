@@ -112,13 +112,18 @@ final class ConfirmCenter {
     }
 
     /// Turns confirmations on for this iPhone on the hub, or makes new keys: one Face ID makes and proves them, and
-    /// the device is put again with them. Throws `DeviceKeyError` (cancelled: nothing changed).
+    /// the device is put again with them. A hub that takes new keys for this device only after a step-up (this app
+    /// signed in with another passkey than the device's: 403 `step_up_required`) gets one, then the put again. Throws
+    /// `DeviceKeyError` (cancelled: nothing changed), or the hub's refusal.
     func enable(_ hub: ActiveHub, registrar: PushRegistrar, target: PushRegistrar.Target) async throws {
         guard let entry = entry(for: hub) else { throw DeviceKeyError.unavailable }
         try await parts.keyring.enable(entry, hub: hub.origin.string, reason: String(localized: L.Confirm.faceIDEnable),
                                        now: now())
-        registrar.register(target)
-        await registrar.idle()
+        try await hub.call(stepUp: L.Confirm.stepUpKeys) { _ in
+            registrar.register(target)
+            await registrar.idle()
+            if let refused = registrar.refusals[entry.deviceID] { throw refused }
+        }
     }
 
     // MARK: Trusted receivers

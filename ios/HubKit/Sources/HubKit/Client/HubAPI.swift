@@ -131,9 +131,9 @@ public protocol HubAPI: Sendable {
     func testDevice(id: String, kind: NotifyKind) async throws -> String
     /// `GET /api/me/notify`: whether the hub sends pushes, the viewer's switches per module, and devices.
     func notifySettings() async throws -> NotifySettings
-    /// `PUT /api/me/notify/{module}`: one switch or both (nil leaves one as it is). A kind the module does not declare
-    /// is `invalid`.
-    func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws
+    /// `PUT /api/me/notify/{module}`: one switch or several (nil leaves one as it is). A kind the module does not
+    /// declare is `invalid`.
+    func setNotify(moduleID: String, alert: Bool?, call: Bool?, confirm: Bool?) async throws
 
     // MARK: Confirmations (docs/PUSH.md, "Confirmations")
 
@@ -244,8 +244,12 @@ extension HubAPI {
         throw HubError.notImplemented("testDevice")
     }
     public func notifySettings() async throws -> NotifySettings { throw HubError.notImplemented("notifySettings") }
-    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?, confirm: Bool?) async throws {
         throw HubError.notImplemented("setNotify")
+    }
+    /// The alert and call switches only.
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+        try await setNotify(moduleID: moduleID, alert: alert, call: call, confirm: nil)
     }
     public func pendingConfirms() async throws -> [PendingConfirm] { throw HubError.notImplemented("pendingConfirms") }
     public func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument {

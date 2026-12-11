@@ -59,6 +59,19 @@ public struct ConfirmRequest: Sendable, Hashable {
 
     /// The deadline of the answer's retries: `expires_at` + 15 s (the hub's grace).
     public var answerDeadline: Date { expires.addingTimeInterval(15) }
+
+    /// How the app names the module wherever a confirmation shows: `Vault · vault`.
+    public var moduleLabel: String { Self.moduleLabel(moduleName, module: module) }
+
+    /// The hub's name of a module followed by its id (docs/PUSH.md, "Confirmations"): a module picks its own name, even
+    /// another module's, never its id. A hub that names it so already (`… · id`) is taken as it is; a name that is
+    /// empty or the id itself gives the id alone.
+    public static func moduleLabel(_ name: String?, module: String) -> String {
+        let name = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !module.isEmpty else { return name }
+        guard !name.isEmpty, name != module else { return module }
+        return name.hasSuffix(" · " + module) ? name : name + " · " + module
+    }
 }
 
 /// Where a request's receiver stands with this phone.
@@ -73,6 +86,9 @@ public enum ReceiverStatus: Sendable, Hashable {
     case changed(pinned: String, offered: String)
     /// Its short-lived key is expired, too long-lived or not signed by its identity (`failed`/`receiver_key`).
     case badKey
+    /// This iPhone could not read its pins (a Keychain error): where the receiver stands is not known, so nothing is
+    /// approved until a read works. Never taken for "new".
+    case unknown
 }
 
 /// What an approval came to: the answer to send, and for `show` the opened values to show.
@@ -109,11 +125,23 @@ public struct ConfirmEngine: Sendable {
         guard let checked = try? ConfirmCrypto.checkReceiverKey(hub: r.hub, module: r.module, receiver, now: now())
         else { return .badKey }
         let offered = ConfirmFormat.fingerprint(checked.identity)
-        guard let pin = try? pins.pin(origin: r.ref.origin, module: r.module, receiver: receiver.id) else {
-            return .new(fingerprint: offered)
+        let pin: ReceiverPin?
+        do {
+            pin = try pins.pin(origin: r.ref.origin, module: r.module, receiver: receiver.id)
+        } catch {
+            return .unknown
         }
+        guard let pin else { return .new(fingerprint: offered) }
         guard pin.identity == receiver.identity else { return .changed(pinned: pin.fingerprint, offered: offered) }
         return .pinned(fingerprint: offered, since: pin.pinnedAt)
+    }
+
+    /// The receivers this iPhone already trusts for the request's module on its hub, other than the request's own,
+    /// by name: what the trust step of a new receiver lists. Throws when the pins cannot be read.
+    public func trusted(_ r: ConfirmRequest) throws -> [ReceiverPin] {
+        try pins.pins(origin: r.ref.origin)
+            .filter { $0.module == r.module && $0.receiver != r.receiver?.id }
+            .sorted { ($0.name, $0.receiver) < ($1.name, $1.receiver) }
     }
 
     /// A denial or failure that needs no Face ID: unsigned ("Deny", a receiver whose key or pin is refused).
@@ -126,8 +154,10 @@ public struct ConfirmEngine: Sendable {
     /// Step 3, after one Face ID (`keys`): checks the receiver's key and its pin (a new one is pinned when the person
     /// trusted it, `trust`; else the answer is `denied`/`untrusted`), opens the bundle for the item's account, person
     /// and form, checks `expect`, then seals the envelope for the receiver, or hands the values back for `show`; signs
-    /// the decision. Every refusal after Face ID is a signed `failed` with its reason. Throws only when the keys
-    /// themselves fail (`DeviceKeyError.invalidated`: Face ID was enrolled again).
+    /// the decision. Every refusal after Face ID is a signed `failed` with its reason. A new receiver is pinned only
+    /// once its bundle opened, held `expect` and was sealed for it. Throws, with nothing to send, when this iPhone
+    /// fails on its own: a pin it cannot read or save (`KeychainError`), or a signature it cannot make
+    /// (`DeviceKeyError`). None of these says the keys are gone: the person tries again.
     public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool) throws -> ConfirmApproval {
         let at = Self.millis(now())
         let deviceKey = ConfirmFormat.kid(keys.signPublic)
@@ -144,15 +174,16 @@ public struct ConfirmEngine: Sendable {
             return ConfirmApproval(answer: try signed(.approved), shown: nil)
         }
         var shortLived: Data?
+        var newPin: ReceiverPin?
         if let receiver = bundle.receiver {
             guard let checked = try? ConfirmCrypto.checkReceiverKey(hub: r.hub, module: r.module, receiver,
                                                                     now: now())
             else { return ConfirmApproval(answer: try signed(.failed, .receiverKey), shown: nil) }
-            switch (try? pins.pin(origin: r.ref.origin, module: r.module, receiver: receiver.id)) ?? nil {
+            switch try pins.pin(origin: r.ref.origin, module: r.module, receiver: receiver.id) {
             case nil:
                 guard trust else { return ConfirmApproval(answer: try signed(.denied, .untrusted), shown: nil) }
-                try pins.save(ReceiverPin(origin: r.ref.origin, module: r.module, receiver: receiver.id,
-                                          identity: receiver.identity, name: receiver.name, pinnedAt: now()))
+                newPin = ReceiverPin(origin: r.ref.origin, module: r.module, receiver: receiver.id,
+                                     identity: receiver.identity, name: receiver.name, pinnedAt: now())
             case let pin?:
                 guard pin.identity == receiver.identity else {
                     return ConfirmApproval(answer: try signed(.failed, .receiverChanged), shown: nil)
@@ -184,11 +215,16 @@ public struct ConfirmEngine: Sendable {
         } catch .tooLarge {
             return ConfirmApproval(answer: try signed(.failed, .tooLarge), shown: nil)
         } catch .signature {
-            throw DeviceKeyError.invalidated
+            // A signature this iPhone could not make: nothing is sent, and the keys stay (only a failed unlock says
+            // they are gone).
+            throw DeviceKeyError.failed
         } catch {
             return ConfirmApproval(answer: try signed(.failed, .open), shown: nil)
         }
-        return ConfirmApproval(answer: try signed(.approved, envelope: sealed), shown: nil)
+        let answer = try signed(.approved, envelope: sealed)
+        // Trusted only now that the values opened, matched and were sealed for it.
+        if let newPin { try pins.save(newPin) }
+        return ConfirmApproval(answer: answer, shown: nil)
     }
 
     /// Sends an answer, retried on 408, 429, 5xx and network errors (1 s, doubling, `Retry-After` up to 60 s) until

@@ -17,10 +17,13 @@ public enum PushEnvironment: String, Sendable, Hashable, Codable {
     case sandbox
 }
 
-/// A kind a module may notify with (its manifest's `notify`), and the kind of a test push.
+/// A kind a module may notify with (its manifest's `notify`), and the kind of a test push (`alert`, `call`).
 public enum NotifyKind: String, Sendable, Hashable, Codable, CaseIterable {
     case alert
     case call
+    /// Confirmations: a hub lists it among a module's kinds when the person may silence the module's confirmation
+    /// pushes (docs/PUSH.md, "Switches"); an older hub never does.
+    case confirm
 }
 
 /// A device of the viewer on this hub, as every device API answers it. Never carries a token, a key or the secret.
@@ -170,15 +173,20 @@ public struct NotifyModule: Sendable, Hashable, Codable, Identifiable {
     public var alert: Bool
     /// «Звонки»; meaningful only when `kinds` has `call`.
     public var call: Bool
+    /// The push of the module's confirmations; meaningful only when `kinds` has `confirm`. Off, the hub still takes
+    /// them (they wait in the app's list) but sends no push.
+    public var confirm: Bool
 
-    enum CodingKeys: String, CodingKey { case id, name, kinds, alert, call }
+    enum CodingKeys: String, CodingKey { case id, name, kinds, alert, call, confirm }
 
-    public init(id: String, name: String, kinds: [NotifyKind], alert: Bool = true, call: Bool = true) {
+    public init(id: String, name: String, kinds: [NotifyKind], alert: Bool = true, call: Bool = true,
+                confirm: Bool = true) {
         self.id = id
         self.name = name
         self.kinds = kinds
         self.alert = alert
         self.call = call
+        self.confirm = confirm
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +197,7 @@ public struct NotifyModule: Sendable, Hashable, Codable, Identifiable {
         kinds = try c.decodeList([String].self, forKey: .kinds).compactMap(NotifyKind.init(rawValue:))
         alert = try c.decodeIfPresent(Bool.self, forKey: .alert) ?? true
         call = try c.decodeIfPresent(Bool.self, forKey: .call) ?? true
+        confirm = try c.decodeIfPresent(Bool.self, forKey: .confirm) ?? true
     }
 
     /// The module declares `kind`.

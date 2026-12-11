@@ -320,22 +320,31 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   `com.devxpro.familyhub.device-keys`). «Notifications and calls» → «Confirmations» → «Confirm on This iPhone» makes
   them and their proof with one Face ID; `PushRegistrar` then sends them as `keys` with every put of this iPhone's
   entry to a hub whose discovery says `confirm` (an older hub would ignore them). The section shows the signing key's
-  fingerprint and «Make New Keys» (rotation: new keys replace both; bundles sealed to the old ones are lost). Keys the
-  Secure Enclave no longer accepts (Face ID enrolled again) are forgotten and the sheet says how to turn them on again.
-  Signing out of a hub or removing this iPhone there forgets its keys and its pins.
+  fingerprint and «Make New Keys» (rotation: new keys replace both; bundles sealed to the old ones are lost). A hub that
+  takes new keys for this device only after a passkey step-up (403 `step_up_required`: the app signed in with another
+  passkey than the device's) gets one, then the put again. Keys are forgotten only when they are gone for sure: the
+  enrolled faces' hash (`LAContext.domainState.biometry`, saved with the record) changed, or the key no longer loads;
+  then the sheet says how to turn them on again. Any other failure after Face ID (a pin the Keychain cannot read or
+  save, a signature that fails) sends nothing, keeps the keys and offers «Try Again». Signing out of a hub or removing
+  this iPhone there forgets its keys, its pins and its remembered device-sealed form fields.
 - **Simulators have no Secure Enclave.** `DeviceKeyProviders.platform` is the one place that picks the provider: the
   Secure Enclave, except in a DEBUG build on a simulator, where `SoftwareDeviceKeyProvider` stands in. That type is
   compiled only `#if DEBUG`, so a release build cannot make or use a software key, and a record names the kind that
   made it (`se` or `software`), so the Secure Enclave provider never uses a software record. Fake hubs and the tests
   use software keys behind a Face ID that says yes. The Secure Enclave and Face ID need a real iPhone.
-- **The push** (kind `confirm`): the Notification Service Extension shows its title, the hub's `module_name` as the
-  sender and "Code 4821. Tap to review." (`push.confirm.body`), time-sensitive. A tap (`PushCenter.openNotification`)
+- **The push** (kind `confirm`): the Notification Service Extension shows its title, the module's label as the sender
+  (`ConfirmRequest.moduleLabel`: the hub's `module_name`, which ends with the module's id, `Vault · vault`; the app adds
+  the id only for a hub that does not) and "Code 4821. Tap to review." (`push.confirm.body`), time-sensitive only when
+  the hub marked it `urgent` (the first 3 an hour per person and module). A tap (`PushCenter.openNotification`)
   opens the sheet on whichever saved hub it came from: the public routes need no session.
 - **The sheet** (`ConfirmSheetModel`, `ConfirmSheet`): fetched with the device's capability and checked against the
   push (hub, id, module); the hub's name of the module, the module's title and lines as plain text, the code large, a
   countdown; `expect` values; the receiver with its fingerprint and whether it is trusted. «Approve» asks one Face ID
   (`LAContext` evaluated once for both keys); a receiver seen for the first time first gets the step «Trust X?» with
-  its fingerprint (declined: `denied`/`untrusted`). A receiver pinned with another identity key, or whose short-lived
+  its fingerprint (declined: `denied`/`untrusted`). That step lists the receivers this iPhone already trusts for the
+  module and warns when the module already has one, loudest when one has the same name (no filled default button
+  then), and explains that a receiver set up again needs trusting again. A new receiver is pinned only after its
+  bundle opened, held `expect` and was sealed for it; a pin is added, never replaced. A receiver pinned with another identity key, or whose short-lived
   key fails, is refused at once, unsigned, and the sheet warns. After Face ID `ConfirmEngine` opens the bundle, checks
   `expect`, seals the signed envelope for the receiver (or, for `show`, shows the values for the item's seconds behind
   `privacySensitive`, hidden as soon as the app leaves the screen, and sends nothing but the decision), signs the
@@ -348,11 +357,17 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
+- **Per-module switch**: on a hub whose `GET /api/me/notify` lists `confirm` among a module's kinds, «Notifications and
+  calls» shows «Confirmation Requests» next to its other switches (`PUT /api/me/notify/{module}` `{"confirm": bool}`):
+  off, the hub sends no push for them, and they still wait in the banner.
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
   fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it
-  (see "Document actions and forms").
-- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|banner` (keys made, the fake module asks, the
-  sheet opens; `banner` waits in the banner), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
+  (see "Document actions and forms"). Such a field has its own hint ("Sealed to this iPhone: only your iPhone can
+  open it."). The first time a form shows one, the field is remembered per hub, module and form
+  (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of that form where the field is
+  gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and nothing is sent.
+- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|twin|banner` (keys made, the fake module asks, the
+  sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
 
 ## The watch
 

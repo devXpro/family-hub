@@ -1,8 +1,9 @@
 import HubKit
 import SwiftUI
 
-/// The confirmation sheet (docs/PUSH.md, "Confirmations", step 2): the hub's name of the module as the sender, the
-/// module's title and lines as plain text (never a link), the code large, a countdown; with a bundle its expected
+/// The confirmation sheet (docs/PUSH.md, "Confirmations", step 2): the hub's name of the module and its id as the
+/// sender (`ConfirmRequest.moduleLabel`), the module's title and lines as plain text (never a link), the code large, a
+/// countdown; with a bundle its expected
 /// values and its receiver (name, fingerprint, whether trusted and since when), or that the values will show here.
 /// «Approve» and «Deny», nothing that approves several at once. Every text of the module is drawn verbatim.
 struct ConfirmSheet: View {
@@ -45,8 +46,15 @@ struct ConfirmSheet: View {
         case .done(let outcome):
             OutcomeView(outcome: outcome, request: model.request, close: close)
         case .problem(let problem):
-            ProblemView(problem: problem, retry: problem == .loadFailed ? { Task { await model.load() } } : nil,
-                        close: close)
+            ProblemView(problem: problem, retry: retry(problem), close: close)
+        }
+    }
+
+    private func retry(_ problem: ConfirmSheetModel.Problem) -> (() -> Void)? {
+        switch problem {
+        case .loadFailed: { Task { await model.load() } }
+        case .notSent: { model.tryAgain() }
+        default: nil
         }
     }
 }
@@ -60,7 +68,7 @@ private struct RequestView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L.Confirm.from(request.moduleName))
+                    Text(L.Confirm.from(request.moduleLabel))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text(verbatim: request.item.title)
@@ -186,6 +194,8 @@ private struct ReceiverRow: View {
             Text(L.Confirm.changedTitle).foregroundStyle(Color.dangerText)
         case .badKey:
             Text(L.Confirm.badKey).foregroundStyle(Color.dangerText)
+        case .unknown:
+            Text(L.Confirm.receiverUnknown).foregroundStyle(Color.warningText)
         case .none:
             EmptyView()
         }
@@ -208,46 +218,145 @@ private struct Countdown: View {
 }
 
 /// The trust step for a receiver this iPhone has not seen: compare the fingerprint, then trust (and approve, one Face
-/// ID) or not (denied).
+/// ID) or not (denied). When the module already has trusted receivers they are listed, and the step warns: loudest
+/// when one of them has the same name, and then no button is the filled default.
 private struct TrustView: View {
     let model: ConfirmSheetModel
     let request: ConfirmRequest
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer(minLength: 0)
-            Image(systemName: "person.badge.shield.checkmark")
-                .font(.system(size: 52))
-                .foregroundStyle(Color.accentColor)
-            Text(L.Confirm.trustTitle(request.receiver?.name ?? ""))
-                .font(.title2.weight(.semibold))
-                .multilineTextAlignment(.center)
-            if case .new(let fingerprint) = model.status {
-                VStack(spacing: 4) {
-                    Text(L.Confirm.fingerprint).font(.footnote).foregroundStyle(.secondary)
-                    Text(verbatim: fingerprint)
-                        .font(.title3.monospaced().weight(.semibold))
-                        .accessibilityIdentifier("confirm.trust.fingerprint")
+        let warning = model.trustWarning
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: warning == nil ? "person.badge.shield.checkmark" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(warning == nil ? Color.accentColor : Color.dangerText)
+                Text(L.Confirm.trustTitle(request.receiver?.name ?? ""))
+                    .font(.title2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                if case .new(let fingerprint) = model.status {
+                    VStack(spacing: 4) {
+                        Text(L.Confirm.fingerprint).font(.footnote).foregroundStyle(.secondary)
+                        Text(verbatim: fingerprint)
+                            .font(.title3.monospaced().weight(.semibold))
+                            .accessibilityIdentifier("confirm.trust.fingerprint")
+                    }
                 }
+                if let warning { TrustWarningBox(warning: warning, module: request.moduleLabel) }
+                Text(L.Confirm.trustText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if !model.trusted.isEmpty { TrustedList(pins: model.trusted, module: request.moduleLabel) }
             }
-            Text(L.Confirm.trustText)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Spacer(minLength: 0)
-            Button { Task { await model.trust() } } label: {
-                Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid") }.frame(maxWidth: .infinity)
-            }
-            .accentFilledButton()
-            .accessibilityIdentifier("confirm.trust")
-            Button(role: .destructive) { Task { await model.distrust() } } label: {
-                Text(L.Confirm.distrust).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .accessibilityIdentifier("confirm.distrust")
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
+        .safeAreaInset(edge: .bottom) { buttons(warning: warning != nil) }
+    }
+
+    /// With a warning, «Don't Trust» comes first and neither button is the filled default.
+    private func buttons(warning: Bool) -> some View {
+        VStack(spacing: 10) {
+            if warning { distrust }
+            if warning {
+                trust.buttonStyle(.bordered).controlSize(.large)
+            } else {
+                trust.accentFilledButton()
+            }
+            if !warning { distrust }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private var trust: some View {
+        Button { Task { await model.trust() } } label: {
+            Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid") }.frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("confirm.trust")
+    }
+
+    private var distrust: some View {
+        Button(role: .destructive) { Task { await model.distrust() } } label: {
+            Text(L.Confirm.distrust).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("confirm.distrust")
+    }
+}
+
+/// The trust step's warning: a trusted receiver of the module has the same name, or the module already has one; and
+/// what a receiver set up again looks like.
+private struct TrustWarningBox: View {
+    let warning: ConfirmSheetModel.TrustWarning
+    let module: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(title).font(.headline)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .foregroundStyle(Color.dangerText)
+            if case .sameName(let pin) = warning {
+                Text(L.Confirm.trustSameNameText(module: module, name: pin.name,
+                                                 date: pin.pinnedAt.formatted(date: .abbreviated, time: .omitted),
+                                                 fingerprint: pin.fingerprint))
+                    .font(.callout)
+            }
+            Text(L.Confirm.trustRepair).font(.callout)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.red.opacity(0.12)))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(warningID)
+    }
+
+    private var title: LocalizedStringResource {
+        switch warning {
+        case .sameName: L.Confirm.trustSameNameTitle
+        case .another: L.Confirm.trustAnotherTitle(module)
+        }
+    }
+
+    private var warningID: String {
+        switch warning {
+        case .sameName: "confirm.trust.warning.samename"
+        case .another: "confirm.trust.warning.another"
+        }
+    }
+}
+
+/// The receivers this iPhone already trusts for the module: name, fingerprint, since when.
+private struct TrustedList: View {
+    let pins: [ReceiverPin]
+    let module: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L.Confirm.trustTrusted(module)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(pins) { pin in
+                VStack(alignment: .leading, spacing: 2) {
+                    Label { Text(verbatim: pin.name).font(.subheadline.weight(.semibold)) } icon: {
+                        Image(systemName: "desktopcomputer")
+                    }
+                    Text(verbatim: pin.fingerprint).font(.footnote.monospaced())
+                    Text(L.Confirm.since(pin.pinnedAt.formatted(date: .abbreviated, time: .omitted)))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemBackground)))
+        .accessibilityIdentifier("confirm.trust.trusted")
     }
 }
 
@@ -360,14 +469,16 @@ private struct ProblemView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
-            Image(systemName: problem == .keysGone ? "faceid" : "wifi.exclamationmark")
+            Image(systemName: symbol)
                 .font(.system(size: 52))
                 .foregroundStyle(.orange)
             Text(text).font(.callout).multilineTextAlignment(.center)
+                .accessibilityIdentifier("confirm.problem")
             Spacer(minLength: 0)
             if let retry {
                 Button { retry() } label: { Text(L.Confirm.retry).frame(maxWidth: .infinity) }
                     .accentFilledButton()
+                    .accessibilityIdentifier("confirm.retry")
             }
             Button { close() } label: { Text(L.Confirm.close).frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered)
@@ -376,11 +487,20 @@ private struct ProblemView: View {
         .padding(24)
     }
 
+    private var symbol: String {
+        switch problem {
+        case .keysGone: "faceid"
+        case .notSent: "exclamationmark.lock"
+        default: "wifi.exclamationmark"
+        }
+    }
+
     private var text: LocalizedStringResource {
         switch problem {
         case .loadFailed: L.Confirm.loadFailed
         case .sendFailed: L.Confirm.sendFailed
         case .keysGone: L.Confirm.keysGone
+        case .notSent: L.Confirm.notSent
         }
     }
 }

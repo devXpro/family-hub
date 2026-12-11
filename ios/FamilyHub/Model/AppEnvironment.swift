@@ -157,7 +157,7 @@ struct AppEnvironment {
                             // The Secure Enclave; a DEBUG build on a simulator (which has none) uses software keys.
                             keyring: DeviceKeyring(store: KeychainDeviceKeyStore(),
                                                    provider: DeviceKeyProviders.platform(verifier: DeviceOwnerVerifier())),
-                            pins: KeychainReceiverPinStore(),
+                            pins: KeychainReceiverPinStore(), formSeals: KeychainFormSealPinStore(),
                             watchChannel: WatchSessionChannel.shared, seenTaps: PushConfig.seenStore(.taps),
                             seenCalls: PushConfig.seenStore(.calls)),
             snapshots: SnapshotStore.defaultDirectory().flatMap { directory in

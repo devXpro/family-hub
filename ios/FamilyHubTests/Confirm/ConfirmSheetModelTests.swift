@@ -50,7 +50,7 @@ struct ConfirmSheetModelTests {
     }
 
     /// Alice's app on a hub with confirmations, pushes allowed and registered; keys turned on unless `keys` is false.
-    static func make(keys: Bool = true) async throws -> ConfirmApp {
+    static func make(keys: Bool = true, pins: (any ReceiverPinStore)? = nil) async throws -> ConfirmApp {
         let clock = PushClock(Date(timeIntervalSince1970: 1_800_000_000))
         let hub = FakeHub(conditions: .init(confirm: true), stepUpFresh: true, origin: TestOrigins.main,
                           now: { clock.now })
@@ -62,6 +62,7 @@ struct ConfirmSheetModelTests {
         env.push.keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),
                                          provider: SoftwareDeviceKeyProvider(verifier: verifier))
         env.push.now = { clock.now }
+        if let pins { env.push.pins = pins }
         let model = AppModel(env: env)
         model.push.confirms.retry = CallRetry(now: { clock.now }, sleep: { _ in })
         model.push.confirms.showSleep = { _ in }
@@ -111,6 +112,7 @@ struct ConfirmSheetModelTests {
         guard case .new = sheet.status else { Issue.record("a new receiver: \(sheet.status)"); return }
         await sheet.approve()
         #expect(sheet.phase == .trusting)
+        #expect(sheet.trusted.isEmpty && sheet.trustWarning == nil, "the module's first receiver: no warning")
         #expect(app.verifier.count == 1, "no Face ID before the trust step")
         await sheet.trust()
         #expect(sheet.phase == .done(.sent("Mac (Paseo)")))
@@ -289,9 +291,129 @@ struct ConfirmSheetModelTests {
         let opened = try PushOpener(store: app.model.push.parts.store, bundle: PushConfig.appBundle).open(push.dictionary)
         let content = AlertContent(opened, words: AlertWords(testTitle: "", testBody: ""))
         #expect(content.title == "Send the message?")
-        #expect(content.subtitle == push.payload.moduleName)
+        #expect(content.subtitle == "\(push.payload.moduleName ?? "") · school", "the module's id after its name")
         #expect(content.body == "Code \(push.payload.code ?? "-"). Tap to review.")
-        #expect(content.timeSensitive && content.thread == "school")
+        #expect(content.timeSensitive && content.thread == "school", "the hub marked the first ones urgent")
         #expect(!content.body.contains("Bella"), "the lines never travel in the push")
+
+        // Past the hub's few time-sensitive ones of an hour, the phone does not break through Focus either.
+        var last: AlertContent?
+        for _ in 0..<3 {
+            let more = try #require(await app.hub.askConfirm(.plain))
+            try await app.hub.denyConfirm(id: more)
+            let p = try #require(await app.hub.sentPushes().last { $0.payload.id == more })
+            last = AlertContent(try PushOpener(store: app.model.push.parts.store, bundle: PushConfig.appBundle)
+                .open(p.dictionary), words: AlertWords(testTitle: "", testBody: ""))
+        }
+        #expect(last?.timeSensitive == false)
+    }
+
+    // MARK: Trust warnings (SR1 M3)
+
+    @Test func aNewReceiverNamedLikeATrustedOneIsWarnedAbout() async throws {
+        let app = try await Self.make()
+        let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
+        let twin = ReceiverPin(origin: app.hub.origin, module: "school", receiver: "rcv_mac_0",
+                               identity: ConfirmFormat.encode(stranger), name: "mac (paseo) ", pinnedAt: app.clock.now)
+        try app.model.push.parts.pins.save(twin)
+        try app.model.push.parts.pins.save(ReceiverPin(origin: app.hub.origin, module: "notes", receiver: "rcv_x",
+                                                       identity: "x", name: "Mac (Paseo)", pinnedAt: app.clock.now))
+        let sheet = try await app.ask(.login)
+        guard case .new = sheet.status else { Issue.record("new: \(sheet.status)"); return }
+        await sheet.approve()
+        #expect(sheet.phase == .trusting)
+        #expect(sheet.trusted.map(\.receiver) == ["rcv_mac_0"], "this module's receivers only")
+        #expect(sheet.trustWarning == .sameName(twin))
+        await sheet.distrust()
+        #expect(sheet.phase == .done(.denied))
+        #expect(await app.result(sheet)?.reason == "untrusted")
+    }
+
+    @Test func aModuleGettingAnotherReceiverWhileOneIsTrustedIsWarnedAbout() async throws {
+        let app = try await Self.make()
+        try app.model.push.parts.pins.save(ReceiverPin(origin: app.hub.origin, module: "school", receiver: "rcv_b",
+                                                       identity: "y", name: "Bella's Mac", pinnedAt: app.clock.now))
+        let sheet = try await app.ask(.login)
+        await sheet.approve()
+        #expect(sheet.trustWarning == .another)
+        await sheet.trust()
+        #expect(sheet.phase == .done(.sent("Mac (Paseo)")), "the person may still trust it")
+    }
+
+    @Test func namesAPersonReadsAsOneAreTheSame() {
+        #expect(ConfirmSheetModel.sameName("Mac (Paseo)", " mac (paseo)"))
+        #expect(ConfirmSheetModel.sameName("Café", "cafe"))
+        #expect(ConfirmSheetModel.sameName("Ｍac", "Mac"), "full-width")
+        #expect(!ConfirmSheetModel.sameName("Mac (Paseo)", "Mac (Work)"))
+    }
+
+    // MARK: This iPhone failing on its own (SR1 L4)
+
+    /// Pins whose reads or saves fail on demand, as a Keychain does while the phone locks.
+    final class FlakyPins: ReceiverPinStore, @unchecked Sendable {
+        private let lock = NSLock()
+        private var reads = false
+        private var saves = false
+        let inner = InMemoryReceiverPinStore()
+        func failReads(_ on: Bool) { lock.withLock { reads = on } }
+        func failSaves(_ on: Bool) { lock.withLock { saves = on } }
+
+        func pin(origin: HubOrigin, module: String, receiver: String) throws -> ReceiverPin? {
+            if lock.withLock({ reads }) { throw KeychainError(status: -25308) }
+            return try inner.pin(origin: origin, module: module, receiver: receiver)
+        }
+
+        func pins(origin: HubOrigin) throws -> [ReceiverPin] {
+            if lock.withLock({ reads }) { throw KeychainError(status: -25308) }
+            return try inner.pins(origin: origin)
+        }
+
+        func save(_ pin: ReceiverPin) throws {
+            if lock.withLock({ saves }) { throw KeychainError(status: -25308) }
+            try inner.save(pin)
+        }
+
+        func delete(origin: HubOrigin, module: String, receiver: String) throws {
+            try inner.delete(origin: origin, module: module, receiver: receiver)
+        }
+    }
+
+    @Test func aPinThatCannotBeSavedKeepsTheKeysAndSendsNothing() async throws {
+        let pins = FlakyPins()
+        let app = try await Self.make(pins: pins)
+        let record = try #require(app.center.record(for: app.active))
+        let sheet = try await app.ask(.login)
+        await sheet.approve()
+        pins.failSaves(true)
+        await sheet.trust()
+        #expect(sheet.phase == .problem(.notSent))
+        #expect(app.center.record(for: app.active) == record, "the keys stay")
+        #expect(await app.result(sheet)?.state == "open", "nothing was sent")
+        #expect(try pins.pins(origin: app.hub.origin).isEmpty, "nothing was trusted")
+
+        pins.failSaves(false)
+        sheet.tryAgain()
+        #expect(sheet.phase == .ready)
+        await sheet.approve()
+        await sheet.trust()
+        #expect(sheet.phase == .done(.sent("Mac (Paseo)")))
+    }
+
+    @Test func aPinThatCannotBeReadIsNeverTakenForANewReceiver() async throws {
+        let pins = FlakyPins()
+        let app = try await Self.make(pins: pins)
+        pins.failReads(true)
+        let sheet = try await app.ask(.login)
+        #expect(sheet.status == .unknown)
+        await sheet.approve()
+        #expect(sheet.phase == .problem(.notSent))
+        #expect(app.verifier.count == 1, "no Face ID, nothing sent")
+        #expect(await app.result(sheet)?.state == "open")
+
+        pins.failReads(false)
+        sheet.tryAgain()
+        await sheet.approve()
+        guard case .new = sheet.status else { Issue.record("new: \(sheet.status)"); return }
+        #expect(sheet.phase == .trusting)
     }
 }

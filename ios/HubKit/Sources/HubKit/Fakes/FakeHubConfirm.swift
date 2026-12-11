@@ -57,7 +57,14 @@ extension FakeHub {
         var reason = ""
         var signed = false
         var envelope: ConfirmEnvelope?
+        /// When the hub took it, and whether its push broke through Focus (the first 3 of an hour per person and
+        /// module, as the hub's `ConfirmUrgentPerHour`).
+        var taken = Date.distantPast
+        var urgent = false
     }
+
+    /// Confirmations per person and module in an hour that break through Focus (`contract.ConfirmUrgentPerHour`).
+    static let confirmUrgentPerHour = 3
 
     /// The made-up login the fake module's bundles hold (sealed to the phone's own key, as if the person had filled
     /// the module's form on it).
@@ -168,23 +175,30 @@ extension FakeHub {
         return deliver(item, to: targets, person: pid, module: m, expires: expires, t0: t0)
     }
 
-    /// The hub takes the module's item: a confirmation with a capability per target device and a time-sensitive push
-    /// to each. Nil without a target (`no_devices`).
+    /// The hub takes the module's item: a confirmation with a capability per target device and a push to each, unless
+    /// the person switched the module's confirmation pushes off (it still waits in the list). Nil without a target
+    /// (`no_devices`).
     private func deliver(_ item: ConfirmItem, to targets: [MDevice], person pid: String, module m: MModule,
                          expires: Date, t0: Date) -> String? {
         guard !targets.isEmpty else { return nil }
         let moduleID = m.id
+        let pushes = confirmPushOn(person: pid, module: moduleID)
+        let hour = t0.addingTimeInterval(-3600)
+        let urgentLately = db.push.confirms.filter {
+            $0.person == pid && $0.module == moduleID && $0.urgent && $0.taken > hour
+        }.count
         var c = MConfirm(id: newID("ntf"), person: pid, module: moduleID, moduleName: m.manifest.name, item: item,
-                         caps: [:], expires: expires)
+                         caps: [:], expires: expires, taken: t0, urgent: urgentLately < Self.confirmUrgentPerHour)
         for d in targets {
             let cap = WebAuthnWire.base64URL(PushDeviceEntry.randomBytes(32))
             c.caps[d.id] = cap
             let payload = PushPayload(hub: origin.string, kind: .confirm, id: c.id, module: moduleID,
-                                      moduleName: c.moduleName, title: item.title,
+                                      moduleName: c.moduleName, title: item.title, urgent: c.urgent,
                                       t0: Int64((t0.timeIntervalSince1970 * 1000).rounded(.down)),
                                       exp: Int64((expires.timeIntervalSince1970 * 1000).rounded(.down)), cap: cap,
                                       api: origin.string + "/" + PushPublicPath.base, code: item.code)
-            guard let sealed = try? PushSeal.seal(payload, key: d.sealKey, bundle: d.bundle, device: d.id) else { continue }
+            guard pushes,
+                  let sealed = try? PushSeal.seal(payload, key: d.sealKey, bundle: d.bundle, device: d.id) else { continue }
             db.push.pushes.append(FakePush(device: d.id, type: .alert, sealed: sealed, payload: payload))
         }
         db.push.confirms.append(c)
