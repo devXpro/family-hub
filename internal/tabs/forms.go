@@ -158,9 +158,10 @@ func (h *Handler) agreeKIDs(ctx context.Context, a core.AccountID, p core.Person
 // {"values","section","row","action","bundle"?}: sends the module what the viewer filled in. Before the module is
 // asked, every key must be a field of the form, every value at most contract.FormMaxValueBytes of text, a sealed
 // field's "" or sealed (so a plaintext never leaves the hub), a datetime field's "" or a date-time
-// contract.ParseDatetime takes, the ids those of an action, and the bundle as checkBundle says. A form with fields sealed to the device takes nothing but the app's session (403
-// device_required), and never a value of such a field in values. 200 {document?, toast?}; 422 form_refused with the
-// module's sentence. CSRF and the write limit run before, as for every write under /api/account.
+// contract.ParseDatetime takes, the ids those of an action, and the bundle as checkBundle says. A form with fields
+// sealed to the device takes nothing but the app's session (403 device_required), and never a value of such a field
+// in values. 200 {document?, toast?}; 422 form_refused with the module's sentence. CSRF and the write limit run
+// before, as for every write under /api/account.
 func (h *Handler) postForm(c *gin.Context) {
 	m, man, ok := h.tabModule(c)
 	if !ok {
