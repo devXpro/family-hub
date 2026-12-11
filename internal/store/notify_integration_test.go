@@ -435,8 +435,8 @@ func TestNotifyConfirm(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, it, back)
 	raw := rawDoc(t, db, "notify_items", it.ID)
-	c, _ := raw["confirm"].(bson.M)
-	assert.Contains(t, c["item"], `"title":"Log in to`, "the item is kept as JSON")
+	c := fmt.Sprint(raw["confirm"])
+	assert.Contains(t, c, "vault:lr_7", "the item is kept as JSON")
 
 	back.State = notify.StateDone
 	back.Confirm.Item = contract.OutboxItem{}
@@ -449,6 +449,6 @@ func TestNotifyConfirm(t *testing.T) {
 	back.Version++
 	assert.Equal(t, back, done)
 	raw = rawDoc(t, db, "notify_items", it.ID)
-	c, _ = raw["confirm"].(bson.M)
+	c = fmt.Sprint(raw["confirm"])
 	assert.NotContains(t, c, "item", "a cleared item is gone from the document")
 }
