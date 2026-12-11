@@ -58,7 +58,8 @@ extension FakeHub {
         db.push.docActions[module] = actions
     }
 
-    /// Adds a field to a form of the manifest, as a newer module would (a type or a `seal` this app may not know).
+    /// Adds a field to a form of the manifest, as a newer module would (a type or a `seal` this app may not know), or
+    /// replaces the field of its key, as a form that changed would (a password no longer sealed to the device, say).
     public func addFormField(_ field: FormField, module: String, form: String) {
         db.push.extraFormFields["\(module) \(form)", default: []].append(field)
     }
@@ -168,7 +169,13 @@ extension FakeHub {
         -> ModuleForm {
         _ = try tabModule(v, moduleID)
         guard var form = FakeData.forms[moduleID]?[formID] else { throw fail(404, "not_found", "no such form") }
-        form.fields += db.push.extraFormFields["\(moduleID) \(formID)"] ?? []
+        for extra in db.push.extraFormFields["\(moduleID) \(formID)"] ?? [] {
+            if let i = form.fields.firstIndex(where: { $0.key == extra.key }) {
+                form.fields[i] = extra
+            } else {
+                form.fields.append(extra)
+            }
+        }
         guard Self.validIDs(opener) else { throw fail(400, "invalid", "bad ids") }
         let actions: [TabAction]
         if opener.section.isEmpty {

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 @testable import HubKit
+import Security
 import Testing
 
 /// The phone's steps on Go's vector: where the receiver stands, approvals for a receiver and to show, every signed
@@ -81,6 +82,7 @@ struct ConfirmEngineTests {
         #expect(engine(pins).status(r) == .pinned(fingerprint: "YWKM KTLR HZN7 PWC2", since: now))
 
         let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
+        try pins.delete(origin: origin, module: v.module, receiver: "rcv_mac_1")
         try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_mac_1",
                                   identity: ConfirmFormat.encode(stranger), name: "Mac", pinnedAt: now))
         #expect(engine(pins).status(r) == .changed(pinned: ConfirmFormat.fingerprint(stranger),
@@ -116,6 +118,94 @@ struct ConfirmEngineTests {
         var item = v.login.item
         item.bundle?.receiver?.keyNonce = "lr_8"
         #expect(engine().status(try request(item)) == .badKey)
+    }
+
+    @Test func aPinIsAddedNeverReplaced() throws {
+        let pins = InMemoryReceiverPinStore()
+        let pin = ReceiverPin(origin: origin, module: v.module, receiver: "rcv_mac_1", identity: "a", name: "Mac",
+                              pinnedAt: now)
+        try pins.save(pin)
+        #expect(throws: KeychainError(status: errSecDuplicateItem)) {
+            try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_mac_1", identity: "b",
+                                      name: "Mac", pinnedAt: now))
+        }
+        #expect(try pins.pin(origin: origin, module: v.module, receiver: "rcv_mac_1")?.identity == "a")
+    }
+
+    @Test func aPinThatCannotBeReadIsNeverTakenForNew() async throws {
+        let pins = BrokenPins()
+        pins.failRead = true
+        let r = try request(v.login.item)
+        #expect(engine(pins).status(r) == .unknown)
+        let k = try await keys()
+        #expect(throws: KeychainError.self) { try engine(pins).approve(r, keys: k, trust: true) }
+        #expect(throws: KeychainError.self) { try engine(pins).trusted(r) }
+        pins.failRead = false
+        #expect(try pins.pins(origin: origin).isEmpty)
+    }
+
+    @Test func aNewReceiverIsPinnedOnlyOnceItsBundleHoldsTheExpectedValues() async throws {
+        let pins = InMemoryReceiverPinStore()
+        var item = v.login.item
+        item.bundle?.expect = try #require(v.expectRefusals.first)
+        let answer = try engine(pins).approve(try request(item), keys: try await keys(), trust: true).answer
+        #expect(answer.decision == .failed && answer.reason == "mismatch")
+        #expect(try pins.pins(origin: origin).isEmpty)
+    }
+
+    @Test func aPinThatCannotBeSavedSendsNothing() async throws {
+        let pins = BrokenPins()
+        pins.failSave = true
+        let r = try request(v.login.item)
+        let k = try await keys()
+        #expect(throws: KeychainError.self) { try engine(pins).approve(r, keys: k, trust: true) }
+        pins.failSave = false
+        #expect(try pins.pins(origin: origin).isEmpty)
+    }
+
+    @Test func aSignatureThatFailsIsPassingNotKeysGone() async throws {
+        let good = try await keys()
+        let failing = UnlockedDeviceKeys(signPublic: good.signPublic, agreePublic: good.agreePublic,
+                                         sign: { _ in throw DeviceKeyError.failed },
+                                         open: { try good.open($0, info: $1) })
+        let pins = InMemoryReceiverPinStore()
+        #expect(throws: DeviceKeyError.failed) {
+            try engine(pins).approve(try request(v.login.item), keys: failing, trust: true)
+        }
+        #expect(try pins.pins(origin: origin).isEmpty, "nothing was sent, so nothing was trusted")
+        var plain = v.login.item
+        plain.bundle = nil
+        #expect(throws: DeviceKeyError.failed) { try engine().approve(try request(plain), keys: failing, trust: false) }
+    }
+
+    @Test func theTrustStepListsTheModulesOtherTrustedReceivers() throws {
+        let pins = InMemoryReceiverPinStore()
+        let r = try request(v.login.item)
+        try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_b", identity: "x", name: "Bella's Mac",
+                                  pinnedAt: now))
+        try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_a", identity: "y", name: "Alice's Mac",
+                                  pinnedAt: now))
+        try pins.save(ReceiverPin(origin: origin, module: "notes", receiver: "rcv_c", identity: "z", name: "Other",
+                                  pinnedAt: now))
+        let other = try #require(HubOrigin("https://other.example.com"))
+        try pins.save(ReceiverPin(origin: other, module: v.module, receiver: "rcv_d", identity: "w", name: "Elsewhere",
+                                  pinnedAt: now))
+        #expect(try engine(pins).trusted(r).map(\.receiver) == ["rcv_a", "rcv_b"])
+        // The request's own receiver, once pinned, is not "another".
+        try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_mac_1", identity: "v", name: "Mac",
+                                  pinnedAt: now))
+        #expect(try engine(pins).trusted(r).map(\.receiver) == ["rcv_a", "rcv_b"])
+    }
+
+    @Test func onlyAnotherHashOfTheEnrolledFacesSaysTheKeysAreGone() async throws {
+        var record = SoftwareDeviceKeyProvider.record(deviceID: ref.device, origin: origin, sign: try v.signKey(),
+                                                      agree: try v.agreeKey(), now: now)
+        #expect(!record.facesChanged(Data([1])), "no hash saved: unknown is not a change")
+        record.biometry = Data([1])
+        #expect(!record.facesChanged(Data([1])) && !record.facesChanged(nil))
+        #expect(record.facesChanged(Data([2])))
+        let decoded = try JSONDecoder().decode(DeviceKeyRecord.self, from: try JSONEncoder().encode(record))
+        #expect(decoded.biometry == Data([1]))
     }
 
     // MARK: Approvals
@@ -241,5 +331,31 @@ struct ConfirmEngineTests {
             try DeviceBundle.parse("dsealed.v1." + String(repeating: "A", count: 22) + "." + String(repeating: "A", count: 4000))
         }
         #expect(DeviceBundle.isKey("password") && !DeviceBundle.isKey("Password") && !DeviceBundle.isKey("_x"))
+    }
+}
+
+/// Pins whose reads or saves fail on demand (a locked phone's Keychain).
+final class BrokenPins: ReceiverPinStore, @unchecked Sendable {
+    var failRead = false
+    var failSave = false
+    let inner = InMemoryReceiverPinStore()
+
+    func pin(origin: HubOrigin, module: String, receiver: String) throws -> ReceiverPin? {
+        if failRead { throw KeychainError(status: errSecInteractionNotAllowed) }
+        return try inner.pin(origin: origin, module: module, receiver: receiver)
+    }
+
+    func pins(origin: HubOrigin) throws -> [ReceiverPin] {
+        if failRead { throw KeychainError(status: errSecInteractionNotAllowed) }
+        return try inner.pins(origin: origin)
+    }
+
+    func save(_ pin: ReceiverPin) throws {
+        if failSave { throw KeychainError(status: errSecInteractionNotAllowed) }
+        try inner.save(pin)
+    }
+
+    func delete(origin: HubOrigin, module: String, receiver: String) throws {
+        try inner.delete(origin: origin, module: module, receiver: receiver)
     }
 }

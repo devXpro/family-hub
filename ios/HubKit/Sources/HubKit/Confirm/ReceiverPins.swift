@@ -48,6 +48,8 @@ public protocol ReceiverPinStore: Sendable {
     func pin(origin: HubOrigin, module: String, receiver: String) throws -> ReceiverPin?
     /// Every pin of one hub.
     func pins(origin: HubOrigin) throws -> [ReceiverPin]
+    /// Adds a pin; throws when one for that receiver exists already (`KeychainError(errSecDuplicateItem)`), so a pin
+    /// is never replaced by accident: "Forget" deletes it first.
     func save(_ pin: ReceiverPin) throws
     /// "Forget": the receiver is asked about again. No error when there is none.
     func delete(origin: HubOrigin, module: String, receiver: String) throws
@@ -107,7 +109,6 @@ public struct KeychainReceiverPinStore: ReceiverPinStore {
     }
 
     public func save(_ pin: ReceiverPin) throws {
-        try delete(origin: pin.origin, module: pin.module, receiver: pin.receiver)
         var q = base
         q[kSecAttrAccount as String] = pin.id
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -143,7 +144,12 @@ public final class InMemoryReceiverPinStore: ReceiverPinStore, @unchecked Sendab
     }
 
     public func save(_ pin: ReceiverPin) throws {
-        lock.withLock { all[pin.id] = pin }
+        let added = lock.withLock {
+            guard all[pin.id] == nil else { return false }
+            all[pin.id] = pin
+            return true
+        }
+        guard added else { throw KeychainError(status: errSecDuplicateItem) }
     }
 
     public func delete(origin: HubOrigin, module: String, receiver: String) throws {

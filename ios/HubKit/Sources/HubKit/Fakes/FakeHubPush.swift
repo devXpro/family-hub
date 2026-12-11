@@ -71,6 +71,7 @@ extension FakeHub: PushPublicAPI {
         var module: String
         var alert: Bool?
         var call: Bool?
+        var confirm: Bool?
     }
 
     struct MCall: Sendable {
@@ -181,7 +182,8 @@ extension FakeHub: PushPublicAPI {
     public func notify(moduleID: String, kind: NotifyKind, title: String, body: String? = nil, speech: String? = nil,
                        url: String? = nil, urgent: Bool = false, ringFor: TimeInterval = 45,
                        person: String? = nil) -> NotifyOutcome {
-        guard !conditions.pushOff, let pid = person ?? db.viewer, let p = db.people.first(where: { $0.id == pid }),
+        guard kind != .confirm, !conditions.pushOff, let pid = person ?? db.viewer,
+              let p = db.people.first(where: { $0.id == pid }),
               let m = notifyModules(for: p).first(where: { $0.id == moduleID }), m.declares(kind)
         else { return .refused }
         guard kind == .alert ? m.alert : m.call else { return .off }
@@ -363,14 +365,21 @@ extension FakeHub: PushPublicAPI {
 
     // MARK: Switches
 
-    /// The modules the person sees among the family's services that declare `notify`, with their switches.
+    /// The modules the person sees among the family's services that declare `notify`, with their switches. With
+    /// `confirm` on, the module that asks for confirmations also has their switch.
     private func notifyModules(for v: MPerson) -> [NotifyModule] {
         visible(to: v.account).filter { db.switches[switchIndex(v.account, $0.id)].enabled }.compactMap { m in
-            guard let kinds = FakeData.notify[m.id] else { return nil }
+            guard var kinds = FakeData.notify[m.id] else { return nil }
+            if conditions.confirm, m.id == FakeData.confirmModule { kinds.append(.confirm) }
             let s = db.push.switches.first { $0.person == v.id && $0.module == m.id }
             return NotifyModule(id: m.id, name: m.manifest.name, kinds: kinds, alert: s?.alert ?? true,
-                                call: s?.call ?? true)
+                                call: s?.call ?? true, confirm: s?.confirm ?? true)
         }
+    }
+
+    /// The person's switch of a module's confirmation pushes (a switch never set is on).
+    func confirmPushOn(person: String, module: String) -> Bool {
+        db.push.switches.first { $0.person == person && $0.module == module }?.confirm ?? true
     }
 
     public func notifySettings() async throws -> NotifySettings {
@@ -380,20 +389,24 @@ extension FakeHub: PushPublicAPI {
                               devices: db.push.devices.filter { $0.person == v.id }.map(deviceOut))
     }
 
-    public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
+    public func setNotify(moduleID: String, alert: Bool?, call: Bool?, confirm: Bool?) async throws {
         try await gate()
         let v = try viewer()
         guard let m = notifyModules(for: v).first(where: { $0.id == moduleID }) else {
             throw fail(404, "not_found", "no such module")
         }
-        guard alert != nil || call != nil, alert == nil || m.declares(.alert), call == nil || m.declares(.call) else {
+        guard alert != nil || call != nil || confirm != nil, alert == nil || m.declares(.alert),
+              call == nil || m.declares(.call), confirm == nil || m.declares(.confirm)
+        else {
             throw fail(400, "invalid", "the module does not declare that kind")
         }
         if let i = db.push.switches.firstIndex(where: { $0.person == v.id && $0.module == moduleID }) {
             if let alert { db.push.switches[i].alert = alert }
             if let call { db.push.switches[i].call = call }
+            if let confirm { db.push.switches[i].confirm = confirm }
         } else {
-            db.push.switches.append(MNotifySwitch(person: v.id, module: moduleID, alert: alert, call: call))
+            db.push.switches.append(MNotifySwitch(person: v.id, module: moduleID, alert: alert, call: call,
+                                                  confirm: confirm))
         }
     }
 
@@ -571,6 +584,10 @@ extension FakeData {
         "photos": [.alert],
         "hello": [.alert],
     ]
+
+    /// The mock module that asks for confirmations (`FakeHub.askConfirm`).
+    static let confirmModule = "school"
+
 
     /// The mock modules' tabs.
     static let tabs: [String: ModuleTab] = [
