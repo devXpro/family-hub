@@ -132,11 +132,47 @@ public struct LeavingModule: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// A setup field's type; a sealed one is encrypted on the device to the module's key (`SetupState.key`).
-public enum SetupFieldType: String, Sendable, Hashable, Codable {
+/// A setup or form field's type (docs/CONTRACT.md, "Field types"); a sealed one is encrypted on the device to the
+/// module's key (`SetupState.key`, `ModuleForm.key`). A type of a newer contract decodes as `other`: a client draws no
+/// form or setup step that has one (`FieldRule`).
+public enum SetupFieldType: Sendable, Hashable, Codable {
     case text
     case secret
     case sealed
+    /// A date and time, sent as RFC 3339 with the UTC offset (`FormDatetime`); form fields only.
+    case datetime
+    /// A type this app does not know, as the hub wrote it.
+    case other(String)
+
+    public init(wire: String) {
+        switch wire {
+        case "text": self = .text
+        case "secret": self = .secret
+        case "sealed": self = .sealed
+        case "datetime": self = .datetime
+        default: self = .other(wire)
+        }
+    }
+
+    /// The type as the contract writes it.
+    public var wire: String {
+        switch self {
+        case .text: "text"
+        case .secret: "secret"
+        case .sealed: "sealed"
+        case .datetime: "datetime"
+        case .other(let s): s
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(wire: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(wire)
+    }
 }
 
 /// A field of a module's setup form, and whether it holds a value (never the value).
@@ -148,17 +184,24 @@ public struct SetupField: Sendable, Hashable, Codable, Identifiable {
     public var set: Bool
     /// The step the field belongs to, when the module declares steps.
     public var step: String?
+    /// An autofill hint, one of `Autocomplete.tokens` (e.g. "username"); nil: none.
+    public var autocomplete: String?
+    /// Where a sealed value is sealed to: nil or "module" (the module's key); any other value is a newer contract's,
+    /// and the step is not drawn (`FieldRule`).
+    public var seal: String?
 
     public var id: String { key }
 
     public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool, set: Bool,
-                step: String? = nil) {
+                step: String? = nil, autocomplete: String? = nil, seal: String? = nil) {
         self.key = key
         self.label = label
         self.type = type
         self.required = required
         self.set = set
         self.step = step
+        self.autocomplete = autocomplete
+        self.seal = seal
     }
 }
 

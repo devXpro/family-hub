@@ -358,5 +358,13 @@ struct PushTabsClientTests {
         #expect(err?.code == .notFound)
         await #expect(throws: HubError.self) { _ = try await api.tab(moduleID: "x", language: "en") }
         await #expect(throws: HubError.self) { try await api.deleteDevice(id: "x") }
+        let form = await #expect(throws: HubError.self) {
+            _ = try await api.form(moduleID: "x", formID: "f", language: "en", opener: .document("a"))
+        }
+        #expect(form?.code == .notFound)
+        await #expect(throws: HubError.self) {
+            _ = try await api.submitForm(moduleID: "x", formID: "f", language: "en",
+                                         FormRequest(values: [:], opener: .document("a")))
+        }
     }
 }

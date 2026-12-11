@@ -32,6 +32,9 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
     case upstream
     /// 422 from a tab action: the module refused it; `HubError.refusal` is its sentence for the person.
     case actionRefused
+    /// 422 from a module form: the module refused it; `HubError.refusal` is its sentence, `refusalField` the field it
+    /// names and `refusalCode` its code (`key_expired`: read the form again for a new key).
+    case formRefused
     /// 409 from the device API: this hub sends no pushes (its `push` is off).
     case pushOff
     /// 409 from `PUT /api/me/devices/{device}`: the device id belongs to another person (make a new entry).
@@ -67,6 +70,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case "rate_limited": self = .rateLimited
         case "upstream": self = .upstream
         case "action_refused": self = .actionRefused
+        case "form_refused": self = .formRefused
         case "push_off": self = .pushOff
         case "device_taken": self = .deviceTaken
         case "too_many_devices": self = .tooManyDevices
@@ -93,6 +97,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case .rateLimited: "rate_limited"
         case .upstream: "upstream"
         case .actionRefused: "action_refused"
+        case .formRefused: "form_refused"
         case .pushOff: "push_off"
         case .deviceTaken: "device_taken"
         case .tooManyDevices: "too_many_devices"
@@ -155,9 +160,23 @@ public struct HubError: Error, Sendable, Hashable, CustomStringConvertible {
     public var needsStepUp: Bool { code == .stepUpRequired }
     /// True for the hub (or the network) not answering: the app's offline and unreachable states.
     public var isConnectivity: Bool { code == .offline || code == .unreachable }
-    /// The module's sentence for the person when it refused a tab action (`action_refused`): show it as plain text.
-    /// Nil for any other error.
-    public var refusal: String? { code == .actionRefused && !message.isEmpty ? message : nil }
+    /// The module's sentence for the person when it refused a tab action (`action_refused`) or a form
+    /// (`form_refused`): show it as plain text. Nil for any other error.
+    public var refusal: String? {
+        (code == .actionRefused || code == .formRefused) && !message.isEmpty ? message : nil
+    }
+
+    /// The form field a module's refusal of a form names (`form_refused` with `field`), nil otherwise.
+    public var refusalField: String? {
+        guard code == .formRefused, let field = details["field"]?.stringValue, !field.isEmpty else { return nil }
+        return field
+    }
+
+    /// The module's code of a refused form (`form_refused` with `code`, e.g. `key_expired`), nil otherwise.
+    public var refusalCode: String? {
+        guard code == .formRefused, let c = details["code"]?.stringValue, !c.isEmpty else { return nil }
+        return c
+    }
 
     public var description: String {
         var s = "HubError(\(code.wire)"
