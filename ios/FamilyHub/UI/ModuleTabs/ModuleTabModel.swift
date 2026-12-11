@@ -6,7 +6,8 @@ import SwiftUI
 /// One module tab's data: the document the module wrote for this person, its reads and its actions, with the rules of
 /// the web (CONTRACT.md "Tabs"): read on open, on pull, when the app returns and every `refresh_after` seconds while
 /// visible; an action asks its `confirm` first, then the module answers with the document as it is now and perhaps a
-/// toast, or refuses it with a sentence the person reads.
+/// toast, or refuses it with a sentence the person reads. An action with a form opens that form in a sheet
+/// (`ModuleFormModel`); the document's own actions are the header's buttons, sent with no section and no row.
 @Observable
 @MainActor
 final class ModuleTabModel {
@@ -27,6 +28,10 @@ final class ModuleTabModel {
     var confirming: PendingAction?
     /// A row's link waiting for the person's yes: its host is shown first.
     var linking: PendingLink?
+    /// A document action waiting for the person's yes (the header button's `confirmationDialog`).
+    var confirmingDocument: TabScreen.Action?
+    /// The form an action opened, shown in a sheet.
+    var openForm: ModuleFormModel?
 
     private var loadedAt: Date?
     private var isLoading = false
@@ -105,13 +110,33 @@ final class ModuleTabModel {
 
     // MARK: Actions
 
-    /// The person chose an action of a row (a swipe or the menu): the question first when it has one.
+    /// The person chose an action of a row (a swipe or the menu): its form, else the question first when it has one.
     func choose(_ action: TabScreen.Action, on row: TabScreen.Row) {
-        if action.confirm != nil {
+        if let form = action.form {
+            open(form, title: action.title, opener: TabActionRequest(section: row.section, row: row.id, action: action.id))
+        } else if action.confirm != nil {
             confirming = PendingAction(row: row, action: action)
         } else {
             Task { await perform(action, on: row) }
         }
+    }
+
+    /// The person chose one of the document's own actions (a header button): its form, else the question first when
+    /// it has one, else it is sent with no section and no row.
+    func chooseDocument(_ action: TabScreen.Action) {
+        if let form = action.form {
+            open(form, title: action.title, opener: .document(action.id))
+        } else if action.confirm != nil {
+            confirmingDocument = action
+        } else {
+            Task { await perform(.document(action.id)) }
+        }
+    }
+
+    /// «Yes» of a document action's question.
+    func confirmDocument(_ action: TabScreen.Action) async {
+        if confirmingDocument?.id == action.id { confirmingDocument = nil }
+        await perform(.document(action.id))
     }
 
     /// «Yes» of the confirmation, with the action the dialog presented: the dialog closing may already have cleared
@@ -125,28 +150,62 @@ final class ModuleTabModel {
     /// its toast is shown in the app's capsule. A refusal (422) shows the module's sentence; the tab is then read again
     /// as the row may be gone.
     func perform(_ action: TabScreen.Action, on row: TabScreen.Row) async {
+        await perform(TabActionRequest(section: row.section, row: row.id, action: action.id))
+    }
+
+    /// Sends an action of a row, or of the document (no section, no row).
+    func perform(_ request: TabActionRequest) async {
         guard !isActing else { return }
         isActing = true
         defer { isActing = false }
-        let request = TabActionRequest(section: row.section, row: row.id, action: action.id)
         do {
             let result = try await hub.call { [moduleID, language] in
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
-            if let fresh = result.document {
-                keep(fresh)
-                loadError = nil
-                loadedAt = Date()
-            } else {
-                await load(force: true)
-            }
-            if let toast = result.toast { app?.showToast(verbatim: toast) }
+            await apply(result)
         } catch is CancellationError {
         } catch let error as HubError where error.code == .actionRefused {
             self.error = error
             await load(force: true)
         } catch {
             self.error = error
+        }
+    }
+
+    /// The module's answer to an action or a form: its document replaces the old one (without one, the tab is read
+    /// again), and its toast is shown in the app's capsule.
+    private func apply(_ result: TabActionResult) async {
+        if let fresh = result.document {
+            keep(fresh)
+            loadError = nil
+            loadedAt = Date()
+        } else {
+            await load(force: true)
+        }
+        if let toast = result.toast { app?.showToast(verbatim: toast) }
+    }
+
+    // MARK: Forms
+
+    /// Opens a form of the module in a sheet, for the action that names it.
+    func open(_ form: String, title: String, opener: TabActionRequest) {
+        openForm = ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
+                                   language: language)
+    }
+
+    /// A form's sheet ended with `outcome`: the module's answer is shown as an action's; a module, tab or form gone
+    /// meanwhile shows the hub's words and reads the tab again.
+    func finish(_ outcome: ModuleFormModel.Outcome) async {
+        switch outcome {
+        case .done(let result):
+            openForm = nil
+            await apply(result)
+        case .gone(let error):
+            openForm = nil
+            self.error = error
+            await load(force: true)
+        case .stays:
+            break
         }
     }
 

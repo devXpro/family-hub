@@ -9,6 +9,8 @@ struct TabScreen: Equatable {
     var sections: [Section]
     /// Shown when no section has a row; nil: the app's own words.
     var empty: Empty?
+    /// The document's own actions, buttons in the screen's header (at most `TabDocument.maxActions`).
+    var actions: [Action] = []
 
     struct Empty: Equatable {
         var title: String
@@ -53,30 +55,45 @@ struct TabScreen: Equatable {
         var isDestructive: Bool
         /// The question asked first; nil: the action runs at once.
         var confirm: String?
+        /// The form the action opens instead of being sent; nil: it is sent.
+        var form: String?
+
+        init(id: String, title: String, isDestructive: Bool, confirm: String?, form: String? = nil) {
+            self.id = id
+            self.title = title
+            self.isDestructive = isDestructive
+            self.confirm = confirm
+            self.form = form
+        }
+
+        init(_ action: TabAction) {
+            // A form is the question itself: an action that opens one asks nothing first.
+            self.init(id: action.id, title: action.title, isDestructive: action.style == .destructive,
+                      confirm: action.form == nil ? action.confirm : nil, form: action.form)
+        }
     }
 
     /// No section has a row.
     var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty } }
 
-    init(title: String, sections: [Section], empty: Empty?) {
+    init(title: String, sections: [Section], empty: Empty?, actions: [Action] = []) {
         self.title = title
         self.sections = sections
         self.empty = empty
+        self.actions = actions
     }
 
     /// `label` is the tab's label, the title when the document has none.
     init(_ document: TabDocument, label: String) {
         title = document.title ?? label
         empty = document.empty.map { Empty(title: $0.title, text: $0.text) }
+        actions = document.actions.prefix(TabDocument.maxActions).map(Action.init)
         sections = document.sections.map { section in
             Section(id: section.id, header: section.title, footer: section.footer, rows: section.rows.map { row in
                 Row(id: row.id, section: section.id, emoji: row.emoji, title: row.title, subtitle: row.subtitle,
                     detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
                     url: row.httpsURL,
-                    actions: row.actions.map {
-                        Action(id: $0.id, title: $0.title, isDestructive: $0.style == .destructive,
-                               confirm: $0.confirm)
-                    })
+                    actions: row.actions.map(Action.init))
             })
         }
     }

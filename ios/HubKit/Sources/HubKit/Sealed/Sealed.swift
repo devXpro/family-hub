@@ -28,17 +28,20 @@ public struct SealKey: Codable, Hashable, Sendable {
 }
 
 /// SealTarget is what a value is sealed for; account and person are the ids of the identity the hub signs (acc, sub).
+/// `form` is nil for a setup field, and the id of the form for a field of a module's form, which has its own label.
 public struct SealTarget: Hashable, Sendable {
     public var module: String
     public var account: String
     public var person: String
     public var field: String
+    public var form: String?
 
-    public init(module: String, account: String, person: String, field: String) {
+    public init(module: String, account: String, person: String, field: String, form: String? = nil) {
         self.module = module
         self.account = account
         self.person = person
         self.field = field
+        self.form = form
     }
 }
 
@@ -61,9 +64,14 @@ public enum Sealed {
     static let modulusBytes = bits / 8
     static let prefix = "sealed.v1."
 
-    /// label is pkg/contract/sealed.Label: fh-sealed/v1|<module>|<account>|<person>|<field>|<kid>.
+    /// label is pkg/contract/sealed.Label for a setup field, fh-sealed/v1|<module>|<account>|<person>|<field>|<kid>,
+    /// and sealed.FormLabel for a form's field, fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>: a
+    /// value sealed for one never opens as the other, nor for another form or field.
     public static func label(for target: SealTarget, kid: String) -> String {
-        "fh-sealed/v1|\(target.module)|\(target.account)|\(target.person)|\(target.field)|\(kid)"
+        if let form = target.form {
+            return "fh-sealed-form/v1|\(target.module)|\(target.account)|\(target.person)|\(form)|\(target.field)|\(kid)"
+        }
+        return "fh-sealed/v1|\(target.module)|\(target.account)|\(target.person)|\(target.field)|\(kid)"
     }
 
     /// sealedBytes is the length of value in UTF-8, the measure of maxSealedBytes.

@@ -13,7 +13,7 @@ struct SnapshotKeysTests {
         "app_attest", "app_connect", "app_store_url", "assistant", "badge", "call", "client", "client_name", "commit",
         "configured", "confirm", "connections", "created_at", "created_by", "csrf_header", "current", "deployed_at",
         "description", "detail", "deviceLinks", "device_links", "devices", "document", "emoji", "empty", "enabled",
-        "enabled_in", "expires_at", "footer", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
+        "enabled_in", "expires_at", "footer", "form", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
         "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
         "me", "members", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
         "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "person", "personID", "pinned", "platform",

@@ -501,6 +501,24 @@ public actor HubClient: HubAPI {
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
     }
 
+    // MARK: Forms
+
+    public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
+        -> ModuleForm {
+        try await call(ModuleForm.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/forms/\(Self.seg(formID))",
+                       query: [URLQueryItem(name: "lang", value: language),
+                               URLQueryItem(name: "section", value: opener.section),
+                               URLQueryItem(name: "row", value: opener.row),
+                               URLQueryItem(name: "action", value: opener.action)])
+    }
+
+    public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
+        -> TabActionResult {
+        try await call(TabActionResult.self, "POST",
+                       "/api/account/modules/\(Self.seg(moduleID))/forms/\(Self.seg(formID))",
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
     // MARK: Superadmin: families
 
     public func adminAccounts() async throws -> [AdminAccount] {

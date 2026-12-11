@@ -101,6 +101,10 @@ final class SetupForm {
         return all.filter { $0.step == at.step.id }
     }
 
+    /// Every field of this step is one the app draws (docs/CONTRACT.md "What a client does not know, it does not
+    /// draw"): otherwise the sheet says "Update the app" and nothing is sent.
+    var isDrawable: Bool { FieldRule.isDrawable(fields) }
+
     /// The configured setup offers the reset («Выйти» for a personal one); halfway through a stepped one, «Начать заново».
     var offersReset: Bool { state?.configured == true }
     var offersStartOver: Bool { state?.configured != true && (at?.index ?? 0) > 0 }
@@ -188,7 +192,7 @@ final class SetupForm {
 
     /// «Сохранить» / «Далее».
     func submit() async -> Outcome {
-        guard let state, !saving else { return .stays }
+        guard let state, !saving, isDrawable else { return .stays }
         let fields = self.fields
         let filled = { (f: SetupField) in !(self.values[f.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         missing = Set(fields.filter { $0.required && !$0.set && !filled($0) }.map(\.key))

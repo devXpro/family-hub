@@ -1,0 +1,219 @@
+import Foundation
+
+// A module's forms (docs/CONTRACT.md "Forms", DESIGN.md §8.9): an action of its tab names one (`TabAction.form`), the
+// app reads it from the hub (`GET /api/account/modules/{id}/forms/{form}`, the manifest's form with the module's key,
+// prefill and notice) and draws it natively; the values go back with `POST` and the module answers like an action.
+
+/// `GET /api/account/modules/{id}/forms/{form}`: the manifest's form, every text per language, merged with the
+/// module's state for the action that opened it.
+public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var title: LocalizedText
+    public var description: LocalizedText?
+    /// The submit button's label; nil: the app's own "Save".
+    public var submit: LocalizedText?
+    public var fields: [FormField]
+    /// The module's key for the form's sealed fields, while it has one.
+    public var key: SealKey?
+    /// The module's plain text above the fields, already in the language asked for.
+    public var notice: String?
+
+    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice }
+
+    public init(id: String, title: LocalizedText, description: LocalizedText? = nil, submit: LocalizedText? = nil,
+                fields: [FormField], key: SealKey? = nil, notice: String? = nil) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.submit = submit
+        self.fields = fields
+        self.key = key
+        self.notice = notice
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(LocalizedText.self, forKey: .title) ?? LocalizedText([:])
+        description = try c.decodeIfPresent(LocalizedText.self, forKey: .description)
+        submit = try c.decodeIfPresent(LocalizedText.self, forKey: .submit)
+        fields = try c.decodeList([FormField].self, forKey: .fields)
+        key = try c.decodeIfPresent(SealKey.self, forKey: .key)
+        notice = try c.decodeIfPresent(String.self, forKey: .notice).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Every field is one this app draws (`FieldRule`): otherwise the form says "Update the app" and sends nothing.
+    public var isDrawable: Bool { fields.allSatisfy { FieldRule.isDrawable(type: $0.type, seal: $0.seal) } }
+}
+
+/// A field of a module's form: a setup field without `step` and `set`, with the module's prefill.
+public struct FormField: Sendable, Hashable, Codable, Identifiable {
+    public var key: String
+    public var label: LocalizedText
+    public var type: SetupFieldType
+    public var required: Bool
+    /// An autofill hint, one of `Autocomplete.tokens`; nil: none.
+    public var autocomplete: String?
+    /// The module's prefill, for `text` and `datetime` fields only (a `datetime` one as RFC 3339).
+    public var value: String?
+    /// See `SetupField.seal`.
+    public var seal: String?
+
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, label, type, required, autocomplete, value, seal }
+
+    public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool = false,
+                autocomplete: String? = nil, value: String? = nil, seal: String? = nil) {
+        self.key = key
+        self.label = label
+        self.type = type
+        self.required = required
+        self.autocomplete = autocomplete
+        self.value = value
+        self.seal = seal
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        label = try c.decodeIfPresent(LocalizedText.self, forKey: .label) ?? LocalizedText([:])
+        type = try c.decode(SetupFieldType.self, forKey: .type)
+        required = try c.decodeIfPresent(Bool.self, forKey: .required) ?? false
+        autocomplete = try c.decodeIfPresent(String.self, forKey: .autocomplete).flatMap { $0.isEmpty ? nil : $0 }
+        value = try c.decodeIfPresent(String.self, forKey: .value)
+        seal = try c.decodeIfPresent(String.self, forKey: .seal)
+    }
+}
+
+/// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed) and the action that
+/// opened the form (`section` and `row` "" for a document action).
+public struct FormRequest: Sendable, Hashable, Codable {
+    public var values: [String: String]
+    public var section: String
+    public var row: String
+    public var action: String
+
+    public init(values: [String: String], opener: TabActionRequest) {
+        self.values = values
+        section = opener.section
+        row = opener.row
+        action = opener.action
+    }
+
+    /// The action that opened the form.
+    public var opener: TabActionRequest { TabActionRequest(section: section, row: row, action: action) }
+}
+
+/// The client rule of the contract ("What a client does not know, it does not draw"): a form, or a setup step, is drawn
+/// only when this app knows every field's `type` and every `seal` given. Otherwise it says "Update the app" and sends
+/// nothing, so a value meant for somewhere else (the person's own device, say) is never sealed to the module or sent in
+/// the clear.
+public enum FieldRule {
+    /// The `seal` values this app knows: absent, or "module" (the module's key, as `Sealed` does).
+    public static let knownSeals: Set<String> = ["module"]
+
+    public static func isDrawable(type: SetupFieldType, seal: String?) -> Bool {
+        if case .other = type { return false }
+        guard let seal else { return true }
+        return knownSeals.contains(seal)
+    }
+
+    /// Every field of a setup step is one this app draws.
+    public static func isDrawable(_ fields: [SetupField]) -> Bool {
+        fields.allSatisfy { isDrawable(type: $0.type, seal: $0.seal) }
+    }
+}
+
+/// The autofill hints a field may carry (`contract.AutocompleteTokens`, `docs/snippets/autocomplete.json`; a test keeps
+/// them equal): token → the name of the `UITextContentType` member the app sets. A token this app does not know gets
+/// no content type.
+public enum Autocomplete {
+    public static let tokens: [String: String] = [
+        "address-level2": "addressCity",
+        "bday": "birthdate",
+        "country-name": "countryName",
+        "current-password": "password",
+        "email": "emailAddress",
+        "family-name": "familyName",
+        "given-name": "givenName",
+        "name": "name",
+        "new-password": "newPassword",
+        "one-time-code": "oneTimeCode",
+        "organization": "organizationName",
+        "postal-code": "postalCode",
+        "street-address": "fullStreetAddress",
+        "tel": "telephoneNumber",
+        "url": "URL",
+        "username": "username",
+    ]
+}
+
+/// The value of a `datetime` field (`contract.ParseDatetime`): an RFC 3339 date-time with its UTC offset, the seconds
+/// optional, no fraction of a second, e.g. "2026-12-12T09:00:00+01:00", "2026-12-12T09:00+01:00" or
+/// "2026-12-12T08:00Z". The app shows it in the person's time zone and writes what they pick with that zone's offset
+/// at that moment.
+public enum FormDatetime {
+    /// The moment a value names, nil for anything that is not such a date-time (or out of range: February 30, hour
+    /// 24, an offset past ±23:59).
+    public static func parse(_ value: String) -> Date? {
+        let b = Array(value.utf8)
+        func digits(_ at: Int, _ count: Int) -> Int? {
+            guard at + count <= b.count else { return nil }
+            var n = 0
+            for byte in b[at ..< at + count] {
+                guard (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains(byte) else { return nil }
+                n = n * 10 + Int(byte - UInt8(ascii: "0"))
+            }
+            return n
+        }
+        func at(_ i: Int, _ c: Character) -> Bool { i < b.count && b[i] == c.asciiValue }
+        guard let year = digits(0, 4), at(4, "-"), let month = digits(5, 2), at(7, "-"), let day = digits(8, 2),
+              at(10, "T"), let hour = digits(11, 2), at(13, ":"), let minute = digits(14, 2)
+        else { return nil }
+        var i = 16
+        var second = 0
+        if at(i, ":") {
+            guard let s = digits(i + 1, 2) else { return nil }
+            second = s
+            i += 3
+        }
+        var offset = 0
+        if at(i, "Z"), i + 1 == b.count {
+            offset = 0
+        } else if at(i, "+") || at(i, "-"), i + 6 == b.count, let oh = digits(i + 1, 2), at(i + 3, ":"),
+                  let om = digits(i + 4, 2), oh <= 23, om <= 59 {
+            offset = (oh * 3600 + om * 60) * (at(i, "-") ? -1 : 1)
+        } else {
+            return nil
+        }
+        guard (1 ... 12).contains(month), hour <= 23, minute <= 59, second <= 59, let zone = TimeZone(secondsFromGMT: offset)
+        else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        guard let date = calendar.date(from: parts) else { return nil }
+        // The calendar rolls February 30 over to March: a day that does not exist comes back as another one.
+        let back = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        guard back.year == year, back.month == month, back.day == day, back.hour == hour, back.minute == minute,
+              back.second == second
+        else { return nil }
+        return date
+    }
+
+    /// `date` as the value of a `datetime` field in `zone`: "2026-12-12T09:00:00+01:00", the offset the zone has at
+    /// that moment ("+00:00" for UTC, as the web writes it). Fractions of a second are dropped.
+    public static func format(_ date: Date, in zone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let p = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let offset = zone.secondsFromGMT(for: date)
+        let abs = Swift.abs(offset)
+        func pad(_ n: Int?, _ width: Int = 2) -> String {
+            let s = String(n ?? 0)
+            return String(repeating: "0", count: max(0, width - s.count)) + s
+        }
+        return "\(pad(p.year, 4))-\(pad(p.month))-\(pad(p.day))T\(pad(p.hour)):\(pad(p.minute)):\(pad(p.second))"
+            + "\(offset < 0 ? "-" : "+")\(pad(abs / 3600)):\(pad(abs % 3600 / 60))"
+    }
+}
