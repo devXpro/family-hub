@@ -60,11 +60,21 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         self.personID = personID
     }
 
-    /// Keeps the person, without the recovery notice (shown once, from a fresh answer only).
+    /// Keeps the person, without the recovery notice (shown once, from a fresh answer only). A person who is not (or
+    /// no longer) the hub's superadmin keeps no admin list.
     public mutating func setMe(_ me: Me?) {
         var kept = me
         kept?.recoveryNotice = nil
         self.me = kept
+        if me?.person.superadmin != true { admin = Admin() }
+    }
+
+    /// The snapshot must not be shown at `now`: the person's access term (their own member row's `access_until`), the
+    /// current session's end as the sessions list says it, or `sessionEnd` (the session's own end) has passed.
+    public func hasExpired(at now: Date, sessionEnd: Date? = nil) -> Bool {
+        let ends = [account?.members.first { $0.you }?.accessUntil, sessions?.first { $0.current }?.expiresAt,
+                    sessionEnd]
+        return ends.contains { $0.map { $0 <= now } ?? false }
     }
 
     /// Keeps the account, and forgets what belongs to modules it no longer has: the tab document of a module that is
@@ -83,9 +93,17 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         tabs[moduleID]?[language]
     }
 
-    /// Keeps a module's tab document in a language; nil forgets it.
+    /// Keeps a module's tab document in a language, without its rows' links (a module may put a capability in one: a
+    /// row's link comes back with the fresh document); nil forgets it.
     public mutating func setTab(_ moduleID: String, language: String, _ document: TabDocument?) {
-        tabs[moduleID, default: [:]][language] = document
+        var kept = document
+        if var doc = kept {
+            for s in doc.sections.indices {
+                for r in doc.sections[s].rows.indices { doc.sections[s].rows[r].url = nil }
+            }
+            kept = doc
+        }
+        tabs[moduleID, default: [:]][language] = kept
         if tabs[moduleID]?.isEmpty == true { tabs[moduleID] = nil }
     }
 
@@ -94,18 +112,21 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         tabs[moduleID] = nil
     }
 
-    /// Drops one tab document (the largest first), to bring the snapshot under its size cap. False when none is left.
-    mutating func dropLargestTab() -> Bool {
+    /// Drops tab documents, the largest first, until about `excess` bytes are gone: each document is encoded once. False
+    /// when there was none to drop.
+    mutating func dropTabs(atLeast excess: Int) -> Bool {
         let encoder = HubJSON.encoder()
-        var largest: (module: String, language: String, size: Int)?
-        for (module, languages) in tabs {
-            for (language, document) in languages {
-                let size = (try? encoder.encode(document).count) ?? 0
-                if size >= largest?.size ?? -1 { largest = (module, language, size) }
-            }
+        let sized = tabs.flatMap { module, languages in
+            languages.map { (module: module, language: $0.key, size: (try? encoder.encode($0.value).count) ?? 0) }
+        }.sorted { $0.size > $1.size }
+        guard !sized.isEmpty else { return false }
+        var dropped = 0
+        for tab in sized {
+            tabs[tab.module]?[tab.language] = nil
+            if tabs[tab.module]?.isEmpty == true { tabs[tab.module] = nil }
+            dropped += tab.size
+            if dropped >= excess { break }
         }
-        guard let largest else { return false }
-        setTab(largest.module, language: largest.language, nil)
         return true
     }
 }

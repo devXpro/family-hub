@@ -9,9 +9,13 @@ struct SnapshotStoreTests {
     let origin = HubOrigin("https://hub.example.org")!
     let other = HubOrigin("https://family.example.com")!
 
-    private func tempStore() -> SnapshotStore {
-        SnapshotStore(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent("snapshots-\(UUID().uuidString)", isDirectory: true))
+    private func tempStore(salt: Data = SnapshotStore.makeSalt()) -> SnapshotStore {
+        tempStore(at: FileManager.default.temporaryDirectory
+            .appendingPathComponent("snapshots-\(UUID().uuidString)", isDirectory: true), salt: salt)
+    }
+
+    private func tempStore(at directory: URL, salt: Data = SnapshotStore.makeSalt()) -> SnapshotStore {
+        SnapshotStore(directory: directory, salt: salt)
     }
 
     /// FakeHub's clock: a whole second, so its times are whole milliseconds as the hub's are (a file keeps
@@ -116,7 +120,7 @@ struct SnapshotStoreTests {
         #if os(macOS)
         #expect(SnapshotStore.defaultProtection == nil)
         #endif
-        #expect(SnapshotStore(directory: FileManager.default.temporaryDirectory, protection: .complete).protection == .complete)
+        #expect(SnapshotStore(directory: FileManager.default.temporaryDirectory, salt: SnapshotStore.makeSalt(), protection: .complete).protection == .complete)
     }
 
     @Test func aFileOfAnotherSchemaIsDeletedAndIgnored() async throws {

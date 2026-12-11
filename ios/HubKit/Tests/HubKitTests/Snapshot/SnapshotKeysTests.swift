@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import HubKit
+
+/// The structural guard of "nothing secret on disk": the JSON keys of a full snapshot, read from FakeHub's scenarios,
+/// are exactly the checked-in allowlist, and none of them is a banned one. A new field in any kept model makes this
+/// fail until it is reviewed and added here.
+@Suite("Snapshots: the keys on disk")
+struct SnapshotKeysTests {
+    /// Every key a snapshot file may hold (map keys such as module ids and language tags aside).
+    static let allowed: Set<String> = [
+        "account", "accounts", "actions", "admin", "alert", "alerts", "all", "allowlist", "api_level", "app",
+        "app_attest", "app_connect", "app_store_url", "assistant", "badge", "call", "client", "client_name", "commit",
+        "configured", "confirm", "connections", "created_at", "created_by", "csrf_header", "current", "deployed_at",
+        "description", "detail", "deviceLinks", "device_links", "devices", "document", "emoji", "empty", "enabled",
+        "enabled_in", "expires_at", "footer", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
+        "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
+        "me", "members", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
+        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "person", "personID", "platform",
+        "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
+        "scheme", "secrets", "sections", "serviceDetails", "session_scheme", "sessions", "setup_errors",
+        "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tabs", "text",
+        "title", "tone", "version", "visibility", "watch_alerts", "you",
+    ]
+
+    /// Keys that must never be on disk.
+    static let banned: Set<String> = [
+        "token", "session", "session_token", "secret", "password", "code", "code_verifier", "verifier", "challenge",
+        "attestation", "key_id", "seal_key", "voip_token", "alert_token", "chat_id", "values", "url", "invite_url",
+        "recovery_code", "capability", "recovery_notice", "key",
+    ]
+
+    /// The scenarios whose union fills every optional the fakes know.
+    static let scenarios: [FakeHub.Scenario] = [
+        .default, .member, .pendingRecovery, .personal, .personalMember, .trouble, .recoveryLive, .notSetUp,
+    ]
+
+    private static let clock = Date(timeIntervalSince1970: 1_796_000_000)
+
+    /// A full snapshot of one scenario: every read the app keeps, whatever the person may read.
+    private func snapshot(_ scenario: FakeHub.Scenario) async throws -> HubSnapshot? {
+        let hub = FakeHub(scenario: scenario, origin: HubOrigin("https://hub.example.org")!, now: { Self.clock })
+        guard let me = try? await hub.me() else { return nil }
+        var s = HubSnapshot(origin: hub.origin, personID: me.person.id)
+        if case .document(let document)? = try? await hub.discovery() { s.document = document }
+        s.setMe(me)
+        if let account = try? await hub.account() {
+            s.setAccount(account)
+            for module in account.modules where module.tab != nil && module.enabled {
+                s.setTab(module.id, language: "en", try? await hub.tab(moduleID: module.id, language: "en"))
+            }
+            s.ownSetups = Dictionary(uniqueKeysWithValues: account.modules.map { ($0.id, .configured) })
+            s.serviceDetails = Dictionary(uniqueKeysWithValues: account.modules.map { ($0.id, "Down.") })
+        }
+        s.connections = try? await hub.connections()
+        s.icons = try? await hub.moduleIcons()
+        s.passkeys = try? await hub.passkeys()
+        s.deviceLinks = try? await hub.deviceLinks()
+        s.sessions = try? await hub.sessions()
+        s.notify = try? await hub.notifySettings()
+        s.admin.modules = try? await hub.adminModules()
+        s.admin.kept = try? await hub.keptModules()
+        s.admin.alerts = try? await hub.alerts()
+        s.admin.accounts = try? await hub.adminAccounts()
+        s.admin.allowlist = try? await hub.allowlist()
+        return s
+    }
+
+    /// The keys of an encoded value; the keys of maps (module ids, language tags, error codes) are data, not keys.
+    static func keys(_ value: Any, mapDepth: Int = 0, into set: inout Set<String>) {
+        if let object = value as? [String: Any] {
+            for (key, child) in object {
+                if mapDepth > 0 {
+                    keys(child, mapDepth: mapDepth - 1, into: &set)
+                    continue
+                }
+                set.insert(key)
+                let maps = ["tabs": 2, "setup_errors": 2, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1]
+                let depth = maps[key] ?? (key == "title" && child is [String: Any] ? 1 : 0)
+                keys(child, mapDepth: depth, into: &set)
+            }
+        } else if let array = value as? [Any] {
+            for child in array { keys(child, mapDepth: mapDepth, into: &set) }
+        }
+    }
+
+    @Test func theKeysOnDiskAreExactlyTheAllowedOnes() async throws {
+        var found = Set<String>()
+        for scenario in Self.scenarios {
+            guard let s = try await snapshot(scenario) else { continue }
+            let data = try HubJSON.encoder().encode(s)
+            let json = try JSONSerialization.jsonObject(with: data)
+            Self.keys(json, into: &found)
+        }
+        #expect(found.isDisjoint(with: Self.banned), "banned keys: \(found.intersection(Self.banned).sorted())")
+        #expect(found.subtracting(Self.allowed).isEmpty, "new keys: \(found.subtracting(Self.allowed).sorted())")
+        #expect(Self.allowed.subtracting(found).isEmpty, "keys gone: \(Self.allowed.subtracting(found).sorted())")
+    }
+}

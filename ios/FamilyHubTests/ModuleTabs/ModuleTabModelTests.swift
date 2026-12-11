@@ -259,24 +259,17 @@ struct ModuleTabModelTests {
         #expect(model.screen != nil && model.loadError == nil)
     }
 
-    @Test func aShownDocumentStaysWhenReadingAgainFails() async throws {
+    @Test func theHubsErrorReplacesAShownDocumentButANetworkErrorDoesNot() async throws {
         let fake = FakeHub(scenario: .default, stepUpFresh: true)
         let scripted = ScriptedHub(fake)
         let (_, model, _) = try await ready(fake, scripted: scripted)
         await model.load()
-        // No network: the banner says it, the document stays, no alert.
         await scripted.fail("tab", with: HubError.offline)
         await model.load(force: true)
-        #expect(model.screen != nil && model.loadError == nil && model.error == nil)
-        // The hub's error: the document stays, and the actions' alert says it once.
-        await scripted.fail("tab", with: HubError(code: .upstream, status: 502, message: "slow"))
-        await model.load(force: true)
         #expect(model.screen != nil && model.loadError == nil)
-        #expect((model.error as? HubError)?.code == .upstream)
-        model.error = nil
         await scripted.fail("tab", with: HubError(code: .upstream, status: 502, message: "slow"))
         await model.load(force: true)
-        #expect(model.screen != nil && model.error == nil)
+        #expect(model.screen == nil && model.loadError != nil)
     }
 
     @Test func aModuleSwitchedOffDropsItsTabFromTheBar() async throws {
