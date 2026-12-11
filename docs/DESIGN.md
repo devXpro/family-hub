@@ -37,7 +37,7 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 | 3 | Admin | `ShieldHalf` | `/admin` | the superadmin |
 
 Phones and tablets get a bottom tab bar; from 1024 px a sidebar with the family's name on top and the person with
-"Sign out" at the bottom. A module that declares a `tab` adds a tab of its own before "Services" (§8.9). A red dot marks "Services" when an enabled service is down (or, for the owner, not set up) and
+"Sign out" at the bottom. A module that declares a `tab` adds a tab of its own before "Services" (§8.9); which of them sit in the person's bar is their pin (§8.9, "Tab pins"). A red dot marks "Services" when an enabled service is down (or, for the owner, not set up) and
 "Admin" when a module failed.
 
 ### 2.2 Routes
@@ -55,7 +55,8 @@ These are the SPA routes; `internal/web` answers index.html for each.
 | `/account` | Family | tabs | §8.5 |
 | `/account/passkeys` · `/language` · `/appearance` · `/audit` · `/delete` | Family sub-pages | tabs | §8.5 |
 | `/account/notifications` | Notifications and calls | tabs | §8.10 |
-| `/tab/:id` | A module's own tab | tabs | §8.9 |
+| `/tab/:id` | A module's own tab (a pinned one; an unpinned one moves to `/module/:id`) | tabs | §8.9 |
+| `/module/:id` | A module's screen without a tab, from its service card | tabs (Services) | §8.9 |
 | `/account/deleted` | Farewell after "Delete everything" | none | §8.5 |
 | `/admin` | Admin | tabs | §8.7 |
 | `/admin/deploy?module=` | Install or update a module | tabs | §8.7 |
@@ -279,6 +280,10 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
   label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
   plaintext leaves the React state as the form is sent, whatever the outcome. On `key_expired` the app reads the setup
   again and asks the person to send the form once more.
+- **Autofill hints** (a field's `autocomplete`, CONTRACT.md "Autofill hints"; each field of the answer carries it when
+  the manifest has one): the input gets that token as its `autocomplete`, in place of the `off` and the opt-outs
+  above, so a password manager offers the person's saved login for the module's service. A field without one stays
+  as described.
 - **Reset** ("Reset setup" for a family's setup, "Sign out" for a personal one), for
   a configured module: after a confirmation sheet, a PUT with every setup key `""`. A personal setup forgets only the
   viewer. The words differ from the card's "Disconnect", which disconnects an assistant.
@@ -392,8 +397,10 @@ with a small spinner, and when it cannot tell, the plain "Update" of before.
 
 ### 8.9 A module's tab — `/tab/:id`
 
-A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family gets a tab before "Services", for
-everyone who sees the service: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
+A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family has a screen for everyone who sees
+the service. The tab sits before "Services" only for a person who pinned it: each person's own "Show in tab bar" switch on
+the service's card (`PUT /api/me/tabs/{module}`, off until set; `pinned` on the account payload's `tab`). A hub payload
+without `pinned` (no tab pins) puts every tab in the bar, as before. The tab's own look: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
 to lucide icons, and a test checks the map against that file) and its label in the language the person reads, else
 English (added to i18next at runtime as `moduletab.<id>`). With such tabs `/` opens the first of them. The tab bar of a
 phone shows four and "More", the sidebar all.
@@ -414,12 +421,67 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
 - an action is `POST …/tab/action?lang=` with `{section, row, action}`. 200: the document of the answer replaces the old
   one (without one, the page reads the tab again) and `toast` is shown; 422 `action_refused`: the module's own sentence
   as a warning toast; any other error: the hub's words (`error.<code>`), and a 403 or 404 reads the tab again.
+- the document's own `actions` (at most 2) are buttons in the page's header, after the large title; one is posted
+  like a row's with `{"section":"","row":"","action":"<id>"}`;
+- an action with `form` (CONTRACT.md "Forms") opens that form in a sheet instead of being posted (below).
+
+**Forms** (the routes the web app and the iPhone app call; the app with its `Authorization: Session` header):
+
+- `GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>` (the action that opened
+  the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
+  the manifest's form merged with the module's state, every text per language as in the manifest:
+  `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","seal"?,"autocomplete"?,
+  "value"?}],"key":{…}?,"notice"?}`. `value` is the module's prefill of a `text` field; `seal` is the manifest's,
+  when set; `key` is there while the form has a field sealed to the module. It shares the tab's read limit (60 a
+  minute, burst 20).
+- `POST /api/account/modules/{id}/forms/{form}?lang=<tag>` with `{"values":{…},"section","row","action"}`: sealed
+  values sealed in the page with the form label (`seal(key, value, {module, account, person, form, field})`), never
+  a plaintext. The iPhone app adds `"bundle"` for a form with fields sealed to the device (CONTRACT.md "Sealed to the
+  device"). 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.
+- Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, bad ids), 403 `module_off`,
+  404 `not_found` (no such module for the family, no tab, no such form), 422 `form_refused`
+  `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
+  `code` `key_expired`: read the form again for a new key, keep the text fields, empty the sealed ones), 429
+  `rate_limited`, 502 `upstream`. The POST runs the CSRF checks and the per-person write limit, as an action does.
+  The hub logs and audits no value.
+- The sheet: the form's title, its description, the fields as the setup form draws them with their `autocomplete`
+  (an input's `autocomplete` attribute; on the iPhone its `UITextContentType`), the `notice` above them, and the
+  submit button (`submit`, else "Save"), disabled while a required field is empty. A field of an unknown `type`, or
+  with a `seal` other than `module` or `device`, makes the sheet say "Update the app" and send nothing; a field with
+  `seal: device` makes the web sheet say "Use the Family Hub app on your iPhone" and send nothing.
 
 The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
 the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has
 a row; an error with "Try again" (502 `upstream` reads "The service didn't answer"); the offline banner of §8.8. A module that is
 gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says "Service switched off",
 and the tab leaves the bar with the account's next load.
+
+#### Tab pins
+
+Which module tabs sit in the person's own tab bar is the person's choice, kept on the hub so the web app and the
+iPhone app agree. A pin never set is off.
+
+- `GET /api/me/tabs` → `{"modules": [{"id": "notes", "name": "Hello notes", "pinned": false}]}`: the modules the viewer
+  sees among the family's services (visible to the account and switched on) that declare `tab`, sorted by id, each with
+  the viewer's own pin. An empty list is `{"modules": []}`.
+- `PUT /api/me/tabs/{module}` with `{"pinned": true}` (or `false`) → 204. A module the viewer does not see (hidden from
+  the account, switched off, gone) or one without `tab` is 404 `not_found`, the same answer for all; a body that is not a
+  JSON object with a boolean `pinned` is 400 `invalid`. Unknown fields are ignored.
+- `GET /api/account` gains `"pinned": <bool>` inside each module's `tab` object (the viewer's own pin; false when never
+  set), for every module that declares a tab, switched on or not, so a client that already reads the tabs from the
+  account payload needs no second request.
+- Discovery (`GET /.well-known/family-hub`) says `"tab_pins": true`. A client facing a hub without the key shows every
+  module tab, as before.
+
+Like the notification switches, these are `/api/me` routes: any session of the person (the browser's cookie or the
+app's `Authorization: Session`), the CSRF checks and the per-person write limit on the `PUT`. Pins are not audited. The
+pins of a module the family switches off stay and come back when it is switched on again; deleting the person, the
+account or the module (with its data) deletes them.
+
+The service's card (inside its collapsible card, for everyone who sees the service) has "Open" and the "Show in tab bar" switch.
+"Open" goes to `/tab/:id` while the person pins the module, else to `/module/:id`: the same page and document without a tab, under
+"Services" with "Back". The switch is optimistic and goes back with a toast when the hub refuses. `/tab/:id` of a module the person
+does not pin moves (replace) to `/module/:id`, so an old link keeps working.
 
 ### 8.10 Notifications and calls — `/account/notifications`
 

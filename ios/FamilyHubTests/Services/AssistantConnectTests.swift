@@ -134,6 +134,18 @@ struct AssistantConnectTests {
         #expect(refreshes.count == 1)
     }
 
+    @Test func comingBackFromAnAssistantIsCountedForTheConnectSection() async throws {
+        let (_, connector, _, _, _, _, _) = try await makeFull(TestOrigins.main)
+        #expect(connector.returns == 0)
+        await connector.becameActive()
+        #expect(connector.returns == 0, "the app became active without an assistant's page opened")
+        await connector.connect(.claude, card: card)
+        await connector.becameActive()
+        #expect(connector.returns == 1)
+        await connector.connect(.chatGPT, card: card)
+        #expect(connector.returns == 2, "the in-app browser closed")
+    }
+
     @Test func returningAfterChatGPTDoesNotRefresh() async throws {
         let (_, connector, _, _, _, _, refreshes) = try await makeFull(TestOrigins.main)
         await connector.connect(.chatGPT, card: card)

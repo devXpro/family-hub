@@ -99,6 +99,7 @@ func Validate(m Manifest) []Problem {
 	validateLimits(&ps, m.Limits)
 	validateNotify(&ps, m.Notify)
 	validateTab(&ps, m.Tab)
+	validateForms(&ps, m)
 	return ps.list
 }
 
@@ -229,11 +230,12 @@ func validateSetup(ps *problems, m Manifest) {
 		if strings.TrimSpace(f.Label["en"]) == "" {
 			ps.add("setup.label", field+".label", "must have an \"en\" entry")
 		}
-		validateSeal(ps, field, f)
+		validateSeal(ps, "setup.seal", field, f)
 		if f.Seal == SealDevice && f.Type == FieldSealed {
 			ps.add("setup.seal", field+".seal", "only a field of a module form may be sealed to the device: the web "+
 				"app fills the setup, and it cannot")
 		}
+		validateAutocomplete(ps, "setup.autocomplete", field+".autocomplete", f)
 		switch {
 		case len(m.SetupSteps) == 0 && f.Step != "":
 			ps.add("setup.step", field+".step", "names a step, but the manifest declares no setup_steps")
@@ -251,14 +253,15 @@ func validateSetup(ps *problems, m Manifest) {
 }
 
 // validateSeal checks a field's seal target (SetupField.Seal): empty, SealModule or SealDevice, and only on a
-// FieldSealed field. A form field (Form.Fields) follows the same rule.
-func validateSeal(ps *problems, field string, f SetupField) {
+// FieldSealed field. A form field (Form.Fields) follows the same rule under its own code; only the setup refuses
+// SealDevice on top (validateSetup).
+func validateSeal(ps *problems, code, field string, f SetupField) {
 	switch {
 	case f.Seal == "":
 	case f.Seal != SealModule && f.Seal != SealDevice:
-		ps.add("setup.seal", field+".seal", "must be %q or %q", SealModule, SealDevice)
+		ps.add(code, field+".seal", "must be %q or %q", SealModule, SealDevice)
 	case f.Type != FieldSealed:
-		ps.add("setup.seal", field+".seal", "only a field of type %q may name where it is sealed", FieldSealed)
+		ps.add(code, field+".seal", "only a field of type %q may name where it is sealed", FieldSealed)
 	}
 }
 

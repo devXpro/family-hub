@@ -21,6 +21,8 @@ export const SCENARIOS = [
   'personal-hidden',
   'tabs',
   'tabs-member',
+  'tabs-unpinned',
+  'tabs-old-hub',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -217,6 +219,10 @@ export interface MockState {
   notify?: MNotify
   /** the chores module's tab: what was done to its rows */
   chores?: MChores
+  /** the viewer's "Show in tab bar" pins by module id; without it the hub knows no pins and sends none (an old hub) */
+  pins?: Record<string, boolean>
+  /** how many of the next pin changes fail with 500; a test sets it */
+  failPin?: number
   /** a registration between begin and finish */
   pending?: { token: string; name: string; account_name?: string }
   /** "delete-fails": the first delete of an account fails in this module */
@@ -602,7 +608,9 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     }
     case 'tabs':
-    case 'tabs-member': {
+    case 'tabs-member':
+    case 'tabs-unpinned':
+    case 'tabs-old-hub': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
         id: 'chores',
@@ -627,6 +635,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
         switches: {},
         tests: [],
       }
+      // The tab is pinned, except in "tabs-unpinned" (a pin never set is off); "tabs-old-hub" has no pins at all.
+      if (scenario !== 'tabs-old-hub') s.pins = scenario === 'tabs-unpinned' ? {} : { chores: true }
       if (scenario === 'tabs-member') s.session = 'per_bob'
       break
     }

@@ -458,3 +458,38 @@ extension L.Services {
               comment: "Button of the browser-key step: opens a one-time sign-in link in the in-app browser, which saves a passkey in Passwords.")
     }
 }
+
+// MARK: A service's screen and the collapsible connect section
+
+extension L.Services {
+    static var open: LocalizedStringResource {
+        .init("ios.services.open", defaultValue: "Open", table: "Services",
+              comment: "Button on a service's page that opens the service's own screen (the list its tab shows). Short.")
+    }
+
+    static var pin: LocalizedStringResource {
+        .init("ios.services.pin", defaultValue: "Show in tab bar", table: "Services",
+              comment: "Switch on a service's page: puts the service's screen in the person's tab bar at the bottom of the app. Short.")
+    }
+
+    static var pinFooter: LocalizedStringResource {
+        .init("ios.services.pin.footer",
+              defaultValue: "Adds this service to your tab bar, for you only. You can always open it from here.",
+              table: "Services", comment: "Under the Show in tab bar switch.")
+    }
+
+    static var connectTitle: LocalizedStringResource {
+        .init("ios.services.connect.title", defaultValue: "Connect to an assistant", table: "Services",
+              comment: "Title of the collapsible section of a service's page that holds its address, the ChatGPT and Claude buttons and the connections.")
+    }
+
+    static var connectNone: LocalizedStringResource {
+        .init("ios.services.connect.none", defaultValue: "Not connected", table: "Services",
+              comment: "Under the connect section's title: the person has not connected the service to any assistant. Short.")
+    }
+
+    static func connectSome(_ names: String) -> LocalizedStringResource {
+        .init("ios.services.connect.some", defaultValue: "Connected: \(names)", table: "Services",
+              comment: "Under the connect section's title: the assistants the person connected the service to. The placeholder is their names, e.g. ChatGPT, Claude; keep it as it is.")
+    }
+}

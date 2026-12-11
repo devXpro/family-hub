@@ -135,7 +135,8 @@ func TestDiscovery(t *testing.T) {
 		},
 		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"},
 		"push": true,
-		"watch_alerts": true
+		"watch_alerts": true,
+		"tab_pins": true
 	}`, rec.Body.String())
 
 	// GET only.
@@ -210,5 +211,16 @@ func TestDiscoveryWatchAlerts(t *testing.T) {
 		var doc map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		assert.JSONEq(t, want, string(doc["watch_alerts"]))
+	}
+}
+
+// TestDiscoveryTabPins: the hub says it keeps the people's tab pins, whether it sends pushes or not.
+func TestDiscoveryTabPins(t *testing.T) {
+	for _, push := range []bool{true, false} {
+		rec := do(routes(t, Options{Name: "Family Hub", Gatekeeper: gkPart, Push: push}), http.MethodGet, DiscoveryPath)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var doc map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+		assert.JSONEq(t, `true`, string(doc["tab_pins"]))
 	}
 }

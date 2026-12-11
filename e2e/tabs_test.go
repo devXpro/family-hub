@@ -32,6 +32,12 @@ func TestEndToEndTab(t *testing.T) {
 	status, _, body := alice.do(http.MethodGet, "/api/account/modules/hello/tab", nil)
 	require.Equal(t, http.StatusForbidden, status, string(body))
 	assert.Contains(t, string(body), "module_off")
+	// A module that is switched off is not among the pins, and cannot be pinned.
+	status, _, body = alice.do(http.MethodGet, "/api/me/tabs", nil)
+	require.Equal(t, http.StatusOK, status, string(body))
+	assert.JSONEq(t, `{"modules":[]}`, string(body))
+	status, _, _ = alice.do(http.MethodPut, "/api/me/tabs/hello", map[string]any{"pinned": true})
+	assert.Equal(t, http.StatusNotFound, status)
 	alice.json(http.MethodPost, "/api/account/modules/hello/enable", nil, http.StatusNoContent, nil)
 
 	// The account lists the tab's label and icon from the manifest.
@@ -47,6 +53,43 @@ func TestEndToEndTab(t *testing.T) {
 	tabRU := acc.Modules[0].Tab.Title["ru"]
 	assert.NotEmpty(t, tabRU)
 	assert.Equal(t, contract.Tab{Title: map[string]string{"en": "Notes", "ru": tabRU}, Icon: "list"}, *acc.Modules[0].Tab)
+
+	// The person's pin of the tab: off until set, theirs alone, and the account payload says it too.
+	type pinList struct {
+		Modules []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Pinned bool   `json:"pinned"`
+		} `json:"modules"`
+	}
+	var pins pinList
+	alice.json(http.MethodGet, "/api/me/tabs", nil, http.StatusOK, &pins)
+	require.Len(t, pins.Modules, 1)
+	assert.Equal(t, "hello", pins.Modules[0].ID)
+	assert.NotEmpty(t, pins.Modules[0].Name)
+	assert.False(t, pins.Modules[0].Pinned)
+	alice.json(http.MethodPut, "/api/me/tabs/hello", map[string]any{"pinned": true}, http.StatusNoContent, nil)
+	alice.json(http.MethodGet, "/api/me/tabs", nil, http.StatusOK, &pins)
+	assert.True(t, pins.Modules[0].Pinned)
+	var pinned struct {
+		Modules []struct {
+			Tab *struct {
+				Pinned bool `json:"pinned"`
+			} `json:"tab"`
+		} `json:"modules"`
+	}
+	alice.json(http.MethodGet, "/api/account", nil, http.StatusOK, &pinned)
+	require.Len(t, pinned.Modules, 1)
+	require.NotNil(t, pinned.Modules[0].Tab)
+	assert.True(t, pinned.Modules[0].Tab.Pinned)
+	alice.json(http.MethodPut, "/api/me/tabs/nobody", map[string]any{"pinned": true}, http.StatusNotFound, nil)
+	alice.json(http.MethodPut, "/api/me/tabs/hello", map[string]any{"pinned": "yes"}, http.StatusBadRequest, nil)
+	anonymous := h.browser()
+	status, _, _ = anonymous.do(http.MethodGet, "/api/me/tabs", nil)
+	assert.Equal(t, http.StatusUnauthorized, status)
+	alice.json(http.MethodPut, "/api/me/tabs/hello", map[string]any{"pinned": false}, http.StatusNoContent, nil)
+	alice.json(http.MethodGet, "/api/me/tabs", nil, http.StatusOK, &pins)
+	assert.False(t, pins.Modules[0].Pinned)
 
 	openTab := func(lang string) contract.TabDocument {
 		t.Helper()

@@ -25,6 +25,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/devXpro/mcp-gatekeeper/auth"
+	gk "github.com/devXpro/mcp-gatekeeper/core"
 
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/core"
@@ -111,7 +112,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
 	caller := &fakeCaller{}
 	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, logs: logs}
-	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Log: log, Now: func() time.Time {
+	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Log: log, Now: func() time.Time {
 		if !e.frozen.IsZero() {
 			return e.frozen
 		}
@@ -534,4 +535,17 @@ func TestTabDoesNotLogContent(t *testing.T) {
 	for _, en := range e.logs.All() {
 		assert.NotContains(t, en.Message, "Milk")
 	}
+}
+
+// appSession is session for a native app client: its token travels in Authorization: Session <token>.
+func (e *env) appSession(p core.Person) string {
+	e.t.Helper()
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	token := base64.RawURLEncoding.EncodeToString(b)
+	sum := sha256.Sum256([]byte("app\x00" + token)) // the gatekeeper hashes an app token with a label
+	now := time.Now().UTC()
+	require.NoError(e.t, e.st.Sessions().Create(e.t.Context(), core.Session{IDHash: sum[:], PersonID: p.ID, CreatedAt: now,
+		LastSeenAt: now, ExpiresAt: now.Add(time.Hour), Kind: gk.SessionApp}))
+	return token
 }

@@ -6,6 +6,32 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Tab pins** ([docs/DESIGN.md, "Tab pins"](docs/DESIGN.md#tab-pins)): which module tabs sit in a person's own tab bar
+  is kept on the hub, per person, so the web app and the iPhone app agree. `GET /api/me/tabs` lists the modules the
+  viewer sees that declare `tab` with their pin (`{"modules":[{"id","name","pinned"}]}`), `PUT /api/me/tabs/{module}`
+  `{"pinned": bool}` sets it (204; 404 `not_found` for a module the viewer does not see or without a tab; 400
+  `invalid` for a bad body). `GET /api/account` carries `"pinned"` inside each module's `tab`. A pin never set is off.
+  Same sessions and checks as the notification switches; deleting a person, an account or a module's data deletes the
+  pins. New collection `tab_pins`, made at the start.
+- **Discovery** says `"tab_pins": true`: a client facing a hub without it shows every module tab, as before.
+- **Module forms** ([docs/CONTRACT.md, "Forms"](docs/CONTRACT.md#forms)), contract only so far: a manifest may declare
+  `forms` (needs `tab`): up to 20, each with a title, an optional description and submit label, and 1–20 fields of the
+  setup form's kind (`text`, `secret`, `sealed`). An action of the tab opens one (`form`); the module serves
+  `GET /hub/v1/forms/{form}` (`contract.FormState`: the sealing key, prefill of text fields, a notice) and
+  `POST /hub/v1/forms/{form}` (`contract.FormRequest` → `contract.TabActionResult`, or a refusal
+  `{"error","message","field"}`), both with the new scope `form`. A form is no MCP tool and revokes no connection.
+  Go: `contract.Form`, `FormState`, `FormRequest`, `FormRefusal`, `ParseFormState`, `ParseFormRefusal`,
+  `CheckTabForms`.
+- **Sealed form fields** have a label of their own, `fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>`
+  (`sealed.FormLabel`, `SealForm`, `OpenForm`): a value sealed for a setup field, another form or another field does
+  not open. Setup sealing is unchanged, byte for byte. A Go vector for the web app and the iPhone app:
+  `docs/snippets/sealed-form-vector.json`.
+- **Document actions**: a tab document may carry `actions` of its own, at most 2, the buttons of the whole screen
+  (e.g. "Add"); the hub posts one to `POST /hub/v1/tab/action` with `section` and `row` both empty
+  (`contract.ValidTabActionRequest`). Older hubs and apps drop them.
+- **Autofill hints**: a setup or form field may carry `autocomplete`, one of 16 WHATWG autofill tokens
+  (`contract.AutocompleteTokens`), which the web app sets as the input's `autocomplete` and the iPhone app maps to a
+  `UITextContentType` (`docs/snippets/autocomplete.json`). Password hints only on `secret` and `sealed` fields.
 - The contract of confirmations (docs/CONTRACT.md "Confirmations", docs/PUSH.md "Device keys" and "Confirmations",
   docs/SECURITY.md): a module that declares `notify: [confirm]` asks a person to approve something on their iPhone;
   the phone signs the decision with a Secure Enclave key, and may open a bundle sealed to it and either seal its values
@@ -16,8 +42,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   fingerprints), with vectors in `docs/snippets/confirm-vector.json` for the iPhone app. Contract only: the hub and the
   app implement it in later releases.
 - A sealed field of a module form may say `seal: device`: the iPhone app seals the form's submission as one bundle to
-  its own key, which the module stores and cannot open. Setup fields cannot (`setup.seal`).
+  its own key, which the module stores and cannot open; it travels as `bundle` in `contract.FormRequest`, and a form
+  whose sealed fields are all sealed to the device needs no `key` in its `FormState`. Setup fields cannot
+  (`setup.seal`); a bad `seal` on a form field is `form.field.seal`. A client that meets a `seal` value it does not
+  know says "Update the app" and sends nothing.
 - `hubctl module check` checks confirmations in the outbox with `confirm.CheckItem`.
+
+A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
+deploy such a module only on a hub of this version or later.
 
 ## [1.9.1] - 2026-12-11
 

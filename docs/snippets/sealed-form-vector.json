@@ -1,0 +1,38 @@
+{
+  "comment": "TEST ONLY. A sealed field of a module form (pkg/contract/sealed: FormLabel, SealForm, OpenForm), sealed by Go to the TEST-ONLY key of key_file. value opens with the key's pkcs8 half under form_label only; setup_value is the same plaintext under the setup label of the same field, and must not open as the form field. Clients check their label against form_label and open value.",
+  "key_file": "pkg/contract/sealed/testdata/test-key.json",
+  "kid": "test-only-key-1",
+  "module": "notes",
+  "account": "acc_example",
+  "person": "per_example",
+  "form": "site_login",
+  "field": "password",
+  "plaintext": "correct horse battery staple ✓ é",
+  "form_label": "fh-sealed-form/v1|notes|acc_example|per_example|site_login|password|test-only-key-1",
+  "setup_label": "fh-sealed/v1|notes|acc_example|per_example|password|test-only-key-1",
+  "value": "sealed.v1.test-only-key-1.molN9O7I2eOTpnt0UFYUkHgn8EqcyfTdfgS6Lq07697w4TA1-SuFIc5iCoHG0ymlYNQbq6AFYzgOfsqz9xpBeD98VbV-ppXGzGMuqPp2sCLqrDcUgNMko5TxH8urqbm8kpen63HTJdKscIN6HaCWdt9371u4dfg6sXaVv_0Q-bxygFwALQ0pQigb0k8BgL6GYXKdl5-YR7vCz_FdNdlC6eO8YFN9Sg7f1QeASvfyFmyC6Y22StCR3z__k3WLNjqIYnZOazRldr339NRBNQ9Tm9GT__2XrPMd5jINhx_3eoBk_6xFjzrKkJ1cVax2_GfLd0Fgemw4f9nBO6T1HXypC-dHsKC12HSIEKsxJZKHqjcw5K5KuNPk9jlsozHJ6QXjGojexfAhtTcOQC4iCGCkgu270WCUYwc5cdMCESen7EcR--9uH1CpxzwCD1B4S5qjaziNkgBVjUjS6H-YYAADQ7oh4XMS01aRetGpRu7kz8KkYI1uAxXhXUgrgDSRWDmg",
+  "setup_value": "sealed.v1.test-only-key-1.F_5FhLp99MGGQ_PvCuflt7ajHc30tuSUayZ0vLgmD7jBalMa0nj7gbg9Bs--w5R3WDbo0Mf1Bsg_aTrt13gfmObw81Ji8RQRHqtGEsIzACEQt9X4Q1naXDHato8CXsbDSPDBcfpUG7CKA79d9IMbDYpJUqCDjES1KhXe1RflQRG9MG6NF85a6Z86cOQfnKq27T1zEbs9dpKNLqRYNm5dFkiFDs_g51C6fzF4sm_5WhPD5CqTyVb-qaiXXaJgJQ9KhM_gDkFQKJS4j5DkaQrSSfX_EQDHqdU2jdstlNZWYilKNCSTxiCozaBHXSHT0gDYQWKpM2-ykwPe8ohsB28I2qavSyx-cL00eUqFZZUzsVpjypmGeFnndwP3x4h-uVxzqu3f79uPqGYircEXdR_NtujW9umHeMVaPJ1Bvwlu91VSRtWqLt1SkEWrMCO-rHSg7YUKMVrRJKEJ3EFUhCCMvWMSdj6qzhQL_9W9wN78k7_T2KsMZi5ACiO5HQ3QFoSQ",
+  "must_not_open_as": [
+    {
+      "module": "notes",
+      "account": "acc_example",
+      "person": "per_example",
+      "form": "new_note",
+      "field": "password"
+    },
+    {
+      "module": "notes",
+      "account": "acc_example",
+      "person": "per_example",
+      "form": "site_login",
+      "field": "login"
+    },
+    {
+      "module": "notes",
+      "account": "acc_example",
+      "person": "per_other",
+      "form": "site_login",
+      "field": "password"
+    }
+  ]
+}

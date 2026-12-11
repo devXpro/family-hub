@@ -148,6 +148,9 @@ type Manifest struct {
 	Notify []string `yaml:"notify,omitempty" json:"notify,omitempty"`
 	// Tab gives the module a tab of its own in the hub's apps (tab.go): the module serves GET /hub/v1/tab.
 	Tab *Tab `yaml:"tab,omitempty" json:"tab,omitempty"`
+	// Forms are the module's own forms (form.go), form id -> form: an action of its tab names one (TabAction.Form) and
+	// the hub's apps draw it natively; the module serves GET and POST /hub/v1/forms/{form}. Needs Tab.
+	Forms map[string]Form `yaml:"forms,omitempty" json:"forms,omitempty"`
 	// Icon is the module's optional icon.png (IconFile, next to hub-module.yaml), never a field of the YAML: the
 	// deployer reads the file, keeps it only when ValidateIcon passes, and the manifest carries the bytes to the hub.
 	Icon []byte `yaml:"-" json:"icon,omitempty"`
@@ -193,6 +196,9 @@ type SetupField struct {
 	// person's own phone, confirm.go). Only a FieldSealed field may name one, and SealDevice only a field of a module
 	// form (never a setup field: the web app fills the setup, and it cannot seal to a device).
 	Seal string `yaml:"seal,omitempty" json:"seal,omitempty"`
+	// Autocomplete is an optional autofill hint, one of the tokens of AutocompleteTokens (form.go), e.g. "username" or
+	// "current-password": the web app sets it as the input's autocomplete, the iPhone app as its UITextContentType.
+	Autocomplete string `yaml:"autocomplete,omitempty" json:"autocomplete,omitempty"`
 }
 
 // SetupStep is one step of a stepped setup form.

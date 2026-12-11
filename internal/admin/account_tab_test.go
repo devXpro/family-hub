@@ -36,9 +36,42 @@ func TestGetAccountCarriesTheTab(t *testing.T) {
 		require.NoError(t, json.Unmarshal(m["id"], &id))
 		switch id {
 		case "notes":
-			assert.JSONEq(t, `{"title":{"en":"Notes","ru":"Notes (ru)"},"icon":"list"}`, string(m["tab"]))
+			assert.JSONEq(t, `{"title":{"en":"Notes","ru":"Notes (ru)"},"icon":"list","pinned":false}`, string(m["tab"]))
 		case "school":
 			assert.NotContains(t, m, "tab")
 		}
 	}
+}
+
+// TestGetAccountCarriesThePin: "pinned" on a tab is the viewer's own pin, off when never set; a failing store fails
+// the page, as the module switches do.
+func TestGetAccountCarriesThePin(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Kowalscy", "Alice", false)
+	member := e.person(acc, "Bella", core.RoleMember, false)
+	man := manifest("notes")
+	man.Tab = &contract.Tab{Title: map[string]string{"en": "Notes"}, Icon: "list"}
+	e.moduleWith("notes", core.Visibility{All: true}, man)
+	e.enable(acc.ID, "notes", true)
+	require.NoError(t, e.st.TabPins().Set(t.Context(), acc.ID, owner.ID, "notes", true))
+
+	pinnedFor := func(p core.Person) string {
+		t.Helper()
+		w := e.do(http.MethodGet, "/api/account", nil, e.session(p, false))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got struct {
+			Modules []struct {
+				Tab json.RawMessage `json:"tab"`
+			} `json:"modules"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		require.Len(t, got.Modules, 1)
+		return string(got.Modules[0].Tab)
+	}
+	assert.JSONEq(t, `{"title":{"en":"Notes"},"icon":"list","pinned":true}`, pinnedFor(owner))
+	assert.JSONEq(t, `{"title":{"en":"Notes"},"icon":"list","pinned":false}`, pinnedFor(member), "another person's pin")
+
+	e.st.Fail("TabPins.Pinned", assert.AnError)
+	w := e.do(http.MethodGet, "/api/account", nil, e.session(owner, false))
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 }

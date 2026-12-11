@@ -1,4 +1,4 @@
-import { configure, i18n, StepUpProvider, type CardSlotProps, type Me } from '@devxpro/mcp-gatekeeper-ui'
+import { configure, i18n, StepUpProvider, useAccount, type CardSlotProps, type Me } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,8 +9,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
-import type { AccountModule, SetupState } from '@/lib/types'
-import { ServiceSetup, ServiceStatus } from './slots'
+import type { AccountModule, FHAccount, SetupState } from '@/lib/types'
+import { ServiceBody, ServiceSetup, ServiceStatus } from './slots'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -128,5 +128,99 @@ describe('ServiceStatus', () => {
     slot(ServiceStatus, { ...notes, enabled: false }, false)
     expect(screen.getByText('Off')).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+// "Open" and "Show in tab bar" of a service that declares a tab: for every viewer, the switch the viewer's own pin.
+
+const chores: AccountModule = {
+  ...diary,
+  id: 'chores',
+  name: 'Chores',
+  configured: true,
+  mcp_url: 'https://hub.example.test/m/chores/mcp',
+  tab: { title: { en: 'Chores' }, icon: 'checklist', pinned: false },
+}
+
+/** card renders the body of a service's card with the account in the cache (as the page reads it) and answers the pin. */
+function card(m: AccountModule, answer: (init?: RequestInit) => Response, owner = false) {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input) === '/api/me/tabs/chores' && init?.method === 'PUT') return answer(init)
+    return json({ error: 'not_found', message: 'not found' }, 404)
+  })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  qc.setQueryData<Me>(qk.me, { person: { id: 'per_1', name: 'Member', role: owner ? 'owner' : 'member', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
+  qc.setQueryData<FHAccount>(qk.account, { id: 'acc_1', name: 'Example family', members: [], invites: [], modules: [m] } as FHAccount)
+  const view = render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <StepUpProvider>
+          <Live owner={owner} />
+        </StepUpProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return { fetch, qc, view }
+}
+
+/** Live is the card as the page draws it: its resource is read from the account in the cache, so a change shows. */
+function Live({ owner }: { owner: boolean }) {
+  const m = useAccount<FHAccount>().data?.modules?.[0]
+  return m ? <ServiceBody resource={m} owner={owner} /> : null
+}
+
+const pinnedInCache = (qc: QueryClient) => qc.getQueryData<FHAccount>(qk.account)?.modules?.[0]?.tab?.pinned
+
+describe('ServiceBody: the screen of a module with a tab', () => {
+  it('links "Open" to the screen without a tab while the viewer does not pin it, to its tab once they do', () => {
+    const first = card(chores, () => new Response(null, { status: 204 }))
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/module/chores')
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).not.toBeChecked()
+    first.view.unmount()
+    card({ ...chores, tab: { title: { en: 'Chores' }, icon: 'checklist', pinned: true } }, () => new Response(null, { status: 204 }))
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked()
+  })
+
+  it('is the same for a member, who has no setup row of a family service', () => {
+    card(chores, () => new Response(null, { status: 204 }), false)
+    expect(screen.getByRole('link', { name: 'Open' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Setup/ })).not.toBeInTheDocument()
+  })
+
+  it('has neither for a module without a tab', () => {
+    const { view } = card(diary, () => new Response(null, { status: 204 }))
+    expect(view.container).toBeEmptyDOMElement()
+  })
+
+  it('has "Open" but no switch on a hub without pins', () => {
+    card({ ...chores, tab: { title: { en: 'Chores' }, icon: 'checklist' } }, () => new Response(null, { status: 204 }))
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('pins at once, sends the pin, and keeps it', async () => {
+    const user = userEvent.setup()
+    let sent: unknown
+    const { qc } = card(chores, (init) => {
+      sent = JSON.parse(String(init?.body))
+      return new Response(null, { status: 204 })
+    })
+    await user.click(screen.getByRole('switch', { name: 'Show in tab bar' }))
+    expect(pinnedInCache(qc)).toBe(true)
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked()
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+    await waitFor(() => expect(sent).toEqual({ pinned: true }))
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked()
+  })
+
+  it('puts the switch back and says why when the hub refuses', async () => {
+    const user = userEvent.setup()
+    const { qc } = card(chores, () => json({ error: 'not_found', message: 'no such module' }, 404))
+    await user.click(screen.getByRole('switch', { name: 'Show in tab bar' }))
+    await waitFor(() => expect(pinnedInCache(qc)).toBe(false))
+    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).not.toBeChecked()
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/module/chores')
   })
 })

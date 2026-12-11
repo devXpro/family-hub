@@ -137,6 +137,13 @@ public protocol HubAPI: Sendable {
 
     // MARK: Tabs (docs/CONTRACT.md, "Tabs")
 
+    /// `GET /api/me/tabs`: the modules the viewer sees among the family's services that declare a tab, each with
+    /// whether it is pinned to their tab bar (a pin never set is off). Hubs whose discovery says `tab_pins`.
+    func tabPins() async throws -> [TabPin]
+    /// `PUT /api/me/tabs/{module}` with `{"pinned": …}`: pins or unpins a module's tab for the viewer (`204`). A module
+    /// the viewer does not see, or without a tab, is `not_found`.
+    func setTabPin(moduleID: String, pinned: Bool) async throws
+
     /// `GET /api/account/modules/{id}/tab?lang=<language>`: the module's tab for the viewer, in `language` (the one the
     /// app shows, e.g. "ru"). A module that is down or broke a rule of the document is `upstream`.
     func tab(moduleID: String, language: String) async throws -> TabDocument
@@ -217,6 +224,10 @@ extension HubAPI {
     public func notifySettings() async throws -> NotifySettings { throw HubError.notImplemented("notifySettings") }
     public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
         throw HubError.notImplemented("setNotify")
+    }
+    public func tabPins() async throws -> [TabPin] { throw HubError.notImplemented("tabPins") }
+    public func setTabPin(moduleID: String, pinned: Bool) async throws {
+        throw HubError.notImplemented("setTabPin")
     }
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
         throw HubError.notImplemented("tab")

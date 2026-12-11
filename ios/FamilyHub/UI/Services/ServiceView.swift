@@ -2,9 +2,10 @@ import HubKit
 import SwiftUI
 import UIKit
 
-/// C2: one service's page (one card of the web's /connect): its status, the address and «Подключить в ChatGPT /
-/// Claude» (C4), the person's connections with «Отключить», the setup (C3), the owner's switch, and «Выйти» of a
-/// personal service the person can only leave.
+/// C2: one service's page (one card of the web's /connect): its status, "Open" (the service's own screen) and the
+/// "Show in tab bar" switch, a collapsible section (collapsed by default) with the address, the ChatGPT and Claude
+/// buttons (C4) and the person's connections with their revoke buttons, the setup (C3), the owner's switch, and the
+/// sign-out of a personal service the person can only leave.
 struct ServiceView: View {
     let id: String
     let model: ServicesModel
@@ -19,6 +20,9 @@ struct ServiceView: View {
     @State private var setupOpen = false
     @State private var asksLeave = false
     @State private var leaving = false
+    /// The connect section is open. It starts closed and opens by itself when a connection is pending or the person
+    /// comes back from an assistant.
+    @State private var connectOpen = false
 
     var body: some View {
         @Bindable var model = model
@@ -41,6 +45,12 @@ struct ServiceView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await connector?.becameActive() } }
         }
+        .onChange(of: connector?.pending) { _, pending in
+            if pending != nil { connectOpen = true }
+        }
+        .onChange(of: connector?.returns) { old, new in
+            if let old, let new, new > old { connectOpen = true }
+        }
         .task {
             if connector == nil {
                 connector = AssistantConnector(hub: hub, app: app, refresh: { [model, hub] in
@@ -58,15 +68,10 @@ struct ServiceView: View {
         List {
             ServiceHeader(card: card, model: model)
             if card.enabled {
-                addressSection(card)
-                if let connector {
-                    Section {
-                        ConnectButtons(card: card, connector: connector)
-                    } footer: {
-                        Text(model.hint(card))
-                    }
+                if model.hasScreen(card) {
+                    screenSection(card)
                 }
-                ConnectionsSection(card: card, model: model)
+                connectSection(card)
                 setupSection(card)
             }
             if hub.isOwner, !card.isBare {
@@ -94,11 +99,57 @@ struct ServiceView: View {
 
     // MARK: Sections
 
-    private func addressSection(_ card: ServiceCard) -> some View {
+    /// «Open» pushes the service's own screen (what its tab shows); «Show in tab bar» pins it, on hubs that keep pins.
+    private func screenSection(_ card: ServiceCard) -> some View {
         Section {
-            CopyFieldRow(value: card.mcpURL, label: L.Services.address)
-        } header: {
-            Text(L.Services.address)
+            NavigationLink(value: ServicesRoute.screen(card.id)) {
+                Label { Text(L.Services.open) } icon: {
+                    Image(systemName: card.module?.tab?.sfSymbol ?? ModuleTabItem.unknownSymbol)
+                }
+            }
+            .accessibilityIdentifier("service.open")
+            if hub.hasTabPins {
+                Toggle(isOn: Binding(get: { model.isPinned(card) }, set: { on in Task { await model.setPinned(card, on) } })) {
+                    Text(L.Services.pin)
+                }
+                .disabled(model.pinning.contains(card.id))
+                .accessibilityIdentifier("service.pin")
+            }
+        } footer: {
+            if hub.hasTabPins { Text(L.Services.pinFooter) }
+        }
+    }
+
+    /// The address, the Connect buttons and the connections: one collapsible section, closed by default, whose header
+    /// says who the service is connected to.
+    private func connectSection(_ card: ServiceCard) -> some View {
+        Section {
+            DisclosureGroup(isExpanded: $connectOpen) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L.Services.address)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    CopyFieldRow(value: card.mcpURL, label: L.Services.address)
+                }
+                if let connector {
+                    ConnectButtons(card: card, connector: connector)
+                    Text(model.hint(card))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ConnectionsRows(card: card, model: model)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L.Services.connectTitle)
+                    if let summary = model.connectSummary(card).text {
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("service.connect")
+            }
         }
     }
 
@@ -252,13 +303,17 @@ struct CopyFieldRow: View {
     }
 }
 
-/// «Подключения»: the service's connections the person sees, each with its «Отключить» (or a Site key's «Отозвать»).
-private struct ConnectionsSection: View {
+/// The service's connections the person sees, each with its revoke button (or a Site key's); the rows of the connect
+/// section.
+private struct ConnectionsRows: View {
     let card: ServiceCard
     let model: ServicesModel
 
     var body: some View {
-        Section {
+        Group {
+            Text(L.Services.connections)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             if let list = model.connections(of: card) {
                 if list.isEmpty {
                     Text(L.Services.connectionsNone)
@@ -277,8 +332,6 @@ private struct ConnectionsSection: View {
                 Label { Text(verbatim: "Placeholder connection") } icon: { Image(systemName: "square.fill") }
                     .redacted(reason: .placeholder)
             }
-        } header: {
-            Text(L.Services.connections)
         }
     }
 }

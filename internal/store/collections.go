@@ -28,6 +28,8 @@ func collections() map[string][]mongo.IndexModel {
 		colHubSettings:    nil,
 		// person_setups came after the first migration; ensureCollections makes it on a database that lacks it.
 		colPersonSetups: {asc("account_id"), asc("module_id"), asc("person_id")},
+		// tab_pins is made the same way, on a database that lacks it.
+		colTabPins: {asc("account_id"), asc("person_id"), asc("module_id")},
 		// The notification service's (notify.go), also made on a database that lacks them.
 		colNotifyDevices: {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token"),
 			// A person's devices hold distinct slots, so parallel registrations cannot pass the limit.

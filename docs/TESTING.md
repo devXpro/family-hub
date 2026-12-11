@@ -77,7 +77,11 @@ Packages worth knowing:
   `schema.json` against the Go types, and `TestHelloVendorIsFresh`, which fails when `examples/hello/vendor` holds an old
   copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
 - `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector` and `TestSwiftVector`, which open values sealed
-  by WebCrypto and by the iPhone app's own code (see below).
+  by WebCrypto and by the iPhone app's own code (see below); sealed form fields and `TestFormVector`, which checks
+  `docs/snippets/sealed-form-vector.json` (the form label's known answer and a value Go sealed to the test key, for the
+  web app's and the app's tests; `go test ./pkg/contract/sealed -run TestFormVector -update` makes it again).
+- `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
+  (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
 - `pkg/contract/confirm`: confirmations (device keys, bundles, request hashes, decisions, receiver keys, envelopes),
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
   `go test ./pkg/contract/confirm -run TestVector -update`).
@@ -121,7 +125,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
 service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
 
 ### Deployer runtime and sandbox

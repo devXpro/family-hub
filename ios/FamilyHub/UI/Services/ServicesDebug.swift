@@ -4,12 +4,16 @@ import Foundation
 /// app's own (`App/DebugLaunch.swift`):
 ///
 /// - `-servicesOpen <module id>`: pushes that service's page (C2);
+/// - `-servicesScreen <module id>`: pushes that module's screen (what "Open" and a notification for an unpinned tab do), over the
+///   service's page when `-servicesOpen` names it too;
 /// - `-servicesSheet setup|browser-key`: on that page, opens the setup sheet (C3) or the browser-key step.
 enum ServicesDebug {
     /// The tab's stack at launch.
-    static var path: [String] {
+    static var path: [ServicesRoute] {
         #if DEBUG
-        UserDefaults.standard.string(forKey: "servicesOpen").map { [$0] } ?? []
+        let defaults = UserDefaults.standard
+        let service = defaults.string(forKey: "servicesOpen").map { [ServicesRoute.service($0)] } ?? []
+        return service + (defaults.string(forKey: "servicesScreen").map { [.screen($0)] } ?? [])
         #else
         []
         #endif

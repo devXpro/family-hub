@@ -449,9 +449,49 @@ struct FakeHubPushTests {
         let hub = FakeHub()
         let modules = try await hub.account().modules
         let school = try #require(modules.first { $0.id == "school" })
-        #expect(school.tab == ModuleTab(title: ["en": "Diary", "ru": "Дневник"], icon: "school"))
+        #expect(school.tab == ModuleTab(title: ["en": "Diary", "ru": "Дневник"], icon: "school", pinned: true))
         #expect(school.tab?.sfSymbol == "graduationcap" && school.tab?.label("ru") == "Дневник")
         #expect(modules.first { $0.id == "photos" }?.tab == nil)
+    }
+
+    // MARK: Tab pins
+
+    private func code(_ body: () async throws -> some Any) async -> HubErrorCode? {
+        do { _ = try await body() } catch let e as HubError { return e.code } catch {}
+        return nil
+    }
+
+    @Test func aHubWithPinsSaysSoAndPinsFollowTheMode() async throws {
+        for (mode, says, school) in [(FakeHub.TabPinMode.startsOn, true, true), (.startsOff, true, false),
+                                     (.unsupported, false, false)] {
+            let hub = FakeHub(conditions: .init(tabPins: mode))
+            guard case .document(let d) = try await hub.discovery() else { Issue.record("no document"); continue }
+            #expect(d.tabPins == says, "\(mode)")
+            let tab = try await hub.account().modules.first { $0.id == "school" }?.tab
+            #expect(tab?.pinned == (mode == .unsupported ? nil : school), "\(mode)")
+        }
+    }
+
+    @Test func thePinsListTheModulesWithATabAndAPutChangesTheAccount() async throws {
+        let hub = FakeHub(conditions: .init(tabPins: .startsOff))
+        let before = try await hub.tabPins()
+        #expect(before.map(\.id) == ["school"] && before.allSatisfy { !$0.pinned })
+        try await hub.setTabPin(moduleID: "school", pinned: true)
+        #expect(try await hub.tabPins().first?.pinned == true)
+        #expect(try await hub.account().modules.first { $0.id == "school" }?.tab?.pinned == true)
+        try await hub.setTabPin(moduleID: "school", pinned: false)
+        #expect(try await hub.account().modules.first { $0.id == "school" }?.tab?.pinned == false)
+    }
+
+    @Test func aPinNeedsAModuleWithATabThePersonSeesAndAHubWithPins() async throws {
+        let hub = FakeHub(conditions: .init(tabPins: .startsOff))
+        #expect(await code { try await hub.setTabPin(moduleID: "photos", pinned: true) } == .notFound, "no tab")
+        #expect(await code { try await hub.setTabPin(moduleID: "ghost", pinned: true) } == .notFound)
+        let old = FakeHub(conditions: .init(tabPins: .unsupported))
+        #expect(await code { try await old.tabPins() } == .notFound)
+        #expect(await code { try await old.setTabPin(moduleID: "school", pinned: true) } == .notFound)
+        await hub.endSession()
+        #expect(await code { try await hub.tabPins() } == .noSession)
     }
 
     @Test func theSampleTabHasSectionsBadgesActionsAndALink() async throws {

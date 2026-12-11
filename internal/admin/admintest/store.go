@@ -24,7 +24,7 @@ import (
 //     Invites.ListByAccount returns unused, unrevoked invites, expired ones included.
 //   - ListGrantsByAccount and FindGrant see active grants only; revoking twice is a no-op.
 //   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, person
-//     setups, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
+//     setups, tab pins, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
 //     alerts; People.Delete to passkeys, sessions, grants, tokens and person setups, and queues
 //     the person's erase (reason removed). Audit entries stay.
 //   - Audit ids are 24 hex characters that grow; a malformed before is an error.
@@ -58,6 +58,7 @@ type data struct {
 	erases   map[core.PersonID]core.PersonErase
 	alerts   map[string]core.ModuleAlert
 	setups   map[string]core.PersonSetup // by account|module|person
+	pins     map[string]pin              // by account|person|module
 	telegram *core.TelegramSettings
 	alertSet *core.AlertSettings
 	audit    []core.AuditEntry
@@ -73,7 +74,7 @@ func NewStore() *Store {
 		grants: map[core.GrantID]core.Grant{}, tokens: map[string]core.Token{}, modules: map[core.ModuleID]core.Module{},
 		switches: map[string]core.AccountModule{},
 		erases:   map[core.PersonID]core.PersonErase{}, alerts: map[string]core.ModuleAlert{},
-		setups: map[string]core.PersonSetup{},
+		setups: map[string]core.PersonSetup{}, pins: map[string]pin{},
 	}}
 }
 
@@ -121,7 +122,7 @@ func (d *data) clone() *data {
 		sessions: maps.Clone(d.sessions), invites: maps.Clone(d.invites), clients: maps.Clone(d.clients),
 		codes: maps.Clone(d.codes), grants: maps.Clone(d.grants), tokens: maps.Clone(d.tokens),
 		modules: maps.Clone(d.modules), switches: maps.Clone(d.switches),
-		erases: maps.Clone(d.erases), alerts: maps.Clone(d.alerts), setups: maps.Clone(d.setups),
+		erases: maps.Clone(d.erases), alerts: maps.Clone(d.alerts), setups: maps.Clone(d.setups), pins: maps.Clone(d.pins),
 		telegram: d.telegram, alertSet: d.alertSet,
 		audit: slices.Clone(d.audit), auditSeq: d.auditSeq,
 	}
@@ -206,6 +207,9 @@ func (s *Store) Settings() core.SettingsStore { return settings{s} }
 
 // PersonSetups implements core.Store.
 func (s *Store) PersonSetups() core.PersonSetupStore { return personSetups{s} }
+
+// TabPins implements core.Store.
+func (s *Store) TabPins() core.TabPinStore { return tabPins{s} }
 
 // Audit implements core.Store.
 func (s *Store) Audit() core.AuditStore { return audit{s} }
@@ -301,6 +305,7 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 	maps.DeleteFunc(d.erases, func(_ core.PersonID, e core.PersonErase) bool { return e.Account == id })
 	maps.DeleteFunc(d.alerts, func(_ string, a core.ModuleAlert) bool { return a.Account == id })
 	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Account == id })
+	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.account == id })
 	for mid, m := range d.modules {
 		if slices.Contains(m.Visibility.Accounts, id) {
 			m.Visibility.Accounts = slices.DeleteFunc(slices.Clone(m.Visibility.Accounts),
@@ -314,6 +319,7 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 func (d *data) deletePerson(id core.PersonID) {
 	delete(d.people, id)
 	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Person == id })
+	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.person == id })
 	maps.DeleteFunc(d.passkeys, func(_ string, pk core.Passkey) bool { return pk.PersonID == id })
 	maps.DeleteFunc(d.sessions, func(_ string, s core.Session) bool { return s.PersonID == id })
 	for gid, g := range d.grants {
@@ -1291,4 +1297,52 @@ func (r audit) ListByAccount(ctx context.Context, a core.AccountID, before strin
 
 func (r audit) ListSystem(ctx context.Context, before string, limit int) ([]core.AuditEntry, error) {
 	return r.list(ctx, func(e core.AuditEntry) bool { return e.AccountID == "" }, before, limit)
+}
+
+// --- tab pins ---
+
+type pin struct {
+	account core.AccountID
+	person  core.PersonID
+	module  core.ModuleID
+}
+
+type tabPins struct{ s *Store }
+
+func pinKey(a core.AccountID, p core.PersonID, m core.ModuleID) string {
+	return string(a) + "|" + string(p) + "|" + string(m)
+}
+
+func (r tabPins) Pinned(ctx context.Context, a core.AccountID, p core.PersonID) ([]core.ModuleID, error) {
+	if err := r.s.failure("TabPins.Pinned"); err != nil {
+		return nil, err
+	}
+	defer r.s.lock(ctx)()
+	out := []core.ModuleID{}
+	for _, pn := range r.s.d.pins {
+		if pn.account == a && pn.person == p {
+			out = append(out, pn.module)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (r tabPins) Set(ctx context.Context, a core.AccountID, p core.PersonID, m core.ModuleID, pinned bool) error {
+	if err := r.s.failure("TabPins.Set"); err != nil {
+		return err
+	}
+	defer r.s.lock(ctx)()
+	if pinned {
+		r.s.d.pins[pinKey(a, p, m)] = pin{account: a, person: p, module: m}
+	} else {
+		delete(r.s.d.pins, pinKey(a, p, m))
+	}
+	return nil
+}
+
+func (r tabPins) DeleteModule(ctx context.Context, m core.ModuleID) error {
+	defer r.s.lock(ctx)()
+	maps.DeleteFunc(r.s.d.pins, func(_ string, pn pin) bool { return pn.module == m })
+	return nil
 }

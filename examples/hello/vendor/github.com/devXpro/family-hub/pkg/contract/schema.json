@@ -71,21 +71,9 @@
     "setup": {
       "type": "array",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["key", "label", "type"],
-        "properties": {
-          "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
-          "label": {
-            "type": "object",
-            "required": ["en"],
-            "additionalProperties": { "type": "string" }
-          },
-          "type": { "enum": ["text", "secret", "sealed"] },
-          "required": { "type": "boolean" },
-          "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only with setup_steps." },
-          "seal": { "enum": ["module", "device"], "description": "Only with type sealed: sealed to the module's key (module, the default) or to the person's own phone (device)." }
-        }
+        "$ref": "#/$defs/field",
+        "not": { "required": ["seal"], "properties": { "seal": { "const": "device" } } },
+        "description": "seal: device only in a module form: the web app fills the setup, and it cannot seal to a device."
       }
     },
     "setup_scope": {
@@ -160,9 +148,63 @@
             "wallet"]
         }
       }
+    },
+    "forms": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+      "description": "Module forms, form id -> form, opened by a tab action's form; serve GET and POST /hub/v1/forms/{form}. Needs tab.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "fields"],
+        "properties": {
+          "title": { "$ref": "#/$defs/texts", "additionalProperties": { "maxLength": 40 } },
+          "description": { "$ref": "#/$defs/texts", "additionalProperties": { "maxLength": 300 } },
+          "submit": { "$ref": "#/$defs/texts", "additionalProperties": { "maxLength": 24 }, "description": "The submit button's label; absent: the hub's \"Save\"." },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": { "$ref": "#/$defs/field", "not": { "required": ["step"] } },
+            "description": "Fields of the setup form's kind, without step; labels of at most 60 characters."
+          }
+        }
+      }
     }
   },
   "$defs": {
-    "path": { "type": "string", "pattern": "^/", "not": { "pattern": "^/hub(/|$)" } }
+    "path": { "type": "string", "pattern": "^/", "not": { "pattern": "^/hub(/|$)" } },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "type"],
+      "description": "A field of the setup form or of a module form.",
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "label": {
+          "type": "object",
+          "required": ["en"],
+          "additionalProperties": { "type": "string" }
+        },
+        "type": { "enum": ["text", "secret", "sealed"] },
+        "required": { "type": "boolean" },
+        "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only in setup, and only with setup_steps." },
+        "seal": { "enum": ["module", "device"], "description": "Only with type sealed: sealed to the module's key (module, the default) or to the person's own phone (device, only in a module form)." },
+        "autocomplete": {
+          "enum": ["name", "given-name", "family-name", "email", "tel", "url", "username", "current-password",
+            "new-password", "one-time-code", "organization", "street-address", "address-level2", "postal-code",
+            "country-name", "bday"],
+          "description": "An autofill hint (contract.AutocompleteTokens); current-password and new-password only on a secret or sealed field."
+        }
+      }
+    },
+    "texts": {
+      "type": "object",
+      "required": ["en"],
+      "propertyNames": { "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    }
   }
 }

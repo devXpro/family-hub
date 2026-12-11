@@ -3,14 +3,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
 import type { TabDocument } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
-import { ModuleTabPage } from './ModuleTab'
+import { ModuleScreenPage, ModuleTabPage } from './ModuleTab'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -47,8 +47,11 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-/** page renders /tab/chores with the account already in the cache; `answer` is the hub for every other request. */
-function page(answer: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+/**
+ * page renders /tab/chores (or `at`) with the account already in the cache; `answer` is the hub for every other
+ * request. `pinned` is the viewer's pin on the account's tab: absent on a hub without pins.
+ */
+function page(answer: (url: string, init?: RequestInit) => Response | Promise<Response>, { at = '/tab/chores', pinned }: { at?: string; pinned?: boolean } = {}) {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => answer(String(input), init))
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   qc.setQueryData<Me>(qk.me, { person: { id: 'per_1', name: 'Alice', role: 'owner', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
@@ -66,21 +69,29 @@ function page(answer: (url: string, init?: RequestInit) => Response | Promise<Re
         configured: true,
         healthy: true,
         mcp_url: 'https://hub.example.com/mcp/chores',
-        tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' },
+        tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist', ...(pinned !== undefined && { pinned }) },
       },
     ],
   } as FHAccount)
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/tab/chores']}>
+      <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="tab/:id" element={<ModuleTabPage />} />
+          <Route path="module/:id" element={<ModuleScreenPage />} />
+          <Route path="connect" element={<p>Services page</p>} />
         </Routes>
+        <Where />
         <Toaster />
       </MemoryRouter>
     </QueryClientProvider>,
   )
   return fetch
+}
+
+/** Where shows the router's path, for the tests of the routes. */
+function Where() {
+  return <output aria-label="path">{useLocation().pathname}</output>
 }
 
 const calls = (fetch: ReturnType<typeof page>) => fetch.mock.calls.map(([u, i]) => `${i?.method ?? 'GET'} ${String(u)}`)
@@ -212,5 +223,33 @@ describe('the tab page, when it cannot show the document', () => {
     expect(await screen.findByText('No chores')).toBeInTheDocument()
     expect(screen.getByText('Enjoy the rest.')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalled()
+  })
+})
+
+describe('the screen without a tab', () => {
+  it.each([false, true])('shows a module’s document at /module/:id under "Services" with a way back (pinned: %s)', async (pinned) => {
+    const view = page(() => json(doc()), { at: '/module/chores', pinned })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chores this week' })).toBeInTheDocument()
+    expect(screen.getByLabelText('path')).toHaveTextContent('/module/chores')
+    expect(screen.getByRole('button', { name: 'Back: Services' })).toBeInTheDocument()
+    expect(calls(view)).toEqual(['GET /api/account/modules/chores/tab?lang=en'])
+  })
+
+  it('takes /tab/:id of a module the viewer has not pinned to /module/:id', async () => {
+    page(() => json(doc()), { pinned: false })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chores this week' })).toBeInTheDocument()
+    expect(screen.getByLabelText('path')).toHaveTextContent('/module/chores')
+  })
+
+  it.each([true, undefined])('keeps /tab/:id of a pinned module, and of a hub without pins (pinned: %s)', async (pinned) => {
+    page(() => json(doc()), { pinned })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chores this week' })).toBeInTheDocument()
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores')
+    expect(screen.queryByRole('button', { name: 'Back: Services' })).not.toBeInTheDocument()
+  })
+
+  it('says not found for a module that has no tab', async () => {
+    page(() => json({ error: 'not_found', message: 'no such module' }, 404), { at: '/module/nowhere' })
+    expect(await screen.findAllByText("This page doesn't exist")).not.toHaveLength(0)
   })
 })
