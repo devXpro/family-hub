@@ -83,7 +83,8 @@
           },
           "type": { "enum": ["text", "secret", "sealed"] },
           "required": { "type": "boolean" },
-          "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only with setup_steps." }
+          "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only with setup_steps." },
+          "seal": { "enum": ["module", "device"], "description": "Only with type sealed: sealed to the module's key (module, the default) or to the person's own phone (device)." }
         }
       }
     },
@@ -138,8 +139,8 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "enum": ["alert", "call"] },
-      "description": "What the module may send to people's devices: serve GET /hub/v1/outbox, POST /hub/v1/outbox/ack and POST /hub/v1/notify/result."
+      "items": { "enum": ["alert", "call", "confirm"] },
+      "description": "What the module may send to people's devices (alerts, calls, confirmations): serve GET /hub/v1/outbox, POST /hub/v1/outbox/ack and POST /hub/v1/notify/result."
     },
     "tab": {
       "type": "object",

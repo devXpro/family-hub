@@ -245,3 +245,24 @@ func TestCheckItem(t *testing.T) {
 	callKindMissing := ok
 	assert.Error(t, checkItem(callKindMissing, []string{contract.NotifyAlert}), "a kind the manifest does not declare")
 }
+
+func TestCheckConfirmItem(t *testing.T) {
+	kinds := []string{contract.NotifyAlert, contract.NotifyConfirm}
+	ok := contract.OutboxItem{ID: "c:1", Account: "acc", Person: "per", Kind: contract.NotifyConfirm, Title: "Send it?",
+		Lines: []string{"To: Bella"}, Code: "AB12", Requires: contract.RequiresAny, CreatedAt: "2026-12-01T10:00:00Z",
+		ExpiresAt: "2026-12-01T10:05:00Z"}
+	require.NoError(t, checkItem(ok, kinds))
+	assert.Error(t, checkItem(ok, []string{contract.NotifyAlert}), "a kind the manifest does not declare")
+	for name, f := range map[string]func(*contract.OutboxItem){
+		"no code":    func(i *contract.OutboxItem) { i.Code = "" },
+		"no expiry":  func(i *contract.OutboxItem) { i.ExpiresAt = "" },
+		"a body":     func(i *contract.OutboxItem) { i.Body = "text" },
+		"a newline":  func(i *contract.OutboxItem) { i.Lines = []string{"a\nb"} },
+		"a re-seal":  func(i *contract.OutboxItem) { i.Reseal = &contract.ConfirmReseal{} },
+		"no require": func(i *contract.OutboxItem) { i.Requires = "" },
+	} {
+		it := ok
+		f(&it)
+		assert.Error(t, checkItem(it, kinds), name)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // itemUnknownID is an id the suite acknowledges and reports a result for: a module must take both for an id it does
@@ -155,6 +156,8 @@ func checkItem(it contract.OutboxItem, kinds []string) error {
 		return fmt.Errorf("kind is not one of the manifest's notify")
 	case strings.TrimSpace(it.Title) == "":
 		return fmt.Errorf("title is required")
+	case it.Kind == contract.NotifyConfirm:
+		return confirm.CheckItem(it)
 	}
 	for _, f := range []struct {
 		field, s string

@@ -2,6 +2,7 @@
 ## explicit; go 1.26.0
 github.com/devXpro/family-hub/pkg/conformance
 github.com/devXpro/family-hub/pkg/contract
+github.com/devXpro/family-hub/pkg/contract/confirm
 github.com/devXpro/family-hub/pkg/contract/outbox
 github.com/devXpro/family-hub/pkg/contract/sealed
 # github.com/google/jsonschema-go v0.4.3
