@@ -64,11 +64,18 @@ final class ModuleFormUITests: XCTestCase {
         let site = app.textFields["field.site"]
         XCTAssertTrue(site.waitForExistence(timeout: 5))
         XCTAssertEqual(site.value as? String, "https://school.example.org", "the module's prefill")
-        XCTAssertTrue(app.secureTextFields["field.password"].exists, "the sealed password is a secure field")
         let login = app.textFields["field.login"]
         login.tap()
         UITestLaunch.pause(2)
         shoot(app, "A1b-form-login-autofill")
+        // With the keyboard up (and its Passwords bar) the list is short: the password is a drag away.
+        let password = app.secureTextFields["field.password"]
+        for _ in 0..<3 where !password.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+            UITestLaunch.pause(0.5)
+        }
+        XCTAssertTrue(password.waitForExistence(timeout: 5), "the sealed password is a secure field")
         XCTAssertEqual(UITestLaunch.received(log), [])
     }
 

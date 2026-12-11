@@ -117,9 +117,10 @@ final class KeyboardSafeFormUITests: XCTestCase {
     /// next on it. The layout is checked with the letters.
     private func useLetterKeyboard(_ app: XCUIApplication) {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "the keyboard is up")
-        // The emoji keyboard has no "q" key, and its "ABC" key is not exposed: it is at the bottom left.
-        let keys = app.keyboards.keys
-        if keys["delete"].exists && !keys["q"].exists {
+        // The emoji keyboard has a "FREQUENTLY USED" header; its "ABC" key is not exposed: it is at the bottom left.
+        // (Never tap there on the letters keyboard: that is the key that switches to emoji.)
+        let emoji = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label == 'FREQUENTLY USED'"))
+        if emoji.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.107, dy: 0.959)).tap()
             UITestLaunch.pause(1)
         }
