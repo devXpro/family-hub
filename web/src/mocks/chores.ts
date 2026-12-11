@@ -2,6 +2,7 @@
 // request's `lang` asks (any other language gets English, as a module that knows two would), and the actions of its
 // rows. What the people did lives in MChores, so the document follows the actions across page loads.
 
+import type { FormDef, FormOpener } from '@/lib/forms'
 import type { TabAction, TabActionResult, TabDocument, TabRow, TabSection } from '@/lib/tabs'
 import type { MChores } from './data'
 
@@ -50,13 +51,25 @@ function rows(c: MChores, lang: string): { today: TabRow[]; ideas: TabRow[] } {
       emoji: '🪴',
       title: L('Podlać kwiaty', 'Water the plants'),
       badge: { text: L('Gotowe', 'Done'), tone: 'success' },
+      // A form this client does not know: "Colour" has a field of a type from the future.
+      ...(c.forms && { actions: [act('colour', { pl: 'Kolor', en: 'Colour' }, { form: 'future' })] }),
     },
     {
       id: 'milk',
-      title: L('Kupić mleko', 'Buy milk'),
+      title: c.forms?.renamed.milk ?? L('Kupić mleko', 'Buy milk'),
       detail: L('w sklepie', 'at the shop'),
       badge: { text: L('Notatka', 'Note'), tone: 'neutral' },
+      ...(c.forms && { actions: [act('edit', { pl: 'Edytuj', en: 'Edit' }, { form: 'rename_chore' })] }),
     },
+    // What "Add" made: the title, the due time as the person's browser sent it, and a note that a door code arrived sealed.
+    ...(c.forms?.added ?? []).map(
+      (a): TabRow => ({
+        id: a.id,
+        title: a.title,
+        ...(a.due && { subtitle: `Due ${a.due}` }),
+        ...(a.code && { detail: 'code received' }),
+      }),
+    ),
   ]
   const ideas: TabRow[] = [
     {
@@ -91,6 +104,13 @@ export function choresDocument(c: MChores, lang: string): TabDocument {
     sections,
     empty: { title: w(lang, { pl: 'Brak zadań', en: 'No chores' }), text: w(lang, { pl: 'Odpocznij.', en: 'Enjoy the rest.' }) },
     refresh_after: 60,
+    // The document's own buttons: one opens a form, the other is posted with an empty section and row.
+    ...(c.forms && {
+      actions: [
+        { id: 'add', title: w(lang, { pl: 'Dodaj', en: 'Add' }), form: 'new_chore' },
+        { id: 'clear', title: w(lang, { pl: 'Wyczyść gotowe', en: 'Clear done' }) },
+      ],
+    }),
   }
 }
 
@@ -99,6 +119,11 @@ export function choresDocument(c: MChores, lang: string): TabDocument {
  * toast only (the hub loads the tab again), `handover` is refused with a sentence of the module's own.
  */
 export function choresAction(c: MChores, lang: string, section: string, row: string, action: string): { result?: TabActionResult; refused?: string } {
+  // A document action: no section, no row.
+  if (section === '' && row === '' && c.forms && action === 'clear') {
+    c.gone.push(...c.done.filter((id) => !c.gone.includes(id)))
+    return { result: { document: choresDocument(c, lang), toast: w(lang, { pl: 'Wyczyszczono', en: 'Cleared' }) } }
+  }
   const doc = choresDocument(c, lang)
   const found = doc.sections?.find((s) => s.id === section)?.rows?.find((r) => r.id === row)
   const exists = found?.actions?.some((a) => a.id === action)
@@ -116,4 +141,79 @@ export function choresAction(c: MChores, lang: string, section: string, row: str
     default:
       return { refused: w(lang, { pl: 'Przekazać można tylko w poniedziałek.', en: 'Chores can be handed over on Mondays only.' }) }
   }
+}
+
+// ---------------------------------------------------------------- the forms of the scenario "tabs-forms"
+
+/** The manifest's forms, as the hub merges them with the module's state (text per language, the field flags). */
+function formDefs(lang: string, c: MChores, opener: FormOpener): Record<string, FormDef> {
+  const t = (pl: string, en: string) => ({ pl, en })
+  const rowTitle = c.forms?.renamed[opener.row] ?? (opener.row === 'milk' ? w(lang, { pl: 'Kupić mleko', en: 'Buy milk' }) : '')
+  return {
+    new_chore: {
+      id: 'new_chore',
+      title: t('Nowe zadanie', 'New chore'),
+      description: t('Zadanie trafi na listę dla wszystkich.', 'The chore goes on the list for everyone.'),
+      submit: t('Dodaj', 'Add'),
+      fields: [
+        { key: 'title', label: t('Tytuł', 'Title'), type: 'text', required: true },
+        { key: 'due', label: t('Termin', 'Due'), type: 'datetime', required: false },
+        { key: 'code', label: t('Kod do drzwi', 'Door code'), type: 'sealed', required: false, autocomplete: 'one-time-code' },
+      ],
+    },
+    rename_chore: {
+      id: 'rename_chore',
+      title: t('Zmień nazwę', 'Rename'),
+      fields: [{ key: 'title', label: t('Tytuł', 'Title'), type: 'text', required: true, value: rowTitle }],
+      notice: w(lang, { pl: 'Zmiana dotyczy wszystkich urządzeń.', en: 'The change reaches every device.' }),
+    },
+    // A field type this client has never heard of: it must say "Update needed" and send nothing.
+    future: {
+      id: 'future',
+      title: t('Kolor', 'Colour'),
+      fields: [{ key: 'colour', label: t('Kolor', 'Colour'), type: 'color', required: true }],
+    },
+  }
+}
+
+/** choresForm is the form `id` for the opener's row, or undefined when the module has no such form. */
+export function choresForm(c: MChores, lang: string, id: string, opener: FormOpener): FormDef | undefined {
+  if (!c.forms) return undefined
+  return formDefs(lang, c, opener)[id]
+}
+
+/** A refusal of the module: its own sentence, the field it is about, and the code that tells a client what to do. */
+export interface FormRefusal {
+  message: string
+  field?: string
+  code?: 'key_expired'
+}
+
+/**
+ * choresFormSend applies a form the hub has already checked and opened. The title "refuse" is refused at its field;
+ * "expire" replaces the module's key once (the handler does that and answers key_expired before it gets here).
+ */
+export function choresFormSend(
+  c: MChores,
+  lang: string,
+  form: string,
+  opener: FormOpener,
+  values: Record<string, string>,
+  codeReceived: boolean,
+): { result?: TabActionResult; refused?: FormRefusal } {
+  const forms = c.forms
+  if (!forms) return { refused: { message: 'No such form.' } }
+  const title = values.title?.trim() ?? ''
+  if (title === 'refuse') return { refused: { message: w(lang, { pl: 'Wybierz inną nazwę.', en: 'Pick another name.' }), field: 'title' } }
+  if (form === 'rename_chore') {
+    if (opener.row !== 'milk') return { refused: { message: w(lang, { pl: 'Tego już nie ma na liście.', en: 'That is no longer in the list.' }) } }
+    forms.renamed.milk = title
+    return { result: { document: choresDocument(c, lang), toast: w(lang, { pl: 'Zapisano', en: 'Saved' }) } }
+  }
+  if (form === 'new_chore') {
+    forms.seq += 1
+    forms.added.push({ id: `added${forms.seq}`, title, ...(values.due && { due: values.due }), ...(codeReceived && { code: true }) })
+    return { result: { document: choresDocument(c, lang), toast: w(lang, { pl: 'Dodano', en: 'Added' }) } }
+  }
+  return { refused: { message: 'No such form.' } }
 }

@@ -102,6 +102,9 @@ type setupFieldJSON struct {
 	Required bool              `json:"required"`
 	Set      bool              `json:"set"`
 	Step     string            `json:"step,omitempty"`
+	// Autocomplete is the manifest's autofill hint (contract.AutocompleteTokens), for the input's autocomplete on the
+	// web and its UITextContentType in the app.
+	Autocomplete string `json:"autocomplete,omitempty"`
 }
 
 // setupJSON is a setup state as the web app gets it. The fields after Error are there only for a module that
@@ -124,7 +127,7 @@ func setupOf(m core.ModuleID, man contract.Manifest, st contract.SetupState) (se
 	out := setupJSON{Fields: []setupFieldJSON{}, Configured: st.Configured, Error: clipCode(st.Error)}
 	for _, f := range man.Setup {
 		out.Fields = append(out.Fields, setupFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Set: st.Fields[f.Key], Step: f.Step})
+			Set: st.Fields[f.Key], Step: f.Step, Autocomplete: f.Autocomplete})
 	}
 	if len(man.SetupSteps) > 0 {
 		out.Step = man.SetupSteps[0].ID

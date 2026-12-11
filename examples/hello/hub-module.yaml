@@ -31,3 +31,20 @@ notify: [alert]
 tab:
   title: {en: Notes, ru: Заметки}
   icon: list
+forms:
+  note:
+    title: {en: Note}
+    description: {en: A short note for your family.}
+    submit: {en: Save}
+    fields:
+      - key: text
+        label: {en: Text}
+        type: text
+        required: true
+      - key: when
+        label: {en: When}
+        type: datetime
+      - key: secret
+        label: {en: "A secret word, sealed on this device"}
+        type: sealed
+        autocomplete: current-password

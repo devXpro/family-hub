@@ -115,6 +115,7 @@
   "deploy.update.button": "{{module}} Güncelle",
   "deploy.update.title": "{{module}} Güncelle",
   "error.module_off": "Bu hizmet kapalı: şu anda oturum açamazsınız.",
+  "form.update_needed": "Güncelleme gerekli: sayfayı yeniden yükleyin",
   "job.done.deploy": "{{module}} kuruldu",
   "job.done.remove": "{{module}} kaldırıldı",
   "job.done.rollback": "{{module}} önceki sürüme döndü",

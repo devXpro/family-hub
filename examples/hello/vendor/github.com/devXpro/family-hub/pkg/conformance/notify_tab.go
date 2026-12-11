@@ -89,8 +89,14 @@ func (r *runner) tab(ctx context.Context) {
 	}
 	if err == nil {
 		// The module must answer in 10 s; the suite's call timeout is the looser bound of the first byte.
-		if _, perr := contract.ParseTabDocument(a.body); perr != nil {
+		doc, perr := contract.ParseTabDocument(a.body)
+		if perr == nil {
+			perr = contract.CheckTabForms(doc, r.cfg.Manifest.Forms)
+		}
+		if perr != nil {
 			err = fmt.Errorf("the document breaks a rule: %w", perr)
+		} else {
+			r.tabDoc = &doc
 		}
 	}
 	r.result("tab: get", err)

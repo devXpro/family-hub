@@ -39,6 +39,19 @@ export function sealLabel(to: SealTarget, kid: string) {
   return `fh-sealed/v1|${to.module}|${to.account}|${to.person}|${to.field}|${kid}`
 }
 
+/** FormSealTarget is what a value of a module form is sealed for: a SealTarget of one form. */
+export interface FormSealTarget extends SealTarget {
+  form: string
+}
+
+/**
+ * sealFormLabel is pkg/contract/sealed.FormLabel: fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>.
+ * A value sealed for setup never opens as a form field, nor for another form: the two tags differ.
+ */
+export function sealFormLabel(to: FormSealTarget, kid: string) {
+  return `fh-sealed-form/v1|${to.module}|${to.account}|${to.person}|${to.form}|${to.field}|${kid}`
+}
+
 /** sealedBytes is the length of value in UTF-8, the measure of MAX_SEALED_BYTES. */
 export function sealedBytes(value: string) {
   return utf8(value).length
@@ -64,13 +77,22 @@ export async function importSealKey(key: SealKey | null | undefined): Promise<Cr
 }
 
 /** seal encrypts value to the module's key for `to` and gives the sealed form, the only one the hub passes on. */
-export async function seal(key: SealKey | null | undefined, value: string, to: SealTarget): Promise<string> {
+export function seal(key: SealKey | null | undefined, value: string, to: SealTarget): Promise<string> {
+  return sealUnder(key, value, (kid) => sealLabel(to, kid))
+}
+
+/** sealForm is seal for a field of a module form: the value is bound to its form too, under the form label. */
+export function sealForm(key: SealKey | null | undefined, value: string, to: FormSealTarget): Promise<string> {
+  return sealUnder(key, value, (kid) => sealFormLabel(to, kid))
+}
+
+async function sealUnder(key: SealKey | null | undefined, value: string, labelOf: (kid: string) => string): Promise<string> {
   const plain = utf8(value)
   try {
     if (plain.length > MAX_SEALED_BYTES) throw new SealError('too_long')
     const pub = await importSealKey(key)
     const kid = (key as SealKey).kid
-    const ciphertext = await crypto.subtle.encrypt({ name: 'RSA-OAEP', label: utf8(sealLabel(to, kid)) }, pub, plain)
+    const ciphertext = await crypto.subtle.encrypt({ name: 'RSA-OAEP', label: utf8(labelOf(kid)) }, pub, plain)
     return PREFIX + kid + '.' + base64url(new Uint8Array(ciphertext))
   } finally {
     plain.fill(0)

@@ -82,10 +82,10 @@ func TestTabShowsTheFamilysNotes(t *testing.T) {
 	assert.Equal(t, "call the school", rows[1].Title)
 	assert.Equal(t, "ask about Friday's trip", rows[1].Subtitle)
 	assert.Equal(t, "buy milk", rows[2].Title)
-	require.Len(t, rows[2].Actions, 1)
-	act := rows[2].Actions[0]
-	assert.Equal(t, contract.TabAction{ID: "delete", Title: "Delete", Style: contract.ActionDestructive,
-		Confirm: "Delete this note?"}, act)
+	assert.Equal(t, []contract.TabAction{{ID: "edit", Title: "Edit", Form: "note"}, {ID: "delete", Title: "Delete",
+		Style: contract.ActionDestructive, Confirm: "Delete this note?"}}, rows[2].Actions)
+	assert.Equal(t, []contract.TabAction{{ID: "add", Title: "Add", Form: "note"}}, doc.Actions,
+		"Add is an action of the whole document")
 
 	other := getTab(t, ts, signer, "acc_b", "en")
 	assert.Empty(t, other.Sections, "another family sees none of them")
@@ -100,7 +100,7 @@ func TestTabSpeaksTheLanguageOfTheViewer(t *testing.T) {
 		assert.Equal(t, want, doc.Title, "language %q", lang)
 	}
 	doc := getTab(t, ts, signer, "acc_a", "ru")
-	assert.Equal(t, russian.delete, doc.Sections[0].Rows[0].Actions[0].Title)
+	assert.Equal(t, russian.delete, doc.Sections[0].Rows[0].Actions[1].Title)
 }
 
 func TestTabShowsTheGreetingAboveTheNotes(t *testing.T) {

@@ -71,6 +71,9 @@ private struct SetupFormView: View {
                     }
                     clearSection
                 }
+            } else if !form.isDrawable {
+                // A field of a newer contract: nothing is drawn, nothing is sent.
+                UpdateAppView()
             } else {
                 fieldsList
                     .pinnedBottomBar {
@@ -123,10 +126,13 @@ private struct SetupFormView: View {
             }
             Section {
                 ForEach(form.fields) { field in
-                    SetupFieldRow(field: field, value: binding(field.key),
-                                  error: form.missing.contains(field.key) ? L.Services.required
-                                      : form.tooLong.contains(field.key) ? L.Services.sealedLong : nil,
-                                  focus: $focus)
+                    FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
+                                              required: field.required, autocomplete: field.autocomplete,
+                                              isSet: field.set),
+                             value: binding(field.key),
+                             error: form.missing.contains(field.key) ? Text(L.Services.required)
+                                 : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
+                             focus: $focus)
                 }
             } footer: {
                 Text(L.Services.setupFooter)
@@ -198,87 +204,5 @@ private struct SetupFormView: View {
     private func clear(_ how: SetupForm.Clearing) async {
         guard await form.clear(how), let words = form.clearedWords(how) else { return }
         close(words)
-    }
-}
-
-/// One field of a module's setup: its label in the app's language and the «необязательно» badge, the field by type
-/// (text; secret with a show button; sealed, kept away from AutoFill and password managers, with its hint), the
-/// placeholder of a value the service keeps, and the field's problem.
-private struct SetupFieldRow: View {
-    let field: SetupField
-    @Binding var value: String
-    let error: LocalizedStringResource?
-    var focus: FocusState<String?>.Binding
-    @State private var shows = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(verbatim: SetupForm.label(field))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                if !field.required {
-                    Text(L.Services.optional)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color(.tertiarySystemFill)))
-                }
-            }
-            HStack {
-                input
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused(focus, equals: field.key)
-                    .accessibilityLabel(Text(verbatim: SetupForm.label(field)))
-                if field.type != .text {
-                    Button { shows.toggle() } label: {
-                        Image(systemName: shows ? "eye.slash" : "eye")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(Text(shows ? L.Services.hide : L.Services.show))
-                }
-            }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(Color.dangerText)
-            } else if field.type == .sealed {
-                Label { Text(L.Services.sealedHint) } icon: { Image(systemName: "lock.fill") }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var placeholder: Text {
-        field.set ? Text(L.Services.placeholderSet) : Text(verbatim: "")
-    }
-
-    @ViewBuilder private var input: some View {
-        switch field.type {
-        case .text:
-            TextField(text: $value, prompt: placeholder) { Text(verbatim: SetupForm.label(field)) }
-                .textContentType(nil)
-        case .secret:
-            if shows {
-                TextField(text: $value, prompt: placeholder) { Text(verbatim: SetupForm.label(field)) }
-                    .textContentType(nil)
-            } else {
-                SecureField(text: $value, prompt: placeholder) { Text(verbatim: SetupForm.label(field)) }
-                    .textContentType(nil)
-            }
-        case .sealed:
-            // A sealed value never meets AutoFill or a password manager: they would fill in the hub's own sign-in, or
-            // save the value under the hub's address. `.oneTimeCode` keeps the Passwords bar away from a secure field.
-            if shows {
-                TextField(text: $value, prompt: placeholder) { Text(verbatim: SetupForm.label(field)) }
-                    .textContentType(.oneTimeCode)
-            } else {
-                SecureField(text: $value, prompt: placeholder) { Text(verbatim: SetupForm.label(field)) }
-                    .textContentType(.oneTimeCode)
-            }
-        }
     }
 }

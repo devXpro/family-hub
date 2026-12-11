@@ -130,19 +130,26 @@ public struct TabDocument: Sendable, Hashable, Codable {
     public var empty: TabEmpty?
     /// Load the tab again after this many seconds while it is on screen (15...3600); 0: only on open and pull.
     public var refreshAfter: Int
+    /// The document's own actions (at most `maxActions`), buttons in the screen's header. One is posted with an empty
+    /// `section` and `row`; one with `form` opens that form instead.
+    public var actions: [TabAction]
+
+    /// The most document actions the contract allows (`contract.TabMaxDocActions`); the app draws no more.
+    public static let maxActions = 2
 
     enum CodingKeys: String, CodingKey {
-        case version, title, sections, empty
+        case version, title, sections, empty, actions
         case refreshAfter = "refresh_after"
     }
 
     public init(version: Int = TabDocument.currentVersion, title: String? = nil, sections: [TabSection],
-                empty: TabEmpty? = nil, refreshAfter: Int = 0) {
+                empty: TabEmpty? = nil, refreshAfter: Int = 0, actions: [TabAction] = []) {
         self.version = version
         self.title = title
         self.sections = sections
         self.empty = empty
         self.refreshAfter = refreshAfter
+        self.actions = actions
     }
 
     public init(from decoder: Decoder) throws {
@@ -152,6 +159,7 @@ public struct TabDocument: Sendable, Hashable, Codable {
         sections = try c.decodeList([TabSection].self, forKey: .sections)
         empty = try c.decodeIfPresent(TabEmpty.self, forKey: .empty)
         refreshAfter = try c.decodeIfPresent(Int.self, forKey: .refreshAfter) ?? 0
+        actions = try c.decodeList([TabAction].self, forKey: .actions)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -161,6 +169,7 @@ public struct TabDocument: Sendable, Hashable, Codable {
         try c.encode(sections, forKey: .sections)
         try c.encodeIfPresent(empty, forKey: .empty)
         if refreshAfter != 0 { try c.encode(refreshAfter, forKey: .refreshAfter) }
+        if !actions.isEmpty { try c.encode(actions, forKey: .actions) }
     }
 
     /// No section has a row: show `empty`, else the app's own empty state.
@@ -291,20 +300,26 @@ public enum TabActionStyle: String, Sendable, Hashable, Codable, CaseIterable {
     }
 }
 
-/// An action of a row. When `confirm` is set, ask it first (an action sheet with a button in `style`).
+/// An action of a row or of the whole document. When `confirm` is set, ask it first (an action sheet with a button in
+/// `style`). When `form` is set, the action opens that form of the module's manifest (`ModuleForm`) instead of being
+/// posted; such an action has no `confirm`.
 public struct TabAction: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var title: String
     public var style: TabActionStyle
     public var confirm: String?
+    /// The id of the form the action opens.
+    public var form: String?
 
-    enum CodingKeys: String, CodingKey { case id, title, style, confirm }
+    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form }
 
-    public init(id: String, title: String, style: TabActionStyle = .default, confirm: String? = nil) {
+    public init(id: String, title: String, style: TabActionStyle = .default, confirm: String? = nil,
+                form: String? = nil) {
         self.id = id
         self.title = title
         self.style = style
         self.confirm = confirm
+        self.form = form
     }
 
     public init(from decoder: Decoder) throws {
@@ -313,6 +328,7 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         title = try c.decode(String.self, forKey: .title)
         style = try c.decodeIfPresent(TabActionStyle.self, forKey: .style) ?? .default
         confirm = try c.decodeIfPresent(String.self, forKey: .confirm).flatMap { $0.isEmpty ? nil : $0 }
+        form = try c.decodeIfPresent(String.self, forKey: .form).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -327,7 +343,8 @@ public struct TabEmpty: Sendable, Hashable, Codable {
     }
 }
 
-/// The body of `POST /api/account/modules/{id}/tab/action`: an action of a row of the document the viewer was shown.
+/// The body of `POST /api/account/modules/{id}/tab/action`: an action of a row of the document the viewer was shown,
+/// or of the document itself (`section` and `row` both ""). It also names the action that opened a form.
 public struct TabActionRequest: Sendable, Hashable, Codable {
     public var section: String
     public var row: String
@@ -337,6 +354,11 @@ public struct TabActionRequest: Sendable, Hashable, Codable {
         self.section = section
         self.row = row
         self.action = action
+    }
+
+    /// A document action: no section, no row.
+    public static func document(_ action: String) -> TabActionRequest {
+        TabActionRequest(section: "", row: "", action: action)
     }
 }
 

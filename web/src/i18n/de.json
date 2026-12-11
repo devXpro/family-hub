@@ -115,6 +115,7 @@
   "deploy.update.button": "{{module}} aktualisieren",
   "deploy.update.title": "{{module}} aktualisieren",
   "error.module_off": "Dieser Dienst ist ausgeschaltet: Du kannst dich jetzt nicht bei ihm anmelden.",
+  "form.update_needed": "Update nötig: Seite neu laden",
   "job.done.deploy": "{{module}} ist installiert",
   "job.done.remove": "{{module}} ist entfernt",
   "job.done.rollback": "{{module}} ist wieder auf der vorherigen Version",

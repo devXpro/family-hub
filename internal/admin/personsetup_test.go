@@ -318,6 +318,25 @@ func TestAccountScopeAnswersUnchanged(t *testing.T) {
 	assert.True(t, am.Configured, "an account-scoped setup still writes the flag")
 }
 
+// TestSetupFieldsCarryAutocomplete: a setup field's autofill hint reaches the clients with the field, and a field
+// without one has no key for it.
+func TestSetupFieldsCarryAutocomplete(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Kowalscy", "Alice", false)
+	m := manifest("school")
+	m.Setup[0].Autocomplete = contract.AutocompleteUsername
+	m.Setup[1].Autocomplete = contract.AutocompleteCurrentPassword
+	e.moduleWith("school", core.Visibility{All: true}, m)
+	e.caller.SetSetup("school", acc.ID, contract.SetupState{Fields: map[string]bool{"login": true}})
+
+	w := e.do(http.MethodGet, setupPath("school"), nil, e.session(owner, false))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `{"fields":[`+
+		`{"key":"login","label":{"en":"Login","ru":"Login (ru)"},"type":"text","required":true,"set":true,"autocomplete":"username"},`+
+		`{"key":"password","label":{"en":"Password"},"type":"secret","required":true,"set":false,"autocomplete":"current-password"}],`+
+		`"configured":false}`, w.Body.String())
+}
+
 // TestPersonSetupLimitsArePerPerson: the setup write limit of a person-scoped module is each person's, so one
 // person's tries do not lock out the rest of the family; an account-scoped module keeps one bucket per account.
 func TestPersonSetupLimitsArePerPerson(t *testing.T) {

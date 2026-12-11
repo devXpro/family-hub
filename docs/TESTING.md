@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -86,13 +86,18 @@ Packages worth knowing:
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
   `go test ./pkg/contract/confirm -run TestVector -update`).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
-  rule, including the setup scope, steps and sealing key checks.
+  rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
+  tab, each form opened by the action of the tab that names it, its key).
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
 - `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
   full flows to prove that no secret reaches them.
+- `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
+  shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
+  limit shared with the tab, no value in a log) and the pins, over a fake caller; `internal/gateway`'s
+  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -195,6 +200,17 @@ device's key and only for its bundle and device; the phone answers through the p
 inside; the module gets `answered` with the item's account and person; the device updates and deletes itself with
 its secret; and no text, key, token, secret or capability reaches a log line.
 
+`TestEndToEndTab` opens hello's tab through the real hub (switched off, then on; the pins; two notes in the viewer's
+language; a row's action and its refusal). `TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
+document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`) and the sealed one's
+autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
+row's badge says so) and is found in no log line, no document of the hub's database and no answer; "Edit" on the row
+opens the form prefilled (a `text` and a `datetime`, never the sealed field); hello's refusal reaches the browser at
+its field with its code, and a value sealed to another key is `key_expired`; the hub itself refuses a plaintext for
+the sealed field, a date-time without its offset, an unknown key and ids of no action; a document action posted as a
+plain one reaches hello; and the form is 403 while the module is switched off, 404 once it is hidden, 404 for a form
+hello does not declare.
+
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the
 stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
@@ -269,12 +285,23 @@ npx --prefix web playwright install chromium
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
-  limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
+  limit, and the Go package's TEST-ONLY vector below; `sealForm` against `docs/snippets/sealed-form-vector.json`:
+  the form label opens the Go-sealed value, the setup label and the `must_not_open_as` bindings do not), module forms
+  (`src/features/tabs/FormSheet.test.tsx`: every field type, the prefill, the autocomplete tokens of
+  `docs/snippets/autocomplete.json` in `field-input.test.tsx`, a datetime sent as RFC 3339 with the offset, the form label,
+  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal;
+  `lib/forms.test.ts` for the date-time conversions in two zones; document actions and form actions in
+  `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
   "start over", "sign out" and "reset setup"), the card's own setup row and status of a personal setup, and
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) "Sign out" of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's "My …" row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
+- **Playwright forms** (`web/tests/forms.spec.ts`, scenario `tabs-forms`, the same project and CSP): the document's buttons
+  under the title, "Add" opening a form whose due time arrives with the offset and whose sealed door code the mock
+  module opens under the form label, a refusal at its field, a replaced key answered with one more POST, a row's "Edit"
+  with the module's prefill and notice, a document action posted with an empty section and row, a form of an unknown
+  field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
 - **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,

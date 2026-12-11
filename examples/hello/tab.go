@@ -31,6 +31,9 @@ var (
 		"Попросите ассистента добавить первую.", "Эта заметка уже удалена."}
 )
 
+// tabFormTexts are the words of the tab that belong to the form: English in every language, which the hub accepts.
+var tabFormTexts = struct{ add, edit, secret string }{add: "Add", edit: "Edit", secret: "secret"}
+
 // textsFor picks the language of Accept-Language, which carries one tag.
 func textsFor(acceptLanguage string) texts {
 	if strings.HasPrefix(strings.ToLower(acceptLanguage), "ru") {
@@ -47,20 +50,33 @@ func (s *store) serveTab(w http.ResponseWriter, r *http.Request) {
 
 func (s *store) tabDocument(acc string, t texts) contract.TabDocument {
 	greeting, notes := s.snapshot(acc)
+	// "Add" is an action of the whole document; it opens the form (forms.go) instead of being posted.
 	doc := contract.TabDocument{Version: contract.TabDocumentVersion, Title: t.title,
-		Empty: &contract.TabEmpty{Title: t.emptyTitle, Text: t.emptyText}, Sections: []contract.TabSection{}}
+		Empty:    &contract.TabEmpty{Title: t.emptyTitle, Text: t.emptyText},
+		Actions:  []contract.TabAction{{ID: actionAdd, Title: tabFormTexts.add, Form: formNote}},
+		Sections: []contract.TabSection{}}
 	if len(notes) == 0 {
 		return doc
 	}
 	rows := make([]contract.TabRow, 0, min(len(notes), contract.TabMaxRows))
 	for i := len(notes) - 1; i >= 0 && len(rows) < contract.TabMaxRows; i-- {
-		title, rest, _ := strings.Cut(notes[i].text, "\n")
-		rows = append(rows, contract.TabRow{
-			ID: notes[i].id, Emoji: "📝", Title: clip(strings.TrimSpace(title), contract.TabMaxText),
+		n := notes[i]
+		title, rest, _ := strings.Cut(n.text, "\n")
+		row := contract.TabRow{
+			ID: n.id, Emoji: "📝", Title: clip(strings.TrimSpace(title), contract.TabMaxText),
 			Subtitle: clip(strings.TrimSpace(rest), contract.TabMaxSubtitle),
-			Actions: []contract.TabAction{{ID: actionDelete, Title: t.delete, Style: contract.ActionDestructive,
-				Confirm: t.confirm}},
-		})
+			Actions: []contract.TabAction{
+				{ID: actionEdit, Title: tabFormTexts.edit, Form: formNote},
+				{ID: actionDelete, Title: t.delete, Style: contract.ActionDestructive, Confirm: t.confirm},
+			},
+		}
+		if when, err := contract.ParseDatetime(n.when); err == nil {
+			row.Detail = when.Format("2 Jan 15:04") // in the time zone the person picked it in
+		}
+		if n.secret {
+			row.Badge = &contract.TabBadge{Text: tabFormTexts.secret, Tone: contract.ToneNeutral}
+		}
+		rows = append(rows, row)
 	}
 	doc.Sections = append(doc.Sections, contract.TabSection{ID: sectionNotes, Title: greeting, Rows: rows})
 	return doc
@@ -74,6 +90,11 @@ func (s *store) serveTabAction(w http.ResponseWriter, r *http.Request) {
 	var req contract.TabActionRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTabBody)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid", "message": "the body is not a tab action"})
+		return
+	}
+	if req.Action == actionAdd || req.Action == actionEdit {
+		// An app or a hub older than forms shows a form's action as a plain one and posts it here.
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "update_app", "message": formTexts.updateApp})
 		return
 	}
 	if req.Section != sectionNotes || req.Action != actionDelete || !s.remove(c.Account, req.Row) {

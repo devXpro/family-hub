@@ -88,6 +88,14 @@ extension FakeHub: PushPublicAPI {
         var pins: [String: Bool] = [:]
         /// Every tab action that reached the hub, oldest first (the hub's `POST …/tab/action`), refused ones too.
         var tabActions: [TabActionRequest] = []
+        /// Module → its document's own actions, when a test set them (else `FakeData.docActions`).
+        var docActions: [String: [TabAction]] = [:]
+        /// "<module> <form>" → fields a test added to the manifest's form (a newer module's).
+        var extraFormFields: [String: [FormField]] = [:]
+        /// The kid of the key the forms publish now (`rotateFormKey`): a value sealed to another is `key_expired`.
+        var formKid = FakeData.sealKey.kid
+        /// Every form that reached the hub, oldest first, refused ones too.
+        var formPosts: [FakeFormPost] = []
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
@@ -451,7 +459,7 @@ extension FakeHub: PushPublicAPI {
     }
 
     /// The module whose tab the viewer may open; otherwise the hub's answer: 404, 403 `module_off`, 502 `upstream`.
-    private func tabModule(_ v: MPerson, _ id: String) throws -> MModule {
+    func tabModule(_ v: MPerson, _ id: String) throws -> MModule {
         guard let m = visible(to: v.account).first(where: { $0.id == id }), FakeData.tabs[id] != nil else {
             throw fail(404, "not_found", "no such tab")
         }
@@ -463,7 +471,7 @@ extension FakeHub: PushPublicAPI {
         return m
     }
 
-    private func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
+    func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
         let key = "\(v.id) \(id)"
         if let kept = db.push.tabs[key] { return kept }
         let sections = FakeData.tabSections(id)
@@ -471,8 +479,14 @@ extension FakeHub: PushPublicAPI {
         return sections
     }
 
-    private func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
-        TabDocument(sections: tabSections(v, id), empty: FakeData.tabEmpty, refreshAfter: 300)
+    func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
+        TabDocument(sections: tabSections(v, id), empty: FakeData.tabEmpty, refreshAfter: 300,
+                    actions: docActions(id))
+    }
+
+    /// The module's document actions.
+    func docActions(_ module: String) -> [TabAction] {
+        db.push.docActions[module] ?? FakeData.docActions[module] ?? []
     }
 
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
@@ -491,6 +505,9 @@ extension FakeHub: PushPublicAPI {
         var sections = tabSections(v, moduleID)
         func refuse(_ message: String) -> HubError {
             HubError(code: .actionRefused, status: 422, message: message)
+        }
+        if request.section.isEmpty && request.row.isEmpty {
+            return try documentAction(v, moduleID, request.action)
         }
         guard let si = sections.firstIndex(where: { $0.id == request.section }),
               let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }),

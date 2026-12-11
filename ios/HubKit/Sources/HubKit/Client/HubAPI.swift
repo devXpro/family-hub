@@ -152,6 +152,18 @@ public protocol HubAPI: Sendable {
     /// sentence for the person in `HubError.refusal`.
     func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
 
+    // MARK: Forms (docs/CONTRACT.md, "Forms"; DESIGN.md §8.9)
+
+    /// `GET /api/account/modules/{id}/forms/{form}?lang=&section=&row=&action=`: the form `opener` opens (a row's
+    /// action, or a document action with `section` and `row` ""), with the module's key, prefill and notice. A module's
+    /// refusal to open it is `formRefused` (422) with its sentence in `HubError.refusal`.
+    func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws -> ModuleForm
+    /// `POST /api/account/modules/{id}/forms/{form}?lang=`: sends the form's values (sealed ones only sealed); the
+    /// module answers like a tab action. A refusal is `formRefused` (422): `HubError.refusal`, `refusalField`,
+    /// `refusalCode` (`key_expired`).
+    func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
+        -> TabActionResult
+
     // MARK: Superadmin: families (gatekeeper `people`)
 
     /// `GET /api/admin/accounts`.
@@ -235,6 +247,14 @@ extension HubAPI {
     public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("tabAction")
+    }
+    public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
+        -> ModuleForm {
+        throw HubError.notImplemented("form")
+    }
+    public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
+        -> TabActionResult {
+        throw HubError.notImplemented("submitForm")
     }
 
     /// The exchange of a hub without App Attest.

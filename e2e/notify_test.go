@@ -46,7 +46,7 @@ func ringManifest(t *testing.T) contract.Manifest {
 	require.NoError(t, err)
 	m.ID, m.Name, m.Description = ringModule, "Ring", "A module that rings"
 	m.Notify = []string{contract.NotifyAlert, contract.NotifyCall}
-	m.Tab = nil
+	m.Tab, m.Forms = nil, nil // forms need a tab
 	require.Empty(t, contract.Validate(m))
 	return m
 }

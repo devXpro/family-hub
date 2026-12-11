@@ -1,5 +1,6 @@
 // Package tabs serves the module tabs of the hub's apps (docs/CONTRACT.md, "Tabs"): the document of a module's tab
-// for the signed-in person, and the actions of its rows. The hub asks the module with a signed identity of scope tab;
+// for the signed-in person, the actions of its rows and of the whole document, and the forms those actions open
+// (docs/CONTRACT.md, "Forms"). The hub asks the module with a signed identity of scope tab, or form for a form;
 // whatever the module answers is checked against the contract and passed on as data, never as markup. The routes are
 // under /api/account/modules/{id}, so they run the same session, CSRF and write-limit checks as the module routes of
 // package admin. The person's pins of the tabs (which module tabs are in their tab bar) are under /api/me/tabs.
@@ -54,6 +55,10 @@ type Caller interface {
 	Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang string) (contract.TabDocument, error)
 	TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, lang string, req contract.TabActionRequest) (
 		contract.TabActionResult, error)
+	Form(ctx context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
+		opener contract.TabActionRequest) (contract.FormState, error)
+	FormSubmit(ctx context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
+		req contract.FormRequest) (contract.TabActionResult, error)
 }
 
 var _ Caller = (*gateway.Caller)(nil)
@@ -70,7 +75,8 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// Handler serves GET /api/account/modules/{id}/tab and POST /api/account/modules/{id}/tab/action.
+// Handler serves GET /api/account/modules/{id}/tab, POST /api/account/modules/{id}/tab/action, GET and POST
+// /api/account/modules/{id}/forms/{form}, and the pins under /api/me/tabs.
 type Handler struct {
 	Deps
 	log   *zap.Logger
@@ -125,6 +131,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/api/account/modules/:id", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
 	g.GET("/tab", h.get)
 	g.POST("/tab/action", h.action)
+	g.GET("/forms/:form", h.getForm)
+	g.POST("/forms/:form", h.postForm)
 
 	// The viewer's own pins of the tabs, under /api/me like the notification switches: any session of the person (the
 	// app's too), the CSRF checks on the write and the write limit.
@@ -151,7 +159,7 @@ func (h *Handler) failUpstream(c *gin.Context, m core.ModuleID) {
 // get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang. A person
 // reads a module's tab 60 times a minute at most (burst 20); past that it is 429 with Retry-After.
 func (h *Handler) get(c *gin.Context) {
-	m, ok := h.tabModule(c)
+	m, _, ok := h.tabModule(c)
 	if !ok {
 		return
 	}
@@ -173,10 +181,15 @@ type actionBody struct {
 	Action  string `json:"action"`
 }
 
-// action is POST /api/account/modules/{id}/tab/action?lang=<tag>: runs an action of a row of the viewer's tab. 200 {document?,
-// toast?} when the module did it, 422 action_refused with the module's own sentence when it refused.
+// idsMessage is the 400 of a tab action, or a form's opener, whose ids have the wrong shape.
+const idsMessage = "action must be an id of the form [A-Za-z0-9._:-], 1 to 128 characters, and section and row " +
+	"both such ids (an action of a row) or both empty (an action of the document)"
+
+// action is POST /api/account/modules/{id}/tab/action?lang=<tag>: runs an action of a row of the viewer's tab, or of
+// the whole document (section and row both ""). 200 {document?, toast?} when the module did it, 422 action_refused
+// with the module's own sentence when it refused.
 func (h *Handler) action(c *gin.Context) {
-	m, ok := h.tabModule(c)
+	m, _, ok := h.tabModule(c)
 	if !ok {
 		return
 	}
@@ -184,12 +197,9 @@ func (h *Handler) action(c *gin.Context) {
 	if !decodeBody(c, &body) {
 		return
 	}
-	for _, id := range []string{body.Section, body.Row, body.Action} {
-		if !contract.ValidTabID(id) {
-			fail(c, http.StatusBadRequest, codeInvalid, "section, row and action must be ids of the form "+
-				"[A-Za-z0-9._:-], 1 to 128 characters")
-			return
-		}
+	if !contract.ValidTabActionRequest(contract.TabActionRequest(body)) {
+		fail(c, http.StatusBadRequest, codeInvalid, idsMessage)
+		return
 	}
 	res, err := h.Caller.TabAction(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")),
 		contract.TabActionRequest(body))
@@ -221,37 +231,37 @@ func (h *Handler) failCall(c *gin.Context, m core.ModuleID, err error) {
 // tabModule finds module {id} for the viewer: it must exist, be visible to the viewer's account and declare a tab
 // (404 otherwise, the same answer for all three, so a family learns nothing of the modules of others), and be switched
 // on for the account (403 module_off).
-func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, bool) {
+func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, bool) {
 	ctx, id := c.Request.Context(), core.ModuleID(c.Param("id"))
 	if !modules.ValidID(id) {
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
-		return "", false
+		return "", contract.Manifest{}, false
 	}
 	a := viewer(c).Account.ID
 	m, man, err := h.Modules.Get(ctx, id)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
-		return "", false
+		return "", contract.Manifest{}, false
 	case err != nil:
 		h.log.Error("tabs: cannot read the module", zap.String("module", string(id)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
-		return "", false
+		return "", contract.Manifest{}, false
 	case !modules.Visible(m, a) || man.Tab == nil:
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
-		return "", false
+		return "", contract.Manifest{}, false
 	}
 	on, err := h.Modules.Enabled(ctx, a, id)
 	if err != nil {
 		h.log.Error("tabs: cannot read the switch", zap.String("module", string(id)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
-		return "", false
+		return "", contract.Manifest{}, false
 	}
 	if !on {
 		fail(c, http.StatusForbidden, codeModuleOff, "the module is switched off for the account")
-		return "", false
+		return "", contract.Manifest{}, false
 	}
-	return id, true
+	return id, man, true
 }
 
 func viewer(c *gin.Context) core.Viewer {

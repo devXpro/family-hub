@@ -20,5 +20,6 @@ func TestCheckHello(t *testing.T) {
 	code := run(ctx, []string{"module", "check", filepath.Join("..", "..", "examples", "hello")}, &out, &errOut)
 	assert.Equal(t, exitOK, code, "stdout:\n%s\nstderr:\n%s", out.String(), errOut.String())
 	assert.Contains(t, out.String(), "PASS icon.png\n", "examples/hello ships its icon")
-	assert.Contains(t, out.String(), "34 passed, 0 failed")
+	assert.Contains(t, out.String(), "PASS form: get note\n", "the form, opened by the tab's own Add")
+	assert.Contains(t, out.String(), "38 passed, 0 failed")
 }

@@ -54,6 +54,20 @@ actions (destructive on the trailing edge) and a context menu; `confirm` first; 
 sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
 `-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab.
 
+**Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
+an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens
+that form of the module in a sheet instead (`ModuleFormModel`, `ModuleFormSheet`): `GET …/forms/{form}` with the
+opener, the fields drawn by the setup sheet's own `FieldRow` (text, secret, sealed, and `datetime` as a `DatePicker`
+in the person's time zone, sent as RFC 3339 with that zone's offset, `FormDatetime`), each field's `autocomplete` as
+its `UITextContentType` (`AutofillHint`, `docs/snippets/autocomplete.json`: a `username` and a `current-password`
+field let a password manager fill both with one tap; a sealed field without a hint keeps `.oneTimeCode`), and a
+sealed value sealed with the form label (`SealTarget.form`). Every field is sent; the submit waits for the required
+ones; a refusal (`form_refused`) shows at the field it names, else above the fields; `key_expired` reads the form
+again for the new key and sends once more; the answer replaces the document and shows the toast. A form or a setup
+step with a field `type` or a `seal` the app does not know says "Update the app" and sends nothing (`FieldRule`).
+DEBUG: `-fakeTabForm school:portal_login` opens that document action's form on FakeHub's sample tab, whose
+"Add a note" and "Portal login" forms are the samples.
+
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
 (`ActiveHub.moduleTabs`), while `ActiveHub.moduleScreens` lists every module with a tab. An older hub has no pins and
@@ -161,8 +175,9 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
-`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions the fake hub received,
-written to that file: the UI tests' record of what was sent), `-appearance light|dark`. Add
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
+written to that file: the UI tests' record of what was sent), `-fakeTabForm <module>:<action>` (opens a document
+action's form), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 

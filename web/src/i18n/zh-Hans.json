@@ -112,6 +112,7 @@
   "deploy.update.button": "更新 {{module}}",
   "deploy.update.title": "更新 {{module}}",
   "error.module_off": "此服务已关闭：你现在无法登录。",
+  "form.update_needed": "需要更新：请刷新页面",
   "job.done.deploy": "{{module}} 已安装",
   "job.done.remove": "{{module}} 已移除",
   "job.done.rollback": "{{module}} 已恢复到上一版本",

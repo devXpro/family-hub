@@ -115,6 +115,7 @@
   "deploy.update.button": "Update {{module}}",
   "deploy.update.title": "Update {{module}}",
   "error.module_off": "This service is switched off: you can't sign in to it now.",
+  "form.update_needed": "Update needed: reload the page",
   "job.done.deploy": "{{module}} is installed",
   "job.done.remove": "{{module}} is removed",
   "job.done.rollback": "{{module}} is back on the previous version",

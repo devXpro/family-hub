@@ -143,7 +143,7 @@ setup_errors:
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
 | `egress` | Host names the module talks to, optionally `*.`-prefixed; no IP addresses, no URLs. It documents intent and is **not enforced**: a module can reach the whole public internet (see Runtime). |
-| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise; `seal`, only on a `sealed` field, may say `module` (the default); `device` is for the fields of a module form only ([sealed to the device](#sealed-to-the-device)); `autocomplete` is optional, one [autofill hint](#autofill-hints) (`current-password` and `new-password` only on `secret` or `sealed`). |
+| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)), never `datetime` (form fields only, see [field types](#field-types)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise; `seal`, only on a `sealed` field, may say `module` (the default); `device` is for the fields of a module form only ([sealed to the device](#sealed-to-the-device)); `autocomplete` is optional, one [autofill hint](#autofill-hints) (`current-password` and `new-password` only on `secret` or `sealed`). |
 | `setup_scope` | Optional: `account` (the default, also when absent) or `person` ([personal setup](#personal-setup)); `person` needs `person_delete: true`. |
 | `setup_steps` | Optional: the steps of a [stepped setup form](#setup-steps), in order. `id` is `^[a-z][a-z0-9_]{0,31}$` and unique; `note` is an optional static text per language shown above the step's fields (an `en` entry, at most 300 characters each). |
 | `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
@@ -153,7 +153,7 @@ setup_errors:
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared `alert` and `call`, and only for these; `confirm` has none. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
-| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`). Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime` too, which takes no `autocomplete` ([field types](#field-types)). Language keys are codes like `en`, `ru`, `pt-BR`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
 
@@ -959,8 +959,9 @@ the list below), never from the module's answers. Tab bars draw symbols in the s
 
 A module with a [tab](#tabs) may declare **forms** (`forms` in the manifest, `contract.Form`): "New reminder", "Add a
 login", "Edit". An action of its tab names one (`form`, see [tabs](#tabs)), and the hub's web app and iPhone app draw
-it natively, in the hub's look, with the field types of the setup form (`text`, `secret`, `sealed`) and their
-[autofill hints](#autofill-hints). The module declares the form and answers two calls; it never draws anything.
+it natively, in the hub's look, with the field types of the setup form (`text`, `secret`, `sealed`), a date-time
+picker (`datetime`) and their [autofill hints](#autofill-hints). The module declares the form and answers two calls;
+it never draws anything.
 
 ```
 tap on an action with form ──▶ hub ──GET /hub/v1/forms/{form}?section=…&row=…&action=…──▶ module   (key, prefill, notice)
@@ -980,8 +981,30 @@ forms:
 ```
 
 The texts come from the manifest, per language (the person's, else `en`); `submit` defaults to the hub's own "Save".
-Fields are setup fields without `step` (the manifest table has the limits). A form is not an MCP tool: adding,
-changing or removing one revokes no connection.
+Fields are setup fields without `step` (the manifest table has the limits), and may also be of type `datetime`. A form
+is not an MCP tool: adding, changing or removing one revokes no connection.
+
+<a id="field-types"></a>**Field types.**
+
+| `type` | The apps draw | The value sent | Prefill (`values`) | `autocomplete` | Setup | Form |
+|---|---|---|---|---|---|---|
+| `text` | a text input | the text | yes | any hint but a password | yes | yes |
+| `secret` | a password input | the text | no | any hint | yes | yes |
+| `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no | any hint | yes | yes |
+| `datetime` | a date-time picker in the person's time zone | RFC 3339 with the UTC offset | yes | none | **no** | yes |
+
+A `datetime` value is a date and a time with the UTC offset the person's device had for that moment, the seconds
+optional and no fraction of a second: `2026-12-12T09:00:00+01:00`, `2026-12-12T09:00+01:00` or
+`2026-12-12T08:00Z` (`contract.ParseDatetime` reads it into a `time.Time` that keeps the offset; in another language,
+an RFC 3339 parser after the check `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$`). The apps show
+the picker in the person's own time zone and send the offset with it, so the module knows the moment and the zone
+it was picked in. A prefill uses the same shape; the apps show it in the person's time zone. `required` works as for
+the other types. `""` is no value.
+
+`datetime` is for forms only: a setup field of that type is a manifest problem (`setup.type`). Forms are newer than
+any client that draws them, and every such client follows the rule below for a type it does not know ("Update the
+app"); setup sheets are older than that rule, and one of them would draw an unknown type as something else or not
+at all.
 
 **The calls.** Both have scope `form` (`contract.ScopeForm`), `clt` `hub`, and the `acc`, `sub`, `name` and `role` of
 the person who fills the form in, with `Accept-Language` as for the tab; answer within 10 s.
@@ -993,9 +1016,9 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
     or `module`), as `SetupState.key` (the same `sealed.KeyPair` may serve the setup and every form: the labels keep
     them apart). The hub refuses (502) a key no client may seal to (`sealed.CheckKey`) and drops the key of a form
     without such a field (fields [sealed to the device](#sealed-to-the-device) need none);
-  - `values`: optional prefill, key → value, for `text` fields only (e.g. the row being edited), at most 4 KiB each.
-    A value for a `secret` or `sealed` field, or for a key the form does not have, is refused: never send a secret
-    back;
+  - `values`: optional prefill, key → value, for `text` and `datetime` fields only (e.g. the row being edited), at
+    most 4 KiB each, a `datetime` one in the shape above. A value for a `secret` or `sealed` field, for a key the
+    form does not have, or a `datetime` that does not parse is refused: never send a secret back;
   - `notice`: an optional plain text above the fields, at most 300 characters.
 
   Or refuse to open the form now (the row is gone, the person may not do it) with a refusal, below: the apps show its
@@ -1005,7 +1028,8 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
   and, for a form with fields [sealed to the device](#sealed-to-the-device), their `bundle` (those fields' keys are
   never in `values`). Before it calls you the hub checks that the form is declared, that every key is a field of it,
   every value at most 4 KiB and the value of a `sealed` field `""` or of the sealed form (`sealed.Valid`), so a
-  plaintext never passes, the bundle as that section says, and the shape of the three ids
+  plaintext never passes, the value of a `datetime` field `""` or one `contract.ParseDatetime` takes
+  (`contract.ValidDatetime`), the bundle as that section says, and the shape of the three ids
   (`contract.ValidTabActionRequest`). It checks nothing else: **check `required`, the values
   and the action yourself**, and authorize it as a tab action: the action must still exist for `acc` and `sub`, open
   this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now and a `toast`,
@@ -1038,9 +1062,10 @@ one (see [tabs](#tabs)).
 **What a client does not know, it does not draw.** A client draws a form, or a setup step, only when it knows the
 `type` of every field and, when a field carries `seal`, that value: absent or `module` is sealing to the module's key
 as above, `device` is [sealing to the device](#sealed-to-the-device) (forms only; the web app shows such a form as
-"use the Family Hub app on your iPhone"). For any other value it shows "Update the app" and sends nothing, so a
-client never seals a value meant for the device to the module instead. Clients that predate forms see only setup
-fields, and a setup field is never sealed to the device.
+"use the Family Hub app on your iPhone"). For any other `type` or `seal` it shows "Update the app" and sends
+nothing (an app built before `datetime` does so for a form with a date-time), so a client never seals a value meant
+for the device to the module instead. Clients that predate forms see only setup fields, and a setup field is never
+sealed to the device or a `datetime`.
 
 ### Autofill hints
 
@@ -1069,7 +1094,8 @@ a one-time code or a contact field. A field without one gets what the apps give 
 | `country-name` | `country-name` | `.countryName` | any |
 | `bday` | `bday` | `.birthdate` | any |
 
-A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
+"Any" in the last column means `text`, `secret` and `sealed`: a `datetime` field takes no hint, the apps fill it with
+a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
 which saved entries a browser or a password manager offers is theirs to decide.
 
 ## Tools
@@ -1145,7 +1171,9 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
-| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules |
+| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
+| `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
+| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form: that would write as a person |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 

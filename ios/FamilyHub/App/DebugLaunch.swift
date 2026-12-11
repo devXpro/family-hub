@@ -33,7 +33,9 @@ import UserNotifications
 ///   first, so the tab bar holds them all; `empty` is a hub with pins where nothing is pinned yet (the real hub's start);
 ///   `none` is an older hub without pins (no `tab_pins`).
 /// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
-///   line each (the UI tests' record of what was sent).
+///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent).
+/// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens the form of that document action
+///   (for example `school:portal_login`), as a tap on its header button would.
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -179,8 +181,9 @@ enum DebugLaunch {
         }
     }
 
-    /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, kept written to
-    /// that file (the UI tests read it from the simulator's file system).
+    /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, then its forms,
+    /// `form:<form>:section:row:action`, kept written to that file (the UI tests read it from the simulator's file
+    /// system).
     @MainActor private static func logTabActions(_ hub: FakeHub) {
         guard let path = arg("fakeTabLog") else { return }
         let url = URL(filePath: path)
@@ -188,10 +191,12 @@ enum DebugLaunch {
             var written = -1
             while !Task.isCancelled {
                 let actions = await hub.receivedTabActions()
-                if actions.count != written {
+                let forms = await hub.receivedForms()
+                if actions.count + forms.count != written {
                     let lines = actions.map { "\($0.section):\($0.row):\($0.action)\n" }.joined()
+                        + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
-                    written = actions.count
+                    written = actions.count + forms.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
