@@ -76,11 +76,12 @@ private struct SetupFormView: View {
                 UpdateAppView()
             } else {
                 fieldsList
-                    .pinnedBottomBar {
+                    .keyboardSafeBottomBar {
                         PrimaryButton(title: (form.at?.isLast ?? true) ? L.Services.save : L.next,
                                       busy: form.saving) {
                             Task { await submit() }
                         }
+                        .accessibilityIdentifier("setup.submit")
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
                     }
@@ -140,6 +141,8 @@ private struct SetupFormView: View {
             .id(form.at?.step.id ?? "")
             clearSection
         }
+        .scrollsFocusIntoView($focus)
+        .accessibilityIdentifier("setup.list")
         .onAppear { focus = form.fields.first?.key }
         .onChange(of: form.at?.step.id) { focus = form.fields.first?.key }
     }
