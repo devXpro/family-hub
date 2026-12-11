@@ -73,6 +73,8 @@
   "connect.setup.done": "Bitti",
   "connect.setup.mine": "{{module}} Hizmetim",
   "connect.setup.needed": "Kurulum gerekli",
+  "connect.tab.open": "Aç",
+  "connect.tab.pin": "Sekme çubuğunda göster",
   "deploy.blocked": "Önce kırmızı işaretli bulguları düzeltin.",
   "deploy.check": "Denetle",
   "deploy.commit": "Commit",

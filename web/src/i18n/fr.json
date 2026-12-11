@@ -73,6 +73,8 @@
   "connect.setup.done": "Terminé",
   "connect.setup.mine": "Mon {{module}}",
   "connect.setup.needed": "À configurer",
+  "connect.tab.open": "Ouvrir",
+  "connect.tab.pin": "Afficher dans la barre d’onglets",
   "deploy.blocked": "Corrigez d’abord les constats marqués en rouge.",
   "deploy.check": "Vérification",
   "deploy.commit": "Commit",
