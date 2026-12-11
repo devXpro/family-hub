@@ -73,6 +73,8 @@
   "connect.setup.done": "Done",
   "connect.setup.mine": "My {{module}}",
   "connect.setup.needed": "Needs setup",
+  "connect.tab.open": "Open",
+  "connect.tab.pin": "Show in tab bar",
   "deploy.blocked": "Fix the findings marked red first.",
   "deploy.check": "Check",
   "deploy.commit": "Commit",

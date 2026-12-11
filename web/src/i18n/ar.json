@@ -84,6 +84,8 @@
   "connect.setup.done": "تم",
   "connect.setup.mine": "{{module}} الخاصة بي",
   "connect.setup.needed": "يلزم الإعداد",
+  "connect.tab.open": "فتح",
+  "connect.tab.pin": "إظهار في شريط علامات التبويب",
   "deploy.blocked": "أصلح الملاحظات المعلَّمة بالأحمر أولًا.",
   "deploy.check": "فحص",
   "deploy.commit": "Commit",

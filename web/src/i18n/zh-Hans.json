@@ -70,6 +70,8 @@
   "connect.setup.done": "完成",
   "connect.setup.mine": "我的 {{module}}",
   "connect.setup.needed": "需要设置",
+  "connect.tab.open": "打开",
+  "connect.tab.pin": "显示在标签栏",
   "deploy.blocked": "请先修复标为红色的发现项。",
   "deploy.check": "检查",
   "deploy.commit": "Commit",

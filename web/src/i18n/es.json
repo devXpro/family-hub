@@ -73,6 +73,8 @@
   "connect.setup.done": "Listo",
   "connect.setup.mine": "Mi {{module}}",
   "connect.setup.needed": "Requiere configuración",
+  "connect.tab.open": "Abrir",
+  "connect.tab.pin": "Mostrar en la barra de pestañas",
   "deploy.blocked": "Corrige primero los hallazgos marcados en rojo.",
   "deploy.check": "Comprobación",
   "deploy.commit": "Commit",

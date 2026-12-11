@@ -73,6 +73,8 @@
   "connect.setup.done": "Gereed",
   "connect.setup.mine": "Mijn {{module}}",
   "connect.setup.needed": "Moet nog geconfigureerd worden",
+  "connect.tab.open": "Openen",
+  "connect.tab.pin": "Tonen in de tabbalk",
   "deploy.blocked": "Los eerst de rood gemarkeerde bevindingen op.",
   "deploy.check": "Controle",
   "deploy.commit": "Commit",

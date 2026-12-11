@@ -79,6 +79,8 @@
   "connect.setup.done": "Gotowe",
   "connect.setup.mine": "Mój {{module}}",
   "connect.setup.needed": "Wymaga konfiguracji",
+  "connect.tab.open": "Otwórz",
+  "connect.tab.pin": "Pokaż na pasku kart",
   "deploy.blocked": "Najpierw popraw uwagi oznaczone na czerwono.",
   "deploy.check": "Sprawdzenie",
   "deploy.commit": "Commit",

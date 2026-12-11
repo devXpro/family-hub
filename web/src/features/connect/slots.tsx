@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { qk, useModuleStatus, useSetup } from '@/lib/queries'
 import { isPersonal, type ServiceCard } from '@/lib/setup'
 import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
+import { canPin, hasTab, isPinned, moduleScreenPath, withPinned } from '@/lib/tabs'
 import type { AccountModule, FHAccount } from '@/lib/types'
 import { SetupSheet, SignOutRow } from './SetupSheet'
 
@@ -83,6 +84,55 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
         chevron
       />
       <SetupSheet module={m} open={open} onClose={() => setOpen(false)} />
+    </>
+  )
+}
+
+/** ServiceBody is the end of an enabled service's card body (the BodyEnd slot): its screen first, then its setup. */
+export function ServiceBody(props: CardSlotProps) {
+  return (
+    <>
+      <ServiceScreen {...props} />
+      <ServiceSetup {...props} />
+    </>
+  )
+}
+
+/**
+ * ServiceScreen is "Open" and "Show in tab bar" of a service that declares a tab, for everyone who sees the service:
+ * "Open" goes to the module's screen, in its tab or, when the viewer does not pin it, under "Services"; the switch is
+ * the viewer's own pin (PUT /api/me/tabs/{module}). A hub without pins has no switch: every tab is in the bar there.
+ */
+function ServiceScreen({ resource }: CardSlotProps) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const m = resource as AccountModule
+  const pin = useMutation({
+    mutationFn: (pinned: boolean) => api.put(`/me/tabs/${seg(m.id)}`, { pinned }),
+    // The switch is optimistic (DESIGN.md §7): the tab bar follows at once, and comes back on an error.
+    onMutate: async (pinned) => {
+      await qc.cancelQueries({ queryKey: qk.account })
+      const before = qc.getQueryData<FHAccount>(qk.account)
+      qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: withPinned(a.modules, m.id, pinned) })
+      return { before }
+    },
+    onError: (err, _pinned, ctx) => {
+      if (ctx?.before) qc.setQueryData(qk.account, ctx.before)
+      toast(errorText(err, t), 'warning')
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: qk.account }),
+  })
+  if (!hasTab(m)) return null
+  return (
+    <>
+      <CardDivider />
+      <Row to={moduleScreenPath(m)} title={t('connect.tab.open')} chevron />
+      {canPin(m.tab) && (
+        <>
+          <CardDivider />
+          <SwitchRow title={t('connect.tab.pin')} checked={isPinned(m.tab)} onChange={(on) => pin.mutate(on)} disabled={pin.isPending} />
+        </>
+      )}
     </>
   )
 }

@@ -105,6 +105,16 @@ export interface ModuleTab {
   title: Record<string, string>
   /** a name of docs/snippets/tab-icons.json */
   icon: string
+  /**
+   * the viewer's own "Show in tab bar" switch (PUT /api/me/tabs/{module}); a pin never set is off. Absent on a hub
+   * without tab pins: every module with a tab is in the tab bar then.
+   */
+  pinned?: boolean
+}
+
+/** GET /api/me/tabs: the modules the viewer sees among the family's services that declare a tab, with their pins. */
+export interface TabPins {
+  modules: { id: string; name: string; pinned: boolean }[] | null
 }
 
 // ---------------------------------------------------------------- icons
@@ -178,9 +188,31 @@ export function registerTabLabels(modules: readonly AccountModule[], lang: Lang)
   }
 }
 
-/** tabDefs is the shell's tab of every module that has one, in the order of the account's modules. */
+/** canPin: the hub knows tab pins, so the module's tab is in the tab bar only while the viewer pins it. */
+export const canPin = (tab: ModuleTab): boolean => tab.pinned !== undefined
+
+/** isPinned: the module's tab is in the tab bar; every tab is, on a hub without pins. */
+export const isPinned = (tab: ModuleTab): boolean => tab.pinned !== false
+
+/**
+ * moduleScreenPath is where a link to the module's screen goes: its tab while it is in the tab bar (the tab lights),
+ * else the screen without a tab, which shows the same document under "Services".
+ */
+export function moduleScreenPath(m: Pick<AccountModule, 'id' | 'tab'>): string {
+  return m.tab && !isPinned(m.tab) ? `/module/${m.id}` : `/tab/${m.id}`
+}
+
+/** withPinned is the modules with the viewer's pin of one module changed (the optimistic update). */
+export function withPinned(modules: readonly AccountModule[] | null | undefined, id: string, pinned: boolean): AccountModule[] {
+  return (modules ?? []).map((m) => (m.id === id && m.tab ? { ...m, tab: { ...m.tab, pinned } } : m))
+}
+
+/** tabDefs is the shell's tab of every module that has one and that the viewer pins, in the order of the account's modules. */
 export function tabDefs(modules: readonly AccountModule[] | null | undefined): TabDef[] {
-  return (modules ?? []).filter(hasTab).map((m) => ({ id: `tab:${m.id}`, root: `/tab/${m.id}`, icon: tabIcon(m.tab.icon), label: tabLabelKey(m.id) }))
+  return (modules ?? [])
+    .filter(hasTab)
+    .filter((m) => isPinned(m.tab))
+    .map((m) => ({ id: `tab:${m.id}`, root: `/tab/${m.id}`, icon: tabIcon(m.tab.icon), label: tabLabelKey(m.id) }))
 }
 
 // ---------------------------------------------------------------- the document

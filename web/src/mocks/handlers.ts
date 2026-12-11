@@ -196,7 +196,8 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     healthy: s.healthy && m?.state === 'running',
     mcp_url: `${window.location.origin}/mcp/${moduleId}`,
     // The manifest's tab (label per language, icon), only when the module declares one.
-    ...(man?.tab ? { tab: man.tab } : {}),
+    // The viewer's pin joins it on a hub that knows pins; a pin never set is off.
+    ...(man?.tab ? { tab: db.pins ? { ...man.tab, pinned: db.pins[moduleId] === true } : man.tab } : {}),
     // The manifest's setup scope, steps and error texts, only when it declares them.
     ...(man?.setup_scope ? { setup_scope: man.setup_scope } : {}),
     ...(man?.setup_steps?.length ? { setup_steps: man.setup_steps } : {}),
@@ -925,6 +926,41 @@ export const handlers = [
     const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
     save()
     return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(out.result)
+  }),
+
+  // ------------------------------------------------ the viewer's tab bar (docs/CONTRACT.md "Tabs", PLAN §9)
+  http.get('/api/me/tabs', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    if (!db.pins) return fail(404, 'not_found', 'not found')
+    const pins = db.pins
+    const v = viewer() as MPerson
+    return HttpResponse.json({
+      modules: visibleTo(v.account)
+        .filter((m) => m.manifest.tab && switchOf(v.account, m.id).enabled)
+        .map((m) => ({ id: m.id, name: m.manifest.name, pinned: pins[m.id] === true })),
+    })
+  }),
+
+  http.put('/api/me/tabs/:module', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.module && x.manifest.tab && switchOf(v.account, x.id).enabled)
+    if (!m || !db.pins) return fail(404, 'not_found', 'no such module')
+    const b = await body<{ pinned?: unknown }>(request)
+    if (typeof b.pinned !== 'boolean') return fail(400, 'invalid', 'check what you entered')
+    // A failure a test asks for (db.failPin): the switch must come back.
+    if (db.failPin) {
+      db.failPin -= 1
+      save()
+      return fail(500, 'internal', 'something went wrong')
+    }
+    db.pins[m.id] = b.pinned
+    save()
+    return noContent()
   }),
 
   // ------------------------------------------------ pushes and calls (docs/PUSH.md)

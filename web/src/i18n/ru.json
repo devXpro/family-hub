@@ -79,6 +79,8 @@
   "connect.setup.done": "Готово",
   "connect.setup.mine": "Мой {{module}}",
   "connect.setup.needed": "Нужно настроить",
+  "connect.tab.open": "Открыть",
+  "connect.tab.pin": "Показывать на панели вкладок",
   "deploy.blocked": "Сначала исправьте замечания, отмеченные красным.",
   "deploy.check": "Проверить",
   "deploy.commit": "Коммит",

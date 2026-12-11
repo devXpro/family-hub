@@ -21,10 +21,10 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { Navigate, useParams } from 'react-router'
 import { PageTitle } from '@/components/ui/page-title'
 import { qk, useModuleTab } from '@/lib/queries'
-import { hostOf, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
+import { hasTab, hostOf, isPinned, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { TabView } from './TabView'
 
@@ -39,13 +39,25 @@ interface Pick {
   action: TabAction
 }
 
+/**
+ * ModuleTabPage is /tab/:id, the screen of a module that is in the tab bar. Once the account says the viewer has not
+ * pinned the module (a link made before, or an unpinned tab), it moves to /module/:id, the same screen without a tab.
+ */
 export function ModuleTabPage() {
   // A new module id remounts the page, so its sheets and confirmations never leak between modules.
   const { id = '' } = useParams()
+  const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
+  if (m && hasTab(m) && !isPinned(m.tab)) return <Navigate to={`/module/${id}`} replace />
   return <ModuleTab key={id} id={id} />
 }
 
-function ModuleTab({ id }: { id: string }) {
+/** ModuleScreenPage is /module/:id: any module's screen, pinned or not, under "Services" with a way back. */
+export function ModuleScreenPage() {
+  const { id = '' } = useParams()
+  return <ModuleTab key={id} id={id} screen />
+}
+
+function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
@@ -59,6 +71,8 @@ function ModuleTab({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const label = tab ? tabLabel(tab, lang) : ''
   const key = [...qk.tab(id), lang]
+  // The screen without a tab hangs under "Services", where its card is.
+  const back = screen ? { to: '/connect', label: t('tab.connect') } : undefined
 
   const run = async ({ section, row, action }: Pick) => {
     setBusy(true)
@@ -96,7 +110,7 @@ function ModuleTab({ id }: { id: string }) {
   if (!doc.data && isApiError(err, 'not_found')) return <NotFoundPage />
   if (!doc.data && isApiError(err) && err.status === 403) {
     return (
-      <Page title={label || t('tabpage.off.title')} largeTitle={false}>
+      <Page title={label || t('tabpage.off.title')} back={back} largeTitle={false}>
         <ErrorState
           title={t('tabpage.off.title')}
           text={t('tabpage.off.text')}
@@ -111,7 +125,7 @@ function ModuleTab({ id }: { id: string }) {
   }
 
   return (
-    <Page title={doc.data?.title || label} largeTitle={false}>
+    <Page title={doc.data?.title || label} back={back} largeTitle={false}>
       {(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}
       {err && !doc.data ? (
         <ErrorState text={errorText(err, t)} onRetry={() => void doc.refetch()} />
