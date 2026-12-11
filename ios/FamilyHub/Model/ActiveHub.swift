@@ -57,8 +57,14 @@ final class ActiveHub: Identifiable {
     /// The signed-in person.
     private(set) var me: Me?
     private(set) var badges = Badges()
-    /// The tabs of the modules that have one, in the account's module order; nil until the account was read.
+    /// The tab bar's module tabs: the modules that have a tab and are pinned (every one on a hub without pins), in the
+    /// account's module order; nil until the account was read.
     private(set) var moduleTabs: [ModuleTabItem]?
+    /// Every module that has a tab, pinned or not: what a service's page opens ("Open") and a notification falls back
+    /// to. Nil until the account was read.
+    private(set) var moduleScreens: [ModuleTabItem]?
+    /// The hub keeps per-person pins of module tabs (discovery's `tab_pins`).
+    var hasTabPins: Bool { document?.tabPins == true }
     /// Whether the hub can be reached (G2, G3), and the retries when it cannot.
     let connection = HubConnection()
     /// Grows when the screens should read their data again: the app came back to the foreground, or the hub answers
@@ -194,11 +200,28 @@ final class ActiveHub: Identifiable {
     private func apply(_ account: Account) {
         let services = Badges.services(account.modules, owner: me?.person.role == .owner)
         if services != badges.services { badges.services = services }
-        let tabs = ModuleTabItem.list(account.modules, language: AppLanguage.tag)
+        setTabs(ModuleTabItem.list(account.modules, language: AppLanguage.tag, pins: hasTabPins))
+    }
+
+    /// The Services tab read the account: the tab bar follows it (a module's tab pinned on another device, a module
+    /// switched on), as it does after `refreshBadges`.
+    func accountRead(_ account: Account) { apply(account) }
+
+    private func setTabs(_ screens: [ModuleTabItem]) {
+        if screens != moduleScreens { moduleScreens = screens }
+        let tabs = ModuleTabItem.bar(screens)
         if tabs != moduleTabs {
             moduleTabs = tabs
             model?.moduleTabsChanged()
         }
+    }
+
+    /// A pin the person just set (or took back on a failure): the tab bar follows at once, before the account is read
+    /// again.
+    func setLocalPin(_ moduleID: String, _ pinned: Bool) {
+        guard var screens = moduleScreens, let i = screens.firstIndex(where: { $0.id == moduleID }) else { return }
+        screens[i].pinned = pinned
+        setTabs(screens)
     }
 
     // MARK: Connecting, and the foreground
@@ -302,6 +325,7 @@ final class ActiveHub: Identifiable {
         me = nil
         badges = Badges()
         moduleTabs = nil
+        moduleScreens = nil
         state = .signedOut(expired: expired)
     }
 

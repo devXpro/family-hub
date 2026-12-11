@@ -137,6 +137,9 @@ final class AssistantConnector {
     var refresh: () async -> Void
     /// A Claude hand-off is out: the next time the app is active again, `refresh` runs once.
     private(set) var handedOff = false
+    /// Grows each time the person comes back from an assistant (Claude's hand-off ended, or ChatGPT's browser closed):
+    /// the service page opens its connect section then.
+    private(set) var returns = 0
     /// Writes the address to the clipboard.
     var copy: (String) -> Void
     /// The browser-key step on screen (`BrowserKeySheet`), for this connection.
@@ -187,6 +190,7 @@ final class AssistantConnector {
         switch assistant {
         case .chatGPT:
             await browser.open(url)
+            returns += 1
         case .claude:
             handedOff = true
             await opener.open(url)
@@ -198,6 +202,7 @@ final class AssistantConnector {
         guard handedOff else { return }
         handedOff = false
         await refresh()
+        returns += 1
     }
 
     /// The browser-key step's button: adds the key, then continues to the assistant once the browser has one.

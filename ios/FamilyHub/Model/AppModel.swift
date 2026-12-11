@@ -46,6 +46,9 @@ final class AppModel {
     private(set) var landsOnLeftmost = true
     /// Set by `openModule` for a module without a tab: the Services tab pushes its card and clears it.
     var opensService: String?
+    /// Set by `openModule` for a module whose tab is not in the tab bar: the Services tab pushes the module's screen
+    /// (the one its tab would show) and clears it.
+    var opensScreen: String?
     /// Set with `tab = .admin`: the Управление tab lands on its install screen (Services' empty list).
     var opensInstall = false
     /// The capsule on screen.
@@ -127,13 +130,18 @@ final class AppModel {
         }
     }
 
-    /// Shows a module: its own tab when it has one, else its card in Services.
+    /// Shows a module: its own tab when the bar has one; else, for a module with a tab that is not pinned, its screen
+    /// in Services; else its card in Services.
     func openModule(_ moduleID: String) {
-        if active?.moduleTabs?.contains(where: { $0.id == moduleID }) == true {
-            tab = .module(moduleID)
-        } else {
+        switch ModuleTabItem.destination(for: moduleID, in: active?.moduleScreens) {
+        case .tab(let id):
+            tab = .module(id)
+        case .screen(let id):
             tab = .services
-            opensService = moduleID
+            opensScreen = id
+        case .service(let id):
+            tab = .services
+            opensService = id
         }
     }
 

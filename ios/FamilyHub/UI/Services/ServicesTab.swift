@@ -12,11 +12,17 @@ struct ServicesTab: View {
     }
 }
 
+/// A page of the Services stack: a service's page, or a module's screen opened from it (or from a notification).
+enum ServicesRoute: Hashable {
+    case service(String)
+    case screen(String)
+}
+
 /// The tab's stack. Its model is made with the view, so the first frame already draws the hub's snapshot.
 private struct ServicesRoot: View {
     let app: AppModel
     @State private var model: ServicesModel
-    @State private var path: [String] = ServicesDebug.path
+    @State private var path: [ServicesRoute] = ServicesDebug.path
 
     init(hub: ActiveHub, app: AppModel) {
         self.app = app
@@ -27,8 +33,11 @@ private struct ServicesRoot: View {
         NavigationStack(path: $path) {
             ServicesList(model: model)
                 .navigationTitle(Text(L.Services.title))
-                .navigationDestination(for: String.self) { id in
-                    ServiceView(id: id, model: model, home: { path = [] })
+                .navigationDestination(for: ServicesRoute.self) { route in
+                    switch route {
+                    case .service(let id): ServiceView(id: id, model: model, home: { path = [] })
+                    case .screen(let id): ModuleScreenPage(id: id)
+                    }
                 }
         }
         .task {
@@ -37,8 +46,14 @@ private struct ServicesRoot: View {
         // `AppModel.openModule` for a module without a tab: its card.
         .onChange(of: app.opensService, initial: true) { _, id in
             guard let id else { return }
-            path = [id]
+            path = [.service(id)]
             app.opensService = nil
+        }
+        // `AppModel.openModule` for a module whose tab is not pinned: its screen.
+        .onChange(of: app.opensScreen, initial: true) { _, id in
+            guard let id else { return }
+            path = [.screen(id)]
+            app.opensScreen = nil
         }
     }
 }
@@ -76,7 +91,7 @@ private struct ServicesList: View {
             List {
                 Section {
                     ForEach(model.cards) { card in
-                        NavigationLink(value: card.id) {
+                        NavigationLink(value: ServicesRoute.service(card.id)) {
                             ServiceRow(card: card, model: model)
                         }
                     }

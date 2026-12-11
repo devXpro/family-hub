@@ -47,4 +47,17 @@ extension ScriptedHub {
         try check("setNotify")
         try await base.setNotify(moduleID: moduleID, alert: alert, call: call)
     }
+
+    func tabPins() async throws -> [TabPin] {
+        intercept("tabPins")
+        try check("tabPins")
+        return try await base.tabPins()
+    }
+
+    func setTabPin(moduleID: String, pinned: Bool) async throws {
+        intercept("setTabPin")
+        try check("setTabPin")
+        await gate("setTabPin")
+        try await base.setTabPin(moduleID: moduleID, pinned: pinned)
+    }
 }

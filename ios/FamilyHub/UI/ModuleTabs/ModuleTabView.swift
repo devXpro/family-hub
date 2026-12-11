@@ -33,15 +33,56 @@ private struct ModuleTabStack: View {
     }
 }
 
+/// A module's screen pushed onto the Services stack ("Open" on its service's page, or a notification for a module
+/// whose tab is not in the bar): the same list its tab shows, in the page's own title.
+struct ModuleScreenPage: View {
+    let id: String
+    @Environment(ActiveHub.self) private var hub
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
+            ModuleScreenContent(item: item, hub: hub, app: app)
+        } else if hub.moduleScreens == nil {
+            LoadingRows()
+        } else {
+            ContentUnavailableView {
+                Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
+            } description: {
+                Text(L.error(.notFound))
+            }
+        }
+    }
+}
+
+private struct ModuleScreenContent: View {
+    let item: ModuleTabItem
+    @State private var model: ModuleTabModel
+
+    init(item: ModuleTabItem, hub: ActiveHub, app: AppModel) {
+        self.item = item
+        _model = State(initialValue: ModuleTabModel(moduleID: item.id, label: item.label, hub: hub, app: app))
+    }
+
+    var body: some View {
+        ModuleTabScreen(model: model, item: item, pushed: true)
+            .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: item.label) { _, label in model.label = label }
+    }
+}
+
 /// The tab's content: loading, the error state, the empty state or the list; its reads and its actions.
 private struct ModuleTabScreen: View {
     let model: ModuleTabModel
     let item: ModuleTabItem
+    /// Pushed onto the Services stack, not the tab's own root: on screen while the Services tab is.
+    var pushed = false
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
-    private var isSelected: Bool { app.tab == .module(item.id) }
+    private var isSelected: Bool { app.tab == (pushed ? .services : .module(item.id)) }
 
     /// What the reading task depends on: it restarts when the tab is shown or hidden, or the module asks for another
     /// interval.
