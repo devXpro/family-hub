@@ -136,9 +136,13 @@ check. The rules:
   points and a proof that verifies (400 `invalid` otherwise).
 - **Rotation.** A put with new `keys` replaces both at once; the old ones are forgotten. The app makes new keys when it
   finds its own unusable (Face ID enrolled again) or the person resets them in the app. Open confirmations whose bundles
-  are sealed to the old `agree` end `no_devices`/`key_gone`; others go to the new key. A put that does not name `keys`
-  keeps them; there is no way to remove keys but deleting the device.
-- Setting or replacing keys is audited (`device.keys`, the device id and the keys' ids only). The app shows its own
+  are sealed to the old `agree` end `no_devices`/`key_gone` (the hub looks at them again at once); others stay, and
+  take only a decision signed with the new key. A put that does not name `keys`, or names the keys already stored,
+  keeps them as they are; there is no way to remove keys but deleting the device.
+- **Only a session sets keys**, the app's own (`PUT`, after the Face ID of its sign-in). The device's own updates with
+  its secret ignore a `keys` field: a stolen device secret cannot put a signing key of its own on the device.
+- Setting or replacing keys is audited (`device.keys`, the device id and the keys' ids, and `replaced` for a
+  rotation). The app shows its own
   fingerprints under the hub's settings ("This iPhone: B3DF 6SAX B3X2 OPHT"), and the web app those of every device of
   the person, so a key the person did not make stands out.
 - **An app without device keys** (older than the version that makes them, or on a hub without `confirm`) keeps
@@ -198,7 +202,7 @@ switched off ends `off` without being sent.
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
 | `alert` | an alert push to every device of the person with an `alert_token`, `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
-| `confirm` | a time-sensitive alert push to every `ios` device of the person with an `alert_token` and [device keys](#device-keys); with a bundle only to the one whose `agree` key the bundle is sealed to. Never to a watch | `no_devices` with `no_keys` or `key_gone` (`requires: device`); open for the web app (`requires: any`) |
+| `confirm` | a time-sensitive alert push to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to. A phone with keys but no alert token gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
@@ -352,6 +356,12 @@ capability is always 404 `{"error":"not_found"}`.
 A module's confirmation (CONTRACT.md, "Confirmations") is `open` until a device or the web app decides it, or until its
 `expires_at`. What the module sends and gets back is in CONTRACT.md; here is the phone's and the web app's side.
 
+**Its devices.** When the hub takes it, it picks the person's iPhones with [device keys](#device-keys) (with a bundle,
+only the one whose `agree` key it is sealed to) and gives each a capability: these, and only these, may answer it. It
+looks at them again every minute, and at once when a device of the person is deleted or replaces its keys: one that is
+gone, or that no longer holds the bundle's key, is dropped, and a `requires: device` confirmation left without any
+ends `no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
+
 **The push.** An alert push like any other (sealed, topic `<bundle>`, collapse id the notification id, expiration the
 confirmation's `expires_at`) with `interruption-level` `time-sensitive`, which the `urgent` budget does not count, sent
 once per device and never again. The Notification Service Extension shows `title` with the module's name as the
@@ -378,7 +388,9 @@ hour.
   ```
 
   `item` is the module's item exactly as the hub took it, which the phone hashes (`confirm.RequestHash(hub, module,
-  item)`). Once settled, only `{"state": "approved"}` (or `denied`, `failed`, `expired`, `no_devices`).
+  item)`) from its decoded strings: the JSON itself may escape characters differently (`<` as `<`). Once settled,
+  only `{"state": "approved"}` (or `denied`, `failed`, `expired`, `no_devices`, `refused`); past `expires_at` plus 15 s
+  it says `expired` even before the hub has recorded it.
 - `POST /api/notify/public/v1/confirms/{id}/answer`, at most 16 KiB:
 
   ```json
@@ -386,15 +398,20 @@ hour.
    "decided_at": 1800000042123, "device_key": "DsZfSBcO76c880Ox1H834Q", "envelope": "fhenv.v1.…", "sig": "…"}
   ```
 
-  `decision` is `approved`, `denied` or `failed` (with `reason`, CONTRACT.md's). An approval is always signed
-  (`device_key`, `sig` over `confirm.Decision.Statement`); a denial or a failure may be (the app signs one when Face ID
-  was done anyway, and sends a plain denial without asking for Face ID). `device` must be a device of the
-  confirmation's person that the confirmation was sent to, holding the signing key `device_key` names; the envelope is
-  there exactly when an approval answers a bundle for a receiver, sealed to the receiver's key.
-  **204**: taken. **409** `{"error": "decided", "state": "denied"}`: another device or the web app decided first.
-  **410** `expired`: past `expires_at` plus 15 s, or decided after it. **400** `invalid`: the shape, a signature that
-  does not verify, a key that is not that device's, an envelope where none belongs. **404** `not_found`: an unknown
-  confirmation or a wrong `cap`.
+  `decision` is `approved`, `denied` or `failed` (with `reason`, CONTRACT.md's: none on an approval, `untrusted` or
+  none on a denial, one of the failures' on a failure). An approval is always signed (`device_key`, `sig` over
+  `confirm.Decision.Statement`); a denial or a failure may be (the app signs one when Face ID was done anyway, and
+  sends a plain denial without asking for Face ID): a plain one carries no `device_key`, `sig` or `envelope`, and the
+  module gets only `via` and `decided_at`. `device` is required: one of the confirmation's devices, with its own `cap`,
+  that can still confirm it, holding the signing key `device_key` names; the envelope is there exactly when an
+  approval answers a bundle for a receiver, sealed to the receiver's key. `decided_at` is the phone's clock, at most
+  `expires_at`.
+  **204**: taken. **409** `{"error": "decided", "message": "…", "state": "denied"}`: another device or the web app
+  decided first, or the confirmation ended otherwise (`no_devices`, `refused`). **410** `expired`: past `expires_at`
+  plus 15 s, decided after `expires_at`, or ended `expired`. **400** `invalid`: the shape, no `device`, a decision or
+  reason not of the contract, a signature that does not verify over the request the hub handed out, a key that is not
+  that device's (replaced since), a device that can no longer confirm it, an envelope where none belongs or none where
+  one does. **404** `not_found`: an unknown confirmation or a wrong `cap` (of that `device`).
 
 **Session routes** (any session of the person; CSRF header on the write):
 
@@ -402,12 +419,15 @@ hour.
   "created_at", "expires_at", "web": true, "receiver": {"name": "Mac (Paseo)", "fingerprint": "YWKM KTLR HZN7 PWC2"}}]}`:
   the viewer's open confirmations, newest first. `web` says whether the web app may approve it (`requires: any` and no
   bundle); `receiver` only with a bundle for a receiver. The app shows a banner from it, the web app a list.
-- `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is the viewer's
-  device the confirmation was sent to: the app opens a confirmation from its banner as from a push.
+- `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
+  confirmation's devices (the viewer's own, by construction): the app opens a confirmation from its banner as from a
+  push, also on a phone that takes no alerts.
 - `POST /api/me/confirms/{id}` with `{"decision": "approved"}` → 204 after a fresh step-up (403 `step_up_required`;
   the web app asks for a passkey right before it sends), only for `requires: any` without a bundle (else
-  403 `device_required`); the result says `via: passkey`. `{"decision": "denied"}` → 204 from any session, `via:
-  session`. 409 `decided`, 410 `expired`, 404 `not_found` as above.
+  403 `device_required`, checked first); the result says `via: passkey`. `{"decision": "denied"}` → 204 from any
+  session, `via: session`. `decided_at` is the hub's clock. 409 `decided`, 404 `not_found` (another person's, or not
+  yet taken by the hub) as above; 410 `expired` once `expires_at` has passed (the grace is for a phone's answer decided
+  before it).
 
 **On the phone** (what the app must do; the formats are CONTRACT.md's, the vectors `docs/snippets/confirm-vector.json`):
 
@@ -568,7 +588,7 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
 | Another device registers its token | a device of the same person is replaced; another person's loses that token only |
 | "Sign out other devices" | sessions end; devices stay (they are bound to passkeys, not to sessions) |
 | The app puts new [device keys](#device-keys) (Face ID enrolled again, or reset in the app) | the old keys are forgotten; bundles sealed to the old `agree` key can never be opened again |
-| A device with keys is dropped (any row above) | its keys go with it; its open confirmations end `no_devices` when no other device of the person can take them |
+| A device with keys is dropped (any row above) | its keys go with it; its open confirmations end `no_devices` when no other of their devices can take them (at once when the person or the device deletes it, else within a minute); a `requires: any` one stays open for the web app |
 
 **A lost or stolen phone.** Delete its passkey on the passkeys page (`DELETE /api/me/passkeys/:id`, with a step-up):
 that ends every other session of the person, the phone's too, so it cannot register again, and drops its devices (the
@@ -583,7 +603,8 @@ A device registered by a session that named no passkey (before gatekeeper v0.7.0
   Apple's answer can make the hub drop a token; a relay that drops pushes stops them. A request seen on the way cannot
   be sent again: the relay refuses a signature it has sent.
 - **A stolen device secret** lets its holder change that device's tokens: send its pushes to another device, which
-  cannot open them, or stop them. It never reads a payload or answers a call.
+  cannot open them, or stop them. It never reads a payload, answers a call or a
+  confirmation, or sets the device's keys.
 - **A token someone has seen** (another hub's operator, a leaked backup) registered on this hub by another person
   clears that token on its device here, which then gets no pushes of that kind until its app sends it again (at the
   next launch of the iPhone app, which puts its own entry and its watch's every time; a watch's own token update goes

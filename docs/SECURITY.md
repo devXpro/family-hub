@@ -670,6 +670,13 @@ so no message of one kind reads as another.
   enrolling new faces makes them unusable rather than open. Deleting the phone's passkey on the web drops its devices
   within a minute, and their keys with them (PUSH.md, "Lifecycle"): its open confirmations end `no_devices`, and the
   bundles sealed to it can never be opened again, by anyone; the person fills the forms again on the new phone.
+- **A stolen device secret** (the credential of a device's own token updates) cannot set or replace the device's keys:
+  only the app's session does, and every change is audited (`device.keys`) and shows as new fingerprints. Nor does it
+  answer a confirmation: that needs the device's capability, which only the sealed push and the person's own session
+  hand out, and a signature by the registered key.
+- **What the hub keeps.** A confirmation's item (texts, bundle, receiver) until it ends; the decision's envelope until
+  the module has taken the result (at most the result's day of retries); the devices' public keys. Its logs and audit
+  name ids, states and key ids only: never a text, a code, a key, a signature, a capability or an envelope.
 
 **Accepted or open.**
 
