@@ -25,8 +25,27 @@ final class AdminStore {
 
     private(set) weak var hub: ActiveHub?
 
+    /// Binds the store to the hub, and starts from the hub's snapshot for the lists it has none of yet.
     func bind(_ hub: ActiveHub) {
         self.hub = hub
+        guard let kept = hub.snapshot?.admin else { return }
+        if modules == nil { modules = kept.modules }
+        if self.kept.isEmpty { self.kept = kept.kept ?? [] }
+        if alerts == nil { alerts = kept.alerts }
+        if accounts == nil { accounts = kept.accounts }
+        if allowlist == nil { allowlist = kept.allowlist }
+    }
+
+    /// The lists as they are now, into the hub's snapshot (Telegram's settings stay out: a form).
+    private func keep() {
+        let (modules, kept, alerts, accounts, allowlist) = (modules, kept, alerts, accounts, allowlist)
+        hub?.keep {
+            $0.admin.modules = modules
+            $0.admin.kept = kept
+            $0.admin.alerts = alerts
+            $0.admin.accounts = accounts
+            $0.admin.allowlist = allowlist
+        }
     }
 
     /// The module with this id, when it is installed.
@@ -53,8 +72,9 @@ final class AdminStore {
     func refreshModules() async {
         switch await read({ try await $0.adminModules() }) {
         case .success(let list):
-            modules = list
+            if list != modules { modules = list }
             modulesError = nil
+            keep()
         case .failure(let error): modulesError = error
         case nil: break
         }
@@ -62,14 +82,18 @@ final class AdminStore {
 
     func refreshKept() async {
         // An optional section: a hub without the route shows nothing rather than an error.
-        if case .success(let list) = await read({ try await $0.keptModules() }) { kept = list }
+        if case .success(let list) = await read({ try await $0.keptModules() }) {
+            if list != kept { kept = list }
+            keep()
+        }
     }
 
     func refreshAlerts() async {
         switch await read({ try await $0.alerts() }) {
         case .success(let list):
-            alerts = list
+            if list != alerts { alerts = list }
             alertsError = nil
+            keep()
         case .failure(let error): alertsError = error
         case nil: break
         }
@@ -78,8 +102,9 @@ final class AdminStore {
     func refreshAccounts() async {
         switch await read({ try await $0.adminAccounts() }) {
         case .success(let list):
-            accounts = list
+            if list != accounts { accounts = list }
             accountsError = nil
+            keep()
         case .failure(let error): accountsError = error
         case nil: break
         }
@@ -88,8 +113,9 @@ final class AdminStore {
     func refreshAllowlist() async {
         switch await read({ try await $0.allowlist() }) {
         case .success(let list):
-            allowlist = list
+            if list != allowlist { allowlist = list }
             allowlistError = nil
+            keep()
         case .failure(let error): allowlistError = error
         case nil: break
         }
@@ -150,6 +176,7 @@ final class AdminStore {
             try await $0.deleteAdminAccount(id: account.id, confirm: typed)
         }
         accounts?.removeAll { $0.id == account.id }
+        keep()
         await refreshModules()
     }
 
@@ -204,6 +231,7 @@ final class AdminStore {
             try await $0.setVisibility(moduleID: module.id, visibility)
         }
         if let i = modules?.firstIndex(where: { $0.id == module.id }) { modules?[i] = updated }
+        keep()
     }
 
     /// A8: sets or replaces secrets (only the filled ones are sent). Step-up.

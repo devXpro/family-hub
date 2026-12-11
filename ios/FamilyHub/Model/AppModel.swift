@@ -149,7 +149,10 @@ final class AppModel {
     func adopt(_ signedIn: SignedIn, origin: HubOrigin, document: DiscoveryDocument, api: any HubAPI,
                showsNotice: Bool) async {
         if let old = hubs.first(where: { $0.origin == origin }), old.personID != signedIn.person.id {
+            // Another person signs in on this hub: nothing of the one before stays on this iPhone.
             await env.connector.forgetSession(old)
+            if let active, active.origin == origin { await active.wipeSnapshot() }
+            await env.snapshots?.deleteAll(origin: origin)
         }
         let record = SavedHub(origin: origin, name: signedIn.account.name, personID: signedIn.person.id,
                               personName: signedIn.person.name, lastUsedAt: env.now())
@@ -174,6 +177,7 @@ final class AppModel {
             await push.forget(hub.origin, api: nil)
         }
         await env.connector.forgetSession(hub)
+        await env.snapshots?.deleteAll(origin: hub.origin)
     }
 
     /// Removes a hub from this iPhone (S3): signs out there (errors ignored), forgets its session and address. The
@@ -198,6 +202,7 @@ final class AppModel {
         guard let hub = active else { return }
         await push.forget(hub.origin, api: nil)
         await env.connector.forgetSession(hub.saved)
+        await hub.wipeSnapshot()
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)
         reloadHubs()

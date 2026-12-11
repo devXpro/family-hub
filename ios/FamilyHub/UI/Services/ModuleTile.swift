@@ -89,14 +89,17 @@ final class ModuleIconStore {
     }
 
     /// Reads the list of icons once (again with `force`, e.g. on pull to refresh); tiles asking at the same time share
-    /// one read.
+    /// one read. A list from the snapshot is read again once, quietly.
     func loadList(force: Bool = false) async {
         if let listTask { return await listTask.value }
-        guard let hub, force || hashes == nil else { return }
+        guard let hub, force || !listRead else { return }
         let task = Task {
             do {
-                hashes = try await hub.call { try await $0.moduleIcons() }.filter { IconCache.isHash($0.value) }
+                let fresh = try await hub.call { try await $0.moduleIcons() }.filter { IconCache.isHash($0.value) }
+                if fresh != hashes { hashes = fresh }
+                listRead = true
                 listFailed = false
+                hub.keep { $0.icons = fresh }
             } catch {
                 if hashes == nil { listFailed = true }
             }
@@ -107,6 +110,19 @@ final class ModuleIconStore {
     }
 
     private var listTask: Task<Void, Never>?
+    /// The list was read from the hub (not only taken from the snapshot).
+    private var listRead = false
+
+    /// The list from the snapshot, and the icons the disk cache holds put in memory, so the tiles draw at once (the
+    /// launch from the snapshot does this before the tabs show). Nothing when the list is known already.
+    func seed(_ list: [String: String]?) async {
+        guard hashes == nil, let list else { return }
+        let valid = list.filter { IconCache.isHash($0.value) }
+        for hash in Set(valid.values) where images[hash] == nil {
+            if let data = await Self.cache.icon(hash: hash), let image = UIImage(data: data) { images[hash] = image }
+        }
+        if hashes == nil { hashes = valid }
+    }
 
     /// Fetches module `id`'s icon when the list names one that is not here yet.
     func loadIcon(_ id: String) async {

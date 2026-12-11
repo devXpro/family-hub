@@ -64,6 +64,9 @@ struct ActiveHubView: View {
     var body: some View {
         Group {
             switch hub.state {
+            case .starting:
+                // A moment while the snapshot is read: the background only, no spinner.
+                Color.clear
             case .connecting:
                 VStack(spacing: 16) {
                     ProgressView().controlSize(.large)

@@ -52,15 +52,17 @@ struct TestApp {
     ///   - knownHubs: the hubs whose app keys this iPhone holds.
     ///   - webSheet: the hub's page in the sheet (a `FakeWebSheet` that approves, by default).
     ///   - attester: App Attest (a `FakeAppAttester` that works, by default).
+    ///   - snapshots: where the hubs' snapshots are kept (none by default).
     static func make(_ hubs: [FakeHub], scripted: [ScriptedHub] = [], seeded: Bool = true,
                      ceremony: (any PasskeyCeremony)? = nil, knownHubs: [HubOrigin] = [],
-                     webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester()) async -> TestApp {
+                     webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester(),
+                     snapshots: SnapshotStore? = nil) async -> TestApp {
         let fake = FakeCeremony()
         let presenter = RecordingPresenter()
         var env = AppEnvironment.fake(hubs: hubs, suite: "familyhub.tests.\(UUID().uuidString)",
                                       ceremony: ceremony ?? fake, knownHubs: knownHubs, webSheet: webSheet,
                                       attester: attester,
-                                      presenter: presenter)
+                                      presenter: presenter, snapshots: snapshots)
         env.connector = TestConnector(fakes: Dictionary(uniqueKeysWithValues: hubs.map { ($0.origin, $0) }),
                                       scripted: Dictionary(uniqueKeysWithValues: scripted.map { ($0.base.origin, $0) }))
         let pasteboard = FakePasteboard()

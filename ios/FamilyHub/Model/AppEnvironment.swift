@@ -116,6 +116,8 @@ struct AppEnvironment {
     var network = NetworkMonitor()
     /// Pushes and calls: the system's side, the device entries, the hubs' public notify API.
     var push: PushParts
+    /// The last good answers of every hub and person on this iPhone (`ActiveHub.snapshot`); nil keeps none.
+    var snapshots: SnapshotStore?
 
     /// The real thing: HTTPS, the Keychain, the app's keys, Face ID and the system's web sheet.
     static func live() -> AppEnvironment {
@@ -152,7 +154,8 @@ struct AppEnvironment {
                             environment: .current, defaults: .standard,
                             openURL: { UIApplication.shared.open($0) },
                             watchChannel: WatchSessionChannel.shared, seenTaps: PushConfig.seenStore(.taps),
-                            seenCalls: PushConfig.seenStore(.calls)))
+                            seenCalls: PushConfig.seenStore(.calls)),
+            snapshots: SnapshotStore.defaultDirectory().map { SnapshotStore(directory: $0) })
     }
 }
 

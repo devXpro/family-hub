@@ -15,8 +15,12 @@ final class FamilyModel {
     private(set) var sessionCount: Int?
     private(set) var isLoading = false
 
+    /// Starts from the hub's snapshot: the people and the counts, drawn at once and read again by `load`.
     init(hub: ActiveHub) {
         self.hub = hub
+        account = hub.snapshot?.account
+        passkeyCount = hub.snapshot?.passkeys?.count
+        sessionCount = hub.snapshot?.sessions?.count
     }
 
     /// The family's name: the account's, else the person's, else the saved hub's.
@@ -38,8 +42,10 @@ final class FamilyModel {
 
     private func loadAccount() async {
         do {
-            account = try await hub.call { try await $0.account() }
+            let fresh = try await hub.call { try await $0.account() }
+            if fresh != account { account = fresh }
             accountError = nil
+            hub.keep { $0.setAccount(fresh) }
         } catch is CancellationError {
         } catch {
             if account == nil { accountError = error }
@@ -47,8 +53,14 @@ final class FamilyModel {
     }
 
     private func loadCounts() async {
-        if let passkeys = try? await hub.call({ try await $0.passkeys() }) { passkeyCount = passkeys.count }
-        if let sessions = try? await hub.call({ try await $0.sessions() }) { sessionCount = sessions.count }
+        if let passkeys = try? await hub.call({ try await $0.passkeys() }) {
+            if passkeys.count != passkeyCount { passkeyCount = passkeys.count }
+            hub.keep { $0.passkeys = passkeys }
+        }
+        if let sessions = try? await hub.call({ try await $0.sessions() }) {
+            if sessions.count != sessionCount { sessionCount = sessions.count }
+            hub.keep { $0.sessions = sessions }
+        }
     }
 
     // MARK: Who may be tapped

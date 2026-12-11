@@ -10,14 +10,18 @@ final class SessionsModel {
     private(set) var sessions: [SessionInfo]?
     private(set) var loadError: (any Error)?
 
+    /// Starts from the hub's snapshot, read again by `load`.
     init(hub: ActiveHub) {
         self.hub = hub
+        sessions = hub.snapshot?.sessions
     }
 
     func load() async {
         do {
-            sessions = try await hub.call { try await $0.sessions() }
+            let fresh = try await hub.call { try await $0.sessions() }
+            if fresh != sessions { sessions = fresh }
             loadError = nil
+            hub.keep { $0.sessions = fresh }
         } catch is CancellationError {
         } catch {
             if sessions == nil { loadError = error }
@@ -32,6 +36,8 @@ final class SessionsModel {
         do {
             try await hub.call(stepUp: L.Family.stepUpSessionRevoke) { try await $0.deleteSession(id: session.id) }
             sessions?.removeAll { $0.id == session.id }
+            let left = sessions
+            hub.keep { $0.sessions = left }
         } catch let error as HubError where error.code == .notFound {
             await load()
             throw error

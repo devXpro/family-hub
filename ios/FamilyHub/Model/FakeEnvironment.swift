@@ -30,13 +30,18 @@ struct FakeConnector: HubConnector {
 extension AppEnvironment {
     /// An environment of fake hubs: saved hubs in their own defaults suite (emptied first), every ceremony answered by
     /// `ceremony` (a `FakeCeremony` unless a test passes the app authenticator's), nothing touching the Keychain.
+    /// `snapshots` keeps the hubs' snapshots (none by default); `keepsSavedHubs` keeps the suite's saved hubs from the
+    /// last run (the `-fakeHub` launch, so a second launch starts as a real one does).
     static func fake(hubs: [FakeHub], suite: String = "familyhub.fake",
                      ceremony: any PasskeyCeremony = FakeCeremony(), knownHubs: [HubOrigin] = [],
                      webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester(),
                      presenter: any Presenter = UIKitPresenter(), biometry: Biometry = .faceID,
-                     pushSystem: (any PushSystem)? = nil) -> AppEnvironment {
+                     pushSystem: (any PushSystem)? = nil, snapshots: SnapshotStore? = nil,
+                     keepsSavedHubs: Bool = false) -> AppEnvironment {
         let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let kept = keepsSavedHubs ? defaults.data(forKey: SavedHubs.key) : nil
         defaults.removePersistentDomain(forName: suite)
+        if let kept { defaults.set(kept, forKey: SavedHubs.key) }
         let identity = ClientIdentity(version: "0.1.0", model: "iPhone", systemVersion: "26.0")
         return AppEnvironment(
             identity: identity,
@@ -51,7 +56,8 @@ extension AppEnvironment {
             biometry: biometry,
             push: PushParts(system: pushSystem ?? FakePushSystem(), store: InMemoryPushKeyStore(),
                             publicAPI: FakePublicAPI(hubs: hubs), speaker: FakeSpeaker(), environment: .sandbox,
-                            defaults: defaults, openURL: { _ in }))
+                            defaults: defaults, openURL: { _ in }),
+            snapshots: snapshots)
     }
 }
 
@@ -254,10 +260,15 @@ extension AppModel {
         reloadHubs()
     }
 
-    /// After seeding: the first saved hub is the active one, and the root onboarding goes.
+    /// After seeding: the first saved hub is the active one, and the root onboarding goes. An active hub that is already
+    /// that hub and person (kept from the last `-fakeHub` launch) stays, so it starts once.
     func restartFromSavedHubs() {
         reloadHubs()
         guard let first = hubs.first else { return }
+        if let active, active.origin == first.origin, active.saved.personID == first.personID, active.state == .starting {
+            replaceActive(with: active)
+            return
+        }
         replaceActive(with: ActiveHub(saved: first, model: self))
     }
 }

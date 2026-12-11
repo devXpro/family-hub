@@ -52,7 +52,12 @@ final class ModuleTabModel {
         self.hub = hub
         self.app = app
         self.language = language
+        // The document of the hub's snapshot first, read again by `load`.
+        document = hub.snapshot?.tab(moduleID, language: language)
     }
+
+    /// A read again failed while the tab showed its document: said once, until a read succeeds.
+    private var toldRevalidation = false
 
     /// What the screen draws; nil while there is no document.
     var screen: TabScreen? { document.map { TabScreen($0, label: label) } }
@@ -72,22 +77,37 @@ final class ModuleTabModel {
             let fresh = try await hub.call { [moduleID, language] in
                 try await $0.tab(moduleID: moduleID, language: language)
             }
-            document = fresh
+            keep(fresh)
             loadError = nil
             loadedAt = Date()
+            toldRevalidation = false
         } catch is CancellationError {
         } catch let error as HubError where error.isConnectivity {
             // The connection banner says it; what is on screen stays.
             if document == nil { loadError = error }
-        } catch {
-            // The hub's error state, never a half-drawn tab.
+        } catch let error as HubError where error.code == .moduleOff || error.code == .notFound {
+            // The module went away or was switched off: its document is forgotten, and the tab bar reads the account
+            // again and drops the tab.
             document = nil
             loadError = error
-            if let hubError = error as? HubError, hubError.code == .moduleOff || hubError.code == .notFound {
-                // The module went away or was switched off: the tab bar reads the account again and drops the tab.
-                await hub.refreshBadges()
+            hub.keep { [moduleID] in $0.forgetTabs(moduleID) }
+            await hub.refreshBadges()
+        } catch {
+            if document == nil {
+                // The hub's error state, never a half-drawn tab.
+                loadError = error
+            } else if !toldRevalidation {
+                // The document on screen stays; the actions' alert says it once.
+                toldRevalidation = true
+                self.error = error
             }
         }
+    }
+
+    /// Shows a document the module wrote (only when it changed) and keeps it in the hub's snapshot.
+    private func keep(_ fresh: TabDocument) {
+        if fresh != document { document = fresh }
+        hub.keep { [moduleID, language] in $0.setTab(moduleID, language: language, fresh) }
     }
 
     // MARK: Actions
@@ -121,7 +141,7 @@ final class ModuleTabModel {
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
             if let fresh = result.document {
-                document = fresh
+                keep(fresh)
                 loadError = nil
                 loadedAt = Date()
             } else {
