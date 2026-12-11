@@ -101,10 +101,10 @@ final class ModuleTabModel {
         }
     }
 
-    /// «Yes» of the confirmation.
-    func confirmPending() async {
-        guard let pending = confirming else { return }
-        confirming = nil
+    /// «Yes» of the confirmation, with the action the dialog presented: the dialog closing may already have cleared
+    /// `confirming` before this runs.
+    func confirm(_ pending: PendingAction) async {
+        if confirming?.id == pending.id { confirming = nil }
         await perform(pending.action, on: pending.row)
     }
 

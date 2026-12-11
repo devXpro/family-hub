@@ -152,7 +152,7 @@ private struct TabRowView: View {
                 titleVisibility: .visible, presenting: model.confirming
             ) { pending in
                 Button(role: pending.action.isDestructive ? .destructive : nil) {
-                    Task { await model.confirmPending() }
+                    Task { await model.confirm(pending) }
                 } label: { Text(verbatim: pending.action.title) }
                 // No cancel role: a popover hides that button, and the person should see a way out.
                 Button { model.confirming = nil } label: { Text(L.cancel) }
@@ -171,15 +171,27 @@ private struct TabRowView: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            ForEach(row.trailingActions) { action in actionButton(action) }
+            ForEach(row.trailingActions) { action in swipeButton(action).tint(.red) }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            ForEach(row.leadingActions) { action in actionButton(action).tint(Color.accentColor) }
+            ForEach(row.leadingActions) { action in swipeButton(action).tint(Color.accentColor) }
         }
         .contextMenu {
             if !row.actions.isEmpty {
                 ForEach(row.actions) { action in actionButton(action) }
             }
+        }
+    }
+
+    /// A swipe action never has the destructive role, only its red: with that role SwiftUI deletes the row from the
+    /// list at once while the document still has it, which closes the question's popover with its anchor and makes
+    /// UIKit abort on the list's next update (`Invalid number of items in section`). The row goes when the module's
+    /// new document drops it.
+    private func swipeButton(_ action: TabScreen.Action) -> some View {
+        Button {
+            model.choose(action, on: row)
+        } label: {
+            Text(verbatim: action.title)
         }
     }
 

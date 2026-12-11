@@ -154,7 +154,7 @@ struct ModuleTabModelTests {
         #expect(model.confirming?.action.id == "delete" && model.confirming?.row.id == "m1")
         #expect(model.confirming?.action.confirm == "Удалить сообщение?")
         #expect(model.screen?.row(section: "messages", row: "m1") != nil)
-        await model.confirmPending()
+        await model.confirm(try #require(model.confirming))
         #expect(model.confirming == nil)
         #expect(model.screen?.row(section: "messages", row: "m1") == nil)
         #expect(app.model.toast?.text == "Удалено")
@@ -169,9 +169,24 @@ struct ModuleTabModelTests {
         let message = try row(model, "messages", "m1")
         model.choose(try #require(message.actions.first { $0.id == "delete" }), on: message)
         model.confirming = nil
-        await model.confirmPending()
         #expect(await scripted.count("tabAction") == 0)
         #expect(app.model.toast == nil)
+    }
+
+    @Test func theYesSendsTheActionEvenOnceTheClosingDialogClearedTheQuestion() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let (_, model, _) = try await ready(fake, scripted: scripted)
+        await model.load()
+        let message = try row(model, "messages", "m1")
+        model.choose(try #require(message.actions.first { $0.id == "delete" }), on: message)
+        let pending = try #require(model.confirming)
+        // The dialog's binding clears the question as it closes, before the yes's task runs.
+        model.confirming = nil
+        await model.confirm(pending)
+        #expect(await scripted.count("tabAction") == 1)
+        #expect(await fake.receivedTabActions() == [TabActionRequest(section: "messages", row: "m1", action: "delete")])
+        #expect(model.screen?.row(section: "messages", row: "m1") == nil)
     }
 
     @Test func anActionWithoutAQuestionRunsAtOnceAndTheAnswerReplacesTheDocument() async throws {
