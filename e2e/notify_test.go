@@ -32,7 +32,7 @@ import (
 	"github.com/devXpro/family-hub/pkg/contract/outbox"
 )
 
-// The fixture module of the notifications: hello's manifest with alerts and calls.
+// The fixture module of the notifications: hello's manifest with alerts, calls and confirmations.
 const (
 	ringModule = "ring"
 	ringBundle = "com.example.familyhub"
@@ -45,7 +45,7 @@ func ringManifest(t *testing.T) contract.Manifest {
 	m, err := contract.Parse(raw)
 	require.NoError(t, err)
 	m.ID, m.Name, m.Description = ringModule, "Ring", "A module that rings"
-	m.Notify = []string{contract.NotifyAlert, contract.NotifyCall}
+	m.Notify = []string{contract.NotifyAlert, contract.NotifyCall, contract.NotifyConfirm}
 	m.Tab = nil
 	require.Empty(t, contract.Validate(m))
 	return m
