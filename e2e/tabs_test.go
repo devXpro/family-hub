@@ -118,12 +118,13 @@ func TestEndToEndTab(t *testing.T) {
 	assert.Equal(t, "pick up the kids", rows[0].Title)
 	assert.Equal(t, "at three", rows[0].Subtitle)
 	assert.Equal(t, "buy milk", rows[1].Title)
-	assert.NotEqual(t, "Delete", rows[1].Actions[0].Title, "the action is translated too")
-	assert.NotEmpty(t, rows[1].Actions[0].Title)
-	assert.Equal(t, contract.ActionDestructive, rows[1].Actions[0].Style)
+	del := actionOf(t, rows[1].Actions, "delete")
+	assert.NotEqual(t, "Delete", del.Title, "the action is translated too")
+	assert.NotEmpty(t, del.Title)
+	assert.Equal(t, contract.ActionDestructive, del.Style)
 
 	// An action: delete the first note. The answer is the tab as it is now.
-	act := map[string]string{"section": doc.Sections[0].ID, "row": rows[1].ID, "action": rows[1].Actions[0].ID}
+	act := map[string]string{"section": doc.Sections[0].ID, "row": rows[1].ID, "action": del.ID}
 	status, _, body = alice.do(http.MethodPost, "/api/account/modules/hello/tab/action?lang=ru", act)
 	require.Equal(t, http.StatusOK, status, string(body))
 	res, err := contract.ParseTabActionResult(body)
