@@ -481,6 +481,15 @@ public actor HubClient: HubAPI {
 
     // MARK: Tabs
 
+    public func tabPins() async throws -> [TabPin] {
+        struct Wire: Decodable { let modules: [TabPin] }
+        return try await call(Wire.self, "GET", "/api/me/tabs").modules
+    }
+
+    public func setTabPin(moduleID: String, pinned: Bool) async throws {
+        try await perform("PUT", "/api/me/tabs/\(Self.seg(moduleID))", body: ["pinned": pinned])
+    }
+
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
         try await call(TabDocument.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab",
                        query: [URLQueryItem(name: "lang", value: language)])

@@ -54,6 +54,17 @@ actions (destructive on the trailing edge) and a context menu; `confirm` first; 
 sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
 `-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab.
 
+**Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
+`GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
+(`ActiveHub.moduleTabs`), while `ActiveHub.moduleScreens` lists every module with a tab. An older hub has no pins and
+every tab is in the bar. A service's page has «Open» (pushes `ModuleScreenPage`, the same list the tab shows, onto the
+Services stack, `ServicesRoute.screen`) and, on a hub with pins, the «Show in tab bar» switch (optimistic,
+`ServicesModel.setPinned`). A tapped notification opens the module's tab, else (a tab that is not pinned) its screen in
+Services (`opensScreen`), else its service page (`opensService`); a link in it still shows its host first. The page's
+address, the ChatGPT/Claude buttons and the connections are one section, collapsed by default, whose header says «Connected:
+Claude» or «Not connected» (`ConnectSummary`) and which opens by itself while the browser-key step is pending or when the
+person comes back from an assistant (`AssistantConnector.returns`).
+
 ### Calling the hub: the one helper
 
 Every screen calls the hub through `ActiveHub.call`, never through a client of its own. The active hub is in the
@@ -150,7 +161,7 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
-`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabLog <path>` (the tab actions the fake hub received,
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions the fake hub received,
 written to that file: the UI tests' record of what was sent), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.

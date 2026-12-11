@@ -29,6 +29,9 @@ import UserNotifications
 ///   system permission (granted provisionally, without a prompt) and the device entries in the real shared Keychain group,
 ///   so the notification extension opens what `xcrun simctl push` delivers: the app writes the next alert of the fake
 ///   hub to `Documents/fake-alert.apns` (see ios/README.md, "Pushes and calls").
+/// - `-fakeTabPins all|empty|none`: the fake hub's tab pins: `all` (the default) pins every module's tab for each person at
+///   first, so the tab bar holds them all; `empty` is a hub with pins where nothing is pinned yet (the real hub's start);
+///   `none` is an older hub without pins (no `tab_pins`).
 /// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
 ///   line each (the UI tests' record of what was sent).
 /// - `-appearance light|dark`.
@@ -63,6 +66,15 @@ enum DebugLaunch {
 
     static let secondOrigin = HubOrigin("https://demo.example.net")
 
+    /// `-fakeTabPins`.
+    private static var tabPins: FakeHub.TabPinMode {
+        switch arg("fakeTabPins") {
+        case "empty": .startsOff
+        case "none": .unsupported
+        default: .startsOn
+        }
+    }
+
     /// The fake hubs of this launch, made once.
     @MainActor private static var hubs: [FakeHub] = []
 
@@ -73,7 +85,8 @@ enum DebugLaunch {
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
         guard let origin else { return nil }
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
-        hubs = [FakeHub(scenario: scenario, stepUpFresh: true, origin: origin, latency: latency)]
+        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins), stepUpFresh: true, origin: origin,
+                        latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
         }
@@ -190,20 +203,20 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES")
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins)
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES"))
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins))
             model.env.network.set(online: true)
         }
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES")
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins)
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

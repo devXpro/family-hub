@@ -11,18 +11,23 @@ public struct ModuleTab: Sendable, Hashable, Codable {
     public var title: [String: String]
     /// One of `TabIcons.names`.
     public var icon: String
+    /// The viewer's own pin: the tab shows in their tab bar. Nil when the hub does not say (an older hub, which has no
+    /// pins: every tab is in the bar).
+    public var pinned: Bool?
 
-    enum CodingKeys: String, CodingKey { case title, icon }
+    enum CodingKeys: String, CodingKey { case title, icon, pinned }
 
-    public init(title: [String: String], icon: String) {
+    public init(title: [String: String], icon: String, pinned: Bool? = nil) {
         self.title = title
         self.icon = icon
+        self.pinned = pinned
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         title = try c.decodeIfPresent([String: String].self, forKey: .title) ?? [:]
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+        pinned = try? c.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 
     /// The label in `language`: that language, else its primary language ("pt" for "pt-BR"), else English, else any
@@ -39,6 +44,29 @@ public struct ModuleTab: Sendable, Hashable, Codable {
 
     /// The SF Symbol of `icon`, nil for a name this app does not know.
     public var sfSymbol: String? { TabIcons.sfSymbol(icon) }
+}
+
+/// One module in the viewer's tab pins (`GET /api/me/tabs`): a module of the family that declares a tab, with whether it
+/// is in this person's tab bar.
+public struct TabPin: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var name: String
+    public var pinned: Bool
+
+    public init(id: String, name: String, pinned: Bool) {
+        self.id = id
+        self.name = name
+        self.pinned = pinned
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, pinned }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
 }
 
 /// The icons a tab may name, and the SF Symbol the app draws for each: `contract.TabIcons`

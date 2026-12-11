@@ -98,15 +98,19 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     /// The hub takes an Apple Watch's own alert token and sends its alerts to the watch too (hub v1.9.0 and later). A
     /// missing key is false: an older hub refuses a `watchos` device's `alert_token`, so the app never sends it one.
     public var watchAlerts: Bool
+    /// The hub keeps a per-person pin for each module tab (`GET /api/me/tabs`, `PUT /api/me/tabs/{module}`) and the
+    /// tab bar shows the pinned ones only. A missing key is false: an older hub, whose app shows every module's tab.
+    public var tabPins: Bool
 
     enum CodingKeys: String, CodingKey {
         case name, version, gatekeeper, app, push
         case apiLevel = "api_level"
         case watchAlerts = "watch_alerts"
+        case tabPins = "tab_pins"
     }
 
     public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
-                push: Bool = false, watchAlerts: Bool = false) {
+                push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false) {
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
@@ -114,6 +118,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         self.app = app
         self.push = push
         self.watchAlerts = watchAlerts
+        self.tabPins = tabPins
     }
 
     public init(from decoder: Decoder) throws {
@@ -125,6 +130,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         app = try c.decodeIfPresent(AppLinks.self, forKey: .app)
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? false
         watchAlerts = try c.decodeIfPresent(Bool.self, forKey: .watchAlerts) ?? false
+        tabPins = try c.decodeIfPresent(Bool.self, forKey: .tabPins) ?? false
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.

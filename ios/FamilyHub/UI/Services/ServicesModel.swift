@@ -132,6 +132,39 @@ enum Assistant {
     }
 }
 
+/// What the collapsed connect section of a service's page says: which assistants the viewer connected it to.
+enum ConnectSummary: Equatable {
+    /// The connections are not read yet (or could not be).
+    case unknown
+    case none
+    /// The assistants' names: ChatGPT, then Claude, then any other by name.
+    case some([String])
+
+    /// - Parameters:
+    ///   - connections: the service's connections the viewer sees; nil while unknown.
+    ///   - viewer: the viewer's person id: only their own connections count (the owner sees everyone's).
+    init(_ connections: [Connection]?, viewer: String) {
+        guard let connections else {
+            self = .unknown
+            return
+        }
+        let own = connections.filter { !$0.isSite && $0.person.id == viewer }
+        let names = Set(own.map(\.displayName))
+        let order = ["ChatGPT", "Claude"]
+        let sorted = order.filter(names.contains) + names.subtracting(order).sorted()
+        self = sorted.isEmpty ? .none : .some(sorted)
+    }
+
+    /// The header's second line; nil while unknown.
+    var text: LocalizedStringResource? {
+        switch self {
+        case .unknown: nil
+        case .none: L.Services.connectNone
+        case .some(let names): L.Services.connectSome(names.joined(separator: ", "))
+        }
+    }
+}
+
 /// The Сервисы tab's data for the active hub.
 @Observable
 @MainActor
@@ -152,6 +185,8 @@ final class ServicesModel {
     private(set) var details: [String: String] = [:]
     /// The services whose switch is being written.
     private(set) var switching: Set<String> = []
+    /// The services whose tab-bar pin is being written.
+    private(set) var pinning: Set<String> = []
     /// An action's error, for `errorAlert`.
     var error: (any Error)?
 
@@ -241,9 +276,20 @@ final class ServicesModel {
         return (m.configured, look(card) == .setup)
     }
 
+    /// The service has a screen of its own (a tab in its manifest): "Open", and a pin when the hub keeps them.
+    func hasScreen(_ card: ServiceCard) -> Bool { card.enabled && card.module?.tab != nil }
+
+    /// The person's pin of the service's tab: in their tab bar.
+    func isPinned(_ card: ServiceCard) -> Bool { card.module?.tab?.pinned == true }
+
     /// The service's connections the viewer sees.
     func connections(of card: ServiceCard) -> [Connection]? {
         connections?.filter { $0.resource.id == card.id }
+    }
+
+    /// What the connect section's header says: who the viewer connected this service to.
+    func connectSummary(_ card: ServiceCard) -> ConnectSummary {
+        ConnectSummary(connections(of: card), viewer: viewerID)
     }
 
     /// The footnote under the Connect buttons: a member whose family's service is not set up hears so.
@@ -275,6 +321,7 @@ final class ServicesModel {
         do {
             let fresh = try await hub.call { try await $0.account() }
             if fresh != account { account = fresh }
+            hub.accountRead(fresh)
             loadError = nil
             loadedAt = Date()
             toldRevalidation = false
@@ -372,6 +419,33 @@ final class ServicesModel {
         }
         await load(force: true)
         await hub.refreshBadges()
+    }
+
+    /// The person's pin of a service's tab (optimistic, as the owner's switch): the switch and the tab bar flip at
+    /// once, and roll back with the hub's words on an error.
+    func setPinned(_ card: ServiceCard, _ on: Bool) async {
+        guard !pinning.contains(card.id), let index = account?.modules.firstIndex(where: { $0.id == card.id }),
+              account?.modules[index].tab != nil else { return }
+        let before = isPinned(card)
+        pinning.insert(card.id)
+        defer { pinning.remove(card.id) }
+        apply(pin: on, to: card.id)
+        do {
+            try await hub.call { try await $0.setTabPin(moduleID: card.id, pinned: on) }
+        } catch {
+            apply(pin: before, to: card.id)
+            if !(error is CancellationError) { self.error = error }
+            return
+        }
+        await load(force: true)
+    }
+
+    /// The pin in the account the screens draw, in the tab bar and in the snapshot.
+    private func apply(pin: Bool, to id: String) {
+        guard let i = account?.modules.firstIndex(where: { $0.id == id }) else { return }
+        account?.modules[i].tab?.pinned = pin
+        hub.setLocalPin(id, pin)
+        if let account { hub.keep { $0.setAccount(account) } }
     }
 
     /// Revokes a connection: a grant at once; a Site's key with step-up when the hub asks.
