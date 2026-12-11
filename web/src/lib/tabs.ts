@@ -58,6 +58,8 @@ export interface TabAction {
   style?: 'default' | 'destructive'
   /** a question asked first */
   confirm?: string
+  /** the id of a form of the module's manifest: the action opens it in a sheet instead of being posted (lib/forms.ts) */
+  form?: string
 }
 
 export interface TabRow {
@@ -91,6 +93,8 @@ export interface TabDocument {
   empty?: TabEmpty
   /** seconds, 15..3600, or 0/absent: only when the person opens the tab */
   refresh_after?: number
+  /** at most 2 buttons of the whole document, posted with an empty section and row */
+  actions?: TabAction[] | null
 }
 
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */

@@ -121,6 +121,7 @@
   "deploy.update.button": "Оновити {{module}}",
   "deploy.update.title": "Оновлення {{module}}",
   "error.module_off": "Цей сервіс вимкнено: зараз увійти в нього не можна.",
+  "form.update_needed": "Потрібне оновлення: перезавантажте сторінку",
   "job.done.deploy": "{{module}} інстальовано",
   "job.done.remove": "{{module}} видалено",
   "job.done.rollback": "{{module}} знову на попередній версії",

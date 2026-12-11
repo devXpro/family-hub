@@ -121,6 +121,7 @@
   "deploy.update.button": "Обновить {{module}}",
   "deploy.update.title": "Обновить {{module}}",
   "error.module_off": "Сервис выключен: войти в него сейчас нельзя.",
+  "form.update_needed": "Нужно обновление: перезагрузите страницу",
   "job.done.deploy": "{{module}} установлен",
   "job.done.remove": "{{module}} удалён",
   "job.done.rollback": "{{module}} вернулся на прежнюю версию",

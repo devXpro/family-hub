@@ -248,6 +248,10 @@ the family):
 - header: module tile, name, description, a status pill — "Working" (green), "Needs setup" (orange), "Not responding"
   (red), "Off" (gray);
 - "Connection address": the MCP URL in a `CopyField`;
+- the address, the two buttons below and the connections sit in one block that is folded by default (gatekeeper's
+  `collapsibleConnect`, v0.8.0): its header is a button with the summary "Connected: Claude" / "Not connected"; it opens
+  by itself when the person comes back from an assistant's connect flow, and `/connect?connected#<id>` opens the card
+  and its block (`/connect#<id>` opens the card only). The hub builds no such link itself;
 - "Connect in ChatGPT" and "Connect in Claude": tinted buttons that are real links (`https://chatgpt.com/plugins`,
   `https://claude.ai/customize/connectors`, a new tab without opener); the click copies the address first and a toast
   says "Address copied — paste it into ChatGPT";
@@ -421,8 +425,8 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
 - an action is `POST …/tab/action?lang=` with `{section, row, action}`. 200: the document of the answer replaces the old
   one (without one, the page reads the tab again) and `toast` is shown; 422 `action_refused`: the module's own sentence
   as a warning toast; any other error: the hub's words (`error.<code>`), and a 403 or 404 reads the tab again.
-- the document's own `actions` (at most 2) are buttons in the page's header, after the large title; one is posted
-  like a row's with `{"section":"","row":"","action":"<id>"}`;
+- the document's own `actions` (at most 2) are buttons in the page's header, right under the large title; one is posted
+  like a row's with `{"section":"","row":"","action":"<id>"}` (its `confirm` question is asked first, as for a row);
 - an action with `form` (CONTRACT.md "Forms") opens that form in a sheet instead of being posted (below).
 
 **Forms** (the routes the web app and the iPhone app call; the app with its `Authorization: Session` header):
@@ -443,16 +447,24 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   3339 with an offset, bad ids), 403 `module_off`, 404 `not_found` (no such module for the family, no tab, no such
   form), 422 `form_refused`
   `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
-  `code` `key_expired`: read the form again for a new key, keep the text fields, empty the sealed ones), 429
-  `rate_limited`, 502 `upstream`. The POST runs the CSRF checks and the per-person write limit, as an action does.
+  `code` `key_expired`: the web app reads the form again for the new key and sends once more, without asking for the
+  sealed values again; refused a second time, the module's sentence shows at the field and the sealed ones are empty), 429
+  `rate_limited`, 502 `upstream`. A 422 can come on the GET too (the module will not open the form now): the sheet shows its
+  `message` and no form. The POST runs the CSRF checks and the per-person write limit, as an action does.
   The hub logs and audits no value.
-- The sheet: the form's title, its description, the fields as the setup form draws them with their `autocomplete`
+- The sheet: the form's title, its description, the fields as the setup form draws them (the same input: `text`, `secret`,
+  `sealed` and `datetime`, a date-time picker in the browser's time zone that shows the prefill in local time and sends
+  RFC 3339 with the offset, e.g. `2026-12-12T09:00:00+01:00`) with their `autocomplete`
   (an input's `autocomplete` attribute; on the iPhone its `UITextContentType`), the `notice` above them, and the
   submit button (`submit`, else "Save"), disabled while a required field is empty. A `datetime` field is a date-time
   picker (the web's `datetime-local` input, the iPhone's `DatePicker` with date and hour and minute) in the person's
   own time zone: a prefill is shown converted to it, and the value sent carries that zone's offset for the picked
   moment. A field of an unknown `type`, or with a `seal` other than `module`, makes the sheet say "Update the app"
-  and send nothing.
+  (the web: "Update needed: reload the page") and send nothing. The setup sheet follows the same rule for the fields
+  of its step, and takes a `datetime` there as unknown (forms only).
+  A sealed value is bound to its form: the form label `fh-sealed-form/v1|…` (`web/src/lib/sealed.ts` `sealForm`, checked
+  against `docs/snippets/sealed-form-vector.json`), never the setup label. On a form's `autocomplete` token the
+  sealed field drops its password-manager opt-outs; without one it keeps them.
 
 The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
 the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has

@@ -115,6 +115,7 @@
   "deploy.update.button": "Mettre à jour {{module}}",
   "deploy.update.title": "Mettre à jour {{module}}",
   "error.module_off": "Ce service est désactivé\u00a0: vous ne pouvez pas vous y connecter pour le moment.",
+  "form.update_needed": "Mise à jour nécessaire\u00a0: rechargez la page",
   "job.done.deploy": "{{module}} est installé",
   "job.done.remove": "{{module}} est retiré",
   "job.done.rollback": "{{module}} est revenu à la version précédente",

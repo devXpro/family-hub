@@ -56,6 +56,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Autofill hints**: a setup or form field may carry `autocomplete`, one of 16 WHATWG autofill tokens
   (`contract.AutocompleteTokens`), which the web app sets as the input's `autocomplete` and the iPhone app maps to a
   `UITextContentType` (`docs/snippets/autocomplete.json`). Password hints only on `secret` and `sealed` fields.
+- **Web app: document actions and module forms.** The buttons of a document sit under the module screen's title; an
+  action with `form` opens a sheet (`text`, `secret`, `sealed`, `datetime`; each field's `autocomplete` on its
+  input, in setup too). Sealed values use the form label; a refusal shows at its field; `key_expired` is answered once
+  with a fresh key. A form or setup step with a field type or a `seal` the page does not know is not drawn: "Update
+  needed: reload the page". New string `form.update_needed` in the 14 languages.
+- **Gatekeeper v0.8.0-rc.1**: each service card's connect block (address, assistants, connections) folds under a
+  summary of who is connected (`collapsibleConnect`); `/connect?connected#<id>` opens it.
 
 A manifest that uses `forms` or `autocomplete` does not parse on an earlier hub (unknown fields are errors): deploy
 such a module only on a hub of this version or later.

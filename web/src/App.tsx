@@ -56,7 +56,9 @@ const routes: RouteObject[] = [
 // build), and then the package shows nothing about an app.
 const appLinks = readAppLinks()
 
-const connect: ConnectSlots = {
+// Exported for its test (App.test.tsx): the gatekeeper's options are what the hub's /connect looks like.
+// eslint-disable-next-line react-refresh/only-export-components
+export const connect: ConnectSlots = {
   Badge: ServiceStatus,
   Note: ServiceDetail,
   BodyEnd: ServiceBody,
@@ -68,6 +70,9 @@ const connect: ConnectSlots = {
   empty: (me) => (me?.person.superadmin ? { textKey: 'connect.empty.admin', action: <InstallModule /> } : undefined),
   // A family has many services: each card shows its header and status, and opens on a tap (/connect#<id> opens one).
   collapsible: true,
+  // Inside a card the connect block (address, assistants, connections) is folded under a summary of who is connected;
+  // a connect flow that returns to /connect?connected#<id> opens it.
+  collapsibleConnect: true,
 }
 
 /** useBadges marks "Services" when a service needs the owner or is unwell, and "Admin" when a module failed or an

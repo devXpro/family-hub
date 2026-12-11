@@ -121,6 +121,7 @@
   "deploy.update.button": "Zaktualizuj {{module}}",
   "deploy.update.title": "Aktualizacja: {{module}}",
   "error.module_off": "Ta usługa jest wyłączona: nie możesz się teraz do niej zalogować.",
+  "form.update_needed": "Potrzebna aktualizacja: odśwież stronę",
   "job.done.deploy": "{{module}} zainstalowano",
   "job.done.remove": "{{module}} usunięto",
   "job.done.rollback": "{{module}} wrócił do poprzedniej wersji",

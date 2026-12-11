@@ -488,3 +488,57 @@ describe('the reset: "Sign out" and "Reset setup"', () => {
     expect(dialog).toHaveTextContent('To reset the setup of “Diary”, confirm with Face ID or Touch ID.')
   })
 })
+
+describe('a setup field’s autocomplete token, and fields of a newer contract', () => {
+  const state = (fields: SetupField[], key: SealKey | null = null): SetupState => ({ fields, configured: false, key })
+
+  it('puts the token of each field on its input; a sealed field that names one is open to a password manager', async () => {
+    const h = hub('diary', {
+      get: () =>
+        json(
+          state(
+            [
+              { key: 'login', label: { en: 'Login' }, type: 'text', required: true, set: false, autocomplete: 'username' },
+              { key: 'password', label: { en: 'Password' }, type: 'secret', required: true, set: false, autocomplete: 'current-password' },
+              { key: 'token', label: { en: 'Token' }, type: 'sealed', required: false, set: false, autocomplete: 'one-time-code' },
+              { key: 'other', label: { en: 'Other' }, type: 'sealed', required: false, set: false },
+            ],
+            k1.key,
+          ),
+        ),
+    })
+    sheet(diary, 'owner')
+    expect(await screen.findByLabelText('Login')).toHaveAttribute('autocomplete', 'username')
+    expect(field('Password')).toHaveAttribute('autocomplete', 'current-password')
+    expect(field('Token')).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(field('Token')).not.toHaveAttribute('data-1p-ignore')
+    expect(field('Other')).toHaveAttribute('autocomplete', 'off')
+    expect(field('Other')).toHaveAttribute('data-1p-ignore')
+    expect(h.puts).toHaveLength(0)
+  })
+
+  it.each([
+    ['a field of an unknown type', { type: 'color' }],
+    ['a datetime field (forms only)', { type: 'datetime' }],
+    ['a sealed field with a seal this app does not know', { type: 'sealed', seal: 'device' }],
+  ])('%s: the step is not drawn, "Update needed", nothing is sent', async (_name, over) => {
+    const h = hub('diary', {
+      get: () =>
+        json(
+          state(
+            [
+              { key: 'login', label: { en: 'Login' }, type: 'text', required: true, set: false },
+              { key: 'x', label: { en: 'X' }, required: false, set: false, ...over },
+            ],
+            k1.key,
+          ),
+        ),
+    })
+    sheet(diary, 'owner')
+    expect(await screen.findByText('Update needed: reload the page')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Login')).toBeNull()
+    expect(screen.queryByLabelText('X')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(h.puts).toHaveLength(0)
+  })
+})

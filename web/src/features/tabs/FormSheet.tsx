@@ -1,0 +1,222 @@
+import {
+  api,
+  Badge,
+  Button,
+  ErrorState,
+  errorText,
+  isApiError,
+  label,
+  Sheet,
+  SheetFooter,
+  Skeleton,
+  toast,
+  useLang,
+  useMe,
+  useSticky,
+} from '@devxpro/mcp-gatekeeper-ui'
+import { useQueryClient } from '@tanstack/react-query'
+import { CircleAlert, Info } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
+import { formReady, formsPath, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
+import { formQuery, useForm } from '@/lib/queries'
+import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
+
+// A module's form in a sheet (docs/CONTRACT.md "Forms", DESIGN.md §8.9): the fields of the manifest's form with the
+// module's prefill, drawn with the setup form's own input. A sealed value is encrypted here to the module's key, under
+// the form's label, and its plaintext leaves the form as soon as it is sent. A field this app does not know is not drawn,
+// and then nothing is sent.
+
+/** The form on screen: the module's id, the form to read and the action that opened it. */
+export interface OpenForm {
+  module: string
+  form: string
+  /** the action's own title, until the form's arrives */
+  title: string
+  opener: FormOpener
+}
+
+export interface FormSheetProps {
+  /** the open form; undefined closes the sheet */
+  open: OpenForm | undefined
+  onClose: () => void
+  /** the module took the form: its answer (the new document, a toast) */
+  onDone: (res: FormResult | undefined) => void
+  /** the module or its tab is gone, or switched off: the page reads its tab again */
+  onGone: () => void
+}
+
+export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
+  const lang = useLang()
+  const shown = useSticky(open)
+  const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang)
+  const title = (form.data && label(form.data.title, lang)) || shown?.title || ''
+  return (
+    <Sheet open={!!open} onClose={onClose} title={title}>
+      {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} onClose={onClose} onDone={onDone} onGone={onGone} />}
+    </Sheet>
+  )
+}
+
+/** What a module's refusal or the hub's error says, and where: at a field when the module names one. */
+interface Problem {
+  field?: string
+  text: string
+}
+
+function FormBody({
+  open,
+  query,
+  onClose,
+  onDone,
+  onGone,
+}: {
+  open: OpenForm
+  query: ReturnType<typeof useForm>
+  onClose: () => void
+  onDone: FormSheetProps['onDone']
+  onGone: () => void
+}) {
+  const { t } = useTranslation()
+  // The module will not open the form now (422 form_refused, also on GET): its own sentence, and no form.
+  if (isApiError(query.error, 'form_refused')) return <ErrorState compact text={query.error.message} onRetry={() => void query.refetch()} />
+  if (query.error) return <ErrorState compact text={errorText(query.error, t)} onRetry={() => void query.refetch()} />
+  if (!query.data) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-5 pt-1">
+        <Skeleton className="h-11 w-full rounded-md" />
+        <Skeleton className="h-11 w-full rounded-md" />
+      </div>
+    )
+  }
+  // A new key (after key_expired) replaces the data but not the form: what was typed stays.
+  return <FormFields open={open} form={query.data} onClose={onClose} onDone={onDone} onGone={onGone} />
+}
+
+function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; form: FormDef; onClose: () => void; onDone: FormSheetProps['onDone']; onGone: () => void }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const qc = useQueryClient()
+  const me = useMe().data
+  const fields = form.fields ?? []
+  // Typed values; a datetime prefill is shown in the person's own time zone.
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map((f) => [f.key, f.type === 'datetime' ? toLocalInput(f.value) : (f.value ?? '')])),
+  )
+  const [pending, setPending] = useState(false)
+  const [problem, setProblem] = useState<Problem>()
+  const [tooLong, setTooLong] = useState<string[]>([])
+  const nameOf = (f: FormField) => label(f.label, lang) || f.key
+
+  if (!formReady(fields)) return <UpdateNeeded />
+
+  const ready = fields.every((f) => !f.required || values[f.key]?.trim())
+
+  /** values is what is sent: the typed ones, a datetime as RFC 3339, a sealed one sealed to `key` (never plaintext). */
+  const prepare = async (typed: Record<string, string>, key: FormDef['key']) => {
+    const out: Record<string, string> = {}
+    for (const f of fields) {
+      const v = typed[f.key] ?? ''
+      if (f.type === 'datetime') out[f.key] = v ? (toRfc3339(v) ?? v) : ''
+      else if (f.type === 'sealed' && v) {
+        if (!me) throw new SealError('key')
+        out[f.key] = await sealForm(key, v, { module: open.module, account: me.account.id, person: me.person.id, form: open.form, field: f.key })
+      } else out[f.key] = v
+    }
+    return out
+  }
+
+  const post = (sent: Record<string, string>) =>
+    api.post<FormResult | undefined>(formsPath(open.module, open.form), { values: sent, ...open.opener } satisfies FormRequest, { query: { lang } })
+
+  const submit = async () => {
+    const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(values[f.key] ?? '') > MAX_SEALED_BYTES).map((f) => f.key)
+    setTooLong(long)
+    if (long.length > 0) return
+    setProblem(undefined)
+    setPending(true)
+    // A sealed value's plaintext leaves the form here, whatever happens next. It lives on in this call only, so that a
+    // key the module has replaced meanwhile (key_expired) is answered once with a fresh key, without typing it again.
+    const typed = values
+    setValues((cur) => Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, fields.find((f) => f.key === k)?.type === 'sealed' ? '' : v])))
+    try {
+      let key = form.key
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return onDone(await post(await prepare(typed, key)))
+        } catch (err) {
+          const expired = isApiError(err, 'form_refused') && err.details.code === 'key_expired'
+          if (!expired || attempt > 0) throw err
+          // The module's key changed: read the form again for the new one (it keeps the open sheet's data fresh too).
+          key = (await qc.fetchQuery({ ...formQuery(open.module, open.form, open.opener, lang), staleTime: 0 })).key
+        }
+      }
+    } catch (err) {
+      if (err instanceof SealError) {
+        // No key, or one a browser must not encrypt to: nothing was sent. A fresh form may bring a good one.
+        setProblem({ text: t('setup.sealed.bad_key') })
+        void qc.invalidateQueries({ queryKey: formQuery(open.module, open.form, open.opener, lang).queryKey })
+      } else if (isApiError(err, 'form_refused')) {
+        // The module's own sentence, at the field it names (if it is one of this form's), else above the fields.
+        const field = typeof err.details.field === 'string' && fields.some((f) => f.key === err.details.field) ? err.details.field : undefined
+        setProblem({ field, text: err.message })
+      } else {
+        toast(errorText(err, t), 'warning')
+        // The module may be gone, or switched off, meanwhile.
+        if (isApiError(err) && (err.status === 403 || err.status === 404)) {
+          onGone()
+          onClose()
+        }
+      }
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const description = form.description && label(form.description, lang)
+  return (
+    <form
+      id="module-form"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      {description && <p className="mb-5 px-1 type-subheadline text-label-2">{description}</p>}
+      {form.notice && (
+        <div className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
+          <Info aria-hidden className="mt-0.5 size-5 shrink-0 text-label-2" />
+          <p className="type-subheadline">{form.notice}</p>
+        </div>
+      )}
+      {problem && !problem.field && (
+        <div role="alert" className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
+          <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
+          <p className="type-subheadline">{problem.text}</p>
+        </div>
+      )}
+      <div className="flex flex-col gap-5">
+        {fields.map((f, i) => (
+          <FieldInput
+            key={f.key}
+            field={f}
+            label={nameOf(f)}
+            badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
+            value={values[f.key] ?? ''}
+            onChange={(value) => setValues((v) => ({ ...v, [f.key]: value }))}
+            error={problem?.field === f.key ? problem.text : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
+            hint={f.type === 'sealed' ? t('setup.sealed.hint') : undefined}
+            autoFocusOnOpen={i === 0}
+          />
+        ))}
+      </div>
+      <SheetFooter>
+        <Button type="submit" form="module-form" variant="filled" size="lg" loading={pending} disabled={!ready}>
+          {(form.submit && label(form.submit, lang)) || t('common.save')}
+        </Button>
+      </SheetFooter>
+    </form>
+  )
+}

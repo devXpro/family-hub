@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { assistantAnswers, cardToggle, expireStepUp, guardCSP, open, openAllCards, openCard, useRealWebAuthn } from './helpers'
+import { assistantAnswers, blockToggle, cardToggle, expireStepUp, guardCSP, open, openAllCards, openBlock, openCard, useRealWebAuthn } from './helpers'
 
 // Smoke tests against the mock API: the first
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
@@ -39,6 +39,8 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
     page.waitForResponse((r) => r.url().endsWith('/api/account/modules/school/enable') && r.ok()),
     school.getByRole('switch', { name: 'On for the family' }).click(),
   ])
+  await expect(blockToggle(school)).toContainText('Not connected')
+  await openBlock(school)
   await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
   await expect(school.getByRole('link', { name: 'Connect in ChatGPT' })).toHaveAttribute('href', 'https://chatgpt.com/plugins')
   // Claude's button is its install link: the add-connector dialog opens with the service's name and address filled in.
@@ -64,11 +66,14 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
   // /connect shows the new connection, and it can be revoked.
   await page.goto('/connect')
   const card = await openCard(page, 'School diary')
+  await expect(blockToggle(card)).toContainText('Connected: ChatGPT')
+  await openBlock(card)
   const revoke = card.getByRole('button', { name: 'Disconnect ChatGPT (Alice)' })
   await expect(revoke).toBeVisible()
   await revoke.click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
   await expect(card.getByText('Not connected to any assistant yet.')).toBeVisible()
+  await expect(blockToggle(card)).toContainText('Not connected')
 
   // The superadmin installs a module: plan → step-up → the job, step by step. The step-up window of the registration
   // has run out by now.
@@ -324,12 +329,15 @@ test('connections: only OAuth grants are listed; a member ends her own connectio
   const csp = await guardCSP(page)
   await open(page, '/connect')
   const school = await openCard(page, 'School diary')
+  await openBlock(school)
   await expect(school.getByText('Connection address')).toBeVisible()
   await expect(school.getByText(/Legacy ChatGPT Site/)).toHaveCount(0)
   await expect(school.getByRole('button', { name: /^Revoke the key/ })).toHaveCount(0)
 
   await open(page, '/connect', 'member')
   const hers = await openCard(page, 'School diary')
+  await expect(blockToggle(hers)).toContainText('Connected: Claude')
+  await openBlock(hers)
   await expect(hers.getByRole('button', { name: 'Disconnect Claude (Bob)' })).toBeVisible()
   await csp.expectClean()
 })
@@ -348,10 +356,15 @@ test('services start collapsed with their status; the header opens and closes on
   // A tap anywhere on the header opens it; the others stay closed.
   await school.getByText('School diary: grades, timetable and messages from teachers.').click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
+  // The card's connect block is folded inside it, with its own header and summary.
   await expect(school.getByRole('switch', { name: 'On for the family' })).toBeChecked()
+  await expect(school.locator('code')).toHaveCount(0)
+  await expect(blockToggle(school)).toHaveAttribute('aria-expanded', 'false')
+  await openBlock(school)
+  await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
   await expect(page.getByText('Connection address')).toHaveCount(1)
   const photos = await openCard(page, 'Photo album')
+  await openBlock(photos)
   await expect(photos.locator('code')).toHaveText(/\/mcp\/photos$/)
   await expect(page.getByText('Connection address')).toHaveCount(2)
 
@@ -367,12 +380,14 @@ test('services start collapsed with their status; the header opens and closes on
   await page.reload()
   await expect(cardToggle(school, 'School diary')).toHaveAttribute('aria-expanded', 'false')
 
-  // A deep link on a phone opens its card alone and scrolls it under the nav bar.
-  await page.setViewportSize({ width: 390, height: 640 })
+  // A deep link on a phone opens its card alone and scrolls it under the nav bar (a short phone: the folded blocks leave
+  // little page to scroll).
+  await page.setViewportSize({ width: 390, height: 440 })
   await open(page, '/connect#school')
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(cardToggle(photos, 'Photo album')).toHaveAttribute('aria-expanded', 'false')
-  await expect(school.locator('code')).toBeInViewport()
+  await expect(blockToggle(school)).toHaveAttribute('aria-expanded', 'false') // the card only
+  await expect(blockToggle(school)).toBeInViewport()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   const top = (await school.boundingBox())?.y ?? -1
   expect(top).toBeGreaterThanOrEqual(44)
@@ -388,6 +403,12 @@ test('services start collapsed with their status; the header opens and closes on
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await expect.poll(async () => (await school.boundingBox())?.y ?? -1).toBeLessThan(120)
   expect((await school.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(44)
+
+  // ?connected (a return from a connect flow) opens the card and its connect block too.
+  await open(page, '/connect?connected#school')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(blockToggle(school)).toHaveAttribute('aria-expanded', 'true')
+  await expect(school.locator('code')).toHaveText(/\/mcp\/school$/)
   await csp.expectClean()
 })
 
@@ -1291,7 +1312,8 @@ for (const theme of ['dark', 'light'] as const) {
       ['/setup#t=setup-ok', 'not-set-up', 'Welcome to Family Hub'],
       ['/consent?txn=txn_school', 'default', 'Allow'],
       ['/consent?txn=txn_phish', 'default', "This request wasn't opened from ChatGPT"],
-      ['/connect#school', 'default', 'Connection address'],
+      ['/connect#school', 'default', 'Assistants'],
+      ['/connect?connected#school', 'default', 'Connection address'],
       ['/account', 'default', 'People'],
       ['/account/passkeys', 'default', 'MacBook Pro'],
       ['/account/sessions', 'default', 'This device'],

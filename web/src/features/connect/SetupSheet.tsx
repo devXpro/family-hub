@@ -16,7 +16,6 @@ import {
   SheetFooter,
   Skeleton,
   spring,
-  TextField,
   toast,
   useLang,
   useMe,
@@ -28,6 +27,8 @@ import { CircleAlert, CircleCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
+import { setupFieldKnown } from '@/lib/forms'
 import { qk, useSetup } from '@/lib/queries'
 import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
 import { isPersonal, setupErrorText, stepOf, type StepAt } from '@/lib/setup'
@@ -182,6 +183,8 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
       : code && setupErrorText(m, code, lang, t, { fields: sealedNames }, code === state.error ? state.error_text : undefined)
   const note = at && label(state.note ?? at.step.note ?? undefined, lang)
   const last = !at || at.index === at.total - 1
+  // A field of a newer contract (a type or a seal this app does not know; a datetime is for forms only) is not drawn and nothing is sent.
+  if (!fields.every(setupFieldKnown)) return <UpdateNeeded />
   return (
     <form
       id="setup-form"
@@ -209,25 +212,16 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
           {fields.map((f, i) => {
             const sealed = f.type === 'sealed'
             return (
-              <TextField
+              <FieldInput
                 key={f.key}
+                field={f}
                 label={nameOf(f)}
                 badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
-                secret={f.type === 'secret' || sealed}
                 value={values[f.key] ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                onChange={(value) => setValues((v) => ({ ...v, [f.key]: value }))}
                 placeholder={f.set ? t('setup.placeholder.set') : undefined}
                 error={missing.includes(f.key) ? t('form.required') : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
                 hint={sealed ? t('setup.sealed.hint') : undefined}
-                autoComplete={f.type === 'secret' ? 'new-password' : 'off'}
-                // Password managers keep away from a sealed field: they would fill in the hub's own sign-in, or save
-                // the value under the hub's address.
-                data-1p-ignore={sealed || undefined}
-                data-lpignore={sealed ? 'true' : undefined}
-                data-bwignore={sealed || undefined}
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
                 autoFocusOnOpen={i === 0}
                 autoFocus={slide !== 0 && i === 0}
               />

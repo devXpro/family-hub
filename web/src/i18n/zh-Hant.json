@@ -112,6 +112,7 @@
   "deploy.update.button": "更新 {{module}}",
   "deploy.update.title": "更新 {{module}}",
   "error.module_off": "此服務已關閉：你現在無法登入。",
+  "form.update_needed": "需要更新：請重新整理頁面",
   "job.done.deploy": "{{module}} 已安裝",
   "job.done.remove": "{{module}} 已移除",
   "job.done.rollback": "{{module}} 已還原到上一個版本",
