@@ -77,7 +77,11 @@ Packages worth knowing:
   `schema.json` against the Go types, and `TestHelloVendorIsFresh`, which fails when `examples/hello/vendor` holds an old
   copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
 - `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector` and `TestSwiftVector`, which open values sealed
-  by WebCrypto and by the iPhone app's own code (see below).
+  by WebCrypto and by the iPhone app's own code (see below); sealed form fields and `TestFormVector`, which checks
+  `docs/snippets/sealed-form-vector.json` (the form label's known answer and a value Go sealed to the test key, for the
+  web app's and the app's tests; `go test ./pkg/contract/sealed -run TestFormVector -update` makes it again).
+- `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
+  (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks.
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.

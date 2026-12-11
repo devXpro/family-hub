@@ -4,6 +4,30 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Module forms** ([docs/CONTRACT.md, "Forms"](docs/CONTRACT.md#forms)), contract only so far: a manifest may declare
+  `forms` (needs `tab`): up to 20, each with a title, an optional description and submit label, and 1–20 fields of the
+  setup form's kind (`text`, `secret`, `sealed`). An action of the tab opens one (`form`); the module serves
+  `GET /hub/v1/forms/{form}` (`contract.FormState`: the sealing key, prefill of text fields, a notice) and
+  `POST /hub/v1/forms/{form}` (`contract.FormRequest` → `contract.TabActionResult`, or a refusal
+  `{"error","message","field"}`), both with the new scope `form`. A form is no MCP tool and revokes no connection.
+  Go: `contract.Form`, `FormState`, `FormRequest`, `FormRefusal`, `ParseFormState`, `ParseFormRefusal`,
+  `CheckTabForms`.
+- **Sealed form fields** have a label of their own, `fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>`
+  (`sealed.FormLabel`, `SealForm`, `OpenForm`): a value sealed for a setup field, another form or another field does
+  not open. Setup sealing is unchanged, byte for byte. A Go vector for the web app and the iPhone app:
+  `docs/snippets/sealed-form-vector.json`.
+- **Document actions**: a tab document may carry `actions` of its own, at most 2, the buttons of the whole screen
+  (e.g. "Add"); the hub posts one to `POST /hub/v1/tab/action` with `section` and `row` both empty
+  (`contract.ValidTabActionRequest`). Older hubs and apps drop them.
+- **Autofill hints**: a setup or form field may carry `autocomplete`, one of 16 WHATWG autofill tokens
+  (`contract.AutocompleteTokens`), which the web app sets as the input's `autocomplete` and the iPhone app maps to a
+  `UITextContentType` (`docs/snippets/autocomplete.json`). Password hints only on `secret` and `sealed` fields.
+
+A manifest that uses `forms` or `autocomplete` does not parse on an earlier hub (unknown fields are errors): deploy
+such a module only on a hub of this version or later.
+
 ## [1.9.1] - 2026-12-11
 
 A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts
