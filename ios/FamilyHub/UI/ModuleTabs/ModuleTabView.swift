@@ -72,7 +72,8 @@ private struct ModuleScreenContent: View {
     }
 }
 
-/// The tab's content: loading, the error state, the empty state or the list; its reads and its actions.
+/// The tab's content: loading, the error state, the empty state or the list; its reads and its actions, the
+/// document's own actions in the header and the form an action opens.
 private struct ModuleTabScreen: View {
     let model: ModuleTabModel
     let item: ModuleTabItem
@@ -105,6 +106,18 @@ private struct ModuleTabScreen: View {
                 Button(role: .cancel) {} label: { Text(L.cancel) }
             } message: { link in
                 Text(plain: L.Tabs.linkMessage(link.host))
+            }
+            .toolbar {
+                if let actions = model.screen?.actions, !actions.isEmpty {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        ForEach(actions) { action in
+                            DocumentActionButton(action: action, model: model)
+                        }
+                    }
+                }
+            }
+            .sheet(item: $model.openForm) { form in
+                ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
             }
             #if DEBUG
             .task { await ModuleTabDebug.stage(model) }
@@ -151,6 +164,34 @@ private struct ModuleTabScreen: View {
             ErrorStateView(error: error) { Task { await model.load(force: true) } }
         } else {
             LoadingRows()
+        }
+    }
+}
+
+/// One of the document's own actions, a button in the header: its form, or its question first, or sent at once. The
+/// question comes from the button itself, so that its popover points at it.
+private struct DocumentActionButton: View {
+    let action: TabScreen.Action
+    let model: ModuleTabModel
+
+    private var asks: Bool { model.confirmingDocument?.id == action.id }
+
+    var body: some View {
+        Button(role: action.isDestructive ? .destructive : nil) {
+            model.chooseDocument(action)
+        } label: {
+            Text(verbatim: action.title)
+        }
+        .accessibilityIdentifier("docAction.\(action.id)")
+        .confirmationDialog(
+            Text(verbatim: action.confirm ?? ""),
+            isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(role: action.isDestructive ? .destructive : nil) {
+                Task { await model.confirmDocument(action) }
+            } label: { Text(verbatim: action.title) }
+            Button { model.confirmingDocument = nil } label: { Text(L.cancel) }
         }
     }
 }

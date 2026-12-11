@@ -39,4 +39,26 @@ extension L.Tabs {
         .init("ios.tabs.link.hint", defaultValue: "Opens a link", table: "ModuleTabs",
               comment: "VoiceOver hint of a row of a module's tab that opens a website. Short.")
     }
+
+    static var formDatetimeChoose: LocalizedStringResource {
+        .init("ios.tabs.form.datetime.choose", defaultValue: "Choose date and time", table: "ModuleTabs",
+              comment: "Button in a module's form for a date-and-time field that is still empty: it shows a date and time picker. Short.")
+    }
+
+    static var formDatetimeClear: LocalizedStringResource {
+        .init("ios.tabs.form.datetime.clear", defaultValue: "Clear date and time", table: "ModuleTabs",
+              comment: "VoiceOver label of the button that empties an optional date-and-time field of a module's form. Short.")
+    }
+
+    static var updateTitle: LocalizedStringResource {
+        .init("ios.tabs.form.update.title", defaultValue: "Update the app", table: "ModuleTabs",
+              comment: "Title shown instead of a service's form that this version of the app cannot show. Short.")
+    }
+
+    static var updateText: LocalizedStringResource {
+        .init("ios.tabs.form.update.text",
+              defaultValue: "This form needs a newer version of the app. Update Family Hub in the App Store, then open it again.",
+              table: "ModuleTabs",
+              comment: "Under the title, instead of a service's form that this version of the app cannot show. Nothing was sent. Keep \"Family Hub\" and \"App Store\" as they are.")
+    }
 }
