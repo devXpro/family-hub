@@ -4,7 +4,7 @@ import { ShieldHalf } from 'lucide-react'
 import { useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { InstallModule, ServiceDetail, ServiceEnd, ServiceSetup, ServiceStatus } from '@/features/connect/slots'
+import { InstallModule, ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from '@/features/connect/slots'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
 import { readAppLinks } from '@/lib/applinks'
@@ -18,7 +18,7 @@ import type * as AdminRoutesModule from '@/features/admin/routes'
 // Family Hub on the gatekeeper's UI package, which owns the routes of docs/DESIGN.md (DESIGN.md §2.2), the shell
 // and the shared screens. Family Hub adds the superadmin's tab and pages, a family's modules as the services of
 // /connect with their status, setup and switch (and "Sign out" of a personal one the viewer can only leave), the tab
-// badges, a tab for every module that declares one (DESIGN.md §8.9) and "Notifications and calls" on "Family" (§8.10).
+// badges, a tab for every module that declares one and that the viewer pins (DESIGN.md §8.9) and "Notifications and calls" on "Family" (§8.10).
 
 type AdminRoutes = typeof AdminRoutesModule
 
@@ -39,8 +39,10 @@ const lazyPage = (path: string, handle: PageHandle, load: () => Promise<Componen
 const tabs: TabDef[] = [...DEFAULT_TABS, { id: 'admin', root: '/admin', icon: ShieldHalf, label: 'tab.admin', superadmin: true }]
 
 const routes: RouteObject[] = [
-  // A module's tab: no `tab` in the handle, so the shell lights the dynamic tab whose root holds the path.
+  // A module's tab, while the viewer pins it: no `tab` in the handle, so the shell lights the dynamic tab whose root holds the path.
   lazyPage('tab/:id', { page: 'tab', depth: 0 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleTabPage),
+  // The same screen for a module that is not in the tab bar: reached from its service card, under "Services".
+  lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   admin('admin', 'AdminHome', { page: 'admin', tab: 'admin', depth: 0 }),
   admin('admin/deploy', 'AdminDeploy', { page: 'admin/deploy', tab: 'admin', depth: 1 }),
@@ -57,7 +59,7 @@ const appLinks = readAppLinks()
 const connect: ConnectSlots = {
   Badge: ServiceStatus,
   Note: ServiceDetail,
-  BodyEnd: ServiceSetup,
+  BodyEnd: ServiceBody,
   End: ServiceEnd,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
@@ -87,7 +89,7 @@ function useBadges(me: Me) {
   }
 }
 
-/** useModuleTabs is a tab for every module that is on for the family and declares one, with its label in the language
+/** useModuleTabs is a tab for every module that is on for the family, declares one and that the viewer pins, with its label in the language
  * the person reads (the manifest's, else English), in the order of the account's modules. */
 function useModuleTabs(): TabDef[] {
   const modules = useAccount<FHAccount>().data?.modules

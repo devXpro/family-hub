@@ -6,7 +6,7 @@ import * as lucide from 'lucide-react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { badgeClass, hasTab, hostOf, isEmptyDocument, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, type TabDocument } from './tabs'
+import { badgeClass, canPin, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
 import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
@@ -82,6 +82,48 @@ describe('tab definitions', () => {
     expect(i18n.t('moduletab.chores', { lng: 'pl' })).toBe('Obowiązki')
     // A language the manifest has no label for gets English.
     expect(i18n.t('moduletab.other', { lng: 'pl' })).toBe('Other')
+  })
+})
+
+describe('tab pins', () => {
+  const tab = { title: { en: 'Chores' }, icon: 'checklist' }
+  const pinned = (p: boolean | undefined) => ({ ...tab, ...(p !== undefined && { pinned: p }) })
+
+  it('puts only the pinned modules in the tab bar when the hub sends pins', () => {
+    const defs = tabDefs([mod('a', { tab: pinned(true) }), mod('b', { tab: pinned(false) }), mod('c', { tab: pinned(true) })])
+    expect(defs.map((d) => d.id)).toEqual(['tab:a', 'tab:c'])
+  })
+
+  it('has no tab when nothing is pinned (a pin never set is off)', () => {
+    expect(tabDefs([mod('a', { tab: pinned(false) }), mod('b', { tab: pinned(false) })])).toEqual([])
+  })
+
+  it('puts every module with a tab in the bar on a hub without pins, as before', () => {
+    expect(tabDefs([mod('a', { tab: pinned(undefined) }), mod('b', { tab: pinned(undefined) })]).map((d) => d.id)).toEqual(['tab:a', 'tab:b'])
+  })
+
+  it('knows whether the hub has pins, and whether a tab is in the bar', () => {
+    expect(canPin(pinned(false))).toBe(true)
+    expect(canPin(pinned(true))).toBe(true)
+    expect(canPin(pinned(undefined))).toBe(false)
+    expect(isPinned(pinned(true))).toBe(true)
+    expect(isPinned(pinned(false))).toBe(false)
+    expect(isPinned(pinned(undefined))).toBe(true)
+  })
+
+  it('links a pinned module to its tab and any other to the screen without a tab', () => {
+    expect(moduleScreenPath(mod('a', { tab: pinned(true) }))).toBe('/tab/a')
+    expect(moduleScreenPath(mod('a', { tab: pinned(undefined) }))).toBe('/tab/a')
+    expect(moduleScreenPath(mod('a', { tab: pinned(false) }))).toBe('/module/a')
+  })
+
+  it('changes the pin of one module only, and none that has no tab', () => {
+    const modules = [mod('a', { tab: pinned(false) }), mod('b', { tab: pinned(false) }), mod('c')]
+    expect(withPinned(modules, 'a', true).map((m) => m.tab?.pinned)).toEqual([true, false, undefined])
+    expect(withPinned(modules, 'c', true)[2]).toEqual(modules[2])
+    expect(withPinned(undefined, 'a', true)).toEqual([])
+    // the account it came from is untouched: the cache's rollback needs it
+    expect(modules[0].tab?.pinned).toBe(false)
   })
 })
 
