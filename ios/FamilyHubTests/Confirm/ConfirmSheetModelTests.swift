@@ -6,8 +6,9 @@ import Testing
 
 /// Confirmations in the app (ConfirmCenter and ConfirmSheetModel on fake hubs): turning them on registers proven keys
 /// with the device; a tapped push opens the sheet; approve (with the trust step for a new receiver), deny, expiry, an
-/// `expect` that does not hold, a receiver whose pinned key changed, `show`, an iPhone without keys, a cancelled Face
-/// ID, another device first; the banner's list and its session route; the notification's words.
+/// `expect` that does not hold, a receiver whose pinned key changed, a bundle this iPhone did not sign, `show`, an
+/// iPhone without keys, a cancelled Face ID, another device first; the banner's list and its session route; the
+/// notification's words.
 @MainActor
 @Suite("Confirmations in the app")
 struct ConfirmSheetModelTests {
@@ -75,6 +76,8 @@ struct ConfirmSheetModelTests {
             let active = try #require(model.active)
             let target = try #require(model.push.target(active))
             try await model.push.confirms.enable(active, registrar: model.push.registrar, target: target)
+            // The fake module's logins stand for ones saved on this iPhone: sealed and signed by its keys.
+            await hub.usePhone(model.push.parts.keyring, entry: try #require(model.push.confirms.entry(for: active)))
         }
         return app
     }
@@ -187,6 +190,29 @@ struct ConfirmSheetModelTests {
         #expect(app.verifier.count == 1, "refused without Face ID")
         // The pin stays the person's.
         #expect(app.center.pins(app.hub.origin).first?.identity == ConfirmFormat.encode(stranger))
+    }
+
+    /// SR1's M1 on the phone: a bundle sealed to this iPhone's public agree key by someone else (the fake module here,
+    /// a lying hub in life), with the right binding and a signature of its own. It is refused at once, before Face ID
+    /// and before the trust step, nothing is opened or trusted, and the person is warned.
+    @Test func aBundleThisIPhoneDidNotSignIsRefusedAtOnceAndThePersonWarned() async throws {
+        let app = try await Self.make()
+        let sheet = try await app.ask(.forged)
+        let record = try #require(app.center.record(for: app.active))
+        #expect(sheet.request?.item.bundle.flatMap { DeviceBundle.kid(of: $0.value) } == record.agreeKID,
+                "sealed to this iPhone's own key")
+        #expect(await eventually { sheet.phase == .done(.forged) })
+        let result = await app.result(sheet)
+        #expect(result?.state == "failed" && result?.reason == "open" && result?.envelope == nil)
+        #expect(app.verifier.count == 1, "refused without Face ID")
+        #expect(app.center.pins(app.hub.origin).isEmpty, "its receiver was not trusted")
+
+        // The phone's own bundle for the same receiver still goes through.
+        let own = try await app.ask(.login)
+        guard case .new = own.status else { Issue.record("a new receiver: \(own.status)"); return }
+        await own.approve()
+        await own.trust()
+        #expect(own.phase == .done(.sent("Mac (Paseo)")))
     }
 
     @Test func showOpensTheValuesOnThisScreenAndForgetsThem() async throws {

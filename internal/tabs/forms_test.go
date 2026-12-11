@@ -3,6 +3,8 @@ package tabs_test
 import (
 	"context"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -217,15 +219,20 @@ func TestPostFormSealedToTheDevice(t *testing.T) {
 	nobody, err := ecdh.P256().GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	acc, person := string(e.acc.ID), string(e.owner.ID)
+	// The phone's bundle key: the hub never knows it, so any well-formed signature passes it; the phone verifies.
+	bundleKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
 	seal := func(k *ecdh.PrivateKey, bound map[string]string, form string) string {
 		t.Helper()
-		v, err := confirm.SealBundle(k.PublicKey().Bytes(), confirm.Bundle{V: confirm.BundleVersion,
+		v, err := confirm.SealBundle(bundleKey, k.PublicKey().Bytes(), confirm.Bundle{V: confirm.BundleVersion,
 			Values: map[string]string{"number": "4111 1111 1111 1111"}, Bound: bound}, publicURL, "notes", acc, person,
 			form)
 		require.NoError(t, err)
 		return v
 	}
 	good := seal(mine, map[string]string{"name": "Visa"}, "device_card")
+	unsigned := good[:strings.LastIndex(good, ".")]
+	zeroSig := unsigned + "." + confirm.Encode(make([]byte, confirm.SigLen))
 	long := strings.Repeat("n", 300)
 	const path = "/api/account/modules/notes/forms/device_card"
 	add := func(values map[string]string, bundle string) map[string]any {
@@ -246,7 +253,13 @@ func TestPostFormSealedToTheDevice(t *testing.T) {
 			seal(nobody, map[string]string{"name": "Visa"}, "device_card")), "one of your iPhones"},
 		{"a bundle with no room for the text it binds", add(map[string]string{"name": long},
 			seal(mine, nil, "device_card")), "no room"},
-		{"no bundle", add(map[string]string{"name": "Visa"}, "dsealed.v1.k1.AAAA"), "at most 3072"},
+		{"a signature the hub cannot check", add(map[string]string{"name": "Visa"}, zeroSig), ""},
+		{"no bundle", add(map[string]string{"name": "Visa"}, "dsealed.v2.k1.AAAA.AAAA"), "at most 3072"},
+		{"an unsigned bundle", add(map[string]string{"name": "Visa"}, unsigned), "<signature>"},
+		{"a short signature", add(map[string]string{"name": "Visa"},
+			unsigned+"."+confirm.Encode(make([]byte, confirm.SigLen-1))), "<signature>"},
+		{"the old unsigned format", add(map[string]string{"name": "Visa"},
+			strings.Replace(unsigned, confirm.DevicePrefix, "dsealed.v1.", 1)), "<signature>"},
 		{"a bundle too long", add(map[string]string{"name": "Visa"}, good+strings.Repeat("A", 3072)), "at most 3072"},
 		{"a value sealed to the module", add(map[string]string{"name": "Visa"}, sealedValue), "at most 3072"},
 		{"a device field in values", add(map[string]string{"number": sealedValue}, good), "never in values"},

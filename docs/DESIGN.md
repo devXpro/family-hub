@@ -449,8 +449,9 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   optional). A field left out is not sent; `""` is an empty value. The body is at most 256 KiB. The iPhone app adds
   `"bundle"` for a form with fields sealed to the device (CONTRACT.md "Sealed to the device"): the hub takes such a
   form only from the app's session (a browser's: 403 `device_required`, before the body is read), never a value of a
-  field sealed to the device in `values`, and a bundle only for such a form, of the bundle's shape and size
-  (`confirm.ValidBundle`), with room for the submission's non-empty `text` fields it binds (`confirm.BundleHolds`),
+  field sealed to the device in `values`, and a bundle only for such a form, of the bundle's shape and size, a 64-byte
+  signature included (`confirm.ValidBundle`; only the phone can verify it), with room for the submission's non-empty
+  `text` fields it binds (`confirm.BundleHolds`),
   and sealed to the agree key of one of the person's iPhones (`notify.Service.HoldsAgreeKey`); then it passes the
   bundle to the module unchanged. It cannot open a bundle: the phone compares the bound values exactly, with the
   confirmation's `expect`. 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.

@@ -14,8 +14,9 @@ import (
 
 // swiftVector is testdata/swift-vector.json: what the iPhone app's own code (HubKit, made by
 // ios/HubKit/Tests/HubKitTests/Confirm/ConfirmSwiftVectorTests.swift) wrote with the throwaway keys of
-// docs/snippets/confirm-vector.json: the device keys and their proof, a bundle sealed to the device, the login
-// confirmation naming that bundle with the phone's signed approval and envelope, and a signed mismatch.
+// docs/snippets/confirm-vector.json: the device keys and their proof, a bundle sealed to the device and signed with
+// its bundle key, the same values sealed to the device but signed with another key (a forgery the phone refuses),
+// the login confirmation naming that bundle with the phone's signed approval and envelope, and a signed mismatch.
 type swiftVector struct {
 	Hub          string                `json:"hub"`
 	Module       string                `json:"module"`
@@ -25,7 +26,9 @@ type swiftVector struct {
 	Form         string                `json:"form"`
 	Keys         DeviceKeys            `json:"keys"`
 	Plain        Bundle                `json:"plain"`
+	BundleKey    string                `json:"bundle_key"`
 	Bundle       string                `json:"bundle"`
+	Forged       string                `json:"forged"`
 	Login        contract.OutboxItem   `json:"login"`
 	Approval     contract.NotifyResult `json:"approval"`
 	MismatchItem contract.OutboxItem   `json:"mismatch_item"`
@@ -51,15 +54,31 @@ func TestSwiftVector(t *testing.T) {
 	_, _, err = v.Keys.Check(v.Hub, "dAlice-iPhone-000002")
 	require.ErrorIs(t, err, ErrSignature)
 
-	// The bundle: sealed to the device's key, bound to its hub, module, account, person and form.
+	// The bundle: sealed to the device's key, signed by its bundle key, bound to its hub, module, account, person and
+	// form.
 	assert.Equal(t, KID(k.agree.pub()), BundleKID(v.Bundle))
-	got, err := OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, v.Person, v.Form)
+	require.NoError(t, VerifyBundle(k.bundle.pub(), v.Bundle, v.Hub, v.Module, v.Account, v.Person, v.Form))
+	got, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), v.Bundle, v.Hub, v.Module, v.Account, v.Person, v.Form)
 	require.NoError(t, err)
 	assert.Equal(t, v.Plain, got)
-	_, err = OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, "per_cccccccccccccccc", v.Form)
-	require.ErrorIs(t, err, ErrOpen)
-	_, err = OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, v.Person, "edit")
-	require.ErrorIs(t, err, ErrOpen)
+	_, err = OpenBundle(k.agree.ecdh, k.sign.pub(), v.Bundle, v.Hub, v.Module, v.Account, v.Person, v.Form)
+	require.ErrorIs(t, err, ErrSignature, "signed by the bundle key, not the signing key")
+	_, err = OpenBundle(k.agree.ecdh, k.bundle.pub(), v.Bundle, v.Hub, v.Module, v.Account, "per_cccccccccccccccc",
+		v.Form)
+	require.ErrorIs(t, err, ErrSignature, "the signature binds the person")
+	_, err = OpenBundle(k.agree.ecdh, k.bundle.pub(), v.Bundle, v.Hub, v.Module, v.Account, v.Person, "edit")
+	require.ErrorIs(t, err, ErrSignature, "the signature binds the form")
+	assert.Equal(t, Encode(k.bundle.pub()), v.BundleKey)
+
+	// The app's forgery: sealed to the right key with the right binding, so it has the bundle's shape and its
+	// ciphertext opens, but not signed by the bundle key. Go refuses it as the phone does.
+	assert.True(t, ValidBundle(v.Forged))
+	_, err = OpenBundle(k.agree.ecdh, k.bundle.pub(), v.Forged, v.Hub, v.Module, v.Account, v.Person, v.Form)
+	require.ErrorIs(t, err, ErrSignature)
+	_, fct, _, err := ParseBundle(v.Forged)
+	require.NoError(t, err)
+	_, err = openWith(k.agree.ecdh, DeviceInfo(v.Hub, v.Module, v.Account, v.Person, v.Form, KID(k.agree.pub())), fct)
+	require.NoError(t, err)
 
 	// The confirmation is a valid item naming that bundle, and the app's answers verify as a module checks them.
 	require.NoError(t, CheckItem(v.Login))

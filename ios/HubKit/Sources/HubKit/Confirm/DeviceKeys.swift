@@ -6,10 +6,13 @@ import Security
 // The phone's device keys (docs/PUSH.md, "Device keys"): a P-256 signing key and a P-256 key agreement key per hub and
 // device entry. On an iPhone they live in the Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and
 // `WhenUnlockedThisDeviceOnly`: every use needs Face ID with the faces enrolled when they were made, and enrolling Face
-// ID again makes them unusable for good. A simulator has no Secure Enclave: there, and only in a DEBUG build, a
-// software provider stands in (`SoftwareDeviceKeyProvider`, compiled only `#if DEBUG`). The app picks the provider in
-// one place (`DeviceKeyProviders.platform`), and a record says which kind made it, so a software record is never used
-// by the Secure Enclave provider, nor the other way round.
+// ID again makes them unusable for good. A third key, the bundle key (P-256 signing), is made with them in the Secure
+// Enclave with `privateKeyUsage` only, no biometry: it signs every bundle this phone seals (no Face ID at save) and
+// the phone verifies a bundle's signature with it before it opens one. It is never registered with the hub and never
+// leaves the phone, so nobody else can make a bundle the phone accepts. A simulator has no Secure Enclave: there, and
+// only in a DEBUG build, a software provider stands in (`SoftwareDeviceKeyProvider`, compiled only `#if DEBUG`). The
+// app picks the provider in one place (`DeviceKeyProviders.platform`), and a record says which kind made it, so a
+// software record is never used by the Secure Enclave provider, nor the other way round.
 
 /// Why the device keys could not be made or used.
 public enum DeviceKeyError: Error, Sendable, Hashable {
@@ -41,9 +44,13 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
     public let kind: Kind
     let signBlob: Data
     let agreeBlob: Data
+    /// The bundle key's private part: no biometry, never registered with the hub.
+    let bundleBlob: Data
     /// The public keys, 65 bytes each (X9.63).
     public let signPublic: Data
     public let agreePublic: Data
+    /// What this phone verifies its own bundles with; it never leaves the phone.
+    public let bundlePublic: Data
     /// `sign`'s signature over `keysStatement`; nil until Face ID made it.
     public var proof: Data?
     public let createdAt: Date
@@ -56,20 +63,24 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
         case deviceID = "device_id"
         case signBlob = "sign_blob"
         case agreeBlob = "agree_blob"
+        case bundleBlob = "bundle_blob"
         case signPublic = "sign_pub"
         case agreePublic = "agree_pub"
+        case bundlePublic = "bundle_pub"
         case createdAt = "created_at"
     }
 
-    init(deviceID: String, origin: HubOrigin, kind: Kind, signBlob: Data, agreeBlob: Data, signPublic: Data,
-         agreePublic: Data, proof: Data? = nil, createdAt: Date) {
+    init(deviceID: String, origin: HubOrigin, kind: Kind, signBlob: Data, agreeBlob: Data, bundleBlob: Data,
+         signPublic: Data, agreePublic: Data, bundlePublic: Data, proof: Data? = nil, createdAt: Date) {
         self.deviceID = deviceID
         self.origin = origin
         self.kind = kind
         self.signBlob = signBlob
         self.agreeBlob = agreeBlob
+        self.bundleBlob = bundleBlob
         self.signPublic = signPublic
         self.agreePublic = agreePublic
+        self.bundlePublic = bundlePublic
         self.proof = proof
         self.createdAt = createdAt
     }
@@ -106,15 +117,18 @@ public struct DeviceKeyRecord: Sendable, Hashable, Codable, CustomStringConverti
 public final class UnlockedDeviceKeys: Sendable {
     public let signPublic: Data
     public let agreePublic: Data
+    /// The record's bundle key: a bundle opens only when its signature verifies with it.
+    public let bundlePublic: Data
     /// The enrolled faces' hash of this unlock's Face ID (`DeviceKeyRecord.biometry`); nil for software keys.
     public let biometry: Data?
     private let signer: @Sendable (Data) throws -> Data
     private let opener: @Sendable (Data, Data) throws -> Data
 
-    init(signPublic: Data, agreePublic: Data, biometry: Data? = nil, sign: @escaping @Sendable (Data) throws -> Data,
-         open: @escaping @Sendable (Data, Data) throws -> Data) {
+    init(signPublic: Data, agreePublic: Data, bundlePublic: Data, biometry: Data? = nil,
+         sign: @escaping @Sendable (Data) throws -> Data, open: @escaping @Sendable (Data, Data) throws -> Data) {
         self.signPublic = signPublic
         self.agreePublic = agreePublic
+        self.bundlePublic = bundlePublic
         self.biometry = biometry
         self.signer = sign
         self.opener = open
@@ -131,10 +145,14 @@ public final class UnlockedDeviceKeys: Sendable {
 public protocol DeviceKeyProvider: Sendable {
     /// The kind of the records it makes; it uses no other.
     var kind: DeviceKeyRecord.Kind { get }
-    /// Makes a new pair for a device entry (no Face ID: making a Secure Enclave key does not ask). No proof yet.
+    /// Makes new keys for a device entry, the bundle key with them (no Face ID: making a Secure Enclave key does not
+    /// ask). No proof yet.
     func make(deviceID: String, origin: HubOrigin, now: Date) throws(DeviceKeyError) -> DeviceKeyRecord
     /// One Face ID with `reason`, then both keys are usable through the answer.
     func unlock(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> UnlockedDeviceKeys
+    /// Signs `message` (a `DeviceBundle.statement`) with the record's bundle key, without Face ID: ECDSA P-256 over
+    /// SHA-256, r ‖ s.
+    func signBundle(_ record: DeviceKeyRecord, _ message: Data) throws(DeviceKeyError) -> Data
 }
 
 #if !os(watchOS)
@@ -152,18 +170,40 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
         guard SecureEnclave.isAvailable else { throw .unavailable }
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                                           [.privateKeyUsage, .biometryCurrentSet], &error)
+                                                           [.privateKeyUsage, .biometryCurrentSet], &error),
+              // The bundle key: this device only, while unlocked, no biometry (a save needs no Face ID).
+              let local = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                                                          [.privateKeyUsage], &error)
         else { throw .unavailable }
         do {
             let sign = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: access)
             let agree = try SecureEnclave.P256.KeyAgreement.PrivateKey(compactRepresentable: false,
                                                                        accessControl: access)
+            let bundle = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: local)
             return DeviceKeyRecord(deviceID: deviceID, origin: origin, kind: .secureEnclave,
                                    signBlob: sign.dataRepresentation, agreeBlob: agree.dataRepresentation,
+                                   bundleBlob: bundle.dataRepresentation,
                                    signPublic: sign.publicKey.x963Representation,
-                                   agreePublic: agree.publicKey.x963Representation, createdAt: now)
+                                   agreePublic: agree.publicKey.x963Representation,
+                                   bundlePublic: bundle.publicKey.x963Representation, createdAt: now)
         } catch {
             throw .unavailable
+        }
+    }
+
+    public func signBundle(_ record: DeviceKeyRecord, _ message: Data) throws(DeviceKeyError) -> Data {
+        guard record.kind == .secureEnclave, SecureEnclave.isAvailable else { throw .unavailable }
+        let key: SecureEnclave.P256.Signing.PrivateKey
+        do {
+            key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: record.bundleBlob)
+        } catch {
+            throw .invalidated
+        }
+        guard key.publicKey.x963Representation == record.bundlePublic else { throw .invalidated }
+        do {
+            return try key.signature(for: message).rawRepresentation
+        } catch {
+            throw .failed
         }
     }
 
@@ -201,7 +241,8 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
               agree.publicKey.x963Representation == record.agreePublic
         else { throw .invalidated }
         return UnlockedDeviceKeys(
-            signPublic: record.signPublic, agreePublic: record.agreePublic, biometry: faces,
+            signPublic: record.signPublic, agreePublic: record.agreePublic, bundlePublic: record.bundlePublic,
+            biometry: faces,
             sign: { message in
                 do {
                     return try sign.signature(for: message).rawRepresentation
@@ -231,20 +272,28 @@ public struct SoftwareDeviceKeyProvider: DeviceKeyProvider {
     public var kind: DeviceKeyRecord.Kind { .software }
 
     public func make(deviceID: String, origin: HubOrigin, now: Date) throws(DeviceKeyError) -> DeviceKeyRecord {
-        let sign = P256.Signing.PrivateKey()
-        let agree = P256.KeyAgreement.PrivateKey()
-        return DeviceKeyRecord(deviceID: deviceID, origin: origin, kind: .software,
-                               signBlob: sign.rawRepresentation, agreeBlob: agree.rawRepresentation,
-                               signPublic: sign.publicKey.x963Representation,
-                               agreePublic: agree.publicKey.x963Representation, createdAt: now)
+        Self.record(deviceID: deviceID, origin: origin, sign: P256.Signing.PrivateKey(),
+                    agree: P256.KeyAgreement.PrivateKey(), bundle: P256.Signing.PrivateKey(), now: now)
     }
 
     /// A record of known keys (the vectors' throwaway keys), for tests.
     public static func record(deviceID: String, origin: HubOrigin, sign: P256.Signing.PrivateKey,
-                              agree: P256.KeyAgreement.PrivateKey, now: Date) -> DeviceKeyRecord {
+                              agree: P256.KeyAgreement.PrivateKey, bundle: P256.Signing.PrivateKey,
+                              now: Date) -> DeviceKeyRecord {
         DeviceKeyRecord(deviceID: deviceID, origin: origin, kind: .software, signBlob: sign.rawRepresentation,
-                        agreeBlob: agree.rawRepresentation, signPublic: sign.publicKey.x963Representation,
-                        agreePublic: agree.publicKey.x963Representation, createdAt: now)
+                        agreeBlob: agree.rawRepresentation, bundleBlob: bundle.rawRepresentation,
+                        signPublic: sign.publicKey.x963Representation,
+                        agreePublic: agree.publicKey.x963Representation,
+                        bundlePublic: bundle.publicKey.x963Representation, createdAt: now)
+    }
+
+    public func signBundle(_ record: DeviceKeyRecord, _ message: Data) throws(DeviceKeyError) -> Data {
+        guard record.kind == .software else { throw .unavailable }
+        guard let key = try? P256.Signing.PrivateKey(rawRepresentation: record.bundleBlob),
+              key.publicKey.x963Representation == record.bundlePublic
+        else { throw .invalidated }
+        guard let sig = try? key.signature(for: message) else { throw .failed }
+        return sig.rawRepresentation
     }
 
     public func unlock(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> UnlockedDeviceKeys {
@@ -262,7 +311,7 @@ public struct SoftwareDeviceKeyProvider: DeviceKeyProvider {
               agree.publicKey.x963Representation == record.agreePublic
         else { throw .invalidated }
         return UnlockedDeviceKeys(
-            signPublic: record.signPublic, agreePublic: record.agreePublic,
+            signPublic: record.signPublic, agreePublic: record.agreePublic, bundlePublic: record.bundlePublic,
             sign: { try sign.signature(for: $0).rawRepresentation },
             open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
     }
@@ -402,16 +451,18 @@ public struct DeviceKeyring: Sendable {
     }
 
     /// Seals one form submission's device-sealed values with its text fields bound in (docs/CONTRACT.md, "Sealed to
-    /// the device") to this device's own key agreement key, never to a key from the network: the request's `bundle`.
-    /// Nil when no device-sealed field has a value (no bundle is sent then). Throws `DeviceKeyError.unavailable` when
-    /// the device entry has no keys.
+    /// the device") to this device's own key agreement key, never to a key from the network, and signs it with this
+    /// device's bundle key (no Face ID): the request's `bundle`. Nil when no device-sealed field has a value (no
+    /// bundle is sent then). Throws `DeviceKeyError.unavailable` when the device entry has no keys.
     public func sealBundle(values: [String: String], bound: [String: String], entry: PushDeviceEntry, hub: String,
                            module: String, account: String, person: String, form: String) throws -> String? {
         let filled = values.filter { !$0.value.isEmpty }
         guard !filled.isEmpty else { return nil }
         guard let record = record(for: entry) else { throw DeviceKeyError.unavailable }
+        let provider = provider
         return try DeviceBundle(values: filled, bound: bound.filter { !$0.value.isEmpty })
-            .seal(to: record.agreePublic, hub: hub, module: module, account: account, person: person, form: form)
+            .seal(to: record.agreePublic, hub: hub, module: module, account: account, person: person, form: form,
+                  sign: { try provider.signBundle(record, $0) })
     }
 }
 

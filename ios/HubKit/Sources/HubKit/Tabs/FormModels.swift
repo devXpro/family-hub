@@ -138,7 +138,8 @@ public struct FormRequest: Sendable, Hashable, Codable {
     public var section: String
     public var row: String
     public var action: String
-    /// `dsealed.v1.<kid>.<…>` (`DeviceBundle`); nil when no field sealed to the device has a value (nothing is sent).
+    /// `dsealed.v2.<kid>.<…>.<signature>` (`DeviceBundle`); nil when no field sealed to the device has a value
+    /// (nothing is sent).
     public var bundle: String?
 
     public init(values: [String: String], opener: TabActionRequest, bundle: String? = nil) {

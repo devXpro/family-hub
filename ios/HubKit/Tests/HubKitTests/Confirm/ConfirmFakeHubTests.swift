@@ -68,6 +68,7 @@ struct ConfirmFakeHubTests {
         let answer = try await hub.registerDevice(id: entry.deviceID, registration)
         entry.secret = try #require(answer.secret)
         try store.save(entry)
+        await hub.usePhone(keyring, entry: entry)
         return Phone(hub: hub, entry: entry, store: store, keyring: keyring, pins: InMemoryReceiverPinStore(),
                      clock: clock)
     }
@@ -160,6 +161,29 @@ struct ConfirmFakeHubTests {
         #expect(try await p.send(p.engine.unsigned(rp, .denied), rp) == .taken)
         let d = await p.hub.confirmResult(id: plain)
         #expect(d?.state == "denied" && d?.signed == false)
+    }
+
+    /// A bundle the module forged from the phone's public agree key: the phone sees it is not its own before Face ID,
+    /// and an approval anyway is a signed failed/open with nothing sealed for the receiver.
+    @Test func aForgedBundleIsRefusedByThePhone() async throws {
+        let p = try await Self.phone()
+        let id = try #require(await p.hub.askConfirm(.forged))
+        let r = try await p.request()
+        let record = try #require(p.keyring.record(for: p.entry))
+        #expect(r.item.bundle.flatMap { DeviceBundle.kid(of: $0.value) } == record.agreeKID, "sealed to its key")
+        #expect(!p.engine.bundleSigned(r, by: record.bundlePublic))
+        let answer = try p.engine.approve(r, keys: try await p.unlock(), trust: true).answer
+        #expect(answer.decision == .failed && answer.reason == "open" && answer.envelope == nil)
+        #expect(try await p.send(answer, r) == .taken)
+        let result = await p.hub.confirmResult(id: id)
+        #expect(result?.state == "failed" && result?.reason == "open" && result?.signed == true)
+        #expect(result?.envelope == nil)
+        #expect(try p.pins.pins(origin: p.hub.origin).isEmpty, "the receiver was not trusted for it")
+
+        // The phone's own bundles name no confirmation once the fake module has no phone to save them.
+        await p.hub.usePhone(nil)
+        #expect(await p.hub.askConfirm(.login) == nil)
+        #expect(await p.hub.askConfirm(.forged) != nil)
     }
 
     @Test func anUnsignedApprovalIsRefused() async throws {

@@ -144,6 +144,15 @@ public struct ConfirmEngine: Sendable {
             .sorted { ($0.name, $0.receiver) < ($1.name, $1.receiver) }
     }
 
+    /// The request's bundle carries this phone's own signature (its bundle key, `bundleKey`) for the item's hub,
+    /// module, account, person and form; true without a bundle. A bundle anyone else sealed from the public agree key
+    /// is false: the phone refuses it (`failed`/`open`) before it opens anything, and tells the person.
+    public func bundleSigned(_ r: ConfirmRequest, by bundleKey: Data) -> Bool {
+        guard let b = r.item.bundle else { return true }
+        return (try? DeviceBundle.verify(b.value, bundleKey: bundleKey, hub: r.hub, module: r.module,
+                                         account: r.item.account, person: r.item.person, form: b.form)) != nil
+    }
+
     /// A denial or failure that needs no Face ID: unsigned ("Deny", a receiver whose key or pin is refused).
     public func unsigned(_ r: ConfirmRequest, _ decision: ConfirmDecision,
                          reason: ConfirmReason? = nil) -> ConfirmAnswerBody {
@@ -151,11 +160,12 @@ public struct ConfirmEngine: Sendable {
                           decidedAt: Self.millis(now()))
     }
 
-    /// Step 3, after one Face ID (`keys`): checks the receiver's key and its pin (a new one is pinned when the person
-    /// trusted it, `trust`; else the answer is `denied`/`untrusted`), opens the bundle for the item's account, person
-    /// and form, checks `expect`, then seals the envelope for the receiver, or hands the values back for `show`; signs
-    /// the decision. Every refusal after Face ID is a signed `failed` with its reason. A new receiver is pinned only
-    /// once its bundle opened, held `expect` and was sealed for it. Throws, with nothing to send, when this iPhone
+    /// Step 3, after one Face ID (`keys`): refuses a bundle this phone did not sign (`failed`/`open`), checks the
+    /// receiver's key and its pin (a new one is pinned when the person trusted it, `trust`; else the answer is
+    /// `denied`/`untrusted`), opens the bundle for the item's account, person and form, checks `expect`, then seals
+    /// the envelope for the receiver, or hands the values back for `show`; signs the decision. Every refusal after
+    /// Face ID is a signed `failed` with its reason. A new receiver is pinned only once its bundle verified, opened,
+    /// held `expect` and was sealed for it. Throws, with nothing to send, when this iPhone
     /// fails on its own: a pin it cannot read or save (`KeychainError`), or a signature it cannot make
     /// (`DeviceKeyError`). None of these says the keys are gone: the person tries again.
     public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool) throws -> ConfirmApproval {
@@ -172,6 +182,11 @@ public struct ConfirmEngine: Sendable {
         }
         guard let bundle = r.item.bundle else {
             return ConfirmApproval(answer: try signed(.approved), shown: nil)
+        }
+        // A bundle this phone did not sign is refused before anything else: no receiver is pinned for it, nothing is
+        // opened.
+        guard bundleSigned(r, by: keys.bundlePublic) else {
+            return ConfirmApproval(answer: try signed(.failed, .open), shown: nil)
         }
         var shortLived: Data?
         var newPin: ReceiverPin?
@@ -193,8 +208,9 @@ public struct ConfirmEngine: Sendable {
         }
         let opened: DeviceBundle
         do {
-            opened = try DeviceBundle.open(bundle.value, agree: keys.agreePublic, hub: r.hub, module: r.module,
-                                           account: r.item.account, person: r.item.person, form: bundle.form,
+            opened = try DeviceBundle.open(bundle.value, agree: keys.agreePublic, bundleKey: keys.bundlePublic,
+                                           hub: r.hub, module: r.module, account: r.item.account,
+                                           person: r.item.person, form: bundle.form,
                                            with: { try keys.open($0, info: $1) })
         } catch {
             return ConfirmApproval(answer: try signed(.failed, .open), shown: nil)

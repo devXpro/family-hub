@@ -202,6 +202,18 @@ extension L {
                   comment: "The data saved for this request does not open on this iPhone; the person must enter it again.")
         }
 
+        static var forgedTitle: LocalizedStringResource {
+            .init("confirm.done.forged.title", defaultValue: "This data wasn't saved on this iPhone", table: "Confirm",
+                  comment: "Title on the confirmation sheet after this iPhone refused a request: the saved data it names was not sealed on this iPhone (someone else made it). Nothing was opened or sent.")
+        }
+
+        static var forgedText: LocalizedStringResource {
+            .init("confirm.done.forged.text",
+                  defaultValue: "The request names data this iPhone didn't seal, so nothing was opened or sent. Someone may be trying to slip in data of their own, such as a login to an account that isn't yours.",
+                  table: "Confirm",
+                  comment: "Text under «This data wasn't saved on this iPhone»: the request names data this iPhone did not seal (it was made by someone else, e.g. a compromised server), so it was refused before anything was opened.")
+        }
+
         static var tooLarge: LocalizedStringResource {
             .init("confirm.done.toolarge", defaultValue: "The data is too large to send.", table: "Confirm",
                   comment: "The approved data does not fit the limit of what can be sent; refused.")

@@ -70,9 +70,11 @@ public enum ConfirmCrypto {
 
 /// A form submission's values sealed to the person's own phone (Go's `dsealed.go`): the fields with `seal: device`
 /// that have a value, and the submission's text fields bound in, as one bundle sealed to the phone's own key
-/// agreement key.
+/// agreement key and signed with its own bundle key (`dsealed.v2.<kid>.<ciphertext>.<signature>`). The phone verifies
+/// that signature with its own key before it opens a bundle, so a bundle sealed by anyone else from the public agree
+/// key (a lying hub) is refused.
 public struct DeviceBundle: Sendable, Hashable, Codable {
-    public static let prefix = "dsealed.v1."
+    public static let prefix = "dsealed.v2."
     public static let version = 1
     /// Bytes of the JSON before padding.
     public static let maxPlain = 2048
@@ -128,21 +130,37 @@ public struct DeviceBundle: Sendable, Hashable, Codable {
         ConfirmFormat.tuple([ConfirmFormat.Label.deviceSeal, hub, module, account, person, form, kid])
     }
 
-    /// `ParseBundle`: the key id and the ciphertext; checks the form and the sizes only.
-    public static func parse(_ value: String) throws(ConfirmFormatError) -> (kid: String, ciphertext: Data) {
-        let (kid, ct) = try ConfirmFormat.cut(value, prefix: prefix, maxLength: maxLength)
+    /// `BundleStatement`: what the bundle's signature signs: the binding, the key id and the SHA-256 of the
+    /// ciphertext, never a plaintext value.
+    public static func statement(hub: String, module: String, account: String, person: String, form: String,
+                                 kid: String, ciphertext: Data) -> Data {
+        ConfirmFormat.tuple([Data(ConfirmFormat.Label.bundleSig.utf8), Data(hub.utf8), Data(module.utf8),
+                             Data(account.utf8), Data(person.utf8), Data(form.utf8), Data(kid.utf8),
+                             Data(SHA256.hash(data: ciphertext))])
+    }
+
+    /// `ParseBundle`: the key id, the ciphertext and the signature; checks the form and the sizes only (an unsigned
+    /// bundle, or a signature that is not 64 bytes, is `format`).
+    public static func parse(_ value: String) throws(ConfirmFormatError)
+        -> (kid: String, ciphertext: Data, signature: Data) {
+        guard value.utf8.count <= maxLength, let dot = value.lastIndex(of: "."),
+              let sig = ConfirmFormat.decode(String(value[value.index(after: dot)...])),
+              sig.count == ConfirmFormat.signatureLength
+        else { throw .format }
+        let (kid, ct) = try ConfirmFormat.cut(String(value[..<dot]), prefix: prefix, maxLength: maxLength)
         let body = ct.count - ConfirmFormat.encLength - ConfirmFormat.tagLength
         guard body >= padding, body % padding == 0, body <= maxPlain else { throw .format }
-        return (kid, ct)
+        return (kid, ct, sig)
     }
 
     /// `BundleKID`: the key id of the device key a bundle is sealed to, nil for no bundle.
     public static func kid(of value: String) -> String? { try? parse(value).kid }
 
     /// `SealBundle`: seals the bundle to the device's own key agreement key `agree` (65 bytes) for `form` of `person`
-    /// in `account`, at `module` on `hub`. The phone seals only to its own key, never to one it was sent.
-    public func seal(to agree: Data, hub: String, module: String, account: String, person: String,
-                     form: String) throws(ConfirmFormatError) -> String {
+    /// in `account`, at `module` on `hub`, and signs it through `sign` (the device's own bundle key). The phone seals
+    /// only to its own key, never to one it was sent.
+    public func seal(to agree: Data, hub: String, module: String, account: String, person: String, form: String,
+                     sign: (Data) throws -> Data) throws(ConfirmFormatError) -> String {
         guard isValid, Self.isKey(form) else { throw .format }
         var plain = try Self.json(self)
         defer { ConfirmFormat.wipe(&plain) }
@@ -153,17 +171,38 @@ public struct DeviceBundle: Sendable, Hashable, Codable {
         let ct = try ConfirmFormat.seal(to: agree, info: Self.info(hub: hub, module: module, account: account,
                                                                     person: person, form: form, kid: kid),
                                         plain: padded)
-        return Self.prefix + kid + "." + ConfirmFormat.encode(ct)
+        let signature: Data
+        do {
+            signature = try sign(Self.statement(hub: hub, module: module, account: account, person: person,
+                                                form: form, kid: kid, ciphertext: ct))
+        } catch {
+            throw .signature
+        }
+        return Self.prefix + kid + "." + ConfirmFormat.encode(ct) + "." + ConfirmFormat.encode(signature)
     }
 
-    /// `OpenBundle`: opens `value` with the device's key agreement key (whose public part is `agree`) through `open`
-    /// (the ciphertext and the info in, the padded plaintext out) for `form` of `person` in `account`, at `module`
-    /// on `hub`. Another key is `unknownKey`, any other binding `open`.
-    public static func open(_ value: String, agree: Data, hub: String, module: String, account: String,
-                            person: String, form: String,
+    /// `VerifyBundle`: the bundle's signature verifies with the device's own bundle key `bundleKey` (65 bytes) for
+    /// `form` of `person` in `account`, at `module` on `hub`. Not of a bundle's form is `format`; signed by another
+    /// key, or for another binding, `signature`.
+    public static func verify(_ value: String, bundleKey: Data, hub: String, module: String, account: String,
+                              person: String, form: String) throws(ConfirmFormatError) {
+        let (kid, ct, sig) = try parse(value)
+        try ConfirmFormat.verify(key: bundleKey, message: statement(hub: hub, module: module, account: account,
+                                                                    person: person, form: form, kid: kid,
+                                                                    ciphertext: ct), signature: sig)
+    }
+
+    /// `OpenBundle`: verifies the signature with the device's own bundle key `bundleKey`, then opens `value` with the
+    /// device's key agreement key (whose public part is `agree`) through `open` (the ciphertext and the info in, the
+    /// padded plaintext out) for `form` of `person` in `account`, at `module` on `hub`. Another key is `unknownKey`, a
+    /// bundle this device did not sign `signature`, any other binding `open`.
+    public static func open(_ value: String, agree: Data, bundleKey: Data, hub: String, module: String,
+                            account: String, person: String, form: String,
                             with open: (Data, Data) throws -> Data) throws(ConfirmFormatError) -> DeviceBundle {
-        let (kid, ct) = try parse(value)
+        let (kid, ct, _) = try parse(value)
         guard kid == ConfirmFormat.kid(agree) else { throw .unknownKey }
+        try verify(value, bundleKey: bundleKey, hub: hub, module: module, account: account, person: person,
+                   form: form)
         let info = Self.info(hub: hub, module: module, account: account, person: person, form: form, kid: kid)
         var padded: Data
         do {

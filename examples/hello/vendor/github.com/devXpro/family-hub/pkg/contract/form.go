@@ -84,12 +84,13 @@ type FormRequest struct {
 	Row     string            `json:"row"`
 	Action  string            `json:"action"`
 	// Bundle holds the submission's fields sealed to the device (SealDevice), "" when the form has none or the person
-	// filled none of them: one bundle string (confirm.ValidBundle) that the iPhone app sealed to its own key, with
-	// every text field of Values bound in. The hub refuses a bundle that is not valid, one for a form without such a
-	// field, one with no room for the text fields it binds (confirm.BundleHolds), and one whose key id
-	// (confirm.BundleKID) is not the agree key of a device of the person; it takes such a form from its app only. It
-	// cannot compare the bound values with Values: the phone does, with a confirmation's expect. The module cannot
-	// open it: it stores it and names it in a confirmation (ConfirmBundle).
+	// filled none of them: one bundle string (confirm.ValidBundle) that the iPhone app sealed to its own key and signed
+	// with its own bundle key, with every text field of Values bound in. The hub refuses a bundle that is not valid
+	// (an unsigned one included), one for a form without such a field, one with no room for the text fields it binds
+	// (confirm.BundleHolds), and one whose key id (confirm.BundleKID) is not the agree key of a device of the person; it
+	// takes such a form from its app only. It cannot verify the signature or compare the bound values with Values: the
+	// phone does both, at a confirmation. The module cannot open it: it stores the string byte for byte (never through
+	// a struct that re-encodes it) and names it in a confirmation (ConfirmBundle).
 	Bundle string `json:"bundle,omitempty"`
 }
 

@@ -315,8 +315,9 @@ A module that declares `notify: [confirm]` asks the person to approve something 
 formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested on the Mac).
 
 - **Device keys** (`DeviceKeyring`): per hub and device entry, a P-256 signing key and a P-256 key agreement key in the
-  Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and `WhenUnlockedThisDeviceOnly`; their wrapped
-  blobs and public parts are a record in the Keychain of this device only (`KeychainDeviceKeyStore`, service
+  Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and `WhenUnlockedThisDeviceOnly`, and with them a
+  third, the **bundle key** (P-256 signing, `privateKeyUsage` only, no biometry), which signs every bundle this iPhone
+  seals and is never registered with the hub; their wrapped blobs and public parts are a record in the Keychain of this device only (`KeychainDeviceKeyStore`, service
   `com.devxpro.familyhub.device-keys`). «Notifications and calls» → «Confirmations» → «Confirm on This iPhone» makes
   them and their proof with one Face ID; `PushRegistrar` then sends them as `keys` with every put of this iPhone's
   entry to a hub whose discovery says `confirm` (an older hub would ignore them). The section shows the signing key's
@@ -344,8 +345,11 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   its fingerprint (declined: `denied`/`untrusted`). That step lists the receivers this iPhone already trusts for the
   module and warns when the module already has one, loudest when one has the same name (no filled default button
   then), and explains that a receiver set up again needs trusting again. A new receiver is pinned only after its
-  bundle opened, held `expect` and was sealed for it; a pin is added, never replaced. A receiver pinned with another identity key, or whose short-lived
-  key fails, is refused at once, unsigned, and the sheet warns. After Face ID `ConfirmEngine` opens the bundle, checks
+  bundle verified, opened, held `expect` and was sealed for it; a pin is added, never replaced. A bundle this iPhone's
+  bundle key did not sign (sealed by someone else from the public agree key: «This data wasn't saved on this iPhone»,
+  `failed`/`open`), a receiver pinned with another identity key, or one whose short-lived key fails, is refused at
+  once, before Face ID and before any trust step, unsigned, and the sheet warns. After Face ID `ConfirmEngine` verifies
+  the bundle's signature again, opens the bundle, checks
   `expect`, seals the signed envelope for the receiver (or, for `show`, shows the values for the item's seconds behind
   `privacySensitive`, hidden as soon as the app leaves the screen, and sends nothing but the decision), signs the
   decision and sends it, retried on 408, 429, 5xx and network errors until `expires_at` + 15 s; a 409 shows what was
@@ -361,13 +365,16 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   calls» shows «Confirmation Requests» next to its other switches (`PUT /api/me/notify/{module}` `{"confirm": bool}`):
   off, the hub sends no push for them, and they still wait in the banner.
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
-  fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it
-  (see "Document actions and forms"). Such a field has its own hint ("Sealed to this iPhone: only your iPhone can
-  open it."). The first time a form shows one, the field is remembered per hub, module and form
-  (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of that form where the field is
-  gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and nothing is sent.
-- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|twin|banner` (keys made, the fake module asks, the
-  sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
+  fields bound in, to this iPhone's own key agreement key (never to a key it was sent) and signs it with the bundle key
+  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such a field has its own hint
+  ("Sealed to this iPhone: only your iPhone can open it."). The first time a form shows one, the field is remembered
+  per hub, module and form (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of
+  that form where the field is gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and
+  nothing is sent.
+- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` (keys made, the fake module
+  asks, the sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted; `forged`
+  names a bundle the fake module sealed itself, which is refused; the others name bundles this iPhone signed,
+  `FakeHub.usePhone`), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
 
 ## The watch
 

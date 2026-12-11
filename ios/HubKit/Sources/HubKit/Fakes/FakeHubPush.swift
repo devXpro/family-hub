@@ -113,6 +113,8 @@ extension FakeHub: PushPublicAPI {
         var confirms: [MConfirm] = []
         /// The fake module's receiver (FakeHubConfirm.swift).
         var receiver = FakeReceiver()
+        /// The person's iPhone saving the fake module's made-up login (`usePhone`, FakeHubConfirm.swift).
+        var phone: FakeHub.PhoneSealer?
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()

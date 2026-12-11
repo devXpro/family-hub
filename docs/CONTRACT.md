@@ -668,7 +668,7 @@ The bundle (`bundle`):
 | Field | Rule |
 |---|---|
 | `form` | the id of the module form whose submission the bundle is |
-| `value` | the bundle exactly as the module got it: `dsealed.v1.<kid>.<ciphertext>` |
+| `value` | the bundle exactly as the module got it, byte for byte: `dsealed.v2.<kid>.<ciphertext>.<signature>` |
 | `expect` | optional, at most 8 entries (`ConfirmMaxExpect`): text field key → value, at most 512 bytes each. The bundle must carry exactly these bound values; otherwise the phone opens nothing further and the result is `failed`/`mismatch`. The sheet shows them as checked facts ("Site: https://login.example.com ✓"), so a module that stores the bundle with the wrong row cannot make the phone hand it out for the row it names |
 | `receiver` | the receiver that gets the values (`contract.ConfirmReceiver`): `id` (`^[A-Za-z0-9._:-]{1,64}$`, the module's own id of it), `name` (1–40 characters, shown on the phone), `identity` (its long-term ECDSA P-256 key), `key` (its short-lived P-256 key agreement key for this use), `key_exp` (when that key expires, Unix seconds), `key_nonce` (optional, `^[A-Za-z0-9._:-]{0,64}$`, the module's own, e.g. its request id) and `key_sig` (the identity key's signature over the short-lived key, see [formats](#formats)) |
 | `context` | with `receiver` only: at most 1024 bytes of printable ASCII (`ConfirmMaxContext`), the module's own, e.g. its request id, a target and an expiry. The phone copies it into the envelope unchanged, and it is part of what the phone signs |
@@ -690,7 +690,7 @@ Exactly one of `receiver` and `show`.
   "expires_at": "2027-01-15T08:02:00Z",
   "bundle": {
     "form": "add",
-    "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BCkqSUjjl_f1HKj8O9WGAJpd…",
+    "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BCkqSUjjl_f1HKj8O9WG….ub8qEOttiIBK…",
     "expect": {"site": "https://login.example.com"},
     "receiver": {
       "id": "rcv_mac_1",
@@ -706,7 +706,7 @@ Exactly one of `receiver` and `show`.
 }
 ```
 
-A confirmation to show a bundle: `"bundle": {"form": "add", "value": "dsealed.v1.…", "show": 30}`. A confirmation
+A confirmation to show a bundle: `"bundle": {"form": "add", "value": "dsealed.v2.…", "show": 30}`. A confirmation
 without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 
 ### What the hub does with it
@@ -750,7 +750,7 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 |---|---|---|---|
 | `approved` | the person approved it (and, with `show`, the phone showed the values) | | always: `via` `device` (signed) or `passkey` (the web app); `envelope` with a receiver |
 | `denied` | the person denied it | `untrusted`: the person declined to trust a receiver the phone did not know | `via` `device` (signed or not) or `session` |
-| `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
+| `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: not signed by the phone's own bundle key, i.e. not made by this phone, or sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
 | `expired` | no answer before `expires_at` (reported 15 s after it, `ConfirmAnswerGrace`) | | absent |
 | `no_devices` | no device can confirm it | `no_keys`, `key_gone` | absent |
 | `refused` | as for every item | as for every item | absent |
@@ -796,9 +796,13 @@ What a module does with it:
 - **Check an approval yourself** when it matters: `confirm.VerifyAnswer($HUB_ISSUER, $HUB_MODULE_ID, item, result)`
   recomputes the request hash from your own item, and checks the key id, the signature and that an envelope is sealed
   to your receiver's key. The hub has checked it against the device it registered; your check also holds against a hub
-  that lies, once you pin `device_pub` per person the first time you see it (a new phone then shows up as a new key,
-  which you may ask the person to confirm another way). An approval `via: passkey` carries no signature: it is the
-  hub's word, which is what `requires: any` accepts.
+  that lies about the decision, once you pin `device_pub` per person the first time you see it (a new phone then shows
+  up as a new key, which you may ask the person to confirm another way). It proves that the person's phone approved
+  this request; together with the phone's check of the bundle's signature (below) it also proves that the values it
+  re-sealed are ones that phone saved itself. It does not prove which of the person's saved bundles of the same form
+  it was: a lying hub can hand you, and the phone, another authentic bundle of that person and form, so bind what
+  tells records apart (for example the alias as well as the site) into `expect`. An approval `via: passkey` carries no
+  signature: it is the hub's word, which is what `requires: any` accepts.
 - **Hand the envelope to the receiver** unopened, e.g. through your public sub-path; it opens only there. The hub
   keeps it only until you answer 2xx to the result (or the result is dropped after a day): keep it yourself until the
   receiver has fetched it.
@@ -813,22 +817,38 @@ a device (`contract.Validate` refuses it, `setup.seal`).
   sends nothing.
 - **One bundle per submission.** The app seals every field of the submission that is sealed to the device and has a
   value, together with every text field of the submission (bound in, `bound`), as one bundle (`confirm.Bundle`) to its
-  own Secure Enclave key agreement key, never to a key it was sent; the request carries the bundle as `bundle`
-  (`contract.FormRequest.Bundle`) and the device-sealed fields' keys not at all, the text fields in `values` as
-  usual. When every device-sealed field is empty there is no bundle (e.g. an edit that only renames).
+  own Secure Enclave key agreement key, never to a key it was sent, and **signs** it with its own bundle key; the
+  request carries the bundle as `bundle` (`contract.FormRequest.Bundle`) and the device-sealed fields' keys not at
+  all, the text fields in `values` as usual. When every device-sealed field is empty there is no bundle (e.g. an edit
+  that only renames).
+- **The bundle key** is a third P-256 key of the phone's (PUSH.md, "Device keys"): in its Secure Enclave without
+  biometry, so saving a form needs no Face ID; made with the device keys and replaced with them; never registered with
+  the hub and never leaving the phone. Its signature (`sig`, ECDSA P-256, `r ‖ s`) covers the bundle's binding and the
+  SHA-256 of its ciphertext (`confirm.BundleStatement`), never a plaintext value, so nobody who holds a bundle can test
+  guesses of its values against the signature.
 - **The hub** takes such a form only from the app's session (a browser's gets 403 `device_required`, its text fields
-  too), and for it only a bundle of the right form (`confirm.ValidBundle`) whose key id is the key agreement key of
-  one of that person's iPhones and that has room for the submission's text fields it binds (`confirm.BundleHolds`;
-  400 `invalid` otherwise, before anything reaches the module). It cannot open a bundle, so it cannot compare the
-  bound values with `values` exactly: the phone does, with the confirmation's `expect`. It passes the bundle to you
-  as it came, and never stores, logs or echoes it. The app reads, with the form, the ids of the keys the hub takes
-  (the hub's `device.agree`), to tell the person to set the phone up before typing.
+  too), and for it only a bundle of the right form (`confirm.ValidBundle`, a 64-byte signature included: an unsigned
+  bundle is refused) whose key id is the key agreement key of one of that person's iPhones and that has room for the
+  submission's text fields it binds (`confirm.BundleHolds`; 400 `invalid` otherwise, before anything reaches the
+  module). It cannot verify the signature (only the phone holds the bundle key) and cannot open a bundle, so it cannot
+  compare the bound values with `values` exactly: the phone does, with the confirmation's `expect`. It passes the
+  bundle to you as it came, and never stores, logs or echoes it. The app reads, with the form, the ids of the keys the
+  hub takes (the hub's `device.agree`), to tell the person to set the phone up before typing.
 - **The module** needs no key for such fields (no `key` in `FormState` for them), stores the bundle as it came, and
-  cannot open it. `confirm.BundleKID(bundle)` names the phone's key, e.g. to show which phone holds a record. It names
-  the bundle, with its form, in a confirmation.
-- **A bundle is bound** to the hub, the module, the account, the person, the form and the device key: values of two
-  submissions, two forms, two people or two modules cannot be mixed, and the phone opens it only for a confirmation of
-  that module, account and person, after Face ID.
+  cannot open it. **Keep the bundle string byte for byte**: store and forward it as the raw string you got, never
+  through an older struct or parser that re-encodes or drops a part of it (its signature is its last part; a bundle
+  that lost it, or any byte of it, is refused by the phone). `confirm.BundleKID(bundle)` names the phone's key, e.g. to
+  show which phone holds a record. It names the bundle, with its form, in a confirmation.
+- **The phone accepts only its own bundles.** Before it opens a bundle for a confirmation it verifies the signature
+  with its own bundle key (`confirm.VerifyBundle`; `confirm.OpenBundle` does both). A bundle it did not sign (sealed
+  by anyone else from the public agree key, which the hub holds, then unsigned or signed by another key) is refused,
+  `failed`/`open`, before Face ID and before any trust step, and the person is warned. So nobody but the phone, not the
+  hub and not a module, can make it re-seal or show values they chose (for example a login to an account of theirs).
+- **A bundle is bound** to the hub, the module, the account, the person, the form and the device key, by the HPKE info
+  and by the signature: values of two submissions, two forms, two people or two modules cannot be mixed, and the phone
+  opens it only for a confirmation of that module, account and person, after Face ID. What it does not bind is which
+  record of that form a module stores it under: two authentic bundles of the same person and form can be swapped by
+  whoever stores them, so put what tells them apart into `expect`.
 
 A bundle lives as long as the phone's key: a new phone, an erased one, the device removed on the hub, or Face ID
 enrolled again (the keys need the current set of enrolled faces) make it unopenable for good, and a confirmation that
@@ -852,7 +872,8 @@ however it likes (e.g. its public sub-path) and puts them in `bundle.receiver`. 
    `failed`/`receiver_changed`, and the phone tells the person. A module that pairs a receiver again with a new
    identity key gives it a **new id**, so the person is asked again. The app lists the pinned receivers per module,
    with "Forget";
-3. opens the bundle with the item's `acc`, `person` and `bundle.form` (`failed`/`open`), checks `expect`
+3. verifies the bundle's signature with its own bundle key and opens the bundle with the item's `acc`, `person` and
+   `bundle.form` (`failed`/`open`; a bundle it did not sign is refused already before step 1), checks `expect`
    (`failed`/`mismatch`), builds the envelope, **signs it** with its device signing key and seals it to the
    short-lived key, signs its decision, and overwrites the plaintexts.
 
@@ -890,7 +911,7 @@ once, overwrites them and destroys the short-lived private key.
 | Key id (`kid`) | base64url of the first 16 bytes of SHA-256 of the key's 65 bytes (22 characters) |
 | Fingerprint | the first 10 bytes of the same SHA-256 in base32 (RFC 4648, A–Z and 2–7, no padding), four groups of four with a space: `YWKM KTLR HZN7 PWC2` (`confirm.Fingerprint`) |
 | Tuple | what is signed or bound: each field as a 4-byte big-endian length and its bytes; the first field names the format |
-| Bundle | `dsealed.v1.<kid of the agree key>.<base64url ciphertext>`, at most 3072 characters; plaintext `{"v": 1, "values": {…}, "bound": {…}}` (at most 2048 bytes) padded with zero bytes to a multiple of 256; info `Tuple("fh-dsealed/v1", hub, module, acc, person, form, kid)` |
+| Bundle | `dsealed.v2.<kid of the agree key>.<base64url ciphertext>.<base64url sig>`, at most 3072 characters; plaintext `{"v": 1, "values": {…}, "bound": {…}}` (at most 2048 bytes) padded with zero bytes to a multiple of 256; info `Tuple("fh-dsealed/v1", hub, module, acc, person, form, kid)`; `sig` (64 bytes, the phone's bundle key) over `Tuple("fh-dsealed-sig/v1", hub, module, acc, person, form, kid, SHA-256 of the ciphertext (32 bytes))` (`confirm.BundleStatement`) |
 | Receiver key | `key_sig` over `Tuple("fh-receiver-key/v1", hub, module, receiver id, key (65 bytes), key_exp in decimal, key_nonce)` |
 | Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; strings exactly as the item carries them, numbers in decimal |
 | Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)` |

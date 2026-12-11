@@ -34,11 +34,12 @@ func newConfirmEnv(t *testing.T) *env {
 	return e
 }
 
-// phone is an iPhone's two Secure Enclave keys, made in software.
+// phone is an iPhone's two registered Secure Enclave keys and its local bundle key, made in software.
 type phone struct {
-	id    string
-	sign  *ecdsa.PrivateKey
-	agree *ecdh.PrivateKey
+	id     string
+	sign   *ecdsa.PrivateKey
+	agree  *ecdh.PrivateKey
+	bundle *ecdsa.PrivateKey
 }
 
 func newPhone(t *testing.T, id string) phone {
@@ -47,7 +48,9 @@ func newPhone(t *testing.T, id string) phone {
 	require.NoError(t, err)
 	agree, err := ecdh.P256().GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	return phone{id: id, sign: sign, agree: agree}
+	bundle, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	return phone{id: id, sign: sign, agree: agree, bundle: bundle}
 }
 
 func (k phone) signPub() []byte  { return confirm.PublicKey(k.sign) }
@@ -93,11 +96,13 @@ func (e *env) takeVault(items ...contract.OutboxItem) []string {
 	return out
 }
 
-// bundleFor is a bundle of form "add" sealed to k's key agreement key for Alice, binding site.
+// bundleFor is a bundle of form "add" sealed to k's key agreement key and signed with its bundle key for Alice,
+// binding site.
 func bundleFor(t *testing.T, k phone, site string) string {
 	t.Helper()
-	v, err := confirm.SealBundle(k.agreePub(), confirm.Bundle{V: 1, Values: map[string]string{"password": "hunter2"},
-		Bound: map[string]string{"site": site}}, hubURL, string(vault), string(accA), string(alice), "add")
+	v, err := confirm.SealBundle(k.bundle, k.agreePub(),
+		confirm.Bundle{V: 1, Values: map[string]string{"password": "hunter2"},
+			Bound: map[string]string{"site": site}}, hubURL, string(vault), string(accA), string(alice), "add")
 	require.NoError(t, err)
 	return v
 }
@@ -811,7 +816,8 @@ func TestConfirmEnvelope(t *testing.T) {
 	require.Equal(t, oi, item)
 
 	// What the phone does: open the bundle, check expect, seal the envelope.
-	b, err := confirm.OpenBundle(k.agree, item.Bundle.Value, hubURL, "vault", item.Account, item.Person, item.Bundle.Form)
+	b, err := confirm.OpenBundle(k.agree, confirm.PublicKey(k.bundle), item.Bundle.Value, hubURL, "vault", item.Account,
+		item.Person, item.Bundle.Form)
 	require.NoError(t, err)
 	require.True(t, confirm.CheckExpect(b, item.Bundle.Expect))
 	now := ms(e.clk.now())

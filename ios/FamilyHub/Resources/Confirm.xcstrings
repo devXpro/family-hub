@@ -1261,6 +1261,186 @@
         }
       }
     },
+    "confirm.done.forged.text" : {
+      "comment" : "Text under «This data wasn't saved on this iPhone»: the request names data this iPhone did not seal (it was made by someone else, e.g. a compromised server), so it was refused before anything was opened.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشير الطلب إلى بيانات لم يُشفّرها هذا الـ iPhone، لذلك لم يُفتح أو يُرسل شيء. قد يحاول أحدهم إدخال بيانات من عنده، مثل تسجيل الدخول إلى حساب ليس لك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Anfrage nennt Daten, die dieses iPhone nicht versiegelt hat, daher wurde nichts geöffnet oder gesendet. Vielleicht versucht jemand, dir eigene Daten unterzuschieben, etwa die Anmeldung bei einem Konto, das nicht deins ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The request names data this iPhone didn't seal, so nothing was opened or sent. Someone may be trying to slip in data of their own, such as a login to an account that isn't yours."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La solicitud indica datos que este iPhone no cifró, así que no se abrió ni se envió nada. Alguien podría intentar colarte datos propios, como el acceso a una cuenta que no es tuya."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La demande désigne des données que cet iPhone n'a pas scellées, rien n'a donc été ouvert ni envoyé. Quelqu'un essaie peut-être de vous glisser ses propres données, comme l'accès à un compte qui n'est pas le vôtre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La richiesta indica dati che questo iPhone non ha sigillato, quindi non è stato aperto né inviato nulla. Qualcuno potrebbe cercare di rifilarti dati propri, come l'accesso a un account che non è tuo."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het verzoek noemt gegevens die deze iPhone niet heeft verzegeld, dus er is niets geopend of verzonden. Misschien probeert iemand je zijn eigen gegevens toe te schuiven, zoals een login voor een account dat niet van jou is."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Żądanie wskazuje dane, których ten iPhone nie zaszyfrował, więc nic nie otwarto ani nie wysłano. Ktoś może próbować podsunąć Ci własne dane, na przykład logowanie do konta, które nie jest Twoje."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A solicitação indica dados que este iPhone não selou, então nada foi aberto nem enviado. Alguém pode estar tentando empurrar dados próprios para você, como o acesso a uma conta que não é sua."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос ссылается на данные, которые этот iPhone не шифровал, поэтому ничего не открыто и не отправлено. Возможно, кто-то пытается подсунуть вам свои данные, например вход в чужой аккаунт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstek, bu iPhone'un mühürlemediği verileri gösteriyor, bu yüzden hiçbir şey açılmadı veya gönderilmedi. Biri size kendi verilerini, örneğin size ait olmayan bir hesabın girişini, yutturmaya çalışıyor olabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запит посилається на дані, які цей iPhone не шифрував, тому нічого не відкрито й не надіслано. Можливо, хтось намагається підсунути вам свої дані, наприклад вхід до чужого облікового запису."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该请求所指的数据并非由这部 iPhone 加密，因此未打开或发送任何内容。可能有人试图塞给您他们自己的数据，例如登录一个不属于您的账户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此請求所指的資料並非由這部 iPhone 加密，因此未開啟或傳送任何內容。可能有人試圖塞給你他們自己的資料，例如登入一個不屬於你的帳號。"
+          }
+        }
+      }
+    },
+    "confirm.done.forged.title" : {
+      "comment" : "Title on the confirmation sheet after this iPhone refused a request: the saved data it names was not sealed on this iPhone (someone else made it). Nothing was opened or sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تُحفظ هذه البيانات على هذا الـ iPhone"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Daten wurden nicht auf diesem iPhone gespeichert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This data wasn't saved on this iPhone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos datos no se guardaron en este iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces données n'ont pas été enregistrées sur cet iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questi dati non sono stati salvati su questo iPhone"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze gegevens zijn niet op deze iPhone opgeslagen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te dane nie zostały zapisane na tym iPhonie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estes dados não foram salvos neste iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти данные сохранены не на этом iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu veriler bu iPhone'da kaydedilmedi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ці дані збережено не на цьому iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些数据不是在这部 iPhone 上保存的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些資料不是在這部 iPhone 上儲存的"
+          }
+        }
+      }
+    },
     "confirm.done.mismatch" : {
       "comment" : "The saved data on this iPhone is for another site or item than the request said; refused.",
       "extractionState" : "extracted_with_value",

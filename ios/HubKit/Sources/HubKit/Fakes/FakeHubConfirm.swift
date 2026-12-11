@@ -32,6 +32,31 @@ extension FakeHub {
         case plain
         /// A bundle for the receiver whose `expect` names another site: the phone must refuse (`mismatch`).
         case mismatch
+        /// "Log in to example.com?" with a bundle the fake module forged: sealed to the phone's public agree key with
+        /// the right binding, but signed with a key of its own. The phone must refuse it (`open`) and warn.
+        case forged
+    }
+
+    /// The person's iPhone sealing and signing a bundle for `form` of `person` in `account` at `module`, as it does
+    /// when the person saves a form sealed to the device (`DeviceKeyring.sealBundle`); nil when it cannot. It stands
+    /// in for a login the person saved on that phone earlier.
+    public typealias PhoneSealer = @Sendable (_ bundle: DeviceBundle, _ account: String, _ person: String,
+                                              _ module: String, _ form: String) -> String?
+
+    /// Lets the fake module's `login`, `show` and `mismatch` name a bundle the person's iPhone sealed and signed
+    /// (`sealer`): only the phone holds its bundle key, so without it they have no bundle to name (`askConfirm` is
+    /// nil). `forged` never uses it.
+    public func usePhone(_ sealer: PhoneSealer?) {
+        db.push.phone = sealer
+    }
+
+    /// `usePhone` with the iPhone's own keyring and device entry: `DeviceKeyring.sealBundle`, as its forms do.
+    public func usePhone(_ keyring: DeviceKeyring, entry: PushDeviceEntry) {
+        let hub = origin.string
+        usePhone { bundle, account, person, module, form in
+            try? keyring.sealBundle(values: bundle.values, bound: bundle.bound, entry: entry, hub: hub, module: module,
+                                    account: account, person: person, form: form)
+        }
     }
 
     /// How a confirmation ended, as the fake module would get it.
@@ -146,11 +171,21 @@ extension FakeHub {
                                lines: ["To: Bella's teacher", "Subject: Field trip"], code: code,
                                requires: ConfirmRequires.device, createdAt: created,
                                expiresAt: Self.rfc3339(expires))
-        case .login, .show, .mismatch:
-            guard let device = targets.first, let keys = device.keys,
-                  let value = try? DeviceBundle(values: Self.fakeLogin, bound: Self.fakeBound)
-                    .seal(to: keys.agree, hub: origin.string, module: moduleID, account: p.account, person: pid,
-                          form: "add")
+        case .login, .show, .mismatch, .forged:
+            let made = DeviceBundle(values: Self.fakeLogin, bound: Self.fakeBound)
+            let value: String?
+            if kind == .forged {
+                // All a module or hub has: the phone's public agree key. Its own key signs.
+                value = targets.first?.keys.flatMap { keys in
+                    try? made.seal(to: keys.agree, hub: origin.string, module: moduleID, account: p.account,
+                                   person: pid, form: "add",
+                                   sign: { try P256.Signing.PrivateKey().signature(for: $0).rawRepresentation })
+                }
+            } else {
+                value = db.push.phone?(made, p.account, pid, moduleID, "add")
+            }
+            guard let value, let kid = DeviceBundle.kid(of: value),
+                  let device = targets.first(where: { $0.keys.map { ConfirmFormat.kid($0.agree) } == kid })
             else { return nil }
             targets = [device]
             var bundle = ConfirmBundleRef(form: "add", value: value)

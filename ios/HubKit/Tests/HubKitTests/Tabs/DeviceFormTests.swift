@@ -53,11 +53,11 @@ struct DeviceFormTests {
 
     @Test func theRequestCarriesTheBundleAndNeverTheDeviceField() throws {
         let r = FormRequest(values: ["site": "https://login.example.com", "login": "alice@example.com"],
-                            opener: .document("add"), bundle: "dsealed.v1.k.c")
+                            opener: .document("add"), bundle: "dsealed.v2.k.c.s")
         let object = jsonObject(try HubJSON.encoder().encode(r))
         #expect(object as NSDictionary == [
             "values": ["site": "https://login.example.com", "login": "alice@example.com"],
-            "section": "", "row": "", "action": "add", "bundle": "dsealed.v1.k.c",
+            "section": "", "row": "", "action": "add", "bundle": "dsealed.v2.k.c.s",
         ] as NSDictionary)
         for empty in [nil, ""] as [String?] {
             let plain = FormRequest(values: ["site": "https://login.example.com"], opener: .document("add"),
@@ -85,13 +85,13 @@ struct DeviceFormTests {
 
     @Test func theClientPostsTheBundle() async throws {
         let (c, log) = try PushTabsClientTests().client { _, _ in .answer(.json(200, #"{"toast":"Saved"}"#)) }
-        let bundle = "dsealed.v1.mJ0v3iO1h0Qmfq0bS7m0vA.AAAA"
+        let bundle = "dsealed.v2.mJ0v3iO1h0Qmfq0bS7m0vA.AAAA.BBBB"
         _ = try await c.submitForm(moduleID: "vault", formID: "add", language: "en", FormRequest(
             values: ["site": "https://login.example.com"], opener: .document("add"), bundle: bundle))
         let (r, body) = try #require(log.last)
         PushTabsClientTests().expectSigned(r, "POST", "/api/account/modules/vault/forms/add", write: true)
         #expect(String(decoding: body, as: UTF8.self) ==
-            #"{"action":"add","bundle":"dsealed.v1.mJ0v3iO1h0Qmfq0bS7m0vA.AAAA","row":"","section":"","values":{"site":"https://login.example.com"}}"#)
+            #"{"action":"add","bundle":"dsealed.v2.mJ0v3iO1h0Qmfq0bS7m0vA.AAAA.BBBB","row":"","section":"","values":{"site":"https://login.example.com"}}"#)
 
         let (refusing, _) = try PushTabsClientTests().client { _, _ in
             .answer(.json(403, #"{"error":"device_required","message":"only the Family Hub app on an iPhone fills this form in"}"#))
@@ -183,10 +183,13 @@ struct DeviceFormTests {
             #expect(e?.status == 400 && e?.code == .invalid, "\(leaked)")
         }
         // Not a bundle, or sealed to a key no iPhone of hers holds.
-        #expect(await post(site, "dsealed.v1.nope")?.status == 400)
+        #expect(await post(site, "dsealed.v2.nope")?.status == 400)
+        let unsigned = String(good[..<(good.lastIndex(of: ".") ?? good.endIndex)])
+        #expect(await post(site, unsigned)?.message.contains("<signature>") == true, "an unsigned bundle")
         let stranger = try DeviceBundle(values: ["password": "hunter2"], bound: site)
             .seal(to: P256.KeyAgreement.PrivateKey().publicKey.x963Representation, hub: p.hub.origin.string,
-                  module: "school", account: try await p.hub.me().account.id, person: "per_alice", form: "add")
+                  module: "school", account: try await p.hub.me().account.id, person: "per_alice", form: "add",
+                  sign: { try P256.Signing.PrivateKey().signature(for: $0).rawRepresentation })
         #expect(await post(site, stranger)?.message == "the bundle must be sealed to the key of one of your iPhones")
         // No room for the text it must bind: a bundle sealed with a short site sent with a long one.
         let long = ["site": "https://login.example.com/" + String(repeating: "a", count: 300)]

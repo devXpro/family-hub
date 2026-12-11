@@ -23,7 +23,7 @@ struct ConfirmEngineTests {
 
     func keys() async throws -> UnlockedDeviceKeys {
         let record = SoftwareDeviceKeyProvider.record(deviceID: ref.device, origin: origin, sign: try v.signKey(),
-                                                      agree: try v.agreeKey(), now: now)
+                                                      agree: try v.agreeKey(), bundle: try v.bundleKey(), now: now)
         return try await SoftwareDeviceKeyProvider(verifier: ApprovingVerifier()).unlock(record, reason: "test")
     }
 
@@ -266,6 +266,34 @@ struct ConfirmEngineTests {
         }
     }
 
+    /// SR1's M1: a bundle sealed to this phone's public agree key by someone else (a lying hub), unsigned or signed
+    /// by another key. The phone tells it apart before Face ID (`bundleSigned`), and even after it refuses it with a
+    /// signed failed/open before anything else: no receiver is pinned, nothing opens, no envelope.
+    @Test func aBundleThisPhoneDidNotSignIsRefusedBeforeAnything() async throws {
+        let bundleKey = try v.bundleKey().publicKey.x963Representation
+        #expect(engine().bundleSigned(try request(v.login.item), by: bundleKey))
+        #expect(!engine().bundleSigned(try request(v.login.item), by: try v.signKey().publicKey.x963Representation))
+        var plain = v.login.item
+        plain.bundle = nil
+        #expect(engine().bundleSigned(try request(plain), by: bundleKey), "nothing to check without a bundle")
+        #expect(v.forgedBundles.count == 6)
+        for f in v.forgedBundles {
+            for base in [v.login.item, v.show.item] {
+                var item = base
+                item.bundle?.value = f.value
+                let r = try request(item)
+                #expect(!engine().bundleSigned(r, by: bundleKey), "\(f.name)")
+                let pins = InMemoryReceiverPinStore()
+                let approval = try engine(pins).approve(r, keys: try await keys(), trust: true)
+                #expect(approval.answer.decision == .failed && approval.answer.reason == "open", "\(f.name)")
+                #expect(approval.answer.envelope == nil && approval.shown == nil && approval.answer.isSigned)
+                #expect(try pins.pins(origin: origin).isEmpty, "no receiver trusted for a forged bundle")
+                #expect(ConfirmVector.verifies(try result(item, approval.answer), item: item, hub: v.hub,
+                                               module: v.module))
+            }
+        }
+    }
+
     @Test func aDenialIsUnsignedAndCarriesNoKey() throws {
         let answer = engine().unsigned(try request(v.login.item), .denied)
         #expect(answer.decision == .denied && !answer.isSigned && answer.envelope == nil && answer.reason == "")
@@ -296,10 +324,20 @@ struct ConfirmEngineTests {
                                                         person: "per_b", form: "add"))
         #expect(DeviceBundle.kid(of: value) == record.agreeKID)
         let keys = try await keyring.unlock(record, reason: "test")
-        let opened = try DeviceBundle.open(value, agree: keys.agreePublic, hub: v.hub, module: v.module,
-                                           account: "acc_a", person: "per_b", form: "add",
-                                           with: { try keys.open($0, info: $1) })
+        let opened = try DeviceBundle.open(value, agree: keys.agreePublic, bundleKey: record.bundlePublic,
+                                           hub: v.hub, module: v.module, account: "acc_a", person: "per_b",
+                                           form: "add", with: { try keys.open($0, info: $1) })
         #expect(opened.values == ["password": "p"] && opened.bound == ["site": "s"])
+        // Signed with the record's bundle key, which no registration carries; an unsigned copy is no bundle.
+        #expect(keys.bundlePublic == record.bundlePublic)
+        try DeviceBundle.verify(value, bundleKey: record.bundlePublic, hub: v.hub, module: v.module,
+                                account: "acc_a", person: "per_b", form: "add")
+        let registered = String(decoding: try HubJSON.encoder().encode(wire), as: UTF8.self)
+        #expect(!registered.contains(ConfirmFormat.encode(record.bundlePublic)), "the bundle key is never registered")
+        #expect(!record.description.contains(ConfirmFormat.encode(record.bundleBlob)))
+        let lastDot = try #require(value.lastIndex(of: "."))
+        let unsigned = String(value[..<lastDot])
+        #expect(DeviceBundle.kid(of: unsigned) == nil)
 
         // A record of another kind is never used, and keys are forgotten on request.
         let se = DeviceKeyring(store: store, provider: SecureEnclaveKeyProvider())
@@ -326,9 +364,10 @@ struct ConfirmEngineTests {
         #expect(ConfirmFormat.decode("A+") == nil, "base64url only")
         #expect(ConfirmFormat.decode("AA") == Data([0]))
         #expect(throws: ConfirmFormatError.key) { try ConfirmFormat.decodeKey(ConfirmFormat.encode(Data(count: 65))) }
-        #expect(throws: ConfirmFormatError.format) { try DeviceBundle.parse("dsealed.v1.short.AAAA") }
+        #expect(throws: ConfirmFormatError.format) { try DeviceBundle.parse("dsealed.v2.short.AAAA.AAAA") }
         #expect(throws: ConfirmFormatError.format) {
-            try DeviceBundle.parse("dsealed.v1." + String(repeating: "A", count: 22) + "." + String(repeating: "A", count: 4000))
+            try DeviceBundle.parse("dsealed.v2." + String(repeating: "A", count: 22) + "." + String(repeating: "A", count: 4000)
+                                   + "." + String(repeating: "A", count: 86))
         }
         #expect(DeviceBundle.isKey("password") && !DeviceBundle.isKey("Password") && !DeviceBundle.isKey("_x"))
     }

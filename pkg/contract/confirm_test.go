@@ -31,7 +31,7 @@ func TestConfirmFieldsAreAdditive(t *testing.T) {
 func TestConfirmWireShape(t *testing.T) {
 	const item = `{"id":"vault:lr_7","acc":"acc_1","person":"per_1","kind":"confirm","title":"Log in",
 		"lines":["Site: https://example.com"],"code":"4821","requires":"device","created_at":"2027-01-15T08:00:00Z",
-		"expires_at":"2027-01-15T08:02:00Z","bundle":{"form":"add","value":"dsealed.v1.k.c",
+		"expires_at":"2027-01-15T08:02:00Z","bundle":{"form":"add","value":"dsealed.v2.k.c.s",
 		"expect":{"site":"https://example.com"},"receiver":{"id":"rcv_1","name":"Mac","identity":"I","key":"K",
 		"key_exp":1800000300,"key_nonce":"lr_7","key_sig":"S"},"context":"req_7"}}`
 	var it OutboxItem
@@ -44,7 +44,7 @@ func TestConfirmWireShape(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, item, string(b))
 
-	const show = `{"form":"add","value":"dsealed.v1.k.c","show":30}`
+	const show = `{"form":"add","value":"dsealed.v2.k.c.s","show":30}`
 	var sb ConfirmBundle
 	require.NoError(t, json.Unmarshal([]byte(show), &sb))
 	b, err = json.Marshal(sb)

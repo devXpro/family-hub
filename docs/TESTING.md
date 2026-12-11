@@ -82,7 +82,8 @@ Packages worth knowing:
   web app's and the app's tests; `go test ./pkg/contract/sealed -run TestFormVector -update` makes it again).
 - `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
   (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
-- `pkg/contract/confirm`: confirmations (device keys, bundles, request hashes, decisions, receiver keys, envelopes),
+- `pkg/contract/confirm`: confirmations (device keys, bundles and their signatures, forged bundles the phone refuses
+  (`TestForgedBundle`), request hashes, decisions, receiver keys, envelopes),
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
   `go test ./pkg/contract/confirm -run TestVector -update`), and `TestSwiftVector`, which opens and verifies what the
   iPhone app's HubKit sealed and signed (`pkg/contract/confirm/testdata/swift-vector.json`; written again with
@@ -229,9 +230,12 @@ module served in the test process. Bob signs up in the app (Alice, in the browse
 iPhone with device keys made in software; the form he reads names the id of his agree key (an empty list before) and
 carries no module key; the bundle the app seals to that key, with the text fields bound in, reaches the module exactly
 as sent and with no password in `values`. A bundle sealed to another key, one with no room for the text it binds, one
-over the size limit, a malformed one, the password in `values` and Alice's browser (403 `device_required`) are
-refused before the module is asked. A bundle whose bound site is not the one sent passes the hub (it cannot open one)
-and fails the phone's `expect` check. No bundle reaches a log line or the hub's database.
+over the size limit, a malformed one, an unsigned one, the password in `values` and Alice's browser (403
+`device_required`) are refused before the module is asked. A bundle whose bound site is not the one sent passes the
+hub (it cannot open one) and fails the phone's `expect` check. A forged bundle (sealed to his agree key with his
+binding, signed by a key of the attacker's) passes the hub, which checks the signature's shape only, and is refused
+by his phone's bundle key (`confirm.ErrSignature`) before anything opens. No bundle reaches a log line or the hub's
+database.
 
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the

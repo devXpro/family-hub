@@ -45,6 +45,7 @@ public enum ConfirmFormat {
         public static let deviceKeys = "fh-device-keys/v1"
         public static let receiverKey = "fh-receiver-key/v1"
         public static let deviceSeal = "fh-dsealed/v1"
+        public static let bundleSig = "fh-dsealed-sig/v1"
         public static let request = "fh-confirm/v1"
         public static let decision = "fh-confirm-decision/v1"
         public static let envelope = "fh-envelope/v1"
