@@ -26,6 +26,7 @@ const (
 	TabRuleURL          = "url"           // a URL is not https, too long or malformed
 	TabRuleEmoji        = "emoji"         // an emoji is too long or holds ASCII
 	TabRuleRefreshAfter = "refresh_after" // neither 0 nor TabRefreshMin..TabRefreshMax
+	TabRuleForm         = "form"          // an action's form is no form id, comes with a confirm, or is not declared
 )
 
 // TabError is the first rule a module's tab answer breaks. It names the rule and where, and never repeats the content:
@@ -114,6 +115,9 @@ func checkTabDocument(doc *TabDocument, prefix string) error {
 		return &TabError{Rule: TabRuleRefreshAfter, Path: prefix + "refresh_after",
 			Msg: fmt.Sprintf("must be 0 or %d..%d", TabRefreshMin, TabRefreshMax)}
 	}
+	if err := checkTabActions(doc.Actions, prefix+"actions", TabMaxDocActions); err != nil {
+		return err
+	}
 	if e := doc.Empty; e != nil {
 		if e.Title, err = tabText(e.Title, prefix+"empty.title", TabMaxText, true); err != nil {
 			return err
@@ -194,16 +198,22 @@ func checkTabRow(r *TabRow, path string, ids map[string]bool) error {
 			return err
 		}
 	}
-	if len(r.Actions) > TabMaxActions {
-		return &TabError{Rule: TabRuleCount, Path: path + ".actions",
-			Msg: fmt.Sprintf("at most %d actions, got %d", TabMaxActions, len(r.Actions))}
+	return checkTabActions(r.Actions, path+".actions", TabMaxActions)
+}
+
+// checkTabActions checks the actions of a row or of the document (at most limit) and cleans their texts. path names
+// the list, e.g. "sections[0].rows[1].actions".
+func checkTabActions(list []TabAction, path string, limit int) error {
+	if len(list) > limit {
+		return &TabError{Rule: TabRuleCount, Path: path, Msg: fmt.Sprintf("at most %d actions, got %d", limit, len(list))}
 	}
-	actions := make(map[string]bool, len(r.Actions))
-	for k := range r.Actions {
-		a, apath := &r.Actions[k], fmt.Sprintf("%s.actions[%d]", path, k)
-		if err := tabID(a.ID, apath+".id", actions); err != nil {
+	ids := make(map[string]bool, len(list))
+	for k := range list {
+		a, apath := &list[k], fmt.Sprintf("%s[%d]", path, k)
+		if err := tabID(a.ID, apath+".id", ids); err != nil {
 			return err
 		}
+		var err error
 		if a.Title, err = tabText(a.Title, apath+".title", TabMaxActionTitle, true); err != nil {
 			return err
 		}
@@ -215,8 +225,53 @@ func checkTabRow(r *TabRow, path string, ids map[string]bool) error {
 		default:
 			return &TabError{Rule: TabRuleStyle, Path: apath + ".style", Msg: "not one of the styles of the contract"}
 		}
+		switch {
+		case a.Form == "":
+		case !reKey.MatchString(a.Form):
+			return &TabError{Rule: TabRuleForm, Path: apath + ".form", Msg: "must match " + reKey.String()}
+		case a.Confirm != "":
+			return &TabError{Rule: TabRuleForm, Path: apath + ".confirm", Msg: "an action that opens a form asks nothing first"}
+		}
 	}
 	return nil
+}
+
+// CheckTabForms checks that every action of doc that opens a form (TabAction.Form) names one of forms, the
+// manifest's Forms; ParseTabDocument and ParseTabActionResult check only the shape of the name. The hub calls it
+// after them, with the manifest of the module that answered. The error is a *TabError of TabRuleForm.
+func CheckTabForms(doc TabDocument, forms map[string]Form) error {
+	check := func(list []TabAction, path string) error {
+		for k, a := range list {
+			if _, ok := forms[a.Form]; a.Form != "" && !ok {
+				return &TabError{Rule: TabRuleForm, Path: fmt.Sprintf("%s[%d].form", path, k),
+					Msg: "names a form the manifest does not declare"}
+			}
+		}
+		return nil
+	}
+	if err := check(doc.Actions, "actions"); err != nil {
+		return err
+	}
+	for i, s := range doc.Sections {
+		for j, r := range s.Rows {
+			if err := check(r.Actions, fmt.Sprintf("sections[%d].rows[%d].actions", i, j)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ValidTabActionRequest reports whether req has the shape the hub passes on to POST /hub/v1/tab/action: Action is an
+// id, and Section and Row are both ids (an action of a row) or both empty (an action of the whole document).
+func ValidTabActionRequest(req TabActionRequest) bool {
+	if !ValidTabID(req.Action) {
+		return false
+	}
+	if req.Section == "" && req.Row == "" {
+		return true
+	}
+	return ValidTabID(req.Section) && ValidTabID(req.Row)
 }
 
 // tabID checks an id against the contract's pattern and records it in seen, which holds the ids of its scope.

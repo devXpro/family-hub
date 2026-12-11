@@ -1,0 +1,21 @@
+{
+  "comment": "contract.AutocompleteTokens (pkg/contract/form.go): the autofill hints a setup or form field may carry (SetupField.autocomplete). The web app sets the token as the input's autocomplete as it is; the iPhone app sets the UITextContentType named here (the Swift static member). A test of pkg/contract checks this file against the Go map.",
+  "tokens": {
+    "address-level2": "addressCity",
+    "bday": "birthdate",
+    "country-name": "countryName",
+    "current-password": "password",
+    "email": "emailAddress",
+    "family-name": "familyName",
+    "given-name": "givenName",
+    "name": "name",
+    "new-password": "newPassword",
+    "one-time-code": "oneTimeCode",
+    "organization": "organizationName",
+    "postal-code": "postalCode",
+    "street-address": "fullStreetAddress",
+    "tel": "telephoneNumber",
+    "url": "URL",
+    "username": "username"
+  }
+}

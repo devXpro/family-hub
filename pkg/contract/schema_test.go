@@ -20,8 +20,21 @@ func TestSchemaMatchesManifest(t *testing.T) {
 	var schema map[string]any
 	require.NoError(t, json.Unmarshal(data, &schema))
 
+	defs, _ := schema["$defs"].(map[string]any)
+	// resolve follows a "$ref" to "#/$defs/<name>" (its siblings only narrow it, and name no other field).
+	resolve := func(node map[string]any) map[string]any {
+		if ref, ok := node["$ref"].(string); ok {
+			name, found := strings.CutPrefix(ref, "#/$defs/")
+			require.True(t, found, "a $ref outside $defs: %s", ref)
+			node, _ = defs[name].(map[string]any)
+			require.NotNil(t, node, "no $defs entry %s", name)
+		}
+		return node
+	}
+
 	var walk func(path string, node map[string]any, typ reflect.Type)
 	walk = func(path string, node map[string]any, typ reflect.Type) {
+		node = resolve(node)
 		for typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
 			switch typ.Kind() {
 			case reflect.Slice:
@@ -36,6 +49,7 @@ func TestSchemaMatchesManifest(t *testing.T) {
 				node, _ = node["additionalProperties"].(map[string]any)
 			}
 			require.NotNil(t, node, path)
+			node = resolve(node)
 			typ = typ.Elem()
 		}
 		if typ.Kind() != reflect.Struct {

@@ -99,6 +99,7 @@ func Validate(m Manifest) []Problem {
 	validateLimits(&ps, m.Limits)
 	validateNotify(&ps, m.Notify)
 	validateTab(&ps, m.Tab)
+	validateForms(&ps, m)
 	return ps.list
 }
 
@@ -229,6 +230,7 @@ func validateSetup(ps *problems, m Manifest) {
 		if strings.TrimSpace(f.Label["en"]) == "" {
 			ps.add("setup.label", field+".label", "must have an \"en\" entry")
 		}
+		validateAutocomplete(ps, "setup.autocomplete", field+".autocomplete", f)
 		switch {
 		case len(m.SetupSteps) == 0 && f.Step != "":
 			ps.add("setup.step", field+".step", "names a step, but the manifest declares no setup_steps")

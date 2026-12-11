@@ -279,6 +279,10 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
   label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
   plaintext leaves the React state as the form is sent, whatever the outcome. On `key_expired` the app reads the setup
   again and asks the person to send the form once more.
+- **Autofill hints** (a field's `autocomplete`, CONTRACT.md "Autofill hints"; each field of the answer carries it when
+  the manifest has one): the input gets that token as its `autocomplete`, in place of the `off` and the opt-outs
+  above, so a password manager offers the person's saved login for the module's service. A field without one stays
+  as described.
 - **Reset** ("Reset setup" for a family's setup, "Sign out" for a personal one), for
   a configured module: after a confirmation sheet, a PUT with every setup key `""`. A personal setup forgets only the
   viewer. The words differ from the card's "Disconnect", which disconnects an assistant.
@@ -414,6 +418,31 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
 - an action is `POST …/tab/action?lang=` with `{section, row, action}`. 200: the document of the answer replaces the old
   one (without one, the page reads the tab again) and `toast` is shown; 422 `action_refused`: the module's own sentence
   as a warning toast; any other error: the hub's words (`error.<code>`), and a 403 or 404 reads the tab again.
+- the document's own `actions` (at most 2) are buttons in the page's header, after the large title; one is posted
+  like a row's with `{"section":"","row":"","action":"<id>"}`;
+- an action with `form` (CONTRACT.md "Forms") opens that form in a sheet instead of being posted (below).
+
+**Forms** (the routes the web app and the iPhone app call; the app with its `Authorization: Session` header):
+
+- `GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>` (the action that opened
+  the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
+  the manifest's form merged with the module's state, every text per language as in the manifest:
+  `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","autocomplete"?,
+  "value"?}],"key":{…}?,"notice"?}`. `value` is the module's prefill of a `text` field; `key` is there while the form
+  has a sealed field. It shares the tab's read limit (60 a minute, burst 20).
+- `POST /api/account/modules/{id}/forms/{form}?lang=<tag>` with `{"values":{…},"section","row","action"}`: sealed
+  values sealed in the page with the form label (`seal(key, value, {module, account, person, form, field})`), never
+  a plaintext. 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.
+- Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, bad ids), 403 `module_off`,
+  404 `not_found` (no such module for the family, no tab, no such form), 422 `form_refused`
+  `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
+  `code` `key_expired`: read the form again for a new key, keep the text fields, empty the sealed ones), 429
+  `rate_limited`, 502 `upstream`. The POST runs the CSRF checks and the per-person write limit, as an action does.
+  The hub logs and audits no value.
+- The sheet: the form's title, its description, the fields as the setup form draws them with their `autocomplete`
+  (an input's `autocomplete` attribute; on the iPhone its `UITextContentType`), the `notice` above them, and the
+  submit button (`submit`, else "Save"), disabled while a required field is empty. A field of an unknown `type`, or
+  with a `seal` other than `module`, makes the sheet say "Update the app" and send nothing.
 
 The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
 the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has
