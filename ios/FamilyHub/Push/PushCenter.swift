@@ -47,6 +47,11 @@ struct PushParts {
     var defaults: UserDefaults
     /// Opens an alert's link (`UIApplication.open`).
     var openURL: @MainActor (URL) -> Void
+    /// The device keys of confirmations: the Secure Enclave on an iPhone (docs/PUSH.md, "Device keys").
+    var keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),
+                                provider: DeviceKeyProviders.platform(verifier: DeviceOwnerVerifier()))
+    /// The receivers the person trusted (TOFU), per hub and module.
+    var pins: any ReceiverPinStore = InMemoryReceiverPinStore()
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
@@ -86,6 +91,8 @@ final class PushCenter {
 
     @ObservationIgnored let registrar: PushRegistrar
     @ObservationIgnored let coordinator: CallCoordinator
+    /// Confirmations: the sheet, the pending banner, the device keys and the trusted receivers.
+    let confirms: ConfirmCenter
     @ObservationIgnored let parts: PushParts
     /// The paired watch's pushes, registered by this iPhone (nil without a watch line).
     @ObservationIgnored private(set) var watch: WatchBridge?
@@ -99,9 +106,12 @@ final class PushCenter {
         decision = Decision(rawValue: parts.defaults.string(forKey: Self.decisionKey) ?? "")
         offHubs = Set(parts.defaults.stringArray(forKey: Self.offKey) ?? [])
         let system = parts.system
+        let keyring = parts.keyring
         registrar = PushRegistrar(store: parts.store, publicAPI: parts.publicAPI, environment: parts.environment,
                                   tokens: { [weak system] in (system?.voipToken, system?.alertToken) },
-                                  retryDelays: parts.retryDelays, defaults: parts.defaults)
+                                  retryDelays: parts.retryDelays, defaults: parts.defaults,
+                                  keys: { keyring.record(for: $0)?.wire })
+        confirms = ConfirmCenter(parts: parts)
         let store = parts.store
         coordinator = CallCoordinator(system: system,
                                       open: { try PushOpener(store: store, bundle: PushConfig.appBundle).open($0) },
@@ -139,6 +149,9 @@ final class PushCenter {
     /// register it there again on its own.
     func turnOff(_ origin: HubOrigin) async {
         setOff(origin, true)
+        for entry in ((try? parts.store.allEntries()) ?? []) where entry.origin == origin && entry.platform == .ios {
+            parts.keyring.forget(deviceID: entry.deviceID)
+        }
         await registrar.unregister(origin: origin, api: nil)
         watch?.sync()
     }
@@ -210,7 +223,7 @@ final class PushCenter {
             else { continue }
             let api = model.env.connector.client(for: document, origin: saved.origin, personID: saved.personID)
             registrar.register(.init(origin: saved.origin, personID: saved.personID, api: api,
-                                     watchAlerts: document.watchAlerts))
+                                     watchAlerts: document.watchAlerts, confirm: document.confirm))
         }
         watch?.sync()
     }
@@ -218,6 +231,11 @@ final class PushCenter {
     /// Signing out of a hub, or removing it: its devices (the watch's too) are deleted there, and forgotten here; the
     /// watch is told to forget its entry.
     func forget(_ origin: HubOrigin, api: (any HubAPI)?) async {
+        // The device keys and trusted receivers of the hub go with its devices.
+        for entry in ((try? parts.store.allEntries()) ?? []) where entry.origin == origin {
+            parts.keyring.forget(deviceID: entry.deviceID)
+        }
+        parts.pins.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()
     }
@@ -228,9 +246,10 @@ final class PushCenter {
         return (try? parts.store.entry(origin: hub.origin, personID: me.person.id, platform: .ios)) ?? nil
     }
 
-    private func target(_ hub: ActiveHub) -> PushRegistrar.Target? {
+    func target(_ hub: ActiveHub) -> PushRegistrar.Target? {
         guard let api = hub.api, let me = hub.me else { return nil }
-        return .init(origin: hub.origin, personID: me.person.id, api: api, watchAlerts: hub.document?.watchAlerts == true)
+        return .init(origin: hub.origin, personID: me.person.id, api: api, watchAlerts: hub.document?.watchAlerts == true,
+                     confirm: hub.document?.confirm == true)
     }
 
     // MARK: Taps
@@ -257,6 +276,11 @@ final class PushCenter {
         let now = parts.now()
         guard parts.seenTaps.markFirst(opened.seenKey, until: now.addingTimeInterval(PushSeen.alertWindow), now: now)
         else { return }
+        // A confirmation opens its sheet, on whichever hub it came from: its public routes need no session.
+        if let confirm = opened.confirm {
+            confirms.open(confirm)
+            return
+        }
         if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",
            let host = LinkHost.ascii(url) {
             if LinkHost.isOrigin(url, opened.origin) {

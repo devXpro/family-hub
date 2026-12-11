@@ -33,6 +33,16 @@ struct AlertContent: Equatable {
             return
         }
         let sender = p.moduleName ?? p.module
+        if p.kind == .confirm {
+            // A confirmation (docs/PUSH.md, "Confirmations"): its title, the hub's name of the module as the sender,
+            // and the app's own words with the code; time-sensitive. Its lines and bundle are never in the push.
+            title = p.title ?? sender ?? words.appName
+            subtitle = p.title == nil ? "" : sender ?? words.appName
+            body = words.confirmBody(p.code ?? "")
+            thread = p.module ?? ""
+            timeSensitive = true
+            return
+        }
         body = [p.subtitle, p.body].compactMap { $0 }.joined(separator: "\n")
         thread = p.module ?? ""
         if let title = p.title {
@@ -82,6 +92,13 @@ struct AlertWords: Equatable {
     var appName = "Family Hub"
     var testTitle: String
     var testBody: String
+    /// A confirmation's body, a format with the code (`%@`): "Code 4821. Tap to review."
+    var confirmFormat = "Code %@. Tap to review."
+
+    /// A confirmation's body with its code.
+    func confirmBody(_ code: String) -> String {
+        String(format: confirmFormat, code)
+    }
 
     /// The words in the person's language, from the app's bundle.
     static func fromApp() -> AlertWords {
@@ -93,7 +110,10 @@ struct AlertWords: Equatable {
             testBody: String(localized: "push.test.alert.body",
                              defaultValue: "Notifications from your family's services reach this iPhone.",
                              table: "Push", bundle: bundle,
-                             comment: "Text of the test notification: it proves notifications arrive."))
+                             comment: "Text of the test notification: it proves notifications arrive."),
+            // A format read as it is (`%@` is the code); its entry in Confirm.xcstrings is kept by hand.
+            confirmFormat: bundle.localizedString(forKey: "push.confirm.body", value: "Code %@. Tap to review.",
+                                                  table: "Confirm"))
     }
 
     /// The watch app's words, from the watch app's bundle: its test alert says "this Apple Watch".

@@ -33,6 +33,7 @@ next.
 |---|---|
 | `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
 | `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `Confirm/` | Confirmations ([Confirmations](#confirmations)): `ConfirmCenter` (the sheet, the banner's list, the device keys, the trusted receivers), `ConfirmSheetModel` and `ConfirmSheet`, `ConfirmViews` (the banner, the settings section, «Trusted receivers»); its words are the `Confirm` table |
 | `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `WatchBridge` (the watch's registration, the iPhone's side), `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` (shared with the extension); the call core and `PushRegistrar` are in `Shared/` |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
 | `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
@@ -292,6 +293,51 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   `Documents/fake-alert.apns` for `xcrun simctl push <udid> com.devxpro.familyhub <file>`. A simulator build without a
   development profile has no `aps-environment`, so the system shows the fallback words without running the extension:
   the extension's opening is covered by the unit tests (`AlertContentTests`), and the rest waits for a device.
+
+## Confirmations
+
+A module that declares `notify: [confirm]` asks the person to approve something on this iPhone (docs/CONTRACT.md
+"Confirmations", docs/PUSH.md "Device keys" and "Confirmations"). The app's code is in `FamilyHub/Confirm/`; the
+formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested on the Mac).
+
+- **Device keys** (`DeviceKeyring`): per hub and device entry, a P-256 signing key and a P-256 key agreement key in the
+  Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and `WhenUnlockedThisDeviceOnly`; their wrapped
+  blobs and public parts are a record in the Keychain of this device only (`KeychainDeviceKeyStore`, service
+  `com.devxpro.familyhub.device-keys`). «Notifications and calls» → «Confirmations» → «Confirm on This iPhone» makes
+  them and their proof with one Face ID; `PushRegistrar` then sends them as `keys` with every put of this iPhone's
+  entry to a hub whose discovery says `confirm` (an older hub would ignore them). The section shows the signing key's
+  fingerprint and «Make New Keys» (rotation: new keys replace both; bundles sealed to the old ones are lost). Keys the
+  Secure Enclave no longer accepts (Face ID enrolled again) are forgotten and the sheet says how to turn them on again.
+  Signing out of a hub or removing this iPhone there forgets its keys and its pins.
+- **Simulators have no Secure Enclave.** `DeviceKeyProviders.platform` is the one place that picks the provider: the
+  Secure Enclave, except in a DEBUG build on a simulator, where `SoftwareDeviceKeyProvider` stands in. That type is
+  compiled only `#if DEBUG`, so a release build cannot make or use a software key, and a record names the kind that
+  made it (`se` or `software`), so the Secure Enclave provider never uses a software record. Fake hubs and the tests
+  use software keys behind a Face ID that says yes. The Secure Enclave and Face ID need a real iPhone.
+- **The push** (kind `confirm`): the Notification Service Extension shows its title, the hub's `module_name` as the
+  sender and "Code 4821. Tap to review." (`push.confirm.body`), time-sensitive. A tap (`PushCenter.openNotification`)
+  opens the sheet on whichever saved hub it came from: the public routes need no session.
+- **The sheet** (`ConfirmSheetModel`, `ConfirmSheet`): fetched with the device's capability and checked against the
+  push (hub, id, module); the hub's name of the module, the module's title and lines as plain text, the code large, a
+  countdown; `expect` values; the receiver with its fingerprint and whether it is trusted. «Approve» asks one Face ID
+  (`LAContext` evaluated once for both keys); a receiver seen for the first time first gets the step «Trust X?» with
+  its fingerprint (declined: `denied`/`untrusted`). A receiver pinned with another identity key, or whose short-lived
+  key fails, is refused at once, unsigned, and the sheet warns. After Face ID `ConfirmEngine` opens the bundle, checks
+  `expect`, seals the signed envelope for the receiver (or, for `show`, shows the values for the item's seconds behind
+  `privacySensitive`, hidden as soon as the app leaves the screen, and sends nothing but the decision), signs the
+  decision and sends it, retried on 408, 429, 5xx and network errors until `expires_at` + 15 s; a 409 shows what was
+  decided elsewhere. «Deny» sends an unsigned denial, no Face ID. An undecided sheet that is closed sends nothing.
+- **Pending banner** (`ConfirmBanner`, over the tabs): the active hub's `GET /api/me/confirms`, read when the tabs
+  show, every 20 s in front, when the hub answers again and after a sheet closes; a tap opens the newest through
+  `GET /api/me/confirms/{id}?device=` (with this iPhone's capability). A request not sent to this iPhone can only be
+  denied there, through the session.
+- **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
+  module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
+  per service with «Forget».
+- **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
+  fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it.
+- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|banner` (keys made, the fake module asks, the
+  sheet opens; `banner` waits in the banner), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
 
 ## The watch
 

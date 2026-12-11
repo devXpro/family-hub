@@ -1,0 +1,346 @@
+import Foundation
+import HubKit
+import Observation
+
+/// One confirmation on screen (docs/PUSH.md, "Confirmations", "On the phone"): fetched and checked against its push,
+/// shown with its receiver's standing; «Approve» asks one Face ID (after the trust step for a new receiver), then
+/// opens, checks, re-seals or shows, signs and sends; «Deny» sends an unsigned denial. A receiver whose pinned key
+/// changed, or whose short-lived key fails, is refused at once, unsigned, and the person is told.
+@Observable
+@MainActor
+final class ConfirmSheetModel: Identifiable {
+    /// How it ended.
+    enum Outcome: Equatable {
+        /// Approved, nothing re-sealed (a plain confirmation).
+        case approved
+        /// Approved and sealed for the receiver of this name.
+        case sent(String)
+        /// Approved; the values were shown and are gone.
+        case shown
+        case denied
+        /// Refused by this iPhone (signed when Face ID was done, else not).
+        case failed(ConfirmReason)
+        /// Another device or the web app decided first: its state.
+        case decided(String)
+        case expired
+        /// Settled before it opened here: its state.
+        case settled(String)
+    }
+
+    enum Problem: Equatable {
+        /// The document did not load, or is not the push's.
+        case loadFailed
+        /// The hub did not take the answer (after the retries).
+        case sendFailed
+        /// The keys no longer work (Face ID enrolled again): they were forgotten.
+        case keysGone
+    }
+
+    enum Phase: Equatable {
+        case loading
+        /// The request, «Approve» and «Deny».
+        case ready
+        /// A new receiver: «Trust and Approve» or «Don't Trust».
+        case trusting
+        /// Face ID, sealing, sending.
+        case working
+        /// The opened values, until then.
+        case showing(until: Date)
+        case done(Outcome)
+        case problem(Problem)
+    }
+
+    /// One shown value: the field's key (a form's own label once forms come with the module's labels) and its value.
+    struct Shown: Identifiable, Equatable {
+        let key: String
+        let value: String
+        var id: String { key }
+    }
+
+    let id = UUID()
+    let ref: PushConfirmRef
+    private(set) var phase: Phase = .loading
+    private(set) var request: ConfirmRequest?
+    private(set) var status: ReceiverStatus = .none
+    private(set) var shown: [Shown] = []
+
+    @ObservationIgnored private let api: any PushPublicAPI
+    @ObservationIgnored private let keyring: DeviceKeyring
+    @ObservationIgnored private let record: DeviceKeyRecord?
+    @ObservationIgnored let engine: ConfirmEngine
+    @ObservationIgnored private let retry: CallRetry
+    @ObservationIgnored private let showSleep: @Sendable (Duration) async -> Void
+    /// The session's denial, for a request that was not sent to this iPhone (from the banner): the only answer then.
+    @ObservationIgnored private let sessionDeny: (@MainActor () async throws -> Void)?
+    @ObservationIgnored private let onDecided: @MainActor () -> Void
+    @ObservationIgnored private var showTask: Task<Void, Never>?
+
+    init(ref: PushConfirmRef, api: any PushPublicAPI, keyring: DeviceKeyring, record: DeviceKeyRecord?,
+         engine: ConfirmEngine, retry: CallRetry, showSleep: @escaping @Sendable (Duration) async -> Void,
+         sessionDeny: (@MainActor () async throws -> Void)?, onDecided: @escaping @MainActor () -> Void) {
+        self.ref = ref
+        self.api = api
+        self.keyring = keyring
+        self.record = record
+        self.engine = engine
+        self.retry = retry
+        self.showSleep = showSleep
+        self.sessionDeny = sessionDeny
+        self.onDecided = onDecided
+    }
+
+    // MARK: What the sheet shows
+
+    /// This iPhone may approve: it holds the keys of the device the request was sent to, with its capability.
+    var canApprove: Bool { record != nil && sessionDeny == nil && !ref.cap.isEmpty }
+
+    /// Why this iPhone can only deny.
+    enum DenyOnly: Equatable {
+        /// No confirmation keys for this hub on this iPhone.
+        case noKeys
+        /// Opened from the banner, and not sent to this iPhone.
+        case otherDevice
+    }
+
+    /// Why this iPhone can only deny, if it can.
+    var denyOnly: DenyOnly? {
+        guard request != nil, !canApprove else { return nil }
+        return sessionDeny != nil ? .otherDevice : .noKeys
+    }
+
+    /// The person is deciding (or watching the values): a newer push does not replace the sheet.
+    var isDeciding: Bool {
+        switch phase {
+        case .ready, .trusting, .working, .showing: true
+        default: false
+        }
+    }
+
+    /// The time left at `now`, never below zero.
+    func remaining(at now: Date) -> TimeInterval {
+        max(0, (request?.expires ?? now).timeIntervalSince(now))
+    }
+
+    // MARK: Loading
+
+    func load() async {
+        phase = .loading
+        do {
+            loaded(try await api.confirmation(ref))
+        } catch {
+            failed(error)
+        }
+    }
+
+    /// Step 1 on a fetched document; a receiver whose key changed or does not check is refused at once.
+    func loaded(_ document: ConfirmDocument) {
+        let r: ConfirmRequest
+        do {
+            r = try ConfirmRequest.make(document, ref: ref)
+        } catch .settled(let state) {
+            phase = .done(.settled(state))
+            return
+        } catch {
+            phase = .problem(.loadFailed)
+            return
+        }
+        request = r
+        status = engine.status(r)
+        guard engine.now() < r.expires else {
+            phase = .done(.expired)
+            return
+        }
+        phase = .ready
+        guard canApprove else { return }
+        switch status {
+        case .changed:
+            Task { await refuse(.receiverChanged) }
+        case .badKey:
+            Task { await refuse(.receiverKey) }
+        default:
+            break
+        }
+    }
+
+    func failed(_ error: any Error) {
+        phase = .problem(.loadFailed)
+    }
+
+    /// A refusal this iPhone makes without Face ID: unsigned, final.
+    private func refuse(_ reason: ConfirmReason) async {
+        guard let r = request else { return }
+        phase = .working
+        if await send(engine.unsigned(r, .failed, reason: reason)) { finish(.failed(reason)) }
+    }
+
+    // MARK: Deciding
+
+    /// «Approve»: the trust step first for a new receiver, else Face ID.
+    func approve() async {
+        guard phase == .ready, canApprove else { return }
+        guard !expireIfDue() else { return }
+        if case .new = status {
+            phase = .trusting
+            return
+        }
+        await run(trust: false)
+    }
+
+    /// «Trust and Approve» of the trust step.
+    func trust() async {
+        guard phase == .trusting else { return }
+        guard !expireIfDue() else { return }
+        await run(trust: true)
+    }
+
+    /// «Don't Trust»: denied, `untrusted`, unsigned.
+    func distrust() async {
+        guard phase == .trusting, let r = request else { return }
+        phase = .working
+        if await send(engine.unsigned(r, .denied, reason: .untrusted)) { finish(.denied) }
+    }
+
+    /// «Deny»: an unsigned denial, no Face ID; through the session when this iPhone holds no capability for it.
+    func deny() async {
+        guard phase == .ready || phase == .trusting, let r = request else { return }
+        phase = .working
+        if let sessionDeny {
+            do {
+                try await sessionDeny()
+                finish(.denied)
+            } catch let e as HubError where e.status == 409 {
+                finish(.decided(e.details["state"]?.stringValue ?? ""))
+            } catch let e as HubError where e.status == 410 {
+                finish(.expired)
+            } catch {
+                phase = .problem(.sendFailed)
+            }
+            return
+        }
+        if await send(engine.unsigned(r, .denied)) { finish(.denied) }
+    }
+
+    /// One Face ID, then the engine's steps, then the answer.
+    private func run(trust: Bool) async {
+        guard let r = request, let record else { return }
+        let back = phase
+        phase = .working
+        let keys: UnlockedDeviceKeys
+        do {
+            keys = try await keyring.unlock(record, reason: String(localized: L.Confirm.faceIDReason(r.item.title)))
+        } catch .invalidated {
+            keysGone(record)
+            return
+        } catch {
+            // Cancelled or not recognised: nothing was sent; the person may try again.
+            phase = back
+            return
+        }
+        guard !expireIfDue(from: .working) else { return }
+        let approval: ConfirmApproval
+        do {
+            approval = try engine.approve(r, keys: keys, trust: trust)
+        } catch {
+            keysGone(record)
+            return
+        }
+        guard await send(approval.answer) else { return }
+        let answer = approval.answer
+        switch answer.decision {
+        case .approved:
+            if let bundle = approval.shown, let seconds = r.showSeconds {
+                show(bundle, seconds: seconds)
+            } else if let receiver = r.receiver {
+                finish(.sent(receiver.name))
+            } else {
+                finish(.approved)
+            }
+        case .denied:
+            finish(.denied)
+        case .failed:
+            finish(.failed(ConfirmReason(rawValue: answer.reason) ?? .open))
+        }
+    }
+
+    private func keysGone(_ record: DeviceKeyRecord) {
+        keyring.forget(deviceID: record.deviceID)
+        phase = .problem(.keysGone)
+    }
+
+    /// Sends an answer; answers whether the hub took it (a 409 or 410 ends the sheet with what it says).
+    private func send(_ answer: ConfirmAnswerBody) async -> Bool {
+        guard let r = request else { return false }
+        do {
+            switch try await ConfirmEngine.send(answer, for: r, api: api, retry: retry) {
+            case .taken:
+                return true
+            case .decided(let state):
+                finish(.decided(state))
+            case .expired:
+                finish(.expired)
+            }
+        } catch {
+            phase = .problem(.sendFailed)
+        }
+        return false
+    }
+
+    private func finish(_ outcome: Outcome) {
+        phase = .done(outcome)
+        onDecided()
+    }
+
+    // MARK: Time
+
+    /// The countdown reached zero: an undecided request ends `expired` (nothing is sent: the hub ends it itself).
+    func tick() {
+        _ = expireIfDue()
+    }
+
+    @discardableResult
+    private func expireIfDue(from: Phase? = nil) -> Bool {
+        guard let r = request, engine.now() >= r.expires else { return false }
+        switch from ?? phase {
+        case .ready, .trusting, .working:
+            phase = .done(.expired)
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: Show
+
+    /// The opened values on screen for `seconds`, then forgotten.
+    private func show(_ bundle: DeviceBundle, seconds: Int) {
+        shown = ConfirmFormat.sortedKeysForDisplay(bundle.values).map { Shown(key: $0, value: bundle.values[$0] ?? "") }
+            + ConfirmFormat.sortedKeysForDisplay(bundle.bound).map { Shown(key: $0, value: bundle.bound[$0] ?? "") }
+        phase = .showing(until: engine.now().addingTimeInterval(TimeInterval(seconds)))
+        onDecided()
+        let sleep = showSleep
+        showTask = Task { [weak self] in
+            await sleep(.seconds(seconds))
+            self?.hideShown()
+        }
+    }
+
+    /// «Hide», the time is up, the app left the screen or the sheet closed: the values are forgotten.
+    func hideShown() {
+        showTask?.cancel()
+        showTask = nil
+        shown = []
+        if case .showing = phase { phase = .done(.shown) }
+    }
+
+    /// The sheet went away: nothing undecided is answered (the banner opens it again); shown values are forgotten.
+    func dismissed() {
+        hideShown()
+    }
+}
+
+extension ConfirmFormat {
+    /// Keys in the order they show: byte order, as everywhere else.
+    static func sortedKeysForDisplay(_ map: [String: String]) -> [String] {
+        map.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    }
+}

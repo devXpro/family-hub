@@ -101,16 +101,19 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     /// The hub keeps a per-person pin for each module tab (`GET /api/me/tabs`, `PUT /api/me/tabs/{module}`) and the
     /// tab bar shows the pinned ones only. A missing key is false: an older hub, whose app shows every module's tab.
     public var tabPins: Bool
+    /// The hub takes device keys and sends confirmations (docs/PUSH.md, "Device keys", "Confirmations"). A missing
+    /// key is false: an older hub silently ignores `keys`, so the app sends them only when this says so.
+    public var confirm: Bool
 
     enum CodingKeys: String, CodingKey {
-        case name, version, gatekeeper, app, push
+        case name, version, gatekeeper, app, push, confirm
         case apiLevel = "api_level"
         case watchAlerts = "watch_alerts"
         case tabPins = "tab_pins"
     }
 
     public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
-                push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false) {
+                push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false, confirm: Bool = false) {
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
@@ -119,6 +122,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         self.push = push
         self.watchAlerts = watchAlerts
         self.tabPins = tabPins
+        self.confirm = confirm
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,6 +135,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         push = try c.decodeIfPresent(Bool.self, forKey: .push) ?? false
         watchAlerts = try c.decodeIfPresent(Bool.self, forKey: .watchAlerts) ?? false
         tabPins = try c.decodeIfPresent(Bool.self, forKey: .tabPins) ?? false
+        confirm = try c.decodeIfPresent(Bool.self, forKey: .confirm) ?? false
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.

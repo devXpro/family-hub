@@ -1,0 +1,343 @@
+import Foundation
+
+// The words of confirmations: the sheet, the trust step, the pending banner, the section on «Notifications and calls»
+// and «Trusted receivers». The table is `Confirm.xcstrings`; the notification's body (`push.confirm.body`) is read
+// there by `AlertWords`, also from the Notification Service Extension.
+
+extension L {
+    /// Confirmations (table `Confirm`).
+    enum Confirm {
+        // MARK: The sheet
+
+        static var title: LocalizedStringResource {
+            .init("confirm.title", defaultValue: "Confirmation", table: "Confirm",
+                  comment: "Navigation title of the confirmation sheet: a family service asks the person to approve something.")
+        }
+
+        static func from(_ module: String) -> LocalizedStringResource {
+            .init("confirm.from", defaultValue: "Request from \(module)", table: "Confirm",
+                  comment: "Small line above a confirmation's title: which service asks. Placeholder: the service's name as the hub knows it, e.g. \"Vault\".")
+        }
+
+        static var code: LocalizedStringResource {
+            .init("confirm.code", defaultValue: "Code", table: "Confirm",
+                  comment: "Label above a short code shown large on the confirmation sheet, e.g. 4821.")
+        }
+
+        static var codeHint: LocalizedStringResource {
+            .init("confirm.code.hint", defaultValue: "Check that it's the code you were shown where you asked.",
+                  table: "Confirm",
+                  comment: "Under the large code on the confirmation sheet: the person compares it with the code their assistant showed them.")
+        }
+
+        static func expiresIn(_ time: String) -> LocalizedStringResource {
+            .init("confirm.expires", defaultValue: "Expires in \(time)", table: "Confirm",
+                  comment: "Countdown on the confirmation sheet. Placeholder: minutes and seconds such as \"1:42\".")
+        }
+
+        static var expired: LocalizedStringResource {
+            .init("confirm.expired", defaultValue: "This request has expired.", table: "Confirm",
+                  comment: "The confirmation's time is up: it can no longer be approved.")
+        }
+
+        static var approve: LocalizedStringResource {
+            .init("confirm.approve", defaultValue: "Approve", table: "Confirm",
+                  comment: "Main button of the confirmation sheet: approve with Face ID. Short.")
+        }
+
+        static var deny: LocalizedStringResource {
+            .init("confirm.deny", defaultValue: "Deny", table: "Confirm",
+                  comment: "Button of the confirmation sheet: refuse the request. Short.")
+        }
+
+        static var close: LocalizedStringResource {
+            .init("confirm.close", defaultValue: "Close", table: "Confirm",
+                  comment: "Button that closes the confirmation sheet once it is decided. Short.")
+        }
+
+        static var receiver: LocalizedStringResource {
+            .init("confirm.receiver", defaultValue: "Sent to", table: "Confirm",
+                  comment: "Section header on the confirmation sheet: the device or program that will receive the approved data, e.g. \"Mac (Paseo)\".")
+        }
+
+        static var fingerprint: LocalizedStringResource {
+            .init("confirm.fingerprint", defaultValue: "Fingerprint", table: "Confirm",
+                  comment: "Label of a key's fingerprint: 16 letters and digits in four groups that the person compares, e.g. YWKM KTLR HZN7 PWC2.")
+        }
+
+        static var receiverNew: LocalizedStringResource {
+            .init("confirm.receiver.new", defaultValue: "New: you'll be asked to trust it first.", table: "Confirm",
+                  comment: "Under a receiver on the confirmation sheet when this iPhone has never trusted it.")
+        }
+
+        static func receiverPinned(_ date: String) -> LocalizedStringResource {
+            .init("confirm.receiver.pinned", defaultValue: "Trusted since \(date)", table: "Confirm",
+                  comment: "Under a receiver on the confirmation sheet. Placeholder: a date such as \"12 Dec 2026\".")
+        }
+
+        static var changedTitle: LocalizedStringResource {
+            .init("confirm.changed.title", defaultValue: "The receiver's key has changed", table: "Confirm",
+                  comment: "Warning on the confirmation sheet: a receiver this iPhone trusted shows another key now. Nothing was sent.")
+        }
+
+        static func changedText(_ name: String) -> LocalizedStringResource {
+            .init("confirm.changed.text",
+                  defaultValue: "\(name) now has another key than the one you trusted, so nothing was sent. If you didn't set it up again yourself, someone may be trying to get your data.",
+                  table: "Confirm",
+                  comment: "Text of the warning about a changed receiver key. Placeholder: the receiver's name, e.g. \"Mac (Paseo)\".")
+        }
+
+        static var badKey: LocalizedStringResource {
+            .init("confirm.badkey", defaultValue: "The receiver's key could not be checked, so nothing was sent.",
+                  table: "Confirm",
+                  comment: "The receiver's temporary key is expired or not signed properly; the confirmation was refused.")
+        }
+
+        static var checked: LocalizedStringResource {
+            .init("confirm.checked", defaultValue: "Checked on approval", table: "Confirm",
+                  comment: "Section header on the confirmation sheet: values this iPhone checks against the saved data before it sends anything, e.g. \"site: https://login.example.com\".")
+        }
+
+        static var showInfo: LocalizedStringResource {
+            .init("confirm.show.info", defaultValue: "The saved values show on this screen for a few seconds after you approve. Nothing is sent.",
+                  table: "Confirm",
+                  comment: "On the confirmation sheet of a request to look at saved data on this iPhone only.")
+        }
+
+        static func faceIDReason(_ title: String) -> LocalizedStringResource {
+            .init("confirm.faceid", defaultValue: "Approve: \(title)", table: "Confirm",
+                  comment: "Face ID prompt when approving a confirmation. Placeholder: the request's title, e.g. \"Log in to example.com?\".")
+        }
+
+        // MARK: Trust
+
+        static func trustTitle(_ name: String) -> LocalizedStringResource {
+            .init("confirm.trust.title", defaultValue: "Trust \(name)?", table: "Confirm",
+                  comment: "Title of the step that asks the person to trust a receiver seen for the first time. Placeholder: its name, e.g. \"Mac (Paseo)\".")
+        }
+
+        static var trustText: LocalizedStringResource {
+            .init("confirm.trust.text",
+                  defaultValue: "Compare this fingerprint with the one the receiver shows. Trust it only if they match. This iPhone will then send to it only while its key stays the same.",
+                  table: "Confirm",
+                  comment: "Explanation in the trust step for a new receiver.")
+        }
+
+        static var trust: LocalizedStringResource {
+            .init("confirm.trust.yes", defaultValue: "Trust and Approve", table: "Confirm",
+                  comment: "Button of the trust step: trust the new receiver and approve with Face ID. Short.")
+        }
+
+        static var distrust: LocalizedStringResource {
+            .init("confirm.trust.no", defaultValue: "Don't Trust", table: "Confirm",
+                  comment: "Button of the trust step: refuse the new receiver (the request is denied). Short.")
+        }
+
+        // MARK: Outcomes
+
+        static var approved: LocalizedStringResource {
+            .init("confirm.done.approved", defaultValue: "Approved", table: "Confirm",
+                  comment: "The confirmation was approved and the hub took the answer.")
+        }
+
+        static func sent(_ name: String) -> LocalizedStringResource {
+            .init("confirm.done.sent", defaultValue: "Approved and sent to \(name).", table: "Confirm",
+                  comment: "The confirmation was approved and the data sealed for its receiver. Placeholder: the receiver's name.")
+        }
+
+        static var denied: LocalizedStringResource {
+            .init("confirm.done.denied", defaultValue: "Denied", table: "Confirm",
+                  comment: "The person denied the confirmation.")
+        }
+
+        static var mismatch: LocalizedStringResource {
+            .init("confirm.done.mismatch",
+                  defaultValue: "The saved data doesn't match what the service named, so nothing was sent.",
+                  table: "Confirm",
+                  comment: "The saved data on this iPhone is for another site or item than the request said; refused.")
+        }
+
+        static var notOpened: LocalizedStringResource {
+            .init("confirm.done.open", defaultValue: "This iPhone couldn't open the saved data. Fill in the form again.",
+                  table: "Confirm",
+                  comment: "The data saved for this request does not open on this iPhone; the person must enter it again.")
+        }
+
+        static var tooLarge: LocalizedStringResource {
+            .init("confirm.done.toolarge", defaultValue: "The data is too large to send.", table: "Confirm",
+                  comment: "The approved data does not fit the limit of what can be sent; refused.")
+        }
+
+        static var decidedApproved: LocalizedStringResource {
+            .init("confirm.decided.approved", defaultValue: "Already approved elsewhere.", table: "Confirm",
+                  comment: "Another device or the web app approved this request first.")
+        }
+
+        static var decidedDenied: LocalizedStringResource {
+            .init("confirm.decided.denied", defaultValue: "Already denied elsewhere.", table: "Confirm",
+                  comment: "Another device or the web app denied this request first.")
+        }
+
+        static var settled: LocalizedStringResource {
+            .init("confirm.settled", defaultValue: "This request is no longer open.", table: "Confirm",
+                  comment: "The confirmation was decided, failed or ended before this iPhone could answer.")
+        }
+
+        static var noKeys: LocalizedStringResource {
+            .init("confirm.nokeys", defaultValue: "Confirmations aren't turned on on this iPhone.", table: "Confirm",
+                  comment: "This iPhone has no confirmation keys for this hub, so it can only deny.")
+        }
+
+        static var keysGone: LocalizedStringResource {
+            .init("confirm.keysgone",
+                  defaultValue: "Face ID changed, so this iPhone's confirmation keys no longer work. Turn confirmations on again in Family → Notifications and calls.",
+                  table: "Confirm",
+                  comment: "The Secure Enclave keys became unusable (Face ID was enrolled again). «Family» is the tab, «Notifications and calls» its row.")
+        }
+
+        static var otherDevice: LocalizedStringResource {
+            .init("confirm.otherdevice", defaultValue: "Only the iPhone this request was sent to can approve it.",
+                  table: "Confirm",
+                  comment: "Opened from the banner on an iPhone the request was not sent to: it can only deny.")
+        }
+
+        static var loadFailed: LocalizedStringResource {
+            .init("confirm.loadfailed", defaultValue: "Couldn't load the request.", table: "Confirm",
+                  comment: "The confirmation could not be fetched from the hub.")
+        }
+
+        static var retry: LocalizedStringResource {
+            .init("confirm.retry", defaultValue: "Try Again", table: "Confirm",
+                  comment: "Button: load the confirmation again. Short.")
+        }
+
+        static var sendFailed: LocalizedStringResource {
+            .init("confirm.sendfailed", defaultValue: "The hub didn't take the answer.", table: "Confirm",
+                  comment: "The answer to a confirmation could not be delivered to the hub.")
+        }
+
+        // MARK: Show
+
+        static var showTitle: LocalizedStringResource {
+            .init("confirm.show.title", defaultValue: "Visible for a few seconds", table: "Confirm",
+                  comment: "Header above saved values shown on screen briefly after approval; they hide by themselves.")
+        }
+
+        static var hide: LocalizedStringResource {
+            .init("confirm.show.hide", defaultValue: "Hide", table: "Confirm",
+                  comment: "Button: hide the shown values now. Short.")
+        }
+
+        // MARK: The banner
+
+        static var banner: LocalizedStringResource {
+            .init("confirm.banner", defaultValue: "Waiting for your confirmation", table: "Confirm",
+                  comment: "Banner at the top of the app: a service waits for the person to approve or deny something.")
+        }
+
+        // MARK: Settings
+
+        static var section: LocalizedStringResource {
+            .init("confirm.settings.header", defaultValue: "Confirmations", table: "Confirm",
+                  comment: "Section header on «Notifications and calls»: approving services' requests on this iPhone with Face ID.")
+        }
+
+        static var turnOn: LocalizedStringResource {
+            .init("confirm.settings.on", defaultValue: "Confirm on This iPhone", table: "Confirm",
+                  comment: "Button: make this iPhone's confirmation keys (Face ID) and register them with the hub. Short.")
+        }
+
+        static var offFooter: LocalizedStringResource {
+            .init("confirm.settings.footer.off",
+                  defaultValue: "Services can ask you to approve an action here with Face ID. The keys for it never leave this iPhone.",
+                  table: "Confirm",
+                  comment: "Footer under «Confirm on This iPhone».")
+        }
+
+        static var needsPush: LocalizedStringResource {
+            .init("confirm.settings.needspush", defaultValue: "Turn on notifications on this iPhone first.",
+                  table: "Confirm",
+                  comment: "Footer: confirmations need this iPhone to receive notifications from the hub.")
+        }
+
+        static var thisPhone: LocalizedStringResource {
+            .init("confirm.settings.thisphone", defaultValue: "This iPhone", table: "Confirm",
+                  comment: "Row title next to this iPhone's key fingerprint, e.g. \"This iPhone  B3DF 6SAX B3X2 OPHT\".")
+        }
+
+        static var onFooter: LocalizedStringResource {
+            .init("confirm.settings.footer.on",
+                  defaultValue: "The hub's web page shows the same fingerprint for this iPhone. A key you don't recognise there isn't yours.",
+                  table: "Confirm",
+                  comment: "Footer under this iPhone's key fingerprint.")
+        }
+
+        static var reset: LocalizedStringResource {
+            .init("confirm.settings.reset", defaultValue: "Make New Keys", table: "Confirm",
+                  comment: "Button: replace this iPhone's confirmation keys. Short.")
+        }
+
+        static var resetConfirm: LocalizedStringResource {
+            .init("confirm.settings.reset.confirm", defaultValue: "Make new keys?", table: "Confirm",
+                  comment: "Question before replacing this iPhone's confirmation keys.")
+        }
+
+        static var resetText: LocalizedStringResource {
+            .init("confirm.settings.reset.text",
+                  defaultValue: "Data saved for the old keys can't be opened any more: you'll fill in those forms again.",
+                  table: "Confirm",
+                  comment: "Explanation under «Make new keys?».")
+        }
+
+        static var enabled: LocalizedStringResource {
+            .init("confirm.settings.enabled", defaultValue: "Confirmations are on", table: "Confirm",
+                  comment: "Short success message after this iPhone's confirmation keys were made and registered.")
+        }
+
+        static var notRegistered: LocalizedStringResource {
+            .init("confirm.settings.notregistered", defaultValue: "The hub didn't take this iPhone's keys. Try again later.",
+                  table: "Confirm",
+                  comment: "The keys were made but the hub does not list them for this iPhone.")
+        }
+
+        static var faceIDEnable: LocalizedStringResource {
+            .init("confirm.faceid.enable", defaultValue: "Turn on confirmations on this iPhone", table: "Confirm",
+                  comment: "Face ID prompt when this iPhone's confirmation keys are made.")
+        }
+
+        // MARK: Trusted receivers
+
+        static var receivers: LocalizedStringResource {
+            .init("confirm.receivers.title", defaultValue: "Trusted receivers", table: "Confirm",
+                  comment: "Title of the row and page listing the receivers this iPhone trusts, per service, e.g. \"Mac (Paseo)\".")
+        }
+
+        static var receiversNone: LocalizedStringResource {
+            .init("confirm.receivers.none",
+                  defaultValue: "None yet. The first time a service sends something to a receiver, you're asked to trust it.",
+                  table: "Confirm",
+                  comment: "The trusted receivers page is empty.")
+        }
+
+        static func since(_ date: String) -> LocalizedStringResource {
+            .init("confirm.receivers.since", defaultValue: "Since \(date)", table: "Confirm",
+                  comment: "Under a trusted receiver: when it was trusted. Placeholder: a date such as \"12 Dec 2026\".")
+        }
+
+        static var forget: LocalizedStringResource {
+            .init("confirm.receivers.forget", defaultValue: "Forget", table: "Confirm",
+                  comment: "Button: stop trusting a receiver; it is asked about again next time. Short.")
+        }
+
+        static func forgetConfirm(_ name: String) -> LocalizedStringResource {
+            .init("confirm.receivers.forget.confirm", defaultValue: "Forget \(name)?", table: "Confirm",
+                  comment: "Question before forgetting a trusted receiver. Placeholder: its name.")
+        }
+
+        static var forgetText: LocalizedStringResource {
+            .init("confirm.receivers.forget.text", defaultValue: "You'll be asked to trust it again the next time.",
+                  table: "Confirm",
+                  comment: "Explanation under «Forget …?».")
+        }
+    }
+}

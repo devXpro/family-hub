@@ -110,6 +110,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Discovery** says `"confirm": true` whenever it says `"push": true`.
 - `notify.Service.HoldsAgreeKey`: whether a key id is the `agree` key of one of a person's devices, for the check of a
   form's `bundle`.
+- **The iPhone app's side of confirmations** (ios/README.md, "Confirmations"): «Notifications and calls» →
+  «Confirmations» makes this iPhone's two Secure Enclave keys with one Face ID (`privateKeyUsage` +
+  `biometryCurrentSet`) and registers them with every put of the device to a hub whose discovery says `confirm`; a
+  confirmation push (kind `confirm`) shows its title, the hub's name of the module and "Code 4821. Tap to review.",
+  time-sensitive; its tap, or the pending banner over the tabs, opens the confirmation sheet (module name, title,
+  lines, code, countdown, expected values, receiver and fingerprint); «Approve» asks one Face ID, after a trust step
+  for a receiver seen the first time (pinned per hub, module and receiver id in the Keychain; another key for a pinned
+  receiver is refused and the person warned), then opens the bundle, checks `expect`, re-seals it for the receiver or
+  shows it for a few seconds, and sends the signed decision; «Deny» sends an unsigned denial. «Trusted receivers» lists
+  the pins with «Forget». HubKit has the formats byte for byte with Go (its tests read `confirm-vector.json`), and
+  `pkg/contract/confirm/testdata/swift-vector.json`, written by HubKit, is opened by Go's `TestSwiftVector`.
+  `DeviceKeyring.sealBundle` seals a form's device-sealed fields to the phone's own key (the form sheet uses it next).
 
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.

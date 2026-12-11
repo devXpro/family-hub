@@ -17,6 +17,23 @@ public protocol PushPublicAPI: Sendable {
     func answer(_ call: PushCall) async throws
     /// `POST /api/notify/public/v1/calls/{call}/decline`.
     func decline(_ call: PushCall) async throws
+    /// `GET /api/notify/public/v1/confirms/{id}?cap=` (docs/PUSH.md, "Confirmations"): the open confirmation with its
+    /// item, or only its final state once settled.
+    func confirmation(_ ref: PushConfirmRef) async throws -> ConfirmDocument
+    /// `POST /api/notify/public/v1/confirms/{id}/answer`: 204 taken; 409 `decided` (`HubError.code` `.other("decided")`,
+    /// the state in `details["state"]`), 410 `expired`, 400 `invalid`, 404 `not_found`.
+    func answerConfirmation(_ ref: PushConfirmRef, _ body: ConfirmAnswerBody) async throws
+}
+
+extension PushPublicAPI {
+    // A hub (or a fake) without confirmations answers 404, as a hub without the routes does.
+    public func confirmation(_ ref: PushConfirmRef) async throws -> ConfirmDocument {
+        throw HubError.notImplemented("confirmation")
+    }
+
+    public func answerConfirmation(_ ref: PushConfirmRef, _ body: ConfirmAnswerBody) async throws {
+        throw HubError.notImplemented("answerConfirmation")
+    }
 }
 
 /// The public notify API over HTTPS. The base URL is never configured: a device's updates go to the hub of its entry,
@@ -86,6 +103,25 @@ public final class PublicNotifyClient: PushPublicAPI {
         try await decide(call, "decline")
     }
 
+    public func confirmation(_ ref: PushConfirmRef) async throws -> ConfirmDocument {
+        let r = try request("GET", ref.origin, "confirms/\(HubClient.seg(ref.id))",
+                            query: [URLQueryItem(name: "cap", value: ref.cap)])
+        let (data, response) = try await send(r)
+        guard HubTransport.isJSON(response) else {
+            throw HubError.unreachable(status: response.statusCode, "the hub answered without JSON")
+        }
+        do {
+            return try HubJSON.decoder().decode(ConfirmDocument.self, from: data)
+        } catch {
+            throw HubError.badAnswer(status: response.statusCode, "ConfirmDocument: \(error)")
+        }
+    }
+
+    public func answerConfirmation(_ ref: PushConfirmRef, _ body: ConfirmAnswerBody) async throws {
+        let r = try request("POST", ref.origin, "confirms/\(HubClient.seg(ref.id))/answer", body: body)
+        _ = try await send(r)
+    }
+
     private func decide(_ call: PushCall, _ verb: String) async throws {
         let r = try request("POST", call.origin, "calls/\(HubClient.seg(call.id))/\(verb)",
                             body: ["cap": call.cap, "device": call.device])
@@ -96,7 +132,7 @@ public final class PublicNotifyClient: PushPublicAPI {
 
     /// Builds `method <origin>/api/notify/public/v1/<path>`. Internal for tests.
     func request(_ method: String, _ origin: HubOrigin, _ path: String, query: [URLQueryItem] = [],
-                 body: [String: String]? = nil, device: PushDeviceEntry? = nil) throws -> URLRequest {
+                 body: (any Encodable)? = nil, device: PushDeviceEntry? = nil) throws -> URLRequest {
         var c = URLComponents()
         c.scheme = "https"
         c.host = origin.host

@@ -84,7 +84,9 @@ Packages worth knowing:
   (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
 - `pkg/contract/confirm`: confirmations (device keys, bundles, request hashes, decisions, receiver keys, envelopes),
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
-  `go test ./pkg/contract/confirm -run TestVector -update`).
+  `go test ./pkg/contract/confirm -run TestVector -update`), and `TestSwiftVector`, which opens and verifies what the
+  iPhone app's HubKit sealed and signed (`pkg/contract/confirm/testdata/swift-vector.json`; written again with
+  `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector`).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
   tab, each form opened by the action of the tab that names it, its key).

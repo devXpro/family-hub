@@ -1,0 +1,316 @@
+import CryptoKit
+import Foundation
+
+// FakeHub's confirmations (docs/CONTRACT.md "Confirmations", docs/PUSH.md "Confirmations"): a fake module that asks
+// (`askConfirm`), with a receiver of its own whose keys it holds, so a test can read what the phone sealed for it; the
+// delivery to the iPhones with device keys; the public routes with the hub's checks of an answer (the device, its
+// capability, the signature over the request hash, the envelope exactly where one belongs, the expiry); and the
+// session's pending list, document and denial.
+//
+// Not real: the module's outbox and its result (a test reads `confirmResult`), the limits per person, and the web's
+// passkey approval.
+
+/// The fake module's receiver: a long-term identity key, and the short-lived key agreement keys it made, kept by
+/// their key id (private parts in memory, as a receiver keeps them), so the fake can open what the phone sealed.
+struct FakeReceiver: Sendable {
+    var id = "rcv_mac_1"
+    var name = "Mac (Paseo)"
+    /// The identity's raw scalar.
+    var identity = P256.Signing.PrivateKey().rawRepresentation
+    /// Key id → the short-lived key's raw scalar.
+    var keys: [String: Data] = [:]
+}
+
+extension FakeHub {
+    /// What the fake module asks.
+    public enum FakeConfirmKind: String, Sendable, Hashable, CaseIterable {
+        /// "Log in to example.com?": a bundle for the receiver, with `expect` on the site.
+        case login
+        /// "Show the login for example.com?": a bundle shown on the phone for 15 seconds.
+        case show
+        /// "Send the message?": approve or deny, nothing opened.
+        case plain
+        /// A bundle for the receiver whose `expect` names another site: the phone must refuse (`mismatch`).
+        case mismatch
+    }
+
+    /// How a confirmation ended, as the fake module would get it.
+    public struct FakeConfirmResult: Sendable, Hashable {
+        public let state: String
+        public let reason: String
+        /// The answer carried a signature that verified.
+        public let signed: Bool
+        /// What the receiver opened from the envelope (its values), for an approval for a receiver.
+        public let envelope: ConfirmEnvelope?
+    }
+
+    struct MConfirm: Sendable {
+        var id: String
+        var person: String
+        var module: String
+        var moduleName: String
+        var item: ConfirmItem
+        /// Device id → its capability.
+        var caps: [String: String]
+        var expires: Date
+        var state = "open"
+        var reason = ""
+        var signed = false
+        var envelope: ConfirmEnvelope?
+    }
+
+    /// The made-up login the fake module's bundles hold (sealed to the phone's own key, as if the person had filled
+    /// the module's form on it).
+    public static let fakeLogin = ["login": "alice@example.com", "password": "correct horse battery staple"]
+    public static let fakeBound = ["site": "https://login.example.com", "alias": "example.com"]
+
+    /// The receiver's identity key (65 bytes): what the phone pins.
+    public var receiverIdentity: Data {
+        (try? P256.Signing.PrivateKey(rawRepresentation: db.push.receiver.identity))?.publicKey.x963Representation
+            ?? Data()
+    }
+
+    /// The receiver gets a new identity key under the same id (a pinned phone must refuse it).
+    public func rotateReceiverIdentity() {
+        db.push.receiver.identity = P256.Signing.PrivateKey().rawRepresentation
+    }
+
+    /// The fake module asks the viewer (or `person`) to confirm. Delivers a time-sensitive push to each iPhone of the
+    /// person with device keys and an alert token (with a bundle, only to the one whose key it is sealed to) and
+    /// answers the hub's notification id; nil when no device can confirm (`no_devices`).
+    @discardableResult
+    public func askConfirm(_ kind: FakeConfirmKind, moduleID: String = "school", person: String? = nil,
+                           lifetime: TimeInterval = 120) -> String? {
+        guard !conditions.pushOff, conditions.confirm, let pid = person ?? db.viewer,
+              let p = db.people.first(where: { $0.id == pid }),
+              let m = visible(to: p.account).first(where: { $0.id == moduleID })
+        else { return nil }
+        var targets = db.push.devices.filter { $0.person == pid && $0.platform == .ios && $0.alertToken != nil && $0.keys != nil }
+        db.push.seq += 1
+        let n = db.push.seq
+        let t0 = now()
+        let created = Self.rfc3339(t0)
+        let expires = t0.addingTimeInterval(lifetime)
+        let code = String(format: "%04d", 1000 + (n * 7919) % 9000)
+        var item: ConfirmItem
+        switch kind {
+        case .plain:
+            item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid, title: "Send the message?",
+                               lines: ["To: Bella's teacher", "Subject: Field trip"], code: code,
+                               requires: ConfirmRequires.device, createdAt: created,
+                               expiresAt: Self.rfc3339(expires))
+        case .login, .show, .mismatch:
+            guard let device = targets.first, let keys = device.keys,
+                  let value = try? DeviceBundle(values: Self.fakeLogin, bound: Self.fakeBound)
+                    .seal(to: keys.agree, hub: origin.string, module: moduleID, account: p.account, person: pid,
+                          form: "add")
+            else { return nil }
+            targets = [device]
+            var bundle = ConfirmBundleRef(form: "add", value: value)
+            if kind == .show {
+                bundle.show = 15
+                item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid,
+                                   title: "Show the login for example.com?", code: code,
+                                   requires: ConfirmRequires.device, createdAt: created,
+                                   expiresAt: Self.rfc3339(expires), bundle: bundle)
+            } else {
+                let site = kind == .mismatch ? "https://login.example.net" : Self.fakeBound["site"]!
+                bundle.expect = ["site": site]
+                bundle.receiver = makeReceiverKey(module: moduleID, nonce: "c_\(n)", now: t0)
+                bundle.context = "{\"v\":1,\"req\":\"c_\(n)\",\"exp\":\(Int64(expires.timeIntervalSince1970))}"
+                item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid,
+                                   title: kind == .mismatch ? "Log in to example.net?" : "Log in to example.com?",
+                                   lines: ["Site: \(site)", "Receiver: \(db.push.receiver.name)"], code: code,
+                                   requires: ConfirmRequires.device, createdAt: created,
+                                   expiresAt: Self.rfc3339(expires), bundle: bundle)
+            }
+        }
+        guard !targets.isEmpty else { return nil }
+        var c = MConfirm(id: newID("ntf"), person: pid, module: moduleID, moduleName: m.manifest.name, item: item,
+                         caps: [:], expires: expires)
+        for d in targets {
+            let cap = WebAuthnWire.base64URL(PushDeviceEntry.randomBytes(32))
+            c.caps[d.id] = cap
+            let payload = PushPayload(hub: origin.string, kind: .confirm, id: c.id, module: moduleID,
+                                      moduleName: c.moduleName, title: item.title,
+                                      t0: Int64((t0.timeIntervalSince1970 * 1000).rounded(.down)),
+                                      exp: Int64((expires.timeIntervalSince1970 * 1000).rounded(.down)), cap: cap,
+                                      api: origin.string + "/" + PushPublicPath.base, code: item.code)
+            guard let sealed = try? PushSeal.seal(payload, key: d.sealKey, bundle: d.bundle, device: d.id) else { continue }
+            db.push.pushes.append(FakePush(device: d.id, type: .alert, sealed: sealed, payload: payload))
+        }
+        db.push.confirms.append(c)
+        return c.id
+    }
+
+    /// A new short-lived key of the receiver for one use, signed by its identity.
+    private func makeReceiverKey(module: String, nonce: String, now: Date) -> ConfirmReceiver {
+        let key = P256.KeyAgreement.PrivateKey()
+        let pub = key.publicKey.x963Representation
+        db.push.receiver.keys[ConfirmFormat.kid(pub)] = key.rawRepresentation
+        let exp = Int64(now.timeIntervalSince1970) + 300
+        let identity = (try? P256.Signing.PrivateKey(rawRepresentation: db.push.receiver.identity))
+            ?? P256.Signing.PrivateKey()
+        let statement = ConfirmCrypto.receiverKeyStatement(hub: origin.string, module: module,
+                                                           receiver: db.push.receiver.id, key: pub, exp: exp,
+                                                           nonce: nonce)
+        let sig = (try? identity.signature(for: statement).rawRepresentation) ?? Data()
+        return ConfirmReceiver(id: db.push.receiver.id, name: db.push.receiver.name,
+                               identity: ConfirmFormat.encode(identity.publicKey.x963Representation),
+                               key: ConfirmFormat.encode(pub), keyExp: exp, keyNonce: nonce,
+                               keySig: ConfirmFormat.encode(sig))
+    }
+
+    /// How a confirmation stands (nil for an unknown id).
+    public func confirmResult(id: String) -> FakeConfirmResult? {
+        guard let i = db.push.confirms.firstIndex(where: { $0.id == id }) else { return nil }
+        settleConfirm(i)
+        let c = db.push.confirms[i]
+        return FakeConfirmResult(state: c.state, reason: c.reason, signed: c.signed, envelope: c.envelope)
+    }
+
+    /// An open confirmation ends `expired` once its time is up.
+    private func settleConfirm(_ i: Int) {
+        if db.push.confirms[i].state == "open", now() > db.push.confirms[i].expires {
+            db.push.confirms[i].state = "expired"
+        }
+    }
+
+    private func document(_ c: MConfirm, cap: String?) -> ConfirmDocument {
+        guard c.state == "open" else { return ConfirmDocument(state: c.state) }
+        return ConfirmDocument(state: "open", hub: origin.string, id: c.id, module: c.module,
+                               moduleName: c.moduleName, item: c.item, cap: cap)
+    }
+
+    // MARK: The public routes
+
+    private func confirmIndex(_ ref: PushConfirmRef) throws -> Int {
+        guard ref.origin == origin, let i = db.push.confirms.firstIndex(where: { $0.id == ref.id }),
+              db.push.confirms[i].caps[ref.device] == ref.cap
+        else { throw fail(404, "not_found", "not found") }
+        settleConfirm(i)
+        return i
+    }
+
+    public func confirmation(_ ref: PushConfirmRef) async throws -> ConfirmDocument {
+        try await gate()
+        return document(db.push.confirms[try confirmIndex(ref)], cap: nil)
+    }
+
+    public func answerConfirmation(_ ref: PushConfirmRef, _ body: ConfirmAnswerBody) async throws {
+        try await gate()
+        guard body.cap == ref.cap, body.device == ref.device else { throw fail(404, "not_found", "not found") }
+        let i = try confirmIndex(ref)
+        let c = db.push.confirms[i]
+        let expiresMs = Int64((c.expires.timeIntervalSince1970 * 1000).rounded(.down))
+        if c.state == "expired" {
+            // Decided before `expires_at` and received at most 15 s after it: still taken.
+            guard body.decidedAt <= expiresMs, now() <= c.expires.addingTimeInterval(15) else {
+                throw fail(410, "expired", "the confirmation expired")
+            }
+        } else if body.decidedAt > expiresMs {
+            throw fail(410, "expired", "the confirmation expired")
+        } else if c.state != "open" {
+            throw HubError(code: .other("decided"), status: 409, message: "decided already",
+                           details: ["state": .string(c.state)])
+        }
+        guard let device = db.push.devices.first(where: { $0.id == body.device && $0.person == c.person }),
+              let keys = device.keys
+        else { throw fail(400, "invalid", "not a device that can confirm") }
+        let receiver = c.item.bundle?.receiver
+        let wantsEnvelope = body.decision == .approved && receiver != nil
+        guard (body.envelope != nil) == wantsEnvelope else { throw fail(400, "invalid", "an envelope where none belongs") }
+        var signed = false
+        if body.decision == .approved || body.sig != nil {
+            guard let sigText = body.sig, let sig = ConfirmFormat.decode(sigText),
+                  body.deviceKey == ConfirmFormat.kid(keys.sign)
+            else { throw fail(400, "invalid", "an approval is signed with the device's key") }
+            let request = ConfirmCrypto.requestHash(hub: origin.string, module: c.module, c.item)
+            let statement = ConfirmCrypto.decisionStatement(request: request, decision: body.decision,
+                                                            reason: body.reason, deviceKey: body.deviceKey ?? "",
+                                                            decidedAt: body.decidedAt, envelope: body.envelope)
+            do {
+                try ConfirmFormat.verify(key: keys.sign, message: statement, signature: sig)
+            } catch {
+                throw fail(400, "invalid", "the signature does not verify")
+            }
+            signed = true
+        }
+        var opened: ConfirmEnvelope?
+        if let envelope = body.envelope, let receiver {
+            guard let kid = try? ConfirmEnvelope.parse(envelope).kid, let raw = db.push.receiver.keys[kid],
+                  let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw),
+                  let e = try? ConfirmEnvelope.open(envelope, with: key, hub: origin.string, module: c.module,
+                                                    receiver: receiver.id, confirm: c.item.id)
+            else { throw fail(400, "invalid", "the envelope is not sealed to the receiver's key") }
+            opened = e
+            db.push.receiver.keys[kid] = nil // used once, then destroyed
+        }
+        db.push.confirms[i].state = body.decision.rawValue
+        db.push.confirms[i].reason = body.reason
+        db.push.confirms[i].signed = signed
+        db.push.confirms[i].envelope = opened
+    }
+
+    // MARK: The session's routes
+
+    public func pendingConfirms() async throws -> [PendingConfirm] {
+        try await gate()
+        let v = try viewer()
+        guard conditions.confirm else { throw fail(404, "not_found", "not found") }
+        for i in db.push.confirms.indices { settleConfirm(i) }
+        return db.push.confirms.filter { $0.person == v.id && $0.state == "open" }.reversed().map { c in
+            let r = c.item.bundle?.receiver
+            return PendingConfirm(id: c.id, module: c.module, moduleName: c.moduleName, title: c.item.title,
+                                  lines: c.item.lines, code: c.item.code, requires: c.item.requires,
+                                  createdAt: c.item.createdAt, expiresAt: c.item.expiresAt,
+                                  web: c.item.requires == ConfirmRequires.any && c.item.bundle == nil,
+                                  receiver: r.map { .init(name: $0.name, fingerprint: (try? ConfirmFormat.decodeKey($0.identity)).map(ConfirmFormat.fingerprint) ?? "") })
+        }
+    }
+
+    public func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument {
+        try await gate()
+        let v = try viewer()
+        guard let i = db.push.confirms.firstIndex(where: { $0.id == id && $0.person == v.id }) else {
+            throw fail(404, "not_found", "not found")
+        }
+        settleConfirm(i)
+        let c = db.push.confirms[i]
+        return document(c, cap: device.flatMap { c.caps[$0] })
+    }
+
+    public func denyConfirm(id: String) async throws {
+        try await gate()
+        let v = try viewer()
+        guard let i = db.push.confirms.firstIndex(where: { $0.id == id && $0.person == v.id }) else {
+            throw fail(404, "not_found", "not found")
+        }
+        settleConfirm(i)
+        let c = db.push.confirms[i]
+        guard c.state == "open" else {
+            if c.state == "expired" { throw fail(410, "expired", "the confirmation expired") }
+            throw HubError(code: .other("decided"), status: 409, message: "decided already",
+                           details: ["state": .string(c.state)])
+        }
+        db.push.confirms[i].state = "denied"
+    }
+
+    // MARK: Device keys
+
+    /// The keys of a registration, checked as the hub's `DeviceKeys.Check`: two different P-256 points and a proof
+    /// that verifies for this hub and device id.
+    static func checkKeys(_ k: DeviceKeysWire, hub: String, device: String) -> (sign: Data, agree: Data)? {
+        guard let sign = try? ConfirmFormat.decodeKey(k.sign), let agree = try? ConfirmFormat.decodeKey(k.agree),
+              sign != agree, let proof = ConfirmFormat.decode(k.proof),
+              (try? ConfirmFormat.verify(key: sign, message: ConfirmCrypto.keysStatement(
+                  hub: hub, device: device, sign: sign, agree: agree), signature: proof)) != nil
+        else { return nil }
+        return (sign, agree)
+    }
+}
+
+extension FakeHub {
+    /// RFC 3339 in whole seconds, as a module writes `created_at` and `expires_at`.
+    static func rfc3339(_ date: Date) -> String { String(HubJSON.formatTime(date).prefix(19)) + "Z" }
+}

@@ -105,6 +105,9 @@ struct PushVectorTests {
                 #expect(opened.payload.module == nil && opened.payload.title == nil)
                 #expect(opened.payload.spokenText == nil)
                 #expect(call.cap == "Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe_Dc-Ba9Zy8X")
+            case .confirm:
+                // The Go vector has no confirmation yet; ConfirmPushTests covers one.
+                #expect(opened.confirm != nil)
             }
         }
     }

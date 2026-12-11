@@ -135,6 +135,16 @@ public protocol HubAPI: Sendable {
     /// is `invalid`.
     func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws
 
+    // MARK: Confirmations (docs/PUSH.md, "Confirmations")
+
+    /// `GET /api/me/confirms`: the viewer's open confirmations, newest first (hubs whose discovery says `confirm`).
+    func pendingConfirms() async throws -> [PendingConfirm]
+    /// `GET /api/me/confirms/{id}?device=`: the confirmation's document, with `cap` when `device` is the viewer's device
+    /// it was sent to.
+    func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument
+    /// `POST /api/me/confirms/{id}` with `{"decision": "denied"}`: any session may deny (`via: session`).
+    func denyConfirm(id: String) async throws
+
     // MARK: Tabs (docs/CONTRACT.md, "Tabs")
 
     /// `GET /api/me/tabs`: the modules the viewer sees among the family's services that declare a tab, each with
@@ -237,6 +247,11 @@ extension HubAPI {
     public func setNotify(moduleID: String, alert: Bool?, call: Bool?) async throws {
         throw HubError.notImplemented("setNotify")
     }
+    public func pendingConfirms() async throws -> [PendingConfirm] { throw HubError.notImplemented("pendingConfirms") }
+    public func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument {
+        throw HubError.notImplemented("confirmDocument")
+    }
+    public func denyConfirm(id: String) async throws { throw HubError.notImplemented("denyConfirm") }
     public func tabPins() async throws -> [TabPin] { throw HubError.notImplemented("tabPins") }
     public func setTabPin(moduleID: String, pinned: Bool) async throws {
         throw HubError.notImplemented("setTabPin")

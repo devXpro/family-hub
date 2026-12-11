@@ -60,6 +60,9 @@ final class PushRegistrar {
         /// The hub takes a watch's own alert token (discovery's `watch_alerts`, hub v1.9.0): the put of a watch entry
         /// carries it only then. An older hub refuses it with 400.
         var watchAlerts = false
+        /// The hub takes device keys (discovery's `confirm`): the iPhone's put carries its keys only then (an older hub
+        /// ignores them).
+        var confirm = false
     }
 
     private enum Word {
@@ -80,6 +83,9 @@ final class PushRegistrar {
     /// Whether a hub takes this device's alert token: always on the iPhone; on the watch only where the iPhone said the
     /// hub's discovery says `watch_alerts`.
     private let takesAlertToken: @MainActor (HubOrigin) -> Bool
+    /// The device keys of an entry and their proof (docs/PUSH.md, "Device keys"), when the person turned
+    /// confirmations on for it.
+    private let keys: @MainActor (PushDeviceEntry) -> DeviceKeysWire?
     private let retryDelays: [Duration]
     private let defaults: UserDefaults
     /// The platform of this device's own entries.
@@ -113,7 +119,8 @@ final class PushRegistrar {
     init(store: any PushKeyStore, publicAPI: any PushPublicAPI, bundle: String = PushConfig.appBundle,
          environment: PushEnvironment, tokens: @escaping @MainActor () -> (voip: Data?, alert: Data?),
          retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)], defaults: UserDefaults,
-         platform: PushPlatform = .ios, takesAlertToken: @escaping @MainActor (HubOrigin) -> Bool = { _ in true }) {
+         platform: PushPlatform = .ios, takesAlertToken: @escaping @MainActor (HubOrigin) -> Bool = { _ in true },
+         keys: @escaping @MainActor (PushDeviceEntry) -> DeviceKeysWire? = { _ in nil }) {
         self.store = store
         self.publicAPI = publicAPI
         self.bundle = bundle
@@ -123,6 +130,7 @@ final class PushRegistrar {
         self.defaults = defaults
         self.platform = platform
         self.takesAlertToken = takesAlertToken
+        self.keys = keys
     }
 
     // MARK: Words
@@ -340,8 +348,12 @@ final class PushRegistrar {
             let now: String
             if entry.platform == platform {
                 let t = tokens(for: target.origin)
-                registration = DeviceRegistration(entry: entry, bundle: bundle, env: environment, voipToken: t.voip,
-                                                  alertToken: t.alert, ring: entry.isRegistered ? nil : true)
+                var mine = DeviceRegistration(entry: entry, bundle: bundle, env: environment, voipToken: t.voip,
+                                              alertToken: t.alert, ring: entry.isRegistered ? nil : true)
+                // The iPhone's device keys go with every put of its own entry to a hub that takes them, so a device
+                // the hub dropped and this put makes again has them too.
+                if target.confirm, entry.platform == .ios { mine.keys = keys(entry) }
+                registration = mine
                 now = fingerprint(target.origin)
             } else {
                 // A watch entry the iPhone keeps: the watch's own tokens, bundle and environment; its alert token only

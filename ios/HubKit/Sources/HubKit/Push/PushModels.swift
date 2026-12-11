@@ -36,15 +36,17 @@ public struct PushDevice: Sendable, Hashable, Codable, Identifiable {
     public var createdAt: Date?
     /// The last push sent to it or update from it.
     public var lastUsedAt: Date?
+    /// The device keys' fingerprints and when they were set: only a device with keys can confirm.
+    public var keys: DeviceKeysInfo?
 
     enum CodingKeys: String, CodingKey {
-        case id, platform, name, ring, alerts
+        case id, platform, name, ring, alerts, keys
         case createdAt = "created_at"
         case lastUsedAt = "last_used_at"
     }
 
     public init(id: String, platform: PushPlatform, name: String, ring: Bool, alerts: Bool, createdAt: Date? = nil,
-                lastUsedAt: Date? = nil) {
+                lastUsedAt: Date? = nil, keys: DeviceKeysInfo? = nil) {
         self.id = id
         self.platform = platform
         self.name = name
@@ -52,6 +54,7 @@ public struct PushDevice: Sendable, Hashable, Codable, Identifiable {
         self.alerts = alerts
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
+        self.keys = keys
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,6 +66,7 @@ public struct PushDevice: Sendable, Hashable, Codable, Identifiable {
         alerts = try c.decodeIfPresent(Bool.self, forKey: .alerts) ?? false
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
         lastUsedAt = try c.decodeIfPresent(Date.self, forKey: .lastUsedAt)
+        keys = try? c.decodeIfPresent(DeviceKeysInfo.self, forKey: .keys)
     }
 }
 
@@ -83,9 +87,12 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
     public var name: String
     /// Nil leaves the hub's value (on creation: on).
     public var ring: Bool?
+    /// The device keys and their proof: an iPhone's, only on a hub whose discovery says `confirm`. Nil keeps the
+    /// hub's.
+    public var keys: DeviceKeysWire?
 
     enum CodingKeys: String, CodingKey {
-        case platform, bundle, env, name, ring
+        case platform, bundle, env, name, ring, keys
         case voipToken = "voip_token"
         case alertToken = "alert_token"
         case sealKey = "seal_key"
@@ -121,6 +128,7 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
         try c.encode(sealKey, forKey: .sealKey)
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(ring, forKey: .ring)
+        try c.encodeIfPresent(keys, forKey: .keys)
     }
 }
 
