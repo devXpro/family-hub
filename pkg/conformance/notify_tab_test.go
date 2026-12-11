@@ -266,3 +266,31 @@ func TestCheckConfirmItem(t *testing.T) {
 		assert.Error(t, checkItem(it, kinds), name)
 	}
 }
+
+// TestRunConfirmOutbox: a module that declares confirm passes with a well-formed confirmation in its outbox, and fails
+// "outbox: get" with one the hub would refuse.
+func TestRunConfirmOutbox(t *testing.T) {
+	m := notifyTabManifest()
+	m.Notify = []string{contract.NotifyAlert, contract.NotifyConfirm}
+	confirmItem := func(extra string) string {
+		return `{"items":[{"id":"c-1","acc":"a","person":"p","kind":"confirm","title":"Send it?","lines":["To: Bella"],` +
+			`"code":"4821","requires":"any","created_at":"2026-12-01T10:00:00Z","expires_at":"2026-12-01T10:02:00Z"` +
+			extra + `}]}`
+	}
+	r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem("")}), m)
+	assert.True(t, r.OK(), r.String())
+	for name, extra := range map[string]string{
+		"without a code":               `,"code":""`,
+		"with a body":                  `,"body":"text"`,
+		"with a line break":            `,"lines":["a\nb"]`,
+		"with a bidi control":          `,"title":"Send \u202eit?"`,
+		"living longer than 15 min":    `,"expires_at":"2026-12-01T10:16:00Z"`,
+		"with a bundle but any":        `,"bundle":{"form":"add","value":"dsealed.v1.x.y","show":5}`,
+		"without requires":             `,"requires":""`,
+		"of a kind it did not declare": `,"kind":"call","ring_for":5`,
+	} {
+		r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem(extra)}), m)
+		assert.False(t, r.OK(), name)
+		assert.Equal(t, []string{"outbox: get"}, failed(r), "%s: %s", name, r.String())
+	}
+}
