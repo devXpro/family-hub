@@ -5,7 +5,7 @@ import { useNotify } from '@/lib/queries'
 import { showNotifications } from '@/lib/notify'
 
 /**
- * NotifySection is «Уведомления и звонки» on «Семья» (the gatekeeper's AccountSection slot, after «Вход»): one row to
+ * NotifySection is "Notifications and calls" on Family (the gatekeeper's AccountSection slot, after "Sign-in"): one row to
  * the page of the person's switches and devices. It shows only when the hub can send pushes or the person already has
  * a device, so a hub without a push relay (or an older one) shows nothing.
  */

@@ -22,7 +22,7 @@ import { useAdminModules, useAlerts, useAllowlist } from '@/lib/queries'
 import { moduleTone } from '@/lib/status'
 import { KeptModules } from './KeptModules'
 
-// Управление (/admin, DESIGN.md §8.7): the superadmin's families (the gatekeeper's FamiliesSection: no data of theirs,
+// Admin (/admin, DESIGN.md §8.7): the superadmin's families (the gatekeeper's FamiliesSection: no data of theirs,
 // only names and counts), the installed modules (a red dot when an admin alert is active for one), the alerts, the
 // repo allowlist and the system log.
 

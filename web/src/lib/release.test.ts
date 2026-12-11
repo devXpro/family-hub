@@ -52,7 +52,7 @@ describe('release looks', () => {
     })
   })
 
-  it('unknown, still asking or a failed request is the plain «Обновить», and the form starts at main', () => {
+  it('unknown, still asking or a failed request is the plain "Update", and the form starts at main', () => {
     expect(updateLook(undefined)).toEqual({ kind: 'plain' })
     expect(updateLook(rel({ state: 'unknown', message: 'git clone: timed out' }))).toEqual({ kind: 'plain' })
     expect(updateRef(undefined)).toBeUndefined()

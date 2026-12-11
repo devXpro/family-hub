@@ -693,7 +693,7 @@ export const handlers = [
     return noContent()
   }),
 
-  // «Выйти на других устройствах»: ends every other session of the person.
+  // "Sign out other devices": ends every other session of the person.
   http.post('/api/me/sessions/revoke', async ({ request }) => {
     await delay(ms(250))
     const g = guard(request, { stepUp: true })
@@ -704,7 +704,7 @@ export const handlers = [
     return noContent()
   }),
 
-  // «Где выполнен вход»: this browser (made up from the mock's one session) first, then the person's others.
+  // "Where you're signed in": this browser (made up from the mock's one session) first, then the person's others.
   http.get('/api/me/sessions', async ({ request }) => {
     await delay(ms(150))
     const g = guard(request)
@@ -721,7 +721,7 @@ export const handlers = [
     return HttpResponse.json(list)
   }),
 
-  // «Выйти» on one session: this one signs out; another one needs a step-up.
+  // "Sign out" on one session: this one signs out; another one needs a step-up.
   http.delete('/api/me/sessions/:id', async ({ request, params }) => {
     await delay(ms(200))
     if (params.id === THIS_SESSION) {
@@ -741,7 +741,7 @@ export const handlers = [
     return noContent()
   }),
 
-  // «Подключить устройство» (auth.Options.DeviceLinks): the person's pending links, one-time links of at most 24 hours.
+  // "Connect a device" (auth.Options.DeviceLinks): the person's pending links, one-time links of at most 24 hours.
   http.get('/api/me/device-links', async ({ request }) => {
     await delay(ms(150))
     const g = guard(request)
@@ -781,7 +781,7 @@ export const handlers = [
     return noContent()
   }),
 
-  // «Подключить приложение» (auth.Options.AppConnect): the person approves a native app's challenge and gets a one-time
+  // "Connect the app" (auth.Options.AppConnect): the person approves a native app's challenge and gets a one-time
   // code; the app exchanges it, with its verifier, for a device link token. A grant lives 5 minutes and is used once,
   // at most 5 are live per person.
   http.post('/api/me/app-connect', async ({ request }) => {
@@ -816,7 +816,7 @@ export const handlers = [
     return HttpResponse.json({ token: randomB64(32), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() })
   }),
 
-  // The notice «Доступ восстановлен» is acknowledged.
+  // The notice "Access restored" is acknowledged.
   http.delete('/api/me/recovery-notice', async ({ request }) => {
     await delay(ms(100))
     const g = guard(request)
@@ -1050,7 +1050,7 @@ export const handlers = [
     return noContent()
   }),
 
-  // «Восстановить доступ» (people.Options.Recovery): an owner makes a one-time link for another person of the family;
+  // "Restore access" (people.Options.Recovery): an owner makes a one-time link for another person of the family;
   // it replaces the person's live link, and redeeming it replaces their passkeys.
   http.post('/api/account/members/:id/recovery', async ({ request, params }) => {
     await delay(ms(300))

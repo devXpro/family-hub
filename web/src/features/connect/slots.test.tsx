@@ -14,10 +14,10 @@ import { ServiceSetup, ServiceStatus } from './slots'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
 })
 
-// The service card's parts for a personal setup: everyone's own «Мой …» row, and a pill that reads the viewer's own
+// The service card's parts for a personal setup: everyone's own "My …" row, and a pill that reads the viewer's own
 // setup, since the family's flag means nothing then. A family setup stays the owner's, as before.
 
 const notes: AccountModule = {
@@ -77,12 +77,12 @@ function slot(Slot: ComponentType<CardSlotProps>, m: AccountModule, owner: boole
 
 describe('ServiceSetup', () => {
   it.each([
-    [true, 'Готово'],
-    [false, 'Нужно настроить'],
+    [true, 'Done'],
+    [false, 'Needs setup'],
   ])('a member has their own row of a personal service, with their own state (configured: %s)', async (configured, words) => {
     const fetch = own(configured)
     slot(ServiceSetup, { ...notes, configured: !configured }, false)
-    const row = await screen.findByRole('button', { name: /^Мой Notes/ })
+    const row = await screen.findByRole('button', { name: /^My Notes/ })
     expect(row).not.toHaveTextContent(words) // nothing is said before their own setup answers
     await waitFor(() => expect(row).toHaveTextContent(words))
     expect(fetch.mock.calls.map(([u]) => String(u))).toEqual(['/api/account/modules/notes/setup'])
@@ -92,8 +92,8 @@ describe('ServiceSetup', () => {
     const user = userEvent.setup()
     own(false)
     slot(ServiceSetup, notes, false)
-    await user.click(await screen.findByRole('button', { name: /^Мой Notes/ }))
-    expect(await screen.findByRole('dialog', { name: 'Настройка: Notes' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^My Notes/ }))
+    expect(await screen.findByRole('dialog', { name: 'Setup: Notes' })).toBeInTheDocument()
   })
 
   it('a member has no row of a family setup, and nothing is asked', () => {
@@ -105,16 +105,16 @@ describe('ServiceSetup', () => {
   it('the owner’s row of a family setup is the one of before', () => {
     const fetch = own(true)
     slot(ServiceSetup, diary, true)
-    expect(screen.getByRole('button', { name: /^Настройка/ })).toHaveTextContent('Нужно настроить')
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Needs setup')
     expect(fetch).not.toHaveBeenCalled()
   })
 })
 
 describe('ServiceStatus', () => {
   it.each([
-    [true, 'Работает'],
-    [false, 'Нужна настройка'],
-    [502, 'Не отвечает'],
+    [true, 'Working'],
+    [false, 'Needs setup'],
+    [502, 'Not responding'],
   ])('of a personal service is the viewer’s own (their setup: %s)', async (configured, words) => {
     own(configured)
     slot(ServiceStatus, { ...notes, configured: configured !== true }, false)
@@ -124,9 +124,9 @@ describe('ServiceStatus', () => {
   it('of a family service is the family’s, as before, and a switched-off personal one asks nothing', () => {
     const fetch = own(true)
     slot(ServiceStatus, { ...diary, configured: true }, false)
-    expect(screen.getByText('Работает')).toBeInTheDocument()
+    expect(screen.getByText('Working')).toBeInTheDocument()
     slot(ServiceStatus, { ...notes, enabled: false }, false)
-    expect(screen.getByText('Выключен')).toBeInTheDocument()
+    expect(screen.getByText('Off')).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 })

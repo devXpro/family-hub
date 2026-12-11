@@ -19,7 +19,7 @@ export type ServiceCard = (AccountModule & { leaving?: LeavingModule; bare?: und
 
 /**
  * BareCard is a personal service the account does not list, a member's switched-off one or one hidden from the family,
- * that the viewer is still signed in to: the name, why it is gone and «Выйти», nothing else. The gatekeeper's page
+ * that the viewer is still signed in to: the name, why it is gone and "Sign out", nothing else. The gatekeeper's page
  * shows it to a member too (listed), without the card's body, as it does every card that is off.
  */
 export interface BareCard {

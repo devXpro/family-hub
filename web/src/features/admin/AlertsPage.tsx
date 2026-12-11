@@ -30,7 +30,7 @@ import { ModuleTile } from '@/components/ui/tile'
 import { qk, useAdminModules, useAlerts, useTelegram } from '@/lib/queries'
 import type { TelegramSettings } from '@/lib/types'
 
-// Оповещения (/admin/alerts): where the admin alerts go (Telegram: a bot token, write-only, and a chat id), which
+// Alerts (/admin/alerts): where the admin alerts go (Telegram: a bot token, write-only, and a chat id), which
 // modules the hub checks, and the alerts that are active now. An alert shows the module, the family's account id and
 // since when: nothing more (docs/SECURITY.md, the no-data-path rule).
 

@@ -244,9 +244,9 @@ export function ModulePage() {
 }
 
 /**
- * UpdateRows is a module's update: «Обновить: v1.0.0 → v1.1.0» with what is new in it, or that the latest
- * version runs, with «Проверить снова», which reads the repo again. While the deployer is asked, and when it cannot
- * tell, it is the plain «Обновить» of before.
+ * UpdateRows is a module's update: "Update: v1.0.0 → v1.1.0" with what is new in it, or that the latest
+ * version runs, with "Check again", which reads the repo again. While the deployer is asked, and when it cannot
+ * tell, it is the plain "Update" of before.
  */
 export function UpdateRows({ module: m }: { module: AdminModule }) {
   const { t } = useTranslation()

@@ -113,7 +113,7 @@ export function SourceForm({ initial, onPlan }: { initial?: Source; onPlan: (s: 
   const { t } = useTranslation()
   const [repo, setRepo] = useState(initial?.repo ?? '')
   const [ref, setRef] = useState(initial?.ref ?? 'main')
-  // The repo is judged when «Проверить» is pressed, never while it is typed or left empty (the button is off then);
+  // The repo is judged when "Check" is pressed, never while it is typed or left empty (the button is off then);
   // typing again clears the verdict.
   const [checked, setChecked] = useState(false)
   const normalized = normalizeRepo(repo)

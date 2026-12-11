@@ -1,7 +1,7 @@
 // Pushes and calls on the web (docs/PUSH.md, "Switches" and "Devices"): the wire types of GET /api/me/notify and the
 // rules of what the page shows. The web lists and switches devices but registers none: only the iPhone app does.
 
-/** The two kinds a module may declare in its manifest's `notify`: «Уведомления» and «Звонки». */
+/** The two kinds a module may declare in its manifest's `notify`: "Notifications" and "Calls". */
 export type NotifyKind = 'alert' | 'call'
 
 /** KINDS is the order the switches are drawn in. */
@@ -22,7 +22,7 @@ export interface NotifyDevice {
   platform: 'ios' | 'watchos'
   /** the kind of device, never the person's own name for it: iPhone or Apple Watch */
   name: 'iPhone' | 'Apple Watch'
-  /** «Звонить на это устройство» */
+  /** "Ring this device" */
   ring: boolean
   /** it has an alert token, so it takes notifications */
   alerts: boolean
@@ -53,7 +53,7 @@ export const switchedModules = (n: NotifyState | undefined): NotifyModule[] => (
 /** devicesOf is the viewer's devices, in the order the hub gave them. */
 export const devicesOf = (n: NotifyState | undefined): NotifyDevice[] => n?.devices ?? []
 
-/** showNotifications: the row on «Семья» shows only when the hub can send or the person already has devices. */
+/** showNotifications: the row on Family shows only when the hub can send or the person already has devices. */
 export const showNotifications = (n: NotifyState | undefined): boolean => !!n && (n.push || devicesOf(n).length > 0)
 
 /** testKinds are the tests a device can take: every device rings; only one with an alert token gets a banner. */

@@ -61,7 +61,7 @@ describe('the devices', () => {
   })
 })
 
-describe('the row on «Семья»', () => {
+describe('the row on Family', () => {
   it('shows when the hub can send, or when the person already has a device', () => {
     expect(showNotifications(state())).toBe(true)
     expect(showNotifications(state({ devices: null }))).toBe(true)

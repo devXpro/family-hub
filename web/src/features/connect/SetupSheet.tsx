@@ -247,7 +247,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
 
 /**
  * useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write). Without the
- * fields at hand (a card's «Выйти») it reads them from the setup first: the hub takes a sign-out of a switched-off
+ * fields at hand (a card's "Sign out") it reads them from the setup first: the hub takes a sign-out of a switched-off
  * service only with every key "".
  */
 function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: string, onCleared: () => void) {
@@ -269,8 +269,8 @@ function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: stri
 }
 
 /**
- * Reset clears a configured setup after a confirmation: «Выйти» for a personal setup, which forgets the person, and
- * «Сбросить настройку» for the family's. Its words differ from «Отключить» of an assistant's connection on the card.
+ * Reset clears a configured setup after a confirmation: "Sign out" for a personal setup, which forgets the person, and
+ * "Reset setup" for the family's. Its words differ from "Disconnect" of an assistant's connection on the card.
  * As the last row of a card (card: a personal service switched off or hidden), its text says that the person cannot
  * sign in again while the service is off.
  */
@@ -312,7 +312,7 @@ function Reset({ module: m, fields, card, onDone }: { module: SetupTarget; field
 }
 
 /**
- * SignOutRow is «Выйти» at the end of a service card (DESIGN.md §8.4): a personal service switched off or hidden while
+ * SignOutRow is "Sign out" at the end of a service card (DESIGN.md §8.4): a personal service switched off or hidden while
  * the viewer is still signed in to it (GET /api/account "leaving"), where signing out is all that is left to do.
  */
 export function SignOutRow({ module: m }: { module: SetupTarget }) {

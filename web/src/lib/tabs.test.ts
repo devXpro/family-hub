@@ -11,7 +11,7 @@ import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
 })
 
 const mod = (id: string, over: Partial<AccountModule> = {}): AccountModule => ({
@@ -49,7 +49,7 @@ describe('the icon map', () => {
 })
 
 describe('tab definitions', () => {
-  const tab = { title: { en: 'Chores', ru: 'Дела' }, icon: 'checklist' }
+  const tab = { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' }
 
   it('makes one tab per module that is on and declares a tab, in the order of the account', () => {
     const defs = tabDefs([mod('school'), mod('chores', { tab }), mod('garden', { tab: { title: { en: 'Garden' }, icon: 'leaf' } }), mod('off', { tab, enabled: false })])
@@ -72,16 +72,16 @@ describe('tab definitions', () => {
   })
 
   it('reads the label in the language of the person, else English', () => {
-    expect(tabLabel(tab, 'ru')).toBe('Дела')
+    expect(tabLabel(tab, 'pl')).toBe('Obowiązki')
     expect(tabLabel(tab, 'de')).toBe('Chores')
     expect(tabLabel({ title: { pl: 'Obowiązki' }, icon: 'bell' }, 'de')).toBe('Obowiązki')
   })
 
   it('registers the label with i18next, so the shell finds it under moduletab.<id>', () => {
-    registerTabLabels([mod('chores', { tab }), mod('other', { tab: { title: { en: 'Other' }, icon: 'bell' } })], 'ru')
-    expect(i18n.t('moduletab.chores')).toBe('Дела')
+    registerTabLabels([mod('chores', { tab }), mod('other', { tab: { title: { en: 'Other' }, icon: 'bell' } })], 'pl')
+    expect(i18n.t('moduletab.chores', { lng: 'pl' })).toBe('Obowiązki')
     // A language the manifest has no label for gets English.
-    expect(i18n.t('moduletab.other')).toBe('Other')
+    expect(i18n.t('moduletab.other', { lng: 'pl' })).toBe('Other')
   })
 })
 

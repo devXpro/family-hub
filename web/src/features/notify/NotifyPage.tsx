@@ -39,9 +39,9 @@ import {
 import { PageTitle } from '@/components/ui/page-title'
 import { qk, useNotify } from '@/lib/queries'
 
-// «Уведомления и звонки» (/account/notifications, docs/PUSH.md "Switches" and "Devices"): per service, a switch for
+// "Notifications and calls" (/account/notifications, docs/PUSH.md "Switches" and "Devices"): per service, a switch for
 // each kind it declared (optimistic, like the services' own switch), and the person's own devices with their own
-// switch, a test of each kind and «Удалить». The web registers no device: only the iPhone app does.
+// switch, a test of each kind and "Delete". The web registers no device: only the iPhone app does.
 
 export function NotifyPage() {
   const { t } = useTranslation()
@@ -144,7 +144,7 @@ function DeviceCard({ device: d }: { device: NotifyDevice }) {
       await api.post(`/me/devices/${seg(d.id)}/test`, { kind })
       toast(t(`notify.test.${kind}.sent`))
     } catch (err) {
-      // 429 is «Слишком много попыток»: five tests per person in ten minutes.
+      // 429 is "Too many tries": five tests per person in ten minutes.
       toast(errorText(err, t), 'warning')
     } finally {
       setTesting(undefined)
