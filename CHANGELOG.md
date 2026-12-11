@@ -22,6 +22,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `{"error","message","field"}`), both with the new scope `form`. A form is no MCP tool and revokes no connection.
   Go: `contract.Form`, `FormState`, `FormRequest`, `FormRefusal`, `ParseFormState`, `ParseFormRefusal`,
   `CheckTabForms`.
+- **A `datetime` field type** for forms ([docs/CONTRACT.md, "Field types"](docs/CONTRACT.md#field-types)): the apps
+  draw a date-time picker in the person's time zone and send RFC 3339 with the UTC offset, seconds optional
+  (`2026-12-12T09:00:00+01:00`, `contract.FieldDatetime`, `contract.ParseDatetime`, `contract.ValidDatetime`). It may
+  be prefilled like `text`, takes no `autocomplete`, and is for forms only: a setup field of that type is a
+  `setup.type` problem, because setup sheets older than forms do not know the "Update the app" rule for unknown
+  types. An app that predates it shows "Update the app" for such a form.
 - **Sealed form fields** have a label of their own, `fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>`
   (`sealed.FormLabel`, `SealForm`, `OpenForm`): a value sealed for a setup field, another form or another field does
   not open. Setup sealing is unchanged, byte for byte. A Go vector for the web app and the iPhone app:
