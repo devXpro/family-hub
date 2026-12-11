@@ -27,6 +27,7 @@ const (
 	TabMaxSections      = 20
 	TabMaxRows          = 500 // over all sections
 	TabMaxActions       = 4   // per row
+	TabMaxDocActions    = 2   // TabDocument.Actions: the buttons of the whole screen
 	TabMaxIDLen         = 128 // section, row and action ids: ^[A-Za-z0-9._:-]{1,128}$
 	TabMaxText          = 200 // TabDocument.Title, TabSection.Title, TabRow.Title, TabEmpty.Title
 	TabMaxSubtitle      = 300 // TabRow.Subtitle, TabEmpty.Text
@@ -123,6 +124,9 @@ type TabDocument struct {
 	// RefreshAfter asks the hub's apps to load the tab again after this many seconds while it is on screen
 	// (TabRefreshMin..TabRefreshMax); 0: only when the person opens it or pulls to refresh.
 	RefreshAfter int `json:"refresh_after,omitempty"`
+	// Actions are the buttons of the whole screen (e.g. "Add"), drawn in its header; at most TabMaxDocActions. The hub
+	// posts one with an empty section and row (TabActionRequest). Hubs and apps that predate them show none.
+	Actions []TabAction `json:"actions,omitempty"`
 }
 
 // TabSection is a group of rows, drawn as a card of a grouped list.
@@ -153,12 +157,17 @@ type TabBadge struct {
 	Tone string `json:"tone,omitempty"` // a Tone*; empty: ToneNeutral
 }
 
-// TabAction is one action of a row. Confirm, when set, is asked first (an action sheet with Style's button).
+// TabAction is one action of a row or of the whole document. Confirm, when set, is asked first (an action sheet with
+// Style's button).
 type TabAction struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	Style   string `json:"style,omitempty"` // ActionDefault (also when empty) or ActionDestructive
 	Confirm string `json:"confirm,omitempty"`
+	// Form names one of the manifest's Forms. The hub's apps open that form instead of posting the action, and submit
+	// it to POST /hub/v1/forms/{form} with this action's section, row and id. An action with a form has no Confirm.
+	// A client that predates forms posts the action instead: refuse it with a message such as "Update the app".
+	Form string `json:"form,omitempty"`
 }
 
 // TabEmpty is the empty state of the tab.
@@ -168,15 +177,18 @@ type TabEmpty struct {
 }
 
 // TabActionRequest is the body of POST /hub/v1/tab/action: the person of the identity chose an action of a row of the
-// document they were shown. The module checks that the row and the action still exist for that person.
+// document they were shown, or, with Section and Row both empty, an action of the whole document
+// (TabDocument.Actions). The module checks that the row and the action still exist for that person.
+// ValidTabActionRequest is the shape the hub lets through.
 type TabActionRequest struct {
 	Section string `json:"section"`
 	Row     string `json:"row"`
 	Action  string `json:"action"`
 }
 
-// TabActionResult is the 200 answer of POST /hub/v1/tab/action: the tab as it is now (the hub shows it in place of
-// the old one; absent: the hub loads the tab again) and an optional short confirmation. A refusal is a 4xx with
+// TabActionResult is the 200 answer of POST /hub/v1/tab/action and of POST /hub/v1/forms/{form}: the tab as it is now
+// (the hub shows it in place of the old one; absent: the hub loads the tab again) and an optional short
+// confirmation. A refusal of a tab action is a 4xx with
 // {"error":"<code>","message":"<a sentence for the person>"}; the hub shows the message.
 type TabActionResult struct {
 	Document *TabDocument `json:"document,omitempty"`
