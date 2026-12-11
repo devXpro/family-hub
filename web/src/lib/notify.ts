@@ -53,7 +53,7 @@ export const switchedModules = (n: NotifyState | undefined): NotifyModule[] => (
 /** devicesOf is the viewer's devices, in the order the hub gave them. */
 export const devicesOf = (n: NotifyState | undefined): NotifyDevice[] => n?.devices ?? []
 
-/** showNotifications: the row on Family shows only when the hub can send or the person already has devices. */
+/** showNotifications: the row on "Family" shows only when the hub can send or the person already has devices. */
 export const showNotifications = (n: NotifyState | undefined): boolean => !!n && (n.push || devicesOf(n).length > 0)
 
 /** testKinds are the tests a device can take: every device rings; only one with an alert token gets a banner. */

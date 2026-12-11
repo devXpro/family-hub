@@ -18,7 +18,7 @@ import type * as AdminRoutesModule from '@/features/admin/routes'
 // Family Hub on the gatekeeper's UI package, which owns the routes of docs/DESIGN.md (DESIGN.md §2.2), the shell
 // and the shared screens. Family Hub adds the superadmin's tab and pages, a family's modules as the services of
 // /connect with their status, setup and switch (and "Sign out" of a personal one the viewer can only leave), the tab
-// badges, a tab for every module that declares one (DESIGN.md §8.9) and "Notifications and calls" on Family (§8.10).
+// badges, a tab for every module that declares one (DESIGN.md §8.9) and "Notifications and calls" on "Family" (§8.10).
 
 type AdminRoutes = typeof AdminRoutesModule
 
@@ -68,7 +68,7 @@ const connect: ConnectSlots = {
   collapsible: true,
 }
 
-/** useBadges marks Services when a service needs the owner or is unwell, and Admin when a module failed or an
+/** useBadges marks "Services" when a service needs the owner or is unwell, and "Admin" when a module failed or an
  * admin alert is active. A personal setup has no family-wide "configured": such a service marks it only when down. */
 function useBadges(me: Me) {
   const account = useAccount<FHAccount>()

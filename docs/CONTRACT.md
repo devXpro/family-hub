@@ -597,8 +597,8 @@ What a module does with a result is its own business: a reminder module may ring
 on the others.
 
 **The person's switches.** Under the family's settings each person sees every module that declares `notify`, with a
-switch for each declared kind («Уведомления» for `alert`, «Звонки» for `call`), on by default, and their own devices,
-each with «Звонить на это устройство», on by default. The module sees none of it, only the results.
+switch for each declared kind ("Notifications" for `alert`, "Calls" for `call`), on by default, and their own devices,
+each with "Ring this device", on by default. The module sees none of it, only the results.
 
 ## Tabs
 

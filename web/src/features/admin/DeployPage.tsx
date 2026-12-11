@@ -358,7 +358,7 @@ export function PlanView({
   )
 }
 
-/** FromTo is what an update replaces: «v1.0.0 → v1.1.0», the commits under it. */
+/** FromTo is what an update replaces: "v1.0.0 → v1.1.0", the commits under it. */
 function FromTo({ from, to, fromCommit, toCommit }: { from: string; to: string; fromCommit: string; toCommit: string }) {
   return (
     <div className="mt-4">

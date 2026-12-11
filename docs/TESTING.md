@@ -260,10 +260,10 @@ npx --prefix web playwright install chromium
   limit, and the Go package's TEST-ONLY vector below), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
   "start over", "sign out" and "reset setup"), the card's own setup row and status of a personal setup, and
-  (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) «Выйти» of a personal
-  service switched off or hidden: the owner's card of it, the bare card, nobody's «Мой …» row while it is off, the
+  (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) "Sign out" of a personal
+  service switched off or hidden: the owner's card of it, the bare card, nobody's "My …" row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
-- **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; «Уведомления и звонки» (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and «Семья» in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
+- **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
   ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
@@ -271,15 +271,15 @@ npx --prefix web playwright install chromium
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
   bare card through the gatekeeper UI's `Resource.listed`),
   resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
-  after a step-up, «Выйти на других устройствах»), device links (step-up, QR code, withdrawing, the limit of five),
+  after a step-up, "Sign out other devices"), device links (step-up, QR code, withdrawing, the limit of five),
   recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
-  shown once, listing the person's connections with «Отключить все»; the read-only banner of a pending link), app connect (`/connect-app#c=…&s=…` with a fixed PKCE pair: the consent, the passkey, the navigation to
+  shown once, listing the person's connections with "Disconnect all"; the read-only banner of a pending link), app connect (`/connect-app#c=…&s=…` with a fixed PKCE pair: the consent, the passkey, the navigation to
   `<scheme>://connect?code=…&state=…` read from the browser, the exchange with the right verifier `200` and a wrong one
-  `404`, «Отмена», and a hub without an app), a passkey
+  `404`, "Cancel", and a hub without an app), a passkey
   that only claims the app (the generic key icon), the join pages for device and recovery links, the app links from the
   hub's meta tags (the test adds the tags to the page it is served, in a fresh browser context when the page was loaded
-  before: the mock API's service worker takes over later loads; an iPhone user agent sees «Открыть в приложении» and
-  the App Store link only on a join page's done screen, and «Подключить приложение» on the passkeys page, a desktop
+  before: the mock API's service worker takes over later loads; an iPhone user agent sees "Open in the app" and
+  the App Store link only on a join page's done screen, and "Connect the app" on the passkeys page, a desktop
   a QR code there; the first join screen, the device-link sheet and recovery links show nothing), admin stop and visibility, the allowlist, a member kept out of the
   admin, the language switch, the 14 languages on offer, a Polish browser opening in Polish, and Arabic (`dir="rtl"`, the
   sidebar on the right), module icons (a module's own `icon.png` loaded on /connect and the admin pages, the

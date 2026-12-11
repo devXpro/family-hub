@@ -333,7 +333,7 @@ FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with thi
   or `.`; not `http`, `https`, `javascript` and the like). It turns on `/connect-app`, and on an iPhone or iPad the
   done screen of a join page offers "Open in the app" (a tap only opens `<scheme>://open?hub=<this hub>&kind=connect`:
   the hub's address, no token, nothing copied, because any app may claim a scheme). On a computer the passkeys page's
-  «Подключить приложение» shows a QR code of the same link for the phone's camera; on an iPhone it opens the app. The
+  "Connect the app" shows a QR code of the same link for the phone's camera; on an iPhone it opens the app. The
   hub's first join screen, the device-link sheet and a recovery link offer nothing about the app.
 - `FH_APP_STORE_URL`: the app's App Store page, `https://apps.apple.com/…/id<number>` (a country and a name in the
   path are fine). With it, the done screen of a join page on an iPhone or iPad offers "Get the app", and Safari on an
@@ -388,9 +388,9 @@ and the client address. docs/SECURITY.md, "App connect", says what it stops and 
 The app needs nothing else from the operator. Every hub serves `https://<host>/.well-known/family-hub`, a small public
 document the app reads before it signs in (the hub's name, release and API level, the sign-in facts the web app shows
 anyway, and the two app links), and accepts the app's own session header. People connect the app themselves: from the app, through the hub's
-`/connect-app` page in a system sheet (a person who already has an account), or with an invite, «Подключить устройство» (a device link from the passkeys page), or a recovery link an owner makes for a
+`/connect-app` page in a system sheet (a person who already has an account), or with an invite, "Connect a device" (a device link from the passkeys page), or a recovery link an owner makes for a
 person who lost their passkeys (the person's AI connections stay, and the notice they see once afterwards lists them with
-«Отключить все»; while the link is pending, they see a read-only banner). Where you are signed in lists the app's sessions
+"Disconnect all"; while the link is pending, they see a read-only banner). Where you are signed in lists the app's sessions
 next to the browsers'.
 
 **For a demo server only:** `FH_OPERATOR_LINKS=on` adds
