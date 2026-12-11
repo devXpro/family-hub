@@ -802,9 +802,13 @@ a device (`contract.Validate` refuses it, `setup.seal`).
   own Secure Enclave key agreement key, never to a key it was sent; the request carries the bundle as `bundle`
   (`contract.FormRequest.Bundle`) and the device-sealed fields' keys not at all, the text fields in `values` as
   usual. When every device-sealed field is empty there is no bundle (e.g. an edit that only renames).
-- **The hub** accepts for such a form only a bundle of the right form (`confirm.ValidBundle`) whose key id is the key
-  agreement key of a device of that person (400 `invalid` otherwise, before anything reaches the module), and never
-  stores, logs or echoes it.
+- **The hub** takes such a form only from the app's session (a browser's gets 403 `device_required`, its text fields
+  too), and for it only a bundle of the right form (`confirm.ValidBundle`) whose key id is the key agreement key of
+  one of that person's iPhones and that has room for the submission's text fields it binds (`confirm.BundleHolds`;
+  400 `invalid` otherwise, before anything reaches the module). It cannot open a bundle, so it cannot compare the
+  bound values with `values` exactly: the phone does, with the confirmation's `expect`. It passes the bundle to you
+  as it came, and never stores, logs or echoes it. The app reads, with the form, the ids of the keys the hub takes
+  (the hub's `device.agree`), to tell the person to set the phone up before typing.
 - **The module** needs no key for such fields (no `key` in `FormState` for them), stores the bundle as it came, and
   cannot open it. `confirm.BundleKID(bundle)` names the phone's key, e.g. to show which phone holds a record. It names
   the bundle, with its form, in a confirmation.

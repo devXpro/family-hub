@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndConfirm` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -223,6 +223,15 @@ time-sensitive alert, the phone fetches the item with its capability, opens the 
 receiver's key and answers with a signed approval; the module's own `confirm.VerifyAnswer` passes and the receiver opens
 the envelope; the hub's database then holds neither the envelope nor the bundle. A `requires: any` confirmation is
 approved by the app's session within its sign-in's step-up (`via: passkey`). No secret reaches a log line.
+
+`TestEndToEndDeviceForms` sends a form whose password is sealed to the device through the real hub, to a fixture
+module served in the test process. Bob signs up in the app (Alice, in the browser, invited him) and registers his
+iPhone with device keys made in software; the form he reads names the id of his agree key (an empty list before) and
+carries no module key; the bundle the app seals to that key, with the text fields bound in, reaches the module exactly
+as sent and with no password in `values`. A bundle sealed to another key, one with no room for the text it binds, one
+over the size limit, a malformed one, the password in `values` and Alice's browser (403 `device_required`) are
+refused before the module is asked. A bundle whose bound site is not the one sent passes the hub (it cannot open one)
+and fails the phone's `expect` check. No bundle reaches a log line or the hub's database.
 
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the

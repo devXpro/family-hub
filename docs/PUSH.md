@@ -458,7 +458,10 @@ submission it seals every such field that has a value, and every text field of t
 (`confirm.SealBundle`: `{"v": 1, "values": {…}, "bound": {…}}`, info `Tuple("fh-dsealed/v1", hub, module, acc, person,
 form, kid)`) to its own `agree` key, with `acc` and `person` from its own session's account and person; it never seals
 to a key it was sent. It sends the bundle as the request's `bundle`, the text fields in `values`, and no key of a
-device-sealed field. The hub refuses a bundle whose `kid` is not the `agree` key of one of the person's devices.
+device-sealed field. The hub refuses a bundle whose `kid` is not the `agree` key of one of the person's devices, and
+one with no room for the text fields it binds (`confirm.BundleHolds`). The form the app reads names those key ids
+(`"device": {"agree": […]}`, DESIGN.md §8.9): when its own `agree` key's id is not there (no keys put yet, or put
+on a hub with push off), the app asks the person to set the phone up before anything is typed.
 
 ## The relay
 

@@ -805,7 +805,15 @@ so no message of one kind reads as another.
     none of the values (the e2e test seals a marker and finds it in no log line, no document of the database and no
     answer); a sealed value is sealed under the form's own label (`fh-sealed-form/v1|…`), so a value sealed for a
     setup field, another form or another field does not open. Forms are bound to an action of the tab no more than
-    actions are (below): the module checks that the action exists for the person and opens that form.
+    actions are (below): the module checks that the action exists for the person and opens that form. A form with a
+    field sealed to the device takes nothing but the app's session (a browser's is 403 `device_required`), never that
+    field in `values`, and a `bundle` only of the bundle's shape and size, sealed to the agree key of one of the
+    person's own iPhones (`HoldsAgreeKey`: another person's phone, or a key nobody registered, is 400) and with room
+    for the text fields it binds (`confirm.BundleHolds`); the module gets it unchanged, and it is in no log line, no
+    document of the database and no answer (`e2e.TestEndToEndDeviceForms`). The hub cannot open a bundle, so whether
+    its bound values are the ones in `values` is the phone's check, at the confirmation (`expect`, `failed`/`mismatch`).
+    The form's GET gives the app only the ids of those keys, never a key: nobody gets an agree key from the hub's API
+    to seal a bundle of their own to the person's phone.
   - *Pins.* `GET /api/me/tabs` and `PUT /api/me/tabs/{module}` `{"pinned": bool}` keep which tabs a person has in their
     tab bar. They are `/api/me` routes like the notification switches: any session of the person (cookie or app header),
     the CSRF checks and the per-person write limits on the `PUT`, a body of at most 2 KiB. The account and the person

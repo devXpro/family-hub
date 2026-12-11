@@ -23,6 +23,7 @@ import (
 	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -70,6 +71,8 @@ type Deps struct {
 	Caller   Caller
 	// Pins keeps the pinned tabs (GET and PUT /api/me/tabs).
 	Pins core.TabPinStore
+	// Keys are the people's device keys, which a form's bundle is checked against; nil: nobody holds one.
+	Keys DeviceKeys
 	Log  *zap.Logger
 	// Now is the clock of the read limit; time.Now when nil.
 	Now func() time.Time
@@ -107,11 +110,13 @@ type Params struct {
 	Modules  *modules.Service
 	Caller   core.ModuleCaller
 	Store    core.Store
+	Notify   *notify.Service
 	Log      *zap.Logger
 }
 
 // Module provides the routes (core.RouteRegistrar in the group "routes"). It needs core.Sessions, *modules.Service
-// (modules.Module), the gateway's core.ModuleCaller (gateway.Module) and a *zap.Logger.
+// (modules.Module), the gateway's core.ModuleCaller (gateway.Module), *notify.Service (notify.Module, the device keys
+// of the forms) and a *zap.Logger.
 var Module = fx.Module("tabs",
 	fx.Provide(
 		fx.Annotate(func(p Params) (core.RouteRegistrar, error) {
@@ -120,7 +125,7 @@ var Module = fx.Module("tabs",
 				return nil, errors.New("tabs: the module caller cannot ask for tabs")
 			}
 			return New(Deps{Sessions: p.Sessions, Modules: p.Modules, Caller: c, Pins: p.Store.TabPins(),
-				Log: p.Log.Named("tabs")}), nil
+				Keys: p.Notify, Log: p.Log.Named("tabs")}), nil
 		}, fx.ResultTags(`group:"routes"`)),
 	),
 )

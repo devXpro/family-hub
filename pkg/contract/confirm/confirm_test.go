@@ -155,6 +155,41 @@ func TestBundle(t *testing.T) {
 	assert.False(t, sealed.Valid(v), "the module's sealed form refuses a bundle")
 }
 
+// TestBundleHolds: the hub's check of what a bundle binds holds every bundle sealed with those values and refuses one
+// with no room for them.
+func TestBundleHolds(t *testing.T) {
+	// The lower bound is exact for compact JSON without escapes.
+	for _, bound := range []map[string]string{nil, {"site": "https://example.com"},
+		{"site": "https://example.com", "login": "alice", "note": ""}} {
+		raw, err := json.Marshal(Bundle{V: BundleVersion, Values: map[string]string{"a": ""}, Bound: bound})
+		require.NoError(t, err)
+		assert.Equal(t, len(raw), minBundleJSON(bound), "%v", bound)
+	}
+
+	agree := newTestKey(t, "agree")
+	for name, b := range map[string]Bundle{
+		"no bound":  {V: BundleVersion, Values: map[string]string{"password": "s3cret"}},
+		"the test":  testBundle(),
+		"escapes":   {V: BundleVersion, Values: map[string]string{"pin": "1"}, Bound: map[string]string{"site": `<a&b> "q" é ✓`}},
+		"near full": {V: BundleVersion, Values: map[string]string{"p": "x"}, Bound: map[string]string{"site": strings.Repeat("s", 1990)}},
+	} {
+		v, err := SealBundle(agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
+		require.NoError(t, err, name)
+		assert.True(t, BundleHolds(v, b.Bound), name)
+		assert.True(t, BundleHolds(v, nil), "%s: binding nothing always fits", name)
+	}
+
+	// A bundle of one block cannot bind a 300-byte site; one byte past the block is refused, the block itself is not.
+	small, err := SealBundle(agree.pub(), Bundle{V: BundleVersion, Values: map[string]string{"password": "s3cret"}},
+		vHub, vModule, vAccount, vPerson, vForm)
+	require.NoError(t, err)
+	assert.False(t, BundleHolds(small, map[string]string{"site": strings.Repeat("s", 300)}))
+	fill := BundlePad - minBundleJSON(map[string]string{"site": ""})
+	assert.True(t, BundleHolds(small, map[string]string{"site": strings.Repeat("s", fill)}))
+	assert.False(t, BundleHolds(small, map[string]string{"site": strings.Repeat("s", fill+1)}))
+	assert.False(t, BundleHolds("dsealed.v1.short", nil), "no bundle")
+}
+
 func signedReceiver(t *testing.T, exp int64, nonce string) contract.ConfirmReceiver {
 	t.Helper()
 	identity, key := newTestKey(t, "id"), newTestKey(t, "key")

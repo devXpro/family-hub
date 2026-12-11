@@ -1,12 +1,17 @@
 package tabs_test
 
 import (
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +22,7 @@ import (
 	"github.com/devXpro/family-hub/internal/gatekeeper"
 	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // loginForm is a form with every kind of field: a text with a hint, a datetime, and a sealed password.
@@ -114,43 +120,192 @@ func TestGetForm(t *testing.T) {
 		  {"key":"number","label":{"en":"Number"},"type":"sealed","required":false,"seal":"device"}]}`, w.Body.String())
 }
 
-// TestPostFormSealedToTheDevice: until the hub checks bundles, it refuses one, and a value of a field sealed to the
-// device, before the module is asked.
+// fakeKeys is a tabs.DeviceKeys: the agree key ids of each person's iPhones, or err.
+type fakeKeys struct {
+	mu   sync.Mutex
+	kids map[core.PersonID][]string
+	err  error
+}
+
+func (f *fakeKeys) AgreeKIDs(_ context.Context, _ core.AccountID, p core.PersonID) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.kids[p]), f.err
+}
+
+func (f *fakeKeys) HoldsAgreeKey(ctx context.Context, a core.AccountID, p core.PersonID, kid string) (bool, error) {
+	kids, err := f.AgreeKIDs(ctx, a, p)
+	return slices.Contains(kids, kid), err
+}
+
+// hold gives person p an iPhone with a fresh agree key and returns the key.
+func (e *env) hold(p core.PersonID) *ecdh.PrivateKey {
+	e.t.Helper()
+	k, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(e.t, err)
+	e.keys.mu.Lock()
+	defer e.keys.mu.Unlock()
+	if e.keys.kids == nil {
+		e.keys.kids = map[core.PersonID][]string{}
+	}
+	e.keys.kids[p] = append(e.keys.kids[p], confirm.KID(k.PublicKey().Bytes()))
+	return k
+}
+
+// asApp sends a request with the app's session token and no browser headers.
+func asApp(token string) reqOpt {
+	return func(r *http.Request) {
+		r.Header.Set("Authorization", "Session "+token)
+		r.Header.Del("Origin")
+		r.Header.Del("Sec-Fetch-Site")
+	}
+}
+
+// TestGetFormSealedToTheDevice: the app gets the ids of the keys the hub takes a bundle sealed to, the person's
+// iPhones'; a browser, and a form with no field sealed to the device, get none.
+func TestGetFormSealedToTheDevice(t *testing.T) {
+	e := newEnv(t)
+	e.formsModule("notes", core.Visibility{All: true})
+	e.enable("notes")
+	app := e.appSession(e.owner)
+	k1, k2 := e.hold(e.owner.ID), e.hold(e.owner.ID)
+	e.hold(e.member.ID)
+	want := []string{confirm.KID(k1.PublicKey().Bytes()), confirm.KID(k2.PublicKey().Bytes())}
+	slices.Sort(want)
+	e.keys.kids[e.owner.ID] = slices.Clone(want)
+	const path = "/api/account/modules/notes/forms/device_card?action=add"
+
+	w := e.do(http.MethodGet, path, nil, "", asApp(app))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	agree, err := json.Marshal(want)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":"device_card","title":{"en":"Add a card"},
+		"fields":[{"key":"name","label":{"en":"Name"},"type":"text","required":false},
+		  {"key":"number","label":{"en":"Number"},"type":"sealed","required":false,"seal":"device"}],
+		"device":{"agree":`+string(agree)+`}}`, w.Body.String())
+
+	// A person with no keys gets an empty list: the app tells them to set the phone up first.
+	w = e.do(http.MethodGet, path, nil, "", asApp(e.appSession(e.person(e.acc, "Carlos", core.RoleMember))))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"device":{"agree":[]}`)
+
+	// The browser shows "use the app" from the fields' seal: no ids.
+	w = e.do(http.MethodGet, path, nil, e.session(e.owner))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), `"device":{`)
+
+	// A form without such a field: nothing to seal to the device.
+	w = e.do(http.MethodGet, "/api/account/modules/notes/forms/new_note?action=add", nil, "", asApp(app))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), `"device":{`)
+
+	// The keys cannot be read: an error, and no form.
+	e.keys.err = errors.New("store down")
+	w = e.do(http.MethodGet, path, nil, "", asApp(app))
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+}
+
+// TestPostFormSealedToTheDevice: the hub takes a bundle from the person's app when it is sealed to one of the
+// person's iPhones and has room for the text fields it binds, and passes it to the module as it came; it refuses
+// anything else, and a form with such fields from a browser, before the module is asked, and never repeats a bundle.
 func TestPostFormSealedToTheDevice(t *testing.T) {
 	e := newEnv(t)
 	e.formsModule("notes", core.Visibility{All: true})
 	e.enable("notes")
-	tok := e.session(e.owner)
+	app := e.appSession(e.owner)
+	mine, hers := e.hold(e.owner.ID), e.hold(e.member.ID)
+	nobody, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	acc, person := string(e.acc.ID), string(e.owner.ID)
+	seal := func(k *ecdh.PrivateKey, bound map[string]string, form string) string {
+		t.Helper()
+		v, err := confirm.SealBundle(k.PublicKey().Bytes(), confirm.Bundle{V: confirm.BundleVersion,
+			Values: map[string]string{"number": "4111 1111 1111 1111"}, Bound: bound}, publicURL, "notes", acc, person,
+			form)
+		require.NoError(t, err)
+		return v
+	}
+	good := seal(mine, map[string]string{"name": "Visa"}, "device_card")
+	long := strings.Repeat("n", 300)
 	const path = "/api/account/modules/notes/forms/device_card"
+	add := func(values map[string]string, bundle string) map[string]any {
+		return map[string]any{"values": values, "section": "", "row": "", "action": "add", "bundle": bundle}
+	}
+	// refused is a part of the 400's message, "" for a submission the module gets.
 	tests := []struct {
-		name   string
-		body   map[string]any
-		status int
+		name    string
+		body    map[string]any
+		refused string
 	}{
-		{"text only", map[string]any{"values": map[string]string{"name": "Visa"}, "action": "add"}, 200},
-		{"an empty bundle", map[string]any{"values": map[string]string{"name": "Visa"}, "action": "add",
-			"bundle": ""}, 200},
-		{"a bundle", map[string]any{"values": map[string]string{"name": "Visa"}, "action": "add",
-			"bundle": "dsealed.v1.k1.AAAA"}, 400},
-		{"a device field in values", map[string]any{"values": map[string]string{"number": sealedValue},
-			"action": "add"}, 400},
-		{"an empty device field in values", map[string]any{"values": map[string]string{"number": ""},
-			"action": "add"}, 400},
+		{"text only", add(map[string]string{"name": "Visa"}, ""), ""},
+		{"a bundle sealed to her iPhone", add(map[string]string{"name": "Visa"}, good), ""},
+		{"a bundle that binds nothing", add(map[string]string{}, seal(mine, nil, "device_card")), ""},
+		{"a bundle sealed to another person's iPhone", add(map[string]string{"name": "Visa"},
+			seal(hers, map[string]string{"name": "Visa"}, "device_card")), "one of your iPhones"},
+		{"a bundle sealed to a key nobody holds", add(map[string]string{"name": "Visa"},
+			seal(nobody, map[string]string{"name": "Visa"}, "device_card")), "one of your iPhones"},
+		{"a bundle with no room for the text it binds", add(map[string]string{"name": long},
+			seal(mine, nil, "device_card")), "no room"},
+		{"no bundle", add(map[string]string{"name": "Visa"}, "dsealed.v1.k1.AAAA"), "at most 3072"},
+		{"a bundle too long", add(map[string]string{"name": "Visa"}, good+strings.Repeat("A", 3072)), "at most 3072"},
+		{"a value sealed to the module", add(map[string]string{"name": "Visa"}, sealedValue), "at most 3072"},
+		{"a device field in values", add(map[string]string{"number": sealedValue}, good), "never in values"},
+		{"an empty device field in values", add(map[string]string{"number": ""}, ""), "never in values"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := len(e.caller.submits)
-			w := e.do(http.MethodPost, path, tt.body, tok)
-			require.Equal(t, tt.status, w.Code, w.Body.String())
-			if tt.status == http.StatusOK {
+			w := e.do(http.MethodPost, path, tt.body, "", asApp(app))
+			if tt.refused == "" {
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				require.Len(t, e.caller.submits, before+1)
-				assert.Empty(t, e.caller.submits[before].req.Bundle, "no bundle reaches a module")
+				got := e.caller.submits[before].req
+				assert.Equal(t, tt.body["bundle"], got.Bundle, "the bundle as it came")
+				assert.Equal(t, tt.body["values"], got.Values)
+				assert.NotContains(t, w.Body.String(), "dsealed", "the answer never repeats a bundle")
 				return
 			}
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.Equal(t, "invalid", errOf(t, w).Error)
+			assert.Contains(t, errOf(t, w).Message, tt.refused)
 			assert.Len(t, e.caller.submits, before, "the module was not asked")
-			assert.NotContains(t, w.Body.String(), "AAAA", "the answer never repeats a bundle")
+			if b, _ := tt.body["bundle"].(string); b != "" {
+				assert.NotContains(t, w.Body.String(), b, "the answer never repeats a bundle")
+			}
+			assert.NotContains(t, w.Body.String(), long)
 		})
+	}
+
+	// A browser sends nothing to such a form, not even its text fields.
+	before := len(e.caller.submits)
+	for _, body := range []map[string]any{add(map[string]string{"name": "Visa"}, ""),
+		add(map[string]string{"name": "Visa"}, good)} {
+		w := e.do(http.MethodPost, path, body, e.session(e.owner))
+		require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+		assert.Equal(t, "device_required", errOf(t, w).Error)
+	}
+	assert.Len(t, e.caller.submits, before, "the module was not asked")
+
+	// A bundle for a form without a field sealed to the device, from the app.
+	w := e.do(http.MethodPost, "/api/account/modules/notes/forms/new_note",
+		map[string]any{"values": map[string]string{"text": "Milk"}, "action": "add",
+			"bundle": seal(mine, map[string]string{"text": "Milk"}, "new_note")}, "", asApp(app))
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, errOf(t, w).Message, "send no bundle")
+	assert.Len(t, e.caller.submits, before)
+
+	// The keys cannot be read: an error, the module is not asked.
+	e.keys.err = errors.New("store down")
+	w = e.do(http.MethodPost, path, add(map[string]string{"name": "Visa"}, good), "", asApp(app))
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Len(t, e.caller.submits, before)
+
+	for _, en := range e.logs.All() {
+		assert.NotContains(t, en.Message, "dsealed")
+		for k, v := range en.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(v), "dsealed", "field %s", k)
+			assert.NotContains(t, fmt.Sprint(v), "Visa", "field %s", k)
+		}
 	}
 }
 

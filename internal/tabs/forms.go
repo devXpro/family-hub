@@ -1,15 +1,21 @@
 package tabs
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 
+	gk "github.com/devXpro/mcp-gatekeeper/core"
+
+	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
@@ -19,6 +25,19 @@ import (
 
 // codeFormRefused is the code of a module's refusal of a form; the module's own code is in "code".
 const codeFormRefused = "form_refused"
+
+// codeDeviceRequired is the 403 of a form with fields sealed to the device sent by anything but the app: only the app
+// on the person's iPhone seals to the device (the code of a confirmation the web cannot approve, too).
+const codeDeviceRequired = "device_required"
+
+// DeviceKeys is what the forms need of the people's device keys (docs/PUSH.md, "Device keys"); *notify.Service is
+// one.
+type DeviceKeys interface {
+	// AgreeKIDs are the key ids of the key agreement keys of person p's iPhones in account a, sorted.
+	AgreeKIDs(ctx context.Context, a core.AccountID, p core.PersonID) ([]string, error)
+	// HoldsAgreeKey reports whether kid is one of them.
+	HoldsAgreeKey(ctx context.Context, a core.AccountID, p core.PersonID, kid string) (bool, error)
+}
 
 // maxFormBody caps the body of a form: FormMaxFields values of FormMaxValueBytes each, with room for JSON's escapes.
 const maxFormBody = 256 << 10
@@ -44,6 +63,16 @@ type formJSON struct {
 	Fields      []formFieldJSON   `json:"fields"`
 	Key         *contract.SealKey `json:"key,omitempty"`
 	Notice      string            `json:"notice,omitempty"`
+	Device      *formDeviceJSON   `json:"device,omitempty"`
+}
+
+// formDeviceJSON is what the app needs to fill a form with fields sealed to the device (docs/CONTRACT.md, "Sealed to
+// the device"), given to the app's session only: the key ids (confirm.KID) of the agree keys of the person's iPhones,
+// the keys the hub takes a bundle sealed to, [] when none. The app seals to its own key, never to one it is sent:
+// these are ids, no keys. When its own key's id is not among them, the hub would refuse its bundle, so it asks the
+// person to set the phone up for confirmations before anything is typed.
+type formDeviceJSON struct {
+	Agree []string `json:"agree"`
 }
 
 // formRefusedJSON is the 422 of a module's refusal of a form: its sentence, the field it is about, and its code.
@@ -54,8 +83,8 @@ type formRefusedJSON struct {
 	Code    string `json:"code,omitempty"`
 }
 
-// formBody is the body of POST .../forms/{form}. Bundle is read only to refuse it: this hub does not check bundles
-// sealed to the device yet (contract.FormRequest.Bundle), so it passes none to a module.
+// formBody is the body of POST .../forms/{form}. Bundle is the submission's fields sealed to the device
+// (contract.FormRequest.Bundle), passed to the module as it came once checkBundle took it.
 type formBody struct {
 	Values  map[string]string `json:"values"`
 	Section string            `json:"section"`
@@ -64,12 +93,10 @@ type formBody struct {
 	Bundle  string            `json:"bundle"`
 }
 
-// bundleMessage is the 400 of a bundle sealed to the device, which this hub does not check yet.
-const bundleMessage = "this hub does not take values sealed to the device yet"
-
 // getForm is GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>: the form for
 // the viewer, opened by that action (section and row empty for an action of the document). It shares the tab's read
-// limit. 200 formJSON; 422 form_refused when the module will not open it now.
+// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device; 422
+// form_refused when the module will not open it now.
 func (h *Handler) getForm(c *gin.Context) {
 	m, man, ok := h.tabModule(c)
 	if !ok {
@@ -102,16 +129,39 @@ func (h *Handler) getForm(c *gin.Context) {
 		out.Fields = append(out.Fields, formFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
 			Seal: f.Seal, Autocomplete: f.Autocomplete, Value: st.Values[f.Key]})
 	}
+	if sealsToDevice(form) && fromApp(c) {
+		v := viewer(c)
+		kids, err := h.agreeKIDs(c.Request.Context(), v.Account.ID, v.Person.ID)
+		if err != nil {
+			h.log.Error("tabs: cannot read the device keys", zap.String("module", string(m)), zap.Error(err))
+			fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+			return
+		}
+		out.Device = &formDeviceJSON{Agree: kids}
+	}
 	c.JSON(http.StatusOK, out)
 }
 
-// postForm is POST /api/account/modules/{id}/forms/{form}?lang=<tag> with {"values","section","row","action"}: sends
-// the module what the viewer filled in. Before the module is asked, every key must be a field of the form, every value
-// at most contract.FormMaxValueBytes of text, a sealed field's "" or sealed (so a plaintext never leaves the hub), a
-// datetime field's "" or a date-time contract.ParseDatetime takes, and the ids those of an action; a bundle, and a
-// value of a field sealed to the device, are refused until the hub checks bundles. 200 {document?,
-// toast?}; 422 form_refused with the module's sentence. CSRF and the write limit run before, as for every write
-// under /api/account.
+// agreeKIDs is DeviceKeys.AgreeKIDs, [] without device keys.
+func (h *Handler) agreeKIDs(ctx context.Context, a core.AccountID, p core.PersonID) ([]string, error) {
+	if h.Keys == nil {
+		return []string{}, nil
+	}
+	kids, err := h.Keys.AgreeKIDs(ctx, a, p)
+	if kids == nil {
+		kids = []string{}
+	}
+	return kids, err
+}
+
+// postForm is POST /api/account/modules/{id}/forms/{form}?lang=<tag> with
+// {"values","section","row","action","bundle"?}: sends the module what the viewer filled in. Before the module is
+// asked, every key must be a field of the form, every value at most contract.FormMaxValueBytes of text, a sealed
+// field's "" or sealed (so a plaintext never leaves the hub), a datetime field's "" or a date-time
+// contract.ParseDatetime takes, the ids those of an action, and the bundle as checkBundle says. A form with fields
+// sealed to the device takes nothing but the app's session (403 device_required), and never a value of such a field
+// in values. 200 {document?, toast?}; 422 form_refused with the module's sentence. CSRF and the write limit run
+// before, as for every write under /api/account.
 func (h *Handler) postForm(c *gin.Context) {
 	m, man, ok := h.tabModule(c)
 	if !ok {
@@ -119,6 +169,10 @@ func (h *Handler) postForm(c *gin.Context) {
 	}
 	id, form, ok := formOf(c, man)
 	if !ok {
+		return
+	}
+	if sealsToDevice(form) && !fromApp(c) {
+		fail(c, http.StatusForbidden, codeDeviceRequired, "only the Family Hub app on an iPhone fills this form in")
 		return
 	}
 	var body formBody
@@ -130,16 +184,25 @@ func (h *Handler) postForm(c *gin.Context) {
 		fail(c, http.StatusBadRequest, codeInvalid, idsMessage)
 		return
 	}
-	if body.Bundle != "" {
-		fail(c, http.StatusBadRequest, codeInvalid, bundleMessage)
-		return
-	}
 	if msg := checkValues(form, body.Values); msg != "" {
 		fail(c, http.StatusBadRequest, codeInvalid, msg)
 		return
 	}
+	if body.Bundle != "" {
+		msg, err := h.checkBundle(c.Request.Context(), viewer(c), form, body)
+		if err != nil {
+			h.log.Error("tabs: cannot read the device keys", zap.String("module", string(m)), zap.Error(err))
+			fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+			return
+		}
+		if msg != "" {
+			fail(c, http.StatusBadRequest, codeInvalid, msg)
+			return
+		}
+	}
 	res, err := h.Caller.FormSubmit(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")), id, form,
-		contract.FormRequest{Values: body.Values, Section: body.Section, Row: body.Row, Action: body.Action})
+		contract.FormRequest{Values: body.Values, Section: body.Section, Row: body.Row, Action: body.Action,
+			Bundle: body.Bundle})
 	if refusal, ok := errors.AsType[*gateway.FormRefusal](err); ok {
 		failForm(c, refusal)
 		return
@@ -150,6 +213,61 @@ func (h *Handler) postForm(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, res)
 }
+
+// checkBundle checks the bundle of a submission to form by viewer v (docs/CONTRACT.md, "Sealed to the device") and
+// returns what is wrong, or "": the form has a field sealed to the device; the bundle has the shape and the size of
+// one (confirm.ValidBundle); it has room for the text fields of the submission it binds (confirm.BundleHolds: the hub
+// cannot open it, the phone checks the bound values exactly); and it is sealed to the agree key of one of the
+// person's iPhones (DeviceKeys.HoldsAgreeKey). The answer never names a value or the bundle. The values were checked
+// before (checkValues), so no field sealed to the device is among them.
+func (h *Handler) checkBundle(ctx context.Context, v core.Viewer, form contract.Form, body formBody) (string, error) {
+	if !sealsToDevice(form) {
+		return "this form has no field sealed to the device: send no bundle", nil
+	}
+	if !confirm.ValidBundle(body.Bundle) {
+		return "the bundle must be " + confirm.DevicePrefix + "<kid>.<ciphertext>, at most " +
+			strconv.Itoa(confirm.DeviceMaxValueLen) + " characters", nil
+	}
+	if !confirm.BundleHolds(body.Bundle, boundValues(form, body.Values)) {
+		return "the bundle has no room for the text fields it must bind", nil
+	}
+	if h.Keys == nil {
+		return "the bundle must be sealed to the key of one of your iPhones", nil
+	}
+	held, err := h.Keys.HoldsAgreeKey(ctx, v.Account.ID, v.Person.ID, confirm.BundleKID(body.Bundle))
+	if err != nil {
+		return "", err
+	}
+	if !held {
+		return "the bundle must be sealed to the key of one of your iPhones", nil
+	}
+	return "", nil
+}
+
+// boundValues are the values a submission's bundle binds (confirm.Bundle.Bound): its text fields that are not empty.
+func boundValues(form contract.Form, values map[string]string) map[string]string {
+	bound := make(map[string]string)
+	for _, f := range form.Fields {
+		if v := values[f.Key]; f.Type == contract.FieldText && v != "" {
+			bound[f.Key] = v
+		}
+	}
+	return bound
+}
+
+// sealsToDevice reports whether form has a field sealed to the device.
+func sealsToDevice(form contract.Form) bool {
+	for _, f := range form.Fields {
+		if f.Seal == contract.SealDevice {
+			return true
+		}
+	}
+	return false
+}
+
+// fromApp reports whether the request comes with the session of the hub's own app, the only client that seals to a
+// device; a browser's session does not.
+func fromApp(c *gin.Context) bool { return viewer(c).Session.Kind == gk.SessionApp }
 
 // formOf finds form {form} among the manifest's forms, or answers 404 not_found and reports false.
 func formOf(c *gin.Context, man contract.Manifest) (string, contract.Form, bool) {
@@ -177,7 +295,7 @@ func checkValues(form contract.Form, values map[string]string) string {
 		case !known:
 			return strconv.Quote(clipKey(k)) + " is not a field of this form"
 		case device[k]:
-			return k + " is sealed to the device and never travels in values; " + bundleMessage
+			return k + " is sealed to the device: it travels in the bundle, never in values"
 		case len(v) > contract.FormMaxValueBytes || !utf8.ValidString(v):
 			return "the value of " + k + " is too long or not text"
 		case typ == contract.FieldSealed && !sealed.Valid(v):

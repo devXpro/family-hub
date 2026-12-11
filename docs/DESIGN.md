@@ -435,20 +435,29 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
   the manifest's form merged with the module's state, every text per language as in the manifest:
   `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","seal"?,"autocomplete"?,
-  "value"?}],"key":{…}?,"notice"?}`. `value` is the module's prefill of a `text` or `datetime` field; `seal` is the
-  manifest's, when set; `key` is there while the form has a field sealed to the module. It shares the tab's read
-  limit (60 a minute, burst 20): one bucket for the tab and its forms. A query without `section` and `row` is a
-  document action's (they are empty).
-- `POST /api/account/modules/{id}/forms/{form}?lang=<tag>` with `{"values":{…},"section","row","action"}`: sealed
+  "value"?}],"key":{…}?,"notice"?,"device":{"agree":[…]}?}`. `value` is the module's prefill of a `text` or
+  `datetime` field; `seal` is the manifest's, when set; `key` is there while the form has a field sealed to the
+  module. `device` comes only to the app's session and only for a form with a field sealed to the device: `agree` is
+  the key ids (`confirm.KID`) of the agree keys of the person's iPhones, sorted, `[]` for none; the hub takes a bundle
+  sealed to one of them. The app seals to its own key, never to one it is sent (these are ids, not keys); when its own
+  key's id is missing it asks the person to set the phone up for confirmations, before anything is typed. It shares
+  the tab's read limit (60 a minute, burst 20): one bucket for the tab and its forms. A query without `section` and
+  `row` is a document action's (they are empty).
+- `POST /api/account/modules/{id}/forms/{form}?lang=<tag>` with `{"values":{…},"section","row","action","bundle"?}`: sealed
   values sealed in the page with the form label (`seal(key, value, {module, account, person, form, field})`), never
   a plaintext; a `datetime` value as RFC 3339 with the device's UTC offset (`2026-12-12T09:00:00+01:00`, seconds
   optional). A field left out is not sent; `""` is an empty value. The body is at most 256 KiB. The iPhone app adds
-  `"bundle"` for a form with fields sealed to the device (CONTRACT.md "Sealed to the device"); until the hub checks
-  bundles it refuses every one, and a value for a field sealed to the device, with 400 `invalid`. 200: `{document?,
-  toast?}`, handled like an action's answer; the sheet closes.
+  `"bundle"` for a form with fields sealed to the device (CONTRACT.md "Sealed to the device"): the hub takes such a
+  form only from the app's session (a browser's: 403 `device_required`, before the body is read), never a value of a
+  field sealed to the device in `values`, and a bundle only for such a form, of the bundle's shape and size
+  (`confirm.ValidBundle`), with room for the submission's non-empty `text` fields it binds (`confirm.BundleHolds`),
+  and sealed to the agree key of one of the person's iPhones (`notify.Service.HoldsAgreeKey`); then it passes the
+  bundle to the module unchanged. It cannot open a bundle: the phone compares the bound values exactly, with the
+  confirmation's `expect`. 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.
 - Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, a `datetime` that is not RFC
-  3339 with an offset, bad ids, a bundle), 403 `module_off`, 404 `not_found` (no such module for the family, no tab,
-  no such form), 422 `form_refused`
+  3339 with an offset, bad ids, a value of a field sealed to the device, a bundle the hub does not take), 403
+  `module_off`, 403 `device_required` (a form with a field sealed to the device, from a browser), 404 `not_found` (no
+  such module for the family, no tab, no such form), 422 `form_refused`
   `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
   `code` `key_expired`: the web app reads the form again for the new key and sends once more, without asking for the
   sealed values again; refused a second time, the module's sentence shows at the field and the sealed ones are empty), 429
