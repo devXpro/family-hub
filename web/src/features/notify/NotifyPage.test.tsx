@@ -111,6 +111,27 @@ describe('the devices', () => {
     expect(within(phone).getByText(/Last used/)).toBeInTheDocument()
   })
 
+  it('show the key fingerprints of a device that has keys, read-only, and nothing for one without', () => {
+    const base = state()
+    const keys = { sign: 'YWKM KTLR HZN7 PWC2', agree: 'B3DF 6SAX B3X2 OPHT', set_at: '2026-12-10T09:00:00.000Z' }
+    show(NotifyPage, state({ devices: (base.devices ?? []).map((d) => (d.platform === 'ios' ? { ...d, keys } : d)) }))
+    const phone = screen.getByRole('region', { name: 'iPhone' })
+    expect(within(phone).getByText('Signing key')).toBeInTheDocument()
+    expect(within(phone).getByText('YWKM KTLR HZN7 PWC2')).toBeInTheDocument()
+    expect(within(phone).getByText('Encryption key')).toBeInTheDocument()
+    expect(within(phone).getByText('B3DF 6SAX B3X2 OPHT')).toBeInTheDocument()
+    // read-only: no button or link of them, only the rows of before
+    expect(within(phone).getAllByRole('button').map((b) => b.textContent)).toEqual(['Test call', 'Test notification', 'Delete'])
+    const watch = screen.getByRole('region', { name: 'Apple Watch' })
+    expect(within(watch).queryByText('Signing key')).toBeNull()
+  })
+
+  it('give a device without keys no key rows', () => {
+    show(NotifyPage, state())
+    expect(screen.queryByText('Signing key')).toBeNull()
+    expect(screen.queryByText('Encryption key')).toBeNull()
+  })
+
   it('give a watch with its own alert token both test buttons', () => {
     const base = state()
     show(NotifyPage, state({ devices: (base.devices ?? []).map((d) => (d.platform === 'watchos' ? { ...d, alerts: true } : d)) }))

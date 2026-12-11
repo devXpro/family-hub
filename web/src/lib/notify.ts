@@ -16,6 +16,19 @@ export interface NotifyModule {
   call?: boolean
 }
 
+/**
+ * The public keys an iPhone made for confirmations, as fingerprints (docs/PUSH.md "Device keys"): four groups of four
+ * characters each. A device without keys cannot confirm and has none of this.
+ */
+export interface DeviceKeys {
+  /** the key that signs the phone's answers */
+  sign: string
+  /** the key that opens what is sealed to the phone */
+  agree: string
+  /** when the keys were set */
+  set_at: string
+}
+
 /** One install of the app (or of its watch app) of the viewer on this hub. */
 export interface NotifyDevice {
   id: string
@@ -26,6 +39,8 @@ export interface NotifyDevice {
   ring: boolean
   /** it has an alert token, so it takes notifications */
   alerts: boolean
+  /** the fingerprints of its confirmation keys, once it has made them; shown read-only */
+  keys?: DeviceKeys
   created_at: string
   last_used_at?: string
 }

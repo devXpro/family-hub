@@ -6,6 +6,7 @@ import {
   ErrorState,
   fmtDate,
   fmtRelative,
+  ltr,
   Page,
   Row,
   Section,
@@ -120,6 +121,12 @@ function ModuleSwitches({ module: m }: { module: NotifyModule }) {
   )
 }
 
+/** Fingerprint is a key's fingerprint in a fixed-width face, always left to right (it is Latin letters and digits). */
+function Fingerprint({ value }: { value: string }) {
+  const lang = useLang()
+  return <span className="font-mono tracking-wide">{ltr(value, lang)}</span>
+}
+
 function DeviceCard({ device: d }: { device: NotifyDevice }) {
   const { t } = useTranslation()
   const lang = useLang()
@@ -173,6 +180,12 @@ function DeviceCard({ device: d }: { device: NotifyDevice }) {
           checked={d.ring}
           onChange={(on) => void ring(on)}
         />
+        {d.keys && (
+          <>
+            <Row title={t('notify.device.keys.sign')} subtitle={<Fingerprint value={d.keys.sign} />} />
+            <Row title={t('notify.device.keys.agree')} subtitle={<Fingerprint value={d.keys.agree} />} />
+          </>
+        )}
         {testKinds(d).map((kind) => (
           <Row
             key={kind}
