@@ -118,7 +118,7 @@ func TestNotesStayInTheirAccount(t *testing.T) {
 
 func TestStore(t *testing.T) {
 	s := newStore()
-	_, err := s.add("a", string(bytes.Repeat([]byte("я"), maxNoteLen+1)))
+	_, err := s.add("a", string(bytes.Repeat([]byte("é"), maxNoteLen+1)))
 	require.Error(t, err)
 	for range maxNotes {
 		_, err = s.add("a", "x")

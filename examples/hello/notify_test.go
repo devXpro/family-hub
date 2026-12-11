@@ -66,7 +66,7 @@ func TestNoteSendRefusesBadNotes(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"items":[]}`, string(body))
 	// The longest note the contract allows goes through.
-	callText(t, a, "note_send", map[string]any{"text": strings.Repeat("я", contract.ItemMaxBody)})
+	callText(t, a, "note_send", map[string]any{"text": strings.Repeat("é", contract.ItemMaxBody)})
 }
 
 func TestDeletingAnAccountDropsItsQueuedItems(t *testing.T) {

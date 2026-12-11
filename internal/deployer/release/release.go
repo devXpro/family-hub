@@ -32,7 +32,7 @@ const (
 	DefaultTimeout = 45 * time.Second
 	// WorkPrefix names a check's directory in the work directory; the runner removes those of a crashed run.
 	WorkPrefix = "release-"
-	// minRefresh: a refresh this soon after the last read takes that read, so a tapped-twice «Проверить снова» does
+	// minRefresh: a refresh this soon after the last read takes that read, so a tapped-twice "Check again" does
 	// not clone twice.
 	minRefresh = 5 * time.Second
 	// maxReads is how many repos are read at once; more wait.

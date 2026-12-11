@@ -29,7 +29,7 @@ func personManifest(id string) contract.Manifest {
 	m.PersonDelete = true
 	m.SetupScope = contract.SetupScopePerson
 	m.SetupSteps = []contract.SetupStep{
-		{ID: "login", Note: map[string]string{"en": "Sign in to the service", "ru": "Войдите в сервис"}},
+		{ID: "login", Note: map[string]string{"en": "Sign in to the service", "ru": "Sign in to the service (ru)"}},
 		{ID: "code"},
 	}
 	m.Setup = []contract.SetupField{
@@ -38,7 +38,7 @@ func personManifest(id string) contract.Manifest {
 			Step: "login"},
 		{Key: "code", Label: map[string]string{"en": "Code"}, Type: contract.FieldText, Required: true, Step: "code"},
 	}
-	m.SetupErrors = map[string]map[string]string{"invalid_code": {"en": "The code is wrong", "ru": "Код неверный"}}
+	m.SetupErrors = map[string]map[string]string{"invalid_code": {"en": "The code is wrong", "ru": "The code is wrong (ru)"}}
 	return m
 }
 
@@ -238,12 +238,12 @@ func TestSetupStepsAndKeys(t *testing.T) {
 	code, got, _ := get(contract.SetupState{})
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "login", got.Step, "no step is the first")
-	assert.Equal(t, "Войдите в сервис", got.Note["ru"])
+	assert.Equal(t, "Sign in to the service (ru)", got.Note["ru"])
 
 	code, got, _ = get(contract.SetupState{Step: "code", Error: "invalid_code"})
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "invalid_code", got.Error)
-	assert.Equal(t, map[string]string{"en": "The code is wrong", "ru": "Код неверный"}, got.ErrorText)
+	assert.Equal(t, map[string]string{"en": "The code is wrong", "ru": "The code is wrong (ru)"}, got.ErrorText)
 
 	code, got, body := get(contract.SetupState{Step: "code", Error: "Wrong code, try 1234"})
 	require.Equal(t, http.StatusOK, code)
@@ -300,9 +300,9 @@ func TestAccountScopeAnswersUnchanged(t *testing.T) {
 				keys)
 		case `"notes"`:
 			assert.JSONEq(t, `"person"`, string(m["setup_scope"]))
-			assert.JSONEq(t, `[{"id":"login","note":{"en":"Sign in to the service","ru":"Войдите в сервис"}},`+
+			assert.JSONEq(t, `[{"id":"login","note":{"en":"Sign in to the service","ru":"Sign in to the service (ru)"}},`+
 				`{"id":"code"}]`, string(m["setup_steps"]))
-			assert.JSONEq(t, `{"invalid_code":{"en":"The code is wrong","ru":"Код неверный"}}`,
+			assert.JSONEq(t, `{"invalid_code":{"en":"The code is wrong","ru":"The code is wrong (ru)"}}`,
 				string(m["setup_errors"]))
 		}
 	}
@@ -310,7 +310,7 @@ func TestAccountScopeAnswersUnchanged(t *testing.T) {
 	w := e.do(http.MethodGet, setupPath("school"), nil, e.session(owner, false))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.JSONEq(t, `{"fields":[`+
-		`{"key":"login","label":{"en":"Login","ru":"Логин"},"type":"text","required":true,"set":true},`+
+		`{"key":"login","label":{"en":"Login","ru":"Login (ru)"},"type":"text","required":true,"set":true},`+
 		`{"key":"password","label":{"en":"Password"},"type":"secret","required":true,"set":true}],`+
 		`"configured":true}`, w.Body.String())
 	am, err := e.st.Modules().GetAccountModule(t.Context(), acc.ID, "school")

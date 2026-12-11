@@ -78,7 +78,7 @@ func TestParseTabDocumentRefuses(t *testing.T) {
 		{"no version", func(*testing.T) []byte { return []byte(`{"sections":[]}`) }, TabRuleVersion, "version"},
 		{"version 2", func(*testing.T) []byte { return []byte(`{"version":2}`) }, TabRuleVersion, "version"},
 		{"title too long", func(t *testing.T) []byte {
-			return mutate(t, func(d map[string]any) { d["title"] = strings.Repeat("я", TabMaxText+1) })
+			return mutate(t, func(d map[string]any) { d["title"] = strings.Repeat("é", TabMaxText+1) })
 		}, TabRuleLength, "title"},
 		{"too many sections", func(t *testing.T) []byte {
 			return mutate(t, func(d map[string]any) {
@@ -245,7 +245,7 @@ func TestParseTabDocumentRefuses(t *testing.T) {
 			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://example.com/\n" })
 		}, TabRuleURL, "sections[0].rows[0].url"},
 		{"url with a Unicode host", func(t *testing.T) []byte {
-			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://exаmple.com/" }) // Cyrillic "а"
+			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://ex\u0430mple.com/" }) // a Cyrillic look-alike of "a"
 		}, TabRuleURL, "sections[0].rows[0].url"},
 		{"url with a percent-encoded Unicode host", func(t *testing.T) []byte {
 			return mutate(t, func(d map[string]any) { row0(d)["url"] = "https://%C3%A9xample.com/" })
@@ -284,7 +284,7 @@ func TestParseTabDocumentLimitsAreInclusive(t *testing.T) {
 	assert.Equal(t, TabRuleEmoji, te.Rule, "a ZWJ family is 25 bytes: above the 16 of the contract")
 
 	raw = mutate(t, func(d map[string]any) {
-		d["title"] = strings.Repeat("я", TabMaxText)
+		d["title"] = strings.Repeat("é", TabMaxText)
 		row := row0(d)
 		row["title"] = strings.Repeat("😀", TabMaxText)
 		row["subtitle"] = strings.Repeat("x", TabMaxSubtitle)
@@ -340,7 +340,7 @@ func TestParseTabDocumentCleansFormatCharacters(t *testing.T) {
 
 	assert.Equal(t, "a\nb", CleanTabText("a\u200b\n\u202eb"))
 	// The joiners stay: they join emoji and Persian and Indic letters, and reorder or hide nothing.
-	assert.Equal(t, "👨\u200d👩\u200d👧 и می\u200cخواهم", CleanTabText("👨\u200d👩\u200d👧 и می\u200cخواهم"))
+	assert.Equal(t, "👨\u200d👩\u200d👧 é می\u200cخواهم", CleanTabText("👨\u200d👩\u200d👧 é می\u200cخواهم"))
 	res, err := ParseTabActionResult([]byte(`{"toast":"Do\u202ene\u200b"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "Done", res.Toast)

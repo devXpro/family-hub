@@ -208,7 +208,7 @@ func TestEndToEndReleases(t *testing.T) {
 	i := strings.Index(link0, h.url+"/setup#t=")
 	require.GreaterOrEqual(t, i, 0, link0)
 	token := strings.Fields(link0[i+len(h.url+"/setup#t="):])[0]
-	alice.register(h.device(), token, "Алиса", "Семья") // the passkey just made counts as a fresh step-up
+	alice.register(h.device(), token, "Alice", "Our family") // the passkey just made counts as a fresh step-up
 
 	var allowlist struct {
 		Patterns []string `json:"patterns"`
@@ -246,7 +246,7 @@ func TestEndToEndReleases(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, status, "%s", raw)
 	assert.Contains(t, string(raw), "already installed: notes runs commit "+c2[:12])
 
-	// 5. A new tag whose manifest still says 1.1.0: «Проверить снова» offers it, the plan and the deploy refuse it.
+	// 5. A new tag whose manifest still says 1.1.0: "Check again" offers it, the plan and the deploy refuse it.
 	c4 := repo.commit("1.1.0", map[string]string{"CHANGELOG.md": "1.2.0, forgot the manifest"})
 	repo.tag("v1.2.0")
 	repo.git("checkout", "-q", "-b", "feature")

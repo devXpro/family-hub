@@ -130,11 +130,11 @@ func TestParseNativeApps(t *testing.T) {
 		{"a scheme without a port", "desk:Desk::com.example.desk",
 			NativeApps{{ID: "desk", Name: "Desk", Schemes: []string{"com.example.desk"}}}},
 		{"two apps, lists and spaces",
-			" desk : Desk on the Mac : 8700, 8701 : com.example.desk , com.example.desk-beta ; notes-2:Нотатки:9000 ",
+			" desk : Desk on the Mac : 8700, 8701 : com.example.desk , com.example.desk-beta ; notes-2:Notés:9000 ",
 			NativeApps{
 				{ID: "desk", Name: "Desk on the Mac", Ports: []int{8700, 8701},
 					Schemes: []string{"com.example.desk", "com.example.desk-beta"}},
-				{ID: "notes-2", Name: "Нотатки", Ports: []int{9000}},
+				{ID: "notes-2", Name: "Notés", Ports: []int{9000}},
 			}},
 	}
 	for _, tt := range tests {
@@ -154,7 +154,7 @@ func TestParseNativeApps(t *testing.T) {
 // a hub never fails its start on apps its configuration let through.
 func TestParsedAppsPassTheOAuthServer(t *testing.T) {
 	apps, err := ParseNativeApps("desk:Desk on the Mac:8700,8701:com.example.desk,com.example.desk-beta;" +
-		"notes-2:Нотатки:9000;x1:" + strings.Repeat("я", 64) + "::a." + strings.Repeat("b", 126) + ";" +
+		"notes-2:Notés:9000;x1:" + strings.Repeat("é", 64) + "::a." + strings.Repeat("b", 126) + ";" +
 		strings.Repeat("z", 31) + ":Z")
 	if err != nil || len(apps) != 4 {
 		t.Fatalf("ParseNativeApps = %+v, %v", apps, err)
@@ -181,7 +181,7 @@ func TestParseNativeAppsRefuses(t *testing.T) {
 		{"an app twice", "desk:Desk;desk:Other", `app "desk" twice`},
 		{"no name", "desk:", `name ""`},
 		{"a blank name", "desk: ", `name ""`},
-		{"a name too long", "desk:" + strings.Repeat("я", 65), "1 to 64 characters"},
+		{"a name too long", "desk:" + strings.Repeat("é", 65), "1 to 64 characters"},
 		{"a control in the name", "desk:De\x07sk", "none of them invisible"},
 		{"a format character in the name", "desk:De\u200bsk", "none of them invisible"},
 		{"a line separator in the name", "desk:De\u2028sk", "none of them invisible"},

@@ -194,7 +194,7 @@ func manifest(id string) contract.Manifest {
 		Version: "1.0.0", HTTP: contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
 		Tools: []contract.Tool{{Name: "read_" + strings.ReplaceAll(id, "-", "_"), Title: "Read", Access: "read"}},
 		Setup: []contract.SetupField{
-			{Key: "login", Label: map[string]string{"en": "Login", "ru": "Логин"}, Type: "text", Required: true},
+			{Key: "login", Label: map[string]string{"en": "Login", "ru": "Login (ru)"}, Type: "text", Required: true},
 			{Key: "password", Label: map[string]string{"en": "Password"}, Type: "secret", Required: true},
 		},
 	}

@@ -18,7 +18,7 @@ func TestGetAccountCarriesTheTab(t *testing.T) {
 	e := newEnv(t)
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	man := manifest("notes")
-	man.Tab = &contract.Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки"}, Icon: "list"}
+	man.Tab = &contract.Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)"}, Icon: "list"}
 	e.moduleWith("notes", core.Visibility{All: true}, man)
 	e.module("school", core.Visibility{All: true})
 	e.enable(acc.ID, "notes", true)
@@ -36,7 +36,7 @@ func TestGetAccountCarriesTheTab(t *testing.T) {
 		require.NoError(t, json.Unmarshal(m["id"], &id))
 		switch id {
 		case "notes":
-			assert.JSONEq(t, `{"title":{"en":"Notes","ru":"Заметки"},"icon":"list"}`, string(m["tab"]))
+			assert.JSONEq(t, `{"title":{"en":"Notes","ru":"Notes (ru)"},"icon":"list"}`, string(m["tab"]))
 		case "school":
 			assert.NotContains(t, m, "tab")
 		}
