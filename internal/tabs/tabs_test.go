@@ -53,6 +53,22 @@ type fakeCaller struct {
 	tabErr error
 	result contract.TabActionResult
 	actErr error
+
+	forms     []formCall
+	submits   []formCall
+	state     contract.FormState
+	formErr   error
+	submitErr error
+}
+
+type formCall struct {
+	module core.ModuleID
+	viewer core.Viewer
+	lang   string
+	id     string
+	form   contract.Form
+	opener contract.TabActionRequest
+	req    contract.FormRequest
 }
 
 type tabCall struct {
@@ -81,6 +97,22 @@ func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer
 	defer f.mu.Unlock()
 	f.actions = append(f.actions, actionCall{m, v, lang, req})
 	return f.result, f.actErr
+}
+
+func (f *fakeCaller) Form(_ context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
+	opener contract.TabActionRequest) (contract.FormState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forms = append(f.forms, formCall{module: m, viewer: v, lang: lang, id: id, form: form, opener: opener})
+	return f.state, f.formErr
+}
+
+func (f *fakeCaller) FormSubmit(_ context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
+	req contract.FormRequest) (contract.TabActionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.submits = append(f.submits, formCall{module: m, viewer: v, lang: lang, id: id, form: form, req: req})
+	return f.result, f.submitErr
 }
 
 type env struct {
@@ -152,6 +184,13 @@ func (e *env) module(id string, vis core.Visibility, tab *contract.Tab) {
 	man := contract.Manifest{Contract: 1, ID: id, Name: id, Version: "1.0.0",
 		HTTP:  contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
 		Tools: []contract.Tool{{Name: "read_x", Title: "Read", Access: "read"}}, Tab: tab}
+	e.deploy(man, vis)
+}
+
+// deploy deploys man as a running module and sets its visibility.
+func (e *env) deploy(man contract.Manifest, vis core.Visibility) {
+	e.t.Helper()
+	id := man.ID
 	e.dep.SetInfo(deployapi.ModuleInfo{ID: id, Repo: "github.com/example/" + id, Path: "app",
 		Commit: strings.Repeat("a", 40), State: string(core.ModuleRunning), Upstream: "http://fh-mod-" + id + ":8080",
 		Manifest: man, Since: time.Now().UTC()})
@@ -406,6 +445,10 @@ func TestTabActionBody(t *testing.T) {
 	}{
 		{"missing action", map[string]string{"section": "s", "row": "r"}, 400},
 		{"empty section", map[string]string{"section": "", "row": "r", "action": "a"}, 400},
+		{"empty row", map[string]string{"section": "s", "row": "", "action": "a"}, 400},
+		{"a document action without its action", map[string]string{"section": "", "row": "", "action": ""}, 400},
+		{"a document action", map[string]string{"section": "", "row": "", "action": "add"}, 200},
+		{"a document action, section and row left out", map[string]string{"action": "add"}, 200},
 		{"a space in the row", map[string]string{"section": "s", "row": "r r", "action": "a"}, 400},
 		{"a slash in the action", map[string]string{"section": "s", "row": "r", "action": "a/b"}, 400},
 		{"an id of 129", map[string]string{"section": long, "row": "r", "action": "a"}, 400},

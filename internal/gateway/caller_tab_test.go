@@ -23,7 +23,7 @@ import (
 const tabDoc = `{"version":1,"title":"Notes","sections":[{"id":"mine","rows":[{"id":"n1","title":"Milk",
 "actions":[{"id":"delete","title":"Delete","style":"destructive","confirm":"Delete?"}]}]}]}`
 
-// tabModule is a module that serves the tab endpoints behind pkg/contract's verifier, and records what it got.
+// tabModule is a module that serves the tab and form endpoints behind pkg/contract's verifier, and records what it got.
 type tabModule struct {
 	srv *httptest.Server
 
@@ -58,6 +58,8 @@ func newTabModule(t *testing.T, h *harness) *tabModule {
 	mux := http.NewServeMux()
 	mux.Handle("GET "+contract.PathTab, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("POST "+contract.PathTabAction, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
+	mux.Handle("GET "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
+	mux.Handle("POST "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
 	m.srv = httptest.NewServer(mux)
 	t.Cleanup(m.srv.Close)
 	h.registry.put(core.Module{ID: id, Name: "Tabs", State: core.ModuleRunning, Upstream: m.srv.URL}, helloManifest())
