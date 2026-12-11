@@ -93,6 +93,13 @@ struct NotifySettingsView: View {
                     if module.declares(.call) {
                         Toggle(isOn: binding(module, .call)) { Text(L.Push.calls) }
                     }
+                    if module.declares(.confirm) {
+                        Toggle(isOn: binding(module, .confirm)) {
+                            Text(L.Push.confirms)
+                            Text(L.Push.confirmsHint)
+                        }
+                        .accessibilityIdentifier("push.confirms.\(module.id)")
+                    }
                 } header: {
                     if index == 0 { Text(L.Push.services) }
                 } footer: {
@@ -105,7 +112,11 @@ struct NotifySettingsView: View {
     private func binding(_ module: NotifyModule, _ kind: NotifyKind) -> Binding<Bool> {
         Binding(get: {
             let current = model.settings?.modules.first { $0.id == module.id } ?? module
-            return kind == .alert ? current.alert : current.call
+            return switch kind {
+            case .alert: current.alert
+            case .call: current.call
+            case .confirm: current.confirm
+            }
         }, set: { on in
             Task { await model.set(module, kind, on: on) }
         })

@@ -32,8 +32,19 @@ final class ConfirmSheetModel: Identifiable {
         case loadFailed
         /// The hub did not take the answer (after the retries).
         case sendFailed
-        /// The keys no longer work (Face ID enrolled again): they were forgotten.
+        /// The keys no longer work for sure (Face ID enrolled again, or the key is gone): they were forgotten.
         case keysGone
+        /// This iPhone failed on its own (its trusted receivers could not be read or saved, a signature could not be
+        /// made): nothing was sent and the keys stay; the person tries again.
+        case notSent
+    }
+
+    /// Why the trust step of a new receiver warns: the module already sends to a receiver this iPhone trusts.
+    enum TrustWarning: Equatable {
+        /// A trusted receiver of the module has the same name: the new one may pose as it.
+        case sameName(ReceiverPin)
+        /// The module gets another receiver while one is trusted (a receiver set up again, or a new one).
+        case another
     }
 
     enum Phase: Equatable {
@@ -65,6 +76,8 @@ final class ConfirmSheetModel: Identifiable {
     private(set) var request: ConfirmRequest?
     private(set) var status: ReceiverStatus = .none
     private(set) var shown: [Shown] = []
+    /// The trust step: the receivers this iPhone already trusts for the request's module (none: a first receiver).
+    private(set) var trusted: [ReceiverPin] = []
 
     @ObservationIgnored private let api: any PushPublicAPI
     @ObservationIgnored private let keyring: DeviceKeyring
@@ -116,6 +129,21 @@ final class ConfirmSheetModel: Identifiable {
         case .ready, .trusting, .working, .showing: true
         default: false
         }
+    }
+
+    /// The trust step's warning, if the module already has a trusted receiver: one of the same name first.
+    var trustWarning: TrustWarning? {
+        guard let name = request?.receiver?.name, !trusted.isEmpty else { return nil }
+        if let twin = trusted.first(where: { Self.sameName($0.name, name) }) { return .sameName(twin) }
+        return .another
+    }
+
+    /// Two receiver names a person would read as one: the same once spaces around them, case, accents and
+    /// full-width forms are set aside.
+    static func sameName(_ a: String, _ b: String) -> Bool {
+        a.trimmingCharacters(in: .whitespacesAndNewlines)
+            .compare(b.trimmingCharacters(in: .whitespacesAndNewlines),
+                     options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
     }
 
     /// The time left at `now`, never below zero.
@@ -177,15 +205,46 @@ final class ConfirmSheetModel: Identifiable {
 
     // MARK: Deciding
 
-    /// «Approve»: the trust step first for a new receiver, else Face ID.
+    /// «Approve»: the trust step first for a new receiver (with the module's trusted receivers), else Face ID. When
+    /// this iPhone could not read its trusted receivers, it reads them again first, and approves nothing while it
+    /// cannot.
     func approve() async {
-        guard phase == .ready, canApprove else { return }
+        guard phase == .ready, canApprove, let r = request else { return }
         guard !expireIfDue() else { return }
+        if case .unknown = status {
+            status = engine.status(r)
+            switch status {
+            case .unknown:
+                phase = .problem(.notSent)
+                return
+            case .changed:
+                await refuse(.receiverChanged)
+                return
+            case .badKey:
+                await refuse(.receiverKey)
+                return
+            default:
+                break
+            }
+        }
         if case .new = status {
+            do {
+                trusted = try engine.trusted(r)
+            } catch {
+                phase = .problem(.notSent)
+                return
+            }
             phase = .trusting
             return
         }
         await run(trust: false)
+    }
+
+    /// «Try Again» after `notSent`: back to the request, nothing was sent.
+    func tryAgain() {
+        guard phase == .problem(.notSent) else { return }
+        phase = .ready
+        _ = expireIfDue()
     }
 
     /// «Trust and Approve» of the trust step.
@@ -231,6 +290,7 @@ final class ConfirmSheetModel: Identifiable {
         do {
             keys = try await keyring.unlock(record, reason: String(localized: L.Confirm.faceIDReason(r.item.title)))
         } catch .invalidated {
+            // The only sure sign the keys are gone: Face ID was enrolled again, or the key no longer loads.
             keysGone(record)
             return
         } catch {
@@ -243,7 +303,9 @@ final class ConfirmSheetModel: Identifiable {
         do {
             approval = try engine.approve(r, keys: keys, trust: trust)
         } catch {
-            keysGone(record)
+            // A pin that could not be read or saved, a signature that could not be made: nothing was sent, and the
+            // keys stay (deleting them would lose every bundle sealed to this iPhone for good).
+            phase = .problem(.notSent)
             return
         }
         guard await send(approval.answer) else { return }

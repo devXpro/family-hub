@@ -91,4 +91,22 @@ extension L.Tabs {
               table: "ModuleTabs",
               comment: "Under the title. Nothing was sent; the person cannot fix it on the iPhone.")
     }
+
+    static var weakenedTitle: LocalizedStringResource {
+        .init("ios.tabs.form.weakened.title", defaultValue: "This form changed", table: "ModuleTabs",
+              comment: "Title shown instead of a service's form that no longer protects a password the way it did before on this iPhone. Short.")
+    }
+
+    static var weakenedText: LocalizedStringResource {
+        .init("ios.tabs.form.weakened.text",
+              defaultValue: "This form changed in a way that would expose your password, so nothing was sent. Contact whoever runs the hub.",
+              table: "ModuleTabs",
+              comment: "Under the title. A field that only this iPhone could open would now go to the hub or the service; the app refuses the form. Nothing was sent.")
+    }
+
+    static var sealedDeviceHint: LocalizedStringResource {
+        .init("ios.tabs.form.sealed.device.hint", defaultValue: "Sealed to this iPhone: only your iPhone can open it.",
+              table: "ModuleTabs",
+              comment: "Under a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it.")
+    }
 }

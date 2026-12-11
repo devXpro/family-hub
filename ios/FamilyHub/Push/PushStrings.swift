@@ -71,6 +71,17 @@ extension L {
                   comment: "A service's switch: its calls (the phone rings and reads a text aloud). Short.")
         }
 
+        static var confirms: LocalizedStringResource {
+            .init("push.confirms", defaultValue: "Confirmation Requests", table: "Push",
+                  comment: "A service's switch: notifications that ask the person to approve something with Face ID. Short.")
+        }
+
+        static var confirmsHint: LocalizedStringResource {
+            .init("push.confirms.hint", defaultValue: "When off, requests still wait in the app, without a notification.",
+                  table: "Push",
+                  comment: "Under the «Confirmation Requests» switch: turning it off silences the notifications only; the requests can still be opened in the app until they expire.")
+        }
+
         static var devices: LocalizedStringResource {
             .init("push.devices", defaultValue: "My devices", table: "Push",
                   comment: "Section header on «Notifications and calls»: the person's iPhones and watches that get them.")

@@ -52,6 +52,8 @@ struct PushParts {
                                 provider: DeviceKeyProviders.platform(verifier: DeviceOwnerVerifier()))
     /// The receivers the person trusted (TOFU), per hub and module.
     var pins: any ReceiverPinStore = InMemoryReceiverPinStore()
+    /// The form fields seen sealed to the device, per hub, module and form (a weakened form is refused).
+    var formSeals: any FormSealPinStore = InMemoryFormSealPinStore()
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
@@ -236,6 +238,7 @@ final class PushCenter {
             parts.keyring.forget(deviceID: entry.deviceID)
         }
         parts.pins.deleteAll(origin: origin)
+        parts.formSeals.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()
     }

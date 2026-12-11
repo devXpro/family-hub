@@ -242,4 +242,59 @@ struct DeviceFormModelTests {
         #expect(posted.request.values["pin"]?.hasPrefix("sealed.v1.") == true)
         #expect(posted.request.bundle.flatMap(DeviceBundle.kid(of:)) == s.record?.agreeKID)
     }
+
+    // MARK: A form that changed (SR1 M2)
+
+    @Test(arguments: [(SetupFieldType.secret, String?.none), (.sealed, "module"), (.text, nil)])
+    func aFieldOnceSealedToTheDeviceThatComesBackWeakenedIsRefused(type: SetupFieldType, seal: String?) async throws {
+        let s = try await Self.make()
+        let first = try await open(s)
+        #expect(first.weakened == nil && first.deviceGate == .ready)
+
+        // The hub (or a module release) serves the same form with the password no longer sealed to this iPhone.
+        await s.hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password"]), type: type,
+                                           required: true, autocomplete: "current-password", seal: seal),
+                                 module: "school", form: "add")
+        let form = try await open(s)
+        #expect(form.weakened == ["password"])
+        fill(form)
+        #expect(!form.canSubmit)
+        guard case .stays = await form.submit() else { Issue.record("stays"); return }
+        #expect(await s.scripted.count("submitForm") == 0, "nothing was sent")
+        #expect(form.values["password"] == "correct horse battery staple", "the typed value went nowhere")
+    }
+
+    @Test func theFormIsRememberedPerHubAndForgottenWithIt() async throws {
+        let s = try await Self.make()
+        _ = try await open(s)
+        let seals = s.app.model.push.parts.formSeals
+        #expect(try seals.fields(origin: s.active.origin, module: "school", form: "add") == ["password"])
+        await s.app.model.push.forget(s.active.origin, api: nil)
+        #expect(try seals.fields(origin: s.active.origin, module: "school", form: "add").isEmpty)
+    }
+
+    @Test func aFormNeverSeenSealedIsNotRefused() async throws {
+        let s = try await Self.make()
+        await s.hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .secret,
+                                           required: true), module: "school", form: "add")
+        let form = try await open(s)
+        #expect(form.weakened == nil && form.deviceGate == nil)
+    }
+
+    // MARK: New keys and the device's passkey (FX-H, L2)
+
+    @Test func newKeysTheHubTakesOnlyAfterAStepUpAreRegisteredAfterOne() async throws {
+        let s = try await Self.make()
+        let old = try #require(s.record)
+        await s.scripted.fail("registerDevice", with: HubError(code: .stepUpRequired, status: 403,
+                                                                message: "confirm with your passkey"))
+        let target = try #require(s.app.model.push.target(s.active))
+        try await s.app.center.enable(s.active, registrar: s.app.model.push.registrar, target: target)
+        let fresh = try #require(s.record)
+        #expect(fresh.signKID != old.signKID)
+        #expect(await s.scripted.count("stepUpBegin") == 1, "one step-up")
+        #expect(s.app.model.push.registrar.refusals.isEmpty)
+        let mine = try #require(try await s.hub.devices().first { $0.id == fresh.deviceID })
+        #expect(mine.keys?.sign == fresh.signFingerprint, "the hub took the new keys")
+    }
 }

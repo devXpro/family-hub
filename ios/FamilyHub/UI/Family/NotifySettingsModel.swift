@@ -102,11 +102,12 @@ final class NotifySettingsModel {
         switch kind {
         case .alert: settings?.modules[i].alert = on
         case .call: settings?.modules[i].call = on
+        case .confirm: settings?.modules[i].confirm = on
         }
         do {
             try await hub.call(stepUp: L.Push.stepUpSwitches) {
                 try await $0.setNotify(moduleID: module.id, alert: kind == .alert ? on : nil,
-                                       call: kind == .call ? on : nil)
+                                       call: kind == .call ? on : nil, confirm: kind == .confirm ? on : nil)
             }
             keep()
         } catch {

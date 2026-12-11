@@ -2431,6 +2431,96 @@
         }
       }
     },
+    "confirm.notsent" : {
+      "comment" : "After Face ID, this iPhone failed on its own (e.g. its storage was locked for a moment); nothing was sent and nothing was lost.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حدث خطأ على هذا الـ iPhone، لذلك لم يُرسل شيء. مفاتيح التأكيد لديك محفوظة. حاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem iPhone ist etwas schiefgegangen, daher wurde nichts gesendet. Deine Bestätigungsschlüssel bleiben erhalten. Versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Something went wrong on this iPhone, so nothing was sent. Your confirmation keys are kept. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo salió mal en este iPhone, así que no se envió nada. Tus claves de confirmación se conservan. Vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un problème est survenu sur cet iPhone, rien n'a donc été envoyé. Vos clés de confirmation sont conservées. Réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualcosa è andato storto su questo iPhone, quindi non è stato inviato nulla. Le tue chiavi di conferma sono conservate. Riprova."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er ging iets mis op deze iPhone, dus er is niets verzonden. Je bevestigingssleutels blijven bewaard. Probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coś poszło nie tak na tym iPhonie, więc nic nie wysłano. Twoje klucze potwierdzeń zostają. Spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo deu errado neste iPhone, então nada foi enviado. Suas chaves de confirmação foram mantidas. Tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом iPhone что-то пошло не так, поэтому ничего не отправлено. Ключи подтверждений сохранены. Попробуйте ещё раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'da bir sorun oluştu, bu yüzden hiçbir şey gönderilmedi. Onay anahtarlarınız korunuyor. Yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На цьому iPhone щось пішло не так, тому нічого не надіслано. Ключі підтверджень збережено. Спробуйте ще раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这部 iPhone 上出了问题，因此未发送任何内容。您的确认密钥仍然保留。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部 iPhone 上出了問題，因此未傳送任何內容。你的確認密鑰仍然保留。請重試。"
+          }
+        }
+      }
+    },
     "confirm.otherdevice" : {
       "comment" : "Opened from the banner on an iPhone the request was not sent to: it can only deny.",
       "extractionState" : "extracted_with_value",
@@ -2787,6 +2877,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自 %@ 起受信任"
+          }
+        }
+      }
+    },
+    "confirm.receiver.unknown" : {
+      "comment" : "Under a receiver on the confirmation sheet when this iPhone could not read its list of trusted receivers.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر على هذا الـ iPhone التحقق مما إذا كنت تثق به. اضغط «موافقة» للمحاولة مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone konnte nicht prüfen, ob du ihm vertraust. Tippe auf „Bestätigen“, um es erneut zu versuchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This iPhone couldn't check whether you trust it. Approve to try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone no pudo comprobar si confías en él. Toca «Aprobar» para volver a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet iPhone n'a pas pu vérifier si vous lui faites confiance. Touchez « Approuver » pour réessayer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non è riuscito a verificare se ti fidi. Tocca «Approva» per riprovare."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze iPhone kon niet controleren of je het vertrouwt. Tik op „Goedkeuren” om het opnieuw te proberen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten iPhone nie mógł sprawdzić, czy mu ufasz. Stuknij „Zatwierdź”, aby spróbować ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone não conseguiu verificar se você confia nele. Toque em “Aprovar” para tentar de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone не смог проверить, доверяете ли вы ему. Нажмите «Подтвердить», чтобы попробовать ещё раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone, ona güvenip güvenmediğinizi denetleyemedi. Yeniden denemek için “Onayla”ya dokunun."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей iPhone не зміг перевірити, чи ви йому довіряєте. Натисніть «Підтвердити», щоб спробувати ще раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这部 iPhone 无法检查您是否信任它。请轻点“批准”重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部 iPhone 無法檢查你是否信任它。請點一下「批准」重試。"
           }
         }
       }
@@ -4861,6 +5041,96 @@
         }
       }
     },
+    "confirm.stepup.keys" : {
+      "comment" : "Completes «To …, confirm with Face ID» (the passkey step-up): the hub asks for it before it takes new confirmation keys for this iPhone. Lowercase.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسجيل مفاتيح التأكيد لهذا الـ iPhone"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "die Bestätigungsschlüssel dieses iPhones zu registrieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "register this iPhone's confirmation keys"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "registrar las claves de confirmación de este iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enregistrer les clés de confirmation de cet iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "registrare le chiavi di conferma di questo iPhone"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de bevestigingssleutels van deze iPhone te registreren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zarejestrować klucze potwierdzeń tego iPhone'a"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "registrar as chaves de confirmação deste iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "зарегистрировать ключи подтверждений этого iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bu iPhone'un onay anahtarlarını kaydetmek"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "зареєструвати ключі підтверджень цього iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "注册这部 iPhone 的确认密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "註冊這部 iPhone 的確認密鑰"
+          }
+        }
+      }
+    },
     "confirm.title" : {
       "comment" : "Navigation title of the confirmation sheet: a family service asks the person to approve something.",
       "extractionState" : "extracted_with_value",
@@ -4951,6 +5221,96 @@
         }
       }
     },
+    "confirm.trust.another.title" : {
+      "comment" : "Warning in the trust step: the service asks to send to a new receiver while the person already trusts another one for it. Placeholder: the service's name, e.g. \"Vault\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لدى «%@» بالفعل مستلم تثق به"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ hat bereits einen Empfänger, dem du vertraust"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ already has a receiver you trust"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ya tiene un destinatario de tu confianza"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a déjà un destinataire que vous avez approuvé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ha già un destinatario di cui ti fidi"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@” heeft al een ontvanger die je vertrouwt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@” ma już odbiorcę, któremu ufasz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” já tem um destinatário em que você confia"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У «%@» уже есть получатель, которому вы доверяете"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” için güvendiğiniz bir alıcı zaten var"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У «%@» вже є отримувач, якому ви довіряєте"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”已有一个您信任的接收方"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已有一個你信任的接收方"
+          }
+        }
+      }
+    },
     "confirm.trust.no" : {
       "comment" : "Button of the trust step: refuse the new receiver (the request is denied). Short.",
       "extractionState" : "extracted_with_value",
@@ -5037,6 +5397,276 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不信任"
+          }
+        }
+      }
+    },
+    "confirm.trust.repair" : {
+      "comment" : "In the trust step's warning: why a new receiver can be expected (re-pairing), and what to do otherwise. «Don't Trust» is the button of the same step.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المستلم الذي أُعيد إعداده يحصل على مفتاح جديد ويجب الوثوق به من جديد. إن لم تكن قد أعددت واحدًا بنفسك للتو، فقد يحاول أحدهم الحصول على بياناتك: اضغط «عدم الوثوق»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein neu eingerichteter Empfänger bekommt einen neuen Schlüssel, und du musst ihm erneut vertrauen. Wenn du nicht gerade selbst einen eingerichtet hast, versucht vielleicht jemand, an deine Daten zu kommen: Tippe auf „Nicht vertrauen“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A receiver that was set up again gets a new key and has to be trusted again. If you didn't just set one up yourself, someone may be trying to get your data: tap Don't Trust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un destinatario configurado de nuevo recibe una clave nueva y hay que volver a confiar en él. Si no acabas de configurar uno tú mismo, alguien podría intentar obtener tus datos: toca «No confiar»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un destinataire reconfiguré reçoit une nouvelle clé et doit être approuvé à nouveau. Si vous ne venez pas d'en configurer un vous-même, quelqu'un essaie peut-être d'obtenir vos données : touchez « Ne pas faire confiance »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un destinatario configurato di nuovo riceve una nuova chiave e devi fidarti di nuovo. Se non ne hai appena configurato uno tu, qualcuno potrebbe cercare di ottenere i tuoi dati: tocca «Non fidarti»."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een opnieuw ingestelde ontvanger krijgt een nieuwe sleutel en moet opnieuw worden vertrouwd. Als je er niet net zelf een hebt ingesteld, probeert iemand misschien je gegevens te krijgen: tik op „Niet vertrouwen”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odbiorca skonfigurowany ponownie dostaje nowy klucz i trzeba mu zaufać jeszcze raz. Jeśli przed chwilą sam go nie konfigurowałeś, ktoś może próbować zdobyć Twoje dane: stuknij „Nie ufaj”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um destinatário configurado de novo recebe uma chave nova e precisa ser aprovado outra vez. Se você não acabou de configurar um, alguém pode estar tentando obter seus dados: toque em “Não confiar”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Получатель, которого настроили заново, получает новый ключ, и ему нужно довериться снова. Если вы только что не настраивали его сами, возможно, кто-то пытается получить ваши данные: нажмите «Не доверять»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden kurulan bir alıcı yeni bir anahtar alır ve ona yeniden güvenilmesi gerekir. Az önce kendiniz bir alıcı kurmadıysanız, biri verilerinizi ele geçirmeye çalışıyor olabilir: “Güvenme”ye dokunun."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отримувач, якого налаштували заново, отримує новий ключ, і йому треба довіритися знову. Якщо ви щойно не налаштовували його самі, можливо, хтось намагається отримати ваші дані: натисніть «Не довіряти»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新设置的接收方会获得新的密钥，需要再次信任。如果您刚才没有亲自设置，可能有人试图获取您的数据：请轻点“不信任”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新設定的接收方會取得新的密鑰，需要再次信任。如果你剛才沒有親自設定，可能有人試圖取得你的資料：請點一下「不信任」。"
+          }
+        }
+      }
+    },
+    "confirm.trust.samename.text" : {
+      "comment" : "Under the same-name warning in the trust step. Placeholders: the service's name (e.g. \"Vault\"), the trusted receiver's name (e.g. \"Mac (Paseo)\"), a date such as \"3 Dec 2026\", and a fingerprint such as \"YWKM KTLR HZN7 PWC2\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يرسل «%1$@» بالفعل إلى «%2$@» الذي وثقت به في %3$@ بالبصمة %4$@. هذا مستلم مختلف بمفتاح آخر."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ sendet bereits an „%2$@“, dem du am %3$@ mit dem Fingerabdruck %4$@ vertraut hast. Dies ist ein anderer Empfänger mit einem anderen Schlüssel."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ already sends to %2$@, which you trusted on %3$@ with fingerprint %4$@. This is a different receiver with another key."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» ya envía a «%2$@», en el que confiaste el %3$@ con la huella %4$@. Este es otro destinatario, con otra clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » envoie déjà à « %2$@ », que vous avez approuvé le %3$@ avec l'empreinte %4$@. Celui-ci est un autre destinataire, avec une autre clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» invia già a «%2$@», di cui ti sei fidato il %3$@ con l'impronta %4$@. Questo è un altro destinatario, con un'altra chiave."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” verzendt al naar „%2$@”, dat je op %3$@ vertrouwde met vingerafdruk %4$@. Dit is een andere ontvanger met een andere sleutel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” już wysyła do „%2$@”, któremu zaufałeś %3$@, z odciskiem %4$@. To inny odbiorca z innym kluczem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” já envia para “%2$@”, em quem você confiou em %3$@ com a impressão digital %4$@. Este é outro destinatário, com outra chave."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» уже отправляет получателю «%2$@», которому вы доверились %3$@, с отпечатком %4$@. Это другой получатель, с другим ключом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” zaten %3$@ tarihinde %4$@ parmak iziyle güvendiğiniz “%2$@” alıcısına gönderiyor. Bu, başka bir anahtara sahip farklı bir alıcı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» вже надсилає отримувачу «%2$@», якому ви довірилися %3$@, з відбитком %4$@. Це інший отримувач з іншим ключем."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”已在向“%2$@”发送，您于 %3$@ 信任了它，指纹为 %4$@。这是另一个接收方，密钥不同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」已在向「%2$@」傳送，你於 %3$@ 信任了它，指紋為 %4$@。這是另一個接收方，密鑰不同。"
+          }
+        }
+      }
+    },
+    "confirm.trust.samename.title" : {
+      "comment" : "Loud warning in the trust step: a receiver the person trusts for this service has the same name as the new one, so the new one may be posing as it.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنت تثق بالفعل في مستلم بهذا الاسم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du vertraust bereits einem Empfänger mit diesem Namen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You already trust a receiver with this name"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya confías en un destinatario con este nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous faites déjà confiance à un destinataire portant ce nom"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ti fidi già di un destinatario con questo nome"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je vertrouwt al een ontvanger met deze naam"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Już ufasz odbiorcy o tej nazwie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você já confia em um destinatário com este nome"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы уже доверяете получателю с таким именем"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adda bir alıcıya zaten güveniyorsunuz"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви вже довіряєте отримувачу з такою назвою"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您已信任一个同名的接收方"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已信任一個同名的接收方"
           }
         }
       }
@@ -5217,6 +5847,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要信任「%@」嗎？"
+          }
+        }
+      }
+    },
+    "confirm.trust.trusted" : {
+      "comment" : "Header above the receivers the person already trusts for this service, in the trust step of a new one. Placeholder: the service's name, e.g. \"Vault\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موثوق بهم بالفعل لـ «%@»"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits vertraut für „%@“"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Already trusted for %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya de confianza para «%@»"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà approuvés pour « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Già attendibili per «%@»"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al vertrouwd voor „%@”"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Już zaufani dla „%@”"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já confiáveis para “%@”"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже доверенные для «%@»"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” için zaten güvenilenler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже довірені для «%@»"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已为“%@”信任"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已為「%@」信任"
           }
         }
       }

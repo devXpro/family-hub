@@ -38,9 +38,11 @@ import UserNotifications
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens the form of that document action
 ///   (for example `school:portal_login`), as a tap on its header button would.
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
-///   a Face ID that says yes) and registered once the tabs show. `-fakeConfirm login|show|plain|mismatch|changed|banner`
-///   does that too, then the fake module asks and the confirmation sheet opens as from a tapped push (`banner`: it
-///   waits in the pending banner; `changed`: the receiver was trusted before with another key).
+///   a Face ID that says yes) and registered once the tabs show.
+///   `-fakeConfirm login|show|plain|mismatch|changed|twin|banner` does that too, then the fake module asks and the
+///   confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the receiver
+///   was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust step
+///   warns).
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
 ///   asks a confirmation that opens it (it waits in the pending banner).
@@ -205,9 +207,10 @@ enum DebugLaunch {
     }
 
     /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
-    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|changed|banner` does that too,
-    /// then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner instead;
-    /// `changed`: the receiver was trusted before with another key).
+    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|changed|twin|banner` does that
+    /// too, then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner instead;
+    /// `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name is
+    /// trusted, so the trust step warns).
     @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
         var active: ActiveHub?
         for _ in 0..<200 {
@@ -221,9 +224,11 @@ enum DebugLaunch {
         guard let active, let target = model.push.target(active) else { return }
         try? await model.push.confirms.enable(active, registrar: model.push.registrar, target: target)
         guard let name = arg("fakeConfirm") else { return }
-        if name == "changed" {
+        if name == "changed" || name == "twin" {
+            // `changed`: the same receiver id with another key; `twin`: another receiver id of the same name.
             let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
-            try? model.push.parts.pins.save(ReceiverPin(origin: hub.origin, module: "school", receiver: "rcv_mac_1",
+            try? model.push.parts.pins.save(ReceiverPin(origin: hub.origin, module: "school",
+                                                        receiver: name == "twin" ? "rcv_mac_0" : "rcv_mac_1",
                                                         identity: ConfirmFormat.encode(stranger), name: "Mac (Paseo)",
                                                         pinnedAt: Date(timeIntervalSinceNow: -86400 * 3)))
         }

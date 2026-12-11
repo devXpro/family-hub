@@ -4,7 +4,7 @@ import UIKit
 
 // One field of a module's own form, drawn the same way in a service's setup sheet and in a module form's sheet
 // (docs/CONTRACT.md "Field types"): its label and the "optional" badge, the input by type, its autofill hint as the
-// field's `UITextContentType`, and its problem or hint under it.
+// field's `UITextContentType`, and its problem or hint under it (its own one for a field sealed to the device).
 
 /// What a field row needs to know of a setup field or a form field.
 struct FieldSpec: Equatable, Identifiable {
@@ -17,6 +17,9 @@ struct FieldSpec: Equatable, Identifiable {
     let autocomplete: String?
     /// The service keeps a value for it (setup only): the placeholder says so.
     var isSet = false
+    /// A form's `sealed` field with `seal: device`: its hint says only this iPhone can open it, a hint no other field
+    /// ever shows.
+    var sealedToDevice = false
 
     var id: String { key }
 }
@@ -117,6 +120,11 @@ struct FieldRow: View {
             }
             if let error {
                 error.font(.footnote).foregroundStyle(Color.dangerText)
+            } else if field.type == .sealed && field.sealedToDevice {
+                Label { Text(L.Tabs.sealedDeviceHint) } icon: { Image(systemName: "lock.iphone") }
+                    .font(.footnote)
+                    .foregroundStyle(Color.successText)
+                    .accessibilityIdentifier("field.\(field.key).device")
             } else if field.type == .sealed {
                 Label { Text(L.Services.sealedHint) } icon: { Image(systemName: "lock.fill") }
                     .font(.footnote)

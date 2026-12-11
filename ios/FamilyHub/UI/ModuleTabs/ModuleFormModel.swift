@@ -9,7 +9,8 @@ import Observation
 // required fields, a refusal shows at the field it names, and `key_expired` reads the form again for the new key and
 // sends once more. A field with `seal: device` (docs/CONTRACT.md, "Sealed to the device") is drawn only when this
 // iPhone's confirmation keys are among the ones the hub takes for the form; its value then goes only into the
-// submission's bundle, sealed to this iPhone's own key with the text fields bound in, and never in `values`.
+// submission's bundle, sealed to this iPhone's own key with the text fields bound in, and never in `values`. Such a
+// field, once seen, is remembered: a later read of the form that drops it or seals it elsewhere is refused whole.
 
 @Observable
 @MainActor
@@ -86,6 +87,25 @@ final class ModuleFormModel: Identifiable {
     /// form); nil for any other form.
     private(set) var deviceGate: DeviceGate?
 
+    /// The keys of fields this iPhone once saw sealed to the device that this read of the form no longer seals so
+    /// (gone, not `sealed`, or sealed elsewhere): the form is refused, nothing is drawn or sent. Nil: none.
+    private(set) var weakened: [String]?
+
+    /// Checks a read of the form against the fields this iPhone saw sealed to the device before, then remembers the
+    /// ones it seals so now (`FormSealPinStore`): the weakened keys, or nil. Throws when the store cannot be read: the
+    /// form is not drawn then.
+    private func checkSeals(_ fresh: ModuleForm) throws -> [String]? {
+        guard let store = confirms?.parts.formSeals else { return nil }
+        let pinned = try store.fields(origin: hub.origin, module: moduleID, form: formID)
+        let weak = fresh.weakened(pinned)
+        guard weak.isEmpty else { return weak }
+        let device = fresh.deviceFieldKeys
+        if !device.isSubset(of: pinned) {
+            try store.add(origin: hub.origin, module: moduleID, form: formID, fields: device)
+        }
+        return nil
+    }
+
     /// The gate of `form`: the hub says `confirm` and lists, with the form, the key id of this iPhone's key agreement
     /// key. A form without `device` comes from a hub that predates such forms (it would refuse any bundle).
     static func gate(_ form: ModuleForm, confirm: Bool, record: DeviceKeyRecord?) -> DeviceGate? {
@@ -123,7 +143,8 @@ final class ModuleFormModel: Identifiable {
     var isComplete: Bool { fields.allSatisfy { !$0.required || Self.filled(values[$0.key] ?? "") } }
 
     var canSubmit: Bool {
-        form != nil && isDrawable && (deviceGate == nil || deviceGate == .ready) && isComplete && !saving
+        form != nil && weakened == nil && isDrawable && (deviceGate == nil || deviceGate == .ready) && isComplete
+            && !saving
     }
 
     /// A manifest text in the app's language (`pt-BR`, else `pt`, else English, else any).
@@ -144,6 +165,12 @@ final class ModuleFormModel: Identifiable {
     func load() async {
         do {
             let fresh = try await read()
+            if let weak = try checkSeals(fresh) {
+                form = fresh
+                weakened = weak
+                loadError = nil
+                return
+            }
             if form == nil {
                 for f in fresh.fields {
                     switch f.type {
@@ -268,6 +295,11 @@ final class ModuleFormModel: Identifiable {
                     resent = true
                     do {
                         let fresh = try await read()
+                        if let weak = try checkSeals(fresh) {
+                            self.form = fresh
+                            weakened = weak
+                            return .stays
+                        }
                         self.form = fresh
                         updateGate()
                         key = fresh.key

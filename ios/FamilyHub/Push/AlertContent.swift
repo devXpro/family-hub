@@ -34,13 +34,14 @@ struct AlertContent: Equatable {
         }
         let sender = p.moduleName ?? p.module
         if p.kind == .confirm {
-            // A confirmation (docs/PUSH.md, "Confirmations"): its title, the hub's name of the module as the sender,
-            // and the app's own words with the code; time-sensitive. Its lines and bundle are never in the push.
-            title = p.title ?? sender ?? words.appName
-            subtitle = p.title == nil ? "" : sender ?? words.appName
+            // A confirmation (docs/PUSH.md, "Confirmations"): its title, the hub's name of the module and its id as
+            // the sender, and the app's own words with the code; time-sensitive only when the hub marked it urgent
+            // (the first few of an hour). Its lines and bundle are never in the push.
+            let label = p.module.map { ConfirmRequest.moduleLabel(p.moduleName, module: $0) } ?? sender
+            title = p.title ?? label ?? words.appName
+            subtitle = p.title == nil ? "" : label ?? words.appName
             body = words.confirmBody(p.code ?? "")
             thread = p.module ?? ""
-            timeSensitive = true
             return
         }
         body = [p.subtitle, p.body].compactMap { $0 }.joined(separator: "\n")

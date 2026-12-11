@@ -107,6 +107,9 @@ final class PushRegistrar {
     private var doomed: Set<String> = []
     /// The watch entries whose memory `register` forgot this launch: once a launch, as this iPhone's own put.
     private var refreshed: Set<String> = []
+    /// An entry's last put the hub refused until the person confirms with their passkey (403 `step_up_required`: new
+    /// device keys from a session of another passkey than the entry's); not retried, cleared by a put the hub takes.
+    private(set) var refusals: [String: HubError] = [:]
 
     /// - Parameters:
     ///   - store: the device entries.
@@ -147,7 +150,10 @@ final class PushRegistrar {
                 drop(old)
             }
             let entry = try store.makeEntry(origin: target.origin, personID: target.personID, platform: platform)
-            if hasTokens { say(entry.deviceID, .put(target)) }
+            if hasTokens {
+                refusals[entry.deviceID] = nil // this put answers again
+                say(entry.deviceID, .put(target))
+            }
             // Once a launch the watch's entries are put too, as this iPhone's own: the hub may have cleared the
             // watch's alert token (docs/PUSH.md), and nothing else would send it again before the watch's next change.
             if platform != .watchos {
@@ -379,6 +385,10 @@ final class PushRegistrar {
                 onChange?(.forgotten(entry))
                 if entry.platform == platform { register(target) }
                 return
+            } catch let error as HubError where error.code == .stepUpRequired {
+                // Only the person can resolve it (a step-up in the session, then a put again): kept for the caller.
+                refusals[id] = error
+                return
             } catch let error as HubError where error.code == .invalid && entry.platform == .watchos
                 && registration.alertToken != nil {
                 // The hub refused the watch's alert token: the rest goes again without it, the hub marked.
@@ -389,6 +399,7 @@ final class PushRegistrar {
                 try await send(.put(plain), id)
                 return
             }
+            refusals[id] = nil
             if let secret = answer.secret, store.entry(deviceIDIfPresent: id) != nil {
                 entry.secret = secret
                 try store.save(entry)
