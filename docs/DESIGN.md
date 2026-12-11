@@ -464,8 +464,9 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   own time zone: a prefill is shown converted to it, and the value sent carries that zone's offset for the picked
   moment. A field of an unknown `type`, or with a `seal` other than `module` or `device`, makes the sheet say "Update
   the app" (the web: "Update needed: reload the page") and send nothing; a field with `seal: device` makes the web
-  sheet say "Use the Family Hub app on your iPhone" and send nothing (the web app and the iPhone app of this version
-  still treat it as unknown). The setup sheet follows the same rule for the fields of its step, and takes a
+  sheet say "Use the Family Hub app on your iPhone" and send nothing, not even the form's other fields (the web app
+  does so; the iPhone app of this version still treats it as unknown). An unknown type or seal anywhere in the form
+  wins over it: "Update needed". A setup step never takes `seal: device`, so there it stays "Update needed". The setup sheet follows the same rule for the fields of its step, and takes a
   `datetime` there as unknown (forms only).
   A sealed value is bound to its form: the form label `fh-sealed-form/v1|…` (`web/src/lib/sealed.ts` `sealForm`, checked
   against `docs/snippets/sealed-form-vector.json`), never the setup label. On a form's `autocomplete` token the
@@ -517,9 +518,36 @@ relay shows nothing. The page:
 - "My devices": one card per device (`iPhone`, `Apple Watch`, with "Last used …" and when it was added), with
   "Ring this device" (`PATCH /api/me/devices/{id}`), "Test call" and, for a device with an alert token,
   "Test notification" (`POST …/test`; the hub allows 5 in 10 minutes, then 429 reads "Too many tries"), and
-  "Delete" (an action sheet, then `DELETE`). The web registers no device: only the iPhone app does;
+  "Delete" (an action sheet, then `DELETE`). The web registers no device: only the iPhone app does. A device that has
+  [device keys](PUSH.md#device-keys) (`keys` in its JSON) also shows two read-only rows, "Signing key" and "Encryption
+  key", with their fingerprints (four groups of four characters, in a fixed-width face and always left to right); a
+  device without keys shows none;
 - empty states: no device ("Install the Family Hub AI app on your iPhone to get notifications and calls."), and
   no service that notifies. The large title wraps, as the title is long for a phone.
+
+### 8.11 Confirmations — `/account/confirmations`
+
+A module's confirmation (CONTRACT.md "Confirmations") is a question that a person answers with a decision. The web app
+shows the viewer's open ones (`GET /api/me/confirms`, docs/PUSH.md "Session routes"), newest first:
+
+- **Where it shows.** While at least one is open, "Family" carries a dot in the tab bar and a row "Confirmations" (an
+  orange tile, "Waiting for your answer", the number of open ones) between "Sign-in" and "Notifications and calls". With
+  none open, or on a hub that has no such route (404), there is neither. The list is read again every 15 s while the
+  page is open; a confirmation past its `expires_at` is dropped from the screen at once (the hub drops it a little later).
+- **The page** has an intro line and one card per confirmation, headed by the service's name (`module_name`): the
+  title, its lines (up to six), a "Code" row (the short code the requesting side shows too; the person compares the
+  two), "Receiver: <name>" with "Fingerprint: <groups>" when it names a receiver, "Expires in …" under the card, and the
+  buttons. No confirmation: "Nothing to confirm". A failed read: the error state with "Try again".
+- **Deny** is on every card and works from any session: `POST /api/me/confirms/{id}` `{"decision":"denied"}`, no passkey.
+- **Approve** is drawn only for a confirmation the hub marks `web` (`requires: any`, no bundle). It sends
+  `{"decision":"approved"}`; the hub answers 403 `step_up_required` unless the passkey is fresh, and the step-up sheet
+  ("To approve a request from <service>, confirm with Face ID or Touch ID.") asks once and the same request is sent again.
+  Cancelling the sheet sends nothing more and keeps the card. A confirmation that is not `web` has no Approve button and
+  says "Approve on your iPhone in the Family Hub app."; the web never offers it, whatever else the document says.
+- **Refusals** read as toasts and the list is read again: 409 `decided` "This was already answered.", 410 `expired`
+  "This request has expired.", 404 "This request is gone.", 403 `device_required` "Approve on your iPhone in the Family
+  Hub app.". Anything else shows the hub's words for its code.
+- On success the card leaves the list and a toast says "Approved" or "Denied".
 
 ## 9. Glossary: states → words
 

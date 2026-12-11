@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Web app: confirmations** ([docs/DESIGN.md §8.11](docs/DESIGN.md)): while a module's confirmation waits, "Family"
+  carries a dot and a row "Confirmations" leads to a list (`GET /api/me/confirms`, read every 15 s). Each card shows the
+  service, title, lines, code, expiry and receiver. Deny works from any session; Approve is offered only for
+  `requires: any` without a bundle, after a passkey step-up (the hub's `step_up_required`, answered by the step-up
+  sheet); anything else says "Approve on your iPhone in the Family Hub app.". Strings in all 14 languages.
+- **Web app: forms sealed to the device**: a form with a `seal: device` field says "Use the Family Hub app on your iPhone"
+  and sends nothing (it said "Update needed" before). A field of an unknown type or seal still wins with "Update needed".
+- **Web app: device key fingerprints** on "Notifications and calls": a device with `keys` shows its signing and
+  encryption key fingerprints, read-only.
+
 - **Tab pins** ([docs/DESIGN.md, "Tab pins"](docs/DESIGN.md#tab-pins)): which module tabs sit in a person's own tab bar
   is kept on the hub, per person, so the web app and the iPhone app agree. `GET /api/me/tabs` lists the modules the
   viewer sees that declare `tab` with their pin (`{"modules":[{"id","name","pinned"}]}`), `PUT /api/me/tabs/{module}`
