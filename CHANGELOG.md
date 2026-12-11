@@ -118,7 +118,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   shows it for a few seconds, and sends the signed decision; «Deny» sends an unsigned denial. «Trusted receivers» lists
   the pins with «Forget». HubKit has the formats byte for byte with Go (its tests read `confirm-vector.json`), and
   `pkg/contract/confirm/testdata/swift-vector.json`, written by HubKit, is opened by Go's `TestSwiftVector`.
-  `DeviceKeyring.sealBundle` seals a form's device-sealed fields to the phone's own key (the form sheet uses it next).
+  `DeviceKeyring.sealBundle` seals a form's device-sealed fields to the phone's own key.
+- **Forms sealed to the device, the iPhone app's side**: the module form sheet draws a `seal: device` field when the
+  hub says `confirm` and the form's `device.agree` lists this iPhone's key (else "Turn on Confirmations on this iPhone
+  first" with a button to «Notifications and calls», or "This hub can't take this form yet"), sends its value only in
+  the request's `bundle` (sealed to the phone's own key, the text fields bound in), never in `values`, and shows the
+  hub's sentence on a 400 or 403 `device_required`. AutoFill works on those fields as on any other. HubKit:
+  `ModuleForm.device`, `FormRequest.bundle`, `FieldRule.isDrawableInForm`, `HubErrorCode.deviceRequired`; FakeHub's
+  "Save a login" (`offerSavedLogins`) with the hub's bundle checks and `askConfirm(savedLogin:)`.
 - `notify.Service.HoldsAgreeKey` and `AgreeKIDs`: whether a key id is the `agree` key of one of a person's iPhones, and
   the ids of those keys, for the check of a form's `bundle`.
 - **Forms sealed to the device, the hub's side** ([docs/CONTRACT.md, "Sealed to the

@@ -66,8 +66,15 @@ sealed value sealed with the form label (`SealTarget.form`). Every field is sent
 ones; a refusal (`form_refused`) shows at the field it names, else above the fields; `key_expired` reads the form
 again for the new key and sends once more; the answer replaces the document and shows the toast. A form or a setup
 step with a field `type` or a `seal` the app does not know says "Update the app" and sends nothing (`FieldRule`).
-DEBUG: `-fakeTabForm school:portal_login` opens that document action's form on FakeHub's sample tab, whose
-"Add a note" and "Portal login" forms are the samples.
+A form's `sealed` field with `seal: device` (a setup field never) is drawn only when the hub's discovery says `confirm`
+and the form's `device.agree` lists this iPhone's key agreement key id (`ModuleFormModel.DeviceGate`); without such
+keys the sheet says "Turn on Confirmations on this iPhone first" with a button that opens «Notifications and calls»
+in the sheet (the form is read again on the way back), and a hub without `confirm` or without `device` "can't take
+this form yet". Its value goes only into the request's `bundle` (`DeviceKeyring.sealBundle`, the text fields bound
+in), never in `values`; a 400 or 403 `device_required` shows the hub's own sentence above the fields and reads the
+form again. DEBUG: `-fakeTabForm school:portal_login` opens that document action's form on FakeHub's sample tab, whose
+"Add a note" and "Portal login" forms are the samples; `-fakeSavedLogins YES` makes the second one "Save a login"
+(a password sealed to the device; a saved login's "Log in" asks a confirmation that opens it), `DeviceFormUITests`.
 
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
@@ -335,7 +342,8 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
-  fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it.
+  fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it
+  (see "Document actions and forms").
 - **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|banner` (keys made, the fake module asks, the
   sheet opens; `banner` waits in the banner), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
 
