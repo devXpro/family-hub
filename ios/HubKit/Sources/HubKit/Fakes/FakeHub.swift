@@ -38,13 +38,17 @@ public actor FakeHub: HubAPI {
         public var refusesWatchAlertToken = false
         /// How the hub treats tab pins (hub 1.10): see `TabPinMode`.
         public var tabPins: TabPinMode = .startsOn
+        /// The hub takes device keys and sends confirmations (with `push`): discovery says `confirm`. Off, it is an
+        /// older hub that ignores `keys`.
+        public var confirm = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
-                    tabPins: TabPinMode = .startsOn) {
+                    tabPins: TabPinMode = .startsOn, confirm: Bool = false) {
             self.tabPins = tabPins
+            self.confirm = confirm
             self.pushOff = pushOff
             self.watchAlerts = watchAlerts
             self.refusesWatchAlertToken = refusesWatchAlertToken
@@ -216,7 +220,8 @@ public actor FakeHub: HubAPI {
                                                       appStoreURL: "https://apps.apple.com/app/id0000000000"),
                                            push: !conditions.pushOff,
                                            watchAlerts: !conditions.pushOff && conditions.watchAlerts,
-                                           tabPins: conditions.tabPins != .unsupported))
+                                           tabPins: conditions.tabPins != .unsupported,
+                                           confirm: !conditions.pushOff && conditions.confirm))
     }
 
     public func currentSession() -> StoredSession? {

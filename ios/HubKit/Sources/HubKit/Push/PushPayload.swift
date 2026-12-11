@@ -12,12 +12,16 @@ public struct PushPayload: Sendable, Hashable, Codable {
         case alert
         /// The hub's own test call or alert (no module, no title): the app shows and says its own words.
         case test
+        /// A module's confirmation (docs/PUSH.md, "Confirmations"): a time-sensitive alert whose tap opens the
+        /// confirmation sheet; the rest is fetched with `cap`.
+        case confirm
 
         init?(wire: String) {
             switch wire {
             case "call": self = .call
             case "alert": self = .alert
             case "test": self = .test
+            case "confirm": self = .confirm
             default: return nil
             }
         }
@@ -27,6 +31,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
             case .call: "call"
             case .alert: "alert"
             case .test: "test"
+            case .confirm: "confirm"
             }
         }
 
@@ -73,16 +78,18 @@ public struct PushPayload: Sendable, Hashable, Codable {
     public var cap: String?
     /// The public call API: `hub` + `/api/notify/public/v1`.
     public var api: String?
+    /// A confirmation's short code (`^[A-Z0-9]{4,8}$`), shown in the notification's body.
+    public var code: String?
 
     enum CodingKeys: String, CodingKey {
-        case v, hub, kind, id, module, title, subtitle, body, speech, url, urgent, t0, exp, cap, api
+        case v, hub, kind, id, module, title, subtitle, body, speech, url, urgent, t0, exp, cap, api, code
         case moduleName = "module_name"
     }
 
     public init(hub: String, kind: Kind, id: String, module: String? = nil, moduleName: String? = nil,
                 title: String? = nil, subtitle: String? = nil, body: String? = nil, speech: String? = nil,
                 url: String? = nil, urgent: Bool = false, t0: Int64? = nil, exp: Int64? = nil, cap: String? = nil,
-                api: String? = nil) {
+                api: String? = nil, code: String? = nil) {
         self.v = Self.version
         self.hub = hub
         self.kind = kind
@@ -99,6 +106,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         self.exp = exp
         self.cap = cap
         self.api = api
+        self.code = code
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +131,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         exp = try c.decodeIfPresent(Int64.self, forKey: .exp)
         cap = try text(.cap)
         api = try text(.api)
+        code = try text(.code)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -143,6 +152,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         try c.encodeIfPresent(exp, forKey: .exp)
         try c.encodeIfPresent(cap, forKey: .cap)
         try c.encodeIfPresent(api, forKey: .api)
+        try c.encodeIfPresent(code, forKey: .code)
     }
 
     /// What a call reads aloud on answer: `speech`, else `title`, then `body`; nil for a test (the app's own words).
@@ -188,6 +198,38 @@ public struct PushCall: Sendable, Hashable, CustomStringConvertible {
 
     /// Never prints the capability.
     public var description: String { "PushCall(\(origin), \(id), \(device), exp \(HubJSON.formatTime(exp)))" }
+}
+
+/// A confirmation a device may decide: from a payload of kind `confirm` whose `api` was checked against the hub of
+/// its device entry, or from the session's `GET /api/me/confirms/{id}?device=` (`init(origin:id:device:cap:module:)`).
+public struct PushConfirmRef: Sendable, Hashable, CustomStringConvertible {
+    /// The hub, from the device entry.
+    public let origin: HubOrigin
+    /// The hub's notification id: the route's.
+    public let id: String
+    /// The device id it was sent to.
+    public let device: String
+    /// This device's capability for it. Never log it.
+    public let cap: String
+    /// The module the push named.
+    public let module: String?
+    /// Its `expires_at`, from the push; nil from the session route.
+    public let exp: Date?
+
+    public init(origin: HubOrigin, id: String, device: String, cap: String, module: String?, exp: Date? = nil) {
+        self.origin = origin
+        self.id = id
+        self.device = device
+        self.cap = cap
+        self.module = module
+        self.exp = exp
+    }
+
+    /// The public notify API's base: `<origin>/api/notify/public/v1`.
+    public var api: URL { origin.url.appending(path: PushPublicPath.base) }
+
+    /// Never prints the capability.
+    public var description: String { "PushConfirmRef(\(origin), \(id), \(device))" }
 }
 
 /// Why a push did not open. Whatever the reason, a VoIP push still goes to CallKit (as «Family Hub», ended at once)
@@ -284,6 +326,8 @@ public struct OpenedPush: Sendable, Hashable {
     public let payload: PushPayload
     /// The call, for a payload with a call's fields (a module's call, a test call).
     public let call: PushCall?
+    /// The confirmation, for a payload of kind `confirm`.
+    public var confirm: PushConfirmRef? = nil
 
     /// The hub.
     public var origin: HubOrigin { entry.origin }
@@ -336,6 +380,19 @@ public struct PushOpener: Sendable {
             }
         }
         var call: PushCall?
+        if payload.kind == .confirm {
+            // A confirmation: its capability, its expiry and the public API, checked as a call's; its module.
+            guard let api = payload.api, let cap = payload.cap, let exp = payload.exp, let module = payload.module,
+                  isCapability(cap)
+            else { throw .badCall }
+            let suffix = "/" + PushPublicPath.base
+            guard api.hasSuffix(suffix), HubOrigin(String(api.dropLast(suffix.count))) == entry.origin else {
+                throw .wrongAPI
+            }
+            let confirm = PushConfirmRef(origin: entry.origin, id: payload.id, device: entry.deviceID, cap: cap,
+                                         module: module, exp: Date(timeIntervalSince1970: Double(exp) / 1000))
+            return OpenedPush(entry: entry, payload: payload, call: nil, confirm: confirm)
+        }
         // The kind decides: a call needs every call field; an alert may carry `t0` but no other call field; a test is
         // a call when it carries one (the test call), else an alert.
         if payload.kind == .alert, payload.hasCallFields { throw .badCall }

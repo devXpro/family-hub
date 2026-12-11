@@ -56,6 +56,14 @@ extension FakeHub: PushPublicAPI {
         var secretHash: Data
         var createdAt: Date
         var lastUsedAt: Date?
+        /// The device keys (docs/PUSH.md, "Device keys"): the signing and key agreement keys, 65 bytes each.
+        var keys: MDeviceKeys?
+    }
+
+    struct MDeviceKeys: Sendable {
+        var sign: Data
+        var agree: Data
+        var setAt: Date
     }
 
     struct MNotifySwitch: Sendable {
@@ -88,6 +96,12 @@ extension FakeHub: PushPublicAPI {
         var pins: [String: Bool] = [:]
         /// Every tab action that reached the hub, oldest first (the hub's `POST …/tab/action`), refused ones too.
         var tabActions: [TabActionRequest] = []
+        /// A counter of the fake module's confirmations.
+        var seq = 0
+        /// The confirmations, oldest first (FakeHubConfirm.swift).
+        var confirms: [MConfirm] = []
+        /// The fake module's receiver (FakeHubConfirm.swift).
+        var receiver = FakeReceiver()
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
@@ -168,9 +182,11 @@ extension FakeHub: PushPublicAPI {
 
     // MARK: Devices
 
-    private func deviceOut(_ d: MDevice) -> PushDevice {
+    func deviceOut(_ d: MDevice) -> PushDevice {
         PushDevice(id: d.id, platform: d.platform, name: d.name, ring: d.ring, alerts: d.alertToken != nil,
-                   createdAt: d.createdAt, lastUsedAt: d.lastUsedAt)
+                   createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
+                   keys: d.keys.map { DeviceKeysInfo(sign: ConfirmFormat.fingerprint($0.sign),
+                                                     agree: ConfirmFormat.fingerprint($0.agree), setAt: $0.setAt) })
     }
 
     private func myDevice(_ v: MPerson, _ id: String) throws -> Int {
@@ -194,6 +210,14 @@ extension FakeHub: PushPublicAPI {
               Self.isToken(r.voipToken), Self.isToken(r.alertToken), takesAlertToken(r.platform) || r.alertToken == nil,
               let key = Data(base64Encoded: r.sealKey), key.count == 32
         else { throw fail(400, "invalid", "a field of the device is wrong") }
+        // Device keys: an iPhone's only, and only when the hub says `confirm` (an older hub ignores them).
+        var keys: MDeviceKeys?
+        if let k = r.keys, conditions.confirm {
+            guard r.platform == .ios, let checked = Self.checkKeys(k, hub: origin.string, device: id) else {
+                throw fail(400, "invalid", "the device keys do not verify")
+            }
+            keys = MDeviceKeys(sign: checked.sign, agree: checked.agree, setAt: now())
+        }
         if let i = db.push.devices.firstIndex(where: { $0.id == id }) {
             guard db.push.devices[i].person == v.id else { throw fail(409, "device_taken", "the id is taken") }
             var d = db.push.devices[i]
@@ -206,6 +230,7 @@ extension FakeHub: PushPublicAPI {
             d.sealKey = key
             d.name = r.name
             if let ring = r.ring { d.ring = ring }
+            if let keys { d.keys = keys }
             d.lastUsedAt = now()
             db.push.devices[i] = d
             dropTokenHolders(of: d)
@@ -217,7 +242,8 @@ extension FakeHub: PushPublicAPI {
         let secret = WebAuthnWire.base64URL(PushDeviceEntry.randomBytes(32))
         let d = MDevice(id: id, person: v.id, platform: r.platform, bundle: r.bundle, env: r.env,
                         voipToken: r.voipToken, alertToken: r.alertToken, sealKey: key, name: r.name,
-                        ring: r.ring ?? true, secretHash: Data(SHA256.hash(data: Data(secret.utf8))), createdAt: now())
+                        ring: r.ring ?? true, secretHash: Data(SHA256.hash(data: Data(secret.utf8))), createdAt: now(),
+                        keys: keys)
         db.push.devices.append(d)
         dropTokenHolders(of: d)
         return DeviceRegistered(device: deviceOut(d), secret: secret)

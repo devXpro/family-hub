@@ -1,0 +1,122 @@
+{
+  "acc" : "acc_abcdefgh234567ab",
+  "approval" : {
+    "at" : "2027-01-15T08:00:42.000Z",
+    "confirm" : {
+      "decided_at" : 1800000042000,
+      "device_key" : "DsZfSBcO76c880Ox1H834Q",
+      "device_pub" : "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+      "envelope" : "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJ2QXx4XBtSgd1qFfkr1VMZpuLlCdKzmlERz_DFIvoJ_H5QsLEzS2CP1aPQ4d6KS5N096Oxs-ZLwHuOpT4yCm9KwRuUT1F3jT_iC9bsE4DJQ5HpIJ7vEmkptmUHzAQHon1LXsUvRNAzYgyz4PmxIA7LiJm-LBjhY3o5cZFQDdA6GN4bPZvnSXWXMxUZAuUTEDMM6EmyZwcchU0-HvPy6PUlaFzSdZQ4DdD1VrWwPL8WPAbnpw6Tz-gdpItvHBKLTk69b_FqN5rFXgka4eEQXAyU9c_augf4lzjMOcHSxjguc8_ne2_YzTATRJt4BiG8oCz-EoXFK9HUMz172V-Ijsd819phGxeEmtebbO2O1xLbOAk-QGrVMtRzDOVveUGir2yIBs81l1ruTVfmY0k7Rkj4mdADAaZTpGkGUys2H62xUfq2LY45evMRwUbHT-AvZf14937xEGkrSI7moEUT66uC3jEWTh_wW1BVaa4s8ns5nvC7g8o_kTWPih-FpHFCO9cvkksvcNqR5OjtpeqgnX47xhsBRpf9BhD9uBasO9egXyq6KCXN4IA7azwTZ6vnjNM2c98TYNlcM0p8iH2AFljgxE_kCWr11TvLWYizkDyJRCMndsTtWwn8lAP8ksZSGp87uufP9H5t9TzqMk3zMQ6S1nNLZGQAn7c7jdtnazNccD_VAQ-XLWER-YWKqNQNWZjMO-E9ZDS6acLFpuT1wQAkxj8Xoblw_xv2e-pWfznf_paaXoVq7TJecNexhZofmn4IfB0KwNQzUZDoSFiyONtplE6yE2yeEVM8wCes24P095fJ9I91cysezLJiM5F0DnYisHJWubRJcUDn0ivHnPHZSY_UFiH4Bu3Og29t_PAfWKQk70c4jgS_0my87vRaW-o7mKHvRgvcrbiOtkBJKugThVVoQoe9WPthGED_P9dTD2iFTIihmpWO_Domf0jgnHurcj9dr9UtOVNVeK18lAZgj-EIuXrGpXMNN3zpXmCnGOgqiweKv-Jp8iOfblpQaQ89djlnzaxN10GDKNtlJm-cG3jtBA4CloEZMZLfeuKLMBlsGMFOXrWXB9RBBjZM2OVcEd3zr9xdFgz_qjI7yxk8LBnNHvyeMVvN9ZHUzcwEQ",
+      "request" : "YysgBUfx1h49ijAtDRBoU3I5na0paeiy3EzjBhOhi8Y",
+      "sig" : "TQaGTVTddNyf3HEnH7YS8qFD4rwdGL8QwC3Lf4TWcfhCN-tK9pwIoehNiuLX1Xnj0dMvT0EJ8EAByW0OtQrayg",
+      "via" : "device"
+    },
+    "device" : "iPhone",
+    "id" : "vault:lr_7",
+    "state" : "approved"
+  },
+  "bundle" : "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BFhhciAS3qvS1_J02awiibW31fvqQC9h2O4ml0APHJSEg9H5h52aUanedCAh0pj_slpby73lhAUgBBMN_QyoonqEMTzDpMjEbNzfB4Y4jWKfBWVyPgInW-MfEQEkX5lp-uXE-eEr8SZpgbOmK2c6a5JwUfPOuH6RFnMXf1M_C_gflqd4Q8Ec8kAh1FpkXj8p7-UcVy4xpg3bnZde2kwMqOKWygZnlKZdRuKVCP5dVVsqk2TIhPpSwHzQMZaXmcrwX8kGY5pBcPfcsFOLmdrlPZkuQZS1HTIKMJJI0xCGQttWA6odIXz8HcjlAsIPZdcU0memO7d6egBM1tQ6o3B9BPYfdIws1f_aJNfVL0wVOQWj5RYNk-alWARCYk3hn4Ut8J3xQRbLamgn5rgC9nWUutOmXw05b_ukbIejXIODjCObM2lDgDRDCpMtBzrwQYasJQ",
+  "comment" : "Made by the iPhone app's HubKit (ios/HubKit/Tests/HubKitTests/Confirm/ConfirmSwiftVectorTests.swift) with the throwaway keys of docs/snippets/confirm-vector.json: not secrets. Go's TestSwiftVector opens it.",
+  "device" : "dAlice-iPhone-000001",
+  "form" : "add",
+  "hub" : "https://hub.example.com",
+  "keys" : {
+    "agree" : "BNqoarM7ztIxq0qPWHqdUaGzqbTyh89Df-lP76DdQboHZeC9yw-gXbnIeM3LXW_SyKQL1Qh5B0S16lK452mVcr0",
+    "proof" : "zoig2I6bZAQBuQHU6xjX1_s5F-x8OomxlDSsfVHK3YsFtaXxj0mHMyOssrnZsNJQFWtlRvVVZl8pp9dVVSVtgQ",
+    "sign" : "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0"
+  },
+  "login" : {
+    "acc" : "acc_abcdefgh234567ab",
+    "bundle" : {
+      "context" : "{\"v\":1,\"req\":\"lr_7\",\"rcv\":\"rcv_mac_1\",\"exp\":1800000180}",
+      "expect" : {
+        "site" : "https://login.example.com"
+      },
+      "form" : "add",
+      "receiver" : {
+        "id" : "rcv_mac_1",
+        "identity" : "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+        "key" : "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+        "key_exp" : 1800000300,
+        "key_nonce" : "lr_7",
+        "key_sig" : "3dzWcqbUaCcVx81EHOn5L6zUfFzo4k25YFg5O-G_wmZQfRcuvw0bw_eUo08akDW4ZccqobEjN09V0I7gJWfAbA",
+        "name" : "Mac (Paseo)"
+      },
+      "value" : "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BFhhciAS3qvS1_J02awiibW31fvqQC9h2O4ml0APHJSEg9H5h52aUanedCAh0pj_slpby73lhAUgBBMN_QyoonqEMTzDpMjEbNzfB4Y4jWKfBWVyPgInW-MfEQEkX5lp-uXE-eEr8SZpgbOmK2c6a5JwUfPOuH6RFnMXf1M_C_gflqd4Q8Ec8kAh1FpkXj8p7-UcVy4xpg3bnZde2kwMqOKWygZnlKZdRuKVCP5dVVsqk2TIhPpSwHzQMZaXmcrwX8kGY5pBcPfcsFOLmdrlPZkuQZS1HTIKMJJI0xCGQttWA6odIXz8HcjlAsIPZdcU0memO7d6egBM1tQ6o3B9BPYfdIws1f_aJNfVL0wVOQWj5RYNk-alWARCYk3hn4Ut8J3xQRbLamgn5rgC9nWUutOmXw05b_ukbIejXIODjCObM2lDgDRDCpMtBzrwQYasJQ"
+    },
+    "code" : "4821",
+    "created_at" : "2027-01-15T08:00:00Z",
+    "expires_at" : "2027-01-15T08:02:00Z",
+    "id" : "vault:lr_7",
+    "kind" : "confirm",
+    "lines" : [
+      "Site: https://login.example.com",
+      "Receiver: Mac (Paseo)",
+      "Zoë's agent asked"
+    ],
+    "person" : "per_bcdefgh234567abc",
+    "requires" : "device",
+    "title" : "Log in to example.com?"
+  },
+  "mismatch" : {
+    "at" : "2027-01-15T08:00:42.000Z",
+    "confirm" : {
+      "decided_at" : 1800000042000,
+      "device_key" : "DsZfSBcO76c880Ox1H834Q",
+      "device_pub" : "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+      "request" : "t9h8AlSm_9Xxlq-8JsY9vwyZcfRBg9qJkgiy9Z8RlQM",
+      "sig" : "zPn2cFv0nWuVKWKm4Etz3GvsZteWumbwqcZS6jvp5LNzw33YGa4VtqxlZnonrUhzKiIlYbZciSh-P-5ofSOB5g",
+      "via" : "device"
+    },
+    "device" : "iPhone",
+    "id" : "vault:lr_7",
+    "reason" : "mismatch",
+    "state" : "failed"
+  },
+  "mismatch_item" : {
+    "acc" : "acc_abcdefgh234567ab",
+    "bundle" : {
+      "context" : "{\"v\":1,\"req\":\"lr_7\",\"rcv\":\"rcv_mac_1\",\"exp\":1800000180}",
+      "expect" : {
+        "site" : "https://login.example.com.evil.example"
+      },
+      "form" : "add",
+      "receiver" : {
+        "id" : "rcv_mac_1",
+        "identity" : "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+        "key" : "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+        "key_exp" : 1800000300,
+        "key_nonce" : "lr_7",
+        "key_sig" : "3dzWcqbUaCcVx81EHOn5L6zUfFzo4k25YFg5O-G_wmZQfRcuvw0bw_eUo08akDW4ZccqobEjN09V0I7gJWfAbA",
+        "name" : "Mac (Paseo)"
+      },
+      "value" : "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BFhhciAS3qvS1_J02awiibW31fvqQC9h2O4ml0APHJSEg9H5h52aUanedCAh0pj_slpby73lhAUgBBMN_QyoonqEMTzDpMjEbNzfB4Y4jWKfBWVyPgInW-MfEQEkX5lp-uXE-eEr8SZpgbOmK2c6a5JwUfPOuH6RFnMXf1M_C_gflqd4Q8Ec8kAh1FpkXj8p7-UcVy4xpg3bnZde2kwMqOKWygZnlKZdRuKVCP5dVVsqk2TIhPpSwHzQMZaXmcrwX8kGY5pBcPfcsFOLmdrlPZkuQZS1HTIKMJJI0xCGQttWA6odIXz8HcjlAsIPZdcU0memO7d6egBM1tQ6o3B9BPYfdIws1f_aJNfVL0wVOQWj5RYNk-alWARCYk3hn4Ut8J3xQRbLamgn5rgC9nWUutOmXw05b_ukbIejXIODjCObM2lDgDRDCpMtBzrwQYasJQ"
+    },
+    "code" : "4821",
+    "created_at" : "2027-01-15T08:00:00Z",
+    "expires_at" : "2027-01-15T08:02:00Z",
+    "id" : "vault:lr_7",
+    "kind" : "confirm",
+    "lines" : [
+      "Site: https://login.example.com",
+      "Receiver: Mac (Paseo)",
+      "Zoë's agent asked"
+    ],
+    "person" : "per_bcdefgh234567abc",
+    "requires" : "device",
+    "title" : "Log in to example.com?"
+  },
+  "module" : "vault",
+  "person" : "per_bcdefgh234567abc",
+  "plain" : {
+    "bound" : {
+      "alias" : "example.com",
+      "site" : "https://login.example.com"
+    },
+    "v" : 1,
+    "values" : {
+      "login" : "bella@example.com",
+      "password" : "sealed in Swift: zażółć 🔑"
+    }
+  }
+}

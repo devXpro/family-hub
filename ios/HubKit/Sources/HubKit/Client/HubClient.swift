@@ -479,6 +479,22 @@ public actor HubClient: HubAPI {
         try await perform("PUT", "/api/me/notify/\(Self.seg(moduleID))", body: body)
     }
 
+    // MARK: Confirmations
+
+    public func pendingConfirms() async throws -> [PendingConfirm] {
+        struct Wire: Decodable { let confirms: [PendingConfirm]? }
+        return try await call(Wire.self, "GET", "/api/me/confirms").confirms ?? []
+    }
+
+    public func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument {
+        try await call(ConfirmDocument.self, "GET", "/api/me/confirms/\(Self.seg(id))",
+                       query: device.map { [URLQueryItem(name: "device", value: $0)] } ?? [])
+    }
+
+    public func denyConfirm(id: String) async throws {
+        try await perform("POST", "/api/me/confirms/\(Self.seg(id))", body: ["decision": "denied"])
+    }
+
     // MARK: Tabs
 
     public func tabPins() async throws -> [TabPin] {

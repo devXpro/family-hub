@@ -1,0 +1,95 @@
+package confirm
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// swiftVector is testdata/swift-vector.json: what the iPhone app's own code (HubKit, made by
+// ios/HubKit/Tests/HubKitTests/Confirm/ConfirmSwiftVectorTests.swift) wrote with the throwaway keys of
+// docs/snippets/confirm-vector.json: the device keys and their proof, a bundle sealed to the device, the login
+// confirmation naming that bundle with the phone's signed approval and envelope, and a signed mismatch.
+type swiftVector struct {
+	Hub          string                `json:"hub"`
+	Module       string                `json:"module"`
+	Device       string                `json:"device"`
+	Account      string                `json:"acc"`
+	Person       string                `json:"person"`
+	Form         string                `json:"form"`
+	Keys         DeviceKeys            `json:"keys"`
+	Plain        Bundle                `json:"plain"`
+	Bundle       string                `json:"bundle"`
+	Login        contract.OutboxItem   `json:"login"`
+	Approval     contract.NotifyResult `json:"approval"`
+	MismatchItem contract.OutboxItem   `json:"mismatch_item"`
+	Mismatch     contract.NotifyResult `json:"mismatch"`
+}
+
+// TestSwiftVector opens and verifies, with this package, what the app sealed and signed: Go and the app agree on the
+// keys' proof, the bundle's binding and padding, the request hash, the envelope and its signature, and the decision.
+func TestSwiftVector(t *testing.T) {
+	raw, err := os.ReadFile("testdata/swift-vector.json")
+	require.NoError(t, err)
+	var v swiftVector
+	require.NoError(t, json.Unmarshal(raw, &v))
+	k := keysOf(t)
+	require.Equal(t, vHub, v.Hub)
+	require.Equal(t, vModule, v.Module)
+
+	// The device keys: the app's proof verifies for its hub and device only.
+	sign, agree, err := v.Keys.Check(v.Hub, v.Device)
+	require.NoError(t, err)
+	assert.Equal(t, k.sign.pub(), sign)
+	assert.Equal(t, k.agree.pub(), agree)
+	_, _, err = v.Keys.Check(v.Hub, "dAlice-iPhone-000002")
+	require.ErrorIs(t, err, ErrSignature)
+
+	// The bundle: sealed to the device's key, bound to its hub, module, account, person and form.
+	assert.Equal(t, KID(k.agree.pub()), BundleKID(v.Bundle))
+	got, err := OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, v.Person, v.Form)
+	require.NoError(t, err)
+	assert.Equal(t, v.Plain, got)
+	_, err = OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, "per_cccccccccccccccc", v.Form)
+	require.ErrorIs(t, err, ErrOpen)
+	_, err = OpenBundle(k.agree.ecdh, v.Bundle, v.Hub, v.Module, v.Account, v.Person, "edit")
+	require.ErrorIs(t, err, ErrOpen)
+
+	// The confirmation is a valid item naming that bundle, and the app's answers verify as a module checks them.
+	require.NoError(t, CheckItem(v.Login))
+	require.NotNil(t, v.Login.Bundle)
+	assert.Equal(t, v.Bundle, v.Login.Bundle.Value)
+	require.NoError(t, VerifyAnswer(v.Hub, v.Module, v.Login, v.Approval))
+	require.NoError(t, VerifyAnswer(v.Hub, v.Module, v.MismatchItem, v.Mismatch))
+	assert.Equal(t, contract.ResultApproved, v.Approval.State)
+	assert.Equal(t, contract.ResultFailed, v.Mismatch.State)
+	assert.Equal(t, contract.ReasonMismatch, v.Mismatch.Reason)
+	assert.Error(t, VerifyAnswer(v.Hub, v.Module, v.MismatchItem, v.Approval), "an answer is bound to its request")
+	tampered := v.Approval
+	answer := *v.Approval.Confirm
+	answer.DecidedAt++
+	tampered.Confirm = &answer
+	assert.Error(t, VerifyAnswer(v.Hub, v.Module, v.Login, tampered))
+
+	// The envelope opens for the receiver only, carries the device's signature, the module's context and the values.
+	env, err := OpenEnvelope(k.rkey.ecdh, v.Approval.Confirm.Envelope, v.Hub, v.Module, vReceive, v.Login.ID)
+	require.NoError(t, err)
+	assert.Equal(t, Encode(k.sign.pub()), env.DevicePub)
+	assert.Equal(t, v.Plain.Values, env.Values)
+	assert.Equal(t, v.Plain.Bound, env.Bound)
+	assert.Equal(t, v.Login.Bundle.Context, env.Context)
+	assert.Equal(t, Encode(RequestHash(v.Hub, v.Module, v.Login)), env.Request)
+	assert.Equal(t, v.Approval.Confirm.DecidedAt, env.ApprovedAt)
+	_, err = OpenEnvelope(k.rkey.ecdh, v.Approval.Confirm.Envelope, v.Hub, v.Module, "rcv_mac_2", v.Login.ID)
+	require.ErrorIs(t, err, ErrOpen)
+
+	// The receiver's key the app accepted was valid at the app's decision.
+	_, _, err = CheckReceiverKey(v.Hub, v.Module, *v.Login.Bundle.Receiver, time.UnixMilli(v.Approval.Confirm.DecidedAt))
+	require.NoError(t, err)
+}
