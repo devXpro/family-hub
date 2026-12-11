@@ -158,17 +158,7 @@ struct PasskeysView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button {
-                Task {
-                    do {
-                        try await model.revoke(link)
-                        appModel.showToast(L.Family.deviceLinkRevoked, haptic: .warning)
-                    } catch is CancellationError {
-                    } catch {
-                        await model.load()
-                    }
-                }
-            } label: {
+            Button { revoke(link) } label: {
                 Text(L.Family.inviteRevoke)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.dangerText)
@@ -180,7 +170,17 @@ struct PasskeysView: View {
             .accessibilityLabel(Text(L.Family.deviceLinkRevokeLabel(AppFormat.relative(link.expiresAt))))
         }
         .swipeActions {
-            Button(role: .destructive) { Task { try? await model.revoke(link) } } label: { Text(L.Family.inviteRevoke) }
+            // Red, not the destructive role: that role deletes the row from the list at once, while the links still
+            // hold it until the hub answers (and keep it if the hub refuses); the row goes when the list says so.
+            Button { revoke(link) } label: { Text(L.Family.inviteRevoke) }
+                .tint(.red)
+        }
+    }
+
+    /// Withdraws the link; a failure shows the model's error and the list stays as the hub has it.
+    private func revoke(_ link: DeviceLink) {
+        Task {
+            if await model.revoke(link) { appModel.showToast(L.Family.deviceLinkRevoked, haptic: .warning) }
         }
     }
 }

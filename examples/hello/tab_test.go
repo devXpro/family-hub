@@ -71,14 +71,14 @@ func TestTabShowsTheFamilysNotes(t *testing.T) {
 
 	callText(t, a, "note_add", map[string]any{"text": "buy milk"})
 	callText(t, a, "note_add", map[string]any{"text": "call the school\nask about Friday's trip"})
-	callText(t, a, "note_add", map[string]any{"text": strings.Repeat("я", 250)})
+	callText(t, a, "note_add", map[string]any{"text": strings.Repeat("é", 250)})
 
 	doc = getTab(t, ts, signer, "acc_a", "en")
 	require.Len(t, doc.Sections, 1)
 	rows := doc.Sections[0].Rows
 	require.Len(t, rows, 3)
 	assert.Equal(t, "n3", rows[0].ID, "newest first")
-	assert.Equal(t, strings.Repeat("я", 199)+"…", rows[0].Title, "a long note is cut to the title's limit")
+	assert.Equal(t, strings.Repeat("é", 199)+"…", rows[0].Title, "a long note is cut to the title's limit")
 	assert.Equal(t, "call the school", rows[1].Title)
 	assert.Equal(t, "ask about Friday's trip", rows[1].Subtitle)
 	assert.Equal(t, "buy milk", rows[2].Title)
@@ -93,14 +93,14 @@ func TestTabShowsTheFamilysNotes(t *testing.T) {
 
 func TestTabSpeaksTheLanguageOfTheViewer(t *testing.T) {
 	ts, signer := start(t)
-	callText(t, connect(t, ts, signer, "acc_a"), "note_add", map[string]any{"text": "молоко"})
-	for lang, want := range map[string]string{"ru": "Заметки", "ru-RU": "Заметки", "RU": "Заметки", "en": "Notes", "de": "Notes",
+	callText(t, connect(t, ts, signer, "acc_a"), "note_add", map[string]any{"text": "milk"})
+	for lang, want := range map[string]string{"ru": russian.title, "ru-RU": russian.title, "RU": russian.title, "en": "Notes", "de": "Notes",
 		"": "Notes"} {
 		doc := getTab(t, ts, signer, "acc_a", lang)
 		assert.Equal(t, want, doc.Title, "language %q", lang)
 	}
 	doc := getTab(t, ts, signer, "acc_a", "ru")
-	assert.Equal(t, "Удалить", doc.Sections[0].Rows[0].Actions[0].Title)
+	assert.Equal(t, russian.delete, doc.Sections[0].Rows[0].Actions[0].Title)
 }
 
 func TestTabShowsTheGreetingAboveTheNotes(t *testing.T) {
@@ -153,7 +153,7 @@ func TestTabActionDeletesANote(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status, "deleted twice")
 	var refusal struct{ Error, Message string }
 	require.NoError(t, json.Unmarshal(body, &refusal))
-	assert.Equal(t, "Эта заметка уже удалена.", refusal.Message, "the refusal is in the viewer's language")
+	assert.Equal(t, russian.gone, refusal.Message, "the refusal is in the viewer's language")
 
 	status, _ = do("acc_b", "en", "notes", "n2", "delete")
 	assert.Equal(t, http.StatusNotFound, status, "another family's note id names nothing")

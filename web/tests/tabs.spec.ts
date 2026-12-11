@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { guardCSP, open } from './helpers'
 
-// Module tabs and «Уведомления и звонки» against the mock API (scenarios `tabs` and `tabs-member`: a module "chores"
+// Module tabs and "Notifications and calls" against the mock API (scenarios `tabs` and `tabs-member`: a module "chores"
 // with a tab and pushes, the photo album that only banners, and the viewer's iPhone and Apple Watch), under the
 // production CSP like every browser test: a violation or a page error fails the test.
 
@@ -18,45 +18,45 @@ interface MockDb {
 }
 
 /** The sidebar of a desktop window (the tests run at 1280 px). */
-const nav = (page: Page) => page.getByRole('navigation', { name: /^(Разделы|Sections|Bereiche|Sekcje)$/ })
+const nav = (page: Page) => page.getByRole('navigation', { name: /^(Sections|Bereiche|Sekcje)$/ })
 
 test('the tab of a module comes first in the sidebar, "/" lands on it, and the document is drawn in the hub’s look', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/', 'tabs')
   await expect(page).toHaveURL(/\/tab\/chores$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Дела на неделю' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
   const links = await nav(page).getByRole('link').allInnerTexts()
-  expect(links.map((l) => l.trim())).toEqual(['Дела', 'Сервисы', 'Семья', 'Управление'])
-  await expect(nav(page).getByRole('link', { name: 'Дела' })).toHaveAttribute('aria-current', 'page')
+  expect(links.map((l) => l.trim())).toEqual(['Chores', 'Services', 'Family', 'Admin'])
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveAttribute('aria-current', 'page')
 
-  const today = page.getByRole('region', { name: 'Сегодня' })
-  await expect(today.getByText('Посуда')).toBeVisible()
-  await expect(today.getByText('Алиса · до 19:00')).toBeVisible()
-  await expect(today.getByText('через 2 ч')).toBeVisible()
+  const today = page.getByRole('region', { name: 'Today' })
+  await expect(today.getByText('Dishes')).toBeVisible()
+  await expect(today.getByText('Alice · by 7 pm')).toBeVisible()
+  await expect(today.getByText('in 2 h')).toBeVisible()
   await expect(today.getByText('🍽️')).toBeVisible()
-  await expect(today.getByText('Скоро')).toBeVisible()
-  await expect(today.getByText('Просрочено')).toBeVisible()
-  await expect(page.getByText('Список обновляется раз в минуту.')).toBeVisible()
+  await expect(today.getByText('Soon')).toBeVisible()
+  await expect(today.getByText('Overdue')).toBeVisible()
+  await expect(page.getByText('The list updates every minute.')).toBeVisible()
   await csp.expectClean()
 })
 
 test('a member sees the tab of a service that is on for the family', async ({ page }) => {
   await open(page, '/', 'tabs-member')
   await expect(page).toHaveURL(/\/tab\/chores$/)
-  await expect(nav(page).getByRole('link', { name: 'Дела' })).toBeVisible()
-  await expect(nav(page).getByRole('link', { name: 'Управление' })).toHaveCount(0)
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  await expect(nav(page).getByRole('link', { name: 'Admin' })).toHaveCount(0)
 })
 
-test('without a module that has a tab, "/" still lands on «Сервисы»', async ({ page }) => {
+test('without a module that has a tab, "/" still lands on "Services"', async ({ page }) => {
   await open(page, '/')
   await expect(page).toHaveURL(/\/connect$/)
-  await expect(nav(page).getByRole('link', { name: 'Дела' })).toHaveCount(0)
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
 })
 
 test('every string of a module is plain text: markup is shown as it is and nothing is parsed', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/tab/chores', 'tabs')
-  const ideas = page.getByRole('region', { name: 'Идеи' })
+  const ideas = page.getByRole('region', { name: 'Ideas' })
   await expect(ideas.getByText('<b>Bold?</b> & <script>alert(1)</script>')).toBeVisible()
   await expect(ideas.getByText('<img src=x onerror=alert(1)> is only text here')).toBeVisible()
   await expect(page.locator('main img, main script, main b')).toHaveCount(0)
@@ -65,51 +65,51 @@ test('every string of a module is plain text: markup is shown as it is and nothi
 
 test('an action without a question runs at once: the new document and the toast', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
-  const today = page.getByRole('region', { name: 'Сегодня' })
-  await today.getByRole('button', { name: 'Действия: Посуда' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).click()
-  await expect(page.getByText('Отмечено').first()).toBeVisible()
-  await expect(today.getByText('Готово').first()).toBeVisible()
+  const today = page.getByRole('region', { name: 'Today' })
+  await today.getByRole('button', { name: 'Actions for Dishes' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Marked done').first()).toBeVisible()
+  await expect(today.getByText('Done').first()).toBeVisible()
   // Done: its actions are gone with it.
-  await expect(today.getByRole('button', { name: 'Действия: Посуда' })).toHaveCount(0)
+  await expect(today.getByRole('button', { name: 'Actions for Dishes' })).toHaveCount(0)
 })
 
 test('an action without a document in the answer loads the tab again', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
-  const today = page.getByRole('region', { name: 'Сегодня' })
-  await today.getByRole('button', { name: 'Действия: Посуда' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'На завтра' }).click()
-  await expect(page.getByText('Перенесено на завтра').first()).toBeVisible()
-  await expect(today.getByText('завтра', { exact: true })).toBeVisible()
-  await expect(today.getByText('через 2 ч')).toHaveCount(0)
+  const today = page.getByRole('region', { name: 'Today' })
+  await today.getByRole('button', { name: 'Actions for Dishes' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Tomorrow' }).click()
+  await expect(page.getByText('Moved to tomorrow').first()).toBeVisible()
+  await expect(today.getByText('tomorrow', { exact: true })).toBeVisible()
+  await expect(today.getByText('in 2 h')).toHaveCount(0)
 })
 
 test('an action with a question asks it first, in a destructive sheet; cancel keeps the row, confirm removes it', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
-  const today = page.getByRole('region', { name: 'Сегодня' })
-  await today.getByRole('button', { name: 'Действия: Посуда' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Удалить' }).click()
+  const today = page.getByRole('region', { name: 'Today' })
+  await today.getByRole('button', { name: 'Actions for Dishes' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask.getByText('Удалить «Посуда» из списка?')).toBeVisible()
-  await ask.getByRole('button', { name: 'Отмена' }).click()
+  await expect(ask.getByText('Delete "Dishes" from the list?')).toBeVisible()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(ask).toHaveCount(0)
-  await expect(today.getByText('Посуда')).toBeVisible()
+  await expect(today.getByText('Dishes')).toBeVisible()
 
-  await today.getByRole('button', { name: 'Действия: Посуда' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Удалить' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click()
-  await expect(page.getByText('Удалено').first()).toBeVisible()
-  await expect(today.getByText('Посуда')).toHaveCount(0)
-  await expect(today.getByText('Вынести мусор')).toBeVisible()
+  await today.getByRole('button', { name: 'Actions for Dishes' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Deleted').first()).toBeVisible()
+  await expect(today.getByText('Dishes')).toHaveCount(0)
+  await expect(today.getByText('Take out the trash')).toBeVisible()
 })
 
 test('a refused action shows the module’s own sentence and keeps the document', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
-  const today = page.getByRole('region', { name: 'Сегодня' })
-  await today.getByRole('button', { name: 'Действия: Вынести мусор' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Передать' }).click()
-  await expect(page.getByText('Передать можно только в понедельник.').first()).toBeVisible()
-  await expect(today.getByText('Просрочено')).toBeVisible()
+  const today = page.getByRole('region', { name: 'Today' })
+  await today.getByRole('button', { name: 'Actions for Take out the trash' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Hand over' }).click()
+  await expect(page.getByText('Chores can be handed over on Mondays only.').first()).toBeVisible()
+  await expect(today.getByText('Overdue')).toBeVisible()
 })
 
 test('a link shows its host first and opens in a new tab only after the person confirms', async ({ page, context }) => {
@@ -117,16 +117,16 @@ test('a link shows its host first and opens in a new tab only after the person c
   await open(page, '/tab/chores', 'tabs')
   const popups: string[] = []
   context.on('page', (p) => popups.push(p.url()))
-  await page.getByRole('button', { name: /Блины на завтрак/ }).click()
+  await page.getByRole('button', { name: /Pancakes for breakfast/ }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask.getByText('example.com откроется в новой вкладке.')).toBeVisible()
+  await expect(ask.getByText('example.com opens in a new tab.')).toBeVisible()
   expect(popups).toEqual([])
-  await ask.getByRole('button', { name: 'Отмена' }).click()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(ask).toHaveCount(0)
   expect(popups).toEqual([])
 
-  await page.getByRole('button', { name: /Блины на завтрак/ }).click()
-  const [popup] = await Promise.all([context.waitForEvent('page'), page.getByRole('alertdialog').getByRole('button', { name: 'Открыть' }).click()])
+  await page.getByRole('button', { name: /Pancakes for breakfast/ }).click()
+  const [popup] = await Promise.all([context.waitForEvent('page'), page.getByRole('alertdialog').getByRole('button', { name: 'Open' }).click()])
   await popup.waitForLoadState()
   expect(popup.url()).toBe('https://example.com/recipes/pancakes')
   // noopener: the new tab has no window.opener.
@@ -134,10 +134,11 @@ test('a link shows its host first and opens in a new tab only after the person c
 })
 
 test('the tab speaks the language of the person: its label and its document', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('fh.lang', 'en'))
+  await page.addInitScript(() => localStorage.setItem('fh.lang', 'pl'))
   await open(page, '/tab/chores', 'tabs')
-  await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
-  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Zadania na tydzień' })).toBeVisible()
+  await expect(nav(page).getByRole('link', { name: 'Obowiązki' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Dzisiaj' })).toBeVisible()
 })
 
 test('a language the manifest has no label for gets its English label and the module’s English document', async ({ page }) => {
@@ -147,17 +148,11 @@ test('a language the manifest has no label for gets its English label and the mo
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
 })
 
-test('a language the manifest does name gets that label', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('fh.lang', 'pl'))
-  await open(page, '/tab/chores', 'tabs')
-  await expect(nav(page).getByRole('link', { name: 'Obowiązki' })).toBeVisible()
-})
-
 test('a module with no tab is not found, and one switched off says so while its tab leaves the sidebar', async ({ page }) => {
   await open(page, '/tab/photos', 'tabs')
-  await expect(page.getByText('Такой страницы нет').first()).toBeVisible()
+  await expect(page.getByText("This page doesn't exist").first()).toBeVisible()
   await open(page, '/tab/nowhere', 'tabs')
-  await expect(page.getByText('Такой страницы нет').first()).toBeVisible()
+  await expect(page.getByText("This page doesn't exist").first()).toBeVisible()
 
   // The owner switches the service off elsewhere: the page says so, and the next account load drops the tab.
   await page.evaluate(() => {
@@ -166,13 +161,13 @@ test('a module with no tab is not found, and one switched off says so while its 
     sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
   })
   await page.goto('/tab/chores')
-  await expect(page.getByText('Сервис выключен').first()).toBeVisible()
-  await expect(nav(page).getByRole('link', { name: 'Дела' })).toHaveCount(0)
+  await expect(page.getByText('This service is switched off').first()).toBeVisible()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
 })
 
 test('a module that does not answer gives the hub’s error words and a retry', async ({ page }) => {
   await open(page, '/tab/chores', 'tabs')
-  await expect(page.getByRole('region', { name: 'Сегодня' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Today' })).toBeVisible()
   // The module fails once: the next read of the tab (a fresh page load) meets 502, the retry meets the module again.
   await page.evaluate(() => {
     const db = JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as { chores: { fail?: number } }
@@ -180,43 +175,43 @@ test('a module that does not answer gives the hub’s error words and a retry', 
     sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
   })
   await page.goto('/tab/chores')
-  await expect(page.getByText('Сервис не ответил. Попробуйте позже.').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Повторить' }).click()
-  await expect(page.getByRole('region', { name: 'Сегодня' })).toBeVisible()
+  await expect(page.getByText("The service didn't answer. Try later.").first()).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('region', { name: 'Today' })).toBeVisible()
 })
 
-// ---------------------------------------------------------------- «Уведомления и звонки»
+// ---------------------------------------------------------------- "Notifications and calls"
 
-test('«Семья» offers «Уведомления и звонки» only when the hub can send', async ({ page }) => {
+test('Family offers "Notifications and calls" only when the hub can send', async ({ page }) => {
   await open(page, '/account')
-  await expect(page.getByRole('link', { name: 'Ключи входа' }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Уведомления и звонки' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Passkeys' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Notifications and calls' })).toHaveCount(0)
 
   await open(page, '/account', 'tabs')
-  await expect(page.getByRole('link', { name: 'Уведомления и звонки' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Notifications and calls' })).toBeVisible()
 })
 
 test('the switches: only the kinds a service declared, optimistic, and they stay', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/account', 'tabs')
-  await page.getByRole('link', { name: 'Уведомления и звонки' }).click()
+  await page.getByRole('link', { name: 'Notifications and calls' }).click()
   await expect(page).toHaveURL(/\/account\/notifications$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Уведомления и звонки' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Notifications and calls' })).toBeVisible()
 
-  const chores = page.getByRole('region', { name: 'Домашние дела' })
-  const photos = page.getByRole('region', { name: 'Фотоальбом' })
-  await expect(chores.getByRole('switch', { name: /Уведомления/ })).toBeChecked()
-  await expect(chores.getByRole('switch', { name: /Звонки/ })).toBeChecked()
-  await expect(photos.getByRole('switch', { name: /Уведомления/ })).toBeChecked()
-  await expect(photos.getByRole('switch', { name: /Звонки/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Школьный дневник' })).toHaveCount(0)
+  const chores = page.getByRole('region', { name: 'Home chores' })
+  const photos = page.getByRole('region', { name: 'Photo album' })
+  await expect(chores.getByRole('switch', { name: /Notifications/ })).toBeChecked()
+  await expect(chores.getByRole('switch', { name: /Calls/ })).toBeChecked()
+  await expect(photos.getByRole('switch', { name: /Notifications/ })).toBeChecked()
+  await expect(photos.getByRole('switch', { name: /Calls/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'School diary' })).toHaveCount(0)
 
-  await chores.getByRole('switch', { name: /Звонки/ }).click()
-  await expect(chores.getByRole('switch', { name: /Звонки/ })).not.toBeChecked()
-  await expect(chores.getByRole('switch', { name: /Уведомления/ })).toBeChecked()
+  await chores.getByRole('switch', { name: /Calls/ }).click()
+  await expect(chores.getByRole('switch', { name: /Calls/ })).not.toBeChecked()
+  await expect(chores.getByRole('switch', { name: /Notifications/ })).toBeChecked()
   await mockSaved(page, (db) => db.notify.switches.chores?.call === false)
   await page.reload()
-  await expect(chores.getByRole('switch', { name: /Звонки/ })).not.toBeChecked()
+  await expect(chores.getByRole('switch', { name: /Calls/ })).not.toBeChecked()
   await csp.expectClean()
 })
 
@@ -224,40 +219,40 @@ test('the devices: ring, a test call, a test banner, the limit of five, and dele
   await open(page, '/account/notifications', 'tabs')
   const phone = page.getByRole('region', { name: 'iPhone' })
   const watch = page.getByRole('region', { name: 'Apple Watch' })
-  await expect(phone.getByText(/Последний раз/)).toBeVisible()
-  await expect(watch.getByRole('button', { name: 'Тестовое уведомление' })).toHaveCount(0)
+  await expect(phone.getByText(/Last used/)).toBeVisible()
+  await expect(watch.getByRole('button', { name: 'Test notification' })).toHaveCount(0)
 
-  await watch.getByRole('switch', { name: 'Звонить на это устройство' }).click()
-  await expect(watch.getByRole('switch', { name: 'Звонить на это устройство' })).not.toBeChecked()
+  await watch.getByRole('switch', { name: 'Ring this device' }).click()
+  await expect(watch.getByRole('switch', { name: 'Ring this device' })).not.toBeChecked()
   await mockSaved(page, (db) => db.notify.devices.some((d) => d.id === 'dev_watch_0123456789a' && !d.ring))
   await page.reload()
-  await expect(watch.getByRole('switch', { name: 'Звонить на это устройство' })).not.toBeChecked()
+  await expect(watch.getByRole('switch', { name: 'Ring this device' })).not.toBeChecked()
 
-  await phone.getByRole('button', { name: 'Тестовый звонок' }).click()
-  await expect(page.getByText('Тестовый звонок отправлен').first()).toBeVisible()
-  await phone.getByRole('button', { name: 'Тестовое уведомление' }).click()
-  await expect(page.getByText('Тестовое уведомление отправлено').first()).toBeVisible()
+  await phone.getByRole('button', { name: 'Test call' }).click()
+  await expect(page.getByText('Test call sent').first()).toBeVisible()
+  await phone.getByRole('button', { name: 'Test notification' }).click()
+  await expect(page.getByText('Test notification sent').first()).toBeVisible()
   for (let i = 0; i < 3; i++) {
-    await phone.getByRole('button', { name: 'Тестовый звонок' }).click()
-    await expect(phone.getByRole('button', { name: 'Тестовый звонок' })).toBeEnabled()
+    await phone.getByRole('button', { name: 'Test call' }).click()
+    await expect(phone.getByRole('button', { name: 'Test call' })).toBeEnabled()
   }
-  await phone.getByRole('button', { name: 'Тестовый звонок' }).click()
-  await expect(page.getByText('Слишком много попыток. Подождите минуту.').first()).toBeVisible()
+  await phone.getByRole('button', { name: 'Test call' }).click()
+  await expect(page.getByText('Too many tries. Wait a minute.').first()).toBeVisible()
 
-  await watch.getByRole('button', { name: 'Удалить Apple Watch' }).click()
+  await watch.getByRole('button', { name: 'Delete Apple Watch' }).click()
   const ask = page.getByRole('alertdialog')
-  await expect(ask.getByText('Удалить Apple Watch?')).toBeVisible()
-  await ask.getByRole('button', { name: 'Удалить' }).click()
-  await expect(page.getByText('Устройство удалено').first()).toBeVisible()
+  await expect(ask.getByText('Delete Apple Watch?')).toBeVisible()
+  await ask.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Device deleted').first()).toBeVisible()
   await expect(watch).toHaveCount(0)
   await expect(phone).toBeVisible()
 
-  await phone.getByRole('button', { name: 'Удалить iPhone' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click()
-  await expect(page.getByText('Установите приложение Family Hub AI на iPhone, чтобы получать уведомления и звонки.')).toBeVisible()
-  // The hub can still send, so the row stays on «Семья».
+  await phone.getByRole('button', { name: 'Delete iPhone' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Install the Family Hub AI app on your iPhone to get notifications and calls.')).toBeVisible()
+  // The hub can still send, so the row stays on Family.
   await open(page, '/account', 'tabs')
-  await expect(page.getByRole('link', { name: 'Уведомления и звонки' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Notifications and calls' })).toBeVisible()
 })
 
 // ---------------------------------------------------------------- accessibility
@@ -266,9 +261,9 @@ for (const theme of ['dark', 'light'] as const) {
   test(`accessibility: no serious axe violations on the tab and on the notification settings (${theme})`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
     const screens: [string, string, string][] = [
-      ['/tab/chores', 'tabs', 'Блины на завтрак'],
-      ['/account/notifications', 'tabs', 'Мои устройства'],
-      ['/account', 'tabs', 'Уведомления и звонки'],
+      ['/tab/chores', 'tabs', 'Pancakes for breakfast'],
+      ['/account/notifications', 'tabs', 'My devices'],
+      ['/account', 'tabs', 'Notifications and calls'],
     ]
     for (const [path, scenario, text] of screens) {
       await open(page, path, scenario)
@@ -289,17 +284,17 @@ test('pictures of the tab and of the notification settings (FH_SHOTS_DIR)', asyn
   test.skip(!dir, 'set FH_SHOTS_DIR to save pictures')
   for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 860 }]] as const) {
     for (const theme of ['dark', 'light'] as const) {
-      const context = await browser.newContext({ viewport, locale: 'ru-RU', timezoneId: 'Europe/Warsaw' })
+      const context = await browser.newContext({ viewport, locale: 'en-US', timezoneId: 'Europe/Warsaw' })
       const page = await context.newPage()
       await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
-      for (const [name, path, text] of [['tab', '/tab/chores', 'Блины на завтрак'], ['notifications', '/account/notifications', 'Мои устройства']] as const) {
+      for (const [name, path, text] of [['tab', '/tab/chores', 'Pancakes for breakfast'], ['notifications', '/account/notifications', 'My devices']] as const) {
         await open(page, path, 'tabs')
         await expect(page.getByText(text).first()).toBeVisible()
         await page.waitForTimeout(600)
         await page.screenshot({ path: `${dir}/tabs-${name}-${device}-${theme}.png`, fullPage: true })
       }
       await page.goto('/tab/chores')
-      await page.getByRole('button', { name: 'Действия: Посуда' }).click()
+      await page.getByRole('button', { name: 'Actions for Dishes' }).click()
       await page.waitForTimeout(600)
       await page.screenshot({ path: `${dir}/tabs-actions-${device}-${theme}.png` })
       await context.close()

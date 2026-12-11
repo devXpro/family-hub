@@ -1,4 +1,4 @@
-// The mock "chores" module's tab: a document with every feature of CONTRACT.md "Tabs", in Russian or English as the
+// The mock "chores" module's tab: a document with every feature of CONTRACT.md "Tabs", in Polish or English as the
 // request's `lang` asks (any other language gets English, as a module that knows two would), and the actions of its
 // rows. What the people did lives in MChores, so the document follows the actions across page loads.
 
@@ -6,14 +6,14 @@ import type { TabAction, TabActionResult, TabDocument, TabRow, TabSection } from
 import type { MChores } from './data'
 
 interface Words {
-  ru: string
+  pl: string
   en: string
 }
-const w = (lang: string, x: Words) => (lang === 'ru' ? x.ru : x.en)
+const w = (lang: string, x: Words) => (lang === 'pl' ? x.pl : x.en)
 
 /** A row as the module keeps it, before the people's actions are applied. */
 function rows(c: MChores, lang: string): { today: TabRow[]; ideas: TabRow[] } {
-  const L = (ru: string, en: string) => w(lang, { ru, en })
+  const L = (pl: string, en: string) => w(lang, { pl, en })
   const done = (id: string) => c.done.includes(id)
   const act = (id: string, title: Words, extra: Partial<TabAction> = {}): TabAction => ({
     id,
@@ -24,47 +24,47 @@ function rows(c: MChores, lang: string): { today: TabRow[]; ideas: TabRow[] } {
     {
       id: 'dishes',
       emoji: '🍽️',
-      title: L('Посуда', 'Dishes'),
-      subtitle: L('Алиса · до 19:00', 'Alice · by 7 pm'),
-      detail: c.later.includes('dishes') ? L('завтра', 'tomorrow') : L('через 2 ч', 'in 2 h'),
-      badge: done('dishes') ? { text: L('Готово', 'Done'), tone: 'success' } : { text: L('Скоро', 'Soon'), tone: 'warning' },
+      title: L('Naczynia', 'Dishes'),
+      subtitle: L('Alice · do 19:00', 'Alice · by 7 pm'),
+      detail: c.later.includes('dishes') ? L('jutro', 'tomorrow') : L('za 2 godz.', 'in 2 h'),
+      badge: done('dishes') ? { text: L('Gotowe', 'Done'), tone: 'success' } : { text: L('Wkrótce', 'Soon'), tone: 'warning' },
       actions: done('dishes')
         ? []
         : [
-            act('done', { ru: 'Готово', en: 'Done' }),
-            act('later', { ru: 'На завтра', en: 'Tomorrow' }),
-            act('delete', { ru: 'Удалить', en: 'Delete' }, { style: 'destructive', confirm: L('Удалить «Посуда» из списка?', 'Delete "Dishes" from the list?') }),
+            act('done', { pl: 'Gotowe', en: 'Done' }),
+            act('later', { pl: 'Na jutro', en: 'Tomorrow' }),
+            act('delete', { pl: 'Usuń', en: 'Delete' }, { style: 'destructive', confirm: L('Usunąć „Naczynia” z listy?', 'Delete "Dishes" from the list?') }),
           ],
     },
     {
       id: 'trash',
       emoji: '🗑️',
-      title: L('Вынести мусор', 'Take out the trash'),
-      subtitle: L('Боб', 'Bob'),
-      detail: L('вчера', 'yesterday'),
-      badge: done('trash') ? { text: L('Готово', 'Done'), tone: 'success' } : { text: L('Просрочено', 'Overdue'), tone: 'danger' },
-      actions: done('trash') ? [] : [act('done', { ru: 'Готово', en: 'Done' }), act('handover', { ru: 'Передать', en: 'Hand over' })],
+      title: L('Wynieść śmieci', 'Take out the trash'),
+      subtitle: L('Bob', 'Bob'),
+      detail: L('wczoraj', 'yesterday'),
+      badge: done('trash') ? { text: L('Gotowe', 'Done'), tone: 'success' } : { text: L('Zaległe', 'Overdue'), tone: 'danger' },
+      actions: done('trash') ? [] : [act('done', { pl: 'Gotowe', en: 'Done' }), act('handover', { pl: 'Przekaż', en: 'Hand over' })],
     },
     {
       id: 'plants',
       emoji: '🪴',
-      title: L('Полить цветы', 'Water the plants'),
-      badge: { text: L('Готово', 'Done'), tone: 'success' },
+      title: L('Podlać kwiaty', 'Water the plants'),
+      badge: { text: L('Gotowe', 'Done'), tone: 'success' },
     },
     {
       id: 'milk',
-      title: L('Купить молоко', 'Buy milk'),
-      detail: L('в магазине', 'at the shop'),
-      badge: { text: L('Заметка', 'Note'), tone: 'neutral' },
+      title: L('Kupić mleko', 'Buy milk'),
+      detail: L('w sklepie', 'at the shop'),
+      badge: { text: L('Notatka', 'Note'), tone: 'neutral' },
     },
   ]
   const ideas: TabRow[] = [
     {
       id: 'recipe',
       emoji: '🥞',
-      title: L('Блины на завтрак', 'Pancakes for breakfast'),
-      subtitle: L('Рецепт на сайте', 'The recipe is on a website'),
-      badge: { text: L('Новое', 'New'), tone: 'accent' },
+      title: L('Naleśniki na śniadanie', 'Pancakes for breakfast'),
+      subtitle: L('Przepis na stronie', 'The recipe is on a website'),
+      badge: { text: L('Nowe', 'New'), tone: 'accent' },
       url: 'https://example.com/recipes/pancakes',
     },
     {
@@ -82,14 +82,14 @@ function rows(c: MChores, lang: string): { today: TabRow[]; ideas: TabRow[] } {
 export function choresDocument(c: MChores, lang: string): TabDocument {
   const { today, ideas } = rows(c, lang)
   const sections: TabSection[] = [
-    { id: 'today', title: w(lang, { ru: 'Сегодня', en: 'Today' }), footer: w(lang, { ru: 'Список обновляется раз в минуту.', en: 'The list updates every minute.' }), rows: today },
-    { id: 'ideas', title: w(lang, { ru: 'Идеи', en: 'Ideas' }), rows: ideas },
+    { id: 'today', title: w(lang, { pl: 'Dzisiaj', en: 'Today' }), footer: w(lang, { pl: 'Lista odświeża się co minutę.', en: 'The list updates every minute.' }), rows: today },
+    { id: 'ideas', title: w(lang, { pl: 'Pomysły', en: 'Ideas' }), rows: ideas },
   ]
   return {
     version: 1,
-    title: w(lang, { ru: 'Дела на неделю', en: 'Chores this week' }),
+    title: w(lang, { pl: 'Zadania na tydzień', en: 'Chores this week' }),
     sections,
-    empty: { title: w(lang, { ru: 'Дел нет', en: 'No chores' }), text: w(lang, { ru: 'Отдыхайте.', en: 'Enjoy the rest.' }) },
+    empty: { title: w(lang, { pl: 'Brak zadań', en: 'No chores' }), text: w(lang, { pl: 'Odpocznij.', en: 'Enjoy the rest.' }) },
     refresh_after: 60,
   }
 }
@@ -102,18 +102,18 @@ export function choresAction(c: MChores, lang: string, section: string, row: str
   const doc = choresDocument(c, lang)
   const found = doc.sections?.find((s) => s.id === section)?.rows?.find((r) => r.id === row)
   const exists = found?.actions?.some((a) => a.id === action)
-  if (!found || !exists) return { refused: w(lang, { ru: 'Этого уже нет в списке.', en: 'That is no longer in the list.' }) }
+  if (!found || !exists) return { refused: w(lang, { pl: 'Tego już nie ma na liście.', en: 'That is no longer in the list.' }) }
   switch (action) {
     case 'done':
       c.done.push(row)
-      return { result: { document: choresDocument(c, lang), toast: w(lang, { ru: 'Отмечено', en: 'Marked done' }) } }
+      return { result: { document: choresDocument(c, lang), toast: w(lang, { pl: 'Zaznaczono', en: 'Marked done' }) } }
     case 'delete':
       c.gone.push(row)
-      return { result: { document: choresDocument(c, lang), toast: w(lang, { ru: 'Удалено', en: 'Deleted' }) } }
+      return { result: { document: choresDocument(c, lang), toast: w(lang, { pl: 'Usunięto', en: 'Deleted' }) } }
     case 'later':
       c.later.push(row)
-      return { result: { toast: w(lang, { ru: 'Перенесено на завтра', en: 'Moved to tomorrow' }) } }
+      return { result: { toast: w(lang, { pl: 'Przeniesiono na jutro', en: 'Moved to tomorrow' }) } }
     default:
-      return { refused: w(lang, { ru: 'Передать можно только в понедельник.', en: 'Chores can be handed over on Mondays only.' }) }
+      return { refused: w(lang, { pl: 'Przekazać można tylko w poniedziałek.', en: 'Chores can be handed over on Mondays only.' }) }
   }
 }

@@ -216,7 +216,7 @@ func errOf(t *testing.T, w *httptest.ResponseRecorder) errBody {
 	return b
 }
 
-var notesTab = &contract.Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки"}, Icon: "list"}
+var notesTab = &contract.Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)"}, Icon: "list"}
 
 func sampleDoc() contract.TabDocument {
 	return contract.TabDocument{Version: 1, Title: "Notes", Sections: []contract.TabSection{{ID: "mine",

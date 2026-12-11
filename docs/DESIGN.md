@@ -3,8 +3,8 @@
 What the hub's web app looks like, how it moves and what it says: a design system (tokens, components, motion, copy
 rules) applied to the hub's pages: sign-in, the first run, invites, consent, the family's services, the family, and the
 superadmin's admin. The code is `web/`; the API behind it is described in SECURITY.md (consent, accounts, superadmin)
-and CONTRACT.md. Copy is quoted in Russian, the default language of the design; `web/src/i18n/en.json` has the English
-text of every string.
+and CONTRACT.md. Copy is quoted in English; `web/src/i18n/en.json` has the text of every string, and `ru.json`, the
+default language of the design, its Russian.
 
 The bar: everything is clear and uncluttered, in the manner of iOS Settings, with real dark and light themes. The pages
 the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` — get the most care.
@@ -14,8 +14,8 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 1. **It feels like iOS Settings, not like a dashboard.** Grouped lists on a dark canvas, large titles, sheets.
 2. **One primary action per screen.** At most one filled button is visible at a time; the rest are rows, tinted or
    plain buttons.
-3. **Human words.** No "MCP", "OAuth", "token", "grant", "step-up" in the UI. A module is a «сервис» to the family and
-   a «модуль» only in the superadmin's admin. Technical detail (codes, commits, logs) sits behind a disclosure or in
+3. **Human words.** No "MCP", "OAuth", "token", "grant", "step-up" in the UI. A module is a "service" to the family and
+   a "module" only in the superadmin's admin. Technical detail (codes, commits, logs) sits behind a disclosure or in
    monospace footnotes.
 4. **Few sections.** Two tabs for a family member, three for the superadmin. Nothing is more than two taps away.
 5. **Calm by default.** Status is green and quiet when all is well; colour and motion appear when something needs the
@@ -32,13 +32,13 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 
 | # | RU | EN | Icon (lucide) | Route | Who |
 |---|---|---|---|---|---|
-| 1 | Сервисы | Services | `Blocks` | `/connect` | everyone |
-| 2 | Семья | Family | `Users` | `/account` | everyone |
-| 3 | Управление | Admin | `ShieldHalf` | `/admin` | the superadmin |
+| 1 | Services | `Blocks` | `/connect` | everyone |
+| 2 | Family | `Users` | `/account` | everyone |
+| 3 | Admin | `ShieldHalf` | `/admin` | the superadmin |
 
 Phones and tablets get a bottom tab bar; from 1024 px a sidebar with the family's name on top and the person with
-«Выйти» at the bottom. A module that declares a `tab` adds a tab of its own before «Сервисы» (§8.9). A red dot marks «Сервисы» when an enabled service is down (or, for the owner, not set up) and
-«Управление» when a module failed.
+"Sign out" at the bottom. A module that declares a `tab` adds a tab of its own before "Services" (§8.9). A red dot marks "Services" when an enabled service is down (or, for the owner, not set up) and
+"Admin" when a module failed.
 
 ### 2.2 Routes
 
@@ -51,18 +51,18 @@ These are the SPA routes; `internal/web` answers index.html for each.
 | `/join#t=` | Invite (member, or owner of a new family) | none | §8.2 |
 | `/consent?txn=` | Consent, sign-in in place when needed | none | §8.3 |
 | `/` | → `/connect` | tabs | |
-| `/connect` | Сервисы | tabs | §8.4 |
-| `/account` | Семья | tabs | §8.5 |
+| `/connect` | Services | tabs | §8.4 |
+| `/account` | Family | tabs | §8.5 |
 | `/account/passkeys` · `/language` · `/appearance` · `/audit` · `/delete` | Family sub-pages | tabs | §8.5 |
-| `/account/notifications` | Уведомления и звонки | tabs | §8.10 |
+| `/account/notifications` | Notifications and calls | tabs | §8.10 |
 | `/tab/:id` | A module's own tab | tabs | §8.9 |
-| `/account/deleted` | Farewell after «Удалить всё» | none | §8.5 |
-| `/admin` | Управление | tabs | §8.7 |
+| `/account/deleted` | Farewell after "Delete everything" | none | §8.5 |
+| `/admin` | Admin | tabs | §8.7 |
 | `/admin/deploy?module=` | Install or update a module | tabs | §8.7 |
 | `/admin/modules/:id` | A module | tabs | §8.7 |
 | `/admin/allowlist` · `/admin/audit` | Allowlist, hub log | tabs | §8.7 |
 
-The admin pages load lazily (family members never download them) and show «Нет доступа» to anyone but the superadmin.
+The admin pages load lazily (family members never download them) and show "No access" to anyone but the superadmin.
 
 ### 2.3 Navigation model
 
@@ -173,7 +173,7 @@ vaul inject `<style>` elements the CSP refuses.
 - Every write sends `X-Family-Hub: 1` and JSON (`Origin` and `Sec-Fetch-Site` come from the browser).
 - Errors are `{"error":"<code>","message":"…"}`; codes map to words through `error.<code>` (§10). A network error or a
   proxy's HTML 502–504/52x/530 means the hub is unreachable: the offline banner (§8.8) appears and the app retries.
-- `401 no_session` inside the shell → `/login?next=<path>` with the toast «Сеанс истёк — войдите снова». Pages outside
+- `401 no_session` inside the shell → `/login?next=<path>` with the toast "Session expired — please sign in again". Pages outside
   the shell handle it in place (consent signs in on the spot).
 - `403 step_up_required` → the step-up sheet, then the action runs once more; cancel drops it silently.
 - Passkey ceremonies: every `begin` answers `{options}` (the publicKey options; a whole `{publicKey}` object is also
@@ -184,9 +184,8 @@ vaul inject `<style>` elements the CSP refuses.
 
 ### 8.1 Sign in — `/login`
 
-The app icon in its halo, «Family Hub», «Войдите с Face ID» (Touch ID / ключ входа by platform), one filled button,
-a footnote. States: waiting (`login.waiting`), cancelled (gray footnote), refused (`400 invalid`: red footnote «Этот ключ
-не подходит…»), rate-limited (disabled for `Retry-After`), no WebAuthn in this browser. After it: `next` or `/connect`.
+The app icon in its halo, "Family Hub", "Sign in with Face ID" (Touch ID or a passkey, by platform), one filled button,
+a footnote. States: waiting (`login.waiting`), cancelled (gray footnote), refused (`400 invalid`: red footnote "This passkey doesn't open the hub…"), rate-limited (disabled for `Retry-After`), no WebAuthn in this browser. After it: `next` or `/connect`.
 
 
 ### 8.2 First run and invites — `/setup`, `/join`
@@ -198,79 +197,75 @@ chevron:
 | Kind | Steps |
 |---|---|
 | `setup` (the server's first link) | welcome → your name → your family's name → passkey → done → `/admin` |
-| `owner` (a family the superadmin created) | welcome «Семья «X» ждёт вас» → name → family name (prefilled) → passkey → done → `/connect` |
-| `member` (an owner's invite) | welcome «Вас зовут в семью «X»» → name (prefilled) → passkey → done → `/connect` |
+| `owner` (a family the superadmin created) | welcome "The “X” family is waiting for you" → name → family name (prefilled) → passkey → done → `/connect` |
+| `member` (an owner's invite) | welcome "You're invited to the “X” family" → name (prefilled) → passkey → done → `/connect` |
 
-Names are 1–40 characters. The family step previews «Приглашённые увидят: «X»». Passkey: `register/begin {token, name,
-account_name?}` → the browser → `register/finish {credential}`. A dead link (404) shows «Ссылка не работает» with what to
+Names are 1–40 characters. The family step previews "Invitees will see: “X”". Passkey: `register/begin {token, name,
+account_name?}` → the browser → `register/finish {credential}`. A dead link (404) shows "This link doesn't work" with what to
 do (`hub admin setup-link` on the server, or ask the inviter).
 
 
 ### 8.3 Consent — `/consent?txn=`
 
 The assistant's connector window lands here from `/oauth/authorize`. No session (401) → the sign-in panel in place,
-titled «Подключение к Family Hub»; then the transaction loads. The screen:
+titled "Connecting to Family Hub"; then the transaction loads. The screen:
 
 1. **Hero**: the assistant's tile and the module's tile, the drawn link between them (§4).
-2. **Title** «ChatGPT просит доступ к «Школьный дневник»», subtitle «Семья «X» · Алиса», the module's description.
-3. **«ChatGPT сможет смотреть»**: the read tools, each marked «Смотрит».
-4. **«ChatGPT сможет действовать за вас»**: the write tools, marked «Меняет» in orange, with a footnote.
-5. **Facts**: the app (client name), the family, «Вернём на» the redirect host in monospace; the footer says
-   «Отозвать доступ можно…» or, when `already_granted`, «Вы уже разрешали это раньше…».
-6. **Allow** (filled) and **Deny** (plain) in a solid bottom bar, under one line that is always there: «Разрешайте,
-   только если вы сами только что нажали «Подключить» в ChatGPT или Claude. Ссылку прислали — нажмите «Отказать».»
+2. **Title** "ChatGPT wants access to “School diary”", subtitle "Family “X” · Alice", the module's description.
+3. **"ChatGPT will be able to see"**: the read tools, each marked "Reads".
+4. **"ChatGPT will be able to act for you"**: the write tools, marked "Changes" in orange, with a footnote.
+5. **Facts**: the app (client name), the family, "Returns to" the redirect host in monospace; the footer says
+   "You can revoke access at any time…" or, when `already_granted`, "You've allowed this before…".
+6. **Allow** (filled) and **Deny** (plain) in a solid bottom bar, under one line that is always there: "Allow only if you just pressed Connect in ChatGPT or Claude yourself. If someone sent you this link, press Deny."
    (Allow is described by it for screen readers).
 
 Against consent phishing:
 - `started_from: "elsewhere"` (the request was not opened from the assistant's own page) puts a red card under the
-  title: a shield on a red tile, «Запрос открыт не из ChatGPT», and what to do (press «Отказать» unless you started it).
+  title: a shield on a red tile, "This request wasn't opened from ChatGPT", and what to do (press "Deny" unless you started it).
   The reminder line above the buttons turns red too. Nothing is blocked: the signal is not perfect, and a real
   assistant window may also read as "elsewhere".
-- `client_kind: "dcr"` (a client that registered itself) marks its name in the facts as «Название указало само
-  приложение», in orange.
+- `client_kind: "dcr"` (a client that registered itself) marks its name in the facts as "Named by the app itself", in orange.
 - Approving a **new** connection may answer 403 `step_up_required` (policy `FH_CONSENT_STEPUP`, default on): the page
-  mounts its own step-up sheet («Чтобы подключить Claude к «Школьный дневник», нужен Face ID или Touch ID.»), then Allow runs once
+  mounts its own step-up sheet ("To connect Claude to “School diary”, confirm with Face ID or Touch ID."), then Allow runs once
   more. Cancel leaves the request and both buttons as they were. Reconnecting (`already_granted`) and a connection made
   within 5 minutes of signing in (sign-in in place included) stay one tap.
 - A request this browser did not start (403 `forbidden` with "start connecting from the assistant again", the
-  `__Host-fh_txn` binding) → «Начните подключение заново»: open the assistant here, or close a link someone sent.
+  `__Host-fh_txn` binding) → "Start connecting again": open the assistant here, or close a link someone sent.
 
-Allow or Deny → `{redirect_url}` (https only, checked) → the hero turns into «Доступ выдан» with a check (or «Доступ не
-выдан»), the buttons fade out, «Возвращаемся в ChatGPT…», and after 450 ms `location.assign` sends the window back.
-Refusals: 404 → «Запрос устарел — начните подключение заново»; 403 from the browser binding → «Начните подключение
-заново» (on load or on an answer); any other 403 on load → «Сервис выключен в вашей семье» (the owner gets a link to
-«Сервисы»); another 403 on an answer is said in place (it is the CSRF or Origin check); 401 on an answer → sign
+Allow or Deny → `{redirect_url}` (https only, checked) → the hero turns into "Access granted" with a check (or "Access denied"), the buttons fade out, "Returning to ChatGPT…", and after 450 ms `location.assign` sends the window back.
+Refusals: 404 → "This request has expired — start connecting again"; 403 from the browser binding → "Start connecting again" (on load or on an answer); any other 403 on load → "This service is off for your family" (the owner gets a link to
+"Services"); another 403 on an answer is said in place (it is the CSRF or Origin check); 401 on an answer → sign
 in again. The page is served without Cross-Origin-Opener-Policy so the connector window keeps its opener.
 
 
 
-### 8.4 Сервисы — `/connect`
+### 8.4 Services — `/connect`
 
 Large title, one line of intro, then a card per service (a member sees the enabled ones; the owner all the hub offers
 the family):
 
-- header: module tile, name, description, a status pill — «Работает» (green), «Нужна настройка» (orange), «Не отвечает»
-  (red), «Выключен» (gray);
-- «Адрес для подключения»: the MCP URL in a `CopyField`;
-- «Подключить в ChatGPT» and «Подключить в Claude»: tinted buttons that are real links (`https://chatgpt.com/plugins`,
+- header: module tile, name, description, a status pill — "Working" (green), "Needs setup" (orange), "Not responding"
+  (red), "Off" (gray);
+- "Connection address": the MCP URL in a `CopyField`;
+- "Connect in ChatGPT" and "Connect in Claude": tinted buttons that are real links (`https://chatgpt.com/plugins`,
   `https://claude.ai/customize/connectors`, a new tab without opener); the click copies the address first and a toast
-  says «Адрес скопирован — вставьте его в ChatGPT»;
-- «Подключения»: the person's connections (the owner sees everyone's, with names), each with «Отключить» → an action
+  says "Address copied — paste it into ChatGPT";
+- "Connections": the person's connections (the owner sees everyone's, with names), each with "Disconnect" → an action
   sheet → `DELETE /api/account/connections/{grant}`;
-- owner only: «Настройка» → the setup sheet, and the switch «Включён для семьи» (optimistic);
+- owner only: "Setup" → the setup sheet, and the switch "On for the family" (optimistic);
 - a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module) switched on for the family:
   everyone, members included, gets their own setup row (the hub refuses a login to one that is not on, the owner's
-  too, with 403 `module_off`), titled «Мой <name>» / "My <name>", which opens the setup sheet on their own setup;
+  too, with 403 `module_off`), titled "My <name>", which opens the setup sheet on their own setup;
 - leaving (`GET /api/account`'s `leaving`: `[{id, name, hidden}]`, always present): a personal module the person is
   still signed in to but that is switched off for the family, or hidden from it (`hidden: true`), gets a row with only
-  «Выйти» / "Sign out" (the reset below, a PUT with every setup key `""`, the keys from the setup GET, which answers
+  "Sign out" (the reset below, a PUT with every setup key `""`, the keys from the setup GET, which answers
   for such a module too), no form. Once they are out it is gone for
   them; they cannot log in again until it is on (and visible) again.
 
 **Setup sheet** (`GET/PUT /api/account/modules/{id}/setup`): the module's fields (labels from its `{ru, en}` map), secret
-fields with a show toggle. Values never come back: a saved field says «Сохранено — пусто значит не менять», and only
+fields with a show toggle. Values never come back: a saved field says "Saved — leave empty to keep", and only
 filled fields are sent. A module error (e.g. `invalid_credentials`) shows above the fields; the password is cleared for
-a new try. Empty states: no services (the superadmin gets «Установить модуль»), none switched on yet.
+a new try. Empty states: no services (the superadmin gets "Install a module"), none switched on yet.
 
 - **Steps** (`setup_steps`): the answer's `step` names the step to show (the hub fills in the first when the module
   names none); the sheet shows only that step's fields, with the step's `note` above them, and sends only those keys.
@@ -284,51 +279,48 @@ a new try. Empty states: no services (the superadmin gets «Установить
   label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
   plaintext leaves the React state as the form is sent, whatever the outcome. On `key_expired` the app reads the setup
   again and asks the person to send the form once more.
-- **Reset** («Сбросить настройку» / "Reset setup" for a family's setup, «Выйти» / "Sign out" for a personal one), for
+- **Reset** ("Reset setup" for a family's setup, "Sign out" for a personal one), for
   a configured module: after a confirmation sheet, a PUT with every setup key `""`. A personal setup forgets only the
-  viewer. The words differ from the card's «Отключить», which disconnects an assistant.
+  viewer. The words differ from the card's "Disconnect", which disconnects an assistant.
 - **Finished and half-done steps**: a configured stepped setup shows no form, only a done line and the reset; to change
-  it the person resets and sets it up again. A stepped setup past its first step and not finished offers «Начать
-  заново» / "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
+  it the person resets and sets it up again. A stepped setup past its first step and not finished offers "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
 
 **Leaving** (`GET /api/account`'s `leaving`: the personal modules switched off for the family, or hidden from it, while
-the viewer is still signed in to them). The owner's card of a switched-off one keeps its switch, with «Выйти» / "Sign
+the viewer is still signed in to them). The owner's card of a switched-off one keeps its switch, with "Sign out" / "Sign
 out" under it. What the account does not list (a member's switched-off module, a hidden one) gets a bare card: the
-tile dimmed, the name, a footnote «Сервис выключен» / "This service is switched off" («Сервис больше недоступен» /
-"This service is no longer available" when hidden) and «Выйти» only: no pill, address, assistant buttons, switch or
-setup row. «Выйти» is the reset's sheet and step-up, with its own text: signing in again waits until the service is on.
+tile dimmed, the name, a footnote "This service is switched off" ("This service is no longer available" /
+"This service is no longer available" when hidden) and "Sign out" only: no pill, address, assistant buttons, switch or
+setup row. "Sign out" is the reset's sheet and step-up, with its own text: signing in again waits until the service is on.
 The card has no form, so the app reads the setup for its keys first, then sends every one `""`; the account is read
-again and the card goes. A login while the service is off (403 `module_off`) reads «Сервис выключен: войти в него
-сейчас нельзя.». A member sees a bare card through the gatekeeper page's `Resource.listed`.
+again and the card goes. A login while the service is off (403 `module_off`) reads "This service is switched off: you can't sign in to it now.". A member sees a bare card through the gatekeeper page's `Resource.listed`.
 
 
 
-### 8.5 Семья — `/account`
+### 8.5 Family — `/account`
 
-Large title = the family's name. Sections: you (avatar, name, role, «Администратор хаба» for the superadmin); «Люди» —
-members («(вы)» marks you) and open invites («Приглашение · истекает через 20 ч»); the owner taps a person to remove them
-(step-up) or an invite to revoke it, and «Пригласить в семью» opens the invite sheet; «Вход» → passkeys; «Язык и
-оформление»; «Журнал семьи»; «Выйти»; for the owner «Удалить всё».
+Large title = the family's name. Sections: you (avatar, name, role, "Hub administrator" for the superadmin); "People" —
+members ("(you)" marks you) and open invites ("Invite · expires in 20 h"); the owner taps a person to remove them
+(step-up) or an invite to revoke it, and "Invite to the family" opens the invite sheet; "Sign-in" → passkeys; "Language and appearance"; "Family log"; "Sign out"; for the owner "Delete everything".
 
-- **Invite sheet**: their name → «Создать приглашение» (step-up) → the QR code, the link with copy, the share sheet, and
-  «Ссылка одноразовая и работает до …».
-- **Ключи входа**: rename, remove (step-up; never the last one; the sheet warns and the toast says that the other devices
-  were signed out, the hub ends their sessions), add one more (step-up). Below, «Выйти на других устройствах» (a red
+- **Invite sheet**: their name → "Create invite" (step-up) → the QR code, the link with copy, the share sheet, and
+  "Single-use link, valid until …".
+- **Passkeys**: rename, remove (step-up; never the last one; the sheet warns and the toast says that the other devices
+  were signed out, the hub ends their sessions), add one more (step-up). Below, "Sign out other devices" (a red
   centred row with a footnote: a lost phone, someone else's computer) → an action sheet → step-up →
-  `POST /api/me/sessions/revoke` → «Другие устройства вышли из хаба».
-- **Язык** (this browser only) and **Оформление** (dark, light, match system): checkmarked lists that apply at once.
-- **Журнал семьи**: grouped by day, a sheet with the whole entry; «Показать ещё» pages by `before`. A member gets only
-  their own entries from the hub, so for them the row and the page are «Мой журнал», with one line saying
+  `POST /api/me/sessions/revoke` → "Other devices are signed out".
+- **Language** (this browser only) and **Appearance** (dark, light, match system): checkmarked lists that apply at once.
+- **Family log**: grouped by day, a sheet with the whole entry; "Show more" pages by `before`. A member gets only
+  their own entries from the hub, so for them the row and the page are "My activity", with one line saying
   that the owner sees the whole log.
-- **Удалить всё**: what goes (the people, passkeys, connections, every service's data, listed per service), the family's
+- **Delete everything**: what goes (the people, passkeys, connections, every service's data, listed per service), the family's
   name typed to unlock the red button, step-up. A module that fails (502 `upstream`) is named and the button becomes
-  «Повторить»; success ends on `/account/deleted`, a farewell outside the shell.
+  "Try again"; success ends on `/account/deleted`, a farewell outside the shell.
 
 
 ### 8.6 Appearance and language
 
 Dark by default; the choice is in `localStorage` (`fh.theme`), applied before the first paint. The language is the
-person's choice in this browser (`fh.lang`, Семья → Язык), else the first browser language that is one of the 14, else English; it
+person's choice in this browser (`fh.lang`, Family → Language), else the first browser language that is one of the 14, else English; it
 switches without a reload and keeps `<html lang>` and `<html dir>` in step. One exception: an iPhone home-screen app
 (`navigator.standalone`) that reports only English gets Russian, the hub's own language. WebKit reports English there
 whatever the phone speaks (a Russian iPhone showed the English UI), and the home-screen app keeps its own storage, so
@@ -345,68 +337,66 @@ Arabic sets `dir="rtl"`; the hub's own pages use logical Tailwind classes only (
 `text-start`, never `ml-`, `pr-`, `left-`, `text-left`), keep addresses, ids, commits and logs left to right
 (`dir="ltr"`) and take the sign of a horizontal motion from `inlineSign()`.
 
-### 8.7 Управление — `/admin` (superadmin)
+### 8.7 Admin — `/admin` (superadmin)
 
-- **Семьи**: name, people, services on, since when — names and counts only («данных семей администратор не видит»).
-  «Создать семью» → name and owner → step-up → the owner's invite link (QR, copy, share). A family's sheet deletes it
+- **Families**: name, people, services on, since when — names and counts only ("the administrator never sees families' data").
+  "Create a family" → name and owner → step-up → the owner's invite link (QR, copy, share). A family's sheet deletes it
   after its name is typed (step-up; never your own).
-- **Модули**: tile, name, state dot, version, «в 2 семьях»; «Установить модуль».
-- **Система**: «Разрешённые репозитории» (read-only, with the server command to change it) and «Журнал хаба».
+- **Modules**: tile, name, state dot, version, "in 2 families"; "Install a module".
+- **System**: "Allowed repositories" (read-only, with the server command to change it) and "Hub log".
 
 **Install or update** (`/admin/deploy`, `?module=<id>` prefills an update): the repository (`owner/name`, the
-`github.com/…` form or a link; a module is always the repo's root), the branch, tag or commit → «Проверить» →
-the deployer's plan. The placeholder is a neutral `owner/repo`; «Проверить» is off while the repository is empty, and
-the repository is judged only when it is pressed (typing clears the verdict); «Изменить источник» comes back with
+`github.com/…` form or a link; a module is always the repo's root), the branch, tag or commit → "Check" →
+the deployer's plan. The placeholder is a neutral `owner/repo`; "Check" is off while the repository is empty, and
+the repository is judged only when it is pressed (typing clears the verdict); "Change the source" comes back with
 what was typed. Each step starts scrolled to its top, no field takes the focus on a phone, and a field's blur nudges
 the viewport back where iOS left it after its keyboard (WebKit bug 300523: the nav bar and the large title end up
 under the status bar). While it runs
 the page shows the elapsed time (a plan fetches the repo and can take minutes; there is no client timeout). The plan
-shows the module (tile, name, id, version, description), the findings (fatal in red, warnings in orange), «Что внутри»
+shows the module (tile, name, id, version, description), the findings (fatal in red, warnings in orange), "What's inside"
 (the commit, tools read/change, data, background processes, internet access, setup fields) and password
-fields for the manifest's secrets. Not allowed → the `deployer allow add` command. «Установить «X»» (step-up) → the
-job: a `StepList` of its steps in words, the build log under «Журнал сборки», steps after a failure marked «не
-выполнялся». Success → «Открыть модуль»; failure → «Повторить» or «Закрыть» (a failed first deploy leaves no module).
+fields for the manifest's secrets. Not allowed → the `deployer allow add` command. "Install “X”" (step-up) → the
+job: a `StepList` of its steps in words, the build log under "Build log", steps after a failure marked "not run". Success → "Open the module"; failure → "Try again" or "Close" (a failed first deploy leaves no module).
 
 **An update** (`?module=<id>`) skips the form: it plans the latest release tag at once (the allowed branch of
 a repo without release tags; the form at `main` when the deployer cannot tell, after a skeleton while it is asked).
-Under the module's name the plan shows «v1.0.0 → v1.1.0» and the commits below it (`0655544 → 5a664dc`, 7 characters,
-as git abbreviates). A plan of the commit that runs shows «Уже стоит последняя версия» with a green check and the
-running tag and commit, no install button and no secret fields; «Изменить источник» (tinted then) stays for a branch,
+Under the module's name the plan shows "v1.0.0 → v1.1.0" and the commits below it (`0655544 → 5a664dc`, 7 characters,
+as git abbreviates). A plan of the commit that runs shows "The latest version is already installed" with a green check and the
+running tag and commit, no install button and no secret fields; "Change the source" (tinted then) stays for a branch,
 tag or commit by hand, with the same rule.
 
-**A module** (`/admin/modules/:id`): header (tile, name, state pill, version); «Источник» (repo link, commit, when;
-the folder only for a module still deployed from one by an earlier hub); «Доступ» («Кому доступен» → all families or a
-checklist of families, step-up; «Включён в семьях»); «Управление» («Обновить», «Секреты» — the names the deployed
-version's manifest declares (`secrets` of `GET /api/admin/modules`), write-only; «Остановить»/«Запустить»,
-«Откатить на прошлую версию», each confirmed and with step-up); «Удалить» — the sheet makes the superadmin choose
-«Оставить данные» or «Стереть данные» explicitly. Every action shows its job in a sheet.
+**A module** (`/admin/modules/:id`): header (tile, name, state pill, version); "Source" (repo link, commit, when;
+the folder only for a module still deployed from one by an earlier hub); "Access" ("Who can use it" → all families or a
+checklist of families, step-up; "On in families"); "Admin" ("Update", "Secrets" — the names the deployed
+version's manifest declares (`secrets` of `GET /api/admin/modules`), write-only; "Stop"/"Start",
+"Roll back to the previous version", each confirmed and with step-up); "Delete" — the sheet makes the superadmin choose
+"Keep the data" or "Erase the data" explicitly. Every action shows its job in a sheet.
 
 The update row comes from the deployer's release check (`GET /api/admin/modules/{id}/release`): an update is
-«Обновить: v1.0.0 → v1.1.0» (blue tile, chevron, to the update) with a second row «Что нового» ↗ to the release on
-GitHub; the latest version is «Установлена последняя версия v1.1.0» (green check, no link, the title wraps) with a small
-plain «Проверить снова» that reads the repo again; a repo without release tags names commits («Обновить: 0655544 →
-5a664dc», «Установлена последняя версия (коммит abcdef0)»). While the deployer is asked the row is the plain «Обновить»
-with a small spinner, and when it cannot tell, the plain «Обновить» of before.
+"Update: v1.0.0 → v1.1.0" (blue tile, chevron, to the update) with a second row "What's new" ↗ to the release on
+GitHub; the latest version is "The latest version, v1.1.0, is installed" (green check, no link, the title wraps) with a small
+plain "Check again" that reads the repo again; a repo without release tags names commits ("Update: 0655544 → 5a664dc", "The latest version is installed (commit abcdef0)"). While the deployer is asked the row is the plain "Update"
+with a small spinner, and when it cannot tell, the plain "Update" of before.
 
 
 
 ### 8.8 Global states
 
-- **Hub offline**: a banner under the nav bar («Хаб не на связи»), cached content dimmed and inert, retries at 2, 5,
+- **Hub offline**: a banner under the nav bar ("The hub is offline"), cached content dimmed and inert, retries at 2, 5,
   10 s and then every 30 s, and at once on `online` or when the tab comes back.
 - **Session expired**: §7.
-- **Step-up sheet**: the platform glyph, «Подтвердите, что это вы», «Чтобы {{action}}, нужен Face ID или Touch ID.»,
-  «Подтвердить», «Отмена».
-- **Not found**, **no access** (a member on `/admin`): an error state with «На главную».
+- **Step-up sheet**: the platform glyph, "Confirm it's you", "To {{action}}, confirm with Face ID or Touch ID.",
+  "Confirm", "Cancel".
+- **Not found**, **no access** (a member on `/admin`): an error state with "Go home".
 
 
 ### 8.9 A module's tab — `/tab/:id`
 
-A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family gets a tab before «Сервисы», for
+A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family gets a tab before "Services", for
 everyone who sees the service: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
 to lucide icons, and a test checks the map against that file) and its label in the language the person reads, else
 English (added to i18next at runtime as `moduletab.<id>`). With such tabs `/` opens the first of them. The tab bar of a
-phone shows four and «Ещё», the sidebar all.
+phone shows four and "More", the sidebar all.
 
 The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws the document the module wrote:
 
@@ -416,48 +406,47 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   `success`, `warning`, `danger` in the status colours, with the `--*-text` variants for the words), the subtitle under
   it, the detail at the end;
 - **every string is a React text node.** Markup in a module's words is shown as it is; nothing is parsed or set as HTML;
-- a row with a `url` is a button with an «open» glyph: a tap opens an action sheet «Открыть ссылку?» that names the host
-  («example.com откроется в новой вкладке.»), and «Открыть» opens it once in a new tab (`noopener,noreferrer`). Only
+- a row with a `url` is a button with an "open" glyph: a tap opens an action sheet "Open this link?" that names the host
+  ("example.com opens in a new tab."), and "Open" opens it once in a new tab (`noopener,noreferrer`). Only
   `https` with a host is ever offered;
-- a row with `actions` has a «…» button: it opens a sheet that lists the actions (the destructive ones red). An action
+- a row with `actions` has a "…" button: it opens a sheet that lists the actions (the destructive ones red). An action
   with `confirm` asks its question first, in an action sheet (red for the destructive style), then runs;
 - an action is `POST …/tab/action?lang=` with `{section, row, action}`. 200: the document of the answer replaces the old
   one (without one, the page reads the tab again) and `toast` is shown; 422 `action_refused`: the module's own sentence
   as a warning toast; any other error: the hub's words (`error.<code>`), and a 403 or 404 reads the tab again.
 
 The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
-the background). States: skeleton after 150 ms; the module's `empty` state, else «Пока ничего нет», when no section has
-a row; an error with «Повторить» (502 `upstream` reads «Сервис не ответил»); the offline banner of §8.8. A module that is
-gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says «Сервис выключен»,
+the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has
+a row; an error with "Try again" (502 `upstream` reads "The service didn't answer"); the offline banner of §8.8. A module that is
+gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says "Service switched off",
 and the tab leaves the bar with the account's next load.
 
-### 8.10 Уведомления и звонки — `/account/notifications`
+### 8.10 Notifications and calls — `/account/notifications`
 
-On «Семья», between «Вход» and «Язык и оформление», the gatekeeper's `AccountSection` slot shows one row, «Уведомления и
-звонки», only when `GET /api/me/notify` says `push: true` or the person has devices (docs/PUSH.md): a hub without a push
+On "Family", between "Sign-in" and "Language and appearance", the gatekeeper's `AccountSection` slot shows one row, "Notifications and calls", only when `GET /api/me/notify` says `push: true` or the person has devices (docs/PUSH.md): a hub without a push
 relay shows nothing. The page:
 
 - an intro line: calls ring the phone and the watch, notifications arrive as ordinary banners (a different line when the
   hub sends nothing);
-- one card per service of `modules`, named after it, with only the switches of the kinds it declared: «Уведомления» for
-  `alert`, «Звонки» for `call`. They are optimistic like the services' switch: `PUT /api/me/notify/{module}` with the one
+- one card per service of `modules`, named after it, with only the switches of the kinds it declared: "Notifications" for
+  `alert`, "Calls" for `call`. They are optimistic like the services' switch: `PUT /api/me/notify/{module}` with the one
   kind that changed, and a refusal puts the switch back and says the hub's words. A switch never set reads on;
-- «Мои устройства»: one card per device (`iPhone`, `Apple Watch`, with «Последний раз …» and when it was added), with
-  «Звонить на это устройство» (`PATCH /api/me/devices/{id}`), «Тестовый звонок» and, for a device with an alert token,
-  «Тестовое уведомление» (`POST …/test`; the hub allows 5 in 10 minutes, then 429 reads «Слишком много попыток»), and
-  «Удалить» (an action sheet, then `DELETE`). The web registers no device: only the iPhone app does;
-- empty states: no device («Установите приложение Family Hub AI на iPhone, чтобы получать уведомления и звонки.»), and
+- "My devices": one card per device (`iPhone`, `Apple Watch`, with "Last used …" and when it was added), with
+  "Ring this device" (`PATCH /api/me/devices/{id}`), "Test call" and, for a device with an alert token,
+  "Test notification" (`POST …/test`; the hub allows 5 in 10 minutes, then 429 reads "Too many tries"), and
+  "Delete" (an action sheet, then `DELETE`). The web registers no device: only the iPhone app does;
+- empty states: no device ("Install the Family Hub AI app on your iPhone to get notifications and calls."), and
   no service that notifies. The large title wraps, as the title is long for a phone.
 
 ## 9. Glossary: states → words
 
 | Thing | Value → RU / EN |
 |---|---|
-| A family's service | off → Выключен / Off · not configured → Нужна настройка / Needs setup · unhealthy → Не отвечает / Not responding · ok → Работает / Working |
-| A module (admin) | deploying → Устанавливается · running → Работает · stopped → Остановлен · failed → Сбой |
-| Job steps | resolve, fetch, check, build, sandbox, swap, health, start, stop, remove, rollback, wipe → «Находим коммит», «Скачиваем код», …; unknown names are shown humanized |
+| A family's service | off → Off · not configured → Needs setup · unhealthy → Not responding · ok → Working |
+| A module (admin) | deploying → Deploying · running → Running · stopped → Stopped · failed → Failed |
+| Job steps | resolve, fetch, check, build, sandbox, swap, health, start, stop, remove, rollback, wipe → "Finding the commit", "Fetching the code", …; unknown names are shown humanized |
 | Step states | succeeded/done/ok/skipped → done ✓ · running → spinner · failed → ✗ · queued (anything else) → pending ○ |
-| Tool access | read → «Смотрит» · write → «Меняет» |
+| Tool access | read → "Reads" · write → "Changes" |
 | Audit actions | `audit.action.<action>` (auth.*, oauth.*, module.*, account.*, admin.*); unknown actions show as they are |
 | API errors | `error.<code>`: no_session, step_up_required, forbidden, not_found, conflict, invalid, rate_limited, upstream, internal, offline, generic |
 
@@ -468,8 +457,8 @@ hub's own on top of them in `web/src/i18n/<code>.json`, one file per language of
 are written by hand; the other 12 are translated and hold every key of `en.json`, and
 `npm --prefix web run i18n:sync` keeps them in line after a key is added to `en.json` and `ru.json`. Plurals use `_one/_few/_many/_other`
 (RU) and `_one/_other` (EN), with `_zero` where zero reads differently, and each file carries its own language's forms. A unit
-test checks every file (keys, plural forms, placeholders), bans straight double quotes and allows no empty value. RU uses «ёлочки» and «ё»; names in sentences are quoted; exclamation marks
-only in «Готово, {{name}}!». Backticks in copy mark a command (`hub admin setup-link`) and render as code.
+test checks every file (keys, plural forms, placeholders), bans straight double quotes and allows no empty value. RU uses guillemets (« ») and the dotted letter yo; names in sentences are quoted; exclamation marks
+only in "All set, {{name}}!". Backticks in copy mark a command (`hub admin setup-link`) and render as code.
 
 ## 11. Quality bars
 

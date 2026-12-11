@@ -14,7 +14,7 @@ import { PlanView, SourceForm } from './DeployPage'
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 
 describe('SourceForm', () => {
-  it('judges the repo only when «Проверить» is pressed, and has no folder to name', async () => {
+  it('judges the repo only when "Check" is pressed, and has no folder to name', async () => {
     const user = userEvent.setup()
     const onPlan = vi.fn()
     render(<SourceForm onPlan={onPlan} />)

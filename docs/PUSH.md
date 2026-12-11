@@ -75,7 +75,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device. A request that carries a watch's `alert_token` and gets 400 `invalid` is sent once more without it (the VoIP token and a first registration always go); the app sends that hub the watch's alert token again only after a fresh discovery says `watch_alerts` |
 | `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
 | `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
-| `ring` | optional, default `true` on creation: «Звонить на это устройство» |
+| `ring` | optional, default `true` on creation: "Ring this device" |
 
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
@@ -181,7 +181,7 @@ cannot open shows the fallback words there too.
 **VoIP push** (calls): topic `<bundle>.voip`, push type `voip`, priority 10, expiration `exp` (the end of the ring, in
 seconds), no collapse id, body `{"r": "<device>", "s": "<sealed>"}`, at most 5120 bytes. The app reports a call to
 CallKit for every VoIP push, one it cannot open too (Apple stops delivering VoIP pushes to an app that does not):
-an unreadable one rings as «Family Hub» and ends at once.
+an unreadable one rings as "Family Hub" and ends at once.
 
 **Alert push**: topic `<bundle>`, push type `alert`, priority 10, expiration the item's `expires_at`, collapse id the
 notification id (a second push of the same alert replaces the first on the device), at most 4096 bytes (the hub
@@ -202,7 +202,7 @@ replaces the content:
 - the thread (the module) and the interruption level.
 
 It writes nothing into `userInfo`. When it cannot open the payload, the app's own strings `PUSH_TITLE` and `PUSH_BODY`
-stay («Family Hub», «Новое уведомление»).
+stay ("Family Hub", "New notification").
 
 A tap opens the payload again and acts only on what it opened, never on another key of the notification. It opens
 `url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
@@ -430,7 +430,7 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
 | Apple answers 410, `BadDeviceToken` or `DeviceTokenNotForTopic` | that token is dropped; a device without a VoIP token is dropped |
 | The person deletes a device on the web or in the app | it is dropped; while its app still has a session it registers again when it starts |
 | Another device registers its token | a device of the same person is replaced; another person's loses that token only |
-| «Выйти на других устройствах» | sessions end; devices stay (they are bound to passkeys, not to sessions) |
+| "Sign out other devices" | sessions end; devices stay (they are bound to passkeys, not to sessions) |
 
 **A lost or stolen phone.** Delete its passkey on the passkeys page (`DELETE /api/me/passkeys/:id`, with a step-up):
 that ends every other session of the person, the phone's too, so it cannot register again, and drops its devices (the
@@ -460,13 +460,13 @@ A device registered by a session that named no passkey (before gatekeeper v0.7.0
 - **Anyone who has seen a device token** (the operator of any hub the person ever connected to, a hub's leaked
   database or backup, the relay's operator, Cloudflare) keeps it, and anyone can make a key the relay accepts. With
   both they can push to that device, within the relay's limits, but only the hub's sealed shape: a payload they cannot
-  seal for the device does not open, so the app shows its own fallback banner («Family Hub», «Новое уведомление»,
+  seal for the device does not open, so the app shows its own fallback banner ("Family Hub", "New notification",
   time-sensitive at worst) or, for a VoIP push, a brief ring it ends at once. They choose no word, link or sound. Their
   key spends at most half of the device's budget, so the device's own hub keeps ringing it; many keys share the
   device's budget among them. Binding tokens to the hubs the app is signed in to would end this.
 - **The watch's alert token is a new handle.** The Apple Watch app has an alert token of its own, so a watch can be
   reached on its own: anyone who has seen it (the operator of any hub the person connected the watch to, a leaked
   backup, the relay's operator, Cloudflare) can send it the relay-shaped push, up to the per-device limits. That push
-  shows only the fallback words, «Family Hub» and «Новое уведомление», `time-sensitive` at worst; no text of theirs can
+  shows only the fallback words, "Family Hub" and "New notification", `time-sensitive` at worst; no text of theirs can
   appear, since the relay forwards only the sealed shape's own keys. The fix is the same binding of tokens to hubs as
   above (the review's SR1-03); it is deferred.

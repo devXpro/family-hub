@@ -156,7 +156,7 @@ struct DeviceLinkTests {
         let model = app.passkeysModel()
         await model.load()
         #expect(model.deviceLinks.count == 2)
-        try await model.revoke(try #require(model.deviceLinks.first { $0.id == a.id }))
+        #expect(await model.revoke(try #require(model.deviceLinks.first { $0.id == a.id })))
         #expect(model.deviceLinks.count == 1)
         #expect(try await app.fake.deviceLinks().count == 1)
     }
@@ -168,8 +168,25 @@ struct DeviceLinkTests {
         await model.load()
         let row = try #require(model.deviceLinks.first)
         try await app.fake.deleteDeviceLink(id: link.id)
-        try await model.revoke(row)
+        #expect(await model.revoke(row))
         #expect(model.deviceLinks.isEmpty)
+        #expect(model.error == nil)
+    }
+
+    @Test func aFailedRevokeSaysSoAndKeepsTheLinkListedAsTheHubHasIt() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let app = await TestApp.make([fake], scripted: [scripted])
+        let hub = try #require(app.model.active)
+        let link = try await fake.createDeviceLink()
+        let model = PasskeysModel(hub: hub, appModel: app.model)
+        await model.load()
+        let row = try #require(model.deviceLinks.first { $0.id == link.id })
+        await scripted.fail("deleteDeviceLink", with: HubError(code: .internal, status: 500))
+        #expect(await model.revoke(row) == false)
+        #expect((model.error as? HubError)?.code == .internal, "the failure is shown, not swallowed")
+        #expect(model.deviceLinks.map(\.id) == [link.id], "the link stays listed: the hub still has it")
+        #expect(try await fake.deviceLinks().map(\.id) == [link.id])
     }
 
 }

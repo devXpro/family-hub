@@ -13,7 +13,7 @@ import { UpdateRows } from './ModulePage'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru') // the wording the owner asked for
+  await i18n.changeLanguage('en')
 })
 
 const c1 = '0655544' + 'a'.repeat(33)
@@ -53,7 +53,7 @@ function rows(r?: ModuleRelease) {
 }
 
 describe('UpdateRows', () => {
-  it('an update: «Обновить: v1.0.0 → v1.1.0» leads to the update, «Что нового» to the release', () => {
+  it('an update: "Update: v1.0.0 → v1.1.0" leads to the update, "What\'s new" to the release', () => {
     rows(
       release({
         state: 'update',
@@ -62,48 +62,48 @@ describe('UpdateRows', () => {
         latest: { commit: c2, tag: 'v1.1.0', version: '1.1.0', url: page },
       }),
     )
-    expect(screen.getByRole('link', { name: 'Обновить: v1.0.0 → v1.1.0' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
-    const news = screen.getByRole('link', { name: 'Что нового' })
+    expect(screen.getByRole('link', { name: 'Update: v1.0.0 → v1.1.0' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    const news = screen.getByRole('link', { name: "What's new" })
     expect(news).toHaveAttribute('href', page)
     expect(news).toHaveAttribute('target', '_blank')
-    expect(screen.queryByRole('button', { name: 'Проверить снова' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
   })
 
-  it('the latest version runs: no link, «Проверить снова» reads the repo again', async () => {
+  it('the latest version runs: no link, "Check again" reads the repo again', async () => {
     const user = userEvent.setup()
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       json(release({ state: 'update', update: true, installed: { commit: c2, tag: 'v1.1.0' }, latest: { commit: c1, tag: 'v1.2.0', version: '1.2.0' } })),
     )
     rows(release({ state: 'latest', installed: { commit: c2, tag: 'v1.1.0', version: '1.1.0' }, latest: { commit: c2, tag: 'v1.1.0', url: page } }))
-    expect(screen.getByText('Установлена последняя версия v1.1.0')).toBeInTheDocument()
+    expect(screen.getByText('The latest version, v1.1.0, is installed')).toBeInTheDocument()
     expect(screen.queryByRole('link')).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Проверить снова' }))
+    await user.click(screen.getByRole('button', { name: 'Check again' }))
     expect(fetch).toHaveBeenCalledOnce()
     expect(String(fetch.mock.calls[0][0])).toBe('/api/admin/modules/tasks/release?refresh=1')
-    expect(await screen.findByRole('link', { name: 'Обновить: v1.1.0 → v1.2.0' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Update: v1.1.0 → v1.2.0' })).toBeInTheDocument()
   })
 
   it('without release tags it names commits', () => {
     rows(release({ state: 'no_releases', update: true, latest: { commit: c2, branch: 'main' } }))
-    expect(screen.getByRole('link', { name: 'Обновить: 0655544 → 5a664dc' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Что нового' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Update: 0655544 → 5a664dc' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: "What's new" })).toBeNull()
   })
 
   it('without release tags and nothing new: the commit that runs', () => {
     rows(release({ state: 'no_releases', installed: { commit: c1 }, latest: { commit: c1, branch: 'main' } }))
-    expect(screen.getByText('Установлена последняя версия (коммит 0655544)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Проверить снова' })).toBeInTheDocument()
+    expect(screen.getByText('The latest version is installed (commit 0655544)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument()
   })
 
-  it('unknown: the plain «Обновить» of before', () => {
+  it('unknown: the plain "Update" of before', () => {
     rows(release({ state: 'unknown', message: 'git clone: timed out' }))
-    expect(screen.getByRole('link', { name: 'Обновить' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
   })
 
-  it('while the deployer is asked: the plain «Обновить», still a link', () => {
+  it('while the deployer is asked: the plain "Update", still a link', () => {
     vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
     rows()
-    expect(screen.getByRole('link', { name: 'Обновить' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
   })
 })

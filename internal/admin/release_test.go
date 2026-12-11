@@ -41,7 +41,7 @@ func TestModuleRelease(t *testing.T) {
 
 	w = e.do(http.MethodGet, "/api/admin/modules/school/release?refresh=1", nil, tok)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, e.dep.Calls(), "Release school refresh=true", "«Проверить снова» reads the repo again")
+	assert.Contains(t, e.dep.Calls(), "Release school refresh=true", "Check again reads the repo again")
 
 	calls := len(e.dep.Calls())
 	w = e.do(http.MethodGet, "/api/admin/modules/school/release?refresh=yes", nil, tok)

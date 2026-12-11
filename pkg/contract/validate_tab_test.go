@@ -11,11 +11,11 @@ import (
 func TestValidateNotifyAndTabAccept(t *testing.T) {
 	m := validManifest(t)
 	m.Notify = []string{NotifyAlert, NotifyCall}
-	m.Tab = &Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки", "pt-BR": "Notas", "zh-Hans": "笔记"}, Icon: "list"}
+	m.Tab = &Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)", "pt-BR": "Notas", "zh-Hans": "笔记"}, Icon: "list"}
 	assert.Empty(t, Validate(m))
 
 	m.Notify = []string{NotifyCall}
-	m.Tab.Title = map[string]string{"en": strings.Repeat("я", TabMaxTitle)}
+	m.Tab.Title = map[string]string{"en": strings.Repeat("é", TabMaxTitle)}
 	assert.Empty(t, Validate(m), "TabMaxTitle characters, counted in code points")
 
 	m = validManifest(t)
@@ -36,11 +36,11 @@ func TestValidateNotifyAndTabRefuse(t *testing.T) {
 		{"unknown kind", func(m *Manifest) { m.Notify = []string{"alert", "sms"} }, "notify", "notify[1]"},
 		{"kind case", func(m *Manifest) { m.Notify = []string{"Alert"} }, "notify", "notify[0]"},
 		{"duplicate kind", func(m *Manifest) { m.Notify = []string{"call", "alert", "call"} }, "notify", "notify[2]"},
-		{"no en", func(m *Manifest) { m.Tab.Title = map[string]string{"ru": "Заметки"} }, "tab.title", "tab.title"},
+		{"no en", func(m *Manifest) { m.Tab.Title = map[string]string{"ru": "Notes (ru)"} }, "tab.title", "tab.title"},
 		{"no titles", func(m *Manifest) { m.Tab.Title = nil }, "tab.title", "tab.title"},
 		{"blank en", func(m *Manifest) { m.Tab.Title["en"] = "  " }, "tab.title", "tab.title"},
 		{"en too long", func(m *Manifest) { m.Tab.Title["en"] = strings.Repeat("x", TabMaxTitle+1) }, "tab.title", "tab.title.en"},
-		{"ru too long", func(m *Manifest) { m.Tab.Title["ru"] = strings.Repeat("я", TabMaxTitle+1) }, "tab.title", "tab.title.ru"},
+		{"ru too long", func(m *Manifest) { m.Tab.Title["ru"] = strings.Repeat("é", TabMaxTitle+1) }, "tab.title", "tab.title.ru"},
 		{"ru empty", func(m *Manifest) { m.Tab.Title["ru"] = "" }, "tab.title", "tab.title.ru"},
 		{"language key upper case", func(m *Manifest) { m.Tab.Title["EN"] = "x" }, "tab.title", "tab.title.EN"},
 		{"language key long", func(m *Manifest) { m.Tab.Title["english"] = "x" }, "tab.title", "tab.title.english"},
@@ -54,7 +54,7 @@ func TestValidateNotifyAndTabRefuse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := validManifest(t)
 			m.Notify = []string{NotifyAlert}
-			m.Tab = &Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки"}, Icon: "list"}
+			m.Tab = &Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)"}, Icon: "list"}
 			tt.mutate(&m)
 			ps := Validate(m)
 			require.Len(t, ps, 1, "problems: %v", ps)
@@ -66,10 +66,10 @@ func TestValidateNotifyAndTabRefuse(t *testing.T) {
 }
 
 func TestParseNotifyAndTab(t *testing.T) {
-	m, err := Parse([]byte(validYAML + "\nnotify: [alert, call]\ntab:\n  title: {en: Notes, ru: Заметки}\n  icon: list\n"))
+	m, err := Parse([]byte(validYAML + "\nnotify: [alert, call]\ntab:\n  title: {en: Notes, ru: Notes (ru)}\n  icon: list\n"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alert", "call"}, m.Notify)
-	assert.Equal(t, &Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки"}, Icon: "list"}, m.Tab)
+	assert.Equal(t, &Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)"}, Icon: "list"}, m.Tab)
 	assert.Empty(t, Validate(m))
 
 	m, err = Parse([]byte(validYAML + "\nnotify: []\n"))

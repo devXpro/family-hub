@@ -27,7 +27,7 @@ their own relay rebuilds it (`deploy/pushrelay`); a hub on the official relay ne
 
 ### Changed
 
-- «Уведомления и звонки» (web): the notifications hint says a banner on the phone or the watch, in all 14 languages.
+- "Notifications and calls" (web): the notifications hint says a banner on the phone or the watch, in all 14 languages.
 - The hub's version is 1.9.0.
 - **An alert stays open for the devices that have not taken it** ([docs/PUSH.md, "Delivery"](docs/PUSH.md#delivery)):
   the first device that took it decides `delivered`, which the module hears when the item finishes (every device settled,
@@ -59,7 +59,7 @@ conformance suite), so every module restarts once. No `.env` change; the hub mak
 ### Added
 
 - **Module tabs** ([CONTRACT.md, "Tabs"](docs/CONTRACT.md#tabs)): a module that declares `tab` (a label per language
-  and an icon from `contract.TabIcons`) gets a tab of its own before «Сервисы», for everyone who sees it.
+  and an icon from `contract.TabIcons`) gets a tab of its own before "Services", for everyone who sees it.
   - The module serves `GET /hub/v1/tab` (a `TabDocument` for the person who looks, in their `Accept-Language`) and
     `POST /hub/v1/tab/action`; the hub serves `GET /api/account/modules/{id}/tab?lang=` and `POST …/tab/action?lang=`,
     and `GET /api/account` names each module's tab.
@@ -67,9 +67,9 @@ conformance suite), so every module restarts once. No `.env` change; the hub mak
     kept), https links with ASCII hosts only, the contract's lengths and counts; a document that breaks a rule is a
     502, a module's refusal a 422 with its sentence; 60 reads a minute per person.
   - The web draws the tabs (`/tab/<id>`) with the hub's own components; the tab bar shows five and puts the rest under
-    «Ещё».
-- **«Уведомления и звонки»** under «Семья» (web): per service a switch for each kind it declares, the person's
-  devices with «Звонить на это устройство», a test call and a test notification.
+    "More".
+- **"Notifications and calls"** under "Family" (web): per service a switch for each kind it declares, the person's
+  devices with "Ring this device", a test call and a test notification.
 - **The contract** (`pkg/contract`): manifest fields `notify` and `tab`; scopes `outbox`, `notify` and `tab`; `notify`
   joins the ids a module with `http.api` may not take; `pkg/contract/outbox`, a module's outbox in Go;
   `ParseTabDocument`; conformance checks for the outbox, the results and the tab; `verify.py` and `verify.rb` take an
@@ -127,8 +127,8 @@ conformance suite), so every module restarts once. No `.env` change; the hub mak
     table makes room instead of refusing; `FH_PUSH_RELAY` with a path is refused at the start.
 
 - **The iPhone app, Family Hub AI 0.3.0** (`ios/`): pushes and calls (CallKit and PushKit, a Notification Service
-  Extension that opens the sealed alerts), a permission screen, «Уведомления и звонки» under «Семья», module tabs before
-  «Сервисы», and an Apple Watch app that rings by itself, on LTE too (registered through the iPhone).
+  Extension that opens the sealed alerts), a permission screen, "Notifications and calls" under "Family", module tabs before
+  "Services", and an Apple Watch app that rings by itself, on LTE too (registered through the iPhone).
 
 ### Changed
 

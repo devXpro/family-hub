@@ -101,6 +101,7 @@ targets:
     scheme:
       testTargets:
         - FamilyHubTests
+        - FamilyHubUITests
   # The Notification Service Extension: opens an alert's sealed payload (`r`, `s`) with the device entry the app keeps
   # in the shared Keychain group, and shows the real title and text. No UI frameworks: it lives in a few MB.
   FamilyHubNotifications:
@@ -252,5 +253,22 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.tests
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+  # UI tests: the app on FakeHub (DebugLaunch's `-fakeHub`), driven with XCUITest. They read the fake's own words
+  # through HubKit, and what the fake hub received through `-fakeTabLog`.
+  FamilyHubUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: FamilyHubUITests
+    dependencies:
+      - target: FamilyHub
+      - package: HubKit
+        product: HubKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.uitests
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic

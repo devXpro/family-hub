@@ -407,8 +407,8 @@ func TestTake(t *testing.T) {
 	e.device("dAlice-iPhone-000001", alice, false)
 	bad := map[string]func(oi *contract.OutboxItem){
 		"no title":          func(oi *contract.OutboxItem) { oi.Title = "" },
-		"long title":        func(oi *contract.OutboxItem) { oi.Title = strings.Repeat("я", 101) },
-		"long body":         func(oi *contract.OutboxItem) { oi.Body = strings.Repeat("я", 501) },
+		"long title":        func(oi *contract.OutboxItem) { oi.Title = strings.Repeat("é", 101) },
+		"long body":         func(oi *contract.OutboxItem) { oi.Body = strings.Repeat("é", 501) },
 		"speech on alert":   func(oi *contract.OutboxItem) { oi.Speech = "hi" },
 		"http url":          func(oi *contract.OutboxItem) { oi.URL = "http://example.com" },
 		"long url":          func(oi *contract.OutboxItem) { oi.URL = "https://example.com/" + strings.Repeat("u", 1010) },

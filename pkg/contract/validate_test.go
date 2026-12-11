@@ -37,7 +37,7 @@ storage:
 egress: [portal.example.org, "*.example.org"]
 setup:
   - key: login
-    label: {en: Login, ru: Логин}
+    label: {en: Login, ru: Login (ru)}
     type: text
     required: true
   - key: password
@@ -66,7 +66,7 @@ func TestParse(t *testing.T) {
 	assert.Len(t, m.Tools, 2)
 	assert.Equal(t, []string{"/app", "worker"}, m.Processes["worker"].Command)
 	assert.Equal(t, Storage{Volume: true, Database: DatabaseMongo}, m.Storage)
-	assert.Equal(t, "Логин", m.Setup[0].Label["ru"])
+	assert.Equal(t, "Login (ru)", m.Setup[0].Label["ru"])
 	assert.Equal(t, Limits{Memory: "1g", CPUs: 1.5, PIDs: 512}, m.Limits)
 	assert.True(t, m.LegacyREST, "legacy_rest still parses (ignored)")
 	assert.Empty(t, Validate(m))
@@ -141,7 +141,7 @@ func TestValidate(t *testing.T) {
 		{"id is only the db suffix", func(m *Manifest) { m.ID = "a-db" }, "id", "id"},
 		{"id too long", func(m *Manifest) { m.ID = "a" + strings.Repeat("b", 31) }, "id", "id"},
 		{"name empty", func(m *Manifest) { m.Name = " " }, "name", "name"},
-		{"name too long", func(m *Manifest) { m.Name = strings.Repeat("я", 41) }, "name", "name"},
+		{"name too long", func(m *Manifest) { m.Name = strings.Repeat("é", 41) }, "name", "name"},
 		{"description too long", func(m *Manifest) { m.Description = strings.Repeat("x", 201) }, "description", "description"},
 		{"port too low", func(m *Manifest) { m.HTTP.Port = 80 }, "http.port", "http.port"},
 		{"port too high", func(m *Manifest) { m.HTTP.Port = 70000 }, "http.port", "http.port"},
@@ -176,7 +176,7 @@ func TestValidate(t *testing.T) {
 		{"setup key", func(m *Manifest) { m.Setup[0].Key = "Login" }, "setup.key", "setup[0].key"},
 		{"setup duplicate", func(m *Manifest) { m.Setup[1].Key = "login" }, "setup.duplicate", "setup[1].key"},
 		{"setup type", func(m *Manifest) { m.Setup[0].Type = "password" }, "setup.type", "setup[0].type"},
-		{"setup label en", func(m *Manifest) { m.Setup[0].Label = map[string]string{"ru": "Логин"} }, "setup.label", "setup[0].label"},
+		{"setup label en", func(m *Manifest) { m.Setup[0].Label = map[string]string{"ru": "Login (ru)"} }, "setup.label", "setup[0].label"},
 		{"secret name", func(m *Manifest) { m.Secrets = []string{"captcha"} }, "secret.name", "secrets[0]"},
 		{"secret kek", func(m *Manifest) { m.Secrets = []string{"HUB_KEK"} }, "secret.reserved", "secrets[0]"},
 		{"secret db url", func(m *Manifest) { m.Secrets = []string{"HUB_DB_URL"} }, "secret.reserved", "secrets[0]"},
@@ -231,7 +231,7 @@ func TestValidateAccepts(t *testing.T) {
 		}},
 		{"limits at caps", func(m *Manifest) { m.Limits = Limits{Memory: "2048M", CPUs: 2, PIDs: 1024} }},
 		{"memory in bytes", func(m *Manifest) { m.Limits.Memory = "1073741824" }},
-		{"name of 40 runes", func(m *Manifest) { m.Name = strings.Repeat("я", 40) }},
+		{"name of 40 runes", func(m *Manifest) { m.Name = strings.Repeat("é", 40) }},
 		{"nested paths", func(m *Manifest) { m.HTTP.Health = "/x/health"; m.HTTP.MCP = "/x/mcp/" }},
 		{"hubx is not hub", func(m *Manifest) { m.HTTP.MCP = "/hubx" }},
 		{"single-label egress", func(m *Manifest) { m.Egress = []string{"example", "a-b.c0"} }},

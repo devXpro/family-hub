@@ -47,7 +47,7 @@ func TestGraph(t *testing.T) {
 func TestStampedStore(t *testing.T) {
 	st := admintest.NewStore()
 	ctx := context.Background()
-	require.NoError(t, st.People().Create(ctx, core.Person{ID: "per_a", AccountID: "acc_a", Name: "Алиса"}))
+	require.NoError(t, st.People().Create(ctx, core.Person{ID: "per_a", AccountID: "acc_a", Name: "Alice"}))
 	s := stampAudit(fxtest.NewLifecycle(t), st, zap.NewNop())
 	require.NoError(t, s.Audit().Append(ctx, core.AuditEntry{Actor: "per_a", Action: "auth.login"}))
 	require.NoError(t, s.Tx(ctx, func(ctx context.Context) error {
@@ -58,7 +58,7 @@ func TestStampedStore(t *testing.T) {
 	require.Len(t, got, 3)
 	for _, e := range got[:2] {
 		name, _ := actorname.Split(e)
-		assert.Equal(t, "Алиса", name, e.Action)
+		assert.Equal(t, "Alice", name, e.Action)
 	}
 	assert.Empty(t, got[2].Detail[actorname.Key], "no actor, no name")
 }
@@ -176,7 +176,7 @@ func newHarness(t *testing.T, reg fakeRegistry) *harness {
 		now:    func() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) },
 		tunnel: tunnel}
 	require.NoError(t, h.st.People().Create(context.Background(),
-		core.Person{ID: "per_alice", AccountID: "acc_fam", Name: "Алиса"}))
+		core.Person{ID: "per_alice", AccountID: "acc_fam", Name: "Alice"}))
 	return h
 }
 

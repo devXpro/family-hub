@@ -3,7 +3,7 @@
 
 import type { AdminModule, ModuleAlert } from './types'
 
-/** adminBadge marks Управление when a module failed or an alert is active. */
+/** adminBadge marks "Admin" when a module failed or an alert is active. */
 export function adminBadge(modules: Pick<AdminModule, 'state'>[] | null | undefined, alerts: ModuleAlert[] | null | undefined): boolean {
   return (modules ?? []).some((m) => m.state === 'failed') || (alerts ?? []).length > 0
 }

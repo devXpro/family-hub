@@ -13,7 +13,7 @@ import { WatchedSection } from './AlertsPage'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
 })
 
 const mod = (id: string, name: string): AdminModule => ({
@@ -57,7 +57,7 @@ describe('WatchedSection', () => {
     expect(screen.getByRole('switch', { name: 'Diary' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Notes' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'gone' })).toBeChecked()
-    expect(screen.getByText('Не установлен')).toBeInTheDocument()
+    expect(screen.getByText('Not installed')).toBeInTheDocument()
   })
 
   it('a switch sends the whole new list and shows what the hub saved', async () => {
@@ -79,9 +79,9 @@ describe('WatchedSection', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ error: 'step_up_required', message: 'confirm it is you' }, 403))
     section(['diary'])
     await user.click(screen.getByRole('switch', { name: 'Diary' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
-    expect(dialog).toHaveTextContent('Чтобы выключить оповещения о «Diary», нужен Face ID или Touch ID.')
-    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    expect(dialog).toHaveTextContent('To stop the alerts for “Diary”, confirm with Face ID or Touch ID.')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fetch).toHaveBeenCalledOnce()
     expect(await screen.findByRole('switch', { name: 'Diary' })).toBeChecked()
   })
