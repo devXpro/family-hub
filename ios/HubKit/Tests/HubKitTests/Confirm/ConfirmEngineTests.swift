@@ -166,6 +166,7 @@ struct ConfirmEngineTests {
     @Test func aSignatureThatFailsIsPassingNotKeysGone() async throws {
         let good = try await keys()
         let failing = UnlockedDeviceKeys(signPublic: good.signPublic, agreePublic: good.agreePublic,
+                                         bundlePublic: good.bundlePublic,
                                          sign: { _ in throw DeviceKeyError.failed },
                                          open: { try good.open($0, info: $1) })
         let pins = InMemoryReceiverPinStore()
@@ -199,7 +200,8 @@ struct ConfirmEngineTests {
 
     @Test func onlyAnotherHashOfTheEnrolledFacesSaysTheKeysAreGone() async throws {
         var record = SoftwareDeviceKeyProvider.record(deviceID: ref.device, origin: origin, sign: try v.signKey(),
-                                                      agree: try v.agreeKey(), now: now)
+                                                      agree: try v.agreeKey(), bundle: try v.bundleKey(),
+                                                      now: now)
         #expect(!record.facesChanged(Data([1])), "no hash saved: unknown is not a change")
         record.biometry = Data([1])
         #expect(!record.facesChanged(Data([1])) && !record.facesChanged(nil))
