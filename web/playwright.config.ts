@@ -16,7 +16,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${port}`,
     trace: 'retain-on-failure',
-    locale: 'ru-RU',
+    locale: 'en-US',
     timezoneId: 'Europe/Warsaw',
   },
   webServer: {
