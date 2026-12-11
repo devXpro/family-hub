@@ -19,12 +19,19 @@ const formAction = "conformance"
 // refusals on the first form, the form scope kept off the tab, and each form's answer. The suite opens a form with an
 // action of the tab document "tab: get" read that names it, else with a document action it made up; the module may
 // answer a refusal to that (a 4xx but 401 with a message), or a FormState that follows the rules: a key the apps may
-// seal to while the form has a field sealed to the module. It posts nothing: a POST would write as a person.
+// seal to while the form has a field sealed to the module. It posts nothing a module should take: its one POST has the
+// wrong scope and must be refused.
 func (r *runner) forms(ctx context.Context) {
 	ids := slices.Sorted(maps.Keys(r.cfg.Manifest.Forms))
 	first := call{method: http.MethodGet, path: r.formTarget(ids[0]), header: http.Header{"Accept-Language": {"en"}}}
 	r.expectRefused(ctx, "refuse: unsigned form", first)
 	r.expectRefused(ctx, "refuse: wrong scope on form", withScope(first, contract.ScopeTab))
+	// The write checks its scope too: a tab identity must not submit a form. The body fills nothing in, so a module
+	// that fails to refuse it has nothing to write.
+	if body, err := jsonBody(contract.FormRequest{Values: map[string]string{}}); err == nil {
+		post := call{method: http.MethodPost, path: first.path, body: body, header: jsonHeader()}
+		r.expectRefused(ctx, "refuse: wrong scope on form post", withScope(post, contract.ScopeTab))
+	}
 	r.expectRefused(ctx, "refuse: form scope on tab", call{method: http.MethodGet, path: contract.PathTab,
 		header: http.Header{"Accept-Language": {"en"}}, scope: contract.ScopeForm})
 	for _, id := range ids {

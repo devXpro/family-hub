@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -49,9 +50,12 @@ func formsModule(f formFaults) faults {
 	return faults{extra: func(mux *http.ServeMux, guard func(string, http.Handler) http.Handler) {
 		either := func(scopes []string, h http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body) // each scope's guard reads the body again (the identity binds its hash)
 				for _, s := range scopes {
 					rec := &probe{ResponseWriter: w}
-					guard(s, h).ServeHTTP(rec, r.Clone(r.Context()))
+					again := r.Clone(r.Context())
+					again.Body = io.NopCloser(bytes.NewReader(body))
+					guard(s, h).ServeHTTP(rec, again)
 					if rec.code != http.StatusUnauthorized {
 						return
 					}
@@ -97,13 +101,15 @@ func formsModule(f formFaults) faults {
 			}
 			_ = json.NewEncoder(w).Encode(st)
 		})
-		switch {
-		case f.unsigned:
-			mux.Handle("GET "+contract.PathForm, form)
-		case f.tabScope:
-			mux.Handle("GET "+contract.PathForm, either([]string{contract.ScopeForm, contract.ScopeTab}, form))
-		default:
-			mux.Handle("GET "+contract.PathForm, guard(contract.ScopeForm, form))
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			switch {
+			case f.unsigned:
+				mux.Handle(method+" "+contract.PathForm, form)
+			case f.tabScope:
+				mux.Handle(method+" "+contract.PathForm, either([]string{contract.ScopeForm, contract.ScopeTab}, form))
+			default:
+				mux.Handle(method+" "+contract.PathForm, guard(contract.ScopeForm, form))
+			}
 		}
 	}}
 }
@@ -112,8 +118,8 @@ func TestRunForms(t *testing.T) {
 	var targets []string
 	r := runWith(t, formsModule(formFaults{seenTarget: &targets}), formsManifest())
 	assert.True(t, r.OK(), r.String())
-	assert.Len(t, r.Checks, 24+3+5)
-	for _, name := range []string{"refuse: unsigned form", "refuse: wrong scope on form", "refuse: form scope on tab",
+	assert.Len(t, r.Checks, 24+4+5)
+	for _, name := range []string{"refuse: unsigned form", "refuse: wrong scope on form", "refuse: wrong scope on form post", "refuse: form scope on tab",
 		"form: get new_note", "form: get site_login"} {
 		assert.Contains(t, r.String(), "PASS "+name+"\n")
 	}
@@ -157,8 +163,10 @@ func TestRunCatchesForms(t *testing.T) {
 		f    formFaults
 		want []string
 	}{
-		{"form unsigned", formFaults{unsigned: true}, []string{"refuse: unsigned form", "refuse: wrong scope on form"}},
-		{"form takes the tab scope", formFaults{tabScope: true}, []string{"refuse: wrong scope on form"}},
+		{"form unsigned", formFaults{unsigned: true}, []string{"refuse: unsigned form", "refuse: wrong scope on form",
+			"refuse: wrong scope on form post"}},
+		{"form takes the tab scope", formFaults{tabScope: true}, []string{"refuse: wrong scope on form",
+			"refuse: wrong scope on form post"}},
 		{"tab takes the form scope", formFaults{formOnTab: true}, []string{"refuse: form scope on tab"}},
 		{"a sealed form without a key", formFaults{noKey: true}, []string{"form: get site_login"}},
 		{"a key no client may seal to", formFaults{badKey: true}, []string{"form: get site_login"}},
