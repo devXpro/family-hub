@@ -103,6 +103,16 @@ export async function openCard(page: Page, name: string) {
   return card
 }
 
+/** The header of a card's connect block (address, assistants, connections): folded by default, with who is connected. */
+export const blockToggle = (card: Locator) => card.getByRole('button', { name: /^Assistants/ })
+
+/** openBlock opens the connect block of an open card with a tap on its header. */
+export async function openBlock(card: Locator) {
+  const toggle = blockToggle(card)
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
 /** openAllCards opens every collapsed card on /connect, for checks that span the whole page. */
 export async function openAllCards(page: Page) {
   const toggles = page.getByRole('button', { name: /: details$/ })
