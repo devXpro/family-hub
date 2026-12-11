@@ -156,16 +156,41 @@ final class ServicesModel {
     var error: (any Error)?
 
     private var loadedAt: Date?
+    /// A read again failed while the screen showed what it had: said once, until a read succeeds.
+    private var toldRevalidation = false
 
     /// The viewer's own setup of a personal service.
     enum OwnSetup: Equatable {
         case state(SetupState)
         case failed
+
+        /// What the snapshot keeps of it: whether it is configured, never its fields.
+        var kept: HubSnapshot.OwnSetup {
+            switch self {
+            case .state(let s): s.configured ? .configured : .notConfigured
+            case .failed: .failed
+            }
+        }
+
+        init(_ kept: HubSnapshot.OwnSetup) {
+            switch kept {
+            case .configured: self = .state(SetupState(fields: [], configured: true))
+            case .notConfigured: self = .state(SetupState(fields: [], configured: false))
+            case .failed: self = .failed
+            }
+        }
     }
 
+    /// Starts from the hub's snapshot: the last list and its states, drawn at once and read again by `load`.
     init(hub: ActiveHub, app: AppModel?) {
         self.hub = hub
         self.app = app
+        if let snapshot = hub.snapshot {
+            account = snapshot.account
+            connections = snapshot.connections
+            ownSetup = snapshot.ownSetups.mapValues(OwnSetup.init)
+            details = snapshot.serviceDetails
+        }
     }
 
     private var owner: Bool { hub.isOwner }
@@ -249,13 +274,15 @@ final class ServicesModel {
     private func loadAccount() async {
         do {
             let fresh = try await hub.call { try await $0.account() }
-            account = fresh
+            if fresh != account { account = fresh }
             loadError = nil
             loadedAt = Date()
+            toldRevalidation = false
+            hub.keep { $0.setAccount(fresh) }
         } catch is CancellationError {
             return
         } catch {
-            if account == nil { loadError = error }
+            if account == nil { loadError = error } else { tell(error) }
             return
         }
         await loadOwnSetups()
@@ -264,12 +291,22 @@ final class ServicesModel {
 
     private func loadConnections() async {
         do {
-            connections = try await hub.call { try await $0.connections() }
+            let fresh = try await hub.call { try await $0.connections() }
+            if fresh != connections { connections = fresh }
             connectionsError = nil
+            hub.keep { $0.connections = fresh }
         } catch is CancellationError {
         } catch {
-            if connections == nil { connectionsError = error }
+            if connections == nil { connectionsError = error } else { tell(error) }
         }
+    }
+
+    /// A read again failed while the list shows: the banner says a connectivity problem; another error is said once
+    /// with the actions' alert, and the list stays.
+    private func tell(_ error: any Error) {
+        guard !((error as? HubError)?.isConnectivity ?? false), !toldRevalidation else { return }
+        toldRevalidation = true
+        self.error = error
     }
 
     /// The viewer's own setup of every switched-on personal service (the web's `useOwnSetup`), read side by side.
@@ -278,12 +315,17 @@ final class ServicesModel {
         let reads = personal.map { id in (id, Task { try await hub.call { try await $0.setup(moduleID: id) } }) }
         for (id, read) in reads {
             do {
-                ownSetup[id] = .state(try await read.value)
+                let fresh = OwnSetup.state(try await read.value)
+                if ownSetup[id]?.kept != fresh.kept { ownSetup[id] = fresh }
             } catch is CancellationError {
+            } catch let error as HubError where error.isConnectivity && ownSetup[id] != nil {
+                // The banner says it; the last known state stays.
             } catch {
                 ownSetup[id] = .failed
             }
         }
+        let kept = ownSetup.filter { personal.contains($0.key) }.mapValues(\.kept)
+        hub.keep { $0.ownSetups = kept }
     }
 
     /// Why each unwell service is unwell (the web's `Detail`: only an enabled service that is not `ok`).
@@ -292,11 +334,22 @@ final class ServicesModel {
             guard card.enabled, let look = look(card) else { return false }
             return look != .ok
         }.map(\.id)
-        let reads = unwell.map { id in (id, Task { try? await hub.call { try await $0.moduleStatus(id: id) } }) }
-        for (id, read) in reads {
-            let detail = await read.value?.detail
-            details[id] = detail.flatMap { $0.isEmpty ? nil : $0 }
+        let reads = unwell.map { id in
+            (id, Task { () -> Result<ModuleStatus, any Error> in
+                do { return .success(try await hub.call { try await $0.moduleStatus(id: id) }) } catch { return .failure(error) }
+            })
         }
+        for (id, read) in reads {
+            let detail: String?
+            switch await read.value {
+            case .success(let status): detail = status.detail.flatMap { $0.isEmpty ? nil : $0 }
+            case .failure(let error as HubError) where error.isConnectivity: continue // the banner; the words stay
+            case .failure: detail = nil
+            }
+            if details[id] != detail { details[id] = detail }
+        }
+        let kept = details
+        hub.keep { $0.serviceDetails = kept }
     }
 
     // MARK: Writing
@@ -336,6 +389,8 @@ final class ServicesModel {
             return
         }
         connections?.removeAll { $0.id == c.id }
+        let left = connections
+        hub.keep { $0.connections = left }
         let name = c.displayName
         app?.showToast(c.isSite ? L.Services.siteRevoked(ServicesFormat.quote(name)) : L.Services.revoked(name), haptic: .warning)
     }

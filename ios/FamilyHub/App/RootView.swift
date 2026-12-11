@@ -64,6 +64,9 @@ struct ActiveHubView: View {
     var body: some View {
         Group {
             switch hub.state {
+            case .starting:
+                // A moment while the snapshot is read: the background only, no spinner.
+                Color.clear
             case .connecting:
                 VStack(spacing: 16) {
                     ProgressView().controlSize(.large)
@@ -120,7 +123,11 @@ struct ActiveSignInView: View {
             }
         }
         .onAppear {
-            if flow == nil { flow = SignInFlow(origin: hub.origin, hub: hub, model: model) }
+            guard flow == nil else { return }
+            let fresh = SignInFlow(origin: hub.origin, hub: hub, model: model)
+            flow = fresh
+            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
+            Task { await fresh.start() }
         }
     }
 }

@@ -29,7 +29,10 @@ final class AppModel {
     /// The hubs on this iPhone, the most recently used first.
     private(set) var hubs: [SavedHub] = []
     /// The hub in use; nil while the app has none.
-    private(set) var active: ActiveHub?
+    private(set) var active: ActiveHub? {
+        // The hub it replaces is retired: its late answers never reach the snapshot.
+        didSet { if let old = oldValue, old !== active { old.retire() } }
+    }
     /// The onboarding that fills the screen when the app has no hub (O1 at its root).
     private(set) var rootOnboarding: Onboarding?
     /// An onboarding over the tabs: a link that arrived, or «Добавить хаб» (O1 in a sheet).
@@ -85,6 +88,8 @@ final class AppModel {
     func start() async {
         await active?.connect()
         await push.registerEverywhere(includingActive: false)
+        // Snapshots of no saved hub and person, or of another schema version, go.
+        await env.snapshots?.sweep(keeping: hubs.map { ($0.origin, $0.personID) })
     }
 
     /// Makes a saved hub the active one: its tabs, stacks, caches and badges, or its O7.
@@ -149,6 +154,9 @@ final class AppModel {
     func adopt(_ signedIn: SignedIn, origin: HubOrigin, document: DiscoveryDocument, api: any HubAPI,
                showsNotice: Bool) async {
         if let old = hubs.first(where: { $0.origin == origin }), old.personID != signedIn.person.id {
+            // Another person signs in on this hub: nothing of the one before stays on this iPhone.
+            if let active, active.origin == origin { await active.wipeSnapshot() }
+            await env.snapshots?.deleteAll(origin: origin)
             await env.connector.forgetSession(old)
         }
         let record = SavedHub(origin: origin, name: signedIn.account.name, personID: signedIn.person.id,
@@ -173,6 +181,7 @@ final class AppModel {
         } else {
             await push.forget(hub.origin, api: nil)
         }
+        await env.snapshots?.deleteAll(origin: hub.origin)
         await env.connector.forgetSession(hub)
     }
 
@@ -197,6 +206,7 @@ final class AppModel {
     func accountDeleted() async {
         guard let hub = active else { return }
         await push.forget(hub.origin, api: nil)
+        await hub.wipeSnapshot()
         await env.connector.forgetSession(hub.saved)
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)

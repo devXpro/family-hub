@@ -5,7 +5,9 @@ extension PasskeysModel {
     /// The model with the app's own Face ID step and its Keychain.
     convenience init(hub: ActiveHub, appModel: AppModel) {
         self.init(hub: hub, makeCeremony: { () throws(PasskeyError) in
-            guard let document = hub.document else { throw .invalidRelyingParty }
+            // Discovery read in this run only (`passkeyBegin` went through `call`, which waits for it): never the
+            // snapshot's.
+            guard hub.documentVerified, let document = hub.document else { throw .invalidRelyingParty }
             return try appModel.makeCeremony(origin: hub.origin, document: document)
         }, forgetKeys: {
             appModel.env.forgetKeys(hub.origin, hub.document)

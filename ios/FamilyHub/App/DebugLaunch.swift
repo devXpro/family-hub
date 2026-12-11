@@ -80,8 +80,11 @@ enum DebugLaunch {
         let push = arg("fakePush") ?? "allowed"
         let system = FakePushSystem(permission: push == "denied" ? .denied : .allowed,
                                     usesSystemPermission: push == "demo")
+        // The saved hubs and the snapshots outlive a launch (not with a link, which starts with no hub), so a second
+        // `-fakeHub` launch starts from the snapshot as the real app does.
         var env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
-                                      pushSystem: system)
+                                      pushSystem: system, snapshots: fakeSnapshots,
+                                      keepsSavedHubs: arg("fakeLink") == nil)
         switch push {
         case "prompt": break
         case "notnow": env.push.defaults.set(PushCenter.Decision.notNow.rawValue, forKey: PushCenter.decisionKey)
@@ -91,6 +94,18 @@ enum DebugLaunch {
         return AppModel(env: env)
     }
 
+    /// The fake hubs' snapshots: a folder of their own next to the real ones.
+    private static var fakeSnapshots: SnapshotStore? {
+        // Its own salt, kept in the defaults (the fake launch never touches the Keychain).
+        let key = "fakeSnapshotSalt"
+        let salt = UserDefaults.standard.data(forKey: key) ?? SnapshotStore.makeSalt()
+        UserDefaults.standard.set(salt, forKey: key)
+        return SnapshotStore.defaultDirectory().map {
+            SnapshotStore(directory: $0.deletingLastPathComponent().appendingPathComponent("snapshots-fake", isDirectory: true),
+                          salt: salt)
+        }
+    }
+
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
@@ -98,6 +113,10 @@ enum DebugLaunch {
         if let link {
             await openLink(link, on: hub, model: model)
         } else {
+            // A hub kept from the last launch that this one does not run is forgotten.
+            for saved in model.hubs where !hubs.contains(where: { $0.origin == saved.origin }) {
+                model.env.savedHubs.remove(saved.origin)
+            }
             for (i, fake) in hubs.enumerated().reversed() {
                 await model.seedFake(fake, at: Date(timeIntervalSinceNow: -Double(i) * 60))
             }

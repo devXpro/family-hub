@@ -57,11 +57,27 @@ final class AdminNav {
 /// The Управление tab's root (A1, the superadmin only).
 struct AdminTab: View {
     @Environment(ActiveHub.self) private var hub
+
+    var body: some View {
+        AdminTabStack(hub: hub)
+    }
+}
+
+/// The tab's stack. Its store is bound with the view, so the first frame already draws the hub's snapshot.
+private struct AdminTabStack: View {
+    let hub: ActiveHub
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store = AdminStore()
+    @State private var store: AdminStore
     @State private var nav = AdminNav()
     @State private var launched = false
+
+    init(hub: ActiveHub) {
+        self.hub = hub
+        let store = AdminStore()
+        store.bind(hub)
+        _store = State(initialValue: store)
+    }
 
     var body: some View {
         @Bindable var nav = nav

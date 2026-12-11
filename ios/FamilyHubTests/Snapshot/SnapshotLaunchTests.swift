@@ -1,0 +1,378 @@
+import Foundation
+import HubKit
+import Testing
+@testable import FamilyHub
+
+/// The app shows the last snapshot first (stale-while-revalidate): a launch with a snapshot is ready at once, reads the
+/// hub again quietly, and still obeys the hub's discovery and the session; every way out of a hub deletes its snapshot;
+/// nothing secret is ever written.
+@Suite("Snapshots: the launch, reading again, wiping")
+@MainActor
+struct SnapshotLaunchTests {
+    private let origin = TestOrigins.main
+
+    private func tempStore() -> SnapshotStore {
+        SnapshotStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("app-snapshots-\(UUID().uuidString)", isDirectory: true), salt: SnapshotStore.makeSalt())
+    }
+
+    /// The first launch on a hub: every screen reads once, as a person going through the tabs would, and the snapshot
+    /// is written.
+    private func firstLaunch(_ fake: FakeHub, store: SnapshotStore, scripted: [ScriptedHub] = []) async throws
+        -> (TestApp, ActiveHub) {
+        let app = await TestApp.make([fake], scripted: scripted, snapshots: store)
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .ready)
+        await hub.refreshBadges()
+        await ServicesModel(hub: hub, app: app.model).load()
+        await FamilyModel(hub: hub).load()
+        await ModuleTabModel(moduleID: "school", label: "School", hub: hub, app: app.model).load()
+        await NotifySettingsModel(hub: hub, push: app.model.push).load()
+        await PasskeysModel(hub: hub, makeCeremony: { FakeCeremony() }, forgetKeys: {}).load()
+        await SessionsModel(hub: hub).load()
+        let admin = AdminStore()
+        admin.bind(hub)
+        await admin.refreshAll()
+        await ModuleIconStore.for(hub).loadList(force: true)
+        await hub.snapshotSettled()
+        #expect(await store.read(origin: origin, personID: "per_alice") != nil)
+        return (app, hub)
+    }
+
+    /// The app launched again with the hubs it saved (the hub may be offline meanwhile: nothing is read to seed it).
+    private func relaunch(_ fakes: [FakeHub], saved: [SavedHub], store: SnapshotStore,
+                          conditions: FakeHub.Conditions? = nil) async -> TestApp {
+        if let conditions { for fake in fakes { await fake.setConditions(conditions) } }
+        let app = await TestApp.make(fakes, seeded: false, snapshots: store)
+        for hub in saved { app.model.remember(hub) }
+        app.model.restartFromSavedHubs()
+        await app.model.start()
+        return app
+    }
+
+    // MARK: The launch
+
+    @Test func aLaunchWithASnapshotAndTheHubOfflineShowsTheContent() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (first, _) = try await firstLaunch(fake, store: store)
+
+        let app = await relaunch([fake], saved: first.model.hubs, store: store,
+                                 conditions: FakeHub.Conditions(offline: true))
+        let hub = try #require(app.model.active)
+
+        // Ready, with the banner: no connecting screen, no offline screen.
+        #expect(hub.state == .ready)
+        #expect(hub.connection.problem == .deviceOffline)
+        #expect(hub.me?.person.id == "per_alice")
+        #expect(hub.document != nil)
+        #expect(hub.moduleTabs?.contains { $0.id == "school" } == true)
+        #expect(app.model.tab == .module("school")) // the leftmost tab, at once
+        // Every screen draws at once: no placeholder.
+        let services = ServicesModel(hub: hub, app: app.model)
+        #expect(services.account != nil && !services.cards.isEmpty && services.connections != nil)
+        let family = FamilyModel(hub: hub)
+        #expect(family.account != nil && family.passkeyCount != nil && family.sessionCount != nil)
+        #expect(ModuleTabModel(moduleID: "school", label: "School", hub: hub, app: app.model).screen != nil)
+        #expect(NotifySettingsModel(hub: hub, push: app.model.push).settings != nil)
+        #expect(PasskeysModel(hub: hub, makeCeremony: { FakeCeremony() }, forgetKeys: {}).passkeys != nil)
+        #expect(SessionsModel(hub: hub).sessions != nil)
+        let admin = AdminStore()
+        admin.bind(hub)
+        #expect(admin.modules != nil && admin.accounts != nil && admin.alerts != nil && admin.allowlist != nil)
+        #expect(ModuleIconStore.for(hub).hashes != nil)
+
+        // Reading again while offline keeps what is on screen, without an alert.
+        await services.load(force: true)
+        #expect(services.account != nil && services.loadError == nil && services.error == nil)
+    }
+
+    @Test func withoutASnapshotTheLaunchConnectsAsBefore() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let me = try await fake.me()
+        let saved = SavedHub(origin: origin, name: me.account.name, personID: me.person.id,
+                             personName: me.person.name, lastUsedAt: Date())
+        let app = await relaunch([fake], saved: [saved], store: tempStore(),
+                                 conditions: FakeHub.Conditions(offline: true))
+        let hub = try #require(app.model.active)
+        guard case .unreachable = hub.state else {
+            Issue.record("expected the offline screen, got \(hub.state)")
+            return
+        }
+    }
+
+    // MARK: Reading again
+
+    @Test func readingAgainAppliesAChangeAndLeavesTheRestAlone() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        _ = try await firstLaunch(fake, store: store)
+        try await fake.setModuleEnabled(id: "photos", enabled: false)
+        _ = try await fake.renamePasskey(id: "pk_mac", name: "Work laptop")
+
+        let app = await TestApp.make([fake], snapshots: store)
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .ready)
+
+        let services = ServicesModel(hub: hub, app: app.model)
+        let before = services.allCards
+        #expect(services.card("photos")?.enabled == true) // the snapshot
+        await services.load(force: true)
+        let after = services.allCards
+        #expect(services.card("photos")?.enabled == false)
+        // The same rows, in the same order; only the changed one differs.
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(after.first { $0.id == "school" } == before.first { $0.id == "school" })
+
+        let passkeys = PasskeysModel(hub: hub, makeCeremony: { FakeCeremony() }, forgetKeys: {})
+        let keysBefore = try #require(passkeys.passkeys)
+        await passkeys.load()
+        let keysAfter = try #require(passkeys.passkeys)
+        #expect(keysAfter.map(\.id) == keysBefore.map(\.id))
+        #expect(keysAfter.first { $0.id == "pk_mac" }?.name == "Work laptop")
+        #expect(keysAfter.first { $0.id == "pk_iphone" }?.name == keysBefore.first { $0.id == "pk_iphone" }?.name)
+
+        // The change reaches the snapshot.
+        await hub.snapshotSettled()
+        let kept = try #require(await store.read(origin: origin, personID: "per_alice"))
+        #expect(kept.account?.modules.first { $0.id == "photos" }?.enabled == false)
+        #expect(kept.passkeys?.first { $0.id == "pk_mac" }?.name == "Work laptop")
+    }
+
+    @Test func aHubThatNowBlocksDiscoveryIsBlocked() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        _ = try await firstLaunch(fake, store: store)
+
+        await fake.setConditions(FakeHub.Conditions(discovery: .nativeSessionsOff))
+        let app = await TestApp.make([fake], snapshots: store)
+        let hub = try #require(app.model.active)
+        guard case .blocked(.notAllowed) = hub.state else {
+            Issue.record("expected the hub blocked, got \(hub.state)")
+            return
+        }
+    }
+
+    @Test func aStepUpNeverTrustsTheSnapshotsDiscovery() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (first, _) = try await firstLaunch(fake, store: store)
+        // Launched offline: the tabs show the snapshot, discovery not read again yet.
+        let app = await relaunch([fake], saved: first.model.hubs, store: store,
+                                 conditions: FakeHub.Conditions(offline: true))
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .ready)
+
+        // The hub is back, and no longer lets apps in; a write that needs a step-up reads discovery first.
+        await fake.setConditions(FakeHub.Conditions(discovery: .nativeSessionsOff))
+        await fake.expireStepUp()
+        await #expect(throws: CancellationError.self) {
+            _ = try await hub.call(stepUp: L.Family.stepUpInviteRevoke) {
+                try await $0.createInvite(InviteRequest(name: "Carlos"))
+            }
+        }
+        guard case .blocked(.notAllowed) = hub.state else {
+            Issue.record("expected the hub blocked, got \(hub.state)")
+            return
+        }
+        #expect(app.ceremony.count == 0)
+    }
+
+    @Test func anExpiredSessionGoesToSignInAndTheSnapshotGoes() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        _ = try await firstLaunch(fake, store: store)
+
+        // The client still holds a session, the hub refuses it, and signing in again is cancelled.
+        let scripted = ScriptedHub(fake)
+        await scripted.fail("me", with: HubError(code: .noSession, status: 401, message: "no session"))
+        let app = await TestApp.make([fake], scripted: [scripted], ceremony: FakeCeremony(failure: .cancelled),
+                                     snapshots: store)
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .signedOut(expired: true))
+        #expect(hub.snapshot == nil)
+        #expect(await store.files().isEmpty)
+    }
+
+    @Test func noSessionInTheKeychainGoesToSignIn() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (first, _) = try await firstLaunch(fake, store: store)
+        // The record stays; only the session is gone.
+        let saved = try #require(first.model.hubs.first)
+        await fake.forgetSession()
+
+        let app = await TestApp.make([fake], seeded: false, snapshots: store)
+        app.model.remember(saved)
+        app.model.restartFromSavedHubs()
+        await app.model.start()
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .signedOut(expired: false))
+        #expect(hub.me == nil)
+    }
+
+    // MARK: Wiping
+
+    @Test func signingOutWipesTheSnapshot() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, hub) = try await firstLaunch(fake, store: store)
+        await hub.signOut()
+        #expect(hub.snapshot == nil)
+        #expect(await store.files().isEmpty)
+        // A read that lands after signing out writes nothing.
+        hub.keep { $0.connections = [] }
+        await hub.snapshotSettled()
+        #expect(await store.files().isEmpty)
+        withExtendedLifetime(app) {} // the hub holds its app weakly
+    }
+
+    @Test func removingTheHubWipesItsSnapshot() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, _) = try await firstLaunch(fake, store: store)
+        let saved = try #require(app.model.hubs.first)
+        await app.model.remove(saved)
+        #expect(await store.files().isEmpty)
+    }
+
+    @Test func removingAnotherSavedHubWipesItsSnapshotOnly() async throws {
+        let store = tempStore()
+        let main = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let second = FakeHub(scenario: .member, origin: TestOrigins.second)
+        let app = await TestApp.make([main, second], snapshots: store)
+        let active = try #require(app.model.active)
+        #expect(active.origin == origin)
+        await store.write(HubSnapshot(origin: TestOrigins.second, personID: "per_bob"))
+        await active.snapshotSettled()
+
+        let other = try #require(app.model.hubs.first { $0.origin == TestOrigins.second })
+        await app.model.remove(other)
+        #expect(await store.read(origin: TestOrigins.second, personID: "per_bob") == nil)
+        #expect(await store.read(origin: origin, personID: "per_alice") != nil)
+    }
+
+    @Test func anotherPersonSigningInWipesTheFormerOnesSnapshot() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, hub) = try await firstLaunch(fake, store: store)
+        let document = try #require(hub.document)
+        let api = try #require(hub.api)
+        let bob = SignedIn(person: MePerson(id: "per_bob", name: "Bob", role: .member, superadmin: false),
+                           account: AccountRef(id: "acc_rivera", name: "Rivera"))
+        await app.model.adopt(bob, origin: origin, document: document, api: api, showsNotice: false)
+        await app.model.active?.snapshotSettled()
+        #expect(await store.read(origin: origin, personID: "per_alice") == nil)
+    }
+
+    @Test func deletingTheFamilyWipesTheSnapshot() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, _) = try await firstLaunch(fake, store: store)
+        await app.model.accountDeleted()
+        #expect(await store.files().isEmpty)
+    }
+
+    @Test func aModuleGoneFromTheAccountLosesItsTabDocument() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, hub) = try await firstLaunch(fake, store: store)
+        #expect(hub.snapshot?.tab("school", language: AppLanguage.tag) != nil)
+        try await fake.setModuleEnabled(id: "school", enabled: false)
+        await hub.refreshBadges()
+        await hub.snapshotSettled()
+        #expect(hub.snapshot?.tab("school", language: AppLanguage.tag) == nil)
+        let kept = try #require(await store.read(origin: origin, personID: "per_alice"))
+        #expect(kept.tab("school", language: AppLanguage.tag) == nil)
+        withExtendedLifetime(app) {}
+    }
+
+    // MARK: A damaged snapshot
+
+    @Test func aDamagedSnapshotIsIgnored() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (first, _) = try await firstLaunch(fake, store: store)
+        let url = store.fileURL(origin: origin, personID: "per_alice")
+        try Data("{\"schema\":1,\"snapshot\":{\"origin\":\"https://hub.example.org\"".utf8).write(to: url)
+
+        // Offline: without a usable snapshot the launch is the usual offline screen, not the tabs.
+        let offline = await relaunch([fake], saved: first.model.hubs, store: store,
+                                     conditions: FakeHub.Conditions(offline: true))
+        let hub = try #require(offline.model.active)
+        guard case .unreachable = hub.state else {
+            Issue.record("expected the offline screen, got \(hub.state)")
+            return
+        }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+
+        // Online again: the usual connect, and a fresh snapshot.
+        let online = await relaunch([fake], saved: first.model.hubs, store: store, conditions: FakeHub.Conditions())
+        let fresh = try #require(online.model.active)
+        #expect(fresh.state == .ready)
+        await fresh.snapshotSettled()
+        #expect(await store.read(origin: origin, personID: "per_alice")?.me?.person.id == "per_alice")
+    }
+
+    // MARK: Nothing secret
+
+    @Test func nothingSecretLandsOnDisk() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        // Secrets the hub knows of: an invite's and a device link's tokens, a setup password, a bot token, a push
+        // device's secret.
+        let invite = try await fake.createInvite(InviteRequest(name: "Carlos")).url
+        let deviceLink = try await fake.createDeviceLink().url
+        let password = "correct-horse-battery-staple-42"
+        _ = try await fake.putSetup(moduleID: "school", values: ["login": "dana", "password": password])
+        let botToken = "123456:AAH-secret_bot_token_value"
+        _ = try await fake.updateTelegramSettings(TelegramUpdate(chatID: "-1001234", token: botToken))
+        let device = try await fake.registerEntry(in: InMemoryPushKeyStore(), fresh: true)
+
+        let (app, hub) = try await firstLaunch(fake, store: store)
+        let admin = AdminStore()
+        admin.bind(hub)
+        await admin.refreshTelegram()
+        let session = try #require(await fake.currentSession())
+        let services = ServicesModel(hub: hub, app: app.model)
+        await services.load(force: true)
+        await hub.snapshotSettled()
+
+        var secrets = [session.token, password, botToken]
+        secrets += [invite, deviceLink].compactMap { $0.components(separatedBy: "#t=").last }
+        secrets += [device.secret].compactMap { $0 }
+        #expect(secrets.count == 6)
+        let files = await store.files()
+        #expect(!files.isEmpty)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for secret in secrets {
+                #expect(!text.contains(secret), "a secret is in \(file.lastPathComponent)")
+            }
+            #expect(!text.contains("recovery_notice"))
+            #expect(!text.contains("\"token\""))
+        }
+    }
+
+    @Test func snapshotsStayInTheAppsOwnContainerOutOfBackups() async throws {
+        // The app's own Application Support: no app group, so the notification extensions can't read it.
+        let directory = try #require(SnapshotStore.defaultDirectory())
+        let support = try #require(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        #expect(directory.path.hasPrefix(support.path))
+        #expect(!directory.path.contains("Shared/AppGroup") && !directory.path.contains("Group Containers"))
+        #if targetEnvironment(simulator)
+        // The simulator keeps files on the Mac's file system, which has no protection class to keep.
+        #expect(SnapshotStore.defaultProtection == nil)
+        #else
+        #expect(SnapshotStore.defaultProtection == .complete)
+        #endif
+        #expect(SnapshotStore.writeOptions(.complete).contains(.completeFileProtection))
+
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        _ = try await firstLaunch(fake, store: store)
+        let url = store.fileURL(origin: origin, personID: "per_alice")
+        #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try store.directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+}

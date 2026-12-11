@@ -6,28 +6,33 @@ import SwiftUI
 struct ServicesTab: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
-    @State private var model: ServicesModel?
+
+    var body: some View {
+        ServicesRoot(hub: hub, app: app)
+    }
+}
+
+/// The tab's stack. Its model is made with the view, so the first frame already draws the hub's snapshot.
+private struct ServicesRoot: View {
+    let app: AppModel
+    @State private var model: ServicesModel
     @State private var path: [String] = ServicesDebug.path
+
+    init(hub: ActiveHub, app: AppModel) {
+        self.app = app
+        _model = State(initialValue: ServicesModel(hub: hub, app: app))
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if let model {
-                    ServicesList(model: model)
-                } else {
-                    LoadingRows()
-                }
-            }
-            .navigationTitle(Text(L.Services.title))
-            .navigationDestination(for: String.self) { id in
-                if let model {
+            ServicesList(model: model)
+                .navigationTitle(Text(L.Services.title))
+                .navigationDestination(for: String.self) { id in
                     ServiceView(id: id, model: model, home: { path = [] })
                 }
-            }
         }
         .task {
-            if model == nil { model = ServicesModel(hub: hub, app: app) }
-            await model?.load()
+            await model.load()
         }
         // `AppModel.openModule` for a module without a tab: its card.
         .onChange(of: app.opensService, initial: true) { _, id in

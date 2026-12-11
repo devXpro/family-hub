@@ -17,21 +17,41 @@ final class NotifySettingsModel {
     /// A test or «Получать на этом iPhone» is running.
     private(set) var busy = false
 
+    /// A read again failed while the page showed what it had: said once, until a read succeeds.
+    private var toldRevalidation = false
+
+    /// Starts from the hub's snapshot, read again by `load`.
     init(hub: ActiveHub, push: PushCenter) {
         self.hub = hub
         self.push = push
+        settings = hub.snapshot?.notify
     }
 
     func load() async {
         async let permission: Void = push.refreshPermission()
         do {
-            settings = try await hub.call { try await $0.notifySettings() }
+            let fresh = try await hub.call { try await $0.notifySettings() }
+            if fresh != settings { settings = fresh }
             loadError = nil
+            toldRevalidation = false
+            keep()
         } catch is CancellationError {
         } catch {
-            if settings == nil { loadError = error }
+            if settings == nil {
+                loadError = error
+            } else if !((error as? HubError)?.isConnectivity ?? false), !toldRevalidation {
+                // The page stays; the actions' alert says it once (the banner says a connectivity problem).
+                toldRevalidation = true
+                self.error = error
+            }
         }
         await permission
+    }
+
+    /// The page as it is now, into the hub's snapshot.
+    private func keep() {
+        let settings = settings
+        hub.keep { $0.notify = settings }
     }
 
     // MARK: What the page shows
@@ -88,6 +108,7 @@ final class NotifySettingsModel {
                 try await $0.setNotify(moduleID: module.id, alert: kind == .alert ? on : nil,
                                        call: kind == .call ? on : nil)
             }
+            keep()
         } catch {
             if let before, let j = settings?.modules.firstIndex(where: { $0.id == module.id }) {
                 settings?.modules[j] = before
@@ -102,6 +123,7 @@ final class NotifySettingsModel {
         do {
             let fresh = try await hub.call(stepUp: L.Push.stepUpDevices) { try await $0.setDeviceRing(id: device.id, ring: on) }
             replace(device.id) { $0 = fresh }
+            keep()
         } catch {
             replace(device.id) { $0.ring = device.ring }
             if !(error is CancellationError) { self.error = error }
@@ -121,6 +143,7 @@ final class NotifySettingsModel {
             push.turnOffWatch(hub.origin)
         }
         settings?.devices.removeAll { $0.id == device.id }
+        keep()
     }
 
     /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone, or a test call to its watch.

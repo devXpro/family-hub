@@ -2,6 +2,7 @@ import AuthenticationServices
 import Foundation
 import HubKit
 import LocalAuthentication
+import Security
 import UIKit
 
 /// Where hubs are reached: discovery and the client of a hub. `LiveConnector` talks HTTPS; previews, tests and the
@@ -116,6 +117,8 @@ struct AppEnvironment {
     var network = NetworkMonitor()
     /// Pushes and calls: the system's side, the device entries, the hubs' public notify API.
     var push: PushParts
+    /// The last good answers of every hub and person on this iPhone (`ActiveHub.snapshot`); nil keeps none.
+    var snapshots: SnapshotStore?
 
     /// The real thing: HTTPS, the Keychain, the app's keys, Face ID and the system's web sheet.
     static func live() -> AppEnvironment {
@@ -152,7 +155,10 @@ struct AppEnvironment {
                             environment: .current, defaults: .standard,
                             openURL: { UIApplication.shared.open($0) },
                             watchChannel: WatchSessionChannel.shared, seenTaps: PushConfig.seenStore(.taps),
-                            seenCalls: PushConfig.seenStore(.calls)))
+                            seenCalls: PushConfig.seenStore(.calls)),
+            snapshots: SnapshotStore.defaultDirectory().flatMap { directory in
+                SnapshotSalt.live().map { SnapshotStore(directory: directory, salt: $0) }
+            })
     }
 }
 
@@ -220,5 +226,34 @@ final class SystemWebSheet: NSObject, WebSheet, ASWebAuthenticationPresentationC
             guard let scene = scenes.first else { preconditionFailure("no window scene to show the sheet over") }
             return ASPresentationAnchor(windowScene: scene)
         }
+    }
+}
+
+/// The install's own random salt of the snapshots' file names (`SnapshotStore`): a generic password in the app's own
+/// Keychain group, this device only, readable while unlocked, made once.
+enum SnapshotSalt {
+    static let service = "com.devxpro.familyhub.snapshot-salt"
+
+    /// The salt; nil when the Keychain can't be read now (the device is locked): the app then keeps no snapshot this
+    /// run, and never makes a second salt over the first.
+    static func live() -> Data? {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "salt",
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        var query = base
+        query[kSecReturnData as String] = true
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecSuccess, let data = found as? Data, data.count == SnapshotStore.saltBytes { return data }
+        guard status == errSecItemNotFound else { return nil }
+        let salt = SnapshotStore.makeSalt()
+        var add = base
+        add[kSecValueData as String] = salt
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        add[kSecAttrSynchronizable as String] = false
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess ? salt : nil
     }
 }

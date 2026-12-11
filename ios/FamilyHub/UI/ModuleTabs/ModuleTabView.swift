@@ -7,24 +7,29 @@ struct ModuleTabRoot: View {
     let item: ModuleTabItem
     @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
-    @State private var model: ModuleTabModel?
+
+    var body: some View {
+        ModuleTabStack(item: item, hub: hub, app: app)
+    }
+}
+
+/// The tab's stack. Its model is made with the view, so the first frame already draws the snapshot's document.
+private struct ModuleTabStack: View {
+    let item: ModuleTabItem
+    @State private var model: ModuleTabModel
+
+    init(item: ModuleTabItem, hub: ActiveHub, app: AppModel) {
+        self.item = item
+        _model = State(initialValue: ModuleTabModel(moduleID: item.id, label: item.label, hub: hub, app: app))
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let model {
-                    ModuleTabScreen(model: model, item: item)
-                } else {
-                    LoadingRows()
-                }
-            }
-            .navigationTitle(Text(verbatim: model?.screen?.title ?? item.label))
-            .navigationBarTitleDisplayMode(.large)
+            ModuleTabScreen(model: model, item: item)
+                .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
+                .navigationBarTitleDisplayMode(.large)
         }
-        .task {
-            if model == nil { model = ModuleTabModel(moduleID: item.id, label: item.label, hub: hub, app: app) }
-        }
-        .onChange(of: item.label) { _, label in model?.label = label }
+        .onChange(of: item.label) { _, label in model.label = label }
     }
 }
 

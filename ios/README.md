@@ -184,6 +184,50 @@ scripts a failure of any call).
 - **Haptics.** `showToast` plays success by default, a warning for a revoke or a removal (`haptic: .warning`) and nothing
   for a copy (`haptic: nil`); an error alert and the connection banner play error and warning.
 
+### Snapshots
+
+The app draws the last answers it had and reads the hub again quietly (stale-while-revalidate), so nothing jumps at
+launch or on refresh. The store is HubKit's `SnapshotStore` (an actor); the app's side is `ActiveHub.snapshot` and
+`ActiveHub.keep`.
+
+- **What is kept**, per hub (origin) and person: discovery and `me` (without the one-time recovery notice); the account
+  (people, invites, modules, so the module tabs and the badges), connections, why a service is unwell, whether each
+  personal setup is configured (never its fields or values); each module's tab document per language, without its rows'
+  links; the icon hashes; passkeys, device links (without links), sessions; «Notifications and calls» (switches and
+  devices); the superadmin's modules, kept data, alerts, families and allowlist (dropped once `me` says the person is
+  no longer the superadmin). Never kept: tokens, session data, device secrets, capabilities, recovery codes, passwords,
+  setup forms and their values, sealed fields, Telegram's alert settings (a form), and the live views (deploy jobs and
+  their logs, the audit logs, release checks). HubKit's `SnapshotKeysTests` pins the JSON keys a file may hold and a
+  list of banned ones.
+- **Where**: `Application Support/HubKit/snapshots/<keyed hash of the origin>-<keyed hash of the person>.json`, keyed
+  with the install's random salt (`SnapshotSalt`: the app's own Keychain group, this device only), in the app's own
+  container (no app group: the notification extensions cannot read it). Written atomically, with
+  `FileProtectionType.complete` everywhere but the simulator and macOS (whose file system has no class to keep); the
+  folder and every file are excluded from backups on each write. A schema version leads the file; a file that does not
+  decode, of another version, or naming another hub or person is deleted and ignored. At most 4 MiB a file (tab
+  documents go first, the largest first) and 16 files. At each start, files of no saved hub and person and of another
+  schema version are deleted.
+- **The launch**: with a snapshot and a session in the Keychain the hub is `ready` at once (the `starting` state is the
+  background for the moment of reading the file), with no connecting screen and no placeholders. A snapshot past the
+  person's access term or the session's end (by the device's clock) is deleted and not shown; a launch without a
+  session deletes it. Discovery and `me` run in the background, and **no call leaves before discovery's verdict**: every
+  `call` waits for that one discovery read (the screens keep drawing). A blocking verdict blocks the hub, a session that
+  is gone goes to sign-in, `access_ended` and `forbidden` show their screen and delete the snapshot, no answer raises
+  the banner (and the hub's next answer tries again). Step-up, signing in again, adding a passkey and the sign-in screen
+  use discovery read in this run, never the snapshot's. A file that can't be read (a locked device) is never written
+  over: the snapshot waits for the data to become readable.
+- **The screens** make their models with the view and seed them from the snapshot; `LoadingRows` shows only without
+  one (the first visit of a screen on that hub). A read sets a value only when it changed and keeps it with `keep`. A
+  failed read keeps the content: the banner for connectivity, the actions' alert once (until a read succeeds) on
+  Services and «Notifications and calls», silence elsewhere. A module tab keeps its document only through connectivity
+  problems; any other refusal clears it, on screen and on disk. Writes always go to the hub.
+- **Deleted** on signing out, when the session ends (before the session is forgotten), when another person signs in on
+  the hub, on removing the hub and on deleting the family; a module's tab documents go when the account no longer has
+  the module's tab. A hub instance that stops being the active one is retired: an answer that lands after a switch, a
+  sign-out or another person is dropped and never written.
+- **`-fakeHub`** keeps its saved hubs and its snapshots (`snapshots-fake`, salt in the defaults) between launches (not
+  with `-fakeLink`), so a second launch starts from the snapshot as the real app does.
+
 ## Pushes and calls
 
 The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is connected to whose discovery says `push`.

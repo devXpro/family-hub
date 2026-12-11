@@ -29,6 +29,9 @@ final class PasskeysModel {
         self.hub = hub
         self.makeCeremony = makeCeremony
         self.forgetKeys = forgetKeys
+        // The hub's snapshot first, read again by `load`.
+        passkeys = hub.snapshot?.passkeys
+        deviceLinks = hub.snapshot?.deviceLinks ?? []
     }
 
     /// The hub offers «Подключить устройство».
@@ -36,14 +39,29 @@ final class PasskeysModel {
 
     func load() async {
         do {
-            passkeys = try await hub.call { try await $0.passkeys() }
+            let fresh = try await hub.call { try await $0.passkeys() }
+            if fresh != passkeys { passkeys = fresh }
             loadError = nil
+            keep()
         } catch is CancellationError {
         } catch {
             if passkeys == nil { loadError = error }
         }
         guard offersDeviceLinks else { return }
-        if let links = try? await hub.call({ try await $0.deviceLinks() }) { deviceLinks = links }
+        if let links = try? await hub.call({ try await $0.deviceLinks() }) {
+            if links != deviceLinks { deviceLinks = links }
+            keep()
+        }
+    }
+
+    /// The lists as they are now, into the hub's snapshot.
+    private func keep() {
+        let passkeys = passkeys
+        let links = deviceLinks
+        hub.keep {
+            $0.passkeys = passkeys
+            $0.deviceLinks = links
+        }
     }
 
     func clearError() { error = nil }
@@ -93,6 +111,7 @@ final class PasskeysModel {
     func rename(_ passkey: Passkey, to name: String) async throws {
         let renamed = try await hub.call { try await $0.renamePasskey(id: passkey.id, name: name) }
         if let index = passkeys?.firstIndex(where: { $0.id == passkey.id }) { passkeys?[index] = renamed }
+        keep()
     }
 
     /// Removes a passkey (step-up). The hub ends every other session and answers this one's new token, which HubKit
@@ -101,6 +120,7 @@ final class PasskeysModel {
         try await hub.call(stepUp: L.Family.stepUpPasskeyRemove) { try await $0.deletePasskey(id: passkey.id) }
         if passkey.app != nil { forgetKeys() }
         passkeys?.removeAll { $0.id == passkey.id }
+        keep()
         await load()
     }
 
@@ -124,6 +144,7 @@ final class PasskeysModel {
         }
         if gone { deviceLinks.removeAll { $0.id == link.id } }
         if let links = try? await hub.call({ try await $0.deviceLinks() }) { deviceLinks = links }
+        keep()
         return gone
     }
 }
