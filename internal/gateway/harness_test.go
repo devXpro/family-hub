@@ -339,7 +339,7 @@ func helloManifest() contract.Manifest {
 			{Name: "note_add", Title: "Add a note", Access: contract.AccessWrite},
 			{Name: "note_list", Title: "List the notes", Access: contract.AccessRead},
 		},
-		LegacyREST: true, // a manifest with the obsolete field, which the hub ignores (TestTheLegacyDoorIsGone)
+		LegacyREST: true, //nolint:staticcheck // the obsolete field on purpose: the hub ignores it (TestTheLegacyDoorIsGone)
 	}
 }
 

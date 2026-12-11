@@ -4,6 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-11
+
+A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts
+once. No `.env` change. The push relay is rebuilt as well (`deploy/pushrelay`).
+
+### Security
+
+- The hub, the deployer, the push relay and `examples/hello` are built with Go 1.27.5 (was 1.26.11): GO-2026-7052
+  (excessive CPU in `httputil.ReverseProxy` and the HTTP/2 server when a response carries many trailers; the hub
+  proxies to modules with it) and GO-2026-7051 (excessive CPU in IDNA processing of outgoing requests). The `go` line
+  of `go.mod` stays 1.26, so modules that import the contract need no change.
+- `golang.org/x/net` v0.64.0 (was v0.62.0) for the same two issues in `x/net/http2` and `x/net/idna`; it brings
+  `golang.org/x/crypto` v0.60.0 (was v0.58.0).
+
+### Changed
+
+- CI lints with golangci-lint v2.16.0 (was v2.12.2, which predates Go 1.27).
+- The hub's version is 1.9.1.
+
 ## [1.9.0] - 2026-12-10
 
 Alerts reach the Apple Watch by themselves, not only through the iPhone. A hub-only upgrade: the deployer does not

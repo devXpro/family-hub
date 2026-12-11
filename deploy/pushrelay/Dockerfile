@@ -6,7 +6,7 @@
 # Only go.mod, go.sum and the relay's own packages are copied (Dockerfile.dockerignore keeps the rest out of the
 # context), so `go build` fetches only the modules the relay imports. No BuildKit cache mounts, as in the hub's images.
 
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
 COPY go.mod go.sum ./
