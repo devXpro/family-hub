@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Tab pins** ([docs/DESIGN.md, "Tab pins"](docs/DESIGN.md#tab-pins)): which module tabs sit in a person's own tab bar
+  is kept on the hub, per person, so the web app and the iPhone app agree. `GET /api/me/tabs` lists the modules the
+  viewer sees that declare `tab` with their pin (`{"modules":[{"id","name","pinned"}]}`), `PUT /api/me/tabs/{module}`
+  `{"pinned": bool}` sets it (204; 404 `not_found` for a module the viewer does not see or without a tab; 400
+  `invalid` for a bad body). `GET /api/account` carries `"pinned"` inside each module's `tab`. A pin never set is off.
+  Same sessions and checks as the notification switches; deleting a person, an account or a module's data deletes the
+  pins. New collection `tab_pins`, made at the start.
+- **Discovery** says `"tab_pins": true`: a client facing a hub without it shows every module tab, as before.
+
 ## [1.9.1] - 2026-12-11
 
 A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts

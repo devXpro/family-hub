@@ -37,7 +37,7 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 | 3 | Admin | `ShieldHalf` | `/admin` | the superadmin |
 
 Phones and tablets get a bottom tab bar; from 1024 px a sidebar with the family's name on top and the person with
-"Sign out" at the bottom. A module that declares a `tab` adds a tab of its own before "Services" (§8.9). A red dot marks "Services" when an enabled service is down (or, for the owner, not set up) and
+"Sign out" at the bottom. A module that declares a `tab` adds a tab of its own before "Services" (§8.9); which of them sit in the person's bar is their pin (§8.9, "Tab pins"). A red dot marks "Services" when an enabled service is down (or, for the owner, not set up) and
 "Admin" when a module failed.
 
 ### 2.2 Routes
@@ -420,6 +420,28 @@ the background). States: skeleton after 150 ms; the module's `empty` state, else
 a row; an error with "Try again" (502 `upstream` reads "The service didn't answer"); the offline banner of §8.8. A module that is
 gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says "Service switched off",
 and the tab leaves the bar with the account's next load.
+
+#### Tab pins
+
+Which module tabs sit in the person's own tab bar is the person's choice, kept on the hub so the web app and the
+iPhone app agree. A pin never set is off.
+
+- `GET /api/me/tabs` → `{"modules": [{"id": "notes", "name": "Hello notes", "pinned": false}]}`: the modules the viewer
+  sees among the family's services (visible to the account and switched on) that declare `tab`, sorted by id, each with
+  the viewer's own pin. An empty list is `{"modules": []}`.
+- `PUT /api/me/tabs/{module}` with `{"pinned": true}` (or `false`) → 204. A module the viewer does not see (hidden from
+  the account, switched off, gone) or one without `tab` is 404 `not_found`, the same answer for all; a body that is not a
+  JSON object with a boolean `pinned` is 400 `invalid`. Unknown fields are ignored.
+- `GET /api/account` gains `"pinned": <bool>` inside each module's `tab` object (the viewer's own pin; false when never
+  set), for every module that declares a tab, switched on or not, so a client that already reads the tabs from the
+  account payload needs no second request.
+- Discovery (`GET /.well-known/family-hub`) says `"tab_pins": true`. A client facing a hub without the key shows every
+  module tab, as before.
+
+Like the notification switches, these are `/api/me` routes: any session of the person (the browser's cookie or the
+app's `Authorization: Session`), the CSRF checks and the per-person write limit on the `PUT`. Pins are not audited. The
+pins of a module the family switches off stay and come back when it is switched on again; deleting the person, the
+account or the module (with its data) deletes them.
 
 ### 8.10 Notifications and calls — `/account/notifications`
 

@@ -118,7 +118,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
 service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
 
 ### Deployer runtime and sandbox

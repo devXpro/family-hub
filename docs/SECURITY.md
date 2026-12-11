@@ -698,7 +698,14 @@ label binds the ciphertext to the module, the account, the person, the field and
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
     manifest, never from an answer.
   - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
-    person's tab is stored by the hub.
+    person's tab content is stored by the hub (only the person's pins, next).
+  - *Pins.* `GET /api/me/tabs` and `PUT /api/me/tabs/{module}` `{"pinned": bool}` keep which tabs a person has in their
+    tab bar. They are `/api/me` routes like the notification switches: any session of the person (cookie or app header),
+    the CSRF checks and the per-person write limits on the `PUT`, a body of at most 2 KiB. The account and the person
+    are the session's, so a pin is the person's own and no parameter names another. A module that does not exist, is
+    hidden from the account, is switched off or has no tab is the same 404, so a family learns nothing of the modules
+    of others. A pin is a module id with the account and the person, nothing else; it is not audited, and the rows go
+    with the person, the account or the module's data.
 
 - **Pushes and calls** (CONTRACT.md "Notifications", PUSH.md). The hub pulls the outbox of every running module that
   declares `notify` and delivers its items to the people's phones and watches through the push relay.
