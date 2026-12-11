@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -108,30 +109,31 @@ setup_errors:
 
 func TestValidateSeal(t *testing.T) {
 	m := steppedManifest(t)
-	m.Setup[2].Seal = SealDevice
-	assert.Empty(t, Validate(m), "a field sealed to the device")
 	m.Setup[2].Seal = SealModule
 	assert.Empty(t, Validate(m), "the default, named")
 
-	m.Setup[2].Seal = "phone"
-	ps := Validate(m)
-	require.Len(t, ps, 1)
-	assert.Equal(t, "setup.seal", ps[0].Code)
-	assert.Equal(t, "setup[2].seal", ps[0].Field)
-
-	m = steppedManifest(t)
-	m.Setup[1].Seal = SealDevice
-	ps = Validate(m)
-	require.Len(t, ps, 1, "only a sealed field names where it is sealed")
-	assert.Equal(t, "setup.seal", ps[0].Code)
-	assert.Equal(t, "setup[1].seal", ps[0].Field)
+	for _, tt := range []struct {
+		name, seal string
+		field      int
+	}{
+		{"an unknown target", "phone", 2},
+		{"the device in a setup: only a form may", SealDevice, 2},
+		{"a target on a text field", SealModule, 1},
+	} {
+		m := steppedManifest(t)
+		m.Setup[tt.field].Seal = tt.seal
+		ps := Validate(m)
+		require.Len(t, ps, 1, tt.name)
+		assert.Equal(t, "setup.seal", ps[0].Code, tt.name)
+		assert.Equal(t, fmt.Sprintf("setup[%d].seal", tt.field), ps[0].Field, tt.name)
+	}
 }
 
 func TestParseSeal(t *testing.T) {
-	yaml := strings.Replace(validYAML, "    type: secret\n", "    type: sealed\n    seal: device\n", 1)
+	yaml := strings.Replace(validYAML, "    type: secret\n", "    type: sealed\n    seal: module\n", 1)
 	m, err := Parse([]byte(yaml))
 	require.NoError(t, err)
 	require.Len(t, m.Setup, 2)
-	assert.Equal(t, SealDevice, m.Setup[1].Seal)
+	assert.Equal(t, SealModule, m.Setup[1].Seal)
 	assert.Empty(t, Validate(m))
 }

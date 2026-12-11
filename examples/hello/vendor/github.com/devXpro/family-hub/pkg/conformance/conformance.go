@@ -663,7 +663,7 @@ func (r *runner) setup(ctx context.Context) {
 	if len(r.cfg.Manifest.SetupSteps) > 0 {
 		r.result("setup: step", r.checkStep(st, err))
 	}
-	if slices.ContainsFunc(r.cfg.Manifest.Setup, moduleSealed) {
+	if hasSealed(r.cfg.Manifest) {
 		r.result("setup: key", r.checkKey(st, err))
 	}
 
@@ -706,12 +706,6 @@ func usesSetupKeys(m contract.Manifest) bool {
 
 func hasSealed(m contract.Manifest) bool {
 	return slices.ContainsFunc(m.Setup, func(f contract.SetupField) bool { return f.Type == contract.FieldSealed })
-}
-
-// moduleSealed reports whether f is sealed to the module's key, which the setup state must then carry. A field sealed
-// to the person's device (contract.SealDevice) needs no key of the module.
-func moduleSealed(f contract.SetupField) bool {
-	return f.Type == contract.FieldSealed && f.Seal != contract.SealDevice
 }
 
 // manifestSetup checks the manifest's setup rules (contract.Validate, the problems of the setup keys): a person scope
@@ -760,7 +754,7 @@ func (r *runner) checkKey(st contract.SetupState, getErr error) error {
 	}
 	step := r.currentStep(st)
 	needed := slices.ContainsFunc(r.cfg.Manifest.Setup, func(f contract.SetupField) bool {
-		return moduleSealed(f) && f.Step == step
+		return f.Type == contract.FieldSealed && f.Step == step
 	})
 	switch {
 	case st.Key == nil && needed:

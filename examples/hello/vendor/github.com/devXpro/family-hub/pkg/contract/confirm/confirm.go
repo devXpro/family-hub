@@ -1,6 +1,6 @@
 // Package confirm implements the formats of confirmations (docs/CONTRACT.md, "Confirmations"; docs/PUSH.md,
-// "Device keys" and "Confirmations"): the phone's device keys, values sealed to the person's own device, the request
-// hash and the signed decision, the receiver's signed short-lived key, and the re-seal envelope.
+// "Device keys" and "Confirmations"): the phone's device keys, bundles sealed to the person's own device, the request
+// hash and the signed decision, the receiver's signed short-lived key, and the signed envelope.
 //
 // Every key is NIST P-256. A public key on the wire is base64url without padding of its uncompressed point (X9.63,
 // 65 bytes: 0x04 || X || Y), which CryptoKit gives as x963Representation. A signature is ECDSA P-256 with SHA-256 of
@@ -52,6 +52,7 @@ const (
 	LabelRequest     = "fh-confirm/v1"          // RequestHash
 	LabelDecision    = "fh-confirm-decision/v1" // Decision.Statement
 	LabelEnvelope    = "fh-envelope/v1"         // EnvelopeInfo
+	LabelEnvelopeSig = "fh-envelope-sig/v1"     // Envelope.Statement
 )
 
 // Errors of the package.
@@ -210,9 +211,11 @@ func (k DeviceKeys) Check(hub, device string) (sign, agree []byte, err error) {
 }
 
 // ReceiverKeyStatement is what a receiver's identity key signs to vouch for a short-lived key (ConfirmReceiver.KeySig):
-// the hub's public URL, the module id, the receiver id, the short-lived key's 65 bytes and its expiry (Unix seconds).
-func ReceiverKeyStatement(hub, module, receiver string, key []byte, exp int64) []byte {
-	return Tuple([]byte(LabelReceiverKey), []byte(hub), []byte(module), []byte(receiver), key, []byte(itoa(exp)))
+// the hub's public URL, the module id, the receiver id, the short-lived key's 65 bytes, its expiry (Unix seconds) and the
+// module's nonce for it ("" when none).
+func ReceiverKeyStatement(hub, module, receiver string, key []byte, exp int64, nonce string) []byte {
+	return Tuple([]byte(LabelReceiverKey), []byte(hub), []byte(module), []byte(receiver), key, []byte(itoa(exp)),
+		[]byte(nonce))
 }
 
 // CheckReceiverKey does what the phone does before it seals an envelope: the identity key and the short-lived key are
@@ -234,7 +237,7 @@ func CheckReceiverKey(hub, module string, r contract.ConfirmReceiver, now time.T
 	if err != nil {
 		return nil, nil, ErrSignature
 	}
-	if err := Verify(identity, ReceiverKeyStatement(hub, module, r.ID, key, r.KeyExp), sig); err != nil {
+	if err := Verify(identity, ReceiverKeyStatement(hub, module, r.ID, key, r.KeyExp, r.KeyNonce), sig); err != nil {
 		return nil, nil, err
 	}
 	return identity, key, nil

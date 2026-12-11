@@ -13,13 +13,13 @@ import (
 
 var (
 	reCode     = regexp.MustCompile(`^[A-Z0-9]{4,8}$`)
-	reName     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	reNonce    = regexp.MustCompile(`^[A-Za-z0-9._:-]{0,64}$`)
 	reReceiver = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 )
 
 // CheckItem reports the first rule of a confirmation (an OutboxItem of kind contract.NotifyConfirm) that it breaks,
 // beyond the rules every item follows (id, acc, person, kind declared, created_at): the texts are clean as written,
-// the code, requires and the expiry, and the shape of a re-seal request. The error names fields, never their values.
+// the code, requires and the expiry, and the shape of a bundle. The error names fields, never their values.
 // It does not verify the receiver's key signature: the phone does (CheckReceiverKey), and refuses a bad one.
 func CheckItem(it contract.OutboxItem) error {
 	if it.Kind != contract.NotifyConfirm {
@@ -56,84 +56,74 @@ func CheckItem(it contract.OutboxItem) error {
 		return fmt.Errorf("expires_at must be %d to %d seconds after created_at", contract.ConfirmLifeMin,
 			contract.ConfirmLifeMax)
 	}
-	if it.Reseal != nil {
+	if it.Bundle != nil {
 		if it.Requires != contract.RequiresDevice {
-			return fmt.Errorf("a re-seal request requires %q", contract.RequiresDevice)
+			return fmt.Errorf("a bundle requires %q", contract.RequiresDevice)
 		}
-		if err := checkReseal(*it.Reseal); err != nil {
+		if err := checkBundle(*it.Bundle); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ResealKID is the key id of the device key that every value of a re-seal request is sealed to (CheckItem made sure
-// there is one): the hub pushes the confirmation only to the device that holds it.
-func ResealKID(r contract.ConfirmReseal) string {
-	if len(r.Values) == 0 {
-		return ""
+func checkBundle(b contract.ConfirmBundle) error {
+	switch {
+	case !reKey.MatchString(b.Form):
+		return fmt.Errorf("bundle.form must match %s", reKey)
+	case !ValidBundle(b.Value):
+		return fmt.Errorf("bundle.value is not a bundle sealed to a device")
+	case len(b.Expect) > contract.ConfirmMaxExpect:
+		return fmt.Errorf("bundle.expect has more than %d entries", contract.ConfirmMaxExpect)
+	case (b.Receiver == nil) == (b.Show == 0):
+		return fmt.Errorf("a bundle has exactly one of receiver and show")
+	case b.Show < 0 || b.Show > contract.ConfirmMaxShow:
+		return fmt.Errorf("bundle.show must be 1 to %d seconds", contract.ConfirmMaxShow)
+	case b.Receiver == nil && b.Context != "":
+		return fmt.Errorf("bundle.context goes with a receiver only")
 	}
-	kid, _, err := ParseDeviceValue(r.Values[0].Value)
-	if err != nil {
-		return ""
-	}
-	return kid
-}
-
-func checkReseal(r contract.ConfirmReseal) error {
-	if len(r.Values) == 0 || len(r.Values) > contract.ConfirmMaxValues {
-		return fmt.Errorf("reseal.values must hold 1 to %d values", contract.ConfirmMaxValues)
-	}
-	names := make(map[string]bool, len(r.Values))
-	kid := ""
-	for i, v := range r.Values {
-		field := fmt.Sprintf("reseal.values[%d]", i)
-		switch {
-		case !reName.MatchString(v.Name):
-			return fmt.Errorf("%s.name must match %s", field, reName)
-		case names[v.Name]:
-			return fmt.Errorf("%s.name appears more than once", field)
-		case !ValidField(v.Field):
-			return fmt.Errorf("%s.field must be setup/<key> or form/<form>/<key>", field)
+	for k, v := range b.Expect {
+		if !reKey.MatchString(k) {
+			return fmt.Errorf("a key of bundle.expect does not match %s", reKey)
 		}
-		names[v.Name] = true
-		k, _, err := ParseDeviceValue(v.Value)
-		switch {
-		case err != nil:
-			return fmt.Errorf("%s.value is not a device-sealed value", field)
-		case kid != "" && k != kid:
-			return fmt.Errorf("%s.value is sealed to another device key than the first value", field)
+		if err := cleanText("bundle.expect."+k, v, 0, contract.ConfirmMaxExpectValue); err != nil ||
+			len(v) > contract.ConfirmMaxExpectValue {
+			return fmt.Errorf("bundle.expect.%s must be at most %d bytes of clean text", k, contract.ConfirmMaxExpectValue)
 		}
-		kid = k
 	}
-	if len(r.Context) > contract.ConfirmMaxContext || strings.IndexFunc(r.Context, func(c rune) bool {
+	if len(b.Context) > contract.ConfirmMaxContext || strings.IndexFunc(b.Context, func(c rune) bool {
 		return c < 0x20 || c > 0x7e
 	}) >= 0 {
-		return fmt.Errorf("reseal.context must be at most %d bytes of printable ASCII", contract.ConfirmMaxContext)
+		return fmt.Errorf("bundle.context must be at most %d bytes of printable ASCII", contract.ConfirmMaxContext)
 	}
-	rc := r.Receiver
-	if !reReceiver.MatchString(rc.ID) {
-		return fmt.Errorf("reseal.receiver.id must match %s", reReceiver)
+	if b.Receiver == nil {
+		return nil
 	}
-	if err := cleanText("reseal.receiver.name", rc.Name, 1, contract.ConfirmMaxReceiverName); err != nil {
+	rc := *b.Receiver
+	switch {
+	case !reReceiver.MatchString(rc.ID):
+		return fmt.Errorf("bundle.receiver.id must match %s", reReceiver)
+	case !reNonce.MatchString(rc.KeyNonce):
+		return fmt.Errorf("bundle.receiver.key_nonce must match %s", reNonce)
+	case rc.KeyExp <= 0:
+		return fmt.Errorf("bundle.receiver.key_exp is required")
+	}
+	if err := cleanText("bundle.receiver.name", rc.Name, 1, contract.ConfirmMaxReceiverName); err != nil {
 		return err
 	}
 	identity, err := DecodeKey(rc.Identity)
 	if err != nil {
-		return fmt.Errorf("reseal.receiver.identity is not a P-256 public key")
+		return fmt.Errorf("bundle.receiver.identity is not a P-256 public key")
 	}
 	key, err := DecodeKey(rc.Key)
 	if err != nil {
-		return fmt.Errorf("reseal.receiver.key is not a P-256 public key")
+		return fmt.Errorf("bundle.receiver.key is not a P-256 public key")
 	}
 	if string(identity) == string(key) {
-		return fmt.Errorf("reseal.receiver.key must differ from its identity")
-	}
-	if rc.KeyExp <= 0 {
-		return fmt.Errorf("reseal.receiver.key_exp is required")
+		return fmt.Errorf("bundle.receiver.key must differ from its identity")
 	}
 	if sig, err := Decode(rc.KeySig); err != nil || len(sig) != SigLen {
-		return fmt.Errorf("reseal.receiver.key_sig must be a 64-byte signature")
+		return fmt.Errorf("bundle.receiver.key_sig must be a 64-byte signature")
 	}
 	return nil
 }

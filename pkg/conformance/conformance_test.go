@@ -510,15 +510,6 @@ func TestRunWithSetupKeys(t *testing.T) {
 		})
 	}
 
-	t.Run("a field sealed to the device needs no module key", func(t *testing.T) {
-		dev := steppedManifest()
-		dev.Setup[1].Seal = contract.SealDevice
-		r := runWith(t, answering(contract.SetupState{Step: "login"}), dev)
-		assert.True(t, r.OK(), r.String())
-		assert.Len(t, r.Checks, 30)
-		assert.NotContains(t, r.String(), "setup: key")
-	})
-
 	weak := key
 	weak.Alg = "RSA-OAEP"
 	noPerson := steppedManifest()

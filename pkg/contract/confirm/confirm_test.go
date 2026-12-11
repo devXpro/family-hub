@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -86,46 +87,61 @@ func TestDeviceKeysCheck(t *testing.T) {
 	require.ErrorIs(t, err, ErrKey)
 }
 
-func TestDeviceValue(t *testing.T) {
+func testBundle() Bundle {
+	return Bundle{V: BundleVersion, Values: map[string]string{"password": "s3cret"},
+		Bound: map[string]string{"site": "https://example.com"}}
+}
+
+func TestBundle(t *testing.T) {
 	agree := newTestKey(t, "agree")
-	field := FormField("add", "password")
-	v, err := SealForDevice(agree.pub(), []byte("s3cret"), vHub, vModule, vAccount, vPerson, field)
+	v, err := SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(v, DevicePrefix+KID(agree.pub())+"."))
-	assert.True(t, ValidDeviceValue(v))
-	assert.True(t, ValidDeviceValue(""))
-	plain, err := OpenDeviceValue(agree.ecdh, v, vHub, vModule, vAccount, vPerson, field)
+	assert.True(t, ValidBundle(v))
+	assert.Equal(t, KID(agree.pub()), BundleKID(v))
+	b, err := OpenBundle(agree.ecdh, v, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
-	assert.Equal(t, "s3cret", string(plain))
+	assert.Equal(t, testBundle(), b)
+	assert.True(t, CheckExpect(b, map[string]string{"site": "https://example.com"}))
+	assert.True(t, CheckExpect(b, nil))
+	assert.False(t, CheckExpect(b, map[string]string{"site": "https://example.org"}))
+	assert.False(t, CheckExpect(b, map[string]string{"alias": ""}), "a key the bundle does not bind")
 
-	// Padding hides the length: a value of 1 and of 64 bytes seal to the same size.
-	short, err := SealForDevice(agree.pub(), []byte("x"), vHub, vModule, vAccount, vPerson, field)
+	// Padding hides the length: a short and a longer password seal to the same size.
+	long := testBundle()
+	long.Values["password"] = strings.Repeat("y", 100)
+	lv, err := SealBundle(agree.pub(), long, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
-	long, err := SealForDevice(agree.pub(), []byte(strings.Repeat("y", DevicePad)), vHub, vModule, vAccount, vPerson, field)
-	require.NoError(t, err)
-	assert.Len(t, short, len(long))
+	assert.Len(t, lv, len(v))
 
-	longest, err := SealForDevice(agree.pub(), []byte(strings.Repeat("é", DeviceMaxPlain/2)), vHub, vModule,
-		vAccount, vPerson, field)
+	full := Bundle{V: BundleVersion, Values: map[string]string{"a": strings.Repeat("é", 1000)}}
+	fv, err := SealBundle(agree.pub(), full, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
-	assert.LessOrEqual(t, len(longest), DeviceMaxValueLen)
-	assert.True(t, ValidDeviceValue(longest))
+	assert.LessOrEqual(t, len(fv), DeviceMaxValueLen)
+	assert.True(t, ValidBundle(fv))
 
-	for name, plain := range map[string][]byte{
-		"empty": nil, "too long": []byte(strings.Repeat("z", DeviceMaxPlain+1)), "a NUL": []byte("a\x00b"),
+	for name, b := range map[string]Bundle{
+		"no values":   {V: BundleVersion, Bound: map[string]string{"site": "x"}},
+		"version":     {V: 2, Values: map[string]string{"a": "b"}},
+		"a bad key":   {V: BundleVersion, Values: map[string]string{"A": "b"}},
+		"a NUL":       {V: BundleVersion, Values: map[string]string{"a": "b\x00"}},
+		"not UTF-8":   {V: BundleVersion, Values: map[string]string{"a": "\xff"}},
+		"too large":   {V: BundleVersion, Values: map[string]string{"a": strings.Repeat("z", BundleMaxPlain)}},
+		"a bound key": {V: BundleVersion, Values: map[string]string{"a": "b"}, Bound: map[string]string{"-": "x"}},
 	} {
-		_, err := SealForDevice(agree.pub(), plain, vHub, vModule, vAccount, vPerson, field)
+		_, err := SealBundle(agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
 		require.ErrorIs(t, err, ErrFormat, name)
 	}
-	_, err = SealForDevice(agree.pub(), []byte("x"), vHub, vModule, vAccount, vPerson, "password")
-	require.ErrorIs(t, err, ErrFormat, "a field of no known form")
+	_, err = SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, "Add")
+	require.ErrorIs(t, err, ErrFormat, "a form id of no known form")
 
-	// A plaintext, a module-sealed value and damaged values are no device-sealed values.
+	// A plaintext, a module-sealed value and damaged values are no bundles.
 	mod, err := sealed.NewKeyPair()
 	require.NoError(t, err)
 	modValue, err := sealed.Seal(mod.Public(), []byte("s3cret"), vModule, vAccount, vPerson, "password")
 	require.NoError(t, err)
 	for name, s := range map[string]string{
+		"empty":         "",
 		"plaintext":     "s3cret",
 		"module-sealed": modValue,
 		"short kid":     DevicePrefix + "abc." + strings.SplitN(v, ".", 4)[3],
@@ -133,105 +149,111 @@ func TestDeviceValue(t *testing.T) {
 		"cut":           v[:len(v)-4],
 		"too long":      v + strings.Repeat("A", DeviceMaxValueLen),
 	} {
-		assert.False(t, ValidDeviceValue(s), name)
+		assert.False(t, ValidBundle(s), name)
+		assert.Empty(t, BundleKID(s), name)
 	}
-	assert.False(t, sealed.Valid(v), "the module's sealed form refuses a device-sealed value")
+	assert.False(t, sealed.Valid(v), "the module's sealed form refuses a bundle")
+}
+
+func signedReceiver(t *testing.T, exp int64, nonce string) contract.ConfirmReceiver {
+	t.Helper()
+	identity, key := newTestKey(t, "id"), newTestKey(t, "key")
+	sig, err := Sign(identity.ecdsa, ReceiverKeyStatement(vHub, vModule, vReceive, key.pub(), exp, nonce))
+	require.NoError(t, err)
+	return contract.ConfirmReceiver{ID: vReceive, Name: "Mac", Identity: Encode(identity.pub()),
+		Key: Encode(key.pub()), KeyExp: exp, KeyNonce: nonce, KeySig: Encode(sig)}
 }
 
 func TestReceiverKey(t *testing.T) {
-	identity, key := newTestKey(t, "id"), newTestKey(t, "key")
 	now := time.Unix(vNow, 0)
-	mk := func(exp int64) contract.ConfirmReceiver {
-		sig, err := Sign(identity.ecdsa, ReceiverKeyStatement(vHub, vModule, vReceive, key.pub(), exp))
-		require.NoError(t, err)
-		return contract.ConfirmReceiver{ID: vReceive, Name: "Mac", Identity: Encode(identity.pub()),
-			Key: Encode(key.pub()), KeyExp: exp, KeySig: Encode(sig)}
-	}
-	r := mk(vNow + 60)
+	r := signedReceiver(t, vNow+60, "lr_1")
 	gotID, gotKey, err := CheckReceiverKey(vHub, vModule, r, now)
 	require.NoError(t, err)
-	assert.Equal(t, identity.pub(), gotID)
-	assert.Equal(t, key.pub(), gotKey)
+	assert.Equal(t, newTestKey(t, "id").pub(), gotID)
+	assert.Equal(t, newTestKey(t, "key").pub(), gotKey)
+	_, _, err = CheckReceiverKey(vHub, vModule, signedReceiver(t, vNow+60, ""), now)
+	require.NoError(t, err, "no nonce")
 
-	_, _, err = CheckReceiverKey(vHub, vModule, mk(vNow), now)
+	_, _, err = CheckReceiverKey(vHub, vModule, signedReceiver(t, vNow, ""), now)
 	require.ErrorIs(t, err, ErrKey, "expired")
-	_, _, err = CheckReceiverKey(vHub, vModule, mk(vNow+int64(MaxReceiverKeyLife/time.Second)+1), now)
+	_, _, err = CheckReceiverKey(vHub, vModule, signedReceiver(t, vNow+int64(MaxReceiverKeyLife/time.Second)+1, ""), now)
 	require.ErrorIs(t, err, ErrKey, "too long-lived")
-	other := r
-	other.ID = "rcv_other"
-	_, _, err = CheckReceiverKey(vHub, vModule, other, now)
-	require.ErrorIs(t, err, ErrSignature, "bound to the receiver id")
-	later := r
-	later.KeyExp++
-	_, _, err = CheckReceiverKey(vHub, vModule, later, now)
-	require.ErrorIs(t, err, ErrSignature, "bound to the expiry")
+	for name, f := range map[string]func(*contract.ConfirmReceiver){
+		"the receiver id": func(r *contract.ConfirmReceiver) { r.ID = "rcv_other" },
+		"the expiry":      func(r *contract.ConfirmReceiver) { r.KeyExp++ },
+		"the nonce":       func(r *contract.ConfirmReceiver) { r.KeyNonce = "lr_2" },
+	} {
+		changed := r
+		f(&changed)
+		_, _, err = CheckReceiverKey(vHub, vModule, changed, now)
+		require.ErrorIs(t, err, ErrSignature, "bound to %s", name)
+	}
 }
 
 func TestEnvelope(t *testing.T) {
-	key := newTestKey(t, "rk")
+	sign, key := newTestKey(t, "sign"), newTestKey(t, "rk")
 	e := Envelope{V: EnvelopeVersion, Confirm: "c1", Request: "r", Context: "ctx",
-		Values: map[string]string{"password": "<&>\"é"}, ApprovedAt: 1}
-	v, err := SealEnvelope(key.pub(), e, vHub, vModule, vReceive)
+		Values: map[string]string{"password": "<&>\"é"}, Bound: map[string]string{"site": "https://example.com"},
+		ApprovedAt: 1}
+	v, err := SealEnvelope(sign.ecdsa, key.pub(), e, vHub, vModule, vReceive)
 	require.NoError(t, err)
 	got, err := OpenEnvelope(key.ecdh, v, vHub, vModule, vReceive, "c1")
 	require.NoError(t, err)
+	assert.Equal(t, Encode(sign.pub()), got.DevicePub)
+	got.DevicePub, got.Sig = "", ""
 	assert.Equal(t, e, got)
 	_, err = OpenEnvelope(newTestKey(t, "other").ecdh, v, vHub, vModule, vReceive, "c1")
 	require.ErrorIs(t, err, ErrUnknownKey)
 	_, err = OpenEnvelope(key.ecdh, "fhenv.v1.x", vHub, vModule, vReceive, "c1")
 	require.ErrorIs(t, err, ErrFormat)
 
+	// An envelope sealed to the receiver's public key by someone without the device key: its signature fails.
+	forged := e
+	forged.DevicePub, forged.Sig = Encode(sign.pub()), Encode(make([]byte, SigLen))
+	plain, err := json.Marshal(forged)
+	require.NoError(t, err)
+	ct, err := sealTo(key.pub(), EnvelopeInfo(vHub, vModule, vReceive, KID(key.pub()), "c1"), pad(plain, EnvelopePad))
+	require.NoError(t, err)
+	_, err = OpenEnvelope(key.ecdh, EnvelopePrefix+KID(key.pub())+"."+Encode(ct), vHub, vModule, vReceive, "c1")
+	require.ErrorIs(t, err, ErrSignature)
+
 	big := e
 	big.Values = map[string]string{"a": strings.Repeat("a", EnvelopeMaxPlain)}
-	_, err = SealEnvelope(key.pub(), big, vHub, vModule, vReceive)
-	require.ErrorIs(t, err, ErrFormat)
+	_, err = SealEnvelope(sign.ecdsa, key.pub(), big, vHub, vModule, vReceive)
+	require.ErrorIs(t, err, ErrFormat, "too_large")
 
-	// The largest envelope a re-seal request can make fits EnvelopeMaxLen.
+	// The largest envelope fits EnvelopeMaxLen.
 	full := e
 	full.Context = strings.Repeat("c", contract.ConfirmMaxContext)
-	full.Values = map[string]string{}
-	for _, n := range []string{"a", "b", "c", "d"} {
-		full.Values[n] = strings.Repeat("é", DeviceMaxPlain/2)
-	}
+	full.Values = map[string]string{"a": strings.Repeat("x", 2400)}
 	full.Request = Encode(make([]byte, HashLen))
-	v, err = SealEnvelope(key.pub(), full, vHub, vModule, vReceive)
+	v, err = SealEnvelope(sign.ecdsa, key.pub(), full, vHub, vModule, vReceive)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(v), EnvelopeMaxLen)
 }
 
-// item is a valid confirmation with a re-seal request, sealed to agree and for the receiver keys of r.
+// item is a valid confirmation with a bundle for the receiver r, sealed to agree.
 func item(t *testing.T, agree testKey, r contract.ConfirmReceiver) contract.OutboxItem {
 	t.Helper()
-	value, err := SealForDevice(agree.pub(), []byte("pw"), vHub, vModule, vAccount, vPerson, FormField("add", "password"))
+	value, err := SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	return contract.OutboxItem{ID: "c1", Account: vAccount, Person: vPerson, Kind: contract.NotifyConfirm,
-		Title: "Log in", Lines: []string{"example.com"}, Code: "AB12", Requires: contract.RequiresDevice,
+		Title: "Log in", Lines: []string{"example.com"}, Code: "4821", Requires: contract.RequiresDevice,
 		CreatedAt: "2027-01-15T08:00:00Z", ExpiresAt: "2027-01-15T08:05:00Z",
-		Reseal: &contract.ConfirmReseal{Values: []contract.ConfirmValue{
-			{Name: "password", Field: FormField("add", "password"), Value: value}}, Context: "x", Receiver: r}}
-}
-
-func receiver(t *testing.T) contract.ConfirmReceiver {
-	t.Helper()
-	identity, key := newTestKey(t, "id"), newTestKey(t, "key")
-	sig, err := Sign(identity.ecdsa, ReceiverKeyStatement(vHub, vModule, vReceive, key.pub(), vNow+60))
-	require.NoError(t, err)
-	return contract.ConfirmReceiver{ID: vReceive, Name: "Mac", Identity: Encode(identity.pub()),
-		Key: Encode(key.pub()), KeyExp: vNow + 60, KeySig: Encode(sig)}
+		Bundle: &contract.ConfirmBundle{Form: vForm, Value: value, Expect: map[string]string{"site": "https://example.com"},
+			Receiver: &r, Context: "x"}}
 }
 
 func TestCheckItem(t *testing.T) {
 	agree := newTestKey(t, "agree")
-	ok := item(t, agree, receiver(t))
+	ok := item(t, agree, signedReceiver(t, vNow+60, "n"))
 	require.NoError(t, CheckItem(ok))
-	assert.Equal(t, KID(agree.pub()), ResealKID(*ok.Reseal))
 	plain := ok
-	plain.Reseal, plain.Requires = nil, contract.RequiresAny
+	plain.Bundle, plain.Requires = nil, contract.RequiresAny
 	require.NoError(t, CheckItem(plain))
-
-	other := newTestKey(t, "other agree")
-	otherValue, err := SealForDevice(other.pub(), []byte("x"), vHub, vModule, vAccount, vPerson, SetupField("pin"))
-	require.NoError(t, err)
+	show := ok
+	show.Bundle = &contract.ConfirmBundle{Form: vForm, Value: ok.Bundle.Value, Show: contract.ConfirmMaxShow}
+	require.NoError(t, CheckItem(show))
 
 	for name, f := range map[string]func(*contract.OutboxItem){
 		"kind":                 func(it *contract.OutboxItem) { it.Kind = contract.NotifyAlert },
@@ -246,42 +268,54 @@ func TestCheckItem(t *testing.T) {
 		"urgent":               func(it *contract.OutboxItem) { it.Urgent = true },
 		"a url":                func(it *contract.OutboxItem) { it.URL = "https://example.com" },
 		"lower-case code":      func(it *contract.OutboxItem) { it.Code = "ab12" },
-		"short code":           func(it *contract.OutboxItem) { it.Code = "AB1" },
+		"short code":           func(it *contract.OutboxItem) { it.Code = "123" },
 		"no requires":          func(it *contract.OutboxItem) { it.Requires = "" },
 		"no expiry":            func(it *contract.OutboxItem) { it.ExpiresAt = "" },
 		"too short":            func(it *contract.OutboxItem) { it.ExpiresAt = "2027-01-15T08:00:29Z" },
 		"too long":             func(it *contract.OutboxItem) { it.ExpiresAt = "2027-01-15T08:15:01Z" },
-		"re-seal for any":      func(it *contract.OutboxItem) { it.Requires = contract.RequiresAny },
-		"no values":            func(it *contract.OutboxItem) { it.Reseal.Values = nil },
-		"bad value name":       func(it *contract.OutboxItem) { it.Reseal.Values[0].Name = "Pass" },
-		"bad value field":      func(it *contract.OutboxItem) { it.Reseal.Values[0].Field = "password" },
-		"plaintext value":      func(it *contract.OutboxItem) { it.Reseal.Values[0].Value = "pw" },
-		"duplicate name": func(it *contract.OutboxItem) {
-			it.Reseal.Values = append(it.Reseal.Values, it.Reseal.Values[0])
+		"bundle for any":       func(it *contract.OutboxItem) { it.Requires = contract.RequiresAny },
+		"bad form":             func(it *contract.OutboxItem) { it.Bundle.Form = "Add" },
+		"plaintext bundle":     func(it *contract.OutboxItem) { it.Bundle.Value = "pw" },
+		"bad expect key":       func(it *contract.OutboxItem) { it.Bundle.Expect = map[string]string{"Site": "x"} },
+		"expect with a newline": func(it *contract.OutboxItem) {
+			it.Bundle.Expect = map[string]string{"site": "a\nb"}
 		},
-		"two device keys": func(it *contract.OutboxItem) {
-			it.Reseal.Values = append(it.Reseal.Values, contract.ConfirmValue{Name: "pin", Field: SetupField("pin"),
-				Value: otherValue})
+		"long expect": func(it *contract.OutboxItem) {
+			it.Bundle.Expect = map[string]string{"site": strings.Repeat("é", contract.ConfirmMaxExpectValue/2+1)}
 		},
-		"long context":       func(it *contract.OutboxItem) { it.Reseal.Context = strings.Repeat("c", contract.ConfirmMaxContext+1) },
-		"context not ASCII":  func(it *contract.OutboxItem) { it.Reseal.Context = "é" },
-		"context newline":    func(it *contract.OutboxItem) { it.Reseal.Context = "a\nb" },
-		"receiver id":        func(it *contract.OutboxItem) { it.Reseal.Receiver.ID = "a b" },
-		"receiver name":      func(it *contract.OutboxItem) { it.Reseal.Receiver.Name = "" },
-		"receiver identity":  func(it *contract.OutboxItem) { it.Reseal.Receiver.Identity = "x" },
-		"receiver key":       func(it *contract.OutboxItem) { it.Reseal.Receiver.Key = it.Reseal.Receiver.Identity },
-		"receiver key_exp":   func(it *contract.OutboxItem) { it.Reseal.Receiver.KeyExp = 0 },
-		"receiver short sig": func(it *contract.OutboxItem) { it.Reseal.Receiver.KeySig = Encode(make([]byte, 63)) },
+		"too many expects": func(it *contract.OutboxItem) {
+			it.Bundle.Expect = map[string]string{}
+			for i := range contract.ConfirmMaxExpect + 1 {
+				it.Bundle.Expect[string(rune('a'+i))] = "x"
+			}
+		},
+		"receiver and show": func(it *contract.OutboxItem) { it.Bundle.Show = 5 },
+		"neither":           func(it *contract.OutboxItem) { it.Bundle.Receiver = nil; it.Bundle.Context = "" },
+		"long show": func(it *contract.OutboxItem) {
+			it.Bundle.Receiver, it.Bundle.Context, it.Bundle.Show = nil, "", contract.ConfirmMaxShow+1
+		},
+		"context with show": func(it *contract.OutboxItem) { it.Bundle.Receiver, it.Bundle.Show = nil, 5 },
+		"long context":      func(it *contract.OutboxItem) { it.Bundle.Context = strings.Repeat("c", contract.ConfirmMaxContext+1) },
+		"context not ASCII": func(it *contract.OutboxItem) { it.Bundle.Context = "é" },
+		"context newline":   func(it *contract.OutboxItem) { it.Bundle.Context = "a\nb" },
+		"receiver id":       func(it *contract.OutboxItem) { it.Bundle.Receiver.ID = "a b" },
+		"receiver nonce":    func(it *contract.OutboxItem) { it.Bundle.Receiver.KeyNonce = "a b" },
+		"receiver name":     func(it *contract.OutboxItem) { it.Bundle.Receiver.Name = "" },
+		"receiver identity": func(it *contract.OutboxItem) { it.Bundle.Receiver.Identity = "x" },
+		"receiver key":      func(it *contract.OutboxItem) { it.Bundle.Receiver.Key = it.Bundle.Receiver.Identity },
+		"receiver key_exp":  func(it *contract.OutboxItem) { it.Bundle.Receiver.KeyExp = 0 },
+		"receiver short sig": func(it *contract.OutboxItem) {
+			it.Bundle.Receiver.KeySig = Encode(make([]byte, 63))
+		},
 	} {
-		it := item(t, agree, receiver(t))
+		it := item(t, agree, signedReceiver(t, vNow+60, "n"))
 		f(&it)
 		assert.Error(t, CheckItem(it), name)
 	}
-	assert.Empty(t, ResealKID(contract.ConfirmReseal{}))
 }
 
 func TestCheckItemErrorsNameNoValues(t *testing.T) {
-	it := item(t, newTestKey(t, "agree"), receiver(t))
+	it := item(t, newTestKey(t, "agree"), signedReceiver(t, vNow+60, ""))
 	it.Title = "secret-marker\u202e"
 	err := CheckItem(it)
 	require.Error(t, err)
@@ -290,40 +324,47 @@ func TestCheckItemErrorsNameNoValues(t *testing.T) {
 
 func TestVerifyAnswer(t *testing.T) {
 	sign, agree, rkey := newTestKey(t, "sign"), newTestKey(t, "agree"), newTestKey(t, "key")
-	it := item(t, agree, receiver(t))
+	it := item(t, agree, signedReceiver(t, vNow+60, ""))
 	hash := RequestHash(vHub, vModule, it)
-	env, err := SealEnvelope(rkey.pub(), Envelope{V: 1, Confirm: it.ID, Request: Encode(hash)}, vHub, vModule, vReceive)
+	env, err := SealEnvelope(sign.ecdsa, rkey.pub(), Envelope{V: 1, Confirm: it.ID, Request: Encode(hash)}, vHub,
+		vModule, vReceive)
 	require.NoError(t, err)
-	answer := func(state, envelope string) contract.NotifyResult {
-		d := Decision{Request: hash, Decision: state, DeviceKey: KID(sign.pub()), DecidedAt: 7, Envelope: envelope}
+	answer := func(item contract.OutboxItem, state, envelope string) contract.NotifyResult {
+		h := RequestHash(vHub, vModule, item)
+		d := Decision{Request: h, Decision: state, DeviceKey: KID(sign.pub()), DecidedAt: 7, Envelope: envelope}
 		sig, err := Sign(sign.ecdsa, d.Statement())
 		require.NoError(t, err)
-		return contract.NotifyResult{ID: it.ID, State: state, Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice,
-			DecidedAt: 7, DeviceKey: KID(sign.pub()), DevicePub: Encode(sign.pub()), Request: Encode(hash),
+		return contract.NotifyResult{ID: item.ID, State: state, Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice,
+			DecidedAt: 7, DeviceKey: KID(sign.pub()), DevicePub: Encode(sign.pub()), Request: Encode(h),
 			Sig: Encode(sig), Envelope: envelope}}
 	}
-	require.NoError(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultApproved, env)))
-	require.NoError(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultDenied, "")))
+	require.NoError(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultApproved, env)))
+	require.NoError(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultDenied, "")))
+	show := it
+	show.Bundle = &contract.ConfirmBundle{Form: vForm, Value: it.Bundle.Value, Show: 10}
+	require.NoError(t, VerifyAnswer(vHub, vModule, show, answer(show, contract.ResultApproved, "")), "show: no envelope")
+	assert.Error(t, VerifyAnswer(vHub, vModule, show, answer(show, contract.ResultApproved, env)), "show: an envelope")
 
-	assert.Error(t, VerifyAnswer(vHub, "notes", it, answer(contract.ResultApproved, env)), "another module")
-	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultApproved, "")), "no envelope")
-	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultDenied, env)), "an envelope on a denial")
-	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultExpired, "")), "no decision")
-	wrongKey, err := SealEnvelope(newTestKey(t, "x").pub(), Envelope{V: 1, Confirm: it.ID}, vHub, vModule, vReceive)
+	assert.Error(t, VerifyAnswer(vHub, "notes", it, answer(it, contract.ResultApproved, env)), "another module")
+	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultApproved, "")), "no envelope")
+	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultDenied, env)), "an envelope on a denial")
+	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultExpired, "")), "no decision")
+	wrongKey, err := SealEnvelope(sign.ecdsa, newTestKey(t, "x").pub(), Envelope{V: 1, Confirm: it.ID}, vHub, vModule,
+		vReceive)
 	require.NoError(t, err)
-	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(contract.ResultApproved, wrongKey)), "another receiver key")
+	assert.Error(t, VerifyAnswer(vHub, vModule, it, answer(it, contract.ResultApproved, wrongKey)), "another receiver key")
 
 	changed := it
 	changed.Lines = []string{"another site"}
-	assert.Error(t, VerifyAnswer(vHub, vModule, changed, answer(contract.ResultApproved, env)), "another text")
+	assert.Error(t, VerifyAnswer(vHub, vModule, changed, answer(it, contract.ResultApproved, env)), "another text")
 
-	r := answer(contract.ResultApproved, env)
+	r := answer(it, contract.ResultApproved, env)
 	r.Confirm.DevicePub = Encode(newTestKey(t, "y").pub())
 	assert.Error(t, VerifyAnswer(vHub, vModule, it, r), "device_key is not device_pub's")
-	r = answer(contract.ResultApproved, env)
+	r = answer(it, contract.ResultApproved, env)
 	r.Confirm.Via = contract.ViaPasskey
 	assert.Error(t, VerifyAnswer(vHub, vModule, it, r), "not a device's")
-	r = answer(contract.ResultApproved, env)
+	r = answer(it, contract.ResultApproved, env)
 	r.Confirm = nil
 	assert.Error(t, VerifyAnswer(vHub, vModule, it, r))
 }

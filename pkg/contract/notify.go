@@ -89,8 +89,8 @@ type OutboxItem struct {
 	Code string `json:"code,omitempty"`
 	// Requires is RequiresDevice or RequiresAny. Required.
 	Requires string `json:"requires,omitempty"`
-	// Reseal is the optional re-seal request; it needs RequiresDevice.
-	Reseal *ConfirmReseal `json:"reseal,omitempty"`
+	// Bundle is optional: a bundle sealed to the person's device to open after the approval; it needs RequiresDevice.
+	Bundle *ConfirmBundle `json:"bundle,omitempty"`
 }
 
 // Outbox is the answer of GET /hub/v1/outbox: the items the hub has not acknowledged yet, oldest first, at most
@@ -132,7 +132,7 @@ const (
 type NotifyResult struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"` // with ResultRefused, and a confirmation's ResultFailed or ResultNoDevices
+	Reason string `json:"reason,omitempty"` // with ResultRefused, and a confirmation's ResultDenied, ResultFailed and ResultNoDevices
 	// Device is the kind of device a call was answered or declined on, "iPhone" or "Apple Watch"; never its owner's
 	// name for it.
 	Device string `json:"device,omitempty"`

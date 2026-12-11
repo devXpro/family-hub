@@ -1,11 +1,12 @@
 package confirm
 
 // docs/snippets/confirm-vector.json holds the vectors of confirmations for the iPhone app's tests (and any other
-// client): throwaway keys from fixed seeds, the tuples, key ids and fingerprints, values sealed to the device, a
-// receiver's signed key, a confirmation item and its request hash, an envelope, a signed decision with its result,
-// and refusals that must fail. TestVector checks that the file's deterministic parts are exactly what this package
-// computes, that every ciphertext opens and every signature verifies, and that every refusal fails. To write it again
-// (the randomness is seeded, so the same Go release writes the same bytes):
+// client): throwaway keys from fixed seeds, a tuple, key ids and fingerprints, the device keys' proof, a bundle sealed
+// to the device, a receiver's signed key, two confirmation items (a bundle for a receiver, a bundle to show) with
+// their request tuples and hashes, a signed envelope, signed decisions with their results, and refusals that must
+// fail. TestVector checks that the file's deterministic parts are exactly what this package computes, that every
+// ciphertext opens and every signature verifies, and that every refusal fails. To write it again (the randomness is
+// seeded, so the same Go release writes the same bytes):
 // go test ./pkg/contract/confirm -run TestVector -update
 
 import (
@@ -38,6 +39,7 @@ const (
 	vAccount = "acc_abcdefgh234567ab"
 	vPerson  = "per_bcdefgh234567abc"
 	vDevice  = "dAlice-iPhone-000001"
+	vForm    = "add"
 	vNow     = int64(1800000000) // 2027-01-15T08:00:00Z, the "now" of every check
 	vReceive = "rcv_mac_1"
 )
@@ -83,12 +85,11 @@ type vDeviceKeys struct {
 	Keys      DeviceKeys `json:"keys"`
 }
 
-type vDeviceValue struct {
-	Name    string `json:"name"`
+type vBundle struct {
 	Account string `json:"acc"`
 	Person  string `json:"person"`
-	Field   string `json:"field"`
-	Plain   string `json:"plain"`
+	Form    string `json:"form"`
+	Plain   Bundle `json:"plain"`
 	Info    string `json:"info"` // base64url
 	Value   string `json:"value"`
 }
@@ -98,10 +99,17 @@ type vReceiverKey struct {
 	Statement string                   `json:"statement"` // base64url
 }
 
+type vItem struct {
+	Item         contract.OutboxItem `json:"item"`
+	RequestTuple string              `json:"request_tuple"` // base64url
+	RequestHash  string              `json:"request_hash"`
+}
+
 type vEnvelope struct {
-	Info  string   `json:"info"` // base64url
-	Plain Envelope `json:"plain"`
-	Value string   `json:"value"`
+	Info      string   `json:"info"`      // base64url
+	Statement string   `json:"statement"` // base64url: what plain.sig signs
+	Plain     Envelope `json:"plain"`
+	Value     string   `json:"value"`
 }
 
 type vDecision struct {
@@ -109,14 +117,14 @@ type vDecision struct {
 	Result    contract.NotifyResult `json:"result"`
 }
 
-// vBinding is a refusal: the binding to use instead of the right one, and what must fail.
+// vBinding is a refusal: the binding to use instead of the right one; opening must fail.
 type vBinding struct {
 	Name    string `json:"name"`
 	Hub     string `json:"hub,omitempty"`
 	Module  string `json:"module,omitempty"`
 	Account string `json:"acc,omitempty"`
 	Person  string `json:"person,omitempty"`
-	Field   string `json:"field,omitempty"`
+	Form    string `json:"form,omitempty"`
 	Recv    string `json:"receiver,omitempty"`
 	Confirm string `json:"confirm,omitempty"`
 }
@@ -130,16 +138,17 @@ type vector struct {
 	Keys             map[string]vKey         `json:"keys"`
 	Tuple            vTuple                  `json:"tuple"`
 	DeviceKeys       vDeviceKeys             `json:"device_keys"`
-	DeviceValues     []vDeviceValue          `json:"device_values"`
+	Bundle           vBundle                 `json:"bundle"`
 	ReceiverKey      vReceiverKey            `json:"receiver_key"`
-	Item             contract.OutboxItem     `json:"item"`
-	RequestTuple     string                  `json:"request_tuple"` // base64url of the Tuple RequestHash hashes
-	RequestHash      string                  `json:"request_hash"`
+	Login            vItem                   `json:"login"`
+	Show             vItem                   `json:"show"`
 	Envelope         vEnvelope               `json:"envelope"`
-	Decision         vDecision               `json:"decision"`
-	Denial           vDecision               `json:"denial"`
-	ValueRefusals    []vBinding              `json:"device_value_refusals"`
-	EnvRefusals      []vBinding              `json:"envelope_refusals"`
+	Approval         vDecision               `json:"approval"`
+	ShowApproval     vDecision               `json:"show_approval"`
+	Mismatch         vDecision               `json:"mismatch"`
+	ExpectRefusals   []map[string]string     `json:"expect_refusals"`
+	BundleRefusals   []vBinding              `json:"bundle_refusals"`
+	EnvelopeRefusals []vBinding              `json:"envelope_refusals"`
 	DecisionRefusals []contract.NotifyResult `json:"decision_refusals"`
 }
 
@@ -150,17 +159,9 @@ func keysOf(t *testing.T) vectorKeys {
 		identity: newTestKey(t, "receiver identity"), rkey: newTestKey(t, "receiver short-lived key")}
 }
 
-// requestTuple is the Tuple RequestHash hashes (the same fields), for a client to compare byte by byte.
-func requestTuple(it contract.OutboxItem) []byte {
-	f := []string{LabelRequest, vHub, vModule, it.Account, it.Person, it.ID, it.Title, itoa(int64(len(it.Lines)))}
-	f = append(f, it.Lines...)
-	f = append(f, it.Code, it.Requires, it.CreatedAt, it.ExpiresAt, "1", itoa(int64(len(it.Reseal.Values))))
-	for _, v := range it.Reseal.Values {
-		f = append(f, v.Name, v.Field, v.Value)
-	}
-	r := it.Reseal.Receiver
-	f = append(f, it.Reseal.Context, r.ID, r.Name, r.Identity, r.Key, itoa(r.KeyExp), r.KeySig)
-	return strs(f...)
+func itemOut(it contract.OutboxItem) vItem {
+	return vItem{Item: it, RequestTuple: Encode(RequestTuple(vHub, vModule, it)),
+		RequestHash: Encode(RequestHash(vHub, vModule, it))}
 }
 
 // makeVector makes the content of docs/snippets/confirm-vector.json.
@@ -186,81 +187,84 @@ func makeVector(t *testing.T) []byte {
 	v.DeviceKeys = vDeviceKeys{Device: vDevice, Statement: Encode(st),
 		Keys: DeviceKeys{Sign: Encode(k.sign.pub()), Agree: Encode(k.agree.pub()), Proof: Encode(proof)}}
 
-	for _, dv := range []struct{ name, field, plain string }{
-		{"login", FormField("add", "login"), "alice@example.com"},
-		{"password", FormField("add", "password"), "pässwörd Ω 🔑 correct horse battery staple"},
-		{"pin", SetupField("door_pin"), "2468"},
-	} {
-		value, err := SealForDevice(k.agree.pub(), []byte(dv.plain), vHub, vModule, vAccount, vPerson, dv.field)
-		require.NoError(t, err)
-		v.DeviceValues = append(v.DeviceValues, vDeviceValue{Name: dv.name, Account: vAccount, Person: vPerson,
-			Field: dv.field, Plain: dv.plain, Value: value,
-			Info: Encode(DeviceInfo(vHub, vModule, vAccount, vPerson, dv.field, KID(k.agree.pub())))})
-	}
+	plain := Bundle{V: BundleVersion,
+		Values: map[string]string{"login": "alice@example.com", "password": "pässwörd Ω 🔑 correct horse battery staple"}, //nolint:gosec // G101: a made-up test value
+		Bound:  map[string]string{"site": "https://login.example.com", "alias": "example.com"}}
+	value, err := SealBundle(k.agree.pub(), plain, vHub, vModule, vAccount, vPerson, vForm)
+	require.NoError(t, err)
+	v.Bundle = vBundle{Account: vAccount, Person: vPerson, Form: vForm, Plain: plain, Value: value,
+		Info: Encode(DeviceInfo(vHub, vModule, vAccount, vPerson, vForm, KID(k.agree.pub())))}
 
-	exp := vNow + 600
-	rst := ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), exp)
+	exp, nonce := vNow+300, "lr_7"
+	rst := ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), exp, nonce)
 	rsig, err := Sign(k.identity.ecdsa, rst)
 	require.NoError(t, err)
 	recv := contract.ConfirmReceiver{ID: vReceive, Name: "Mac (Paseo)", Identity: Encode(k.identity.pub()),
-		Key: Encode(k.rkey.pub()), KeyExp: exp, KeySig: Encode(rsig)}
+		Key: Encode(k.rkey.pub()), KeyExp: exp, KeyNonce: nonce, KeySig: Encode(rsig)}
 	v.ReceiverKey = vReceiverKey{Receiver: recv, Statement: Encode(rst)}
 
-	v.Item = contract.OutboxItem{ID: "vault:login:req_7", Account: vAccount, Person: vPerson,
-		Kind: contract.NotifyConfirm, Title: "Log in to login.example.com",
-		Lines: []string{"Record: example.com", "For: Mac (Paseo)", "Zoë's agent asked at 09:00"}, Code: "K7Q2",
-		Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T08:00:00Z", ExpiresAt: "2027-01-15T08:05:00Z",
-		Reseal: &contract.ConfirmReseal{
-			Values: []contract.ConfirmValue{
-				{Name: "login", Field: v.DeviceValues[0].Field, Value: v.DeviceValues[0].Value},
-				{Name: "password", Field: v.DeviceValues[1].Field, Value: v.DeviceValues[1].Value},
-			},
-			Context:  "req=req_7;site=https://login.example.com;exp=1800000300",
-			Receiver: recv,
-		}}
-	require.NoError(t, CheckItem(v.Item))
-	hash := RequestHash(vHub, vModule, v.Item)
-	v.RequestTuple, v.RequestHash = Encode(requestTuple(v.Item)), Encode(hash)
+	login := contract.OutboxItem{ID: "vault:lr_7", Account: vAccount, Person: vPerson,
+		Kind: contract.NotifyConfirm, Title: "Log in to example.com?",
+		Lines: []string{"Site: https://login.example.com", "Receiver: Mac (Paseo)", "Zoë's agent asked"}, Code: "4821",
+		Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T08:00:00Z", ExpiresAt: "2027-01-15T08:02:00Z",
+		Bundle: &contract.ConfirmBundle{Form: vForm, Value: value,
+			Expect:   map[string]string{"site": "https://login.example.com"},
+			Receiver: &recv, Context: `{"v":1,"req":"lr_7","rcv":"rcv_mac_1","exp":1800000180}`}}
+	require.NoError(t, CheckItem(login))
+	v.Login = itemOut(login)
+	show := contract.OutboxItem{ID: "vault:show:lr_8", Account: vAccount, Person: vPerson,
+		Kind: contract.NotifyConfirm, Title: "Show the login for example.com?", Code: "1357",
+		Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T08:00:00Z", ExpiresAt: "2027-01-15T08:02:00Z",
+		Bundle: &contract.ConfirmBundle{Form: vForm, Value: value, Show: 30}}
+	require.NoError(t, CheckItem(show))
+	v.Show = itemOut(show)
 
+	hash := RequestHash(vHub, vModule, login)
 	decided := vNow*1000 + 42123
-	env := Envelope{V: EnvelopeVersion, Confirm: v.Item.ID, Request: Encode(hash), Context: v.Item.Reseal.Context,
-		Values:     map[string]string{"login": v.DeviceValues[0].Plain, "password": v.DeviceValues[1].Plain},
-		ApprovedAt: decided}
-	envValue, err := SealEnvelope(k.rkey.pub(), env, vHub, vModule, vReceive)
+	env := Envelope{V: EnvelopeVersion, Confirm: login.ID, Request: Encode(hash), Context: login.Bundle.Context,
+		Values: plain.Values, Bound: plain.Bound, ApprovedAt: decided}
+	envValue, err := SealEnvelope(k.sign.ecdsa, k.rkey.pub(), env, vHub, vModule, vReceive)
 	require.NoError(t, err)
-	v.Envelope = vEnvelope{Info: Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), v.Item.ID)),
-		Plain: env, Value: envValue}
+	opened, err := OpenEnvelope(k.rkey.ecdh, envValue, vHub, vModule, vReceive, login.ID)
+	require.NoError(t, err)
+	v.Envelope = vEnvelope{Info: Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), login.ID)),
+		Statement: Encode(env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))), Plain: opened, Value: envValue}
 
-	decision := func(state, reason, envelope string, at int64) vDecision {
-		d := Decision{Request: hash, Decision: state, Reason: reason, DeviceKey: KID(k.sign.pub()), DecidedAt: at,
+	decision := func(it contract.OutboxItem, state, reason, envelope string, at int64) vDecision {
+		h := RequestHash(vHub, vModule, it)
+		d := Decision{Request: h, Decision: state, Reason: reason, DeviceKey: KID(k.sign.pub()), DecidedAt: at,
 			Envelope: envelope}
 		sig, err := Sign(k.sign.ecdsa, d.Statement())
 		require.NoError(t, err)
-		return vDecision{Statement: Encode(d.Statement()), Result: contract.NotifyResult{ID: v.Item.ID,
+		return vDecision{Statement: Encode(d.Statement()), Result: contract.NotifyResult{ID: it.ID,
 			State: state, Reason: reason, Device: "iPhone", At: time.UnixMilli(at).UTC().Format(time.RFC3339),
 			Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: at, DeviceKey: KID(k.sign.pub()),
-				DevicePub: Encode(k.sign.pub()), Request: Encode(hash), Sig: Encode(sig), Envelope: envelope}}}
+				DevicePub: Encode(k.sign.pub()), Request: Encode(h), Sig: Encode(sig), Envelope: envelope}}}
 	}
-	v.Decision = decision(contract.ResultApproved, "", envValue, decided)
-	v.Denial = decision(contract.ResultDenied, contract.ReasonUntrusted, "", decided+1000)
+	v.Approval = decision(login, contract.ResultApproved, "", envValue, decided)
+	v.ShowApproval = decision(show, contract.ResultApproved, "", "", decided+5000)
+	v.Mismatch = decision(login, contract.ResultFailed, contract.ReasonMismatch, "", decided+1000)
 
-	v.ValueRefusals = []vBinding{
+	v.ExpectRefusals = []map[string]string{
+		{"site": "https://login.example.com.evil.example"},
+		{"site": "https://login.example.com", "hint": "work"},
+		{"site": ""},
+	}
+	v.BundleRefusals = []vBinding{
 		{Name: "another hub", Hub: "https://other.example.com"},
 		{Name: "another module", Module: "notes"},
 		{Name: "another account", Account: "acc_bbbbbbbbbbbbbbbb"},
 		{Name: "another person", Person: "per_cccccccccccccccc"},
-		{Name: "another field of the form", Field: FormField("add", "login")},
-		{Name: "another form", Field: FormField("edit", "password")},
-		{Name: "a setup field of the same key", Field: SetupField("password")},
+		{Name: "another form", Form: "edit"},
 	}
-	v.EnvRefusals = []vBinding{
+	v.EnvelopeRefusals = []vBinding{
 		{Name: "another hub", Hub: "https://other.example.com"},
 		{Name: "another module", Module: "notes"},
 		{Name: "another receiver", Recv: "rcv_mac_2"},
-		{Name: "another confirmation", Confirm: "vault:login:req_8"},
+		{Name: "another confirmation", Confirm: "vault:lr_8"},
 	}
 	tamper := func(f func(*contract.NotifyResult)) contract.NotifyResult {
-		r := v.Decision.Result
+		r := v.Approval.Result
 		a := *r.Confirm
 		r.Confirm = &a
 		f(&r)
@@ -270,8 +274,8 @@ func makeVector(t *testing.T) []byte {
 		tamper(func(r *contract.NotifyResult) { r.State = contract.ResultDenied }),
 		tamper(func(r *contract.NotifyResult) { r.Confirm.DecidedAt++ }),
 		tamper(func(r *contract.NotifyResult) { r.Reason = contract.ReasonOpen }),
-		tamper(func(r *contract.NotifyResult) { r.Confirm.Envelope = v.Denial.Result.Confirm.Envelope }),
-		tamper(func(r *contract.NotifyResult) { r.Confirm.Sig = v.Denial.Result.Confirm.Sig }),
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Envelope = "" }),
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Sig = v.Mismatch.Result.Confirm.Sig }),
 	}
 
 	out, err := json.MarshalIndent(v, "", "  ")
@@ -309,66 +313,79 @@ func TestVector(t *testing.T) {
 	_, _, err = v.DeviceKeys.Keys.Check(vHub, "dAlice-iPhone-000002")
 	require.ErrorIs(t, err, ErrSignature, "the proof binds the device id")
 
-	// The values sealed to the device open, and only with their binding.
-	require.Len(t, v.DeviceValues, 3)
-	for _, dv := range v.DeviceValues {
-		assert.Equal(t, Encode(DeviceInfo(vHub, vModule, dv.Account, dv.Person, dv.Field, KID(k.agree.pub()))), dv.Info)
-		plain, err := OpenDeviceValue(k.agree.ecdh, dv.Value, vHub, vModule, dv.Account, dv.Person, dv.Field)
-		require.NoError(t, err, dv.Name)
-		assert.Equal(t, dv.Plain, string(plain))
+	// The bundle opens, and only with its binding; its expect checks.
+	b := v.Bundle
+	assert.Equal(t, Encode(DeviceInfo(vHub, vModule, b.Account, b.Person, b.Form, KID(k.agree.pub()))), b.Info)
+	assert.Equal(t, KID(k.agree.pub()), BundleKID(b.Value))
+	got, err := OpenBundle(k.agree.ecdh, b.Value, vHub, vModule, b.Account, b.Person, b.Form)
+	require.NoError(t, err)
+	assert.Equal(t, b.Plain, got)
+	assert.True(t, CheckExpect(got, v.Login.Item.Bundle.Expect))
+	require.Len(t, v.ExpectRefusals, 3)
+	for _, e := range v.ExpectRefusals {
+		assert.False(t, CheckExpect(got, e), "%v", e)
 	}
-	pw := v.DeviceValues[1]
-	require.Len(t, v.ValueRefusals, 7)
-	for _, b := range v.ValueRefusals {
-		_, err := OpenDeviceValue(k.agree.ecdh, pw.Value, or(b.Hub, vHub), or(b.Module, vModule),
-			or(b.Account, pw.Account), or(b.Person, pw.Person), or(b.Field, pw.Field))
-		require.ErrorIs(t, err, ErrOpen, b.Name)
+	require.Len(t, v.BundleRefusals, 5)
+	for _, r := range v.BundleRefusals {
+		_, err := OpenBundle(k.agree.ecdh, b.Value, or(r.Hub, vHub), or(r.Module, vModule), or(r.Account, b.Account),
+			or(r.Person, b.Person), or(r.Form, b.Form))
+		require.ErrorIs(t, err, ErrOpen, r.Name)
 	}
-	_, err = OpenDeviceValue(k.rkey.ecdh, pw.Value, vHub, vModule, pw.Account, pw.Person, pw.Field)
+	_, err = OpenBundle(k.rkey.ecdh, b.Value, vHub, vModule, b.Account, b.Person, b.Form)
 	require.ErrorIs(t, err, ErrUnknownKey)
 
 	// The receiver's key.
-	assert.Equal(t, Encode(ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), v.ReceiverKey.Receiver.KeyExp)),
+	r := v.ReceiverKey.Receiver
+	assert.Equal(t, Encode(ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), r.KeyExp, r.KeyNonce)),
 		v.ReceiverKey.Statement)
-	_, _, err = CheckReceiverKey(vHub, vModule, v.ReceiverKey.Receiver, now)
+	_, _, err = CheckReceiverKey(vHub, vModule, r, now)
 	require.NoError(t, err)
-	_, _, err = CheckReceiverKey(vHub, "notes", v.ReceiverKey.Receiver, now)
+	_, _, err = CheckReceiverKey(vHub, "notes", r, now)
 	require.ErrorIs(t, err, ErrSignature)
 
-	// The item and its request hash.
-	require.NoError(t, CheckItem(v.Item))
-	assert.Equal(t, Encode(requestTuple(v.Item)), v.RequestTuple)
-	hash := RequestHash(vHub, vModule, v.Item)
-	assert.Equal(t, Encode(hash), v.RequestHash)
-	tuple, err := Decode(v.RequestTuple)
-	require.NoError(t, err)
-	sum := sha256.Sum256(tuple)
-	assert.Equal(t, hash, sum[:])
+	// The items and their request hashes.
+	for _, it := range []vItem{v.Login, v.Show} {
+		require.NoError(t, CheckItem(it.Item), it.Item.ID)
+		assert.Equal(t, Encode(RequestTuple(vHub, vModule, it.Item)), it.RequestTuple)
+		tuple, err := Decode(it.RequestTuple)
+		require.NoError(t, err)
+		sum := sha256.Sum256(tuple)
+		assert.Equal(t, Encode(sum[:]), it.RequestHash)
+	}
 
-	// The envelope opens for its receiver and confirmation only.
-	assert.Equal(t, Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), v.Item.ID)), v.Envelope.Info)
-	env, err := OpenEnvelope(k.rkey.ecdh, v.Envelope.Value, vHub, vModule, vReceive, v.Item.ID)
+	// The envelope opens for its receiver and confirmation only, and its signature is the device's.
+	login := v.Login.Item
+	assert.Equal(t, Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), login.ID)), v.Envelope.Info)
+	env, err := OpenEnvelope(k.rkey.ecdh, v.Envelope.Value, vHub, vModule, vReceive, login.ID)
 	require.NoError(t, err)
 	assert.Equal(t, v.Envelope.Plain, env)
-	assert.Equal(t, v.Item.Reseal.Context, env.Context)
-	require.Len(t, v.EnvRefusals, 4)
-	for _, b := range v.EnvRefusals {
+	assert.Equal(t, Encode(k.sign.pub()), env.DevicePub)
+	assert.Equal(t, Encode(env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))), v.Envelope.Statement)
+	assert.Equal(t, login.Bundle.Context, env.Context)
+	assert.Equal(t, v.Login.RequestHash, env.Request)
+	require.Len(t, v.EnvelopeRefusals, 4)
+	for _, b := range v.EnvelopeRefusals {
 		_, err := OpenEnvelope(k.rkey.ecdh, v.Envelope.Value, or(b.Hub, vHub), or(b.Module, vModule),
-			or(b.Recv, vReceive), or(b.Confirm, v.Item.ID))
+			or(b.Recv, vReceive), or(b.Confirm, login.ID))
 		require.ErrorIs(t, err, ErrOpen, b.Name)
 	}
 
 	// The decisions verify; the tampered ones do not.
-	for _, d := range []vDecision{v.Decision, v.Denial} {
-		require.NoError(t, VerifyAnswer(vHub, vModule, v.Item, d.Result), d.Result.State)
-		a := d.Result.Confirm
-		st := Decision{Request: hash, Decision: d.Result.State, Reason: d.Result.Reason, DeviceKey: a.DeviceKey,
+	for _, d := range []struct {
+		it vItem
+		d  vDecision
+	}{{v.Login, v.Approval}, {v.Show, v.ShowApproval}, {v.Login, v.Mismatch}} {
+		require.NoError(t, VerifyAnswer(vHub, vModule, d.it.Item, d.d.Result), d.d.Result.ID)
+		a := d.d.Result.Confirm
+		h, err := Decode(d.it.RequestHash)
+		require.NoError(t, err)
+		st := Decision{Request: h, Decision: d.d.Result.State, Reason: d.d.Result.Reason, DeviceKey: a.DeviceKey,
 			DecidedAt: a.DecidedAt, Envelope: a.Envelope}.Statement()
-		assert.Equal(t, Encode(st), d.Statement)
+		assert.Equal(t, Encode(st), d.d.Statement)
 	}
 	require.Len(t, v.DecisionRefusals, 5)
 	for i, r := range v.DecisionRefusals {
-		assert.Error(t, VerifyAnswer(vHub, vModule, v.Item, r), "refusal %d", i)
+		assert.Error(t, VerifyAnswer(vHub, vModule, login, r), "refusal %d", i)
 	}
 }
 

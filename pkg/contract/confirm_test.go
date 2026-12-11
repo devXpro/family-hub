@@ -22,28 +22,34 @@ func TestConfirmFieldsAreAdditive(t *testing.T) {
 	b, err = json.Marshal(res)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"id":"a1","state":"delivered","at":"2027-01-15T08:00:01Z"}`, string(b))
-
 	var back OutboxItem
 	require.NoError(t, json.Unmarshal(b, &back))
-	assert.Nil(t, back.Reseal)
+	assert.Nil(t, back.Bundle)
 }
 
 // TestConfirmWireShape pins the JSON names of a confirmation and of its result.
 func TestConfirmWireShape(t *testing.T) {
-	const item = `{"id":"vault:req_7","acc":"acc_1","person":"per_1","kind":"confirm","title":"Log in",
-		"lines":["Record: example.com"],"code":"K7Q2","requires":"device","created_at":"2027-01-15T08:00:00Z",
-		"expires_at":"2027-01-15T08:05:00Z","reseal":{"values":[{"name":"password","field":"form/add/password",
-		"value":"dsealed.v1.k.c"}],"context":"req_7","receiver":{"id":"rcv_1","name":"Mac","identity":"I","key":"K",
-		"key_exp":1800000600,"key_sig":"S"}}}`
+	const item = `{"id":"vault:lr_7","acc":"acc_1","person":"per_1","kind":"confirm","title":"Log in",
+		"lines":["Site: https://example.com"],"code":"4821","requires":"device","created_at":"2027-01-15T08:00:00Z",
+		"expires_at":"2027-01-15T08:02:00Z","bundle":{"form":"add","value":"dsealed.v1.k.c",
+		"expect":{"site":"https://example.com"},"receiver":{"id":"rcv_1","name":"Mac","identity":"I","key":"K",
+		"key_exp":1800000300,"key_nonce":"lr_7","key_sig":"S"},"context":"req_7"}}`
 	var it OutboxItem
 	require.NoError(t, json.Unmarshal([]byte(item), &it))
-	require.NotNil(t, it.Reseal)
-	assert.Equal(t, "form/add/password", it.Reseal.Values[0].Field)
-	assert.Equal(t, int64(1800000600), it.Reseal.Receiver.KeyExp)
+	require.NotNil(t, it.Bundle)
+	require.NotNil(t, it.Bundle.Receiver)
+	assert.Equal(t, "add", it.Bundle.Form)
+	assert.Equal(t, int64(1800000300), it.Bundle.Receiver.KeyExp)
 	b, err := json.Marshal(it)
 	require.NoError(t, err)
 	assert.JSONEq(t, item, string(b))
 
+	const show = `{"form":"add","value":"dsealed.v1.k.c","show":30}`
+	var sb ConfirmBundle
+	require.NoError(t, json.Unmarshal([]byte(show), &sb))
+	b, err = json.Marshal(sb)
+	require.NoError(t, err)
+	assert.JSONEq(t, show, string(b))
 	const result = `{"id":"vault:req_7","state":"approved","device":"iPhone","at":"2027-01-15T08:00:42Z",
 		"confirm":{"via":"device","decided_at":1800000042123,"device_key":"D","device_pub":"P","request":"R",
 		"sig":"S","envelope":"fhenv.v1.k.c"}}`

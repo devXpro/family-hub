@@ -230,6 +230,10 @@ func validateSetup(ps *problems, m Manifest) {
 			ps.add("setup.label", field+".label", "must have an \"en\" entry")
 		}
 		validateSeal(ps, field, f)
+		if f.Seal == SealDevice && f.Type == FieldSealed {
+			ps.add("setup.seal", field+".seal", "only a field of a module form may be sealed to the device: the web "+
+				"app fills the setup, and it cannot")
+		}
 		switch {
 		case len(m.SetupSteps) == 0 && f.Step != "":
 			ps.add("setup.step", field+".step", "names a step, but the manifest declares no setup_steps")
