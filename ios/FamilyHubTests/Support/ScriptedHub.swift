@@ -237,6 +237,25 @@ actor ScriptedHub: HubAPI {
     /// Every later tab action is answered without the new document (the app reads the tab again).
     func replyWithoutDocument() { answersWithoutDocument = true }
 
+    /// The language of every `form` and `submitForm` call, in order.
+    private(set) var formLanguages: [String] = []
+
+    func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
+        -> ModuleForm {
+        intercept("form")
+        formLanguages.append(language)
+        try check("form")
+        return try await base.form(moduleID: moduleID, formID: formID, language: language, opener: opener)
+    }
+
+    func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
+        -> TabActionResult {
+        intercept("submitForm")
+        formLanguages.append(language)
+        try check("submitForm")
+        return try await base.submitForm(moduleID: moduleID, formID: formID, language: language, request)
+    }
+
     func deleteAccount(confirm: String) async throws {
         intercept("deleteAccount")
         try check("deleteAccount")
