@@ -14,21 +14,45 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   Same sessions and checks as the notification switches; deleting a person, an account or a module's data deletes the
   pins. New collection `tab_pins`, made at the start.
 - **Discovery** says `"tab_pins": true`: a client facing a hub without it shows every module tab, as before.
-- **Module forms** ([docs/CONTRACT.md, "Forms"](docs/CONTRACT.md#forms)), contract only so far: a manifest may declare
+- **Module forms** ([docs/CONTRACT.md, "Forms"](docs/CONTRACT.md#forms)): a manifest may declare
   `forms` (needs `tab`): up to 20, each with a title, an optional description and submit label, and 1–20 fields of the
-  setup form's kind (`text`, `secret`, `sealed`). An action of the tab opens one (`form`); the module serves
-  `GET /hub/v1/forms/{form}` (`contract.FormState`: the sealing key, prefill of text fields, a notice) and
+  setup form's kind (`text`, `secret`, `sealed`) or `datetime`. An action of the tab opens one (`form`); the module serves
+  `GET /hub/v1/forms/{form}` (`contract.FormState`: the sealing key, prefill of text and datetime fields, a notice) and
   `POST /hub/v1/forms/{form}` (`contract.FormRequest` → `contract.TabActionResult`, or a refusal
   `{"error","message","field"}`), both with the new scope `form`. A form is no MCP tool and revokes no connection.
   Go: `contract.Form`, `FormState`, `FormRequest`, `FormRefusal`, `ParseFormState`, `ParseFormRefusal`,
   `CheckTabForms`.
+- **The hub's form routes** ([docs/DESIGN.md §8.9](docs/DESIGN.md)) for the web app and the iPhone app:
+  `GET /api/account/modules/{id}/forms/{form}?lang=&section=&row=&action=` (the manifest's form merged with the
+  module's state: fields with their type, `required`, `autocomplete` and prefilled `value`, the key, the notice; one
+  read bucket with the tab) and `POST …/forms/{form}?lang=` `{"values","section","row","action"}` → `{document?,
+  toast?}` (CSRF and the write limit, as an action). Before the module is asked the hub refuses with 400 `invalid` an
+  unknown key, a value above 4 KiB, a plaintext for a sealed field, a `datetime` without an offset and ids of no
+  action; a module's refusal is 422 `form_refused` `{"message","field"?,"code"?}` (`code` `key_expired`: read the
+  form again for a new key). The hub logs, audits and stores no value. Every tab document, and every action's answer,
+  is checked for actions naming a form the manifest does not declare (502).
+- **Conformance** (`hubctl module check`, the deployer's sandbox) for a module with `forms`: `refuse: unsigned form`,
+  `refuse: wrong scope on form`, `refuse: form scope on tab`, and `form: get <id>` for each form (opened by the tab's
+  action that names it; a valid state with a usable key for a sealed form, or a refusal). `tab: get` also checks the
+  forms its actions name.
+- **`examples/hello`** has a form "note" (a text, a `datetime` and a sealed secret with `autocomplete:
+  current-password`) opened by a document-level "Add" and each row's "Edit" (prefilled), for the e2e suite and the
+  apps to test against.
+- The setup state the clients read (`GET /api/account/modules/{id}/setup`) carries each field's `autocomplete`.
+- **A `datetime` field type** for forms ([docs/CONTRACT.md, "Field types"](docs/CONTRACT.md#field-types)): the apps
+  draw a date-time picker in the person's time zone and send RFC 3339 with the UTC offset, seconds optional
+  (`2026-12-12T09:00:00+01:00`, `contract.FieldDatetime`, `contract.ParseDatetime`, `contract.ValidDatetime`). It may
+  be prefilled like `text`, takes no `autocomplete`, and is for forms only: a setup field of that type is a
+  `setup.type` problem, because setup sheets older than forms do not know the "Update the app" rule for unknown
+  types. An app that predates it shows "Update the app" for such a form.
 - **Sealed form fields** have a label of their own, `fh-sealed-form/v1|<module>|<account>|<person>|<form>|<field>|<kid>`
   (`sealed.FormLabel`, `SealForm`, `OpenForm`): a value sealed for a setup field, another form or another field does
   not open. Setup sealing is unchanged, byte for byte. A Go vector for the web app and the iPhone app:
   `docs/snippets/sealed-form-vector.json`.
 - **Document actions**: a tab document may carry `actions` of its own, at most 2, the buttons of the whole screen
   (e.g. "Add"); the hub posts one to `POST /hub/v1/tab/action` with `section` and `row` both empty
-  (`contract.ValidTabActionRequest`). Older hubs and apps drop them.
+  (`contract.ValidTabActionRequest`; `POST /api/account/modules/{id}/tab/action` takes `{"section":"","row":"",
+  "action":"<id>"}`). Older hubs and apps drop them.
 - **Autofill hints**: a setup or form field may carry `autocomplete`, one of 16 WHATWG autofill tokens
   (`contract.AutocompleteTokens`), which the web app sets as the input's `autocomplete` and the iPhone app maps to a
   `UITextContentType` (`docs/snippets/autocomplete.json`). Password hints only on `secret` and `sealed` fields.

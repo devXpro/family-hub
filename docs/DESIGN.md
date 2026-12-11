@@ -431,21 +431,28 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
   the manifest's form merged with the module's state, every text per language as in the manifest:
   `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","autocomplete"?,
-  "value"?}],"key":{…}?,"notice"?}`. `value` is the module's prefill of a `text` field; `key` is there while the form
-  has a sealed field. It shares the tab's read limit (60 a minute, burst 20).
+  "value"?}],"key":{…}?,"notice"?}`. `value` is the module's prefill of a `text` or `datetime` field; `key` is there
+  while the form has a sealed field. It shares the tab's read limit (60 a minute, burst 20): one bucket for the tab
+  and its forms. A query without `section` and `row` is a document action's (they are empty).
 - `POST /api/account/modules/{id}/forms/{form}?lang=<tag>` with `{"values":{…},"section","row","action"}`: sealed
   values sealed in the page with the form label (`seal(key, value, {module, account, person, form, field})`), never
-  a plaintext. 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.
-- Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, bad ids), 403 `module_off`,
-  404 `not_found` (no such module for the family, no tab, no such form), 422 `form_refused`
+  a plaintext; a `datetime` value as RFC 3339 with the device's UTC offset (`2026-12-12T09:00:00+01:00`, seconds
+  optional). A field left out is not sent; `""` is an empty value. The body is at most 256 KiB. 200: `{document?,
+  toast?}`, handled like an action's answer; the sheet closes.
+- Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, a `datetime` that is not RFC
+  3339 with an offset, bad ids), 403 `module_off`, 404 `not_found` (no such module for the family, no tab, no such
+  form), 422 `form_refused`
   `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
   `code` `key_expired`: read the form again for a new key, keep the text fields, empty the sealed ones), 429
   `rate_limited`, 502 `upstream`. The POST runs the CSRF checks and the per-person write limit, as an action does.
   The hub logs and audits no value.
 - The sheet: the form's title, its description, the fields as the setup form draws them with their `autocomplete`
   (an input's `autocomplete` attribute; on the iPhone its `UITextContentType`), the `notice` above them, and the
-  submit button (`submit`, else "Save"), disabled while a required field is empty. A field of an unknown `type`, or
-  with a `seal` other than `module`, makes the sheet say "Update the app" and send nothing.
+  submit button (`submit`, else "Save"), disabled while a required field is empty. A `datetime` field is a date-time
+  picker (the web's `datetime-local` input, the iPhone's `DatePicker` with date and hour and minute) in the person's
+  own time zone: a prefill is shown converted to it, and the value sent carries that zone's offset for the picked
+  moment. A field of an unknown `type`, or with a `seal` other than `module`, makes the sheet say "Update the app"
+  and send nothing.
 
 The tab loads again on focus and every `refresh_after` seconds while the page is visible (TanStack Query, no polling in
 the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has

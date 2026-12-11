@@ -1,8 +1,8 @@
 // Command hello is a sample Family Hub module: an MCP server that keeps short notes per family (account), in
 // memory. It shows the parts every module needs: the identity verifier on every endpoint but health, the account
 // taken only from the verified identity, the /hub/v1 endpoints, and tools whose annotations match the manifest. It also
-// shows the two optional features of the contract: a tab of its own in the hub's apps (tab.go) and notifications to
-// people's phones, from an outbox the hub reads (notify.go).
+// shows the optional features of the contract: a tab of its own in the hub's apps (tab.go) with a form that its actions
+// open (forms.go), and notifications to people's phones, from an outbox the hub reads (notify.go).
 package main
 
 import (
@@ -24,6 +24,7 @@ import (
 
 	"github.com/devXpro/family-hub/pkg/contract"
 	"github.com/devXpro/family-hub/pkg/contract/outbox"
+	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
 const (
@@ -91,6 +92,9 @@ func newHandler(v *contract.Verifier, s *store) http.Handler {
 	mux.Handle("POST "+contract.PathNotifyResult, v.Middleware(contract.ScopeNotify)(http.HandlerFunc(serveNotifyResult)))
 	mux.Handle("GET "+contract.PathTab, v.Middleware(contract.ScopeTab)(http.HandlerFunc(s.serveTab)))
 	mux.Handle("POST "+contract.PathTabAction, v.Middleware(contract.ScopeTab)(http.HandlerFunc(s.serveTabAction)))
+	form := v.Middleware(contract.ScopeForm)(http.HandlerFunc(s.serveForm))
+	mux.Handle("GET "+contract.PathForm, form)
+	mux.Handle("POST "+contract.PathForm, form)
 	return mux
 }
 
@@ -175,6 +179,10 @@ type store struct {
 	mu       sync.Mutex
 	accounts map[string]*family
 	out      *outbox.Memory
+
+	keyOnce sync.Once
+	key     *sealed.KeyPair // the sealing key of the form's sealed field (forms.go), made when first needed
+	keyErr  error
 }
 
 type family struct {
@@ -187,6 +195,10 @@ type family struct {
 type note struct {
 	id   string
 	text string
+	when string // a date-time from the form (RFC 3339 with its offset), or ""
+	// secret says that a secret was sealed to the note through the form. The secret itself is never kept: the sample
+	// only shows that it opened (forms.go).
+	secret bool
 }
 
 func newStore() *store { return &store{accounts: map[string]*family{}, out: outbox.NewMemory()} }
@@ -201,12 +213,14 @@ func (s *store) get(acc string) *family {
 }
 
 func (s *store) add(acc, text string) (int, error) {
-	text = strings.TrimSpace(text)
-	switch {
-	case text == "":
-		return 0, errors.New("the note is empty")
-	case utf8.RuneCountInString(text) > maxNoteLen:
-		return 0, fmt.Errorf("the note is longer than %d characters", maxNoteLen)
+	return s.addNote(acc, note{text: text})
+}
+
+// addNote adds n (its id is given here) and returns the number of notes of the account.
+func (s *store) addNote(acc string, n note) (int, error) {
+	text, err := checkNote(n.text)
+	if err != nil {
+		return 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,8 +229,54 @@ func (s *store) add(acc, text string) (int, error) {
 		return 0, fmt.Errorf("your family already has %d notes", maxNotes)
 	}
 	f.next++
-	f.notes = append(f.notes, note{id: fmt.Sprintf("n%d", f.next), text: text})
+	n.id, n.text = fmt.Sprintf("n%d", f.next), text
+	f.notes = append(f.notes, n)
 	return len(f.notes), nil
+}
+
+// checkNote trims a note's text and checks its length.
+func checkNote(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	switch {
+	case text == "":
+		return "", errors.New("the note is empty")
+	case utf8.RuneCountInString(text) > maxNoteLen:
+		return "", fmt.Errorf("the note is longer than %d characters", maxNoteLen)
+	}
+	return text, nil
+}
+
+// find returns the note with this id.
+func (s *store) find(acc, id string) (note, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f := s.accounts[acc]; f != nil {
+		for _, n := range f.notes {
+			if n.id == id {
+				return n, true
+			}
+		}
+	}
+	return note{}, false
+}
+
+// update changes the text and the date-time of the note with this id, and marks it as having a secret when secret is
+// set; it reports whether there was such a note.
+func (s *store) update(acc, id, text, when string, secret bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.accounts[acc]
+	if f == nil {
+		return false
+	}
+	for i := range f.notes {
+		if f.notes[i].id == id {
+			f.notes[i].text, f.notes[i].when = text, when
+			f.notes[i].secret = f.notes[i].secret || secret
+			return true
+		}
+	}
+	return false
 }
 
 func (s *store) list(acc string) (string, []string) {

@@ -1,0 +1,177 @@
+package conformance
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// formFaults break one rule of the forms each.
+type formFaults struct {
+	unsigned   bool   // GET /hub/v1/forms/{form} takes any request
+	tabScope   bool   // ... takes scope tab too
+	formOnTab  bool   // GET /hub/v1/tab takes scope form too
+	body       string // overrides the answer of GET /hub/v1/forms/{form}
+	status     int
+	noKey      bool // the sealed form's state carries no key
+	badKey     bool // ... a key no client may seal to
+	tabBody    string
+	seenTarget *[]string // records the request targets of the forms
+}
+
+const formsTabJSON = `{"version":1,"actions":[{"id":"add","title":"Add","form":"new_note"}],
+"sections":[{"id":"s","rows":[{"id":"r:1","title":"A note","actions":[{"id":"edit","title":"Edit","form":"site_login"}]}]}]}`
+
+func formsManifest() contract.Manifest {
+	m := manifest()
+	m.Tab = &contract.Tab{Title: map[string]string{"en": "Notes"}, Icon: "list"}
+	m.Forms = map[string]contract.Form{
+		"new_note": {Title: map[string]string{"en": "New note"}, Fields: []contract.SetupField{
+			{Key: "text", Label: map[string]string{"en": "Text"}, Type: contract.FieldText, Required: true},
+			{Key: "when", Label: map[string]string{"en": "When"}, Type: contract.FieldDatetime}}},
+		"site_login": {Title: map[string]string{"en": "Add a login"}, Fields: []contract.SetupField{
+			{Key: "site", Label: map[string]string{"en": "Site"}, Type: contract.FieldText},
+			{Key: "password", Label: map[string]string{"en": "Password"}, Type: contract.FieldSealed}}},
+	}
+	return m
+}
+
+func formsModule(f formFaults) faults {
+	var mu sync.Mutex
+	return faults{extra: func(mux *http.ServeMux, guard func(string, http.Handler) http.Handler) {
+		either := func(scopes []string, h http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for _, s := range scopes {
+					rec := &probe{ResponseWriter: w}
+					guard(s, h).ServeHTTP(rec, r.Clone(r.Context()))
+					if rec.code != http.StatusUnauthorized {
+						return
+					}
+				}
+				w.WriteHeader(http.StatusUnauthorized)
+			})
+		}
+		tab := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			body := formsTabJSON
+			if f.tabBody != "" {
+				body = f.tabBody
+			}
+			_, _ = io.WriteString(w, body)
+		})
+		tabScopes := []string{contract.ScopeTab}
+		if f.formOnTab {
+			tabScopes = append(tabScopes, contract.ScopeForm)
+		}
+		mux.Handle("GET "+contract.PathTab, either(tabScopes, tab))
+
+		form := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if f.seenTarget != nil {
+				mu.Lock()
+				*f.seenTarget = append(*f.seenTarget, r.URL.RequestURI())
+				mu.Unlock()
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if f.status != 0 {
+				w.WriteHeader(f.status)
+			}
+			if f.body != "" {
+				_, _ = io.WriteString(w, f.body)
+				return
+			}
+			st := contract.FormState{}
+			if r.PathValue("form") == "site_login" && !f.noKey {
+				key := sealKey.Public()
+				if f.badKey {
+					key.SPKI = key.SPKI[:40]
+				}
+				st.Key = &key
+			}
+			_ = json.NewEncoder(w).Encode(st)
+		})
+		switch {
+		case f.unsigned:
+			mux.Handle("GET "+contract.PathForm, form)
+		case f.tabScope:
+			mux.Handle("GET "+contract.PathForm, either([]string{contract.ScopeForm, contract.ScopeTab}, form))
+		default:
+			mux.Handle("GET "+contract.PathForm, guard(contract.ScopeForm, form))
+		}
+	}}
+}
+
+func TestRunForms(t *testing.T) {
+	var targets []string
+	r := runWith(t, formsModule(formFaults{seenTarget: &targets}), formsManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Len(t, r.Checks, 24+3+5)
+	for _, name := range []string{"refuse: unsigned form", "refuse: wrong scope on form", "refuse: form scope on tab",
+		"form: get new_note", "form: get site_login"} {
+		assert.Contains(t, r.String(), "PASS "+name+"\n")
+	}
+	assert.Contains(t, targets, "/hub/v1/forms/new_note?section=&row=&action=add", "opened by the document's action")
+	assert.Contains(t, targets, "/hub/v1/forms/site_login?section=s&row=r:1&action=edit", "opened by the row's action")
+
+	t.Run("a form no action of the tab opens", func(t *testing.T) {
+		var targets []string
+		r := runWith(t, formsModule(formFaults{seenTarget: &targets, tabBody: goodTabJSON}), formsManifest())
+		assert.True(t, r.OK(), r.String())
+		assert.Contains(t, targets, "/hub/v1/forms/new_note?section=&row=&action=conformance")
+	})
+	t.Run("a refusal to open the form passes", func(t *testing.T) {
+		r := runWith(t, formsModule(formFaults{status: http.StatusNotFound,
+			body: `{"error":"gone","message":"No such action."}`}), formsManifest())
+		assert.True(t, r.OK(), r.String())
+	})
+	t.Run("without forms, no form checks", func(t *testing.T) {
+		m := formsManifest()
+		m.Forms = nil
+		r := runWith(t, formsModule(formFaults{unsigned: true, tabBody: goodTabJSON}), m)
+		assert.True(t, r.OK(), r.String())
+		assert.NotContains(t, r.String(), "form")
+	})
+}
+
+func TestRunCatchesForms(t *testing.T) {
+	tests := []struct {
+		name string
+		f    formFaults
+		want []string
+	}{
+		{"form unsigned", formFaults{unsigned: true}, []string{"refuse: unsigned form", "refuse: wrong scope on form"}},
+		{"form takes the tab scope", formFaults{tabScope: true}, []string{"refuse: wrong scope on form"}},
+		{"tab takes the form scope", formFaults{formOnTab: true}, []string{"refuse: form scope on tab"}},
+		{"a sealed form without a key", formFaults{noKey: true}, []string{"form: get site_login"}},
+		{"a key no client may seal to", formFaults{badKey: true}, []string{"form: get site_login"}},
+		{"a prefilled sealed field", formFaults{body: `{"values":{"password":"x"}}`},
+			[]string{"form: get new_note", "form: get site_login"}}, // new_note has no such key either
+		{"a state that is no JSON", formFaults{body: `nope`}, []string{"form: get new_note", "form: get site_login"}},
+		{"a 500", formFaults{status: 500, body: `{}`}, []string{"form: get new_note", "form: get site_login"}},
+		{"a 4xx without a message", formFaults{status: 400, body: `{"error":"x"}`},
+			[]string{"form: get new_note", "form: get site_login"}},
+		{"a tab action naming an undeclared form", formFaults{
+			tabBody: `{"version":1,"actions":[{"id":"add","title":"Add","form":"nope"}]}`}, []string{"tab: get"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, formsModule(tt.f), formsManifest())
+			assert.False(t, r.OK())
+			got := failed(r)
+			assert.Equal(t, tt.want, got, r.String())
+			require.NotContains(t, r.String(), "sealed.v1", "a detail never quotes a sealed value")
+		})
+	}
+	t.Run("a prefilled datetime without an offset", func(t *testing.T) {
+		r := runWith(t, formsModule(formFaults{body: `{"values":{"when":"2026-12-12T09:00"}}`}), formsManifest())
+		assert.Contains(t, failed(r), "form: get new_note")
+		assert.True(t, strings.Contains(r.String(), "value"), r.String())
+	})
+}

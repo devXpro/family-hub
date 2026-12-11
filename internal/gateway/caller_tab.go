@@ -38,58 +38,64 @@ func (e *TabRefusal) Error() string {
 }
 
 // Tab asks module m for the tab document of the viewer: GET /hub/v1/tab with scope tab, signed for the viewer's
-// account, person, name and role, and lang in Accept-Language. The answer is checked with contract.ParseTabDocument;
-// a module that is down, slow, answers anything but 200 or breaks a rule of the document is an *UpstreamError whose
-// cause names the rule broken, never the content. Like the hub's other calls it does not check whether the module is
-// on for the account; the tab route does.
+// account, person, name and role, and lang in Accept-Language. The answer is checked with contract.ParseTabDocument,
+// then contract.CheckTabForms against the manifest's forms; a module that is down, slow, answers anything but 200 or
+// breaks a rule of the document is an *UpstreamError whose cause names the rule broken, never the content. Like the
+// hub's other calls it does not check whether the module is on for the account; the tab route does.
 func (c *Caller) Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang string) (contract.TabDocument, error) {
 	who, err := viewerSubject(v)
 	if err != nil {
 		return contract.TabDocument{}, err
 	}
 	// Opening a tab, and its refresh, is frequent: Debug when it works.
-	a, err := c.tabCall(ctx, zapcore.DebugLevel, m, who, http.MethodGet, contract.PathTab, nil, lang,
-		contract.TabMaxDocumentBytes)
+	hc := hubCall{lvl: zapcore.DebugLevel, scope: contract.ScopeTab, method: http.MethodGet, path: contract.PathTab,
+		lang: lang, limit: contract.TabMaxDocumentBytes}
+	a, err := c.tabCall(ctx, m, who, hc)
 	if err != nil {
 		return contract.TabDocument{}, err
 	}
 	if a.status != http.StatusOK {
-		return contract.TabDocument{}, c.failTab(m, who, &UpstreamError{Module: m, Status: a.status})
+		return contract.TabDocument{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status})
 	}
 	doc, err := contract.ParseTabDocument(a.body)
+	if err == nil {
+		err = contract.CheckTabForms(doc, a.forms)
+	}
 	if err != nil {
-		return contract.TabDocument{}, c.failTab(m, who, &UpstreamError{Module: m, Status: a.status, Err: err})
+		return contract.TabDocument{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status, Err: err})
 	}
 	return doc, nil
 }
 
-// TabAction runs an action of a row of the viewer's tab: POST /hub/v1/tab/action with scope tab, and lang in
-// Accept-Language like Tab (the toast and the new document come back in it). A 200 answer is
-// checked with contract.ParseTabActionResult. A 4xx with a {"error","message"} body (not 401, which is the hub's own
-// identity refused) is a *TabRefusal; anything else is an *UpstreamError, as for Tab.
+// TabAction runs an action of the viewer's tab, of a row or of the whole document (Section and Row empty): POST
+// /hub/v1/tab/action with scope tab, and lang in Accept-Language like Tab (the toast and the new document come back
+// in it). A request that is not contract.ValidTabActionRequest is refused before the module is asked. A 200 answer is
+// checked with contract.ParseTabActionResult and its document with contract.CheckTabForms. A 4xx with a
+// {"error","message"} body (not 401, which is the hub's own identity refused) is a *TabRefusal; anything else is an
+// *UpstreamError, as for Tab.
 func (c *Caller) TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, lang string,
 	req contract.TabActionRequest) (contract.TabActionResult, error) {
 	who, err := viewerSubject(v)
 	if err != nil {
 		return contract.TabActionResult{}, err
 	}
+	if !contract.ValidTabActionRequest(req) {
+		return contract.TabActionResult{}, errors.New("gateway: not the ids of a tab action")
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return contract.TabActionResult{}, fmt.Errorf("gateway: encode the tab action: %w", err)
 	}
-	a, err := c.tabCall(ctx, zapcore.InfoLevel, m, who, http.MethodPost, contract.PathTabAction, body, lang,
-		contract.TabMaxDocumentBytes)
+	hc := hubCall{lvl: zapcore.InfoLevel, scope: contract.ScopeTab, method: http.MethodPost,
+		path: contract.PathTabAction, body: body, lang: lang, limit: contract.TabMaxDocumentBytes}
+	a, err := c.tabCall(ctx, m, who, hc)
 	if err != nil {
 		return contract.TabActionResult{}, err
 	}
 	switch {
 	case a.status == http.StatusOK:
-		res, err := contract.ParseTabActionResult(a.body)
-		if err != nil {
-			return contract.TabActionResult{}, c.failTab(m, who, &UpstreamError{Module: m, Status: a.status, Err: err})
-		}
-		return res, nil
-	case a.status >= 400 && a.status < 500 && a.status != http.StatusUnauthorized:
+		return c.actionResult(m, who, hc.scope, a)
+	case refusalStatus(a.status):
 		var refusal struct {
 			Message string `json:"message"`
 		}
@@ -99,68 +105,99 @@ func (c *Caller) TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, 
 				return contract.TabActionResult{}, &TabRefusal{Module: m, Status: a.status, Message: msg}
 			}
 		}
-		return contract.TabActionResult{}, c.failTab(m, who, &UpstreamError{Module: m, Status: a.status,
+		return contract.TabActionResult{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status,
 			Err: errors.New("a 4xx answer without a {\"error\",\"message\"} body")})
 	}
-	return contract.TabActionResult{}, c.failTab(m, who, &UpstreamError{Module: m, Status: a.status})
+	return contract.TabActionResult{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status})
 }
 
-// failTab logs a failed tab call (the rule broken or the status, never the content) and returns err.
-func (c *Caller) failTab(m core.ModuleID, who subject, err error) error {
+// actionResult checks the 200 answer of a tab action or a form: contract.ParseTabActionResult, and the forms its
+// document names (contract.CheckTabForms).
+func (c *Caller) actionResult(m core.ModuleID, who subject, scope string, a tabAnswer) (contract.TabActionResult,
+	error) {
+	res, err := contract.ParseTabActionResult(a.body)
+	if err == nil && res.Document != nil {
+		err = contract.CheckTabForms(*res.Document, a.forms)
+	}
+	if err != nil {
+		return contract.TabActionResult{}, c.failTab(m, who, scope, &UpstreamError{Module: m, Status: a.status, Err: err})
+	}
+	return res, nil
+}
+
+// refusalStatus reports whether a module's answer with status is a refusal of the person's request: any 4xx but 401,
+// which is the hub's own identity refused.
+func refusalStatus(status int) bool {
+	return status >= 400 && status < 500 && status != http.StatusUnauthorized
+}
+
+// failTab logs a failed tab or form call (the rule broken or the status, never the content) and returns err.
+func (c *Caller) failTab(m core.ModuleID, who subject, scope string, err error) error {
 	c.log.Warn("hub call failed", zap.String("module", string(m)), zap.String("account", string(who.account)),
-		zap.String("person", string(who.person)), zap.String("scope", contract.ScopeTab), zap.Error(err))
+		zap.String("person", string(who.person)), zap.String("scope", scope), zap.Error(err))
 	return err
+}
+
+// hubCall is one call of the tab's or the forms' kind: its scope, method, path and raw query, body and language, the
+// most bytes of a 200 it reads, and the level it is logged at when it works.
+type hubCall struct {
+	lvl                        zapcore.Level
+	scope, method, path, query string
+	body                       []byte
+	lang                       string
+	limit                      int64
 }
 
 type tabAnswer struct {
 	status int
 	body   []byte
+	forms  map[string]contract.Form // the forms of the manifest the call was made with
 }
 
-// tabCall makes one signed request with scope tab to module m and reads the answer: at most limit bytes of a 200 (one
-// more is left in for ParseTab* to refuse as too big), maxRefusalBytes of anything else. It fails (as an
-// *UpstreamError) only when there is no usable answer; the caller judges the status.
-func (c *Caller) tabCall(ctx context.Context, lvl zapcore.Level, m core.ModuleID, who subject, method, path string,
-	body []byte, lang string, limit int64) (a tabAnswer, err error) {
+// tabCall makes one signed request of hc's scope (tab or form) to module m and reads the answer: at most hc.limit
+// bytes of a 200 (one more is left in for the parsers to refuse as too big), maxRefusalBytes of anything else. It
+// fails (as an *UpstreamError) only when there is no usable answer; the caller judges the status.
+func (c *Caller) tabCall(ctx context.Context, m core.ModuleID, who subject, hc hubCall) (a tabAnswer, err error) {
 	start := time.Now()
 	defer func() {
 		if err != nil {
 			c.log.Warn("hub call failed", zap.String("module", string(m)), zap.String("account", string(who.account)),
-				zap.String("person", string(who.person)), zap.String("scope", contract.ScopeTab),
-				zap.String("method", method), zap.Duration("duration", time.Since(start)), zap.Error(err))
+				zap.String("person", string(who.person)), zap.String("scope", hc.scope),
+				zap.String("method", hc.method), zap.Duration("duration", time.Since(start)), zap.Error(err))
 			return
 		}
-		c.log.Log(lvl, "hub call", zap.String("module", string(m)), zap.String("account", string(who.account)),
-			zap.String("person", string(who.person)), zap.String("scope", contract.ScopeTab),
-			zap.String("method", method), zap.Int("status", a.status), zap.Duration("duration", time.Since(start)))
+		c.log.Log(hc.lvl, "hub call", zap.String("module", string(m)), zap.String("account", string(who.account)),
+			zap.String("person", string(who.person)), zap.String("scope", hc.scope),
+			zap.String("method", hc.method), zap.Int("status", a.status), zap.Duration("duration", time.Since(start)))
 	}()
 
-	mod, _, err := c.modules.Get(ctx, m)
+	mod, man, err := c.modules.Get(ctx, m)
 	if err != nil {
 		return a, fmt.Errorf("module %s: %w", m, err)
 	}
 	if mod.State != core.ModuleRunning {
 		return a, &UpstreamError{Module: m, Err: fmt.Errorf("the module is %s", mod.State)}
 	}
-	u, err := upstreamURL(mod, path, "")
+	a.forms = man.Forms
+	u, err := upstreamURL(mod, hc.path, hc.query)
 	if err != nil {
 		return a, &UpstreamError{Module: m, Err: err}
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.StatusTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, hc.method, u.String(), bytes.NewReader(hc.body))
 	if err != nil {
 		return a, fmt.Errorf("module %s: %w", m, err)
 	}
-	token, err := c.mint.token(who, mod.ID, contract.ClientHub, contract.ScopeTab, req, body)
+	token, err := c.mint.token(who, mod.ID, contract.ClientHub, hc.scope, req, hc.body)
 	if err != nil {
 		return a, fmt.Errorf("module %s: %w", m, err)
 	}
 	req.Header.Set("Accept", "application/json")
-	if lang != "" {
-		req.Header.Set("Accept-Language", lang)
+	if hc.lang != "" {
+		req.Header.Set("Accept-Language", hc.lang)
 	}
-	if body != nil {
+	if hc.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	setHubHeaders(req, contract.IdentityHeader, token, core.NewID("req"))
@@ -172,7 +209,7 @@ func (c *Caller) tabCall(ctx context.Context, lvl zapcore.Level, m core.ModuleID
 	defer resp.Body.Close()
 	readMax := int64(maxRefusalBytes)
 	if resp.StatusCode == http.StatusOK {
-		readMax = limit
+		readMax = hc.limit
 	}
 	a.status = resp.StatusCode
 	if a.body, err = io.ReadAll(io.LimitReader(resp.Body, readMax+1)); err != nil {
