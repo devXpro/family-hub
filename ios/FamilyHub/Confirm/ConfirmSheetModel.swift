@@ -4,8 +4,9 @@ import Observation
 
 /// One confirmation on screen (docs/PUSH.md, "Confirmations", "On the phone"): fetched and checked against its push,
 /// shown with its receiver's standing; «Approve» asks one Face ID (after the trust step for a new receiver), then
-/// opens, checks, re-seals or shows, signs and sends; «Deny» sends an unsigned denial. A receiver whose pinned key
-/// changed, or whose short-lived key fails, is refused at once, unsigned, and the person is told.
+/// opens, checks, re-seals or shows, signs and sends; «Deny» sends an unsigned denial. A bundle this iPhone did not
+/// sign (`forged`: it was not saved here), a receiver whose pinned key changed, or whose short-lived key fails, is
+/// refused at once, unsigned, and the person is told.
 @Observable
 @MainActor
 final class ConfirmSheetModel: Identifiable {
@@ -20,6 +21,9 @@ final class ConfirmSheetModel: Identifiable {
         case denied
         /// Refused by this iPhone (signed when Face ID was done, else not).
         case failed(ConfirmReason)
+        /// Refused by this iPhone because the bundle is not one it saved (its own bundle key did not sign it): someone
+        /// else sealed data to it. The hub hears `failed`/`open`; the person is warned.
+        case forged
         /// Another device or the web app decided first: its state.
         case decided(String)
         case expired
@@ -153,7 +157,12 @@ final class ConfirmSheetModel: Identifiable {
             return
         }
         phase = .ready
-        guard canApprove else { return }
+        guard canApprove, let record else { return }
+        // A bundle this iPhone did not sign was not saved here: refused before Face ID and before any trust step.
+        guard engine.bundleSigned(r, by: record.bundlePublic) else {
+            Task { await refuse(.open, as: .forged) }
+            return
+        }
         switch status {
         case .changed:
             Task { await refuse(.receiverChanged) }
@@ -168,11 +177,12 @@ final class ConfirmSheetModel: Identifiable {
         phase = .problem(.loadFailed)
     }
 
-    /// A refusal this iPhone makes without Face ID: unsigned, final.
-    private func refuse(_ reason: ConfirmReason) async {
+    /// A refusal this iPhone makes without Face ID: unsigned, final; `outcome` is what the person sees (by default
+    /// the reason's).
+    private func refuse(_ reason: ConfirmReason, as outcome: Outcome? = nil) async {
         guard let r = request else { return }
         phase = .working
-        if await send(engine.unsigned(r, .failed, reason: reason)) { finish(.failed(reason)) }
+        if await send(engine.unsigned(r, .failed, reason: reason)) { finish(outcome ?? .failed(reason)) }
     }
 
     // MARK: Deciding
@@ -260,7 +270,8 @@ final class ConfirmSheetModel: Identifiable {
         case .denied:
             finish(.denied)
         case .failed:
-            finish(.failed(ConfirmReason(rawValue: answer.reason) ?? .open))
+            let reason = ConfirmReason(rawValue: answer.reason) ?? .open
+            finish(reason == .open && !engine.bundleSigned(r, by: keys.bundlePublic) ? .forged : .failed(reason))
         }
     }
 

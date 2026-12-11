@@ -318,7 +318,7 @@ private struct OutcomeView: View {
         switch outcome {
         case .approved, .sent, .shown: ("checkmark.circle.fill", .green)
         case .denied: ("xmark.circle.fill", .secondary)
-        case .failed(.receiverChanged): ("exclamationmark.triangle.fill", .red)
+        case .failed(.receiverChanged), .forged: ("exclamationmark.triangle.fill", .red)
         case .failed: ("exclamationmark.circle.fill", .orange)
         case .decided, .settled: ("info.circle.fill", .secondary)
         case .expired: ("clock.badge.xmark", .secondary)
@@ -330,6 +330,7 @@ private struct OutcomeView: View {
         case .approved, .sent, .shown: L.Confirm.approved
         case .denied: L.Confirm.denied
         case .failed(.receiverChanged): L.Confirm.changedTitle
+        case .forged: L.Confirm.forgedTitle
         case .failed: nil
         case .decided(let state): state == "approved" ? L.Confirm.decidedApproved
             : state == "denied" ? L.Confirm.decidedDenied : L.Confirm.settled
@@ -342,6 +343,7 @@ private struct OutcomeView: View {
         switch outcome {
         case .sent(let name): L.Confirm.sent(name)
         case .failed(.receiverChanged): L.Confirm.changedText(request?.receiver?.name ?? "")
+        case .forged: L.Confirm.forgedText
         case .failed(.receiverKey): L.Confirm.badKey
         case .failed(.mismatch): L.Confirm.mismatch
         case .failed(.tooLarge): L.Confirm.tooLarge
