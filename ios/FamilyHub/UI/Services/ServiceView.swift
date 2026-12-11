@@ -2,10 +2,10 @@ import HubKit
 import SwiftUI
 import UIKit
 
-/// C2: one service's page (one card of the web's /connect): its status, «Open» (the service's own screen) and the
-/// «Show in tab bar» switch, a collapsible section (collapsed by default) with the address, «Подключить в ChatGPT /
-/// Claude» (C4) and the person's connections with «Отключить», the setup (C3), the owner's switch, and «Выйти» of a
-/// personal service the person can only leave.
+/// C2: one service's page (one card of the web's /connect): its status, "Open" (the service's own screen) and the
+/// "Show in tab bar" switch, a collapsible section (collapsed by default) with the address, the ChatGPT and Claude
+/// buttons (C4) and the person's connections with their revoke buttons, the setup (C3), the owner's switch, and the
+/// sign-out of a personal service the person can only leave.
 struct ServiceView: View {
     let id: String
     let model: ServicesModel
@@ -303,8 +303,8 @@ struct CopyFieldRow: View {
     }
 }
 
-/// «Подключения»: the service's connections the person sees, each with its «Отключить» (or a Site key's «Отозвать»); the
-/// rows of the connect section.
+/// The service's connections the person sees, each with its revoke button (or a Site key's); the rows of the connect
+/// section.
 private struct ConnectionsRows: View {
     let card: ServiceCard
     let model: ServicesModel
