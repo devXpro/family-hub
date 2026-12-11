@@ -491,6 +491,8 @@ struct FakeHubPushTests {
                 #expect(e.code == .actionRefused && e.status == 422 && e.refusal?.isEmpty == false)
             }
         }
+        #expect(await hub.receivedTabActions().map(\.action) == ["read", "delete", "delete", "read"],
+                "every action that reached the hub is on its record, refused ones too")
     }
 
     @Test func aModuleThatRefusesAnActionSaysWhy() async throws {

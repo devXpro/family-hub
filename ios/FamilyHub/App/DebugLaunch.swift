@@ -29,6 +29,8 @@ import UserNotifications
 ///   system permission (granted provisionally, without a prompt) and the device entries in the real shared Keychain group,
 ///   so the notification extension opens what `xcrun simctl push` delivers: the app writes the next alert of the fake
 ///   hub to `Documents/fake-alert.apns` (see ios/README.md, "Pushes and calls").
+/// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
+///   line each (the UI tests' record of what was sent).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -106,6 +108,7 @@ enum DebugLaunch {
             await model.start()
         }
         breakLater(hub, model)
+        logTabActions(hub)
         if arg("fakePush") == "demo" { await pushDemo(hub, model) }
         switch arg("screen") {
         case "scan": model.currentOnboarding?.showsScanner = true
@@ -141,6 +144,25 @@ enum DebugLaunch {
         ]
         if let data = try? JSONSerialization.data(withJSONObject: apns, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: documents.appending(path: "fake-alert.apns"))
+        }
+    }
+
+    /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, kept written to
+    /// that file (the UI tests read it from the simulator's file system).
+    @MainActor private static func logTabActions(_ hub: FakeHub) {
+        guard let path = arg("fakeTabLog") else { return }
+        let url = URL(filePath: path)
+        Task {
+            var written = -1
+            while !Task.isCancelled {
+                let actions = await hub.receivedTabActions()
+                if actions.count != written {
+                    let lines = actions.map { "\($0.section):\($0.row):\($0.action)\n" }.joined()
+                    try? Data(lines.utf8).write(to: url, options: .atomic)
+                    written = actions.count
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 

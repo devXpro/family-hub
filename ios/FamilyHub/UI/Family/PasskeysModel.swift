@@ -106,14 +106,24 @@ final class PasskeysModel {
 
     // MARK: Device links
 
-    /// Withdraws a waiting device link. `404`: it was used or expired meanwhile, so the list is read again.
-    func revoke(_ link: DeviceLink) async throws {
+    /// Withdraws a waiting device link; true once it is gone (`404`: it was used or expired meanwhile, gone too). Any
+    /// other failure is shown (`error`) and the link stays. Either way the list is read again, so it shows what the
+    /// hub has.
+    @discardableResult
+    func revoke(_ link: DeviceLink) async -> Bool {
+        var gone = true
         do {
             try await hub.call { try await $0.deleteDeviceLink(id: link.id) }
+        } catch is CancellationError {
+            return false
         } catch let error as HubError where error.code == .notFound {
             // used or expired meanwhile
+        } catch {
+            self.error = error
+            gone = false
         }
-        deviceLinks.removeAll { $0.id == link.id }
+        if gone { deviceLinks.removeAll { $0.id == link.id } }
         if let links = try? await hub.call({ try await $0.deviceLinks() }) { deviceLinks = links }
+        return gone
     }
 }

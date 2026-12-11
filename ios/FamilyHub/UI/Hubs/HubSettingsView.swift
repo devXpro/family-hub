@@ -61,7 +61,10 @@ struct HubSettingsView: View {
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(saved.origin == hub.origin ? .isSelected : [])
                     .swipeActions {
-                        Button(role: .destructive) { removing = saved } label: { Text(L.hubRemove) }
+                        // Red, not the destructive role: that role deletes the row from the list at once, closing
+                        // the question's popover anchored to it; the row goes when the hub is removed.
+                        Button { removing = saved } label: { Text(L.hubRemove) }
+                            .tint(.red)
                     }
                     .confirmationDialog(Text(L.hubRemoveConfirm(saved.origin.string)),
                                         isPresented: removalShown(saved), titleVisibility: .visible) {
