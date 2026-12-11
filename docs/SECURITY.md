@@ -662,12 +662,15 @@ so no message of one kind reads as another.
   the envelope's signature by the device key, which the receiver pins, refuses it. What it still can do:
   - offer a receiver id the phone has not seen, with a key of its own, at any time and not only at first use (a pinned
     id's key it cannot swap): the trust step, where the person compares the fingerprint with the one the receiver
-    itself shows, is the only barrier, and it looks like a re-pair;
+    itself shows, is the only barrier, and it looks like a re-pair (the step lists the receivers the phone already
+    trusts for the module and warns loudest when one has the same name);
   - swap two authentic bundles of the same person and form between the records a module keeps (a module puts what
     tells its records apart, not only the site, into `expect`);
   - while the person fills a form, serve it with its device seal weakened, so that the app sends the typed value in the
-    clear or sealed to a key the hub chose. Device sealing protects stored bundles and resists a passive hub; an active
-    hub at entry time gets what it can make the app send (open: the app does not yet pin a form's device seals).
+    clear or sealed to a key the hub chose. The app remembers a form's device-sealed fields per hub, module and form
+    the first time it shows them and refuses a later read that weakens one, sending nothing; so this works only on the
+    first read of that form on this phone (a new phone, or after signing out of the hub). Device sealing protects
+    stored bundles and resists a passive hub.
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
