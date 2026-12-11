@@ -76,9 +76,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   its own key, which the module stores and cannot open; it travels as `bundle` in `contract.FormRequest`, and a form
   whose sealed fields are all sealed to the device needs no `key` in its `FormState`. Setup fields cannot
   (`setup.seal`); a bad `seal` on a form field is `form.field.seal`. A client that meets a `seal` value it does not
-  know says "Update the app" and sends nothing. The hub's form JSON carries each field's `seal`; until the hub checks
-  bundles, its form route refuses a `bundle`, and a value of a field sealed to the device, with 400 `invalid`, and
-  conformance asks a key only of a form with a field sealed to the module.
+  know says "Update the app" and sends nothing. The hub's form JSON carries each field's `seal`, and conformance asks
+  a key only of a form with a field sealed to the module.
 - `hubctl module check` checks confirmations in the outbox with `confirm.CheckItem`.
 - **Device keys** ([docs/PUSH.md, "Device keys"](docs/PUSH.md#device-keys)): `PUT /api/me/devices/{device}` takes an
   iPhone's `keys` (`sign`, `agree`, `proof`), checked with `confirm.DeviceKeys.Check` for this hub and device (400
@@ -108,8 +107,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `POST /api/me/confirms/{id}` `{"decision"}`: any session denies (`via: session`); an approval needs `requires: any`
   without a bundle (else 403 `device_required`) and a fresh step-up (else 403 `step_up_required`), `via: passkey`.
 - **Discovery** says `"confirm": true` whenever it says `"push": true`.
-- `notify.Service.HoldsAgreeKey`: whether a key id is the `agree` key of one of a person's devices, for the check of a
-  form's `bundle`.
+- `notify.Service.HoldsAgreeKey` and `AgreeKIDs`: whether a key id is the `agree` key of one of a person's iPhones, and
+  the ids of those keys, for the check of a form's `bundle`.
+- **Forms sealed to the device, the hub's side** ([docs/CONTRACT.md, "Sealed to the
+  device"](docs/CONTRACT.md#sealed-to-the-device)): `POST /api/account/modules/{id}/forms/{form}` takes a form with a
+  field sealed to the device only from the app's session (a browser's: 403 `device_required`), never such a field in
+  `values`, and a `bundle` only for such a form, of the bundle's shape and size (`confirm.ValidBundle`), with room for
+  the submission's text fields it binds (new `confirm.BundleHolds`; the hub cannot open a bundle, the phone checks the
+  bound values exactly), and sealed to the `agree` key of one of the person's iPhones (400 `invalid` otherwise); the
+  module gets it unchanged in `contract.FormRequest.Bundle`. The hub never stores, logs or echoes it. The form's GET
+  gives the app's session `"device": {"agree": [<key id>…]}`, the ids of the keys it takes a bundle sealed to.
 
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.
