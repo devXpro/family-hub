@@ -84,6 +84,8 @@ extension FakeHub: PushPublicAPI {
         var tests: [String: [Date]] = [:]
         /// "<person> <module>" → the tab's sections as the module keeps them for that person (actions change them).
         var tabs: [String: [TabSection]] = [:]
+        /// Every tab action that reached the hub, oldest first (the hub's `POST …/tab/action`), refused ones too.
+        var tabActions: [TabActionRequest] = []
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
@@ -128,6 +130,9 @@ extension FakeHub: PushPublicAPI {
 
     /// Every push sent so far, oldest first.
     public func sentPushes() -> [FakePush] { db.push.pushes }
+
+    /// Every tab action that reached the hub so far, oldest first, refused ones too.
+    public func receivedTabActions() -> [TabActionRequest] { db.push.tabActions }
 
     /// Every push sent so far, and forgets them: what the app's fake launch hands to its push handlers.
     public func takePushes() -> [FakePush] {
@@ -453,6 +458,7 @@ extension FakeHub: PushPublicAPI {
         -> TabActionResult {
         try await gate()
         let v = try viewer()
+        db.push.tabActions.append(request)
         _ = try tabModule(v, moduleID)
         var sections = tabSections(v, moduleID)
         func refuse(_ message: String) -> HubError {

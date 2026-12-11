@@ -20,6 +20,7 @@ next.
 | `FamilyHubWatchNotifications/` | The watch's Notification Service Extension (`com.devxpro.familyhub.watchkitapp.notify`, embedded in the watch app): the generated Info.plist and entitlements; its code is `FamilyHubNotifications/NotificationService.swift` and `AlertContent` |
 | `Shared/` | Code compiled into the app and the watch app: the call core (`CallCoordinator`, `CallKitSystem`, `CallSpeaker`), `PushRegistrar`, `PushConfig` (also in the extension), the watch line (`WatchChannel`), the watch's registration (`WatchRegistration`) and its calls (`WatchCalls`) |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
+| `FamilyHubUITests/` | UI tests (XCUITest) of the app on FakeHub, in English: what only the real UI shows, such as a swipe action's question staying up |
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
 | `signing/` | `AppStore.xcconfig` and `ExportOptions.plist`. No secrets |
@@ -149,7 +150,8 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
-`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-appearance light|dark`. Add
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabLog <path>` (the tab actions the fake hub received,
+written to that file: the UI tests' record of what was sent), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 
@@ -336,6 +338,11 @@ swift test --package-path HubKit                    # HubKit's tests, on the Mac
 
 The tests run on any iPhone simulator with iOS 26 or later; `xcrun simctl list devices` shows the UDIDs. Use a
 simulator of its own for this project, so that test runs never disturb another one.
+
+The scheme runs the unit tests and the UI tests (`FamilyHubUITests`) together; `-only-testing:FamilyHubUITests` runs
+just the UI tests (about a minute and a half). They launch the app with `-fakeHub` in English (the app's own words
+are read in English), take a fake module's words from FakeHub itself through HubKit, and check what the fake hub
+received through `-fakeTabLog`.
 
 ## No built-in domains
 
