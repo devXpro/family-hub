@@ -5,13 +5,13 @@ import { badgeClass, hostOf, isEmptyDocument, rowsOf, sectionsOf, type TabDocume
 
 // The module's document drawn as grouped lists (DESIGN.md §8.9, CONTRACT.md "Tabs"). Every string a module sends is a
 // React text node: nothing here interprets markup, and nothing sets innerHTML. A row with a URL is a button that asks
-// the page to confirm; a row with actions has a «…» button beside it.
+// the page to confirm; a row with actions has a "…" button beside it.
 
 export interface TabViewProps {
   doc: TabDocument
   /** a tap on a row with a URL */
   onOpenUrl: (row: TabRow) => void
-  /** the «…» of a row: the page lists its actions */
+  /** the "…" of a row: the page lists its actions */
   onActions: (section: string, row: TabRow) => void
 }
 

@@ -215,12 +215,12 @@ func TestCallerTabAction(t *testing.T) {
 		assert.NotErrorIs(t, err, ErrUpstream)
 	}
 
-	long := strings.Repeat("я", 500)
+	long := strings.Repeat("é", 500)
 	m.answer(http.StatusUnprocessableEntity, `{"error":"x","message":"`+long+`"}`)
 	_, err = h.caller.TabAction(context.Background(), "tabmod", h.alice(), "ru", req)
 	var refusal *TabRefusal
 	require.ErrorAs(t, err, &refusal)
-	assert.Equal(t, strings.Repeat("я", 199)+"…", refusal.Message, "at most 200 characters")
+	assert.Equal(t, strings.Repeat("é", 199)+"…", refusal.Message, "at most 200 characters")
 }
 
 func TestCallerTabActionFails(t *testing.T) {

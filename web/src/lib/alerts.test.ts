@@ -11,7 +11,7 @@ const alerts: ModuleAlert[] = [
 ]
 
 describe('adminBadge', () => {
-  it('marks Управление when a module failed or an alert is active', () => {
+  it('marks "Admin" when a module failed or an alert is active', () => {
     expect(adminBadge([{ state: 'running' }], [])).toBe(false)
     expect(adminBadge([{ state: 'running' }, { state: 'failed' }], [])).toBe(true)
     expect(adminBadge([{ state: 'running' }], [{ module: 'school', account: 'acc_a', since }])).toBe(true)

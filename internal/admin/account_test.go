@@ -222,7 +222,7 @@ func TestSetup(t *testing.T) {
 	got := decodeJSON[setupResp](t, w)
 	require.Len(t, got.Fields, 2)
 	assert.Equal(t, "login", got.Fields[0].Key)
-	assert.Equal(t, "Логин", got.Fields[0].Label["ru"])
+	assert.Equal(t, "Login (ru)", got.Fields[0].Label["ru"])
 	assert.Equal(t, "secret", got.Fields[1].Type)
 	assert.True(t, got.Fields[1].Required)
 	assert.False(t, got.Fields[0].Set)

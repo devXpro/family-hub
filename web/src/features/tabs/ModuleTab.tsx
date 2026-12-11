@@ -32,7 +32,7 @@ import { TabView } from './TabView'
 // drawn by TabView. The page loads it again on focus and every refresh_after seconds while it is on screen; a row's
 // URL and actions go through the hub's own sheets, so a module never opens a link or runs anything unasked.
 
-/** What the person picked in a row's «…»: it may still need its question answered. */
+/** What the person picked in a row's "…": it may still need its question answered. */
 interface Pick {
   section: string
   row: TabRow

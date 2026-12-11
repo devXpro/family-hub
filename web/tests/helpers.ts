@@ -93,7 +93,7 @@ export async function expireStepUp(page: Page) {
 }
 
 /** The button of a service card's header on /connect: the cards start collapsed, and it opens and closes one. */
-export const cardToggle = (card: Locator, name: string) => card.getByRole('button', { name: `${name}: подробнее` })
+export const cardToggle = (card: Locator, name: string) => card.getByRole('button', { name: `${name}: details` })
 
 /** openCard opens the card of service `name` on /connect with a tap on its header and returns the card. */
 export async function openCard(page: Page, name: string) {
@@ -105,7 +105,7 @@ export async function openCard(page: Page, name: string) {
 
 /** openAllCards opens every collapsed card on /connect, for checks that span the whole page. */
 export async function openAllCards(page: Page) {
-  const toggles = page.getByRole('button', { name: /: подробнее$/ })
+  const toggles = page.getByRole('button', { name: /: details$/ })
   await expect(toggles.first()).toBeVisible()
   for (const toggle of await toggles.all()) {
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()

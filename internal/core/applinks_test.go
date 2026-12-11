@@ -78,8 +78,8 @@ func TestCheckAppName(t *testing.T) {
 	for _, tt := range []struct{ in, want string }{
 		{"Family Hub AI", "Family Hub AI"},
 		{"  Family Hub  ", "Family Hub"},
-		{"Семейный хаб", "Семейный хаб"},
-		{strings.Repeat("я", 40), strings.Repeat("я", 40)},
+		{"Café Hub", "Café Hub"},
+		{strings.Repeat("é", 40), strings.Repeat("é", 40)},
 		{"a", "a"},
 		{"", ""},
 		{" \t", ""},
@@ -89,7 +89,7 @@ func TestCheckAppName(t *testing.T) {
 		assert.Equal(t, tt.want, got, tt.in)
 	}
 	for _, bad := range []string{
-		strings.Repeat("я", 41), "Hub/App", "Hub: App", "me@hub", "<b>Hub</b>", "Hub>", "a\nb", "a\x00b",
+		strings.Repeat("é", 41), "Hub/App", "Hub: App", "me@hub", "<b>Hub</b>", "Hub>", "a\nb", "a\x00b",
 	} {
 		_, err := CheckAppName(bad)
 		assert.Error(t, err, bad)

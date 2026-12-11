@@ -15,15 +15,15 @@ import { ServiceDetail, ServiceEnd, ServiceSetup, ServiceStatus } from './slots'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
 })
 afterEach(() => {
   for (const t of toastStore.getSnapshot()) dismissToast(t.id)
 })
 
 // A personal service switched off for the family, or hidden from it, while the viewer is still signed in to it
-// (GET /api/account "leaving"): «Выйти» is all they get, on the owner's card of it or on a bare card, and nobody gets
-// the «Мой …» row while it is off. The page is the gatekeeper's, with Family Hub's cards and slots as App wires them.
+// (GET /api/account "leaving"): "Sign out" is all they get, on the owner's card of it or on a bare card, and nobody gets
+// the "My …" row while it is off. The page is the gatekeeper's, with Family Hub's cards and slots as App wires them.
 
 const notes: AccountModule = {
   id: 'notes',
@@ -66,9 +66,9 @@ const me = (role: 'owner' | 'member'): Me => ({
 
 const signedIn: SetupState = {
   fields: [
-    { key: 'login', label: { ru: 'Почта', en: 'Email' }, type: 'text', required: true, set: true, step: 'login' },
-    { key: 'code', label: { ru: 'Код', en: 'Code' }, type: 'text', required: true, set: false, step: 'code' },
-    { key: 'password', label: { ru: 'Пароль', en: 'Password' }, type: 'sealed', required: false, set: false, step: 'code' },
+    { key: 'login', label: { en: 'Email' }, type: 'text', required: true, set: true, step: 'login' },
+    { key: 'code', label: { en: 'Code' }, type: 'text', required: true, set: false, step: 'code' },
+    { key: 'password', label: { en: 'Password' }, type: 'sealed', required: false, set: false, step: 'code' },
   ],
   configured: true,
   step: 'login',
@@ -128,7 +128,7 @@ function page(role: 'owner' | 'member') {
 /** opened finds the card of a service and opens it with a tap on its header, as App's collapsed cards need. */
 async function opened(name: string) {
   const card = await screen.findByRole('region', { name })
-  await userEvent.click(within(card).getByRole('button', { name: `${name}: подробнее` }))
+  await userEvent.click(within(card).getByRole('button', { name: `${name}: details` }))
   return card
 }
 
@@ -172,72 +172,72 @@ describe('a bare card', () => {
   }
 
   it.each([
-    [false, 'Сервис выключен'],
-    [true, 'Сервис больше недоступен'],
-  ])('of a member (hidden: %s) says why it is there and offers «Выйти» only', (isHidden, words) => {
+    [false, 'This service is switched off'],
+    [true, 'This service is no longer available'],
+  ])('of a member (hidden: %s) says why it is there and offers "Sign out" only', (isHidden, words) => {
     const card = bare(isHidden ? hidden : off, false)
-    expect(card).toHaveTextContent(new RegExp(`^${words}Выйти$`))
-    expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    expect(card).toHaveTextContent(new RegExp(`^${words}Sign out$`))
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
     expect(screen.queryByRole('switch')).toBeNull()
   })
 
   it('of the owner has no switch either', () => {
     bare(hidden, true)
-    expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
     expect(screen.queryByRole('switch')).toBeNull()
   })
 })
 
 describe('/connect with collapsed cards', () => {
-  it('a closed card shows the status and why it is there; the switch and «Выйти» wait for the tap', async () => {
+  it('a closed card shows the status and why it is there; the switch and "Sign out" wait for the tap', async () => {
     hub('owner', [family([diary, notes], [off])])
     page('owner')
     const card = await screen.findByRole('region', { name: 'Notes' })
-    expect(within(card).getByText('Выключен')).toBeInTheDocument()
+    expect(within(card).getByText('Off')).toBeInTheDocument()
     expect(within(card).queryByRole('switch')).toBeNull()
-    expect(within(card).queryByRole('button', { name: 'Выйти' })).toBeNull()
-    const toggle = within(card).getByRole('button', { name: 'Notes: подробнее' })
+    expect(within(card).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    const toggle = within(card).getByRole('button', { name: 'Notes: details' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(within(card).getByRole('switch', { name: /Включён для семьи/ })).toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    expect(within(card).getByRole('switch', { name: /On for the family/ })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
     // The other card stays closed.
     const diaryCard = screen.getByRole('region', { name: 'Diary' })
-    expect(within(diaryCard).getByText('Работает')).toBeInTheDocument()
-    expect(within(diaryCard).queryByLabelText('Адрес для подключения')).toBeNull()
+    expect(within(diaryCard).getByText('Working')).toBeInTheDocument()
+    expect(within(diaryCard).queryByLabelText('Connection address')).toBeNull()
   })
 })
 
 describe('/connect while a personal service is off', () => {
-  it('the owner’s card of a switched-off one has the switch, then «Выйти», and no «Мой …» row', async () => {
+  it('the owner’s card of a switched-off one has the switch, then "Sign out", and no "My …" row', async () => {
     hub('owner', [family([diary, notes], [off])])
     page('owner')
     const card = await opened('Notes')
-    expect(within(card).getByText('Выключен')).toBeInTheDocument()
-    const sw = within(card).getByRole('switch', { name: /Включён для семьи/ })
-    const out = within(card).getByRole('button', { name: 'Выйти' })
+    expect(within(card).getByText('Off')).toBeInTheDocument()
+    const sw = within(card).getByRole('switch', { name: /On for the family/ })
+    const out = within(card).getByRole('button', { name: 'Sign out' })
     expect(sw.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(card).queryByRole('button', { name: /^Мой Notes/ })).toBeNull()
-    expect(within(card).queryByLabelText('Адрес для подключения')).toBeNull()
+    expect(within(card).queryByRole('button', { name: /^My Notes/ })).toBeNull()
+    expect(within(card).queryByLabelText('Connection address')).toBeNull()
   })
 
   it('the owner not signed in to it gets the switch alone', async () => {
     hub('owner', [family([diary, notes])])
     page('owner')
     const card = await opened('Notes')
-    expect(within(card).getByRole('switch', { name: /Включён для семьи/ })).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: 'Выйти' })).toBeNull()
+    expect(within(card).getByRole('switch', { name: /On for the family/ })).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Sign out' })).toBeNull()
   })
 
-  it('a hidden one is a bare card for the owner too: the footnote and «Выйти», no switch', async () => {
+  it('a hidden one is a bare card for the owner too: the footnote and "Sign out", no switch', async () => {
     hub('owner', [family([diary], [hidden])])
     page('owner')
     const card = await opened('Notes')
-    expect(card).toHaveTextContent('Сервис больше недоступен')
-    expect(within(card).getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
+    expect(card).toHaveTextContent('This service is no longer available')
+    expect(within(card).getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
     expect(within(card).queryByRole('switch')).toBeNull()
-    expect(within(card).queryByText('Выключен')).toBeNull()
+    expect(within(card).queryByText('Off')).toBeNull()
   })
 
   it('a member not signed in to a switched-off one does not see it', async () => {
@@ -248,22 +248,22 @@ describe('/connect while a personal service is off', () => {
     expect(calls).not.toContain('GET /api/account/modules/notes/setup')
   })
 
-  it('«Выйти» reads the setup’s keys, sends every one empty after a confirmation, and the card goes', async () => {
+  it('"Sign out" reads the setup’s keys, sends every one empty after a confirmation, and the card goes', async () => {
     const user = userEvent.setup()
     const { calls, puts } = hub('owner', [family([diary], [hidden]), family([diary])])
     page('owner')
     const card = await opened('Notes')
-    await user.click(within(card).getByRole('button', { name: 'Выйти' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Выйти из «Notes»?' })
-    expect(ask).toHaveTextContent('Пока он выключен, войти снова не получится.')
+    await user.click(within(card).getByRole('button', { name: 'Sign out' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign out of “Notes”?' })
+    expect(ask).toHaveTextContent("While it is off, you can't sign in again.")
     expect(calls).not.toContain('GET /api/account/modules/notes/setup') // nothing is read before the yes
-    await user.click(within(ask).getByRole('button', { name: 'Выйти' }))
+    await user.click(within(ask).getByRole('button', { name: 'Sign out' }))
 
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Notes' })).toBeNull())
     expect(puts).toEqual([{ login: '', code: '', password: '' }])
     const setup = calls.filter((c) => c.endsWith('/notes/setup'))
     expect(setup).toEqual(['GET /api/account/modules/notes/setup', 'PUT /api/account/modules/notes/setup'])
-    expect(toasts()).toContain('Вы вышли из «Notes»')
+    expect(toasts()).toContain('Signed out of “Notes”')
   })
 
   it('a refused sign-out (module_off) says so and keeps the card', async () => {
@@ -271,9 +271,9 @@ describe('/connect while a personal service is off', () => {
     hub('owner', [family([diary, notes], [off])], () => json({ error: 'module_off', message: 'the module is switched off for the account' }, 403))
     page('owner')
     const card = await opened('Notes')
-    await user.click(within(card).getByRole('button', { name: 'Выйти' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Выйти' }))
-    await waitFor(() => expect(toasts()).toContain('Сервис выключен: войти в него сейчас нельзя.'))
+    await user.click(within(card).getByRole('button', { name: 'Sign out' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(toasts()).toContain("This service is switched off: you can't sign in to it now."))
     expect(screen.getByRole('region', { name: 'Notes' })).toBeInTheDocument()
   })
 })

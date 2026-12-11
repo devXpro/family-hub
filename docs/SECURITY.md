@@ -127,16 +127,16 @@ to some addresses, never lock one out.
   untouched; people who already joined through the superadmin's invites stay (the owner or superadmin decides after
   reading the audit). A failure anywhere rolls the whole reset back.
 - Owner and member invites (`auth.IssueInvite`) belong to one account, live 24 hours and work once.
-- **Device links** (`/api/me/device-links`, «Подключить устройство»): a signed-in person, after a step-up, makes a
+- **Device links** (`/api/me/device-links`, "Connect a device"): a signed-in person, after a step-up, makes a
   link that adds a passkey of another device (the app or a browser) to themselves; at most 5 pending, withdrawable.
   Redeeming it checks again that the person exists, is active and is still in the account.
-- **Recovery links** (`/api/account/members/:id/recovery`, `/api/admin/owners/:id/recovery`, «Восстановить доступ»):
+- **Recovery links** (`/api/account/members/:id/recovery`, `/api/admin/owners/:id/recovery`, "Restore access"):
   an owner restores a member or a co-owner of their account, the superadmin an owner of any account; never the
   superadmin (only `reset-access` does that) and never oneself (`core.MayRecover`, `403 recovery_refused`). Making one
   needs a step-up; one live link per person. Redeeming it re-checks the chain with today's roles and, in one
   transaction, deletes the person's passkeys and sessions and withdraws their pending links, then adds the new passkey;
   account, role, term, permissions and AI connections stay, so the notice the person sees once (who restored them and
-  when) lists their AI connections with «Отключить все»: a connection that someone else made while holding the person's
+  when) lists their AI connections with "Disconnect all": a connection that someone else made while holding the person's
   identity survives the recovery, and the person ends it there. While a link for them is pending, a person who can still
   sign in sees a read-only banner on the account and passkeys pages (`pending_recovery` on their own `GET /api/me`: who
   made it and until when); they cannot withdraw it, because the holder of a stolen key could otherwise cancel the
@@ -1115,7 +1115,7 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   is 1 to 40 characters with none of `/ : @ < >`, so it cannot pass for an address or a tag in the sentence of the
   `/connect-app` consent that names the app.
 - **Custom-scheme hijacking.** Any app may claim the same scheme. The hub never puts a token into a custom-scheme link
-  (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): «Открыть в приложении» and the passkeys page's QR code
+  (MCP Gatekeeper's docs/NATIVE.md, "Custom-scheme hijacking"): "Open in the app" and the passkeys page's QR code
   carry only the hub's public address and a hint (`<scheme>://open?hub=<origin>&kind=connect`), and nothing is copied
   to the clipboard. A one-time link (invite, device or recovery) stays an `https` link, opened on the web or scanned
   by the app. Recovery links, the most valuable, are not offered to the app at all. A passkey that only claims the app

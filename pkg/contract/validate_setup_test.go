@@ -15,7 +15,7 @@ func steppedManifest(t *testing.T) Manifest {
 	m.SetupScope = SetupScopePerson
 	m.PersonDelete = true
 	m.SetupSteps = []SetupStep{
-		{ID: "login", Note: map[string]string{"en": "Your login.", "ru": "Ваш логин."}},
+		{ID: "login", Note: map[string]string{"en": "Your login.", "ru": "Your login (ru)."}},
 		{ID: "confirm"},
 	}
 	m.Setup = []SetupField{
@@ -23,7 +23,7 @@ func steppedManifest(t *testing.T) Manifest {
 		{Key: "code", Label: map[string]string{"en": "Code"}, Type: FieldText, Required: true, Step: "confirm"},
 		{Key: "password", Label: map[string]string{"en": "Password"}, Type: FieldSealed, Step: "confirm"},
 	}
-	m.SetupErrors = map[string]map[string]string{"invalid_code": {"en": "The code is wrong.", "ru": "Неверный код."}}
+	m.SetupErrors = map[string]map[string]string{"invalid_code": {"en": "The code is wrong.", "ru": "The code is wrong (ru)."}}
 	return m
 }
 
@@ -60,8 +60,8 @@ func TestValidateSetupStepsRefuses(t *testing.T) {
 			m.Setup[1].Step = "login"
 			m.Setup[2].Step = "login"
 		}, "setup.steps", "setup_steps[1].id"},
-		{"note without en", func(m *Manifest) { m.SetupSteps[0].Note = map[string]string{"ru": "Логин"} }, "setup.steps", "setup_steps[0].note"},
-		{"note too long", func(m *Manifest) { m.SetupSteps[0].Note["ru"] = strings.Repeat("я", MaxSetupTextRunes+1) },
+		{"note without en", func(m *Manifest) { m.SetupSteps[0].Note = map[string]string{"ru": "Login (ru)"} }, "setup.steps", "setup_steps[0].note"},
+		{"note too long", func(m *Manifest) { m.SetupSteps[0].Note["ru"] = strings.Repeat("é", MaxSetupTextRunes+1) },
 			"setup.steps", "setup_steps[0].note.ru"},
 		{"field without step", func(m *Manifest) { m.Setup[0].Step = "" }, "setup.step", "setup[0].step"},
 		{"field with an unknown step", func(m *Manifest) { m.Setup[2].Step = "password" }, "setup.step", "setup[2].step"},
@@ -95,13 +95,13 @@ person_delete: true
 setup_scope: person
 setup_steps:
   - id: login
-    note: {en: Your login., ru: Ваш логин.}
+    note: {en: Your login., ru: Your login (ru).}
 setup_errors:
   invalid_credentials: {en: Wrong login or password.}
 `))
 	require.NoError(t, err)
 	assert.Equal(t, SetupScopePerson, m.SetupScope)
 	require.Len(t, m.SetupSteps, 1)
-	assert.Equal(t, "Ваш логин.", m.SetupSteps[0].Note["ru"])
+	assert.Equal(t, "Your login (ru).", m.SetupSteps[0].Note["ru"])
 	assert.Equal(t, "Wrong login or password.", m.SetupErrors["invalid_credentials"]["en"])
 }

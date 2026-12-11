@@ -12,7 +12,7 @@ import { SetupSheet, SignOutRow } from './SetupSheet'
 // unwell and, for the owner, the setup form and the switch. Each gets the card's resource, a family's AccountModule.
 // A personal setup (setup_scope "person") is every person's own: its row is everyone's, and the card reads the
 // viewer's own setup state, since the family has no single "configured" then. A personal service switched off or
-// hidden while the viewer is still signed in to it (GET /api/account "leaving") keeps a «Выйти» row: on the owner's
+// hidden while the viewer is still signed in to it (GET /api/account "leaving") keeps a "Sign out" row: on the owner's
 // card of it, or on a bare card of its own (lib/setup.ts serviceCards).
 
 /** useOwnSetup is the viewer's own setup state of a switched-on personal service; idle for any other. */
@@ -62,7 +62,7 @@ function Detail({ resource }: CardSlotProps) {
 
 /**
  * ServiceSetup is the Setup row and its sheet at the end of an enabled service's card (the BodyEnd slot): the owner's
- * for the family, or everyone's own («Мой …») for a personal setup.
+ * for the family, or everyone's own ("My …") for a personal setup.
  */
 export function ServiceSetup({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
@@ -88,8 +88,8 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
 }
 
 /**
- * ServiceEnd is the end of a service's card (the End slot): the owner's switch, then «Выйти» while the viewer can only
- * sign out of the service; a bare card has only «Выйти».
+ * ServiceEnd is the end of a service's card (the End slot): the owner's switch, then "Sign out" while the viewer can only
+ * sign out of the service; a bare card has only "Sign out".
  */
 export function ServiceEnd(props: CardSlotProps) {
   const card = props.resource as ServiceCard

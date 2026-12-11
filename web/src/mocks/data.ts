@@ -37,7 +37,7 @@ export interface MPerson {
   role: Role
   superadmin: boolean
   joined_at: string
-  /** the notice «Доступ восстановлен», until GET /api/me shows it once and it is acknowledged */
+  /** the notice "Access restored", until GET /api/me shows it once and it is acknowledged */
   notice?: { at: string; by: { id: string; name: string } }
 }
 
@@ -246,58 +246,58 @@ export const commitOf = (seed: string) => {
 export const SCHOOL: Manifest = {
   contract: 1,
   id: 'school',
-  name: 'Школьный дневник',
-  description: 'Школьный дневник: оценки, расписание и сообщения от учителей.',
+  name: 'School diary',
+  description: 'School diary: grades, timetable and messages from teachers.',
   version: '1.4.0',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
   tools: [
-    { name: 'grades', title: 'Оценки', access: 'read' },
-    { name: 'timetable', title: 'Расписание', access: 'read' },
-    { name: 'messages_list', title: 'Сообщения от учителей', access: 'read' },
-    { name: 'announcements', title: 'Объявления школы', access: 'read' },
-    { name: 'message_send', title: 'Написать учителю', access: 'write' },
-    { name: 'message_mark_read', title: 'Отметить сообщение прочитанным', access: 'write' },
+    { name: 'grades', title: 'Grades', access: 'read' },
+    { name: 'timetable', title: 'Timetable', access: 'read' },
+    { name: 'messages_list', title: 'Messages from teachers', access: 'read' },
+    { name: 'announcements', title: 'School announcements', access: 'read' },
+    { name: 'message_send', title: 'Write to a teacher', access: 'write' },
+    { name: 'message_mark_read', title: 'Mark a message as read', access: 'write' },
   ],
   processes: { worker: { command: ['python', '-m', 'worker'] } },
   storage: { volume: true, database: 'mongo' },
   egress: ['portal.example.org', 'api.example.org'],
   setup: [
-    { key: 'login', label: { ru: 'Логин дневника', en: 'Diary login' }, type: 'text', required: true },
-    { key: 'password', label: { ru: 'Пароль дневника', en: 'Diary password' }, type: 'secret', required: true },
+    { key: 'login', label: { en: 'Diary login' }, type: 'text', required: true },
+    { key: 'password', label: { en: 'Diary password' }, type: 'secret', required: true },
   ],
 }
 
 export const PHOTOS: Manifest = {
   contract: 1,
   id: 'photos',
-  name: 'Фотоальбом',
-  description: 'Семейные альбомы и недавние снимки.',
+  name: 'Photo album',
+  description: 'Family albums and recent photos.',
   version: '0.9.2',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
   tools: [
-    { name: 'albums', title: 'Альбомы', access: 'read' },
-    { name: 'recent', title: 'Последние снимки', access: 'read' },
-    { name: 'search', title: 'Поиск по подписям', access: 'read' },
-    { name: 'album_create', title: 'Создать альбом', access: 'write' },
+    { name: 'albums', title: 'Albums', access: 'read' },
+    { name: 'recent', title: 'Recent photos', access: 'read' },
+    { name: 'search', title: 'Search by captions', access: 'read' },
+    { name: 'album_create', title: 'Create an album', access: 'write' },
   ],
   storage: { volume: true },
   egress: ['photos.example.org'],
   setup: [
-    { key: 'login', label: { ru: 'Логин фотосервиса', en: 'Photo service login' }, type: 'text', required: true },
-    { key: 'password', label: { ru: 'Пароль фотосервиса', en: 'Photo service password' }, type: 'secret', required: true },
+    { key: 'login', label: { en: 'Photo service login' }, type: 'text', required: true },
+    { key: 'password', label: { en: 'Photo service password' }, type: 'secret', required: true },
   ],
 }
 
 export const HELLO: Manifest = {
   contract: 1,
   id: 'hello',
-  name: 'Заметки',
-  description: 'Пример модуля: общие заметки семьи.',
+  name: 'Notes',
+  description: 'An example module: the family\'s shared notes.',
   version: '0.1.0',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
   tools: [
-    { name: 'note_list', title: 'Список заметок', access: 'read' },
-    { name: 'note_add', title: 'Добавить заметку', access: 'write' },
+    { name: 'note_list', title: 'List notes', access: 'read' },
+    { name: 'note_add', title: 'Add a note', access: 'write' },
   ],
   storage: { volume: false },
 }
@@ -309,30 +309,30 @@ export const HELLO: Manifest = {
 export const NOTES: Manifest = {
   contract: 1,
   id: 'notes',
-  name: 'Блокнот',
-  description: 'Личные заметки: у каждого в семье свой блокнот.',
+  name: 'Notebook',
+  description: 'Personal notes: everyone in the family has their own notebook.',
   version: '0.3.0',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
   tools: [
-    { name: 'note_search', title: 'Поиск по заметкам', access: 'read' },
-    { name: 'note_add', title: 'Добавить заметку', access: 'write' },
+    { name: 'note_search', title: 'Search notes', access: 'read' },
+    { name: 'note_add', title: 'Add a note', access: 'write' },
   ],
   storage: { volume: false, database: 'mongo' },
   egress: ['notes.example.org'],
   person_delete: true,
   setup_scope: 'person',
   setup_steps: [
-    { id: 'login', note: { ru: 'Блокнот пришлёт на эту почту код для входа.', en: 'The notebook emails a sign-in code to this address.' } },
-    { id: 'code', note: { ru: 'Введите код из письма. Если в Блокноте включён пароль, введите и его.', en: 'Enter the code from the email, and your notebook password if you set one.' } },
+    { id: 'login', note: { en: 'The notebook emails a sign-in code to this address.' } },
+    { id: 'code', note: { en: 'Enter the code from the email, and your notebook password if you set one.' } },
   ],
   setup: [
-    { key: 'login', label: { ru: 'Почта', en: 'Email' }, type: 'text', required: true, step: 'login' },
-    { key: 'code', label: { ru: 'Код из письма', en: 'Code from the email' }, type: 'text', required: true, step: 'code' },
-    { key: 'password', label: { ru: 'Пароль (если включён)', en: 'Password (if you set one)' }, type: 'sealed', step: 'code' },
+    { key: 'login', label: { en: 'Email' }, type: 'text', required: true, step: 'login' },
+    { key: 'code', label: { en: 'Code from the email' }, type: 'text', required: true, step: 'code' },
+    { key: 'password', label: { en: 'Password (if you set one)' }, type: 'sealed', step: 'code' },
   ],
   setup_errors: {
-    invalid_code: { ru: 'Код не подошёл. Проверьте письмо и введите код ещё раз.', en: "That code didn't work. Check the email and enter it again." },
-    password_required: { ru: 'В Блокноте включён пароль: введите его вместе с кодом.', en: 'Your notebook has a password: enter it with the code.' },
+    invalid_code: { en: "That code didn't work. Check the email and enter it again." },
+    password_required: { en: 'Your notebook has a password: enter it with the code.' },
   },
 }
 
@@ -343,17 +343,17 @@ export const NOTES: Manifest = {
 export const CHORES: Manifest = {
   contract: 1,
   id: 'chores',
-  name: 'Домашние дела',
-  description: 'Кто что делает по дому на этой неделе.',
+  name: 'Home chores',
+  description: 'Who does what around the house this week.',
   version: '1.0.0',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
   tools: [
-    { name: 'chore_list', title: 'Список дел', access: 'read' },
-    { name: 'chore_done', title: 'Отметить сделанным', access: 'write' },
+    { name: 'chore_list', title: 'Chore list', access: 'read' },
+    { name: 'chore_done', title: 'Mark as done', access: 'write' },
   ],
   storage: { volume: false },
   notify: ['alert', 'call'],
-  tab: { title: { en: 'Chores', ru: 'Дела', pl: 'Obowiązki' }, icon: 'checklist' },
+  tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' },
 }
 
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
@@ -389,10 +389,10 @@ export function genericManifest(repo: string): Manifest {
     contract: 1,
     id: id.slice(0, 31),
     name: last.charAt(0).toUpperCase() + last.slice(1),
-    description: `Модуль из ${repo}.`,
+    description: `A module from ${repo}.`,
     version: '0.1.0',
     http: { port: 8080, health: '/healthz', mcp: '/mcp' },
-    tools: [{ name: 'status', title: 'Статус', access: 'read' }],
+    tools: [{ name: 'status', title: 'Status', access: 'read' }],
     storage: { volume: true },
     egress: ['api.example.com'],
     secrets: ['API_TOKEN'],
@@ -407,24 +407,24 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
     session: 'per_alice',
     stepUpUntil: 0,
     accounts: [
-      { id: fam, name: 'Наша семья', created_at: ago(40 * D) },
-      { id: friends, name: 'Ковальские', created_at: ago(12 * D) },
-      { id: nowak, name: 'Новаки', created_at: ago(2 * H) },
+      { id: fam, name: 'Our family', created_at: ago(40 * D) },
+      { id: friends, name: 'The Browns', created_at: ago(12 * D) },
+      { id: nowak, name: 'The Greens', created_at: ago(2 * H) },
     ],
     people: [
-      { id: 'per_alice', account: fam, name: 'Алиса', role: 'owner', superadmin: true, joined_at: ago(40 * D) },
-      { id: 'per_bob', account: fam, name: 'Боб', role: 'member', superadmin: false, joined_at: ago(39 * D) },
-      { id: 'per_marek', account: friends, name: 'Марек', role: 'owner', superadmin: false, joined_at: ago(12 * D) },
-      { id: 'per_ola', account: friends, name: 'Оля', role: 'member', superadmin: false, joined_at: ago(11 * D) },
-      { id: 'per_kuba', account: friends, name: 'Куба', role: 'member', superadmin: false, joined_at: ago(9 * D) },
+      { id: 'per_alice', account: fam, name: 'Alice', role: 'owner', superadmin: true, joined_at: ago(40 * D) },
+      { id: 'per_bob', account: fam, name: 'Bob', role: 'member', superadmin: false, joined_at: ago(39 * D) },
+      { id: 'per_marek', account: friends, name: 'Carlos', role: 'owner', superadmin: false, joined_at: ago(12 * D) },
+      { id: 'per_ola', account: friends, name: 'Dana', role: 'member', superadmin: false, joined_at: ago(11 * D) },
+      { id: 'per_kuba', account: friends, name: 'Eve', role: 'member', superadmin: false, joined_at: ago(9 * D) },
     ],
     invites: [
-      { id: 'inv_grandma', token: 'member-ok', kind: 'member', account: fam, name: 'Бабушка', expires_at: ahead(20 * H) },
-      { id: 'inv_anna', token: 'owner-ok', kind: 'owner', account: nowak, name: 'Анна', expires_at: ahead(22 * H) },
+      { id: 'inv_grandma', token: 'member-ok', kind: 'member', account: fam, name: 'Grandma', expires_at: ahead(20 * H) },
+      { id: 'inv_anna', token: 'owner-ok', kind: 'owner', account: nowak, name: 'Anna', expires_at: ahead(22 * H) },
       // The one-time links of docs/NATIVE.md: Alice's pending device link (passkeys page), and Bob's recovery link that
       // Alice made (his row on /account). Neither is a family invite: they have their own routes.
-      { id: 'inv_device_alice', token: 'device-ok', kind: 'device', person: 'per_alice', name: 'Алиса', created_at: ago(4 * H), expires_at: ahead(20 * H) },
-      { id: 'inv_recovery_bob', token: 'recovery-ok', kind: 'recovery', account: fam, person: 'per_bob', name: 'Боб', issued_by: 'per_alice', created_at: ago(2 * H), expires_at: ahead(22 * H) },
+      { id: 'inv_device_alice', token: 'device-ok', kind: 'device', person: 'per_alice', name: 'Alice', created_at: ago(4 * H), expires_at: ahead(20 * H) },
+      { id: 'inv_recovery_bob', token: 'recovery-ok', kind: 'recovery', account: fam, person: 'per_bob', name: 'Bob', issued_by: 'per_alice', created_at: ago(2 * H), expires_at: ahead(22 * H) },
     ],
     modules: [
       {

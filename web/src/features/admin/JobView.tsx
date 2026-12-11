@@ -7,7 +7,7 @@ import { useJob } from '@/lib/queries'
 import { stepStates } from '@/lib/status'
 import type { Job } from '@/lib/types'
 
-// A deployer job (deployapi.Job): its steps as a StepList, the build and check log under "Журнал", and the outcome.
+// A deployer job (deployapi.Job): its steps as a StepList, the build and check log under "Build log", and the outcome.
 // useJob polls it every second until it ends.
 
 /** stepWord is the human word of a deployer step; unknown names are shown as they are. */

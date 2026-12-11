@@ -15,9 +15,9 @@ export function releaseName(ref: Pick<ReleaseRef, 'tag' | 'commit'>) {
 
 /** UpdateLook is the update row of a module page. */
 export type UpdateLook =
-  /** the deployer is still asked, or cannot tell: the plain «Обновить» */
+  /** the deployer is still asked, or cannot tell: the plain "Update" */
   | { kind: 'plain' }
-  /** «Обновить: from → to», and the release's page when it has one */
+  /** "Update: from → to", and the release's page when it has one */
   | { kind: 'update'; from: string; to: string; url?: string }
   /** the latest version runs: by its tag, else by its commit */
   | { kind: 'latest'; tag?: string; commit: string }

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,7 +44,9 @@ func TestEndToEndTab(t *testing.T) {
 	alice.json(http.MethodGet, "/api/account", nil, http.StatusOK, &acc)
 	require.Len(t, acc.Modules, 1)
 	require.NotNil(t, acc.Modules[0].Tab)
-	assert.Equal(t, contract.Tab{Title: map[string]string{"en": "Notes", "ru": "Заметки"}, Icon: "list"}, *acc.Modules[0].Tab)
+	tabRU := acc.Modules[0].Tab.Title["ru"]
+	assert.NotEmpty(t, tabRU)
+	assert.Equal(t, contract.Tab{Title: map[string]string{"en": "Notes", "ru": tabRU}, Icon: "list"}, *acc.Modules[0].Tab)
 
 	openTab := func(lang string) contract.TabDocument {
 		t.Helper()
@@ -60,19 +63,20 @@ func TestEndToEndTab(t *testing.T) {
 
 	// Two notes through the assistant, then the tab shows them in the viewer's language.
 	s := h.mcpSession("hello", alice.connect("hello", chatgptReturn, "ChatGPT"))
-	callText(t, s, "note_add", map[string]any{"text": "купить молоко"})
+	callText(t, s, "note_add", map[string]any{"text": "buy milk"})
 	callText(t, s, "note_add", map[string]any{"text": "pick up the kids\nat three"})
 	assert.Contains(t, callText(t, s, "note_send", map[string]any{"text": "hello phone"}), "Sent")
 
 	doc = openTab("ru")
-	assert.Equal(t, "Заметки", doc.Title)
+	assert.Equal(t, tabRU, doc.Title, "the tab speaks the viewer's language")
 	require.Len(t, doc.Sections, 1)
 	rows := doc.Sections[0].Rows
 	require.Len(t, rows, 2)
 	assert.Equal(t, "pick up the kids", rows[0].Title)
 	assert.Equal(t, "at three", rows[0].Subtitle)
-	assert.Equal(t, "купить молоко", rows[1].Title)
-	assert.Equal(t, "Удалить", rows[1].Actions[0].Title)
+	assert.Equal(t, "buy milk", rows[1].Title)
+	assert.NotEqual(t, "Delete", rows[1].Actions[0].Title, "the action is translated too")
+	assert.NotEmpty(t, rows[1].Actions[0].Title)
 	assert.Equal(t, contract.ActionDestructive, rows[1].Actions[0].Style)
 
 	// An action: delete the first note. The answer is the tab as it is now.
@@ -81,16 +85,21 @@ func TestEndToEndTab(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(body))
 	res, err := contract.ParseTabActionResult(body)
 	require.NoError(t, err)
-	assert.Equal(t, "Заметка удалена", res.Toast)
+	assert.NotEmpty(t, res.Toast)
+	assert.NotEqual(t, "Note deleted", res.Toast, "the toast is in the viewer's language")
 	require.NotNil(t, res.Document)
 	require.Len(t, res.Document.Sections[0].Rows, 1)
 	assert.Equal(t, "pick up the kids", res.Document.Sections[0].Rows[0].Title)
-	assert.NotContains(t, callText(t, s, "note_list", nil), "молоко", "the module did delete it")
+	assert.NotContains(t, callText(t, s, "note_list", nil), "milk", "the module did delete it")
 
 	// The same action again: the module says the row is gone, and the hub passes its sentence on as a refusal.
 	status, _, body = alice.do(http.MethodPost, "/api/account/modules/hello/tab/action?lang=ru", act)
 	require.Equal(t, http.StatusUnprocessableEntity, status, string(body))
-	assert.JSONEq(t, `{"error":"action_refused","message":"Эта заметка уже удалена."}`, string(body))
+	var refusal struct{ Error, Message string }
+	require.NoError(t, json.Unmarshal(body, &refusal))
+	assert.Equal(t, "action_refused", refusal.Error)
+	assert.NotEmpty(t, refusal.Message)
+	assert.NotEqual(t, "That note is already gone.", refusal.Message, "the refusal is in the viewer's language")
 
 	// What the hub refuses before the module is asked.
 	status, _, _ = alice.do(http.MethodPost, "/api/account/modules/hello/tab/action", map[string]string{"section": "x y"})

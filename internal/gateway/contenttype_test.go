@@ -70,7 +70,7 @@ func TestPassiveAnswer(t *testing.T) {
 		check(t, http.Header{"Content-Type": {ct}}, http.StatusOK, 10, logged, true)
 	}
 	for _, ct := range []string{"", "text", "text/", "*/*", "text/plain, text/html", "text/plain;a=b, text/html",
-		`text/plain; charset="utf-8`, "text/plain; charset=utf-8; charset=latin1", "text/plain{", "text/plаin"} {
+		`text/plain; charset="utf-8`, "text/plain; charset=utf-8; charset=latin1", "text/plain{", "text/pl\u0430in"} {
 		check(t, http.Header{"Content-Type": {ct}}, http.StatusOK, 10, typeUnparsable, true)
 	}
 	check(t, http.Header{"Content-Type": {"text/plain", "text/html"}}, http.StatusOK, 10, typeSeveral, true)

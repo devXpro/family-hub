@@ -15,7 +15,7 @@ configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: Hous
 
 // The setup sheet against a hub played by a fake fetch: the steps a module names, the sealed field encrypted to the
 // module's key (opened here with its private key), the plaintext leaving the form, key_expired, the texts of errors,
-// the form without steps of before, and «Отключить».
+// the form without steps of before, and "Disconnect".
 
 const me = (role: 'owner' | 'member'): Me => ({
   person: { id: 'per_1', name: 'Member', role, superadmin: false },
@@ -32,10 +32,10 @@ const notes: AccountModule = {
   mcp_url: 'https://hub.example.test/m/notes/mcp',
   setup_scope: 'person',
   setup_steps: [
-    { id: 'login', note: { ru: 'Пришлём код на эту почту.', en: 'We mail a code to this address.' } },
-    { id: 'code', note: { ru: 'Введите код из письма.', en: 'Enter the code from the mail.' } },
+    { id: 'login', note: { en: 'We mail a code to this address.' } },
+    { id: 'code', note: { en: 'Enter the code from the mail.' } },
   ],
-  setup_errors: { invalid_code: { ru: 'Код не подошёл. Попросите новый.', en: "The code didn't fit. Ask for a new one." } },
+  setup_errors: { invalid_code: { en: "The code didn't fit. Ask for a new one." } },
 }
 
 const diary: AccountModule = {
@@ -49,9 +49,9 @@ const diary: AccountModule = {
 }
 
 const notesFields = (set: string[] = []): SetupField[] => [
-  { key: 'login', label: { ru: 'Почта', en: 'Email' }, type: 'text', required: true, set: set.includes('login'), step: 'login' },
-  { key: 'code', label: { ru: 'Код из письма', en: 'Code' }, type: 'text', required: true, set: set.includes('code'), step: 'code' },
-  { key: 'password', label: { ru: 'Пароль', en: 'Password' }, type: 'sealed', required: false, set: false, step: 'code' },
+  { key: 'login', label: { en: 'Email' }, type: 'text', required: true, set: set.includes('login'), step: 'login' },
+  { key: 'code', label: { en: 'Code' }, type: 'text', required: true, set: set.includes('code'), step: 'code' },
+  { key: 'password', label: { en: 'Password' }, type: 'sealed', required: false, set: false, step: 'code' },
 ]
 const atLogin = (): SetupState => ({ fields: notesFields(), configured: false, step: 'login' })
 const atCode = (key: SealKey | null, over: Partial<SetupState> = {}): SetupState => ({ fields: notesFields(['login']), configured: false, step: 'code', key, ...over })
@@ -59,8 +59,8 @@ const signedIn = (): SetupState => ({ fields: notesFields(['login']), configured
 
 const diaryState = (configured: boolean): SetupState => ({
   fields: [
-    { key: 'login', label: { ru: 'Логин', en: 'Login' }, type: 'text', required: true, set: configured },
-    { key: 'password', label: { ru: 'Пароль', en: 'Password' }, type: 'secret', required: true, set: configured },
+    { key: 'login', label: { en: 'Login' }, type: 'text', required: true, set: configured },
+    { key: 'password', label: { en: 'Password' }, type: 'secret', required: true, set: configured },
   ],
   configured,
 })
@@ -84,7 +84,7 @@ let k2: Awaited<ReturnType<typeof keyPair>>
 let weak: Awaited<ReturnType<typeof keyPair>>
 
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
   ;[k1, k2, weak] = await Promise.all([keyPair('k1'), keyPair('k2'), keyPair('k1', 2048)])
 })
 
@@ -157,9 +157,9 @@ const field = (name: string) => screen.getByLabelText(name)
 
 /** codeStep fills the code and the password and sends them. */
 async function sendCode(user: ReturnType<typeof userEvent.setup>, password = 'hunter2') {
-  await user.type(await screen.findByLabelText('Код из письма'), '123456')
-  await user.type(field('Пароль'), password)
-  await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await user.type(await screen.findByLabelText('Code'), '123456')
+  await user.type(field('Password'), password)
+  await user.click(screen.getByRole('button', { name: 'Save' }))
 }
 
 // ---------------------------------------------------------------- the tests
@@ -173,26 +173,26 @@ describe('a stepped, personal setup', () => {
     })
     const { qc, onClose } = sheet(notes)
 
-    expect(await screen.findByText('Шаг 1 из 2')).toBeInTheDocument()
-    expect(screen.getByText('Пришлём код на эту почту.')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Код из письма')).toBeNull()
-    expect(screen.queryByLabelText('Пароль')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Сохранить' })).toBeNull()
-    await user.type(field('Почта'), 'me@example.org')
-    await user.click(screen.getByRole('button', { name: 'Дальше' }))
+    expect(await screen.findByText('Step 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('We mail a code to this address.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Code')).toBeNull()
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    await user.type(field('Email'), 'me@example.org')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
 
-    expect(await screen.findByText('Шаг 2 из 2')).toBeInTheDocument()
+    expect(await screen.findByText('Step 2 of 2')).toBeInTheDocument()
     expect(h.puts[0].values).toEqual({ login: 'me@example.org' })
-    expect(screen.getByText('Введите код из письма.')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Почта')).toBeNull()
-    const password = field('Пароль')
+    expect(screen.getByText('Enter the code from the mail.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).toBeNull()
+    const password = field('Password')
     expect(password).toHaveAttribute('type', 'password')
     expect(password).toHaveAttribute('autocomplete', 'off')
     expect(password).toHaveAttribute('data-1p-ignore')
     expect(password).toHaveAttribute('data-lpignore', 'true')
     expect(password).toHaveAttribute('data-bwignore')
-    expect(password).toHaveAccessibleDescription('Шифруется прямо на этом устройстве — хаб его не видит.')
-    const code = field('Код из письма')
+    expect(password).toHaveAccessibleDescription('Encrypted right on this device — the hub never sees it.')
+    const code = field('Code')
     expect(code).toHaveAttribute('type', 'text')
     expect(code).not.toHaveAttribute('data-1p-ignore')
     expect(code).toHaveFocus() // the step that slid in takes the focus
@@ -206,7 +206,7 @@ describe('a stepped, personal setup', () => {
     expect(await open(values.password, k1.priv, 'k1')).toBe('hunter2')
     await expect(open(values.password, k1.priv, 'k1', 'code'), 'another field').rejects.toThrow()
     await expect(open(values.password, k1.priv, 'k1', 'password', 'per_2'), 'another person').rejects.toThrow()
-    expect(toasts()).toContain('Настройки сохранены')
+    expect(toasts()).toContain('Settings saved')
     expect(qc.getQueryData<SetupState>(qk.setup('notes'))?.configured).toBe(true)
     // A personal setup is the person's own: the family's flag is not touched.
     expect(qc.getQueryData<FHAccount>(qk.account)?.modules?.[0].configured).toBe(false)
@@ -219,13 +219,13 @@ describe('a stepped, personal setup', () => {
     sheet(notes)
     await sendCode(user)
     await waitFor(() => expect(h.puts).toHaveLength(1))
-    expect(field('Пароль')).toHaveValue('')
-    expect(field('Код из письма')).toHaveValue('123456')
+    expect(field('Password')).toHaveValue('')
+    expect(field('Code')).toHaveValue('123456')
 
     await act(async () => answer(json({ error: 'invalid', message: 'the module refused the values' }, 400)))
-    expect(toasts()).toContain('Проверьте введённые данные.')
-    expect(field('Пароль')).toHaveValue('')
-    expect(field('Код из письма')).toHaveValue('123456') // a value that was not sealed stays for another try
+    expect(toasts()).toContain('Check what you entered.')
+    expect(field('Password')).toHaveValue('')
+    expect(field('Code')).toHaveValue('123456') // a value that was not sealed stays for another try
   })
 
   it('a cancelled confirmation keeps the code, never the password', async () => {
@@ -233,13 +233,13 @@ describe('a stepped, personal setup', () => {
     const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json({ error: 'step_up_required', message: 'confirm it is you' }, 403) })
     const { onClose } = sheet(notes)
     await sendCode(user)
-    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
-    expect(dialog).toHaveTextContent('Чтобы поменять настройки «Notes», нужен Face ID или Touch ID.')
-    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтвердите, что это вы' })).toBeNull())
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    expect(dialog).toHaveTextContent('To change the setup of “Notes”, confirm with Face ID or Touch ID.')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: "Confirm it's you" })).toBeNull())
     expect(h.puts).toHaveLength(1)
-    expect(field('Пароль')).toHaveValue('')
-    expect(field('Код из письма')).toHaveValue('123456')
+    expect(field('Password')).toHaveValue('')
+    expect(field('Code')).toHaveValue('123456')
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -253,15 +253,15 @@ describe('a stepped, personal setup', () => {
     const { onClose } = sheet(notes)
     await sendCode(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ключ шифрования сменился, пока вы вводили данные. Введите ещё раз: «Пароль».')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The encryption key changed while you were typing. Enter again: “Password”.')
     await waitFor(() => expect(h.gets()).toBe(2))
-    expect(field('Пароль')).toHaveValue('')
-    expect(field('Код из письма')).toHaveAttribute('placeholder', 'Сохранено — пусто значит не менять')
+    expect(field('Password')).toHaveValue('')
+    expect(field('Code')).toHaveAttribute('placeholder', 'Saved — leave empty to keep')
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toBeInTheDocument() // the refetch does not hide why the password is asked again
 
-    await user.type(field('Пароль'), 'hunter2')
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.type(field('Password'), 'hunter2')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const { values } = h.puts[1]
     expect(Object.keys(values)).toEqual(['password'])
@@ -277,29 +277,29 @@ describe('a stepped, personal setup', () => {
     const h = hub('notes', { get: () => json(atCode(bad())), put: () => json(signedIn()) })
     sheet(notes)
     await sendCode(user)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Не получилось зашифровать данные: ключ сервиса не подошёл. Попробуйте ещё раз чуть позже.')
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't encrypt this: the service's key didn't fit. Try again a little later.")
     await waitFor(() => expect(h.gets()).toBe(2))
     expect(h.puts).toHaveLength(0)
-    expect(field('Пароль')).toHaveValue('')
-    expect(field('Код из письма')).toHaveValue('123456')
+    expect(field('Password')).toHaveValue('')
+    expect(field('Code')).toHaveValue('123456')
   })
 
   it('a sealed value too long for the key is not sent', async () => {
     const user = userEvent.setup()
     const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json(signedIn()) })
     sheet(notes)
-    await user.type(await screen.findByLabelText('Код из письма'), '123456')
-    await user.click(field('Пароль'))
-    await user.paste('я'.repeat(160)) // 320 bytes in UTF-8, over the 318 of RSA-OAEP 3072
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
-    expect(await screen.findByText('Слишком длинно для этого поля')).toBeInTheDocument()
+    await user.type(await screen.findByLabelText('Code'), '123456')
+    await user.click(field('Password'))
+    await user.paste('é'.repeat(160)) // 320 bytes in UTF-8, over the 318 of RSA-OAEP 3072
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Too long for this field')).toBeInTheDocument()
     expect(h.puts).toHaveLength(0)
   })
 
   it.each([
-    ['the manifest’s text', 'invalid_code', 'Код не подошёл. Попросите новый.'],
-    ['the hub’s own text', 'invalid_credentials', 'Сервис не смог войти с этими данными. Проверьте логин и пароль.'],
-    ['the generic text', 'mailbox_full', 'Сервис не принял эти данные. Проверьте их и сохраните ещё раз.'],
+    ['the manifest’s text', 'invalid_code', "The code didn't fit. Ask for a new one."],
+    ['the hub’s own text', 'invalid_credentials', "The service couldn't sign in with these. Check the login and password."],
+    ['the generic text', 'mailbox_full', "The service didn't accept these. Check them and save again."],
   ])('words an error code with %s', async (_why, code, text) => {
     hub('notes', { get: () => json(atCode(k1.key, { error: code })) })
     sheet(notes)
@@ -312,15 +312,15 @@ describe('a stepped, personal setup', () => {
         json(
           atCode(k1.key, {
             error: 'invalid_code',
-            note: { ru: 'Код пришёл в письме от Блокнота.', en: 'The code is in the email.' },
-            error_text: { ru: 'Этот код уже использован.', en: 'This code was used already.' },
+            note: { en: 'The code is in the email.' },
+            error_text: { en: 'This code was used already.' },
           }),
         ),
     })
     sheet(notes)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Этот код уже использован.')
-    expect(screen.getByText('Код пришёл в письме от Блокнота.')).toBeInTheDocument()
-    expect(screen.queryByText('Введите код из письма.')).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveTextContent('This code was used already.')
+    expect(screen.getByText('The code is in the email.')).toBeInTheDocument()
+    expect(screen.queryByText('Enter the code from the mail.')).toBeNull()
   })
 
   it('speaks the person’s language: the manifest’s English note and error', async () => {
@@ -333,7 +333,7 @@ describe('a stepped, personal setup', () => {
       expect(screen.getByRole('alert')).toHaveTextContent("The code didn't fit. Ask for a new one.")
       expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
     } finally {
-      await i18n.changeLanguage('ru')
+      await i18n.changeLanguage('en')
     }
   })
 })
@@ -344,28 +344,28 @@ describe('a setup without steps (every module of before)', () => {
     const h = hub('diary', { get: () => json(diaryState(false)), put: () => json(diaryState(true)) })
     const { qc, onClose } = sheet(diary, 'owner')
 
-    const login = await screen.findByLabelText('Логин')
-    const password = field('Пароль')
-    expect(screen.queryByText(/^Шаг /)).toBeNull()
+    const login = await screen.findByLabelText('Login')
+    const password = field('Password')
+    expect(screen.queryByText(/^Step /)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Сбросить настройку' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reset setup' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
     expect(login).toHaveAttribute('autocomplete', 'off')
     expect(password).toHaveAttribute('type', 'password')
     expect(password).toHaveAttribute('autocomplete', 'new-password')
     for (const a of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) expect(password).not.toHaveAttribute(a)
     expect(password).not.toHaveAccessibleDescription()
 
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
-    expect(screen.getAllByText('Заполните это поле')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getAllByText('Fill in this field')).toHaveLength(2)
     expect(h.puts).toHaveLength(0)
 
     await user.type(login, 'parent')
     await user.type(password, 'secret')
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(h.puts[0].values).toEqual({ login: 'parent', password: 'secret' })
-    expect(toasts()).toContain('Настройки сохранены')
+    expect(toasts()).toContain('Settings saved')
     expect(qc.getQueryData<FHAccount>(qk.account)?.modules?.[0].configured).toBe(true)
   })
 })
@@ -375,42 +375,42 @@ const shared: AccountModule = { ...notes, id: 'shared', name: 'Shared', setup_sc
 
 describe('a finished stepped setup', () => {
   it.each([
-    ['a personal one', notes, 'Вы вошли. Чтобы что-то поменять, выйдите и настройте заново.', 'Выйти'],
-    ['the family’s', shared, 'Сервис настроен. Чтобы что-то поменять, сбросьте настройку и настройте его заново.', 'Сбросить настройку'],
+    ['a personal one', notes, "You're signed in. To change anything, sign out and set it up again.", 'Sign out'],
+    ['the family’s', shared, 'The service is set up. To change anything, reset the setup and set it up again.', 'Reset setup'],
   ])('%s shows no form: a done line and the reset only', async (_why, m, done, reset) => {
     hub(m.id, { get: () => json(signedIn()) })
     sheet(m, 'owner')
     expect(await screen.findByText(done)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: reset })).toBeInTheDocument()
     expect(screen.queryAllByRole('textbox')).toHaveLength(0)
-    expect(screen.queryByText(/^Шаг /)).toBeNull()
-    for (const name of ['Сохранить', 'Дальше', 'Начать заново']) expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.queryByText(/^Step /)).toBeNull()
+    for (const name of ['Save', 'Next', 'Start over']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 
   it('with an error, the module wants the step again: its form, and the reset', async () => {
     hub('notes', { get: () => json({ ...atCode(k1.key), configured: true, error: 'invalid_code' }) })
     sheet(notes)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Код не подошёл. Попросите новый.')
-    expect(screen.getByLabelText('Код из письма')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveTextContent("The code didn't fit. Ask for a new one.")
+    expect(screen.getByLabelText('Code')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
   })
 })
 
-describe('«Начать заново»', () => {
+describe('"Start over"', () => {
   it('past the first step, clears every field without a question and goes back to the first', async () => {
     const user = userEvent.setup()
     const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json(atLogin()) })
     const { onClose } = sheet(notes)
-    await user.type(await screen.findByLabelText('Код из письма'), '123')
-    await user.click(screen.getByRole('button', { name: 'Начать заново' }))
-    expect(await screen.findByText('Шаг 1 из 2')).toBeInTheDocument()
+    await user.type(await screen.findByLabelText('Code'), '123')
+    await user.click(screen.getByRole('button', { name: 'Start over' }))
+    expect(await screen.findByText('Step 1 of 2')).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(h.puts).toHaveLength(1)
     expect(h.puts[0].values).toEqual({ login: '', code: '', password: '' })
-    expect(field('Почта')).toHaveFocus()
-    expect(field('Почта')).not.toHaveAttribute('placeholder')
-    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+    expect(field('Email')).toHaveFocus()
+    expect(field('Email')).not.toHaveAttribute('placeholder')
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -418,45 +418,45 @@ describe('«Начать заново»', () => {
     hub('notes', { get: () => json({ ...atLogin(), error: 'invalid_code' }) })
     sheet(notes)
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Начать заново' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()
   })
 
   it('needs step-up like every setup write; a cancel keeps the step', async () => {
     const user = userEvent.setup()
     const h = hub('notes', { get: () => json(atCode(k1.key)), put: () => json({ error: 'step_up_required', message: 'confirm it is you' }, 403) })
     sheet(notes)
-    await user.click(await screen.findByRole('button', { name: 'Начать заново' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
-    expect(dialog).toHaveTextContent('Чтобы начать настройку «Notes» заново, нужен Face ID или Touch ID.')
-    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтвердите, что это вы' })).toBeNull())
+    await user.click(await screen.findByRole('button', { name: 'Start over' }))
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    expect(dialog).toHaveTextContent('To start the setup of “Notes” over, confirm with Face ID or Touch ID.')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: "Confirm it's you" })).toBeNull())
     expect(h.puts).toHaveLength(1)
-    expect(screen.getByText('Шаг 2 из 2')).toBeInTheDocument()
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
   })
 })
 
-describe('the reset: «Выйти» and «Сбросить настройку»', () => {
+describe('the reset: "Sign out" and "Reset setup"', () => {
   it.each([
     [
       'a personal setup signs the person out',
       notes,
       signedIn,
       ['login', 'code', 'password'],
-      ['Выйти', 'Выйти из «Notes»?', 'Сервис забудет вас: выйдет из вашей учётной записи и сотрёт ваши данные. Настроить заново можно в любой момент.', 'Вы вышли из «Notes»'],
+      ['Sign out', 'Sign out of “Notes”?', 'The service forgets you: it signs out of your account and erases your data. You can set it up again any time.', 'Signed out of “Notes”'],
     ],
     [
       'a family setup is reset for everyone, its form still there',
       diary,
       () => diaryState(true),
       ['login', 'password'],
-      ['Сбросить настройку', 'Сбросить настройку «Diary»?', 'Сервис забудет эти настройки и перестанет работать для семьи, пока его не настроят снова.', 'Настройка «Diary» сброшена'],
+      ['Reset setup', 'Reset the setup of “Diary”?', "The service forgets these settings and stops working for the family until it's set up again.", '“Diary” setup reset'],
     ],
   ])('%s: after a confirmation, every field is sent empty', async (_why, m, state, keys, [action, question, text, done]) => {
     const user = userEvent.setup()
     const h = hub(m.id, { get: () => json(state()), put: () => json({ ...state(), configured: false }) })
     const { onClose } = sheet(m, 'owner')
     const reset = await screen.findByRole('button', { name: action })
-    if (m === diary) expect(screen.getByLabelText('Логин')).toBeInTheDocument() // a family setup keeps its form
+    if (m === diary) expect(screen.getByLabelText('Login')).toBeInTheDocument() // a family setup keeps its form
     await user.click(reset)
     const ask = await screen.findByRole('alertdialog', { name: question })
     expect(ask).toHaveTextContent(text)
@@ -471,9 +471,9 @@ describe('the reset: «Выйти» and «Сбросить настройку»'
     const user = userEvent.setup()
     const h = hub('notes', { get: () => json(signedIn()), put: () => json(atLogin()) })
     sheet(notes)
-    await user.click(await screen.findByRole('button', { name: 'Выйти' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Выйти из «Notes»?' })
-    await user.click(within(ask).getByRole('button', { name: 'Отмена' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign out of “Notes”?' })
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(h.puts).toHaveLength(0)
   })
@@ -482,9 +482,9 @@ describe('the reset: «Выйти» and «Сбросить настройку»'
     const user = userEvent.setup()
     hub('diary', { get: () => json(diaryState(true)), put: () => json({ error: 'step_up_required', message: 'confirm it is you' }, 403) })
     sheet(diary, 'owner')
-    await user.click(await screen.findByRole('button', { name: 'Сбросить настройку' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Сбросить настройку' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Подтвердите, что это вы' })
-    expect(dialog).toHaveTextContent('Чтобы сбросить настройку «Diary», нужен Face ID или Touch ID.')
+    await user.click(await screen.findByRole('button', { name: 'Reset setup' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset setup' }))
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    expect(dialog).toHaveTextContent('To reset the setup of “Diary”, confirm with Face ID or Touch ID.')
   })
 })

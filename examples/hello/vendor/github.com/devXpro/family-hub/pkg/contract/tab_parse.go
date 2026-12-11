@@ -278,7 +278,7 @@ func tabText(s, path string, limit int, required bool) (string, error) {
 
 // tabURL accepts an absolute https URL with a host and no credentials, up to TabMaxURLBytes. The hub shows its host
 // before opening it, and a user name in front of the host would pass for it. The host must be ASCII, so that an
-// internationalized name arrives as punycode and a look-alike (a Cyrillic "а" in a Latin name) is shown as it is.
+// internationalized name arrives as punycode and a look-alike (a Cyrillic letter in a Latin name) is shown as it is.
 func tabURL(raw, path string) error {
 	if len(raw) > TabMaxURLBytes {
 		return &TabError{Rule: TabRuleURL, Path: path, Msg: fmt.Sprintf("at most %d bytes", TabMaxURLBytes)}

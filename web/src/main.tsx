@@ -17,7 +17,7 @@ await configure({
   languages: enabledLanguages(),
 })
 
-// The language before the first render: a choice made in Семья → Язык, else the phone's, read as lib/lang.ts says (an
+// The language before the first render: a choice made in "Family → Language", else the phone's, read as lib/lang.ts says (an
 // iPhone home-screen app reports English whatever the phone speaks). Not saved: it is no choice. i18next sets
 // <html lang> and <html dir> when the language is there.
 const lang = startLanguage()

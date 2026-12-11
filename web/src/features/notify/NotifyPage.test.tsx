@@ -15,7 +15,7 @@ import { NotifySection } from './NotifySection'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
-  await i18n.changeLanguage('ru')
+  await i18n.changeLanguage('en')
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -58,42 +58,42 @@ describe('the switches', () => {
   it('draw only the kinds a module declared', () => {
     show(NotifyPage, state())
     const chores = screen.getByRole('region', { name: 'Chores' })
-    expect(within(chores).getByRole('switch', { name: /Уведомления/ })).toBeChecked()
-    expect(within(chores).getByRole('switch', { name: /Звонки/ })).toBeChecked()
+    expect(within(chores).getByRole('switch', { name: /Notifications/ })).toBeChecked()
+    expect(within(chores).getByRole('switch', { name: /Calls/ })).toBeChecked()
     const photos = screen.getByRole('region', { name: 'Photos' })
-    expect(within(photos).getByRole('switch', { name: /Уведомления/ })).toBeInTheDocument()
-    expect(within(photos).queryByRole('switch', { name: /Звонки/ })).not.toBeInTheDocument()
+    expect(within(photos).getByRole('switch', { name: /Notifications/ })).toBeInTheDocument()
+    expect(within(photos).queryByRole('switch', { name: /Calls/ })).not.toBeInTheDocument()
   })
 
   it('flip at once and tell the hub only the kind that changed', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state())
-    const call = within(screen.getByRole('region', { name: 'Chores' })).getByRole('switch', { name: /Звонки/ })
+    const call = within(screen.getByRole('region', { name: 'Chores' })).getByRole('switch', { name: /Calls/ })
     await user.click(call)
     expect(call).not.toBeChecked()
     await waitFor(() => expect(writes(fetch)).toEqual(['PUT /api/me/notify/chores {"call":false}']))
-    expect(within(screen.getByRole('region', { name: 'Chores' })).getByRole('switch', { name: /Уведомления/ })).toBeChecked()
+    expect(within(screen.getByRole('region', { name: 'Chores' })).getByRole('switch', { name: /Notifications/ })).toBeChecked()
   })
 
   it('go back, with the hub’s words, when the hub refuses', async () => {
     const user = userEvent.setup()
     show(NotifyPage, state(), () => json({ error: 'invalid', message: 'x' }, 400))
-    const alert = within(screen.getByRole('region', { name: 'Photos' })).getByRole('switch', { name: /Уведомления/ })
+    const alert = within(screen.getByRole('region', { name: 'Photos' })).getByRole('switch', { name: /Notifications/ })
     await user.click(alert)
     await waitFor(() => expect(alert).toBeChecked())
-    expect((await screen.findAllByText('Проверьте введённые данные.')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Check what you entered.')).length).toBeGreaterThan(0)
   })
 
   it('say so when no service notifies, and keep the devices', () => {
     show(NotifyPage, state({ modules: [{ id: 'quiet', name: 'Quiet', kinds: [] }] }))
-    expect(screen.getByText('Пока ни один сервис не шлёт уведомлений')).toBeInTheDocument()
+    expect(screen.getByText('No service sends notifications yet')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Quiet' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'iPhone' })).toBeInTheDocument()
   })
 
   it('say when the hub sends nothing', () => {
     show(NotifyPage, state({ push: false }))
-    expect(screen.getByText('Хаб сейчас не отправляет уведомления и звонки.')).toBeInTheDocument()
+    expect(screen.getByText("This hub isn't sending notifications or calls right now.")).toBeInTheDocument()
   })
 })
 
@@ -101,62 +101,62 @@ describe('the devices', () => {
   it('list each with its own switch, and a test banner only for one that takes banners', () => {
     show(NotifyPage, state())
     const phone = screen.getByRole('region', { name: 'iPhone' })
-    expect(within(phone).getByRole('switch', { name: 'Звонить на это устройство' })).toBeChecked()
-    expect(within(phone).getByRole('button', { name: 'Тестовый звонок' })).toBeInTheDocument()
-    expect(within(phone).getByRole('button', { name: 'Тестовое уведомление' })).toBeInTheDocument()
+    expect(within(phone).getByRole('switch', { name: 'Ring this device' })).toBeChecked()
+    expect(within(phone).getByRole('button', { name: 'Test call' })).toBeInTheDocument()
+    expect(within(phone).getByRole('button', { name: 'Test notification' })).toBeInTheDocument()
     const watch = screen.getByRole('region', { name: 'Apple Watch' })
-    expect(within(watch).getByRole('switch', { name: 'Звонить на это устройство' })).not.toBeChecked()
-    expect(within(watch).getByRole('button', { name: 'Тестовый звонок' })).toBeInTheDocument()
-    expect(within(watch).queryByRole('button', { name: 'Тестовое уведомление' })).not.toBeInTheDocument()
-    expect(within(phone).getByText(/Последний раз/)).toBeInTheDocument()
+    expect(within(watch).getByRole('switch', { name: 'Ring this device' })).not.toBeChecked()
+    expect(within(watch).getByRole('button', { name: 'Test call' })).toBeInTheDocument()
+    expect(within(watch).queryByRole('button', { name: 'Test notification' })).not.toBeInTheDocument()
+    expect(within(phone).getByText(/Last used/)).toBeInTheDocument()
   })
 
   it('give a watch with its own alert token both test buttons', () => {
     const base = state()
     show(NotifyPage, state({ devices: (base.devices ?? []).map((d) => (d.platform === 'watchos' ? { ...d, alerts: true } : d)) }))
     const watch = screen.getByRole('region', { name: 'Apple Watch' })
-    expect(within(watch).getByRole('button', { name: 'Тестовый звонок' })).toBeInTheDocument()
-    expect(within(watch).getByRole('button', { name: 'Тестовое уведомление' })).toBeInTheDocument()
+    expect(within(watch).getByRole('button', { name: 'Test call' })).toBeInTheDocument()
+    expect(within(watch).getByRole('button', { name: 'Test notification' })).toBeInTheDocument()
   })
 
   it('switch ringing with a PATCH', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state(), () => json({ device: {} }))
-    await user.click(within(screen.getByRole('region', { name: 'Apple Watch' })).getByRole('switch', { name: 'Звонить на это устройство' }))
+    await user.click(within(screen.getByRole('region', { name: 'Apple Watch' })).getByRole('switch', { name: 'Ring this device' }))
     await waitFor(() => expect(writes(fetch)).toEqual(['PATCH /api/me/devices/dev_watch {"ring":true}']))
   })
 
   it('send a test call, and say so', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state(), () => json({ id: 'ntf_1' }, 202))
-    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Тестовый звонок' }))
+    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Test call' }))
     await waitFor(() => expect(writes(fetch)).toEqual(['POST /api/me/devices/dev_phone/test {"kind":"call"}']))
-    expect((await screen.findAllByText('Тестовый звонок отправлен')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Test call sent')).length).toBeGreaterThan(0)
   })
 
   it('send a test banner', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state(), () => json({ id: 'ntf_1' }, 202))
-    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Тестовое уведомление' }))
+    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Test notification' }))
     await waitFor(() => expect(writes(fetch)).toEqual(['POST /api/me/devices/dev_phone/test {"kind":"alert"}']))
-    expect((await screen.findAllByText('Тестовое уведомление отправлено')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Test notification sent')).length).toBeGreaterThan(0)
   })
 
   it('say the rate-limit words when the hub says 429', async () => {
     const user = userEvent.setup()
     show(NotifyPage, state(), () => json({ error: 'rate_limited', message: 'x' }, 429, { 'Retry-After': '120' }))
-    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Тестовый звонок' }))
-    expect((await screen.findAllByText('Слишком много попыток. Подождите минуту.')).length).toBeGreaterThan(0)
+    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Test call' }))
+    expect((await screen.findAllByText('Too many tries. Wait a minute.')).length).toBeGreaterThan(0)
   })
 
   it('delete one after an action sheet, and keep the other', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state())
-    await user.click(within(screen.getByRole('region', { name: 'Apple Watch' })).getByRole('button', { name: 'Удалить Apple Watch' }))
+    await user.click(within(screen.getByRole('region', { name: 'Apple Watch' })).getByRole('button', { name: 'Delete Apple Watch' }))
     const ask = await screen.findByRole('alertdialog')
-    expect(within(ask).getByText('Удалить Apple Watch?')).toBeInTheDocument()
+    expect(within(ask).getByText('Delete Apple Watch?')).toBeInTheDocument()
     expect(writes(fetch)).toEqual([])
-    await user.click(within(ask).getByRole('button', { name: 'Удалить' }))
+    await user.click(within(ask).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Apple Watch' })).not.toBeInTheDocument())
     expect(writes(fetch)).toEqual(['DELETE /api/me/devices/dev_watch'])
     expect(screen.getByRole('region', { name: 'iPhone' })).toBeInTheDocument()
@@ -165,27 +165,27 @@ describe('the devices', () => {
   it('delete nothing on cancel', async () => {
     const user = userEvent.setup()
     const { fetch } = show(NotifyPage, state())
-    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Удалить iPhone' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Отмена' }))
+    await user.click(within(screen.getByRole('region', { name: 'iPhone' })).getByRole('button', { name: 'Delete iPhone' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
     expect(writes(fetch)).toEqual([])
     expect(screen.getByRole('region', { name: 'iPhone' })).toBeInTheDocument()
   })
 
   it('tell the person to install the app when they have none', () => {
     show(NotifyPage, state({ devices: [] }))
-    expect(screen.getByText('Установите приложение Family Hub AI на iPhone, чтобы получать уведомления и звонки.')).toBeInTheDocument()
+    expect(screen.getByText('Install the Family Hub AI app on your iPhone to get notifications and calls.')).toBeInTheDocument()
   })
 })
 
-describe('the row on «Семья»', () => {
+describe('the row on Family', () => {
   it('leads to the page when the hub can send', () => {
     show(NotifySection, state({ devices: [] }))
-    expect(screen.getByRole('link', { name: 'Уведомления и звонки' })).toHaveAttribute('href', '/account/notifications')
+    expect(screen.getByRole('link', { name: 'Notifications and calls' })).toHaveAttribute('href', '/account/notifications')
   })
 
   it('shows for a person with a device even when the hub cannot send now', () => {
     show(NotifySection, state({ push: false }))
-    expect(screen.getByRole('link', { name: 'Уведомления и звонки' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Notifications and calls' })).toBeInTheDocument()
   })
 
   it('is not there when the hub cannot send and the person has no device', () => {

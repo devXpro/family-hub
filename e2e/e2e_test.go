@@ -601,8 +601,8 @@ func TestEndToEnd(t *testing.T) {
 	token := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
 	h.secret(token)
 	alicePhone := h.device()
-	me := alice.register(alicePhone, token, "Алиса", "Семья")
-	assert.Equal(t, "Семья", me.Account.Name)
+	me := alice.register(alicePhone, token, "Alice", "Our family")
+	assert.Equal(t, "Our family", me.Account.Name)
 
 	// The superadmin shows hello to every account; Alice's family switches it on.
 	alice.json(http.MethodPut, "/api/admin/modules/hello/visibility", map[string]any{"all": true, "accounts": []string{}},
@@ -644,8 +644,8 @@ func TestEndToEnd(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	assert.ElementsMatch(t, []string{"note_add", "note_list", "note_send"}, names)
-	assert.Contains(t, callText(t, s, "note_add", map[string]any{"text": "купить молоко"}), "1 notes")
-	assert.Contains(t, callText(t, s, "note_list", nil), "купить молоко")
+	assert.Contains(t, callText(t, s, "note_add", map[string]any{"text": "buy milk"}), "1 notes")
+	assert.Contains(t, callText(t, s, "note_list", nil), "buy milk")
 
 	// 4. A second account, made by the superadmin, with its own owner.
 	var created struct {
@@ -656,13 +656,13 @@ func TestEndToEnd(t *testing.T) {
 			URL string `json:"url"`
 		} `json:"invite"`
 	}
-	alice.json(http.MethodPost, "/api/admin/accounts", map[string]string{"name": "Друзья", "owner_name": "Дейв"},
+	alice.json(http.MethodPost, "/api/admin/accounts", map[string]string{"name": "Friends", "owner_name": "Dave"},
 		http.StatusOK, &created)
 	inviteToken, ok := strings.CutPrefix(created.Invite.URL, h.url+"/join#t=")
 	require.True(t, ok, created.Invite.URL)
 	h.secret(inviteToken)
 	dave := h.browser()
-	daveMe := dave.register(h.device(), inviteToken, "Дейв", "")
+	daveMe := dave.register(h.device(), inviteToken, "Dave", "")
 	require.Equal(t, created.Account.ID, string(daveMe.Account.ID))
 	require.NotEqual(t, me.Account.ID, daveMe.Account.ID)
 	dave.json(http.MethodPost, "/api/account/modules/hello/enable", nil, http.StatusNoContent, nil)
@@ -670,7 +670,7 @@ func TestEndToEnd(t *testing.T) {
 	daveConn := dave.connect("hello", claudeReturn, "Claude")
 	es := h.mcpSession("hello", daveConn)
 	list := callText(t, es, "note_list", nil)
-	assert.NotContains(t, list, "купить молоко", "the second account must not see the first one's notes")
+	assert.NotContains(t, list, "buy milk", "the second account must not see the first one's notes")
 	assert.Contains(t, list, "No notes yet.")
 	callText(t, es, "note_add", map[string]any{"text": "pick up the kids"})
 	assert.NotContains(t, callText(t, s, "note_list", nil), "pick up the kids")
@@ -688,7 +688,7 @@ func TestEndToEnd(t *testing.T) {
 	// 5. Alice's second connector (Claude) in the same browser: the session is there, only the consent click.
 	claude := alice.connect("hello", claudeReturn, "Claude")
 	cs := h.mcpSession("hello", claude)
-	assert.Contains(t, callText(t, cs, "note_list", nil), "купить молоко")
+	assert.Contains(t, callText(t, cs, "note_list", nil), "buy milk")
 	alice.json(http.MethodGet, "/api/account/connections", nil, http.StatusOK, &grants)
 	assert.Len(t, grants, 2, "two connectors, two grants")
 
