@@ -1,0 +1,311 @@
+{
+  "comment": "Test vectors of confirmations (docs/CONTRACT.md \"Confirmations\", docs/PUSH.md \"Device keys\"): throwaway keys from fixed seeds, not secrets. Binary fields are base64url without padding. pkg/contract/confirm's TestVector makes this file and checks it.",
+  "hub": "https://hub.example.com",
+  "module": "vault",
+  "now": 1800000000,
+  "suite": {
+    "aead": 2,
+    "kdf": 1,
+    "kem": 16
+  },
+  "keys": {
+    "device_agree": {
+      "private": "ZgNILbda_T2hq2J9XZjNO9lZ8jBdTFIt4y-RfKEZN_M",
+      "public": "BNqoarM7ztIxq0qPWHqdUaGzqbTyh89Df-lP76DdQboHZeC9yw-gXbnIeM3LXW_SyKQL1Qh5B0S16lK452mVcr0",
+      "kid": "PsWcoui4YFCrX_mcxl4OMw",
+      "fingerprint": "H3CZ ZIXI XBQF BK27"
+    },
+    "device_sign": {
+      "private": "5V1L1j7S7ZdQYjhGxIY_eCkkLZkUKAKggKd_WG5BooI",
+      "public": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+      "kid": "DsZfSBcO76c880Ox1H834Q",
+      "fingerprint": "B3DF 6SAX B3X2 OPHT"
+    },
+    "receiver_identity": {
+      "private": "_aY4LlBHhDo2gwmdOa-W7miQFtJ4Oe6Kh_Jw6IeowWA",
+      "public": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+      "kid": "xZTFTXE-W_fYWsIE_N5icg",
+      "fingerprint": "YWKM KTLR HZN7 PWC2"
+    },
+    "receiver_key": {
+      "private": "28-T6Oc2ie4vu9uSHWkz8Fihf_xLbeoy005ko0-ELKk",
+      "public": "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+      "kid": "rfbeRaigA9crVPTIXdxObQ",
+      "fingerprint": "VX3N 4RNI UAB5 OK2U"
+    }
+  },
+  "tuple": {
+    "fields": [
+      "fh",
+      "",
+      "Zoë 🔑"
+    ],
+    "hex": "00000002666800000000000000095a6fc3ab20f09f9491"
+  },
+  "device_keys": {
+    "device": "dAlice-iPhone-000001",
+    "statement": "AAAAEWZoLWRldmljZS1rZXlzL3YxAAAAF2h0dHBzOi8vaHViLmV4YW1wbGUuY29tAAAAFGRBbGljZS1pUGhvbmUtMDAwMDAxAAAAQQQIduQh9vlbr_ctv6CeHz1V0U9YfHBKBxeA2YYLbuGx6YWar0RnX1zJGSAybKEJVtqV9yKBXOe1FNZVOJSeXfsdAAAAQQTaqGqzO87SMatKj1h6nVGhs6m08ofPQ3_pT--g3UG6B2XgvcsPoF25yHjNy11v0sikC9UIeQdEtepSuOdplXK9",
+    "keys": {
+      "sign": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+      "agree": "BNqoarM7ztIxq0qPWHqdUaGzqbTyh89Df-lP76DdQboHZeC9yw-gXbnIeM3LXW_SyKQL1Qh5B0S16lK452mVcr0",
+      "proof": "od1_e08v51ru4tpyZEWCIK9rh7CKEKuRuQqVtimaCLKnDCbChHNEyH7vdxZLIw55LamHL_BYZVYSWzfSUNF0gA"
+    }
+  },
+  "device_values": [
+    {
+      "name": "login",
+      "acc": "acc_abcdefgh234567ab",
+      "person": "per_bcdefgh234567abc",
+      "field": "form/add/login",
+      "plain": "alice@example.com",
+      "info": "AAAADWZoLWRzZWFsZWQvdjEAAAAXaHR0cHM6Ly9odWIuZXhhbXBsZS5jb20AAAAFdmF1bHQAAAAUYWNjX2FiY2RlZmdoMjM0NTY3YWIAAAAUcGVyX2JjZGVmZ2gyMzQ1NjdhYmMAAAAOZm9ybS9hZGQvbG9naW4AAAAWUHNXY291aTRZRkNyWF9tY3hsNE9Ndw",
+      "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BCkqSUjjl_f1HKj8O9WGAJpdhCmWJjSi-MxlW9reKdjhwdChTL38dcbixmndl9Fpg4A42tDqLsfStQqoVpYtMqJzE7m5GHN88uF4k3vkCdpngZLTOooFXqSa1wEnGqlPSFn_sekcAfoK6r6zcJzAH9DnSe8L7aQMQ6QsMjUhzlmiXn8O30QklZyrQACLzkp5yQ"
+    },
+    {
+      "name": "password",
+      "acc": "acc_abcdefgh234567ab",
+      "person": "per_bcdefgh234567abc",
+      "field": "form/add/password",
+      "plain": "pässwörd Ω 🔑 correct horse battery staple",
+      "info": "AAAADWZoLWRzZWFsZWQvdjEAAAAXaHR0cHM6Ly9odWIuZXhhbXBsZS5jb20AAAAFdmF1bHQAAAAUYWNjX2FiY2RlZmdoMjM0NTY3YWIAAAAUcGVyX2JjZGVmZ2gyMzQ1NjdhYmMAAAARZm9ybS9hZGQvcGFzc3dvcmQAAAAWUHNXY291aTRZRkNyWF9tY3hsNE9Ndw",
+      "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BJbAeQVsx7BeIAPTX6f6vH283_Qpeku-bE8N5noSAKdfes4ZKLk4DbO8uMQhJSH6tfb3M2uBonogqXmb_JelocAnVAfHcPMqiewruTpXDCcCvy45yovFDYiO37IhMBuWFGf-aw4ByEY3aEz1IuMrUUBIgDmOT6HEdTlli3HkoQyJ45FPuiA7wgaztp4c9Ydo1g"
+    },
+    {
+      "name": "pin",
+      "acc": "acc_abcdefgh234567ab",
+      "person": "per_bcdefgh234567abc",
+      "field": "setup/door_pin",
+      "plain": "2468",
+      "info": "AAAADWZoLWRzZWFsZWQvdjEAAAAXaHR0cHM6Ly9odWIuZXhhbXBsZS5jb20AAAAFdmF1bHQAAAAUYWNjX2FiY2RlZmdoMjM0NTY3YWIAAAAUcGVyX2JjZGVmZ2gyMzQ1NjdhYmMAAAAOc2V0dXAvZG9vcl9waW4AAAAWUHNXY291aTRZRkNyWF9tY3hsNE9Ndw",
+      "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BGeyQwxrGYPAEpekY_jR5G92p1sjUuM6PR2ndU1imaUpRL1I1ESiMTV9wKDQ-j3_VHR4naDUSWPu4rgMNppc8WA8h5y0ZHzL76M7SL7APOkofErLwbxf7L0Gd2KGsQyvOFFD1p_bv8RYKFVmlOvh0_vjEix5rXKKVWknj6PArDzw_kBejJlXjc2o_XJK6TMiIw"
+    }
+  ],
+  "receiver_key": {
+    "receiver": {
+      "id": "rcv_mac_1",
+      "name": "Mac (Paseo)",
+      "identity": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+      "key": "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+      "key_exp": 1800000600,
+      "key_sig": "EtJMCabaOVJ8lG8WbFX771rQ7C9Ufh1P8ZT2ya8YLb9LHWxizQKxBTRVIcY97_cWHcmAtdc6xBdVWPlJYmaGCg"
+    },
+    "statement": "AAAAEmZoLXJlY2VpdmVyLWtleS92MQAAABdodHRwczovL2h1Yi5leGFtcGxlLmNvbQAAAAV2YXVsdAAAAAlyY3ZfbWFjXzEAAABBBGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4AAAAKMTgwMDAwMDYwMA"
+  },
+  "item": {
+    "id": "vault:login:req_7",
+    "acc": "acc_abcdefgh234567ab",
+    "person": "per_bcdefgh234567abc",
+    "kind": "confirm",
+    "title": "Log in to login.example.com",
+    "expires_at": "2027-01-15T08:05:00Z",
+    "created_at": "2027-01-15T08:00:00Z",
+    "lines": [
+      "Record: example.com",
+      "For: Mac (Paseo)",
+      "Zoë's agent asked at 09:00"
+    ],
+    "code": "K7Q2",
+    "requires": "device",
+    "reseal": {
+      "values": [
+        {
+          "name": "login",
+          "field": "form/add/login",
+          "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BCkqSUjjl_f1HKj8O9WGAJpdhCmWJjSi-MxlW9reKdjhwdChTL38dcbixmndl9Fpg4A42tDqLsfStQqoVpYtMqJzE7m5GHN88uF4k3vkCdpngZLTOooFXqSa1wEnGqlPSFn_sekcAfoK6r6zcJzAH9DnSe8L7aQMQ6QsMjUhzlmiXn8O30QklZyrQACLzkp5yQ"
+        },
+        {
+          "name": "password",
+          "field": "form/add/password",
+          "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BJbAeQVsx7BeIAPTX6f6vH283_Qpeku-bE8N5noSAKdfes4ZKLk4DbO8uMQhJSH6tfb3M2uBonogqXmb_JelocAnVAfHcPMqiewruTpXDCcCvy45yovFDYiO37IhMBuWFGf-aw4ByEY3aEz1IuMrUUBIgDmOT6HEdTlli3HkoQyJ45FPuiA7wgaztp4c9Ydo1g"
+        }
+      ],
+      "context": "req=req_7;site=https://login.example.com;exp=1800000300",
+      "receiver": {
+        "id": "rcv_mac_1",
+        "name": "Mac (Paseo)",
+        "identity": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+        "key": "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+        "key_exp": 1800000600,
+        "key_sig": "EtJMCabaOVJ8lG8WbFX771rQ7C9Ufh1P8ZT2ya8YLb9LHWxizQKxBTRVIcY97_cWHcmAtdc6xBdVWPlJYmaGCg"
+      }
+    }
+  },
+  "request_tuple": "AAAADWZoLWNvbmZpcm0vdjEAAAAXaHR0cHM6Ly9odWIuZXhhbXBsZS5jb20AAAAFdmF1bHQAAAAUYWNjX2FiY2RlZmdoMjM0NTY3YWIAAAAUcGVyX2JjZGVmZ2gyMzQ1NjdhYmMAAAARdmF1bHQ6bG9naW46cmVxXzcAAAAbTG9nIGluIHRvIGxvZ2luLmV4YW1wbGUuY29tAAAAATMAAAATUmVjb3JkOiBleGFtcGxlLmNvbQAAABBGb3I6IE1hYyAoUGFzZW8pAAAAG1pvw6sncyBhZ2VudCBhc2tlZCBhdCAwOTowMAAAAARLN1EyAAAABmRldmljZQAAABQyMDI3LTAxLTE1VDA4OjAwOjAwWgAAABQyMDI3LTAxLTE1VDA4OjA1OjAwWgAAAAExAAAAATIAAAAFbG9naW4AAAAOZm9ybS9hZGQvbG9naW4AAADkZHNlYWxlZC52MS5Qc1djb3VpNFlGQ3JYX21jeGw0T013LkJDa3FTVWpqbF9mMUhLajhPOVdHQUpwZGhDbVdKalNpLU14bFc5cmVLZGpod2RDaFRMMzhkY2JpeG1uZGw5RnBnNEE0MnREcUxzZlN0UXFvVnBZdE1xSnpFN201R0hOODh1RjRrM3ZrQ2RwbmdaTFRPb29GWHFTYTF3RW5HcWxQU0ZuX3Nla2NBZm9LNnI2emNKekFIOURuU2U4TDdhUU1RNlFzTWpVaHpsbWlYbjhPMzBRa2xaeXJRQUNMemtwNXlRAAAACHBhc3N3b3JkAAAAEWZvcm0vYWRkL3Bhc3N3b3JkAAAA5GRzZWFsZWQudjEuUHNXY291aTRZRkNyWF9tY3hsNE9Ndy5CSmJBZVFWc3g3QmVJQVBUWDZmNnZIMjgzX1FwZWt1LWJFOE41bm9TQUtkZmVzNFpLTGs0RGJPOHVNUWhKU0g2dGZiM00ydUJvbm9ncVhtYl9KZWxvY0FuVkFmSGNQTXFpZXdydVRwWERDY0N2eTQ1eW92RkRZaU8zN0loTUJ1V0ZHZi1hdzRCeUVZM2FFejFJdU1yVVVCSWdEbU9UNkhFZFRsbGkzSGtvUXlKNDVGUHVpQTd3Z2F6dHA0YzlZZG8xZwAAADdyZXE9cmVxXzc7c2l0ZT1odHRwczovL2xvZ2luLmV4YW1wbGUuY29tO2V4cD0xODAwMDAwMzAwAAAACXJjdl9tYWNfMQAAAAtNYWMgKFBhc2VvKQAAAFdCQ19mal9WdzI2bFJ0MkdvWmM0Mkd4LXV5OWpEc3ZPNXZtd19uYVJMUGN6OHhGSHVJV3oxdTMxYVhTa2QxNDBLQkFtZ0o1dmtHOFRRS1c4UW9WRHVGcTAAAABXQkd0dFl1Y2FTMnB2SFc0OUc3SEZlbW54UlhJNnl2LU13MHZnTk1WX092WDhvNnpBYWMtZC02M2NoYUM2cU1TMHNGVUduQm1HdWZuS2dmUU1idEs1U0g0AAAACjE4MDAwMDA2MDAAAABWRXRKTUNhYmFPVko4bEc4V2JGWDc3MXJRN0M5VWZoMVA4WlQyeWE4WUxiOUxIV3hpelFLeEJUUlZJY1k5N19jV0hjbUF0ZGM2eEJkVldQbEpZbWFHQ2c",
+  "request_hash": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+  "envelope": {
+    "info": "AAAADmZoLWVudmVsb3BlL3YxAAAAF2h0dHBzOi8vaHViLmV4YW1wbGUuY29tAAAABXZhdWx0AAAACXJjdl9tYWNfMQAAABZyZmJlUmFpZ0E5Y3JWUFRJWGR4T2JRAAAAEXZhdWx0OmxvZ2luOnJlcV83",
+    "plain": {
+      "v": 1,
+      "confirm": "vault:login:req_7",
+      "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+      "context": "req=req_7;site=https://login.example.com;exp=1800000300",
+      "values": {
+        "login": "alice@example.com",
+        "password": "pässwörd Ω 🔑 correct horse battery staple"
+      },
+      "approved_at": 1800000042123
+    },
+    "value": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+  },
+  "decision": {
+    "statement": "AAAAFmZoLWNvbmZpcm0tZGVjaXNpb24vdjEAAAAgHbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0AAAAIYXBwcm92ZWQAAAAAAAAAFkRzWmZTQmNPNzZjODgwT3gxSDgzNFEAAAANMTgwMDAwMDA0MjEyMwAAACB9bHVybelB_seA79iqq_2HTu6a8KoEvPmEgViw8uHWDQ",
+    "result": {
+      "id": "vault:login:req_7",
+      "state": "approved",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "R6pBZz3OrlmZM8x0uvD1Ahw5TwBd_o5jgN1pg0nDeUmur7JVCcMf4bKeBlLsd86D2c10Pa-tNLJj2jNX-X4wvg",
+        "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+      }
+    }
+  },
+  "denial": {
+    "statement": "AAAAFmZoLWNvbmZpcm0tZGVjaXNpb24vdjEAAAAgHbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0AAAAGZGVuaWVkAAAACXVudHJ1c3RlZAAAABZEc1pmU0JjTzc2Yzg4ME94MUg4MzRRAAAADTE4MDAwMDAwNDMxMjMAAAAA",
+    "result": {
+      "id": "vault:login:req_7",
+      "state": "denied",
+      "reason": "untrusted",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:43Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000043123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "O0qEFeDCgJDX24Ko1xGHi70vdkmQp1TFyPJ1Iierme2SbShzie2EOnJMtb-hlCr-wgKZ4lngl0s5OH7CnYlo8w"
+      }
+    }
+  },
+  "device_value_refusals": [
+    {
+      "name": "another hub",
+      "hub": "https://other.example.com"
+    },
+    {
+      "name": "another module",
+      "module": "notes"
+    },
+    {
+      "name": "another account",
+      "acc": "acc_bbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "another person",
+      "person": "per_cccccccccccccccc"
+    },
+    {
+      "name": "another field of the form",
+      "field": "form/add/login"
+    },
+    {
+      "name": "another form",
+      "field": "form/edit/password"
+    },
+    {
+      "name": "a setup field of the same key",
+      "field": "setup/password"
+    }
+  ],
+  "envelope_refusals": [
+    {
+      "name": "another hub",
+      "hub": "https://other.example.com"
+    },
+    {
+      "name": "another module",
+      "module": "notes"
+    },
+    {
+      "name": "another receiver",
+      "receiver": "rcv_mac_2"
+    },
+    {
+      "name": "another confirmation",
+      "confirm": "vault:login:req_8"
+    }
+  ],
+  "decision_refusals": [
+    {
+      "id": "vault:login:req_7",
+      "state": "denied",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "R6pBZz3OrlmZM8x0uvD1Ahw5TwBd_o5jgN1pg0nDeUmur7JVCcMf4bKeBlLsd86D2c10Pa-tNLJj2jNX-X4wvg",
+        "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+      }
+    },
+    {
+      "id": "vault:login:req_7",
+      "state": "approved",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042124,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "R6pBZz3OrlmZM8x0uvD1Ahw5TwBd_o5jgN1pg0nDeUmur7JVCcMf4bKeBlLsd86D2c10Pa-tNLJj2jNX-X4wvg",
+        "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+      }
+    },
+    {
+      "id": "vault:login:req_7",
+      "state": "approved",
+      "reason": "open",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "R6pBZz3OrlmZM8x0uvD1Ahw5TwBd_o5jgN1pg0nDeUmur7JVCcMf4bKeBlLsd86D2c10Pa-tNLJj2jNX-X4wvg",
+        "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+      }
+    },
+    {
+      "id": "vault:login:req_7",
+      "state": "approved",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "R6pBZz3OrlmZM8x0uvD1Ahw5TwBd_o5jgN1pg0nDeUmur7JVCcMf4bKeBlLsd86D2c10Pa-tNLJj2jNX-X4wvg"
+      }
+    },
+    {
+      "id": "vault:login:req_7",
+      "state": "approved",
+      "device": "iPhone",
+      "at": "2027-01-15T08:00:42Z",
+      "confirm": {
+        "via": "device",
+        "decided_at": 1800000042123,
+        "device_key": "DsZfSBcO76c880Ox1H834Q",
+        "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+        "request": "HbL99QP1ceqcj2pY_RvGWuOGti-MP11IrD_c-Ar3ER0",
+        "sig": "O0qEFeDCgJDX24Ko1xGHi70vdkmQp1TFyPJ1Iierme2SbShzie2EOnJMtb-hlCr-wgKZ4lngl0s5OH7CnYlo8w",
+        "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BJLvVKW8UJqXEXQjlhM__WVpWtgGRterRkwyjLcXZlnDXGvbrMkNYF2kNm6_jly88-j0lSyPzzyclfg5cLtSeJy3_FbZIgfcBa2pRym33uMreHDna5OAg_e-GOaz0keXpSw5SErMFZ4JdUOdNDqKkniRlPlZhPV1-iNlkXuyIfqjGSgwe3FV1_EcsYyTgHzi6JDwvPMAMVYZjhwahs1jPJYliIuKCmX593oYAGGseXRlJ6u7hBADOTAeVpP22WyZmGHdybmPI7P3QuDZxeim1TVXGTqbJiJjIAyaI2XqIDDUtSflRgVUmKIBR1NHQVJ6pFaUgftzrg0KnIYtwpRhyeQv2ztvQMo7UMekhlQzZLxT7ZZDBo5E9Uarlj1ZoUhGLeDTWb0e3sqnf1yl0pa29zUzARlrFn3rssGMS94ItwV39TNhpyl6mLwm3WcZwz8F_plqW3--wJLAovKF2a7rdano1jWHZzHHyXdyIEQRn_4ei0lsAnhy0L2P0L7OYgfEqvCIRl-vi7L1VLcrU1ac0EUEZ_933VS7BBKxL3GYL4Zc6JRYewZAXYnV_C-ygyolcYk35N119oDk_5LVJynv0EZTGy2k7N_2-R1azPUJtAsJCPtBgTUwsAoMBO725JKnIJoXIUcEuLXFGZyZWu8HN6_ZaZ3UdOQTSJD5c4lHwH4TSh0f7UsimmV2C5_ctDSElcZBe7HLpMAIePEDndnRCN-iT98gfxVq6N5gNcVwZC0T9Atb8CJI2e9JLABsL8cwp0FLGgg2cfeQ1MWbeMIVN-4"
+      }
+    }
+  ]
+}
