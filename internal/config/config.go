@@ -236,6 +236,11 @@ func checkPublicURL(raw string) (string, error) {
 	if net.ParseIP(u.Hostname()) != nil && !isLocalhost(u.Hostname()) {
 		return "", bad("must name a host, not an IP address (passkeys bind to a domain)")
 	}
+	// The apps seal to this string byte for byte (a bundle's hub, a confirmation's hub): the one origin a browser or
+	// the app writes for the site, which leaves its default port out.
+	if p := u.Port(); p == "443" && u.Scheme == "https" || p == "80" && u.Scheme == "http" {
+		return "", bad("must leave out the default port of its scheme")
+	}
 	return strings.ToLower(u.Scheme + "://" + u.Host), nil
 }
 

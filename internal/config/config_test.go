@@ -193,6 +193,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"user", with("FH_PUBLIC_URL", "https://a:b@hub.example.com"), "origin only"},
 		{"not a url", with("FH_PUBLIC_URL", "hub.example.com"), "not a URL"},
 		{"ip", with("FH_PUBLIC_URL", "https://192.0.2.1"), "not an IP"},
+		{"default port", with("FH_PUBLIC_URL", "https://hub.example.com:443"), "default port"},
 		{"no mongo file", with("FH_MONGO_URI_FILE", "<unset>"), "FH_MONGO_URI_FILE"},
 		{"blank mongo file", with("FH_MONGO_URI_FILE", "  "), "FH_MONGO_URI_FILE"},
 		{"listen", with("FH_LISTEN", "8080"), "FH_LISTEN"},
