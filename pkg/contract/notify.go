@@ -76,6 +76,21 @@ type OutboxItem struct {
 	ExpiresAt string `json:"expires_at,omitempty"`
 	// CreatedAt (RFC 3339) is when the module made the item; the hub keeps the module's order by it.
 	CreatedAt string `json:"created_at"`
+
+	// The fields of a confirmation (Kind NotifyConfirm, confirm.go) only; a confirmation has no Subtitle, Body,
+	// Speech, URL, Urgent or RingFor, and its ExpiresAt is required (ConfirmLifeMin..ConfirmLifeMax seconds after
+	// CreatedAt). The hub refuses a confirmation whose texts are not clean rather than cleaning them, because the
+	// phone signs a hash of exactly what the module wrote (confirm.RequestHash).
+	//
+	// Lines are the details under the title, 0..ConfirmMaxLines lines of 1..ConfirmMaxLine characters each.
+	Lines []string `json:"lines,omitempty"`
+	// Code is a short code, ^[A-Z0-9]{4,8}$, that the module also shows where the request was made (the assistant's
+	// chat), so the person can tell this confirmation from another. Required.
+	Code string `json:"code,omitempty"`
+	// Requires is RequiresDevice or RequiresAny. Required.
+	Requires string `json:"requires,omitempty"`
+	// Reseal is the optional re-seal request; it needs RequiresDevice.
+	Reseal *ConfirmReseal `json:"reseal,omitempty"`
 }
 
 // Outbox is the answer of GET /hub/v1/outbox: the items the hub has not acknowledged yet, oldest first, at most
@@ -102,7 +117,7 @@ const (
 	ResultRefused   = "refused"    // the hub refused the item (Reason says why); it was never sent
 )
 
-// Reasons of ResultRefused.
+// Reasons of ResultRefused. A confirmation's ResultFailed and ResultNoDevices have reasons of their own (confirm.go).
 const (
 	RefusedInvalid     = "invalid"      // the item breaks a rule of OutboxItem
 	RefusedKind        = "kind"         // the manifest does not declare the item's kind
@@ -117,9 +132,12 @@ const (
 type NotifyResult struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"` // with ResultRefused
+	Reason string `json:"reason,omitempty"` // with ResultRefused, and a confirmation's ResultFailed or ResultNoDevices
 	// Device is the kind of device a call was answered or declined on, "iPhone" or "Apple Watch"; never its owner's
 	// name for it.
 	Device string `json:"device,omitempty"`
 	At     string `json:"at"` // RFC 3339: when the state was reached
+	// Confirm is the decision of a confirmation: with ResultApproved, ResultDenied, and a ResultFailed the phone
+	// reported. Absent for every other kind and state.
+	Confirm *ConfirmAnswer `json:"confirm,omitempty"`
 }

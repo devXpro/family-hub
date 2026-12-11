@@ -189,6 +189,9 @@ type SetupField struct {
 	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret or FieldSealed
 	Required bool              `yaml:"required,omitempty" json:"required,omitempty"`
 	Step     string            `yaml:"step,omitempty" json:"step,omitempty"` // the SetupStep.ID it belongs to, with setup_steps
+	// Seal is where a FieldSealed value is sealed: SealModule (the default, also when empty) or SealDevice (the
+	// person's own phone, confirm.go). Only a FieldSealed field may name one.
+	Seal string `yaml:"seal,omitempty" json:"seal,omitempty"`
 }
 
 // SetupStep is one step of a stepped setup form.

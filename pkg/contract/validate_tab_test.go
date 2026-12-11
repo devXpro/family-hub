@@ -13,6 +13,10 @@ func TestValidateNotifyAndTabAccept(t *testing.T) {
 	m.Notify = []string{NotifyAlert, NotifyCall}
 	m.Tab = &Tab{Title: map[string]string{"en": "Notes", "ru": "Notes (ru)", "pt-BR": "Notas", "zh-Hans": "笔记"}, Icon: "list"}
 	assert.Empty(t, Validate(m))
+	m.Notify = []string{NotifyConfirm}
+	assert.Empty(t, Validate(m), "confirmations alone")
+	m.Notify = []string{NotifyAlert, NotifyCall, NotifyConfirm}
+	assert.Empty(t, Validate(m), "every kind")
 
 	m.Notify = []string{NotifyCall}
 	m.Tab.Title = map[string]string{"en": strings.Repeat("é", TabMaxTitle)}
@@ -36,6 +40,7 @@ func TestValidateNotifyAndTabRefuse(t *testing.T) {
 		{"unknown kind", func(m *Manifest) { m.Notify = []string{"alert", "sms"} }, "notify", "notify[1]"},
 		{"kind case", func(m *Manifest) { m.Notify = []string{"Alert"} }, "notify", "notify[0]"},
 		{"duplicate kind", func(m *Manifest) { m.Notify = []string{"call", "alert", "call"} }, "notify", "notify[2]"},
+		{"duplicate confirm", func(m *Manifest) { m.Notify = []string{"confirm", "confirm"} }, "notify", "notify[1]"},
 		{"no en", func(m *Manifest) { m.Tab.Title = map[string]string{"ru": "Notes (ru)"} }, "tab.title", "tab.title"},
 		{"no titles", func(m *Manifest) { m.Tab.Title = nil }, "tab.title", "tab.title"},
 		{"blank en", func(m *Manifest) { m.Tab.Title["en"] = "  " }, "tab.title", "tab.title"},

@@ -18,15 +18,16 @@ func validateNotify(ps *problems, notify []string) {
 		return
 	}
 	if len(notify) == 0 {
-		ps.add("notify", "notify", "must not be empty: list %q and/or %q, or leave the field out", NotifyAlert, NotifyCall)
+		ps.add("notify", "notify", "must not be empty: list %q, %q and/or %q, or leave the field out", NotifyAlert,
+			NotifyCall, NotifyConfirm)
 		return
 	}
 	seen := make(map[string]bool, len(notify))
 	for i, kind := range notify {
 		field := fmt.Sprintf("notify[%d]", i)
 		switch {
-		case kind != NotifyAlert && kind != NotifyCall:
-			ps.add("notify", field, "must be %q or %q, got %q", NotifyAlert, NotifyCall, kind)
+		case kind != NotifyAlert && kind != NotifyCall && kind != NotifyConfirm:
+			ps.add("notify", field, "must be %q, %q or %q, got %q", NotifyAlert, NotifyCall, NotifyConfirm, kind)
 		case seen[kind]:
 			ps.add("notify", field, "%q appears more than once", kind)
 		}
