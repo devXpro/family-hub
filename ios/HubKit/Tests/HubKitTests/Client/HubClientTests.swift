@@ -247,6 +247,33 @@ struct HubClientTests {
         #expect(job.steps.isEmpty)
     }
 
+    @Test func tabPinsAreReadAndWrittenThroughTheMeTabsRoutes() async throws {
+        let (c, log, _) = client { r, _ in
+            r.httpMethod == "GET"
+                ? .answer(.json(200, #"{"modules":[{"id":"notes","name":"Hello notes","pinned":false},{"id":"diary","name":"Diary","pinned":true}]}"#))
+                : .answer(.noContent)
+        }
+        let pins = try await c.tabPins()
+        #expect(pins == [TabPin(id: "notes", name: "Hello notes", pinned: false),
+                         TabPin(id: "diary", name: "Diary", pinned: true)])
+        #expect(log.last?.0.url?.path == "/api/me/tabs")
+        try await c.setTabPin(moduleID: "notes", pinned: true)
+        let (r, body) = try #require(log.last)
+        #expect(r.httpMethod == "PUT")
+        #expect(r.url?.path == "/api/me/tabs/notes")
+        #expect(r.value(forHTTPHeaderField: "X-Family-Hub") == "1")
+        #expect(String(decoding: body, as: UTF8.self) == #"{"pinned":true}"#)
+        try await c.setTabPin(moduleID: "a/b", pinned: false)
+        #expect(log.last?.0.url?.absoluteString.hasSuffix("/api/me/tabs/a%2Fb") == true)
+        #expect(String(decoding: try #require(log.last).1, as: UTF8.self) == #"{"pinned":false}"#)
+    }
+
+    @Test func aPinOfAModuleThatIsNotThereIsNotFound() async throws {
+        let (c, _, _) = client { _, _ in .answer(.json(404, #"{"error":"not_found","message":"no such module"}"#)) }
+        let err = await #expect(throws: HubError.self) { try await c.setTabPin(moduleID: "ghost", pinned: true) }
+        #expect(err?.code == .notFound)
+    }
+
     @Test func iconsComeAsPNGBytesByTheirVersionedURL() async throws {
         let png = Data([0x89, 0x50, 0x4E, 0x47])
         let (c, log, _) = client { r, _ in

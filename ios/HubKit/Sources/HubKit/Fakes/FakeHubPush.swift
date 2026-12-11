@@ -84,6 +84,8 @@ extension FakeHub: PushPublicAPI {
         var tests: [String: [Date]] = [:]
         /// "<person> <module>" → the tab's sections as the module keeps them for that person (actions change them).
         var tabs: [String: [TabSection]] = [:]
+        /// "<person> <module>" → whether the person pinned the module's tab (a pin never set follows `TabPinMode`).
+        var pins: [String: Bool] = [:]
         /// Every tab action that reached the hub, oldest first (the hub's `POST …/tab/action`), refused ones too.
         var tabActions: [TabActionRequest] = []
 
@@ -421,6 +423,32 @@ extension FakeHub: PushPublicAPI {
     }
 
     // MARK: Tabs
+
+    /// Whether the viewer's bar holds the module's tab.
+    func isPinned(_ v: MPerson, _ module: String) -> Bool {
+        db.push.pins["\(v.id) \(module)"] ?? (conditions.tabPins == .startsOn)
+    }
+
+    /// The modules the viewer sees among the family's services that declare a tab, switched on for the family.
+    private func pinnable(_ v: MPerson) -> [MModule] {
+        visible(to: v.account).filter { FakeData.tabs[$0.id] != nil && db.switches[switchIndex(v.account, $0.id)].enabled }
+    }
+
+    public func tabPins() async throws -> [TabPin] {
+        try await gate()
+        let v = try viewer()
+        guard conditions.tabPins != .unsupported else { throw fail(404, "not_found", "not found") }
+        return pinnable(v).map { TabPin(id: $0.id, name: $0.manifest.name, pinned: isPinned(v, $0.id)) }
+    }
+
+    public func setTabPin(moduleID: String, pinned: Bool) async throws {
+        try await gate()
+        let v = try viewer()
+        guard conditions.tabPins != .unsupported, pinnable(v).contains(where: { $0.id == moduleID }) else {
+            throw fail(404, "not_found", "no such module tab")
+        }
+        db.push.pins["\(v.id) \(moduleID)"] = pinned
+    }
 
     /// The module whose tab the viewer may open; otherwise the hub's answer: 404, 403 `module_off`, 502 `upstream`.
     private func tabModule(_ v: MPerson, _ id: String) throws -> MModule {

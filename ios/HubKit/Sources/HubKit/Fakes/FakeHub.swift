@@ -36,11 +36,15 @@ public actor FakeHub: HubAPI {
         /// Discovery says `watch_alerts` (with `watchAlerts`), yet a `watchos` device's `alert_token` is refused with
         /// `400 invalid` all the same: a hub whose word is wrong.
         public var refusesWatchAlertToken = false
+        /// How the hub treats tab pins (hub 1.10): see `TabPinMode`.
+        public var tabPins: TabPinMode = .startsOn
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
-                    watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false) {
+                    watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
+                    tabPins: TabPinMode = .startsOn) {
+            self.tabPins = tabPins
             self.pushOff = pushOff
             self.watchAlerts = watchAlerts
             self.refusesWatchAlertToken = refusesWatchAlertToken
@@ -53,6 +57,18 @@ public actor FakeHub: HubAPI {
             self.noAccess = noAccess
             self.revokeNeedsStepUp = revokeNeedsStepUp
         }
+    }
+
+    /// What the hub does about the per-person pins of module tabs.
+    public enum TabPinMode: Sendable, Hashable {
+        /// An older hub: no `tab_pins` in discovery, no `pinned` on a tab, `/api/me/tabs` answers 404. Every module's
+        /// tab is in the bar.
+        case unsupported
+        /// A hub with pins where nobody has pinned anything yet: every module's tab starts off, as the real hub's do.
+        case startsOff
+        /// A hub with pins where each person starts with every tab pinned (what the mock's screens and tests assume,
+        /// so the tab bar looks as it did before pins). A pin or an unpin changes it from there.
+        case startsOn
     }
 
     /// What `discovery()` answers.
@@ -199,7 +215,8 @@ public actor FakeHub: HubAPI {
                                            app: .init(scheme: "familyhub",
                                                       appStoreURL: "https://apps.apple.com/app/id0000000000"),
                                            push: !conditions.pushOff,
-                                           watchAlerts: !conditions.pushOff && conditions.watchAlerts))
+                                           watchAlerts: !conditions.pushOff && conditions.watchAlerts,
+                                           tabPins: conditions.tabPins != .unsupported))
     }
 
     public func currentSession() -> StoredSession? {
@@ -723,6 +740,13 @@ public actor FakeHub: HubAPI {
         let modules = visible(to: v.account)
             .filter { v.role == .owner || db.switches[switchIndex(v.account, $0.id)].enabled }
             .map { accountModule(v.account, $0.id) }
+            .map { m in
+                guard conditions.tabPins != .unsupported, var tab = m.tab else { return m }
+                var m = m
+                tab.pinned = isPinned(v, m.id)
+                m.tab = tab
+                return m
+            }
         return Account(id: v.account, name: a?.name ?? "", members: members, invites: invites, modules: modules,
                        leaving: leaving(v))
     }

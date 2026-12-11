@@ -16,10 +16,10 @@ struct SnapshotKeysTests {
         "enabled_in", "expires_at", "footer", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
         "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
         "me", "members", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
-        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "person", "personID", "platform",
+        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "person", "personID", "pinned", "platform",
         "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
         "scheme", "secrets", "sections", "serviceDetails", "session_scheme", "sessions", "setup_errors",
-        "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tabs", "text",
+        "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pins", "tabs", "text",
         "title", "tone", "version", "visibility", "watch_alerts", "you",
     ]
 
