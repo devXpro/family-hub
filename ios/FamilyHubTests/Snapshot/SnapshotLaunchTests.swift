@@ -153,6 +153,31 @@ struct SnapshotLaunchTests {
         }
     }
 
+    @Test func aStepUpNeverTrustsTheSnapshotsDiscovery() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (first, _) = try await firstLaunch(fake, store: store)
+        // Launched offline: the tabs show the snapshot, discovery not read again yet.
+        let app = await relaunch([fake], saved: first.model.hubs, store: store,
+                                 conditions: FakeHub.Conditions(offline: true))
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .ready)
+
+        // The hub is back, and no longer lets apps in; a write that needs a step-up reads discovery first.
+        await fake.setConditions(FakeHub.Conditions(discovery: .nativeSessionsOff))
+        await fake.expireStepUp()
+        await #expect(throws: CancellationError.self) {
+            _ = try await hub.call(stepUp: L.Family.stepUpInviteRevoke) {
+                try await $0.createInvite(InviteRequest(name: "Carlos"))
+            }
+        }
+        guard case .blocked(.notAllowed) = hub.state else {
+            Issue.record("expected the hub blocked, got \(hub.state)")
+            return
+        }
+        #expect(app.ceremony.count == 0)
+    }
+
     @Test func anExpiredSessionGoesToSignInAndTheSnapshotGoes() async throws {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)

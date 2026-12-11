@@ -84,12 +84,15 @@ final class ActiveHub: Identifiable {
     /// The tabs show the snapshot, and discovery or the person has not been read again yet.
     @ObservationIgnored private var needsRevalidation = false
     @ObservationIgnored private var revalidating = false
+    /// `document` came from discovery in this run (not only from the snapshot): the ceremonies rely on it.
+    @ObservationIgnored private var documentVerified = false
 
     init(saved: SavedHub, model: AppModel, document: DiscoveryDocument? = nil, api: (any HubAPI)? = nil) {
         self.origin = saved.origin
         self.saved = saved
         self.model = model
         self.document = document
+        documentVerified = document != nil
         self.api = api
         connection.probe = { [weak self] in await self?.hubAnswers() ?? false }
         connection.onRecovery = { [weak self] in
@@ -236,6 +239,7 @@ final class ActiveHub: Identifiable {
             return
         }
         self.document = document
+        documentVerified = true
         let api = self.api ?? model.env.connector.client(for: document, origin: origin, personID: saved.personID)
         self.api = api
         guard await api.currentSession() != nil else {
@@ -362,7 +366,23 @@ final class ActiveHub: Identifiable {
             api = model.env.connector.client(for: fresh, origin: origin, personID: saved.personID)
         }
         if fresh != document { document = fresh }
+        documentVerified = true
         keep { $0.document = fresh }
+    }
+
+    /// The discovery document a ceremony may use: read again first while the one in use came from the snapshot, so
+    /// step-up and signing in again never trust it. Nil when discovery did not answer, or refused the hub (which then
+    /// shows as blocked).
+    private func verifiedDocument() async -> DiscoveryDocument? {
+        if documentVerified { return document }
+        guard let model, let verdict = try? await model.discover(origin) else { return nil }
+        guard case .ok(let fresh) = verdict else {
+            needsRevalidation = false
+            state = .blocked(verdict)
+            return nil
+        }
+        adopt(fresh)
+        return fresh
     }
 
     /// The tabs show for this person: a snapshot of them starts (or goes on), with discovery and the person.
@@ -431,7 +451,7 @@ final class ActiveHub: Identifiable {
     }
 
     private func runStepUp(_ action: LocalizedStringResource?) async throws {
-        guard let model, let api, let document else { throw CancellationError() }
+        guard let model, let api, let document = await verifiedDocument() else { throw CancellationError() }
         let reason = action.map { String(localized: L.stepUpReason(String(localized: $0))) }
             ?? String(localized: L.stepUpTitle)
         do {
@@ -463,7 +483,7 @@ final class ActiveHub: Identifiable {
     }
 
     private func runSignInAgain() async -> Bool {
-        guard let model, let api, let document else { return false }
+        guard let model, let api, let document = await verifiedDocument() else { return false }
         do {
             let ceremony = try model.makeCeremony(origin: origin, document: document)
             let signedIn = try await SignInCoordinator.signIn(api: api, ceremony: ceremony,

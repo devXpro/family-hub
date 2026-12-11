@@ -45,6 +45,7 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 | `Icons/` | `PNGCheck`, `IconCache`, `ModuleIcons` and `TilePalette` |
 | `Push/` | Devices, switches, the sealed push payload, the device entries in the Keychain and the public call API ([below](#pushes-calls-and-tabs)) |
 | `Tabs/` | A module's tab: `ModuleTab`, `TabIcons`, `TabDocument` |
+| `Snapshot/` | `HubSnapshot` (the last good answers of a hub and person, nothing secret) and `SnapshotStore` (an actor: one protected, never backed up, schema-versioned and bounded file each; [Snapshots](../README.md#snapshots)) |
 | `Fakes/` | `FakeHub`, a whole hub in memory for previews and tests |
 
 **`HubClient`** is an actor, one per hub, on the `public_url` from discovery. Its URLSession keeps no cookies
