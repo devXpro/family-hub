@@ -7,11 +7,24 @@ import Observation
 // sent back; the module answers like a tab action. The same rules as the web's FormSheet: every field is sent (a
 // datetime as RFC 3339 with the offset, a sealed one only sealed, with the form's own label), the submit waits for the
 // required fields, a refusal shows at the field it names, and `key_expired` reads the form again for the new key and
-// sends once more.
+// sends once more. A field with `seal: device` (docs/CONTRACT.md, "Sealed to the device") is drawn only when this
+// iPhone's confirmation keys are among the ones the hub takes for the form; its value then goes only into the
+// submission's bundle, sealed to this iPhone's own key with the text fields bound in, and never in `values`.
 
 @Observable
 @MainActor
 final class ModuleFormModel: Identifiable {
+    /// Whether a form with fields sealed to the device can be filled on this iPhone.
+    enum DeviceGate: Equatable {
+        /// This iPhone's confirmation keys are among the ones the hub takes: the form is drawn.
+        case ready
+        /// The hub takes such forms, but not with keys of this iPhone (none yet, or ones it no longer lists): the
+        /// person turns confirmations on first.
+        case needsKeys
+        /// The hub cannot take such a form: it sends no confirmations (push off), or it predates such forms.
+        case hubCannot
+    }
+
     /// A problem the form shows: the module's sentence at a field, or above the fields.
     struct Problem: Equatable {
         /// A field of the form; nil: above the fields.
@@ -35,6 +48,8 @@ final class ModuleFormModel: Identifiable {
     /// The action that opened the form (`section` and `row` "" for a document action).
     let opener: TabActionRequest
     let hub: ActiveHub
+    /// This iPhone's confirmation keys (nil: none can be had, e.g. in a preview): what seals fields to the device.
+    private let confirms: ConfirmCenter?
     private let language: String
     /// The action's own title, until the form's arrives.
     private let actionTitle: String
@@ -52,12 +67,13 @@ final class ModuleFormModel: Identifiable {
     var error: (any Error)?
 
     init(moduleID: String, formID: String, opener: TabActionRequest, actionTitle: String, hub: ActiveHub,
-         language: String = AppLanguage.tag) {
+         confirms: ConfirmCenter?, language: String = AppLanguage.tag) {
         self.moduleID = moduleID
         self.formID = formID
         self.opener = opener
         self.actionTitle = actionTitle
         self.hub = hub
+        self.confirms = confirms
         self.language = language
     }
 
@@ -65,6 +81,25 @@ final class ModuleFormModel: Identifiable {
 
     /// Every field is one the app draws (`FieldRule`): otherwise "Update the app", and nothing is sent.
     var isDrawable: Bool { form?.isDrawable ?? true }
+
+    /// For a form with fields sealed to the device, whether this iPhone can fill it (worked out with each read of the
+    /// form); nil for any other form.
+    private(set) var deviceGate: DeviceGate?
+
+    /// The gate of `form`: the hub says `confirm` and lists, with the form, the key id of this iPhone's key agreement
+    /// key. A form without `device` comes from a hub that predates such forms (it would refuse any bundle).
+    static func gate(_ form: ModuleForm, confirm: Bool, record: DeviceKeyRecord?) -> DeviceGate? {
+        guard form.sealsToDevice else { return nil }
+        guard confirm, let device = form.device else { return .hubCannot }
+        guard let record, device.agree.contains(record.agreeKID) else { return .needsKeys }
+        return .ready
+    }
+
+    private func updateGate() {
+        deviceGate = form.flatMap {
+            Self.gate($0, confirm: hub.document?.confirm == true, record: confirms?.record(for: hub))
+        }
+    }
 
     var title: String {
         let text = Self.text(form?.title, language)
@@ -87,7 +122,9 @@ final class ModuleFormModel: Identifiable {
     /// Every required field has a value: the submit button waits for it.
     var isComplete: Bool { fields.allSatisfy { !$0.required || Self.filled(values[$0.key] ?? "") } }
 
-    var canSubmit: Bool { form != nil && isDrawable && isComplete && !saving }
+    var canSubmit: Bool {
+        form != nil && isDrawable && (deviceGate == nil || deviceGate == .ready) && isComplete && !saving
+    }
 
     /// A manifest text in the app's language (`pt-BR`, else `pt`, else English, else any).
     static func text(_ text: LocalizedText?, _ language: String) -> String {
@@ -118,6 +155,7 @@ final class ModuleFormModel: Identifiable {
             }
             form = fresh
             loadError = nil
+            updateGate()
         } catch is CancellationError {
         } catch {
             if form == nil { loadError = error } else { self.error = error }
@@ -133,11 +171,12 @@ final class ModuleFormModel: Identifiable {
     // MARK: Sending
 
     /// The values to send: every field, a datetime as it is (RFC 3339) and a sealed one sealed to `key` for this form
-    /// and field (an empty one is ""). Throws `SealError` (nothing is sent then).
+    /// and field (an empty one is ""). A field sealed to the device is left out: its value goes only in the bundle.
+    /// Throws `SealError` (nothing is sent then).
     static func payload(fields: [FormField], values: [String: String], key: SealKey?, module: String, form: String,
                         me: Me?) throws(SealError) -> [String: String] {
         var out: [String: String] = [:]
-        for f in fields {
+        for f in fields where !f.sealsToDevice {
             let value = values[f.key] ?? ""
             if f.type == .sealed && !value.isEmpty {
                 guard let me else { throw .key }
@@ -151,12 +190,29 @@ final class ModuleFormModel: Identifiable {
         return out
     }
 
+    /// The bundle of a submission (`DeviceKeyring.sealBundle`): the values of `form`'s fields sealed to the device,
+    /// with its text fields bound in, sealed to this iPhone's own key for this hub, module, account, person and form.
+    /// Nil for a form without such fields, or when none of them has a value. Throws `DeviceKeyError.unavailable`
+    /// without keys, `ConfirmFormatError.tooLarge` past the bundle's 2 KiB.
+    func bundle(_ form: ModuleForm, values: [String: String]) throws -> String? {
+        guard form.sealsToDevice else { return nil }
+        let parts = form.bundleParts(values)
+        guard !parts.values.isEmpty else { return nil }
+        guard let confirms, let me = hub.me, let entry = confirms.entry(for: hub) else {
+            throw DeviceKeyError.unavailable
+        }
+        return try confirms.parts.keyring.sealBundle(values: parts.values, bound: parts.bound, entry: entry,
+                                                     hub: hub.origin.string, module: moduleID,
+                                                     account: me.account.id, person: me.person.id, form: formID)
+    }
+
     /// The submit button.
     func submit() async -> Outcome {
         guard let form, canSubmit else { return .stays }
         let fields = form.fields
-        tooLong = Set(fields.filter { $0.type == .sealed && Sealed.sealedBytes(values[$0.key] ?? "") > Sealed.maxSealedBytes }
-            .map(\.key))
+        tooLong = Set(fields.filter {
+            $0.type == .sealed && !$0.sealsToDevice && Sealed.sealedBytes(values[$0.key] ?? "") > Sealed.maxSealedBytes
+        }.map(\.key))
         guard tooLong.isEmpty else { return .stays }
         problem = nil
         saving = true
@@ -178,13 +234,33 @@ final class ModuleFormModel: Identifiable {
                 await load()
                 return .stays
             }
+            let bundle: String?
             do {
-                let request = FormRequest(values: payload, opener: opener)
+                bundle = try self.bundle(form, values: typed)
+            } catch ConfirmFormatError.tooLarge {
+                tooLong = Set(fields.filter(\.sealsToDevice).map(\.key))
+                return .stays
+            } catch {
+                // This iPhone's keys are gone (or the form's own key is not one): nothing was sent. The gate shows
+                // what the person can do.
+                await load()
+                if deviceGate == .ready { problem = Problem(text: String(localized: L.Services.errorGeneric)) }
+                return .stays
+            }
+            do {
+                let request = FormRequest(values: payload, opener: opener, bundle: bundle)
                 let result = try await hub.call { [moduleID, formID, language] in
                     try await $0.submitForm(moduleID: moduleID, formID: formID, language: language, request)
                 }
                 return .done(result)
             } catch is CancellationError {
+                return .stays
+            } catch let refused as HubError where refused.code == .deviceRequired || refused.status == 400 {
+                // The hub's own sentence: what it would not take (e.g. a key of an iPhone it no longer lists). The
+                // form is read again, as the keys the hub takes may have changed.
+                problem = Problem(text: refused.message.isEmpty ? String(localized: L.Services.errorGeneric)
+                                                                : refused.message)
+                await load()
                 return .stays
             } catch let refusal as HubError where refusal.code == .formRefused {
                 if refusal.refusalCode == FormRefusalCode.keyExpired, !resent {
@@ -193,6 +269,7 @@ final class ModuleFormModel: Identifiable {
                     do {
                         let fresh = try await read()
                         self.form = fresh
+                        updateGate()
                         key = fresh.key
                         continue
                     } catch is CancellationError {

@@ -41,6 +41,9 @@ import UserNotifications
 ///   a Face ID that says yes) and registered once the tabs show. `-fakeConfirm login|show|plain|mismatch|changed|banner`
 ///   does that too, then the fake module asks and the confirmation sheet opens as from a tapped push (`banner`: it
 ///   waits in the pending banner; `changed`: the receiver was trusted before with another key).
+/// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
+///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
+///   asks a confirmation that opens it (it waits in the pending banner).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -85,6 +88,12 @@ enum DebugLaunch {
     /// `-fakeConfirm` or `-fakeConfirmKeys`: the fake hub takes device keys and sends confirmations.
     private static var confirms: Bool { arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" }
 
+    /// `-fakeSavedLogins YES`: the school diary offers "Save a login", a form sealed to the device.
+    private static var savedLogins: Bool { arg("fakeSavedLogins") == "YES" }
+
+    /// The fake hub says `confirm` (takes device keys): for confirmations, and for forms sealed to the device.
+    private static var hubConfirms: Bool { confirms || savedLogins }
+
     /// The fake hubs of this launch, made once.
     @MainActor private static var hubs: [FakeHub] = []
 
@@ -95,7 +104,7 @@ enum DebugLaunch {
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
         guard let origin else { return nil }
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
-        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins, confirm: confirms), stepUpFresh: true,
+        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: true,
                         origin: origin,
                         latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
@@ -133,6 +142,7 @@ enum DebugLaunch {
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
+        if savedLogins { await hub.offerSavedLogins() }
         let link = arg("fakeLink")
         if let link {
             await openLink(link, on: hub, model: model)
@@ -257,20 +267,20 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms)
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms))
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms))
             model.env.network.set(online: true)
         }
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms)
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

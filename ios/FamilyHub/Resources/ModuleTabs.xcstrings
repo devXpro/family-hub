@@ -361,6 +361,456 @@
         }
       }
     },
+    "ios.tabs.form.device.hub.text" : {
+      "comment" : "Under the title. Nothing was sent; the person cannot fix it on the iPhone.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone. ولذلك يحتاج المركز إلى تشغيل الإشعارات وإلى إصدار أحدث. اسأل من يدير المركز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Formular speichert ein Passwort, das nur dieses iPhone öffnen kann. Dafür braucht der Hub eingeschaltete Mitteilungen und eine neuere Version. Frag die Person, die den Hub betreibt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This form keeps a password that only this iPhone can open. For that the hub needs notifications turned on and a newer version. Ask whoever runs the hub."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulario guarda una contraseña que solo este iPhone puede abrir. Para ello, el hub necesita las notificaciones activadas y una versión más reciente. Pregunta a quien administra el hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce formulaire conserve un mot de passe que seul cet iPhone peut ouvrir. Pour cela, le hub doit avoir les notifications activées et une version plus récente. Demandez à la personne qui gère le hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo modulo conserva una password che solo questo iPhone può aprire. Per farlo l'hub deve avere le notifiche attive e una versione più recente. Chiedi a chi gestisce l'hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit formulier bewaart een wachtwoord dat alleen deze iPhone kan openen. Daarvoor heeft de hub meldingen nodig en een nieuwere versie. Vraag het aan wie de hub beheert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone. Do tego hub potrzebuje włączonych powiadomień i nowszej wersji. Zapytaj osobę, która zarządza hubem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulário guarda uma senha que só este iPhone pode abrir. Para isso, o hub precisa das notificações ativadas e de uma versão mais nova. Pergunte a quem administra o hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта форма хранит пароль, который откроет только этот iPhone. Для этого хабу нужны включённые уведомления и более новая версия. Спросите того, кто управляет хабом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form, yalnızca bu iPhone'un açabileceği bir parola saklar. Bunun için hub'da bildirimlerin açık olması ve daha yeni bir sürüm gerekir. Hub'ı yöneten kişiye sorun."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone. Для цього хабу потрібні ввімкнені сповіщення й новіша версія. Запитайте того, хто керує хабом."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表单保存的密码只有这部 iPhone 才能打开。为此，中枢需要开启通知并更新到较新的版本。请询问中枢的管理者。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表單儲存的密碼只有這部 iPhone 才能打開。為此，中樞需要開啟通知並更新到較新的版本。請詢問中樞的管理者。"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.device.hub.title" : {
+      "comment" : "Title shown instead of a service's form whose password only this iPhone could open, when the family's hub cannot take such forms. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يستطيع هذا المركز قبول هذا النموذج بعد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Hub kann dieses Formular noch nicht annehmen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This hub can't take this form yet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este hub aún no puede aceptar este formulario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce hub ne peut pas encore accepter ce formulaire"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo hub non può ancora accettare questo modulo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze hub kan dit formulier nog niet aannemen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten hub nie może jeszcze przyjąć tego formularza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este hub ainda não aceita este formulário"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот хаб пока не принимает эту форму"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hub bu formu henüz alamıyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей хаб поки не приймає цю форму"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此中枢暂时无法接收此表单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此中樞暫時無法接收此表單"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.device.open" : {
+      "comment" : "Button under the text: opens the \"Notifications and calls\" page, where confirmations are turned on. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح الإشعارات والمكالمات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen und Anrufe öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open Notifications and Calls"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Notificaciones y llamadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Notifications et appels"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Notifiche e chiamate"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingen en oproepen openen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz Powiadomienia i połączenia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Notificações e chamadas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть «Уведомления и звонки»"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler ve Aramalar'ı Aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відкрити «Сповіщення та дзвінки»"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“通知与来电”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開「通知與來電」"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.device.text" : {
+      "comment" : "Under the title. \"Confirm on This iPhone\" is the button on the \"Notifications and calls\" page; use the same words as there. Nothing was sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone بعد Face ID. فعّل «التأكيد على هذا الـ iPhone» في «الإشعارات والمكالمات»، ثم عُد إلى هنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Formular speichert ein Passwort, das nur dieses iPhone nach Face ID öffnen kann. Schalte unter „Mitteilungen und Anrufe“ „Auf diesem iPhone bestätigen“ ein und komm dann hierher zurück."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This form keeps a password that only this iPhone can open, after Face ID. Turn on Confirm on This iPhone under Notifications and calls, then come back here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulario guarda una contraseña que solo este iPhone puede abrir, tras Face ID. Activa «Confirmar en este iPhone» en «Notificaciones y llamadas» y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce formulaire conserve un mot de passe que seul cet iPhone peut ouvrir, après Face ID. Activez « Confirmer sur cet iPhone » dans « Notifications et appels », puis revenez ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo modulo conserva una password che solo questo iPhone può aprire, dopo Face ID. Attiva «Conferma su questo iPhone» in «Notifiche e chiamate», poi torna qui."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit formulier bewaart een wachtwoord dat alleen deze iPhone kan openen, na Face ID. Zet ‘Bevestigen op deze iPhone’ aan onder ‘Meldingen en oproepen’ en kom dan hier terug."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone, po Face ID. Włącz „Potwierdzaj na tym iPhonie” w „Powiadomienia i połączenia”, a potem wróć tutaj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulário guarda uma senha que só este iPhone pode abrir, após o Face ID. Ative “Confirmar neste iPhone” em “Notificações e chamadas” e volte aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта форма хранит пароль, который откроет только этот iPhone, после Face ID. Включите «Подтверждать на этом iPhone» в разделе «Уведомления и звонки» и вернитесь сюда."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form, yalnızca bu iPhone'un Face ID'den sonra açabileceği bir parola saklar. Bildirimler ve Aramalar bölümünde \"Bu iPhone'da Onayla\"yı açın, sonra buraya dönün."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone, після Face ID. Увімкніть «Підтверджувати на цьому iPhone» у розділі «Сповіщення та дзвінки» і поверніться сюди."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表单保存的密码只有这部 iPhone 在通过面容 ID 后才能打开。请在“通知与来电”中开启“在这部 iPhone 上确认”，然后回到这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表單儲存的密碼只有這部 iPhone 在通過 Face ID 後才能打開。請在「通知與來電」中開啟「在這部 iPhone 上確認」，然後回到這裡。"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.device.title" : {
+      "comment" : "Title shown instead of a service's form whose password only this iPhone can open: the person has to turn on confirmations (Face ID keys) on this iPhone before filling it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فعّل التأكيدات على هذا الـ iPhone أولاً"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schalte zuerst Bestätigungen auf diesem iPhone ein"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Turn on Confirmations on this iPhone first"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa primero las confirmaciones en este iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez d'abord les confirmations sur cet iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva prima le conferme su questo iPhone"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet eerst bevestigingen aan op deze iPhone"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najpierw włącz potwierdzenia na tym iPhonie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative primeiro as confirmações neste iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала включите подтверждения на этом iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce bu iPhone'da onayları açın"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спершу ввімкніть підтвердження на цьому iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在这部 iPhone 上开启确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在這部 iPhone 上開啟確認"
+          }
+        }
+      }
+    },
     "ios.tabs.form.update.text" : {
       "comment" : "Under the title, instead of a service's form that this version of the app cannot show. Nothing was sent. Keep \"Family Hub\" and \"App Store\" as they are.",
       "extractionState" : "extracted_with_value",

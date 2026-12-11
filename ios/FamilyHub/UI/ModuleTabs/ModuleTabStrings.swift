@@ -61,4 +61,34 @@ extension L.Tabs {
               table: "ModuleTabs",
               comment: "Under the title, instead of a service's form that this version of the app cannot show. Nothing was sent. Keep \"Family Hub\" and \"App Store\" as they are.")
     }
+
+    static var deviceTitle: LocalizedStringResource {
+        .init("ios.tabs.form.device.title", defaultValue: "Turn on Confirmations on this iPhone first",
+              table: "ModuleTabs",
+              comment: "Title shown instead of a service's form whose password only this iPhone can open: the person has to turn on confirmations (Face ID keys) on this iPhone before filling it. Short.")
+    }
+
+    static var deviceText: LocalizedStringResource {
+        .init("ios.tabs.form.device.text",
+              defaultValue: "This form keeps a password that only this iPhone can open, after Face ID. Turn on Confirm on This iPhone under Notifications and calls, then come back here.",
+              table: "ModuleTabs",
+              comment: "Under the title. \"Confirm on This iPhone\" is the button on the \"Notifications and calls\" page; use the same words as there. Nothing was sent.")
+    }
+
+    static var deviceOpen: LocalizedStringResource {
+        .init("ios.tabs.form.device.open", defaultValue: "Open Notifications and Calls", table: "ModuleTabs",
+              comment: "Button under the text: opens the \"Notifications and calls\" page, where confirmations are turned on. Short.")
+    }
+
+    static var deviceHubTitle: LocalizedStringResource {
+        .init("ios.tabs.form.device.hub.title", defaultValue: "This hub can't take this form yet", table: "ModuleTabs",
+              comment: "Title shown instead of a service's form whose password only this iPhone could open, when the family's hub cannot take such forms. Short.")
+    }
+
+    static var deviceHubText: LocalizedStringResource {
+        .init("ios.tabs.form.device.hub.text",
+              defaultValue: "This form keeps a password that only this iPhone can open. For that the hub needs notifications turned on and a newer version. Ask whoever runs the hub.",
+              table: "ModuleTabs",
+              comment: "Under the title. Nothing was sent; the person cannot fix it on the iPhone.")
+    }
 }
