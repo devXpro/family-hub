@@ -602,6 +602,86 @@ label binds the ciphertext to the module, the account, the person, the field and
 - `e2e.TestEndToEndPersonSetup` seals a unique marker and checks that it reaches the module and appears in no log
   line, no document of the hub's database (the audit included) and no answer; `sealed.TestWebCryptoVector` opens a
   value WebCrypto sealed.
+- A field of a module form with `seal: device` is sealed to the person's phone instead, and nobody but that phone
+  opens it: see the next section.
+
+### Confirmations, device keys and re-sealing
+
+A module asks a person to approve something on their iPhone; the phone signs the decision with a Secure Enclave key,
+and may open a bundle that only it can open, to seal its values again for a receiver of the module's or to show them
+on its own screen (CONTRACT.md "Confirmations", PUSH.md "Device keys" and "Confirmations", package
+`pkg/contract/confirm`). The keys: per device entry, a signing key and a key agreement key, both P-256 in the Secure
+Enclave with `biometryCurrentSet` (Face ID of the faces enrolled when they were made, no passcode fallback); a
+receiver's long-term identity key and its short-lived keys, one per use. Encryption is HPKE (DHKEM P-256,
+HKDF-SHA256, AES-256-GCM); every signed or bound message is a length-prefixed tuple whose first field names its format,
+so no message of one kind reads as another.
+
+**What each part sees.**
+
+| Part | Sees | Cannot |
+|---|---|---|
+| The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; learn devices or tokens; make a device's signature |
+| The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
+| The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
+| The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal or the seconds of `show` | bundles sealed to another device |
+| The receiver | the envelope sealed to its short-lived key: the approved values, the bound text fields, the context | values of another request, another module or another person |
+| The assistant | the code and what the module tells it | the values: they never pass through it |
+
+**Threats.**
+
+- **A lying module** writes any title and lines, but the sheet names it by the hub's name of the module, so it cannot
+  pose as another module; that the action is what the text says rests on the module, as for any of its tools. It
+  cannot pair one submission's secret with another's text (a password with another site): a bundle holds one
+  submission's values with its text fields bound in, `expect` makes the phone check the bound values the sheet shows,
+  and the receiver gets the bound values from the envelope, not from the module. It can ask to send a bundle to a
+  receiver it controls: a receiver id the phone has not seen asks the person to trust it, with its fingerprint to
+  compare with what the real receiver shows, and a known id with another identity key is refused. So it gets values
+  only if the person trusts a receiver they did not set up. It cannot reach another module's bundles, or another
+  person's or account's: the phone opens a bundle with the module, account, person and form the hub names, which the
+  HPKE info binds. It cannot flood: 5 open confirmations per person and module, 20 in 10 minutes, no re-push.
+- **A lying hub** (its operator, a compromised host or tunnel edge) can change what the sheet shows, drop or delay a
+  confirmation, and decide a `requires: any` one itself (a passkey approval is the hub's word): modules use
+  `requires: device` for anything that matters. A changed text changes the request hash, which a module that checks
+  the answer (`confirm.VerifyAnswer`) refuses. It can register a signing key of its own for the person's device entry,
+  so that its own signatures pass the hub's check: a module that pins `device_pub` per person sees a new key, a
+  receiver that pinned the phone's key refuses envelopes signed by another, and the person sees new fingerprints among
+  their devices. It never gets a bundle's values: the app seals to its own key, never to one it was sent, and only that
+  phone's Secure Enclave opens it, after Face ID. It knows the receiver's public short-lived key, so it can seal an
+  envelope of its own (e.g. to log the agent into an account of the attacker's): the envelope's signature by the
+  device key, which the receiver pins, refuses it. At a receiver's first use it could put a key of its own in the
+  item: the person compares the fingerprint with the receiver's own; after the pin it cannot swap the key.
+- **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
+  the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
+  The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
+  the receiver on the phone and the module pairs it again under a new id.
+- **Replay.** A decision signs the request hash (the item id, its times, the bundle, the expected values, the
+  receiver's short-lived key and its nonce, the context), the device key and the time; the hub takes one answer per
+  confirmation, before it expires, and a module acts once per item id. An envelope is bound to the hub, the module,
+  the receiver id, its short-lived key and the confirmation id, and a receiver uses each short-lived key once and
+  checks the context. A bundle replayed for another module, account, person or form does not open, and a device's keys
+  are bound by their proof to the hub and the device id.
+- **Approval fatigue.** The code is shown in the chat and on the phone, so a request the person did not make stands
+  out; nothing approves several at once; denying is one tap, without Face ID; the limits above; the trust step is
+  separate and rare; a confirmation expires within 15 minutes (a module may ask less). A person who approves without
+  reading still approves what the module wrote.
+- **`show`** puts values on the phone's screen for at most 30 seconds, behind the app's privacy screen in the app
+  switcher; whoever looks at the screen then sees them. Nothing leaves the phone.
+- **A lost or stolen phone.** The keys need Face ID of the enrolled faces, so the passcode alone does not use them, and
+  enrolling new faces makes them unusable rather than open. Deleting the phone's passkey on the web drops its devices
+  within a minute, and their keys with them (PUSH.md, "Lifecycle"): its open confirmations end `no_devices`, and the
+  bundles sealed to it can never be opened again, by anyone; the person fills the forms again on the new phone.
+
+**Accepted or open.**
+
+- An approval of `requires: any` on the web rests on the session's step-up: a sign-in in the last five minutes counts
+  as a fresh passkey (section 1).
+- A bundle lives on one phone: lost with it, or with a new Face ID enrolment.
+- Trust on first use protects only as well as the person compares the fingerprint the first time; the same holds for
+  a receiver's pin of the phone's signing key: a forged first envelope after pairing is caught only at the next real
+  one.
+- The hub sees `context`, the expected values, the receivers' names and keys, the text fields of every submission and
+  the lengths of bundles and envelopes in steps of 256 bytes: keep personal data out of `context`.
+- An Apple Watch cannot confirm; only an iPhone with device keys can.
 
 ### Delete everything
 

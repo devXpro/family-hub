@@ -24,7 +24,8 @@ A module never calls the hub. What it wants from the hub, it leaves where the hu
 Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [icon](#icon-iconpng) ·
 [releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
-[app API](#app-api-httpapi) · [notifications](#notifications) · [tabs](#tabs) · [tools](#tools) ·
+[app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) · [tabs](#tabs) ·
+[tools](#tools) ·
 [isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
 
@@ -88,7 +89,7 @@ setup:                         # the per-family form the hub renders, e.g. a por
 secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at deploy
 limits: {memory: 512m, cpus: 1, pids: 256}
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
-notify: [alert, call]          # optional: pushes and calls to people's phones, see Notifications
+notify: [alert, call]          # optional: pushes, calls and confirmations (confirm), see Notifications
 tab:                           # optional: a tab of its own in the hub's apps, see Tabs
   title: {en: Notes, ru: Заметки}
   icon: list
@@ -133,7 +134,7 @@ setup_errors:
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
 | `egress` | Host names the module talks to, optionally `*.`-prefixed; no IP addresses, no URLs. It documents intent and is **not enforced**: a module can reach the whole public internet (see Runtime). |
-| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise. |
+| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise; `seal`, only on a `sealed` field, may say `module` (the default); `device` is for the fields of a module form only ([sealed to the device](#sealed-to-the-device)). |
 | `setup_scope` | Optional: `account` (the default, also when absent) or `person` ([personal setup](#personal-setup)); `person` needs `person_delete: true`. |
 | `setup_steps` | Optional: the steps of a [stepped setup form](#setup-steps), in order. `id` is `^[a-z][a-z0-9_]{0,31}$` and unique; `note` is an optional static text per language shown above the step's fields (an `en` entry, at most 300 characters each). |
 | `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
@@ -141,7 +142,7 @@ setup_errors:
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
-| `notify` | Optional: a non-empty list of unique kinds, `alert` and/or `call` ([notifications](#notifications)). The people get a switch per declared kind, and only for these. |
+| `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared `alert` and `call`, and only for these; `confirm` has none. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
@@ -271,7 +272,7 @@ Extra `processes` run from the same image with the same profile, environment and
 | `<http.api>/public/*` | `X-Hub-Public` | Only with `http.api`, if the module has a public sub-path. |
 | `GET /hub/v1/outbox?wait=<s>` | `outbox` | Only with `notify`: `contract.Outbox`, the items not yet acknowledged, see [notifications](#notifications). |
 | `POST /hub/v1/outbox/ack` | `outbox` | Only with `notify`: body `contract.OutboxAck` → 204. |
-| `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` → 2xx. |
+| `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` (with `confirm` for a [confirmation](#confirmations)) → 2xx. |
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
 | `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
 
@@ -324,7 +325,8 @@ Rules:
     answer `error` `key_expired` with a fresh key, and the web app asks the person to send the form again;
   - overwrite the plaintext as soon as it is used, and never log, store or echo it, like any setup value.
   The hub never stores, logs, audits (field names only) or echoes a sealed value. See SECURITY.md §4 for what sealing
-  protects against and what it does not.
+  protects against and what it does not. A sealed field of a module form with `seal: device` is sealed to the
+  person's own phone instead, and the module never opens it: see [sealed to the device](#sealed-to-the-device).
 - <a id="disconnect"></a>**Disconnect.** A PUT with every setup key `""` clears the whole setup; for a person-scoped
   module it means "forget me": erase what you keep of that person in the account, as for person delete.
   **Disconnect is always possible** for a person-scoped module: the hub remembers, per (account, module, person) and
@@ -550,7 +552,7 @@ connection retried), with the same notification id, which the app uses to show, 
 |---|---|
 | `id` | `^[A-Za-z0-9._:-]{1,128}$`, unique per module for at least 7 days |
 | `acc`, `person` | the account and the person, as in the identities the module received (`acc`, `sub`) |
-| `kind` | `alert` or `call`, one of the manifest's `notify` |
+| `kind` | `alert` or `call`, one of the manifest's `notify` (`confirm` is a [confirmation](#confirmations), with rules of its own) |
 | `title` | required, 1–100 characters (after cleaning, below): the banner's title, or what the ringing screen shows under the module's name |
 | `subtitle` | up to 100 characters, e.g. who sent a link |
 | `body` | up to 500 characters: an alert's text (the hub may shorten it to fit Apple's push size, ending it with "…") |
@@ -599,6 +601,265 @@ on the others.
 **The person's switches.** Under the family's settings each person sees every module that declares `notify`, with a
 switch for each declared kind ("Notifications" for `alert`, "Calls" for `call`), on by default, and their own devices,
 each with "Ring this device", on by default. The module sees none of it, only the results.
+
+## Confirmations
+
+A module that declares `confirm` in `notify` can ask a person to approve something on their iPhone: send this
+message, log in to that site, delete those files. The module leaves a confirmation in its outbox; the hub pushes it to
+the person's phone as a time-sensitive notification; a tap opens a confirmation sheet that the app draws (the
+module's name as the hub knows it, then the module's title, lines and code); the person approves or denies with Face
+ID, and the phone signs the decision with a key that never leaves its Secure Enclave. The hub checks the signature
+against the key the phone registered (docs/PUSH.md, "Device keys") and reports the decision with
+`POST /hub/v1/notify/result`. The module learns no device, no token and no key but the signing key's public part.
+
+```
+module ──confirm item──▶ outbox ◀── hub ──time-sensitive push──▶ iPhone: sheet, Face ID, signed decision ─┐
+module ◀──notify/result: approved | denied | failed | expired | no_devices | refused, + signature, envelope── hub ◀┘
+```
+
+A confirmation may name a **bundle**: the values of one submission of a module form whose fields are [sealed to the
+person's own phone](#sealed-to-the-device). After the approval the phone opens it and either seals its values again,
+with a context of the module's, to a [receiver](#receivers-and-the-envelope) (a component of the module's own that
+runs somewhere else, e.g. a daemon on the person's computer; only the receiver opens that envelope, the hub and the
+module carry it), or **shows** them on its own screen for a few seconds and returns nothing. Nothing here is about
+passwords: a module may hand a door code to a lock controller, a card number to a booking agent, a document number to
+a form filler, or let the person look at any of them.
+
+The formats, the checks and Go helpers for every side are in package
+[`confirm`](../pkg/contract/confirm/confirm.go); [`docs/snippets/confirm-vector.json`](snippets/confirm-vector.json)
+has vectors that the package writes and checks (`TestVector`), for other languages and the iPhone app.
+
+### The item
+
+`kind: confirm` (`contract.NotifyConfirm`), with the rules of every item (`id`, `acc`, `person`, `created_at`) and:
+
+| Field | Rule |
+|---|---|
+| `title` | required, 1–100 characters: what to approve, e.g. "Log in to example.com?" |
+| `lines` | 0–6 lines (`contract.ConfirmMaxLines`) of 1–120 characters: the details under the title |
+| `code` | required, `^[A-Z0-9]{4,8}$`, e.g. 4 digits: a short code the module also shows where the request was made (the assistant's answer), so that the person can tell this request from another, and see that it is the one they made |
+| `requires` | required: `device` (only a phone with device keys, with Face ID) or `any` (such a phone, or the hub's web app with a fresh passkey) |
+| `expires_at` | required, 30 s to 15 min after `created_at` (`ConfirmLifeMin`, `ConfirmLifeMax`): no answer is taken after it |
+| `bundle` | optional, only with `requires: device`: the bundle to open (`contract.ConfirmBundle`), below |
+| `subtitle`, `body`, `speech`, `url`, `urgent`, `ring_for` | absent |
+
+The texts are **not cleaned**: the phone signs a hash of exactly what the module wrote, so a `title`, line, expected
+value or receiver name that holds a control character, a line break, a line or paragraph separator or a format
+character (bidi controls, zero-width spaces, the soft hyphen; the zero-width joiner and non-joiner are fine) makes the
+item `refused`/`invalid`. `confirm.CheckItem` is the check; `hubctl module check` runs it on every confirmation in the
+outbox.
+
+The bundle (`bundle`):
+
+| Field | Rule |
+|---|---|
+| `form` | the id of the module form whose submission the bundle is |
+| `value` | the bundle exactly as the module got it: `dsealed.v1.<kid>.<ciphertext>` |
+| `expect` | optional, at most 8 entries (`ConfirmMaxExpect`): text field key → value, at most 512 bytes each. The bundle must carry exactly these bound values; otherwise the phone opens nothing further and the result is `failed`/`mismatch`. The sheet shows them as checked facts ("Site: https://login.example.com ✓"), so a module that stores the bundle with the wrong row cannot make the phone hand it out for the row it names |
+| `receiver` | the receiver that gets the values (`contract.ConfirmReceiver`): `id` (`^[A-Za-z0-9._:-]{1,64}$`, the module's own id of it), `name` (1–40 characters, shown on the phone), `identity` (its long-term ECDSA P-256 key), `key` (its short-lived P-256 key agreement key for this use), `key_exp` (when that key expires, Unix seconds), `key_nonce` (optional, `^[A-Za-z0-9._:-]{0,64}$`, the module's own, e.g. its request id) and `key_sig` (the identity key's signature over the short-lived key, see [formats](#formats)) |
+| `context` | with `receiver` only: at most 1024 bytes of printable ASCII (`ConfirmMaxContext`), the module's own, e.g. its request id, a target and an expiry. The phone copies it into the envelope unchanged, and it is part of what the phone signs |
+| `show` | instead of `receiver`: 1–30 seconds (`ConfirmMaxShow`). The phone shows the opened values on its own screen for that long and returns nothing but the decision |
+
+Exactly one of `receiver` and `show`.
+
+```json
+{
+  "id": "vault:lr_7",
+  "acc": "acc_abcdefgh234567ab",
+  "person": "per_bcdefgh234567abc",
+  "kind": "confirm",
+  "title": "Log in to example.com?",
+  "lines": ["Site: https://login.example.com", "Receiver: Mac (Paseo)", "Zoë's agent asked"],
+  "code": "4821",
+  "requires": "device",
+  "created_at": "2027-01-15T08:00:00Z",
+  "expires_at": "2027-01-15T08:02:00Z",
+  "bundle": {
+    "form": "add",
+    "value": "dsealed.v1.PsWcoui4YFCrX_mcxl4OMw.BCkqSUjjl_f1HKj8O9WGAJpd…",
+    "expect": {"site": "https://login.example.com"},
+    "receiver": {
+      "id": "rcv_mac_1",
+      "name": "Mac (Paseo)",
+      "identity": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+      "key": "BGttYucaS2pvHW49G7HFemnxRXI6yv-Mw0vgNMV_OvX8o6zAac-d-63chaC6qMS0sFUGnBmGufnKgfQMbtK5SH4",
+      "key_exp": 1800000300,
+      "key_nonce": "lr_7",
+      "key_sig": "3dzWcqbUaCcVx81EHOn5L6zUfFzo4k25YFg5O-G_wmZQfRcuvw0bw_eUo08akDW4ZccqobEjN09V0I7gJWfAbA"
+    },
+    "context": "{\"v\":1,\"req\":\"lr_7\",\"rcv\":\"rcv_mac_1\",\"exp\":1800000180}"
+  }
+}
+```
+
+A confirmation to show a bundle: `"bundle": {"form": "add", "value": "dsealed.v1.…", "show": 30}`. A confirmation
+without a bundle (approve or deny, nothing opened) leaves `bundle` out.
+
+### What the hub does with it
+
+- **The checks of every item** (the kind is declared, the module is on and visible, the person is active; `refused`
+  with the same reasons), then its own limits: at most 5 confirmations open at once per person and module
+  (`ConfirmMaxPending`) and 20 in 10 minutes (`ConfirmMaxPer10Min`); past either, `refused`/`rate_limited`. They
+  count against the module's 600 items in 10 minutes too.
+- **No switch.** The person cannot turn confirmations off: a confirmation is always something the person or their
+  assistant just asked for, and the module's action waits for it.
+- **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
+  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One time-sensitive push per
+  device, which the `urgent` budget of alerts does not count and which is never sent again. A device that answers
+  settles it for all.
+- **When no device can confirm**, a `requires: device` confirmation ends at once with `no_devices`: reason `no_keys`
+  when no phone of the person has device keys (no app, or an app too old to make them), `key_gone` when no phone holds
+  the key the bundle is sealed to any more (removed, reset, or Face ID enrolled again: the bundle can never be opened
+  again; ask the person to fill the form again). A `requires: any` confirmation without such a phone stays open for
+  the web app until it expires.
+- **The web app** lists the person's open confirmations. It approves only a `requires: any` one, after a fresh passkey
+  assertion; any signed-in session of the person may deny any of them.
+- **The answer.** The hub takes the first valid answer: from a device of that person that holds the signing key it
+  names, signed over the request the hub sent, decided before `expires_at` and received at most 15 s after it
+  (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle for a receiver, sealed to the receiver's
+  key. A later answer changes nothing.
+
+### The result
+
+| `state` | Meaning | `reason` | `confirm` |
+|---|---|---|---|
+| `approved` | the person approved it (and, with `show`, the phone showed the values) | | always: `via` `device` (signed) or `passkey` (the web app); `envelope` with a receiver |
+| `denied` | the person denied it | `untrusted`: the person declined to trust a receiver the phone did not know | `via` `device` (signed or not) or `session` |
+| `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
+| `expired` | no answer before `expires_at` | | absent |
+| `no_devices` | no device can confirm it | `no_keys`, `key_gone` | absent |
+| `refused` | as for every item | as for every item | absent |
+
+`confirm` (`contract.ConfirmAnswer`):
+
+| Field | |
+|---|---|
+| `via` | `device`, `passkey` or `session` |
+| `decided_at` | Unix milliseconds: the phone's clock for `device`, the hub's otherwise |
+| `device_key`, `device_pub` | `device` only: the signing key's id and the key (base64url of the 65-byte point) |
+| `request` | `device` only: the request hash the phone signed |
+| `sig` | `device` only, always on an approval: the signature over the decision |
+| `envelope` | the envelope, only on an approval of a bundle for a receiver |
+
+```json
+{
+  "id": "vault:lr_7",
+  "state": "approved",
+  "device": "iPhone",
+  "at": "2027-01-15T08:00:42Z",
+  "confirm": {
+    "via": "device",
+    "decided_at": 1800000042123,
+    "device_key": "DsZfSBcO76c880Ox1H834Q",
+    "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+    "request": "HoRxap7MV31ya5OVN6HkY2EnIG66J89SeYUEqpznUNY",
+    "sig": "0eaeH0lqv-i8QiwPsLqN6eLFb1AkJc2IOJD_jVYEAlI0RY7lwkGzc0S0AgjCo4Uty9uLqv-3JcVAF3joEvRf_w",
+    "envelope": "fhenv.v1.rfbeRaigA9crVPTIXdxObQ.BP2VwZwYxn-rGJK_PP0yiMBAUO97…"
+  }
+}
+```
+
+What a module does with it:
+
+- **Act on an approval once**: results come at least once. A denial, a failure, an expiry are final whatever they
+  carry; act on them without checking anything.
+- **Check an approval yourself** when it matters: `confirm.VerifyAnswer($HUB_ISSUER, $HUB_MODULE_ID, item, result)`
+  recomputes the request hash from your own item, and checks the key id, the signature and that an envelope is sealed
+  to your receiver's key. The hub has checked it against the device it registered; your check also holds against a hub
+  that lies, once you pin `device_pub` per person the first time you see it (a new phone then shows up as a new key,
+  which you may ask the person to confirm another way). An approval `via: passkey` carries no signature: it is the
+  hub's word, which is what `requires: any` accepts.
+- **Hand the envelope to the receiver** unopened, e.g. through your public sub-path; it opens only there.
+
+### Sealed to the device
+
+A `type: sealed` field of a **module form** with `seal: device` (`contract.SealDevice`) is sealed to the person's own
+iPhone rather than to the module. A setup field cannot be: the web app fills the setup, and only the app can seal to
+a device (`contract.Validate` refuses it, `setup.seal`).
+
+- **Only the iPhone app fills such a form.** The web app shows it as "use the Family Hub app on your iPhone" and
+  sends nothing.
+- **One bundle per submission.** The app seals every field of the submission that is sealed to the device and has a
+  value, together with every text field of the submission (bound in, `bound`), as one bundle (`confirm.Bundle`) to its
+  own Secure Enclave key agreement key, never to a key it was sent; the request carries the bundle as `bundle` and the
+  device-sealed fields' keys not at all, the text fields in `values` as usual. When every device-sealed field is
+  empty there is no bundle (e.g. an edit that only renames).
+- **The hub** accepts for such a form only a bundle of the right form (`confirm.ValidBundle`) whose key id is the key
+  agreement key of a device of that person (400 `invalid` otherwise, before anything reaches the module), and never
+  stores, logs or echoes it.
+- **The module** needs no key for such fields (no `key` in `FormState` for them), stores the bundle as it came, and
+  cannot open it. `confirm.BundleKID(bundle)` names the phone's key, e.g. to show which phone holds a record. It names
+  the bundle, with its form, in a confirmation.
+- **A bundle is bound** to the hub, the module, the account, the person, the form and the device key: values of two
+  submissions, two forms, two people or two modules cannot be mixed, and the phone opens it only for a confirmation of
+  that module, account and person, after Face ID.
+
+A bundle lives as long as the phone's key: a new phone, an erased one, the device removed on the hub, or Face ID
+enrolled again (the keys need the current set of enrolled faces) make it unopenable for good, and a confirmation that
+names it ends `no_devices`/`key_gone`; ask the person to fill the form again. A person with two iPhones has each bundle
+on the phone that sealed it.
+
+### Receivers and the envelope
+
+A receiver is the module's own business: it holds a long-term **identity key** (ECDSA P-256) and makes a
+**short-lived key** (P-256 key agreement) for each use, keeping its private part in memory only. The module gets the
+identity key, the current short-lived key, its expiry, the nonce and the identity key's signature from the receiver
+however it likes (e.g. its public sub-path) and puts them in `bundle.receiver`. After the person approves, the phone:
+
+1. checks the short-lived key: a P-256 point, not expired, expiring at most an hour from now
+   (`confirm.MaxReceiverKeyLife`), signed by `identity` over `ReceiverKeyStatement` for this hub, module, receiver id
+   and nonce (`confirm.CheckReceiverKey`); otherwise `failed`/`receiver_key`;
+2. **pins** the identity per (hub, module, receiver id), trust on first use. A receiver id it has not seen asks the
+   person first, in a step of its own with Face ID: "Trust *name*? Fingerprint `YWKM KTLR HZN7 PWC2`"
+   (`confirm.Fingerprint` of the identity key), which the person compares with what the receiver itself shows;
+   declined, the result is `denied`/`untrusted`. A receiver id pinned with another identity key is refused,
+   `failed`/`receiver_changed`, and the phone tells the person. A module that pairs a receiver again with a new
+   identity key gives it a **new id**, so the person is asked again. The app lists the pinned receivers per module,
+   with "Forget";
+3. opens the bundle with the item's `acc`, `person` and `bundle.form` (`failed`/`open`), checks `expect`
+   (`failed`/`mismatch`), builds the envelope, **signs it** with its device signing key and seals it to the
+   short-lived key, signs its decision, and overwrites the plaintexts.
+
+For `show`, steps 1 and 2 are skipped: the phone opens the bundle, checks `expect`, shows the values (labelled by the
+form's field labels) for `show` seconds behind a privacy screen, forgets them, and answers `approved` with no envelope.
+
+The envelope's plaintext (`confirm.Envelope`), JSON padded with zero bytes to a multiple of 256, at most 4 KiB before
+padding (`EnvelopeMaxPlain`; the envelope string is at most 6 KiB):
+
+```json
+{"v": 1, "confirm": "vault:lr_7", "request": "HoRxap7MV31ya5OVN6HkY2EnIG66J89SeYUEqpznUNY",
+ "context": "{\"v\":1,\"req\":\"lr_7\",\"rcv\":\"rcv_mac_1\",\"exp\":1800000180}",
+ "values": {"login": "alice@example.com", "password": "…"},
+ "bound": {"alias": "example.com", "site": "https://login.example.com"},
+ "approved_at": 1800000042123,
+ "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+ "sig": "PFlO6VU5icN2M3oNC8D5VoOvj0gOjEKC9fGcpzZE0vsiFXGbhC_irY432qZL6qRl-42cS_sfSgRJfcNpXhDVwg"}
+```
+
+`sig` is the phone's device signing key over `Envelope.Statement`: whoever knows the receiver's public short-lived key
+(the module, the hub) can seal an envelope to it, but cannot sign one. The receiver opens it with
+`confirm.OpenEnvelope(priv, envelope, hub, module, receiver, confirmID)`, which also verifies `sig` with `device_pub`;
+it then checks `device_pub` against the device keys it pinned (the first one on first use, a later phone with the
+person's explicit say), checks that `context` is what it asked for (not used before, not expired), uses the values
+once, overwrites them and destroys the short-lived private key.
+
+### Formats
+
+| | |
+|---|---|
+| Public keys | P-256, base64url without padding of the uncompressed point (X9.63, 65 bytes; CryptoKit's `x963Representation`) |
+| Signatures | ECDSA P-256 with SHA-256 of the message, `r ‖ s` (64 bytes; CryptoKit's `rawRepresentation`), base64url without padding |
+| Encryption | HPKE (RFC 9180), mode base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM (ids `0x0010`, `0x0001`, `0x0002`; CryptoKit's `HPKE.Ciphersuite.P256_SHA256_AES_GCM_256`, Go's `crypto/hpke`), single-shot, empty aad; the ciphertext is the encapsulated key (65 bytes) and the AEAD output |
+| Key id (`kid`) | base64url of the first 16 bytes of SHA-256 of the key's 65 bytes (22 characters) |
+| Fingerprint | the first 10 bytes of the same SHA-256 in base32 (RFC 4648, A–Z and 2–7, no padding), four groups of four with a space: `YWKM KTLR HZN7 PWC2` (`confirm.Fingerprint`) |
+| Tuple | what is signed or bound: each field as a 4-byte big-endian length and its bytes; the first field names the format |
+| Bundle | `dsealed.v1.<kid of the agree key>.<base64url ciphertext>`, at most 3072 characters; plaintext `{"v": 1, "values": {…}, "bound": {…}}` (at most 2048 bytes) padded with zero bytes to a multiple of 256; info `Tuple("fh-dsealed/v1", hub, module, acc, person, form, kid)` |
+| Receiver key | `key_sig` over `Tuple("fh-receiver-key/v1", hub, module, receiver id, key (65 bytes), key_exp in decimal, key_nonce)` |
+| Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; strings exactly as the item carries them, numbers in decimal |
+| Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)` |
+| Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)` |
+
+`hub` is always the hub's public URL, the identity's `iss` (`$HUB_ISSUER`), and `module` its id.
 
 ## Tabs
 
@@ -735,7 +996,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
 | `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
-| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules; `POST /hub/v1/outbox/ack` of an unknown id → 204 |
+| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules |
@@ -757,7 +1018,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
-| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label` | `setup[i].key`, `.type`, `.label` |
+| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.seal` | `setup[i].key`, `.type`, `.label`, `.seal` |
 | `setup.scope` | `setup_scope` |
 | `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
 | `setup.steps` | `setup_steps[i].id`, `setup_steps[i].note`, `setup_steps[i].note.<lang>` |

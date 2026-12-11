@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The contract of confirmations (docs/CONTRACT.md "Confirmations", docs/PUSH.md "Device keys" and "Confirmations",
+  docs/SECURITY.md): a module that declares `notify: [confirm]` asks a person to approve something on their iPhone;
+  the phone signs the decision with a Secure Enclave key, and may open a bundle sealed to it and either seal its values
+  again for a receiver of the module's (a device-signed envelope, with trust on first use of the receiver's identity
+  key) or show them on its screen. Wire types in `pkg/contract` (`OutboxItem` gains `lines`, `code`, `requires`,
+  `bundle`; `NotifyResult` gains `confirm`; new states `approved` and `denied`), and the formats, checks and Go helpers
+  in the new package `pkg/contract/confirm` (HPKE P-256/HKDF-SHA256/AES-256-GCM from Go's `crypto/hpke`, ECDSA P-256,
+  fingerprints), with vectors in `docs/snippets/confirm-vector.json` for the iPhone app. Contract only: the hub and the
+  app implement it in later releases.
+- A sealed field of a module form may say `seal: device`: the iPhone app seals the form's submission as one bundle to
+  its own key, which the module stores and cannot open. Setup fields cannot (`setup.seal`).
+- `hubctl module check` checks confirmations in the outbox with `confirm.CheckItem`.
+
 ## [1.9.1] - 2026-12-11
 
 A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts
