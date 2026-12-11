@@ -151,7 +151,7 @@ setup_errors:
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
-| `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared `alert` and `call`, and only for these; `confirm` has none. |
+| `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime` too, which takes no `autocomplete` ([field types](#field-types)). Language keys are codes like `en`, `ru`, `pt-BR`. |
 
@@ -653,7 +653,7 @@ has vectors that the package writes and checks (`TestVector`), for other languag
 | `lines` | 0–6 lines (`contract.ConfirmMaxLines`) of 1–120 characters: the details under the title |
 | `code` | required, `^[A-Z0-9]{4,8}$`, e.g. 4 digits: a short code the module also shows where the request was made (the assistant's answer), so that the person can tell this request from another, and see that it is the one they made |
 | `requires` | required: `device` (only a phone with device keys, with Face ID) or `any` (such a phone, or the hub's web app with a fresh passkey) |
-| `expires_at` | required, 30 s to 15 min after `created_at` (`ConfirmLifeMin`, `ConfirmLifeMax`): no answer is taken after it |
+| `expires_at` | required, 30 s to 15 min after `created_at` (`ConfirmLifeMin`, `ConfirmLifeMax`): no answer is taken after it. The hub's own clock bounds the life too: `created_at` at most 60 s ahead of it and `expires_at` at most 15 min and 60 s ahead (`ConfirmClockSkew`), else the item is `refused`/`invalid` (`confirm.CheckClock`) |
 | `bundle` | optional, only with `requires: device`: the bundle to open (`contract.ConfirmBundle`), below |
 | `subtitle`, `body`, `speech`, `url`, `urgent`, `ring_for` | absent |
 
@@ -713,14 +713,19 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 
 - **The checks of every item** (the kind is declared, the module is on and visible, the person is active; `refused`
   with the same reasons), then its own limits: at most 5 confirmations open at once per person and module
-  (`ConfirmMaxPending`) and 20 in 10 minutes (`ConfirmMaxPer10Min`); past either, `refused`/`rate_limited`. They
+  (`ConfirmMaxPending`) and 6 in 10 minutes (`ConfirmMaxPer10Min`); past either, `refused`/`rate_limited`. They
   count against the module's 600 items in 10 minutes too.
-- **No switch.** The person cannot turn confirmations off: a confirmation is always something the person or their
-  assistant just asked for, and the module's action waits for it.
+- **A switch that mutes, never refuses.** The person has a `confirm` switch per module (`GET`/`PUT /api/me/notify`,
+  [PUSH.md](PUSH.md#switches)). Off, the module's confirmations are still taken and wait in the app's list and on the
+  web until they expire, but no phone is pushed. Nothing is denied or refused for it, so the module sees no difference:
+  a confirmation is always something the person or their assistant just asked for, and the module's action waits for
+  it.
 - **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
-  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One time-sensitive push per
-  device, which the `urgent` budget of alerts does not count and which is never sent again (a phone that takes no
-  notifications gets none, and confirms from the app's list). A device that answers settles it for all. A device
+  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One push per device, never
+  sent again (a phone that takes no notifications, or a muted module, gets none, and confirms from the app's list).
+  The push is time-sensitive for the first 3 confirmations of an hour per person and module
+  (`ConfirmUrgentPerHour`), ordinary after that; the `urgent` budget of alerts is separate. A device that answers
+  settles it for all. A device
   removed, or whose keys are replaced, while a confirmation is open is dropped from it; one left with none ends as
   below.
 - **When no device can confirm**, a `requires: device` confirmation ends at once with `no_devices`: reason `no_keys`
@@ -734,6 +739,10 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   names, signed over the request the hub sent, decided before `expires_at` and received at most 15 s after it
   (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle for a receiver, sealed to the receiver's
   key. A later answer changes nothing.
+- **The module's name.** Wherever the hub names the module on a confirmation (`module_name`: the sheet, the list, the
+  push), it is the module's display name, cleaned of control, format and line-break characters, then ` · ` and the
+  module's id: `Vault · vault`. A module chooses its name, even another module's, but not its id, and the id comes
+  last. Never add the module's id to your own text to look like another.
 
 ### The result
 
@@ -779,6 +788,11 @@ What a module does with it:
 
 - **Act on an approval once**: results come at least once. A denial, a failure, an expiry are final whatever they
   carry; act on them without checking anything.
+- **An unsigned `via: device` answer is a hint, never evidence.** A denial or a failure needs no signature, so its
+  `reason` (`mismatch`, `receiver_changed`, `open`…) says what the phone's app reported, not what happened: anyone who
+  holds that phone's capability for the confirmation can send it. The hub hands that capability only to the phone's own
+  push and to the phone's own app session, but treat the reason as a hint for the person ("ask again"), never as proof
+  that something was tampered with. Only a signed approval is evidence.
 - **Check an approval yourself** when it matters: `confirm.VerifyAnswer($HUB_ISSUER, $HUB_MODULE_ID, item, result)`
   recomputes the request hash from your own item, and checks the key id, the signature and that an envelope is sealed
   to your receiver's key. The hub has checked it against the device it registered; your check also holds against a hub
@@ -917,7 +931,10 @@ row has a `title`, and optionally a `subtitle` (a second line), a `detail` (shor
 **Document actions.** `actions` of the document itself, at most 2 (`contract.TabMaxDocActions`), are the buttons of
 the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions. The hub posts one to
 `POST /hub/v1/tab/action` with `section` and `row` both `""`. A hub or an app that predates them drops them, so a
-module never gets such a request from one, and its screen must still work without them.
+module never gets such a request from one, and its screen must still work without them. The hub forwards an action
+with `section` and `row` empty to **every** module that has a tab, also to one written when the hub refused empty ids:
+check, as for any action, that the action is one your own document offers `acc` and `sub` now, and refuse one you never
+declared.
 
 **Actions that open a form.** An action (of a row or of the document) with `form` names one of the manifest's
 [forms](#forms): the hub's apps open that form instead of posting the action, and send it to
@@ -1053,7 +1070,10 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
   `sealed.ErrUnknownKey`: refuse with `error` `key_expired` (`contract.FormErrorKeyExpired`), and the apps read the
   form again for a fresh key, keep the other fields, empty the sealed ones and ask the person to send it again.
   Overwrite the plaintext once used; never log, store or echo it. The hub never stores, logs, audits or echoes a
-  form's values.
+  form's values. The label binds the module, account, person, form, field and key, not the row or the time: a hub
+  could send a value sealed for one row of a form again for another row of it, until you rotate your key. Rotate the
+  key of a form that matters, and bind the row in your own check of the action (the `section`, `row` and `action` of
+  the request) rather than trusting that a value belongs to it.
 
 **Why a scope of its own.** Every door of the contract has its own scope, so a token minted for one is never taken
 at another (rule 5 of [identity](#identity)). A form carries the person's secrets and writes as the person: a module
@@ -1177,12 +1197,12 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
 | `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
-| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
+| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem` and, against the suite's clock, `confirm.CheckClock`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
-| `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
-| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form: that would write as a person |
+| `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
+| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 

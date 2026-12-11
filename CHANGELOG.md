@@ -101,7 +101,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   the urgent budget and never again once sent, to the person's iPhones with device keys (with a bundle, only the one
   whose `agree` key it is sealed to); a phone with keys but no alert token gets no push and confirms from the app's
   list. With no such phone a `requires: device` confirmation ends `no_devices` at once (`no_keys`, or `key_gone` for a
-  bundle); a `requires: any` one stays open for the web app. 5 open and 20 in 10 minutes per person and module, past
+  bundle); a `requires: any` one stays open for the web app. 5 open and 6 in 10 minutes per person and module, past
   which `refused`/`rate_limited`. Open confirmations are looked at again every minute, and at once when a device's keys
   are replaced or a device is deleted: those whose phone is gone end `no_devices`. They end `expired` 15 seconds after
   `expires_at`.
@@ -149,6 +149,36 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.
+
+### Security
+
+From the review of the stage 1 and 2 changes (SR1). Stage 2 is unreleased, so the contract changes here are not
+additive after a release.
+
+- **A confirmation lives within the hub's clock** (L1): `created_at` more than 60 s ahead of the hub, or `expires_at`
+  more than 15 min and 60 s ahead, is `refused`/`invalid` at intake (`confirm.CheckClock`, `contract.ConfirmClockSkew`),
+  so a module cannot keep one open and approvable for months. `hubctl module check` runs the same check on the
+  outbox.
+- **A phone's powers stay the phone's** (L2): `GET /api/me/confirms/{id}?device=` hands the device's capability only to an
+  app session that signed in with the passkey the device is bound to (not to a browser session, and not to another app
+  session of the person), so neither can answer as the phone. `PUT /api/me/devices/{id}` from another app session of the
+  person keeps the entry's passkey and refuses new `keys` with 403 `step_up_required` unless the session has a fresh
+  passkey step-up. CONTRACT.md says an unsigned `via: device` reason is a hint, never evidence.
+- **The module's name on a confirmation is the hub's label** (L3): `module_name` of a confirmation (the push, both
+  routes, the list) is the module's display name cleaned of control, format and line-break characters, then ` · ` and the
+  module's id (`Vault · vault`). A module can pick another's name, never its id.
+- **Confirmation pushes can be muted** (L5): `GET /api/me/notify` lists the kind `confirm` (and a `confirm` boolean) for
+  a module that declares it, `PUT /api/me/notify/{module}` takes `{"confirm": false}`. Off, the module's confirmations
+  are still taken and wait in the app's list and on the web, but no phone is pushed; nothing is denied or refused. A
+  client that predates the kind draws no switch for it. The limit drops from 20 to 6 confirmations in 10 minutes per
+  person and module (`ConfirmMaxPer10Min`), and only the first 3 of an hour per person and module are time-sensitive
+  (`ConfirmUrgentPerHour`; the payload's `urgent` says so, and the app's extension must follow it).
+- Conformance: `refuse: wrong scope on form post` (a form's POST with the `tab` scope must be refused); a confirmation
+  in a module's outbox must pass `confirm.CheckClock`.
+- `FH_PUBLIC_URL` with the scheme's default port (`:443`, `:80`) is refused at the start: the apps compare the hub's
+  origin byte for byte, and the usual spelling leaves the port out.
+- Docs: the stale sentence in DESIGN.md §8.9 about the iPhone app and `seal: device`; every module must refuse a
+  document action it never declared; a form's label does not bind the row (rotate the key, check the action).
 
 ## [1.9.1] - 2026-12-11
 

@@ -473,8 +473,8 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   own time zone: a prefill is shown converted to it, and the value sent carries that zone's offset for the picked
   moment. A field of an unknown `type`, or with a `seal` other than `module` or `device`, makes the sheet say "Update
   the app" (the web: "Update needed: reload the page") and send nothing; a field with `seal: device` makes the web
-  sheet say "Use the Family Hub app on your iPhone" and send nothing, not even the form's other fields (the web app
-  does so; the iPhone app of this version still treats it as unknown). An unknown type or seal anywhere in the form
+  sheet say "Use the Family Hub app on your iPhone" and send nothing, not even the form's other fields (the iPhone app
+  fills such a form and seals its fields to its own key, docs/PUSH.md "Forms sealed to the device"). An unknown type or seal anywhere in the form
   wins over it: "Update needed". A setup step never takes `seal: device`, so there it stays "Update needed". The setup sheet follows the same rule for the fields of its step, and takes a
   `datetime` there as unknown (forms only).
   A sealed value is bound to its form: the form label `fh-sealed-form/v1|…` (`web/src/lib/sealed.ts` `sealForm`, checked
@@ -523,7 +523,10 @@ relay shows nothing. The page:
   hub sends nothing);
 - one card per service of `modules`, named after it, with only the switches of the kinds it declared: "Notifications" for
   `alert`, "Calls" for `call`. They are optimistic like the services' switch: `PUT /api/me/notify/{module}` with the one
-  kind that changed, and a refusal puts the switch back and says the hub's words. A switch never set reads on;
+  kind that changed, and a refusal puts the switch back and says the hub's words. A switch never set reads on. A
+  service that declares `confirm` also has a switch for it, which only mutes the push of its confirmations (they stay in
+  "Confirmations", §8.11): a client that knows the kind draws it ("Confirmation requests", hint "Off: no notification;
+  they wait under Confirmations"), one that predates it draws a service with only `confirm` not at all;
 - "My devices": one card per device (`iPhone`, `Apple Watch`, with "Last used …" and when it was added), with
   "Ring this device" (`PATCH /api/me/devices/{id}`), "Test call" and, for a device with an alert token,
   "Test notification" (`POST …/test`; the hub allows 5 in 10 minutes, then 429 reads "Too many tries"), and
@@ -543,7 +546,7 @@ shows the viewer's open ones (`GET /api/me/confirms`, docs/PUSH.md "Session rout
   orange tile, "Waiting for your answer", the number of open ones) between "Sign-in" and "Notifications and calls". With
   none open, or on a hub that has no such route (404), there is neither. The list is read again every 15 s while the
   page is open; a confirmation past its `expires_at` is dropped from the screen at once (the hub drops it a little later).
-- **The page** has an intro line and one card per confirmation, headed by the service's name (`module_name`): the
+- **The page** has an intro line and one card per confirmation, headed by the hub's label of the service (`module_name`: its name, then its id, "Vault · vault"): the
   title, its lines (up to six), a "Code" row (the short code the requesting side shows too; the person compares the
   two), "Receiver: <name>" with "Fingerprint: <groups>" when it names a receiver, "Expires in …" under the card, and the
   buttons. No confirmation: "Nothing to confirm". A failed read: the error state with "Try again".

@@ -392,6 +392,14 @@ says how they were made). The vector is committed; a Mac with Xcode is only need
 FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector
 ```
 
+## Checks only a real iPhone can do
+
+No suite covers these; do them by hand before a release that touches forms sealed to the device:
+
+- After "Add a login" (a form with `seal: device` fields that use the `username` and `password` autofill hints), iOS
+  must not offer "Save Password?" for the third-party login under the hub's domain. If it does, the fields' content
+  types need another hint (`CONTRACT.md`, "Autofill hints").
+
 ## Fixtures
 
 Test data is neutral: people are Alice, Bob and Carol (plus a few more first names in the web mocks), domains are `example.com` and `hub.example.com`, addresses come

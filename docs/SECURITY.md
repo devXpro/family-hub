@@ -629,8 +629,11 @@ so no message of one kind reads as another.
 
 **Threats.**
 
-- **A lying module** writes any title and lines, but the sheet names it by the hub's name of the module, so it cannot
-  pose as another module; that the action is what the text says rests on the module, as for any of its tools. It
+- **A lying module** writes any title and lines, but the sheet names it by the hub's label of the module: its display
+  name, which the module chooses (the hub cleans it of control, format and line-break characters), and its id, which it
+  does not and which comes last (`Vault · vault`). A module can therefore call itself "Vault", but the sheet then reads
+  "Vault · evil": it cannot pose as another module to anyone who reads the id. That the action is what the text says
+  rests on the module, as for any of its tools. It
   cannot pair one submission's secret with another's text (a password with another site): a bundle holds one
   submission's values with its text fields bound in, `expect` makes the phone check the bound values the sheet shows,
   and the receiver gets the bound values from the envelope, not from the module. It can ask to send a bundle to a
@@ -638,7 +641,10 @@ so no message of one kind reads as another.
   compare with what the real receiver shows, and a known id with another identity key is refused. So it gets values
   only if the person trusts a receiver they did not set up. It cannot reach another module's bundles, or another
   person's or account's: the phone opens a bundle with the module, account, person and form the hub names, which the
-  HPKE info binds. It cannot flood: 5 open confirmations per person and module, 20 in 10 minutes, no re-push.
+  HPKE info binds. It cannot flood: 5 open confirmations per person and module, 6 in 10 minutes, no re-push, only the
+  first 3 of an hour break through Focus, and the person can mute a module's confirmation pushes (the confirmation
+  then waits in the app's list). Its confirmations live within the hub's clock: a `created_at` or `expires_at`
+  further ahead than the contract allows is refused, so none stays open for months.
 - **A lying hub** (its operator, a compromised host or tunnel edge) can change what the sheet shows, drop or delay a
   confirmation, and decide a `requires: any` one itself (a passkey approval is the hub's word): modules use
   `requires: device` for anything that matters. A changed text changes the request hash, which a module that checks
@@ -672,8 +678,11 @@ so no message of one kind reads as another.
   bundles sealed to it can never be opened again, by anyone; the person fills the forms again on the new phone.
 - **A stolen device secret** (the credential of a device's own token updates) cannot set or replace the device's keys:
   only the app's session does, and every change is audited (`device.keys`) and shows as new fingerprints. Nor does it
-  answer a confirmation: that needs the device's capability, which only the sealed push and the person's own session
-  hand out, and a signature by the registered key.
+  answer a confirmation: that needs the device's capability, which only the sealed push and the device's own app
+  session hand out (not a browser session, and not another app session of the person that signed in with another
+  passkey), and a signature by the registered key. For the same reason another app session of the person, such as a
+  phone never signed out, cannot replace a device entry's keys or take its passkey over without a fresh passkey
+  step-up. An unsigned denial or failure from a device is a hint to the module, not evidence.
 - **What the hub keeps.** A confirmation's item (texts, bundle, receiver) until it ends; the decision's envelope until
   the module has taken the result (at most the result's day of retries); the devices' public keys. Its logs and audit
   name ids, states and key ids only: never a text, a code, a key, a signature, a capability or an envelope.

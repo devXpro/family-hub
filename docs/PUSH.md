@@ -93,7 +93,10 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   sends no pushes. **400** `invalid`.
 - The device remembers **the passkey the session signed in with**, and lives as long as it does: see
   [lifecycle](#lifecycle). An app registers its watch with its own session: the watch's entry is bound to the phone's
-  passkey.
+  passkey. An entry **stays its passkey's**: an app session that signed in with another passkey (an old phone, never
+  signed out) can still refresh the entry's tokens and name, but the entry keeps its passkey, and **new `keys` are
+  refused** with 403 `step_up_required` unless the person has a fresh passkey step-up in that session (which then takes
+  the entry over). An entry that remembers no passkey cannot tell, and any app session of its person may set its keys.
 - A token belongs to one install of the app. When a device registers (or [updates](#the-devices-own-updates)) a
   `voip_token` or `alert_token` that another device of the hub holds: a device of **the same person** is its reinstall
   and is deleted; on **another person's** device only that token is cleared (that device gets no pushes of that kind
@@ -139,8 +142,11 @@ check. The rules:
   are sealed to the old `agree` end `no_devices`/`key_gone` (the hub looks at them again at once); others stay, and
   take only a decision signed with the new key. A put that does not name `keys`, or names the keys already stored,
   keeps them as they are; there is no way to remove keys but deleting the device.
-- **Only a session sets keys**, the app's own (`PUT`, after the Face ID of its sign-in). The device's own updates with
-  its secret ignore a `keys` field: a stolen device secret cannot put a signing key of its own on the device.
+- **Only a session sets keys**, the app's own (`PUT`, after the Face ID of its sign-in), and only the session of the
+  entry's own passkey (or after a fresh step-up, above). The device's own updates with its secret ignore a `keys`
+  field: a stolen device secret cannot put a signing key of its own on the device. Another app session of the person
+  cannot replace the keys either: the app that gets 403 `step_up_required` on its `keys` shows that the keys of this
+  device were made under another sign-in, and asks the person to sign in again.
 - Setting or replacing keys is audited (`device.keys`, the device id and the keys' ids, and `replaced` for a
   rotation). The app shows its own
   fingerprints under the hub's settings ("This iPhone: B3DF 6SAX B3X2 OPHT"), and the web app those of every device of
@@ -182,19 +188,32 @@ updates itself with its secret instead:
 ```json
 {
   "push": true,
-  "modules": [{"id": "notes", "name": "Hello notes", "kinds": ["alert", "call"], "alert": true, "call": true}],
+  "modules": [
+    {"id": "notes", "name": "Hello notes", "kinds": ["alert", "call"], "alert": true, "call": true},
+    {"id": "vault", "name": "Vault", "kinds": ["confirm"], "confirm": true}
+  ],
   "devices": [{"id": "d7Qx…", "platform": "ios", "name": "iPhone", "ring": true, "alerts": true, "…": "…"}]
 }
 ```
 
 `modules` holds the modules the viewer sees among the family's services that declare `notify`; `kinds` are the
-manifest's, and only a declared kind has its switch (`alert`, `call`). A switch never set is on.
+manifest's, and only a declared kind has its switch (`alert`, `call`, `confirm`). A switch never set is on. A client
+draws a switch for a kind it knows and ignores the others, so one that predates `confirm` shows a module that declares
+only `confirm` with no switch, or not at all.
+
+What the `confirm` switch means: **off, the hub sends no push of that module's confirmations to this person's phones.**
+They are still taken and wait in the app's list and on the web ([confirmations](#confirmations)) until they expire; the
+module is not told, and nothing is denied or refused. It is for a module that asks too often. An app or the web offers
+it as "Notify me of confirmations" (any label that says the same), per module, next to the module's other switches.
+There is nothing to discover: the switch is there when `kinds` has `confirm` (a hub that predates it never lists the
+kind).
 
 ### `PUT /api/me/notify/{module}`
 
-`{"alert": false}`, `{"call": true}` or both → 204. A kind the module does not declare → 400 `invalid`; a module the
-viewer does not see, or one without `notify`, → 404 `not_found`. The switch is the person's own: an item of a kind
-switched off ends `off` without being sent.
+`{"alert": false}`, `{"call": true}`, `{"confirm": false}` or several → 204. A kind the module does not declare → 400
+`invalid`; a module the viewer does not see, or one without `notify`, → 404 `not_found`. The switch is the person's
+own: an item of a kind switched off ends `off` without being sent. A confirmation is the exception, and is never
+`off`: it is taken whatever its switch, and a switch off only silences its push.
 
 ## Delivery
 
@@ -202,7 +221,7 @@ switched off ends `off` without being sent.
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
 | `alert` | an alert push to every device of the person with an `alert_token`, `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
-| `confirm` | a time-sensitive alert push to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to. A phone with keys but no alert token gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
+| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to. A phone with keys but no alert token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
@@ -241,7 +260,8 @@ shortens `body`, and a call's `speech`, to fit; every other field fits whole at 
 an urgent item goes as `active`. The app's Notification Service Extension opens `s` and
 replaces the content:
 - the title (else the module's name);
-- as the sender, always the hub's name of the module (`module_name`, else its id), never the module's own words;
+- as the sender, always the hub's name of the module (`module_name`, else its id), never the module's own words; for a
+  confirmation `module_name` also ends with the module's id (`Vault · vault`, [confirmations](#confirmations));
 - the body, with a module's own `subtitle` as its first line;
 - the thread (the module) and the interruption level.
 
@@ -363,9 +383,14 @@ gone, or that no longer holds the bundle's key, is dropped, and a `requires: dev
 ends `no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
 
 **The push.** An alert push like any other (sealed, topic `<bundle>`, collapse id the notification id, expiration the
-confirmation's `expires_at`) with `interruption-level` `time-sensitive`, which the `urgent` budget does not count, sent
-once per device and never again. The Notification Service Extension shows `title` with the module's name as the
-sender, and the app's own words with the `code` as the body ("Code 4821. Tap to review."). A tap opens the
+confirmation's `expires_at`), sent once per device and never again, and to no device at all while the person's
+[`confirm` switch](#switches) of the module is off (those phones take it from the app's list, like a phone
+without an alert token). `interruption-level` is `time-sensitive` for the first 3 confirmations of an hour per person
+and module (`contract.ConfirmUrgentPerHour`; the `urgent` budget of alerts is a separate one) and `active` after that:
+a module cannot keep breaking through Focus. The payload says which it is, as for an alert: `"urgent": true` is a
+time-sensitive one, and the app's Notification Service Extension must give it the same level (not always
+time-sensitive). The Notification Service Extension shows `title` with the module's name and id as the sender, and the
+app's own words with the `code` as the body ("Code 4821. Tap to review."). A tap opens the
 confirmation sheet. Each device of the confirmation has its own capability `cap`, made as a call's (an HMAC of the
 confirmation and the device under `call-cap.key`); the hub keeps its SHA-256 until the confirmation is settled plus an
 hour.
@@ -380,7 +405,7 @@ hour.
     "hub": "https://hub.example.com",
     "id": "ntf_k3v7q2m9x4b8c1d5",
     "module": "vault",
-    "module_name": "Vault",
+    "module_name": "Vault · vault",
     "item": {"id": "vault:lr_7", "acc": "acc_…", "person": "per_…", "kind": "confirm", "title": "…",
              "lines": ["…"], "code": "4821", "requires": "device", "created_at": "…", "expires_at": "…",
              "bundle": {"form": "add", "value": "dsealed.v1.…", "expect": {…}, "receiver": {…}, "context": "…"}}
@@ -402,7 +427,9 @@ hour.
   none on a denial, one of the failures' on a failure). An approval is always signed (`device_key`, `sig` over
   `confirm.Decision.Statement`); a denial or a failure may be (the app signs one when Face ID was done anyway, and
   sends a plain denial without asking for Face ID): a plain one carries no `device_key`, `sig` or `envelope`, and the
-  module gets only `via` and `decided_at`. `device` is required: one of the confirmation's devices, with its own `cap`,
+  module gets only `via` and `decided_at`. An unsigned answer is the phone's word and a hint to the module, never
+  evidence: its `cap` is the only thing that proves who sent it, and only the phone's own push and the phone's own app
+  session are given it. `device` is required: one of the confirmation's devices, with its own `cap`,
   that can still confirm it, holding the signing key `device_key` names; the envelope is there exactly when an
   approval answers a bundle for a receiver, sealed to the receiver's key. `decided_at` is the phone's clock, at most
   `expires_at`.
@@ -420,8 +447,11 @@ hour.
   the viewer's open confirmations, newest first. `web` says whether the web app may approve it (`requires: any` and no
   bundle); `receiver` only with a bundle for a receiver. The app shows a banner from it, the web app a list.
 - `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
-  confirmation's devices (the viewer's own, by construction): the app opens a confirmation from its banner as from a
-  push, also on a phone that takes no alerts.
+  confirmation's devices **and the session is that device's own app**: an app session (never a browser's) that signed
+  in with the passkey the device is bound to (a device bound to none: any app session of its person). A browser
+  session, or another app session of the person, gets the document without `cap`, so it can show the confirmation and
+  deny it as the person but cannot answer as the phone. The app opens a confirmation from its banner as from a push,
+  also on a phone that takes no alerts or one whose module is muted.
 - `POST /api/me/confirms/{id}` with `{"decision": "approved"}` → 204 after a fresh step-up (403 `step_up_required`;
   the web app asks for a passkey right before it sends), only for `requires: any` without a bundle (else
   403 `device_required`, checked first); the result says `via: passkey`. `{"decision": "denied"}` → 204 from any
@@ -613,8 +643,9 @@ A device registered by a session that named no passkey (before gatekeeper v0.7.0
   next launch of the iPhone app, which puts its own entry and its watch's every time; a watch's own token update goes
   out only when its token changes, so a watch waits for the phone's put); it never deletes the device, and the hub logs
   both device ids. Pushes to it from the other person's device do not open.
-- **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only.
-  The capabilities are made with `call-cap.key`, which nothing else uses: `push-relay.key` cannot forge one.
+- **A capability** answers or declines one call for one device, until the call ends; it is in the sealed payload only,
+  and, for a confirmation, in the session route of the device's own app (not a browser's, not another passkey's app
+  session). The capabilities are made with `call-cap.key`, which nothing else uses: `push-relay.key` cannot forge one.
 - **Duplicates**: delivery is at least once; every push names its notification (`id`, `t0`, apns-id, an alert's
   collapse id), and devices deduplicate by `id`.
 - **Confirmations and device keys**: what a lying module, a lying hub, a stolen receiver key, a replay, approval fatigue
