@@ -285,7 +285,7 @@ func TestRunConfirmOutbox(t *testing.T) {
 		"with a line break":            `,"lines":["a\nb"]`,
 		"with a bidi control":          `,"title":"Send \u202eit?"`,
 		"living longer than 15 min":    `,"expires_at":"2026-12-01T10:16:00Z"`,
-		"with a bundle but any":        `,"bundle":{"form":"add","value":"dsealed.v1.x.y","show":5}`,
+		"with a bundle but any":        `,"bundle":{"form":"add","value":"dsealed.v2.x.y.z","show":5}`,
 		"without requires":             `,"requires":""`,
 		"of a kind it did not declare": `,"kind":"call","ring_for":5`,
 	} {

@@ -2,11 +2,12 @@ package confirm
 
 // docs/snippets/confirm-vector.json holds the vectors of confirmations for the iPhone app's tests (and any other
 // client): throwaway keys from fixed seeds, a tuple, key ids and fingerprints, the device keys' proof, a bundle sealed
-// to the device, a receiver's signed key, two confirmation items (a bundle for a receiver, a bundle to show) with
-// their request tuples and hashes, a signed envelope, signed decisions with their results, and refusals that must
-// fail. TestVector checks that the file's deterministic parts are exactly what this package computes, that every
-// ciphertext opens and every signature verifies, and that every refusal fails. To write it again (the randomness is
-// seeded, so the same Go release writes the same bytes):
+// to the device and signed with its bundle key, forged bundles the phone must refuse, a receiver's signed key, two
+// confirmation items (a bundle for a receiver, a bundle to show) with their request tuples and hashes, a signed
+// envelope, signed decisions with their results, and refusals that must fail. TestVector checks that the file's
+// deterministic parts are exactly what this package computes, that every ciphertext opens and every signature
+// verifies, and that every refusal fails. To write it again (the randomness is seeded, so the same Go release writes
+// the same bytes):
 // go test ./pkg/contract/confirm -run TestVector -update
 
 import (
@@ -86,12 +87,20 @@ type vDeviceKeys struct {
 }
 
 type vBundle struct {
-	Account string `json:"acc"`
-	Person  string `json:"person"`
-	Form    string `json:"form"`
-	Plain   Bundle `json:"plain"`
-	Info    string `json:"info"` // base64url
-	Value   string `json:"value"`
+	Account   string `json:"acc"`
+	Person    string `json:"person"`
+	Form      string `json:"form"`
+	Plain     Bundle `json:"plain"`
+	Info      string `json:"info"`      // base64url
+	Statement string `json:"statement"` // base64url: what the bundle's signature signs
+	Value     string `json:"value"`
+}
+
+// vForged is a bundle the phone must refuse before it opens anything, with the error OpenBundle gives.
+type vForged struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	Error string `json:"error"` // "format" (not a signed bundle) or "signature" (not signed by the bundle key)
 }
 
 type vReceiverKey struct {
@@ -148,20 +157,55 @@ type vector struct {
 	Mismatch         vDecision               `json:"mismatch"`
 	ExpectRefusals   []map[string]string     `json:"expect_refusals"`
 	BundleRefusals   []vBinding              `json:"bundle_refusals"`
+	ForgedBundles    []vForged               `json:"forged_bundles"`
 	EnvelopeRefusals []vBinding              `json:"envelope_refusals"`
 	DecisionRefusals []contract.NotifyResult `json:"decision_refusals"`
 }
 
-type vectorKeys struct{ sign, agree, identity, rkey testKey }
+type vectorKeys struct{ sign, agree, bundle, identity, rkey testKey }
 
 func keysOf(t *testing.T) vectorKeys {
 	return vectorKeys{sign: newTestKey(t, "device sign"), agree: newTestKey(t, "device agree"),
-		identity: newTestKey(t, "receiver identity"), rkey: newTestKey(t, "receiver short-lived key")}
+		bundle: newTestKey(t, "device bundle"), identity: newTestKey(t, "receiver identity"),
+		rkey: newTestKey(t, "receiver short-lived key")}
 }
 
 func itemOut(it contract.OutboxItem) vItem {
 	return vItem{Item: it, RequestTuple: Encode(RequestTuple(vHub, vModule, it)),
 		RequestHash: Encode(RequestHash(vHub, vModule, it))}
+}
+
+// forgedBundles are bundles made by someone who holds the phone's public agree key but not its bundle key (a lying hub,
+// or whoever has a copy of the hub's database): sealed to the right key with the right binding, holding values of
+// their own, and unsigned, signed by another key, or carrying the real bundle's signature. The phone refuses each
+// before it opens anything.
+func forgedBundles(t *testing.T, k vectorKeys, plain Bundle, genuine string) []vForged {
+	t.Helper()
+	forged := Bundle{V: BundleVersion, Values: map[string]string{"login": "mallory@example.net", "password": "attacker's"},
+		Bound: plain.Bound}
+	raw, err := json.Marshal(forged)
+	require.NoError(t, err)
+	kid := KID(k.agree.pub())
+	padded := make([]byte, BundlePad) // the JSON and zero bytes up to one block
+	copy(padded, raw)
+	ct, err := sealTo(k.agree.pub(), DeviceInfo(vHub, vModule, vAccount, vPerson, vForm, kid), padded)
+	require.NoError(t, err)
+	body := DevicePrefix + kid + "." + Encode(ct)
+	signed := func(key testKey) string {
+		sig, err := Sign(key.ecdsa, BundleStatement(vHub, vModule, vAccount, vPerson, vForm, kid, ct))
+		require.NoError(t, err)
+		return body + "." + Encode(sig)
+	}
+	_, _, realSig, err := ParseBundle(genuine)
+	require.NoError(t, err)
+	return []vForged{
+		{Name: "unsigned", Value: body, Error: "format"},
+		{Name: "unsigned, the old format", Value: "dsealed.v1." + kid + "." + Encode(ct), Error: "format"},
+		{Name: "signed by a key of the attacker's", Value: signed(newTestKey(t, "attacker")), Error: "signature"},
+		{Name: "signed by the device signing key, not the bundle key", Value: signed(k.sign), Error: "signature"},
+		{Name: "the real bundle's signature", Value: body + "." + Encode(realSig), Error: "signature"},
+		{Name: "a signature of zeros", Value: body + "." + Encode(make([]byte, SigLen)), Error: "signature"},
+	}
 }
 
 // makeVector makes the content of docs/snippets/confirm-vector.json.
@@ -176,7 +220,7 @@ func makeVector(t *testing.T) []byte {
 		Hub: vHub, Module: vModule, Now: vNow,
 		Suite: map[string]int{"kem": KEMID, "kdf": KDFID, "aead": AEADID},
 		Keys: map[string]vKey{"device_sign": keyOut(k.sign), "device_agree": keyOut(k.agree),
-			"receiver_identity": keyOut(k.identity), "receiver_key": keyOut(k.rkey)},
+			"device_bundle": keyOut(k.bundle), "receiver_identity": keyOut(k.identity), "receiver_key": keyOut(k.rkey)},
 	}
 	fields := []string{"fh", "", "Zoë 🔑"}
 	v.Tuple = vTuple{Fields: fields, Hex: hex.EncodeToString(strs(fields...))}
@@ -190,10 +234,14 @@ func makeVector(t *testing.T) []byte {
 	plain := Bundle{V: BundleVersion,
 		Values: map[string]string{"login": "alice@example.com", "password": "pässwörd Ω 🔑 correct horse battery staple"}, //nolint:gosec // G101: a made-up test value
 		Bound:  map[string]string{"site": "https://login.example.com", "alias": "example.com"}}
-	value, err := SealBundle(k.agree.pub(), plain, vHub, vModule, vAccount, vPerson, vForm)
+	value, err := SealBundle(k.bundle.ecdsa, k.agree.pub(), plain, vHub, vModule, vAccount, vPerson, vForm)
+	require.NoError(t, err)
+	_, ct, _, err := ParseBundle(value)
 	require.NoError(t, err)
 	v.Bundle = vBundle{Account: vAccount, Person: vPerson, Form: vForm, Plain: plain, Value: value,
-		Info: Encode(DeviceInfo(vHub, vModule, vAccount, vPerson, vForm, KID(k.agree.pub())))}
+		Info:      Encode(DeviceInfo(vHub, vModule, vAccount, vPerson, vForm, KID(k.agree.pub()))),
+		Statement: Encode(BundleStatement(vHub, vModule, vAccount, vPerson, vForm, KID(k.agree.pub()), ct))}
+	v.ForgedBundles = forgedBundles(t, k, plain, value)
 
 	exp, nonce := vNow+300, "lr_7"
 	rst := ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), exp, nonce)
@@ -298,6 +346,7 @@ func TestVector(t *testing.T) {
 	// The deterministic parts are exactly this package's.
 	require.Equal(t, keyOut(k.sign), v.Keys["device_sign"], "run go test ./pkg/contract/confirm -run TestVector -update")
 	assert.Equal(t, keyOut(k.agree), v.Keys["device_agree"])
+	assert.Equal(t, keyOut(k.bundle), v.Keys["device_bundle"])
 	assert.Equal(t, keyOut(k.identity), v.Keys["receiver_identity"])
 	assert.Equal(t, keyOut(k.rkey), v.Keys["receiver_key"])
 	assert.Equal(t, map[string]int{"kem": 0x0010, "kdf": 0x0001, "aead": 0x0002}, v.Suite)
@@ -313,11 +362,16 @@ func TestVector(t *testing.T) {
 	_, _, err = v.DeviceKeys.Keys.Check(vHub, "dAlice-iPhone-000002")
 	require.ErrorIs(t, err, ErrSignature, "the proof binds the device id")
 
-	// The bundle opens, and only with its binding; its expect checks.
+	// The bundle verifies and opens, and only with its binding; its expect checks.
 	b := v.Bundle
 	assert.Equal(t, Encode(DeviceInfo(vHub, vModule, b.Account, b.Person, b.Form, KID(k.agree.pub()))), b.Info)
 	assert.Equal(t, KID(k.agree.pub()), BundleKID(b.Value))
-	got, err := OpenBundle(k.agree.ecdh, b.Value, vHub, vModule, b.Account, b.Person, b.Form)
+	kid, ct, sig, err := ParseBundle(b.Value)
+	require.NoError(t, err)
+	assert.Equal(t, Encode(BundleStatement(vHub, vModule, b.Account, b.Person, b.Form, kid, ct)), b.Statement)
+	require.NoError(t, Verify(k.bundle.pub(), BundleStatement(vHub, vModule, b.Account, b.Person, b.Form, kid, ct), sig))
+	require.NoError(t, VerifyBundle(k.bundle.pub(), b.Value, vHub, vModule, b.Account, b.Person, b.Form))
+	got, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), b.Value, vHub, vModule, b.Account, b.Person, b.Form)
 	require.NoError(t, err)
 	assert.Equal(t, b.Plain, got)
 	assert.True(t, CheckExpect(got, v.Login.Item.Bundle.Expect))
@@ -325,14 +379,41 @@ func TestVector(t *testing.T) {
 	for _, e := range v.ExpectRefusals {
 		assert.False(t, CheckExpect(got, e), "%v", e)
 	}
+	// Another binding fails twice: the signature covers it, and so does the HPKE info.
 	require.Len(t, v.BundleRefusals, 5)
 	for _, r := range v.BundleRefusals {
-		_, err := OpenBundle(k.agree.ecdh, b.Value, or(r.Hub, vHub), or(r.Module, vModule), or(r.Account, b.Account),
-			or(r.Person, b.Person), or(r.Form, b.Form))
+		hub, module, acc, person, form := or(r.Hub, vHub), or(r.Module, vModule), or(r.Account, b.Account),
+			or(r.Person, b.Person), or(r.Form, b.Form)
+		_, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), b.Value, hub, module, acc, person, form)
+		require.ErrorIs(t, err, ErrSignature, r.Name)
+		_, err = openWith(k.agree.ecdh, DeviceInfo(hub, module, acc, person, form, kid), ct)
 		require.ErrorIs(t, err, ErrOpen, r.Name)
 	}
-	_, err = OpenBundle(k.rkey.ecdh, b.Value, vHub, vModule, b.Account, b.Person, b.Form)
+	_, err = OpenBundle(k.rkey.ecdh, k.bundle.pub(), b.Value, vHub, vModule, b.Account, b.Person, b.Form)
 	require.ErrorIs(t, err, ErrUnknownKey)
+	_, err = OpenBundle(k.agree.ecdh, k.sign.pub(), b.Value, vHub, vModule, b.Account, b.Person, b.Form)
+	require.ErrorIs(t, err, ErrSignature, "verified with another key than the phone's bundle key")
+
+	// Forged bundles: sealed to the right agree key with the right binding (their ciphertext opens), but not signed by
+	// the bundle key. The hub takes those of the right shape; the phone refuses every one before it opens anything.
+	require.Len(t, v.ForgedBundles, 6)
+	for _, f := range v.ForgedBundles {
+		_, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), f.Value, vHub, vModule, b.Account, b.Person, b.Form)
+		switch f.Error {
+		case "format":
+			require.ErrorIs(t, err, ErrFormat, f.Name)
+			assert.False(t, ValidBundle(f.Value), f.Name)
+		case "signature":
+			require.ErrorIs(t, err, ErrSignature, f.Name)
+			assert.True(t, ValidBundle(f.Value), "%s: the hub checks the shape only", f.Name)
+			_, fct, _, err := ParseBundle(f.Value)
+			require.NoError(t, err)
+			_, err = openWith(k.agree.ecdh, DeviceInfo(vHub, vModule, b.Account, b.Person, b.Form, kid), fct)
+			require.NoError(t, err, "%s: sealed to the right key, so only the signature tells it apart", f.Name)
+		default:
+			t.Fatalf("%s: unknown error %q", f.Name, f.Error)
+		}
+	}
 
 	// The receiver's key.
 	r := v.ReceiverKey.Receiver

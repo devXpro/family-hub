@@ -92,14 +92,70 @@ func testBundle() Bundle {
 		Bound: map[string]string{"site": "https://example.com"}}
 }
 
+// bundleKey is the phone's bundle key of the unit tests.
+func bundleKey(t *testing.T) testKey { return newTestKey(t, "bundle") }
+
+// TestForgedBundle is SR1's M1: whoever holds the phone's public agree key (a lying hub, a copy of its database) seals
+// a bundle of their own to it, with the binding of a real record. It is sealed to the right key, so HPKE alone would
+// open it; the phone refuses it because only its bundle key signs, and it verifies with its own key before opening.
+func TestForgedBundle(t *testing.T) {
+	agree, bk := newTestKey(t, "agree"), bundleKey(t)
+	forged := Bundle{V: BundleVersion, Values: map[string]string{"login": "mallory@example.net", "password": "x"},
+		Bound: map[string]string{"site": "https://example.com"}}
+	raw, err := json.Marshal(forged)
+	require.NoError(t, err)
+	kid := KID(agree.pub())
+	padded := make([]byte, BundlePad) // the JSON and zero bytes up to one block
+	copy(padded, raw)
+	ct, err := sealTo(agree.pub(), DeviceInfo(vHub, vModule, vAccount, vPerson, vForm, kid), padded)
+	require.NoError(t, err)
+	body := DevicePrefix + kid + "." + Encode(ct)
+	signedBy := func(k testKey) string {
+		sig, err := Sign(k.ecdsa, BundleStatement(vHub, vModule, vAccount, vPerson, vForm, kid, ct))
+		require.NoError(t, err)
+		return body + "." + Encode(sig)
+	}
+	genuine, err := SealBundle(bk.ecdsa, agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
+	require.NoError(t, err)
+	genuineSig := genuine[strings.LastIndex(genuine, ".")+1:]
+
+	// Unsigned: not even of the bundle's shape, so the hub refuses it too.
+	assert.False(t, ValidBundle(body))
+	_, err = OpenBundle(agree.ecdh, bk.pub(), body, vHub, vModule, vAccount, vPerson, vForm)
+	require.ErrorIs(t, err, ErrFormat)
+
+	// Signed by anything but the phone's bundle key: the hub passes it (it checks the shape only), the phone refuses.
+	for name, v := range map[string]string{
+		"an attacker's key":           signedBy(newTestKey(t, "attacker")),
+		"the device signing key":      signedBy(newTestKey(t, "sign")),
+		"the real bundle's signature": body + "." + genuineSig,
+		"zeros":                       body + "." + Encode(make([]byte, SigLen)),
+	} {
+		assert.True(t, ValidBundle(v), name)
+		require.ErrorIs(t, VerifyBundle(bk.pub(), v, vHub, vModule, vAccount, vPerson, vForm), ErrSignature, name)
+		_, err := OpenBundle(agree.ecdh, bk.pub(), v, vHub, vModule, vAccount, vPerson, vForm)
+		require.ErrorIs(t, err, ErrSignature, name)
+	}
+
+	// The real bundle verifies; its signature covers the ciphertext, so a changed byte is refused before opening.
+	require.NoError(t, VerifyBundle(bk.pub(), genuine, vHub, vModule, vAccount, vPerson, vForm))
+	kidGenuine, ctGenuine, sig, err := ParseBundle(genuine)
+	require.NoError(t, err)
+	ctGenuine[len(ctGenuine)-1] ^= 1
+	flipped := DevicePrefix + kidGenuine + "." + Encode(ctGenuine) + "." + Encode(sig)
+	_, err = OpenBundle(agree.ecdh, bk.pub(), flipped, vHub, vModule, vAccount, vPerson, vForm)
+	require.ErrorIs(t, err, ErrSignature)
+	require.ErrorIs(t, VerifyBundle(bk.pub()[:64], genuine, vHub, vModule, vAccount, vPerson, vForm), ErrKey)
+}
+
 func TestBundle(t *testing.T) {
 	agree := newTestKey(t, "agree")
-	v, err := SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
+	v, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(v, DevicePrefix+KID(agree.pub())+"."))
 	assert.True(t, ValidBundle(v))
 	assert.Equal(t, KID(agree.pub()), BundleKID(v))
-	b, err := OpenBundle(agree.ecdh, v, vHub, vModule, vAccount, vPerson, vForm)
+	b, err := OpenBundle(agree.ecdh, bundleKey(t).pub(), v, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.Equal(t, testBundle(), b)
 	assert.True(t, CheckExpect(b, map[string]string{"site": "https://example.com"}))
@@ -110,12 +166,12 @@ func TestBundle(t *testing.T) {
 	// Padding hides the length: a short and a longer password seal to the same size.
 	long := testBundle()
 	long.Values["password"] = strings.Repeat("y", 100)
-	lv, err := SealBundle(agree.pub(), long, vHub, vModule, vAccount, vPerson, vForm)
+	lv, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), long, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.Len(t, lv, len(v))
 
 	full := Bundle{V: BundleVersion, Values: map[string]string{"a": strings.Repeat("é", 1000)}}
-	fv, err := SealBundle(agree.pub(), full, vHub, vModule, vAccount, vPerson, vForm)
+	fv, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), full, vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(fv), DeviceMaxValueLen)
 	assert.True(t, ValidBundle(fv))
@@ -129,10 +185,10 @@ func TestBundle(t *testing.T) {
 		"too large":   {V: BundleVersion, Values: map[string]string{"a": strings.Repeat("z", BundleMaxPlain)}},
 		"a bound key": {V: BundleVersion, Values: map[string]string{"a": "b"}, Bound: map[string]string{"-": "x"}},
 	} {
-		_, err := SealBundle(agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
+		_, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
 		require.ErrorIs(t, err, ErrFormat, name)
 	}
-	_, err = SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, "Add")
+	_, err = SealBundle(bundleKey(t).ecdsa, agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, "Add")
 	require.ErrorIs(t, err, ErrFormat, "a form id of no known form")
 
 	// A plaintext, a module-sealed value and damaged values are no bundles.
@@ -148,6 +204,11 @@ func TestBundle(t *testing.T) {
 		"no payload":    DevicePrefix + KID(agree.pub()) + ".",
 		"cut":           v[:len(v)-4],
 		"too long":      v + strings.Repeat("A", DeviceMaxValueLen),
+		"unsigned":      v[:strings.LastIndex(v, ".")],
+		"short sig":     v[:strings.LastIndex(v, ".")+1] + Encode(make([]byte, SigLen-1)),
+		"long sig":      v[:strings.LastIndex(v, ".")+1] + Encode(make([]byte, SigLen+1)),
+		"old format":    strings.Replace(v[:strings.LastIndex(v, ".")], DevicePrefix, "dsealed.v1.", 1),
+		"v1 prefix":     strings.Replace(v, DevicePrefix, "dsealed.v1.", 1),
 	} {
 		assert.False(t, ValidBundle(s), name)
 		assert.Empty(t, BundleKID(s), name)
@@ -173,14 +234,15 @@ func TestBundleHolds(t *testing.T) {
 		"escapes":   {V: BundleVersion, Values: map[string]string{"pin": "1"}, Bound: map[string]string{"site": `<a&b> "q" é ✓`}},
 		"near full": {V: BundleVersion, Values: map[string]string{"p": "x"}, Bound: map[string]string{"site": strings.Repeat("s", 1990)}},
 	} {
-		v, err := SealBundle(agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
+		v, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), b, vHub, vModule, vAccount, vPerson, vForm)
 		require.NoError(t, err, name)
 		assert.True(t, BundleHolds(v, b.Bound), name)
 		assert.True(t, BundleHolds(v, nil), "%s: binding nothing always fits", name)
 	}
 
 	// A bundle of one block cannot bind a 300-byte site; one byte past the block is refused, the block itself is not.
-	small, err := SealBundle(agree.pub(), Bundle{V: BundleVersion, Values: map[string]string{"password": "s3cret"}},
+	small, err := SealBundle(bundleKey(t).ecdsa, agree.pub(),
+		Bundle{V: BundleVersion, Values: map[string]string{"password": "s3cret"}},
 		vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	assert.False(t, BundleHolds(small, map[string]string{"site": strings.Repeat("s", 300)}))
@@ -270,7 +332,7 @@ func TestEnvelope(t *testing.T) {
 // item is a valid confirmation with a bundle for the receiver r, sealed to agree.
 func item(t *testing.T, agree testKey, r contract.ConfirmReceiver) contract.OutboxItem {
 	t.Helper()
-	value, err := SealBundle(agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
+	value, err := SealBundle(bundleKey(t).ecdsa, agree.pub(), testBundle(), vHub, vModule, vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	return contract.OutboxItem{ID: "c1", Account: vAccount, Person: vPerson, Kind: contract.NotifyConfirm,
 		Title: "Log in", Lines: []string{"example.com"}, Code: "4821", Requires: contract.RequiresDevice,

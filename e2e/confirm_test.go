@@ -141,8 +141,11 @@ func TestEndToEndConfirm(t *testing.T) {
 	require.NoError(t, err)
 	password := "Password-marker-" + randHex(6)
 	h.secret(password)
-	bundle, err := confirm.SealBundle(agreePub, confirm.Bundle{V: 1, Values: map[string]string{"password": password},
-		Bound: map[string]string{"site": "https://login.example.com"}}, h.url, ringModule, acc, person, "add")
+	bundleKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // the phone's local bundle key
+	require.NoError(t, err)
+	bundle, err := confirm.SealBundle(bundleKey, agreePub,
+		confirm.Bundle{V: 1, Values: map[string]string{"password": password},
+			Bound: map[string]string{"site": "https://login.example.com"}}, h.url, ringModule, acc, person, "add")
 	require.NoError(t, err)
 	h.secret(bundle)
 	title := "Title-marker-" + randHex(6)
@@ -206,9 +209,10 @@ func TestEndToEndConfirm(t *testing.T) {
 	assert.Equal(t, ringModule, doc.Module)
 	require.Equal(t, item, doc.Item, "the module's item exactly")
 
-	// Face ID; the bundle opens for this module, account, person and form; the envelope goes to the receiver's key.
-	opened, err := confirm.OpenBundle(agree, doc.Item.Bundle.Value, doc.Hub, doc.Module, doc.Item.Account,
-		doc.Item.Person, doc.Item.Bundle.Form)
+	// Face ID; the bundle's signature is the phone's own, and it opens for this module, account, person and form; the
+	// envelope goes to the receiver's key.
+	opened, err := confirm.OpenBundle(agree, confirm.PublicKey(bundleKey), doc.Item.Bundle.Value, doc.Hub, doc.Module,
+		doc.Item.Account, doc.Item.Person, doc.Item.Bundle.Form)
 	require.NoError(t, err)
 	require.True(t, confirm.CheckExpect(opened, doc.Item.Bundle.Expect))
 	request := confirm.RequestHash(doc.Hub, doc.Module, doc.Item)

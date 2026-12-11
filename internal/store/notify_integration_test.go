@@ -421,7 +421,7 @@ func TestNotifyConfirm(t *testing.T) {
 	oi := contract.OutboxItem{ID: "vault:lr_7", Account: "acc_a", Person: "per_alice", Kind: contract.NotifyConfirm,
 		Title: "Log in to <example.com> & more? 👩‍👩‍👧", Lines: []string{"Site: https://login.example.com", "Zoë"},
 		Code: "4821", Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T09:00:00+01:00",
-		ExpiresAt: "2027-01-15T08:02:00Z", Bundle: &contract.ConfirmBundle{Form: "add", Value: "dsealed.v1.x.y",
+		ExpiresAt: "2027-01-15T08:02:00Z", Bundle: &contract.ConfirmBundle{Form: "add", Value: "dsealed.v2.x.y.z",
 			Expect: map[string]string{"site": "https://login.example.com"}, Context: `{"v":1,"req":"lr_7"}`,
 			Receiver: &contract.ConfirmReceiver{ID: "rcv_mac_1", Name: "Mac (Paseo)", Identity: "AAAA", Key: "BBBB",
 				KeyExp: 1800000300, KeyNonce: "lr_7", KeySig: "CCCC"}}}

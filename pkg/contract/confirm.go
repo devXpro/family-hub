@@ -97,8 +97,9 @@ const (
 type ConfirmBundle struct {
 	// Form is the id of the module form whose submission the bundle is.
 	Form string `json:"form"`
-	// Value is the bundle as the module got it: "dsealed.v1.<kid>.<ciphertext>". The hub pushes the confirmation only
-	// to the phone that holds the key kid names.
+	// Value is the bundle exactly as the module got it: "dsealed.v2.<kid>.<ciphertext>.<signature>". The hub pushes the
+	// confirmation only to the phone that holds the key kid names; the phone verifies the signature with its own bundle
+	// key before it opens anything, so keep the string byte for byte (never re-encode it).
 	Value string `json:"value"`
 	// Expect is optional: text values the bundle must carry bound in, exactly (form field key -> value). On a
 	// mismatch the phone opens nothing further and the result is ResultFailed with ReasonMismatch; the sheet shows

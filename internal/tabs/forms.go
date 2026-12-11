@@ -216,16 +216,17 @@ func (h *Handler) postForm(c *gin.Context) {
 
 // checkBundle checks the bundle of a submission to form by viewer v (docs/CONTRACT.md, "Sealed to the device") and
 // returns what is wrong, or "": the form has a field sealed to the device; the bundle has the shape and the size of
-// one (confirm.ValidBundle); it has room for the text fields of the submission it binds (confirm.BundleHolds: the hub
-// cannot open it, the phone checks the bound values exactly); and it is sealed to the agree key of one of the
-// person's iPhones (DeviceKeys.HoldsAgreeKey). The answer never names a value or the bundle. The values were checked
-// before (checkValues), so no field sealed to the device is among them.
+// one, a 64-byte signature included (confirm.ValidBundle: only the phone holds the key that verifies it); it has room
+// for the text fields of the submission it binds (confirm.BundleHolds: the hub cannot open it, the phone checks the
+// bound values exactly); and it is sealed to the agree key of one of the person's iPhones (DeviceKeys.HoldsAgreeKey).
+// The answer never names a value or the bundle. The values were checked before (checkValues), so no field sealed to
+// the device is among them.
 func (h *Handler) checkBundle(ctx context.Context, v core.Viewer, form contract.Form, body formBody) (string, error) {
 	if !sealsToDevice(form) {
 		return "this form has no field sealed to the device: send no bundle", nil
 	}
 	if !confirm.ValidBundle(body.Bundle) {
-		return "the bundle must be " + confirm.DevicePrefix + "<kid>.<ciphertext>, at most " +
+		return "the bundle must be " + confirm.DevicePrefix + "<kid>.<ciphertext>.<signature>, at most " +
 			strconv.Itoa(confirm.DeviceMaxValueLen) + " characters", nil
 	}
 	if !confirm.BundleHolds(body.Bundle, boundValues(form, body.Values)) {

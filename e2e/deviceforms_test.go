@@ -235,13 +235,16 @@ func TestEndToEndDeviceForms(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, status, "%s", body)
 	assert.Contains(t, string(body), "device_required")
 
-	// The app seals the password with the text fields bound in, to its own key, and sends the form.
+	// The app seals the password with the text fields bound in, to its own key, signs it with its local bundle key
+	// (never registered with the hub), and sends the form.
+	bundleKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
 	password := "Password-marker-" + randHex(6)
 	h.secret(password)
 	values := map[string]string{"site": "https://login.example.com", "login": "bob@example.com"}
 	sealFor := func(to []byte, bound map[string]string) string {
 		t.Helper()
-		v, err := confirm.SealBundle(to, confirm.Bundle{V: confirm.BundleVersion,
+		v, err := confirm.SealBundle(bundleKey, to, confirm.Bundle{V: confirm.BundleVersion,
 			Values: map[string]string{"password": password}, Bound: bound}, h.url, cardsModule, acc, bob, "add")
 		require.NoError(t, err)
 		h.secret(v)
@@ -278,7 +281,8 @@ func TestEndToEndDeviceForms(t *testing.T) {
 		"a bundle sealed to a key that is not his": {values, sealFor(other.PublicKey().Bytes(), values)},
 		"a bundle with no room for the text":       {long, sealFor(agreePub, map[string]string{"site": "x"})},
 		"a bundle over the size limit":             {values, bundle + strings.Repeat("A", confirm.DeviceMaxValueLen)},
-		"no bundle at all":                         {values, "dsealed.v1." + strings.Repeat("A", 22) + ".AAAA"},
+		"no bundle at all":                         {values, confirm.DevicePrefix + strings.Repeat("A", 22) + ".AAAA"},
+		"an unsigned bundle":                       {values, bundle[:strings.LastIndex(bundle, ".")]},
 		"the password in values":                   {map[string]string{"password": password}, bundle},
 	} {
 		code, raw := post(tt.values, tt.bundle)
@@ -291,26 +295,44 @@ func TestEndToEndDeviceForms(t *testing.T) {
 
 	// A bound site that is not the one sent fits the hub's checks: the hub cannot open a bundle. The phone opens it for
 	// a confirmation whose expect names the site the module got, and refuses (failed/mismatch).
-	forged := sealFor(agreePub, map[string]string{"site": "https://evil.example.org", "login": "bob@example.com"})
-	code, raw = post(values, forged)
+	misbound := sealFor(agreePub, map[string]string{"site": "https://evil.example.org", "login": "bob@example.com"})
+	code, raw = post(values, misbound)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	submits, _ = fixture.got()
 	require.Len(t, submits, 2)
-	opened, err := confirm.OpenBundle(agree, submits[1].Bundle, h.url, cardsModule, acc, bob, "add")
+	ownKey := confirm.PublicKey(bundleKey)
+	opened, err := confirm.OpenBundle(agree, ownKey, submits[1].Bundle, h.url, cardsModule, acc, bob, "add")
 	require.NoError(t, err)
 	assert.False(t, confirm.CheckExpect(opened, map[string]string{"site": submits[1].Values["site"]}))
-	opened, err = confirm.OpenBundle(agree, submits[0].Bundle, h.url, cardsModule, acc, bob, "add")
+	opened, err = confirm.OpenBundle(agree, ownKey, submits[0].Bundle, h.url, cardsModule, acc, bob, "add")
 	require.NoError(t, err)
 	assert.True(t, confirm.CheckExpect(opened, map[string]string{"site": submits[0].Values["site"]}))
 	assert.Equal(t, password, opened.Values["password"])
+
+	// A forged bundle: someone with his public agree key (here taken from the test; on a real hub only the hub and
+	// its database hold it) seals values of their own with his real binding and signs with a key of their own. The
+	// hub checks the signature's shape only, so it passes the bundle on; his phone verifies with its own bundle key
+	// and refuses it before opening anything.
+	attacker, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	forged, err := confirm.SealBundle(attacker, agreePub, confirm.Bundle{V: confirm.BundleVersion,
+		Values: map[string]string{"password": "attacker's"}, Bound: values}, h.url, cardsModule, acc, bob, "add")
+	require.NoError(t, err)
+	code, raw = post(values, forged)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	submits, _ = fixture.got()
+	require.Len(t, submits, 3)
+	assert.Equal(t, forged, submits[2].Bundle, "the hub passes it on unchanged")
+	_, err = confirm.OpenBundle(agree, ownKey, submits[2].Bundle, h.url, cardsModule, acc, bob, "add")
+	require.ErrorIs(t, err, confirm.ErrSignature, "the phone refuses a bundle it did not sign")
 
 	logs := h.allLogs()
 	for _, s := range h.secrets {
 		assert.NotContains(t, logs, s, "a secret reached the logs")
 	}
-	assert.NotContains(t, logs, "dsealed.v1.", "no bundle in the logs")
+	assert.NotContains(t, logs, confirm.DevicePrefix, "no bundle in the logs")
 	db := h.dumpDatabase()
-	assert.NotContains(t, db, "dsealed.v1.", "no bundle in the database")
+	assert.NotContains(t, db, confirm.DevicePrefix, "no bundle in the database")
 	assert.NotContains(t, db, password, "no password in the database")
 	assert.NotContains(t, db, "bob@example.com", "no value of the form in the database")
 }

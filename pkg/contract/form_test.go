@@ -203,9 +203,9 @@ func TestFormRequestBundle(t *testing.T) {
 		"no bundle: the body is as before")
 
 	var req FormRequest
-	require.NoError(t, json.Unmarshal([]byte(`{"values":{},"section":"","row":"","action":"add","bundle":"dsealed.v1.k.c"}`),
+	require.NoError(t, json.Unmarshal([]byte(`{"values":{},"section":"","row":"","action":"add","bundle":"dsealed.v2.k.c.s"}`),
 		&req))
-	assert.Equal(t, "dsealed.v1.k.c", req.Bundle)
+	assert.Equal(t, "dsealed.v2.k.c.s", req.Bundle)
 }
 
 func TestValidateFormsLimitsAreInclusive(t *testing.T) {
