@@ -456,8 +456,9 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	return p
 }
 
-// capFor is the capability of device for call or confirmation id: an HMAC under the hub's key of capabilities (CapKeyFile), in
-// base64url without padding, so the same push sent again carries the same one. Only its sha256 is stored.
+// capFor is the capability of device for call or confirmation id: an HMAC under the hub's key of capabilities
+// (CapKeyFile), in base64url without padding, so the same push sent again carries the same one. Only its sha256 is
+// stored.
 func (s *Service) capFor(id, device string) string {
 	m := hmac.New(sha256.New, s.capKey)
 	m.Write([]byte(id + "|" + device))
@@ -504,7 +505,7 @@ func (s *Service) settle(it *Item, now, retryAt time.Time) {
 		}
 	}
 	if it.Kind == contract.NotifyConfirm {
-		// Open until a device or the web app decides it (confirmAnswer), or its end; looked at again every
+		// Open until a device or the web app decides it (decideOnDevice, decideOnWeb), or its end; looked at again every
 		// confirmRecheck for devices that are gone, and sooner for a push to send again.
 		end := it.ExpiresAt.Add(confirmGrace)
 		if !now.Before(end) {
