@@ -6,6 +6,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Bundles are signed by the phone** (SR1/SR2 M1): a bundle sealed to the device is now
+  `dsealed.v2.<kid>.<ciphertext>.<sig>`, signed by a third Secure Enclave key of the iPhone's, the bundle key (no
+  biometry, never registered with the hub, never leaving the phone), over `confirm.BundleStatement` (the binding and
+  the SHA-256 of the ciphertext, never a value). The phone verifies it with its own key before it opens a bundle and
+  refuses, before Face ID, any bundle it did not sign (`failed`/`open`), with the warning "This data wasn't saved on
+  this iPhone" (14 languages). Before, anyone with the phone's public agree key (the hub) could seal a bundle the phone
+  would open and re-seal. Go: `SealBundle(sign, agree, …)`, `OpenBundle(priv, bundleKey, …)`, new `VerifyBundle`,
+  `BundleStatement`, `LabelBundleSig`; `ParseBundle` also returns the signature. The hub refuses an unsigned bundle
+  (shape check) and passes signed ones through unchanged. HubKit: `DeviceKeyRecord.bundlePublic`,
+  `DeviceKeyProvider.signBundle`, `DeviceBundle.verify`, `ConfirmEngine.bundleSigned`; FakeHub's `usePhone` and a
+  `forged` confirmation. Vectors regenerated (`confirm-vector.json` gains the bundle key, the statement and forged
+  bundles; `swift-vector.json` a forgery). Not compatible with `dsealed.v1.` bundles, which never reached a release;
+  keys made by an earlier test build lack the bundle key: the app no longer reads them, and the person turns
+  confirmations on again.
+
 - **Web app: confirmations** ([docs/DESIGN.md §8.11](docs/DESIGN.md)): while a module's confirmation waits, "Family"
   carries a dot and a row "Confirmations" leads to a list (`GET /api/me/confirms`, read every 15 s). Each card shows the
   service, title, lines, code, expiry and receiver. Deny works from any session; Approve is offered only for

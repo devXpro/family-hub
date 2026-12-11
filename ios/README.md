@@ -315,8 +315,9 @@ A module that declares `notify: [confirm]` asks the person to approve something 
 formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested on the Mac).
 
 - **Device keys** (`DeviceKeyring`): per hub and device entry, a P-256 signing key and a P-256 key agreement key in the
-  Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and `WhenUnlockedThisDeviceOnly`; their wrapped
-  blobs and public parts are a record in the Keychain of this device only (`KeychainDeviceKeyStore`, service
+  Secure Enclave, made with `privateKeyUsage` + `biometryCurrentSet` and `WhenUnlockedThisDeviceOnly`, and with them a
+  third, the **bundle key** (P-256 signing, `privateKeyUsage` only, no biometry), which signs every bundle this iPhone
+  seals and is never registered with the hub; their wrapped blobs and public parts are a record in the Keychain of this device only (`KeychainDeviceKeyStore`, service
   `com.devxpro.familyhub.device-keys`). «Notifications and calls» → «Confirmations» → «Confirm on This iPhone» makes
   them and their proof with one Face ID; `PushRegistrar` then sends them as `keys` with every put of this iPhone's
   entry to a hub whose discovery says `confirm` (an older hub would ignore them). The section shows the signing key's
@@ -335,8 +336,10 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   push (hub, id, module); the hub's name of the module, the module's title and lines as plain text, the code large, a
   countdown; `expect` values; the receiver with its fingerprint and whether it is trusted. «Approve» asks one Face ID
   (`LAContext` evaluated once for both keys); a receiver seen for the first time first gets the step «Trust X?» with
-  its fingerprint (declined: `denied`/`untrusted`). A receiver pinned with another identity key, or whose short-lived
-  key fails, is refused at once, unsigned, and the sheet warns. After Face ID `ConfirmEngine` opens the bundle, checks
+  its fingerprint (declined: `denied`/`untrusted`). A bundle this iPhone's bundle key did not sign (sealed by someone
+  else from the public agree key: «This data wasn't saved on this iPhone», `failed`/`open`), a receiver pinned with
+  another identity key, or one whose short-lived key fails, is refused at once, before Face ID, unsigned, and the
+  sheet warns. After Face ID `ConfirmEngine` opens the bundle, checks
   `expect`, seals the signed envelope for the receiver (or, for `show`, shows the values for the item's seconds behind
   `privacySensitive`, hidden as soon as the app leaves the screen, and sends nothing but the decision), signs the
   decision and sends it, retried on 408, 429, 5xx and network errors until `expires_at` + 15 s; a 409 shows what was
@@ -349,10 +352,11 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
-  fields bound in, to this iPhone's own key agreement key (never to a key it was sent); the module form sheet calls it
-  (see "Document actions and forms").
-- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|changed|banner` (keys made, the fake module asks, the
-  sheet opens; `banner` waits in the banner), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
+  fields bound in, to this iPhone's own key agreement key (never to a key it was sent) and signs it with the bundle key
+  (no Face ID); the module form sheet calls it (see "Document actions and forms").
+- **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|forged|changed|banner` (keys made, the fake module asks,
+  the sheet opens; `banner` waits in the banner; `forged` names a bundle the fake module sealed itself, which is
+  refused; the others name bundles this iPhone signed, `FakeHub.usePhone`), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
 
 ## The watch
 

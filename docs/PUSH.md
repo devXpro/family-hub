@@ -121,6 +121,12 @@ An iPhone that can [confirm](#confirmations) holds two P-256 keys in its Secure 
 with the faces enrolled when the key was made, no passcode fallback, and enrolling Face ID again makes the keys
 unusable for good. One pair per hub and device entry; the private parts never leave the Secure Enclave.
 
+With them the app makes a third key, the **bundle key** (`SecureEnclave.P256.Signing.PrivateKey`, access control
+`privateKeyUsage` only and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no biometry). It signs every bundle the phone
+seals (no Face ID at save), and the phone verifies a bundle's signature with it before it opens one. It is **never
+registered**: not in `keys`, not on the device record, not in any answer. The hub, the modules and anyone who learns
+the `agree` key therefore cannot make a bundle the phone accepts. It is replaced with the other two.
+
 - `sign` signs the phone's decisions on confirmations; the hub verifies them, and hands its public part to the module
   with each signed decision.
 - `agree` is the key a form's fields with `seal: device` are sealed to as one bundle (CONTRACT.md, "Sealed to the
@@ -383,7 +389,7 @@ hour.
     "module_name": "Vault",
     "item": {"id": "vault:lr_7", "acc": "acc_…", "person": "per_…", "kind": "confirm", "title": "…",
              "lines": ["…"], "code": "4821", "requires": "device", "created_at": "…", "expires_at": "…",
-             "bundle": {"form": "add", "value": "dsealed.v1.…", "expect": {…}, "receiver": {…}, "context": "…"}}
+             "bundle": {"form": "add", "value": "dsealed.v2.…", "expect": {…}, "receiver": {…}, "context": "…"}}
   }
   ```
 
@@ -437,7 +443,10 @@ hour.
    the `code` large, a countdown to `expires_at`; with a bundle also its `expect` values (as checked once the bundle is
    open), and for a receiver its name, its fingerprint and whether it is pinned (and since when), for `show` how long
    the values will show. Approve and Deny, nothing that approves several at once.
-3. On approve, one Face ID (an `LAContext` evaluated once and passed to both Secure Enclave keys). With a bundle:
+3. With a bundle, verify its signature with this phone's own bundle key (`confirm.VerifyBundle`) before anything
+   else: a bundle the phone did not sign (unsigned, or signed by any other key) is refused at once, `failed`/`open`,
+   without Face ID and without a trust step, and the person is warned that the data was not saved on this phone.
+   On approve, one Face ID (an `LAContext` evaluated once and passed to both Secure Enclave keys). With a bundle:
    - for a receiver, check its short-lived key (`failed`/`receiver_key`) and look up the pin of (hub, module,
      receiver id): none asks "Trust *name*? Fingerprint …" in a step of its own (declined: `denied`/`untrusted`),
      another identity refuses (`failed`/`receiver_changed`, and the person is told);
@@ -456,10 +465,12 @@ hour.
 **Forms sealed to the device.** The app alone fills a module form with fields that have `seal: device`. For one
 submission it seals every such field that has a value, and every text field of the submission, as one bundle
 (`confirm.SealBundle`: `{"v": 1, "values": {…}, "bound": {…}}`, info `Tuple("fh-dsealed/v1", hub, module, acc, person,
-form, kid)`) to its own `agree` key, with `acc` and `person` from its own session's account and person; it never seals
-to a key it was sent. It sends the bundle as the request's `bundle`, the text fields in `values`, and no key of a
-device-sealed field. The hub refuses a bundle whose `kid` is not the `agree` key of one of the person's devices, and
-one with no room for the text fields it binds (`confirm.BundleHolds`). The form the app reads names those key ids
+form, kid)`) to its own `agree` key, with `acc` and `person` from its own session's account and person, and signs it
+with its bundle key (`sig` over `Tuple("fh-dsealed-sig/v1", hub, module, acc, person, form, kid, SHA-256(ciphertext))`);
+it never seals to a key it was sent. It sends the bundle as the request's `bundle`, the text fields in `values`, and no
+key of a device-sealed field. The hub refuses a bundle that is not of the bundle's shape (an unsigned one included),
+one whose `kid` is not the `agree` key of one of the person's devices, and one with no room for the text fields it
+binds (`confirm.BundleHolds`); it cannot verify the signature. The form the app reads names those key ids
 (`"device": {"agree": […]}`, DESIGN.md §8.9): when its own `agree` key's id is not there (no keys put yet, or put
 on a hub with push off), the app asks the person to set the phone up before anything is typed.
 

@@ -299,16 +299,18 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
 - `ConfirmFormat`: strict base64url, Tuple, key ids, fingerprints (RFC 4648 base32), key decoding, verification,
   padding, HPKE seal and open (a Secure Enclave key agreement key opens as a software one).
 - `ConfirmCrypto`: the device keys' statement, the receiver key statement and `checkReceiverKey`, the request tuple
-  and hash, the decision statement. `DeviceBundle` (seal, parse, open, `holds(expect)`) and `ConfirmEnvelope` (seal;
-  open for tests and the fake's receiver).
+  and hash, the decision statement. `DeviceBundle` (seal and sign, parse, `verify` with the bundle key, open only
+  after it verifies, `holds(expect)`) and `ConfirmEnvelope` (seal; open for tests and the fake's receiver).
 - `ConfirmModels`: the item as the hub hands it (every string kept as written, for the hash), the document, the
   answer, the pending list, the device keys of the registration and of a device.
 - `DeviceKeys`: `DeviceKeyProvider` (`SecureEnclaveKeyProvider`; `SoftwareDeviceKeyProvider` only `#if DEBUG`),
   `DeviceKeyProviders.platform` (software only in a DEBUG build on a simulator), the records' stores (Keychain of this
-  device only, or memory), `DeviceKeyring` (make and prove, unlock with one Face ID, forget, `sealBundle` for forms).
+  device only, or memory), `DeviceKeyring` (make and prove, unlock with one Face ID, forget, `sealBundle` for forms,
+  signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID).
 - `ReceiverPins`: TOFU pins per hub, module and receiver id (Keychain, or memory).
 - `ConfirmEngine`: the document checked against its push (`ConfirmRequest.make`), where the receiver stands, the
-  approval after Face ID (every refusal after it a signed `failed`), the unsigned denial, and sending with retries.
+  approval after Face ID (every refusal after it a signed `failed`; a bundle this phone did not sign is refused
+  first, `bundleSigned`), the unsigned denial, and sending with retries.
 - The push's kind `confirm` (`PushConfirmRef`), `PushPublicAPI.confirmation`/`answerConfirmation`, and the session's
   `pendingConfirms`, `confirmDocument`, `denyConfirm`; discovery's `confirm`. FakeHub plays a module with a receiver
   (`askConfirm`, `confirmResult`) and checks answers as the hub does.
