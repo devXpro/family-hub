@@ -11,6 +11,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // The pace of an outbox loop.
@@ -192,7 +193,8 @@ func tokenWait(lim *rate.Limiter, now time.Time) time.Duration {
 }
 
 // Take stores the outbox items of module m and returns the ids to acknowledge: every item stored now or before.
-// Each is cleaned (cleanItem) and checked against the contract first; one that breaks a rule, or of a kind the
+// Each is cleaned (cleanItem; a confirmation is kept exactly as written) and checked against the contract first; one
+// that breaks a rule, or of a kind the
 // manifest does not declare, is stored already refused, and so is every item of a hub that sends no pushes. An item
 // whose id, account or person is not well formed cannot get a result: it is acknowledged and dropped with a warning.
 // On a store error the ids taken so far come back with it.
@@ -207,7 +209,9 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 	now := s.now()
 	var ids []string
 	for _, oi := range items {
-		oi = cleanItem(oi)
+		if oi.Kind != contract.NotifyConfirm {
+			oi = cleanItem(oi) // a confirmation is refused rather than cleaned (refusal)
+		}
 		if !reportable(oi) {
 			s.log.Warn("notify: dropped an outbox item without a valid id, account or person",
 				zap.String("module", string(m)))
@@ -219,6 +223,12 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 			Person: core.PersonID(oi.Person), Kind: oi.Kind, Title: oi.Title, Subtitle: oi.Subtitle, Body: oi.Body,
 			Speech: oi.Speech, URL: oi.URL, Urgent: oi.Urgent, RingFor: oi.RingFor, CreatedAt: created.UTC(),
 			ExpiresAt: lifeOf(oi), TakenAt: now, State: StatePending, NextAt: now, ForgetAt: now.Add(forgetAfter)}
+		if oi.Kind == contract.NotifyConfirm {
+			it.Confirm = &Confirm{Item: oi}
+			if oi.Bundle != nil {
+				it.Confirm.KID = confirm.BundleKID(oi.Bundle.Value)
+			}
+		}
 		reason := refusal(oi, man.Notify)
 		if reason == "" && !s.Config.On() {
 			reason = contract.RefusedDisabled

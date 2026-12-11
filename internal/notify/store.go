@@ -30,6 +30,16 @@ type Device struct {
 	CredentialID []byte
 	CreatedAt    time.Time
 	LastUsedAt   time.Time
+	// Keys are the public parts of an iPhone's Secure Enclave keys (docs/PUSH.md, "Device keys"); nil: the device
+	// cannot confirm.
+	Keys *DeviceKeys
+}
+
+// DeviceKeys are a device's two public keys, each the 65-byte uncompressed P-256 point, and when they were set.
+type DeviceKeys struct {
+	Sign  []byte // verifies the device's decisions on confirmations
+	Agree []byte // the key agreement key bundles are sealed to
+	SetAt time.Time
 }
 
 // Switch is a person's own switches of one module's kinds; nil is never set, which is on.
@@ -54,6 +64,9 @@ const (
 	TargetSent    = "sent"    // Apple accepted it
 	TargetDropped = "dropped" // the device or its token is gone
 	TargetFailed  = "failed"  // refused for good
+	// TargetQuiet is a device that can confirm but takes no alerts: it gets no push, and answers from the app's list
+	// of open confirmations (GET /api/me/confirms).
+	TargetQuiet = "quiet"
 )
 
 // Item is one notification: a module's outbox item, or a test of the hub's own (Test, no Module).
@@ -63,7 +76,7 @@ type Item struct {
 	ItemID   string        // the module's id of the item; a test's is ID
 	Account  core.AccountID
 	Person   core.PersonID
-	Kind     string // contract.NotifyAlert or contract.NotifyCall
+	Kind     string // contract.NotifyAlert, contract.NotifyCall or contract.NotifyConfirm
 	Test     bool
 	Device   string // a test's one device
 	Title    string
@@ -83,6 +96,7 @@ type Item struct {
 	Attempts  int       // rounds that sent something
 	Targets   []Target
 	Call      *Call
+	Confirm   *Confirm // a confirmation's (Kind contract.NotifyConfirm)
 	Result    *Result
 	// ResultPending: the module has not taken the result yet (POST /hub/v1/notify/result).
 	ResultPending  bool
@@ -121,12 +135,25 @@ type Call struct {
 	EndedAt *time.Time
 }
 
+// Confirm is the state of a confirmation (docs/CONTRACT.md, "Confirmations").
+type Confirm struct {
+	// Item is the module's item exactly as the hub took it, never cleaned: the phone hashes what the hub hands it
+	// (confirm.RequestHash). It is forgotten when the confirmation ends.
+	Item contract.OutboxItem
+	// KID is the key id of the device key the item's bundle is sealed to (confirm.BundleKID); "" without a bundle.
+	KID string
+	// Admitted: the checks and the limits passed and the devices were chosen (Targets, each with a capability).
+	Admitted bool
+}
+
 // Result is what became of an item (contract.NotifyResult).
 type Result struct {
 	State  string
 	Reason string
 	Device string
 	At     time.Time
+	// Confirm is a confirmation's decision. Its envelope is forgotten once the module took the result.
+	Confirm *contract.ConfirmAnswer
 }
 
 // Store keeps the devices, the switches and the items. Lookups of something missing are core.ErrNotFound.

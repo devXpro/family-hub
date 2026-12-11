@@ -136,7 +136,8 @@ func TestDiscovery(t *testing.T) {
 		"app": {"scheme": "familyhub", "app_store_url": "https://apps.apple.com/app/id1234567890"},
 		"push": true,
 		"watch_alerts": true,
-		"tab_pins": true
+		"tab_pins": true,
+		"confirm": true
 	}`, rec.Body.String())
 
 	// GET only.
@@ -201,6 +202,7 @@ func TestDiscoveryPush(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 	assert.JSONEq(t, `false`, string(doc["push"]))
 	assert.JSONEq(t, `false`, string(doc["watch_alerts"]), "no pushes, no alerts to a watch either")
+	assert.JSONEq(t, `false`, string(doc["confirm"]), "no pushes, no confirmations either")
 }
 
 // TestDiscoveryWatchAlerts: a hub that sends pushes says it sends a watch's alerts too, and one that does not, not.
@@ -222,5 +224,17 @@ func TestDiscoveryTabPins(t *testing.T) {
 		var doc map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		assert.JSONEq(t, `true`, string(doc["tab_pins"]))
+	}
+}
+
+// TestDiscoveryConfirm: a hub that sends pushes says it takes device keys and delivers confirmations, and one that
+// does not, not.
+func TestDiscoveryConfirm(t *testing.T) {
+	for push, want := range map[bool]string{true: `true`, false: `false`} {
+		rec := do(routes(t, Options{Name: "Family Hub", Gatekeeper: gkPart, Push: push}), http.MethodGet, DiscoveryPath)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var doc map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+		assert.JSONEq(t, want, string(doc["confirm"]))
 	}
 }

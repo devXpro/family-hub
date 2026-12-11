@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // The notification service's collections (internal/notify, docs/PUSH.md): the people's devices, their switches per
@@ -54,6 +56,15 @@ type notifyDeviceDoc struct {
 	// Slot is the device's place among its person's, 1 to the limit, unique per person (AddDevice); 0 (left out): a
 	// device PutDevice inserted.
 	Slot int `bson:"slot,omitempty"`
+	// Keys are an iPhone's public device keys (docs/PUSH.md, "Device keys"); left out when it has none.
+	Keys *notifyDeviceKeys `bson:"keys,omitempty"`
+}
+
+// notifyDeviceKeys are a device's public keys, each the 65-byte P-256 point.
+type notifyDeviceKeys struct {
+	Sign  []byte    `bson:"sign"`
+	Agree []byte    `bson:"agree"`
+	SetAt time.Time `bson:"set_at"`
 }
 
 // deviceDoc is the document of d without its slot; its seal key is sealed with the settings key.
@@ -65,10 +76,14 @@ func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 	if err != nil {
 		return notifyDeviceDoc{}, err
 	}
-	return notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
+	doc := notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
 		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
 		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
-		LastUsedAt: d.LastUsedAt}, nil
+		LastUsedAt: d.LastUsedAt}
+	if k := d.Keys; k != nil {
+		doc.Keys = &notifyDeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: k.SetAt}
+	}
+	return doc, nil
 }
 
 // PutDevice inserts or replaces the device; its seal key is stored sealed with the settings key only. A device's
@@ -90,7 +105,7 @@ func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
 	set = slices.DeleteFunc(set, func(e bson.E) bool { return e.Key == "_id" })
 	// Fields that are empty are left out of the document; unset them so that a replace is a replace.
 	var unset bson.D
-	for _, f := range []string{"credential_id"} {
+	for _, f := range []string{"credential_id", "keys"} {
 		if !slices.ContainsFunc(set, func(e bson.E) bool { return e.Key == f }) {
 			unset = append(unset, bson.E{Key: f, Value: ""})
 		}
@@ -155,10 +170,14 @@ func (n notifyStore) device(d notifyDeviceDoc) notify.Device {
 			key = []byte(v)
 		}
 	}
-	return notify.Device{ID: d.ID, Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
+	out := notify.Device{ID: d.ID, Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
 		Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken,
 		SealKey: key, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID,
 		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt)}
+	if k := d.Keys; k != nil {
+		out.Keys = &notify.DeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: utc(k.SetAt)}
+	}
+	return out
 }
 
 func (n notifyStore) GetDevice(ctx context.Context, id string) (notify.Device, error) {
@@ -295,6 +314,7 @@ type notifyItemDoc struct {
 	Attempts       int              `bson:"attempts"`
 	Targets        []notifyTarget   `bson:"targets,omitempty"`
 	Call           *notifyCallDoc   `bson:"call,omitempty"`
+	Confirm        *notifyConfirm   `bson:"confirm,omitempty"`
 	Result         *notifyResultDoc `bson:"result,omitempty"`
 	ResultPending  bool             `bson:"result_pending"`
 	ResultNextAt   time.Time        `bson:"result_next_at"`
@@ -320,10 +340,56 @@ type notifyCallDoc struct {
 }
 
 type notifyResultDoc struct {
-	State  string    `bson:"state"`
-	Reason string    `bson:"reason,omitempty"`
-	Device string    `bson:"device,omitempty"`
-	At     time.Time `bson:"at"`
+	State   string               `bson:"state"`
+	Reason  string               `bson:"reason,omitempty"`
+	Device  string               `bson:"device,omitempty"`
+	At      time.Time            `bson:"at"`
+	Confirm *notifyConfirmAnswer `bson:"confirm,omitempty"`
+}
+
+// notifyConfirm is a confirmation's state. Item is the module's item as JSON, so that every string the phone hashes
+// comes back exactly as the hub took it; it is empty once the confirmation has ended.
+type notifyConfirm struct {
+	Item     string `bson:"item,omitempty"`
+	KID      string `bson:"kid,omitempty"`
+	Admitted bool   `bson:"admitted,omitempty"`
+}
+
+// notifyConfirmAnswer is a confirmation's decision (contract.ConfirmAnswer); the envelope is gone once the module
+// took the result.
+type notifyConfirmAnswer struct {
+	Via       string `bson:"via"`
+	DecidedAt int64  `bson:"decided_at"`
+	DeviceKey string `bson:"device_key,omitempty"`
+	DevicePub string `bson:"device_pub,omitempty"`
+	Request   string `bson:"request,omitempty"`
+	Sig       string `bson:"sig,omitempty"`
+	Envelope  string `bson:"envelope,omitempty"`
+}
+
+// confirmDoc is the stored form of a confirmation's state; an item that does not encode cannot happen (its fields are
+// strings, numbers and a map of strings).
+func confirmDoc(c *notify.Confirm) *notifyConfirm {
+	if c == nil {
+		return nil
+	}
+	d := &notifyConfirm{KID: c.KID, Admitted: c.Admitted}
+	if c.Item.ID != "" {
+		raw, _ := json.Marshal(c.Item)
+		d.Item = string(raw)
+	}
+	return d
+}
+
+func (d *notifyConfirm) toConfirm() *notify.Confirm {
+	if d == nil {
+		return nil
+	}
+	c := &notify.Confirm{KID: d.KID, Admitted: d.Admitted}
+	if d.Item != "" {
+		_ = json.Unmarshal([]byte(d.Item), &c.Item) // written by confirmDoc
+	}
+	return c
 }
 
 func itemDoc(it notify.Item) notifyItemDoc {
@@ -333,7 +399,7 @@ func itemDoc(it notify.Item) notifyItemDoc {
 		CreatedAt: it.CreatedAt, ExpiresAt: it.ExpiresAt, TakenAt: it.TakenAt, State: it.State, NextAt: it.NextAt,
 		Attempts: it.Attempts, ResultPending: it.ResultPending, ResultNextAt: it.ResultNextAt,
 		ResultAttempts: it.ResultAttempts, CapsUntil: optTime(it.CapsUntil), ForgetAt: it.ForgetAt,
-		Version: it.Version}
+		Version: it.Version, Confirm: confirmDoc(it.Confirm)}
 	for _, t := range it.Targets {
 		d.Targets = append(d.Targets, notifyTarget{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})
@@ -343,6 +409,10 @@ func itemDoc(it notify.Item) notifyItemDoc {
 	}
 	if r := it.Result; r != nil {
 		d.Result = &notifyResultDoc{State: r.State, Reason: r.Reason, Device: r.Device, At: r.At}
+		if a := r.Confirm; a != nil {
+			d.Result.Confirm = &notifyConfirmAnswer{Via: a.Via, DecidedAt: a.DecidedAt, DeviceKey: a.DeviceKey,
+				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope}
+		}
 	}
 	return d
 }
@@ -354,7 +424,7 @@ func (d notifyItemDoc) toItem() notify.Item {
 		CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt), TakenAt: utc(d.TakenAt), State: d.State,
 		NextAt: utc(d.NextAt), Attempts: d.Attempts, ResultPending: d.ResultPending,
 		ResultNextAt: utc(d.ResultNextAt), ResultAttempts: d.ResultAttempts, CapsUntil: optTime(d.CapsUntil),
-		ForgetAt: utc(d.ForgetAt), Version: d.Version}
+		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm()}
 	for _, t := range d.Targets {
 		it.Targets = append(it.Targets, notify.Target{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})
@@ -364,6 +434,10 @@ func (d notifyItemDoc) toItem() notify.Item {
 	}
 	if r := d.Result; r != nil {
 		it.Result = &notify.Result{State: r.State, Reason: r.Reason, Device: r.Device, At: utc(r.At)}
+		if a := r.Confirm; a != nil {
+			it.Result.Confirm = &contract.ConfirmAnswer{Via: a.Via, DecidedAt: a.DecidedAt, DeviceKey: a.DeviceKey,
+				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope}
+		}
 	}
 	return it
 }

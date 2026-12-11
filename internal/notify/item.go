@@ -11,6 +11,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // The forms of an outbox item's id and of the ids the hub gives accounts and people (core.NewID).
@@ -29,10 +30,18 @@ func reportable(it contract.OutboxItem) bool {
 
 // refusal is the reason an outbox item is refused before anything else is looked at (docs/CONTRACT.md,
 // "Notifications"): contract.RefusedKind when the manifest does not declare its kind, contract.RefusedInvalid when it
-// breaks a rule of contract.OutboxItem, "" when it is fine.
+// breaks a rule of contract.OutboxItem, "" when it is fine. A confirmation is checked by confirm.CheckItem, as written:
+// its texts are refused, never cleaned, since the phone signs a hash of them.
 func refusal(it contract.OutboxItem, kinds []string) string {
-	if it.Kind != contract.NotifyAlert && it.Kind != contract.NotifyCall || !slices.Contains(kinds, it.Kind) {
+	known := it.Kind == contract.NotifyAlert || it.Kind == contract.NotifyCall || it.Kind == contract.NotifyConfirm
+	if !known || !slices.Contains(kinds, it.Kind) {
 		return contract.RefusedKind
+	}
+	if it.Kind == contract.NotifyConfirm {
+		if confirm.CheckItem(it) != nil {
+			return contract.RefusedInvalid
+		}
+		return ""
 	}
 	call := it.Kind == contract.NotifyCall
 	ok := text(it.Title, 1, contract.ItemMaxTitle) && text(it.Subtitle, 0, contract.ItemMaxSubtitle) &&

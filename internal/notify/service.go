@@ -110,6 +110,9 @@ type Service struct {
 	loopMu sync.Mutex
 	loops  map[core.ModuleID]*outboxLoop
 
+	// confirmMu makes counting a person's open confirmations and admitting one a single step (ConfirmMaxPending).
+	confirmMu sync.Mutex
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -330,8 +333,8 @@ func (s *Service) dropRemovedModules(ctx context.Context) error {
 
 // ErasePerson drops person p's devices and switches, and ends their notifications still open: the hub's own part of
 // a person who left the account, was disabled or reached the end of their term (internal/people's PersonEraser calls
-// it at every round of the person's erase). Each open item ends refused (person), a ringing call too, and a call's
-// capabilities are forgotten at once. It may run again: a second run finds nothing.
+// it at every round of the person's erase). Each open item ends refused (person), a ringing call and an open
+// confirmation too, and their capabilities are forgotten at once. It may run again: a second run finds nothing.
 func (s *Service) ErasePerson(ctx context.Context, a core.AccountID, p core.PersonID) error {
 	if err := s.Store.DropPerson(ctx, a, p); err != nil {
 		return err
@@ -361,7 +364,7 @@ func (s *Service) end(ctx context.Context, it Item, r Result) error {
 		}
 		now := s.now()
 		s.finish(&it, r, now)
-		if it.Call != nil {
+		if it.Call != nil || it.Confirm != nil {
 			it.CapsUntil = &now
 		}
 		err := s.Store.UpdateItem(ctx, it)

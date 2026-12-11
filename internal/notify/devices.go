@@ -21,6 +21,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // The device rules of docs/PUSH.md, "Devices".
@@ -43,18 +44,32 @@ var devicePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 
 // deviceJSON is a Device as every device API answers it.
 type deviceJSON struct {
-	ID         string `json:"id"`
-	Platform   string `json:"platform"`
-	Name       string `json:"name"`
-	Ring       bool   `json:"ring"`
-	Alerts     bool   `json:"alerts"`
-	CreatedAt  string `json:"created_at"`
-	LastUsedAt string `json:"last_used_at"`
+	ID         string          `json:"id"`
+	Platform   string          `json:"platform"`
+	Name       string          `json:"name"`
+	Ring       bool            `json:"ring"`
+	Alerts     bool            `json:"alerts"`
+	CreatedAt  string          `json:"created_at"`
+	LastUsedAt string          `json:"last_used_at"`
+	Keys       *deviceKeysJSON `json:"keys,omitempty"`
+}
+
+// deviceKeysJSON is a device's keys as the device API shows them: their fingerprints (confirm.Fingerprint) and when
+// they were set; never the keys themselves.
+type deviceKeysJSON struct {
+	Sign  string `json:"sign"`
+	Agree string `json:"agree"`
+	SetAt string `json:"set_at"`
 }
 
 func deviceOut(d Device) deviceJSON {
-	return deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
+	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
 		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt)}
+	if k := d.Keys; k != nil {
+		out.Keys = &deviceKeysJSON{Sign: confirm.Fingerprint(k.Sign), Agree: confirm.Fingerprint(k.Agree),
+			SetAt: rfc3339(k.SetAt)}
+	}
+	return out
 }
 
 // putDeviceBody is PUT /api/me/devices/{device}: every field given replaces the stored one.
@@ -67,10 +82,13 @@ type putDeviceBody struct {
 	SealKey    *string `json:"seal_key"`
 	Name       *string `json:"name"`
 	Ring       *bool   `json:"ring"`
+	// Keys are an iPhone's device keys (docs/PUSH.md, "Device keys"): given, they replace the stored ones.
+	Keys *confirm.DeviceKeys `json:"keys"`
 }
 
 // putDevice registers a device of the viewer, or updates one (docs/PUSH.md, PUT /api/me/devices/{device}). Only the
-// app's own session registers: a browser session gets 403.
+// app's own session registers: a browser session gets 403. Device keys are set only here, with a session, never by the
+// device's own secret.
 func (s *Service) putDevice(c *gin.Context) {
 	v := viewer(c)
 	if !s.Config.On() {
@@ -124,6 +142,11 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	keysSet, rotated, err := s.setKeys(&d, body.Keys, now)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
 	if (created || body.Env != nil) && !s.serves(d.Env) {
 		s.fail(c, errEnvUnsupported(d.Env, s.servedEnvs()))
 		return
@@ -147,6 +170,13 @@ func (s *Service) putDevice(c *gin.Context) {
 	if err := s.writeDevice(ctx, d, created); err != nil {
 		s.fail(c, err)
 		return
+	}
+	if keysSet {
+		s.auditKeys(c, d, rotated)
+		s.log.Info("notify: a device set its keys", zap.String("device", d.ID), zap.Bool("replaced", rotated))
+	}
+	if rotated {
+		s.recheckConfirms(ctx, d.Account, d.Person)
 	}
 	if created {
 		s.log.Info("notify: a device registered", zap.String("device", d.ID), zap.String("person", string(d.Person)),
@@ -334,6 +364,9 @@ func (s *Service) deleteDevice(c *gin.Context) {
 		return
 	}
 	s.log.Info("notify: a device was deleted by its person", zap.String("device", d.ID))
+	if d.Keys != nil {
+		s.recheckConfirms(c.Request.Context(), d.Account, d.Person)
+	}
 	c.Status(http.StatusNoContent)
 }
 
@@ -447,6 +480,9 @@ func (s *Service) deviceGone(c *gin.Context) {
 		return
 	}
 	s.log.Info("notify: a device deleted itself", zap.String("device", d.ID))
+	if d.Keys != nil {
+		s.recheckConfirms(c.Request.Context(), d.Account, d.Person)
+	}
 	c.Status(http.StatusNoContent)
 }
 

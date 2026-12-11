@@ -60,6 +60,9 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	if it.State == StateDone || it.NextAt.After(now) {
 		return nil
 	}
+	if it.Kind == contract.NotifyConfirm {
+		return s.deliverConfirm(ctx, it, now)
+	}
 	first := len(it.Targets) == 0
 	if first {
 		done, err := s.start(ctx, &it, now)
@@ -112,7 +115,11 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 		return err
 	}
 	it.Version++
+	return s.pushRound(ctx, it, sendable, now)
+}
 
+// pushRound sends item it to its targets sendable at once, after the round was claimed, and merges the outcomes.
+func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now time.Time) error {
 	moduleName := string(it.Module)
 	if !it.Test {
 		if m, _, err := s.Registry.Get(ctx, it.Module); err == nil {
@@ -230,6 +237,9 @@ func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool
 	}
 	if first && !now.Before(it.ExpiresAt) {
 		return &Result{State: contract.ResultExpired}, nil
+	}
+	if it.Kind == contract.NotifyConfirm {
+		return nil, nil // no switch: a confirmation is what the person just asked for
 	}
 	sw, err := s.switchOf(ctx, it.Account, it.Person, it.Module)
 	if err != nil {
@@ -437,10 +447,16 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	} else {
 		p.T0 = it.TakenAt.UnixMilli() // an alert: when the hub took it, the same in every push of it
 	}
+	if c := it.Confirm; c != nil {
+		// A confirmation: the code and the end, and the device's capability to fetch the rest; never its lines or its
+		// bundle.
+		p.Code, p.Exp = c.Item.Code, it.ExpiresAt.UnixMilli()
+		p.Cap, p.API = s.capFor(it.ID, t.Device), s.Site.PublicURL+PublicPrefix
+	}
 	return p
 }
 
-// capFor is the capability of device for call id: an HMAC under the hub's key of capabilities (CapKeyFile), in
+// capFor is the capability of device for call or confirmation id: an HMAC under the hub's key of capabilities (CapKeyFile), in
 // base64url without padding, so the same push sent again carries the same one. Only its sha256 is stored.
 func (s *Service) capFor(id, device string) string {
 	m := hmac.New(sha256.New, s.capKey)
@@ -487,6 +503,21 @@ func (s *Service) settle(it *Item, now, retryAt time.Time) {
 			pending++
 		}
 	}
+	if it.Kind == contract.NotifyConfirm {
+		// Open until a device or the web app decides it (confirmAnswer), or its end; looked at again every
+		// confirmRecheck for devices that are gone, and sooner for a push to send again.
+		end := it.ExpiresAt.Add(confirmGrace)
+		if !now.Before(end) {
+			s.finish(it, Result{State: contract.ResultExpired}, now)
+			return
+		}
+		next := earlierOf(end, now.Add(confirmRecheck))
+		if pending > 0 && now.Before(it.ExpiresAt) {
+			next = earlierOf(next, laterOf(retryAt, now))
+		}
+		it.State, it.NextAt = StatePending, next
+		return
+	}
 	if it.Call == nil {
 		// An alert stays open for the targets that have not taken it until its deadline, whatever the others did; the
 		// first device that took it decides `delivered`, which the module hears when the item finishes.
@@ -522,7 +553,8 @@ func (s *Service) settle(it *Item, now, retryAt time.Time) {
 }
 
 // finish gives the item its result at now: a module's item queues the result for the module, a call ends (missed
-// unless answered or declined), and the texts are forgotten.
+// unless answered or declined), and the texts are forgotten, a confirmation's item with them; the capabilities of a
+// call or a confirmation are kept capsKeep longer.
 func (s *Service) finish(it *Item, r Result, now time.Time) {
 	r.At = now
 	it.State, it.Result, it.NextAt = StateDone, &r, now
@@ -533,6 +565,11 @@ func (s *Service) finish(it *Item, r Result, now time.Time) {
 		}
 		ended, until := now, now.Add(capsKeep)
 		c.EndedAt, it.CapsUntil = &ended, &until
+	}
+	if c := it.Confirm; c != nil {
+		until := now.Add(capsKeep)
+		it.CapsUntil = &until
+		c.Item = contract.OutboxItem{}
 	}
 	it.Title, it.Subtitle, it.Body, it.Speech, it.URL = "", "", "", "", ""
 	if !it.Test {
