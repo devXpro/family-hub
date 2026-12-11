@@ -226,6 +226,12 @@ func TestEndToEndNotify(t *testing.T) {
 	code, raw = phone.do(http.MethodGet, "/api/me/notify", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	assert.Contains(t, string(raw), `"id":"ring","name":"Ring","kinds":["alert","call"],"alert":true,"call":true`)
+	// The app's own session reads and writes the tab pins too; the ring module has no tab, so there is nothing to pin.
+	code, raw = phone.do(http.MethodGet, "/api/me/tabs", nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.JSONEq(t, `{"modules":[]}`, string(raw))
+	code, _ = phone.do(http.MethodPut, "/api/me/tabs/"+ringModule, map[string]any{"pinned": true})
+	assert.Equal(t, http.StatusNotFound, code)
 	// A browser-style write without the CSRF header is refused, as every write.
 	code, _ = phone.do(http.MethodPatch, "/api/me/devices/"+deviceID, map[string]any{"ring": true},
 		"X-Family-Hub", "")

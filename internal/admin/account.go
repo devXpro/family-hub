@@ -40,13 +40,19 @@ type accountModuleJSON struct {
 	Configured  bool          `json:"configured"`
 	Healthy     bool          `json:"healthy"`
 	MCPURL      string        `json:"mcp_url"`
-	// The manifest's tab (label per language and icon), only when the module declares one. The document itself comes
-	// from GET /api/account/modules/{id}/tab.
-	Tab *contract.Tab `json:"tab,omitempty"`
+	// The manifest's tab (label per language and icon) and the viewer's pin of it, only when the module declares one.
+	// The document itself comes from GET /api/account/modules/{id}/tab.
+	Tab *accountTabJSON `json:"tab,omitempty"`
 	// The manifest's setup scope, steps and error texts, only when it declares them: the web app's static texts.
 	SetupScope  string                       `json:"setup_scope,omitempty"`
 	SetupSteps  []contract.SetupStep         `json:"setup_steps,omitempty"`
 	SetupErrors map[string]map[string]string `json:"setup_errors,omitempty"`
+}
+
+// accountTabJSON is a module's manifest tab with whether the viewer pinned it to their tab bar (GET /api/me/tabs).
+type accountTabJSON struct {
+	contract.Tab
+	Pinned bool `json:"pinned"`
 }
 
 // switchModule is POST /api/account/modules/{id}/enable and /disable (owner). Both answer 404 for a module hidden
@@ -471,6 +477,10 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	pinned, err := h.Store.TabPins().Pinned(ctx, v.Account.ID, v.Person.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []accountModuleJSON{}
 	for _, m := range mods {
 		if !modules.Visible(m, v.Account.ID) {
@@ -481,10 +491,14 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		if !am.Enabled && v.Person.Role != core.RoleOwner {
 			continue // a member sees what is on; the owner also sees what can be switched on
 		}
+		var tab *accountTabJSON
+		if man.Tab != nil {
+			tab = &accountTabJSON{Tab: *man.Tab, Pinned: slices.Contains(pinned, m.ID)}
+		}
 		out = append(out, accountModuleJSON{ID: m.ID, Name: m.Name, Description: man.Description,
 			Enabled: am.Enabled, Configured: am.Configured, Healthy: m.State == core.ModuleRunning,
 			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
-			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: man.Tab})
+			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: tab})
 	}
 	leaving, err := h.leaving(ctx, v, mods, switches)
 	if err != nil {

@@ -67,6 +67,10 @@ type Discovery struct {
 	// watch's alert token only to a hub that says so. True whenever Push is; a hub that predates it has no such key,
 	// which a reader takes as false.
 	WatchAlerts bool `json:"watch_alerts"`
+	// TabPins says the hub keeps each person's pins of the module tabs (GET /api/me/tabs, PUT /api/me/tabs/{module}, and
+	// "pinned" on a tab of GET /api/account): always true. A client that reads no such key (an older
+	// hub) shows every module tab.
+	TabPins bool `json:"tab_pins"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -117,7 +121,8 @@ func New(o Options) (*Routes, error) {
 	}
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
-			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push})
+			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
+			TabPins: true})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}

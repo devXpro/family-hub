@@ -2,7 +2,7 @@
 // for the signed-in person, and the actions of its rows. The hub asks the module with a signed identity of scope tab;
 // whatever the module answers is checked against the contract and passed on as data, never as markup. The routes are
 // under /api/account/modules/{id}, so they run the same session, CSRF and write-limit checks as the module routes of
-// package admin.
+// package admin. The person's pins of the tabs (which module tabs are in their tab bar) are under /api/me/tabs.
 package tabs
 
 import (
@@ -63,7 +63,9 @@ type Deps struct {
 	Sessions core.Sessions
 	Modules  *modules.Service
 	Caller   Caller
-	Log      *zap.Logger
+	// Pins keeps the pinned tabs (GET and PUT /api/me/tabs).
+	Pins core.TabPinStore
+	Log  *zap.Logger
 	// Now is the clock of the read limit; time.Now when nil.
 	Now func() time.Time
 }
@@ -98,6 +100,7 @@ type Params struct {
 	Sessions core.Sessions
 	Modules  *modules.Service
 	Caller   core.ModuleCaller
+	Store    core.Store
 	Log      *zap.Logger
 }
 
@@ -110,7 +113,8 @@ var Module = fx.Module("tabs",
 			if !ok {
 				return nil, errors.New("tabs: the module caller cannot ask for tabs")
 			}
-			return New(Deps{Sessions: p.Sessions, Modules: p.Modules, Caller: c, Log: p.Log.Named("tabs")}), nil
+			return New(Deps{Sessions: p.Sessions, Modules: p.Modules, Caller: c, Pins: p.Store.TabPins(),
+				Log: p.Log.Named("tabs")}), nil
 		}, fx.ResultTags(`group:"routes"`)),
 	),
 )
@@ -121,6 +125,12 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/api/account/modules/:id", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
 	g.GET("/tab", h.get)
 	g.POST("/tab/action", h.action)
+
+	// The viewer's own pins of the tabs, under /api/me like the notification switches: any session of the person (the
+	// app's too), the CSRF checks on the write and the write limit.
+	me := r.Group("/api/me/tabs", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
+	me.GET("", h.getPins)
+	me.PUT("/:module", h.putPin)
 }
 
 type errorJSON struct {
