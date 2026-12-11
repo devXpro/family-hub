@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { guardCSP, open } from './helpers'
+import { guardCSP, open, openCard } from './helpers'
 
 // Module tabs and "Notifications and calls" against the mock API (scenarios `tabs` and `tabs-member`: a module "chores"
 // with a tab and pushes, the photo album that only banners, and the viewer's iPhone and Apple Watch), under the
@@ -15,6 +15,8 @@ async function mockSaved(page: Page, saved: (db: MockDb) => boolean) {
 
 interface MockDb {
   notify: { switches: Record<string, { call?: boolean }>; devices: { id: string; ring: boolean }[] }
+  pins?: Record<string, boolean>
+  failPin?: number
 }
 
 /** The sidebar of a desktop window (the tests run at 1280 px). */
@@ -180,6 +182,99 @@ test('a module that does not answer gives the hub’s error words and a retry', 
   await expect(page.getByRole('region', { name: 'Today' })).toBeVisible()
 })
 
+// ---------------------------------------------------------------- pins: "Show in tab bar" and "Open"
+
+test('a module the person has not pinned has no tab; "/" lands on "Services"', async ({ page }) => {
+  await open(page, '/', 'tabs-unpinned')
+  await expect(page).toHaveURL(/\/connect$/)
+  const links = await nav(page).getByRole('link').allInnerTexts()
+  expect(links.map((l) => l.trim())).toEqual(['Services', 'Family', 'Admin'])
+})
+
+test('"Open" shows the screen of an unpinned module under "Services", with a way back', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/connect', 'tabs-unpinned')
+  const card = await openCard(page, 'Home chores')
+  await card.getByRole('link', { name: 'Open' }).click()
+  await expect(page).toHaveURL(/\/module\/chores$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
+  await expect(nav(page).getByRole('link', { name: 'Services' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
+  // The screen works as its tab does.
+  const today = page.getByRole('region', { name: 'Today' })
+  await today.getByRole('button', { name: 'Actions for Dishes' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Marked done').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Back: Services' }).click()
+  await expect(page).toHaveURL(/\/connect(\?|$)/)
+  await csp.expectClean()
+})
+
+test('/tab/:id of an unpinned module is the screen without a tab, and /module/:id of an unknown one is not found', async ({ page }) => {
+  await open(page, '/tab/chores', 'tabs-unpinned')
+  await expect(page).toHaveURL(/\/module\/chores$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
+  await open(page, '/module/nowhere', 'tabs-unpinned')
+  await expect(page.getByText("This page doesn't exist").first()).toBeVisible()
+})
+
+test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin stays', async ({ page }) => {
+  await open(page, '/connect', 'tabs-unpinned')
+  const card = await openCard(page, 'Home chores')
+  const pin = card.getByRole('switch', { name: 'Show in tab bar' })
+  await expect(pin).not.toBeChecked()
+  await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/module/chores')
+  await pin.click()
+  await expect(pin).toBeChecked()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+  await mockSaved(page, (db) => db.pins?.chores === true)
+  await page.reload()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  await nav(page).getByRole('link', { name: 'Chores' }).click()
+  await expect(page).toHaveURL(/\/tab\/chores$/)
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveAttribute('aria-current', 'page')
+
+  // Off again: the tab leaves the bar, and the open tab becomes the screen without a tab.
+  await page.goto('/connect')
+  const again = await openCard(page, 'Home chores')
+  await again.getByRole('switch', { name: 'Show in tab bar' }).click()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
+  await mockSaved(page, (db) => db.pins?.chores === false)
+})
+
+test('"Show in tab bar" goes back and says why when the hub refuses', async ({ page }) => {
+  await open(page, '/connect', 'tabs-unpinned')
+  await page.evaluate(() => {
+    const db = JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as MockDb
+    db.failPin = 1
+    sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
+  })
+  await page.goto('/connect')
+  const card = await openCard(page, 'Home chores')
+  await card.getByRole('switch', { name: 'Show in tab bar' }).click()
+  await expect(page.getByText('Something broke on the hub. Try later.').first()).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Show in tab bar' })).not.toBeChecked()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
+})
+
+test('a member pins their own tab: the pin is the viewer’s, not the family’s', async ({ page }) => {
+  await open(page, '/connect', 'tabs-member')
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  const card = await openCard(page, 'Home chores')
+  await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+  await card.getByRole('switch', { name: 'Show in tab bar' }).click()
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
+})
+
+test('a hub without pins keeps every tab and has no switch', async ({ page }) => {
+  await open(page, '/connect', 'tabs-old-hub')
+  await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
+  const card = await openCard(page, 'Home chores')
+  await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+  await expect(card.getByRole('switch', { name: 'Show in tab bar' })).toHaveCount(0)
+})
+
 // ---------------------------------------------------------------- "Notifications and calls"
 
 test('Family offers "Notifications and calls" only when the hub can send', async ({ page }) => {
@@ -262,6 +357,8 @@ for (const theme of ['dark', 'light'] as const) {
     await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
     const screens: [string, string, string][] = [
       ['/tab/chores', 'tabs', 'Pancakes for breakfast'],
+      ['/module/chores', 'tabs-unpinned', 'Pancakes for breakfast'],
+      ['/connect#chores', 'tabs-unpinned', 'Show in tab bar'],
       ['/account/notifications', 'tabs', 'My devices'],
       ['/account', 'tabs', 'Notifications and calls'],
     ]

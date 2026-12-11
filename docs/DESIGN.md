@@ -55,7 +55,8 @@ These are the SPA routes; `internal/web` answers index.html for each.
 | `/account` | Family | tabs | §8.5 |
 | `/account/passkeys` · `/language` · `/appearance` · `/audit` · `/delete` | Family sub-pages | tabs | §8.5 |
 | `/account/notifications` | Notifications and calls | tabs | §8.10 |
-| `/tab/:id` | A module's own tab | tabs | §8.9 |
+| `/tab/:id` | A module's own tab (a pinned one; an unpinned one moves to `/module/:id`) | tabs | §8.9 |
+| `/module/:id` | A module's screen without a tab, from its service card | tabs (Services) | §8.9 |
 | `/account/deleted` | Farewell after "Delete everything" | none | §8.5 |
 | `/admin` | Admin | tabs | §8.7 |
 | `/admin/deploy?module=` | Install or update a module | tabs | §8.7 |
@@ -392,8 +393,10 @@ with a small spinner, and when it cannot tell, the plain "Update" of before.
 
 ### 8.9 A module's tab — `/tab/:id`
 
-A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family gets a tab before "Services", for
-everyone who sees the service: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
+A module that declares `tab` in its manifest (CONTRACT.md "Tabs") and is on for the family has a screen for everyone who sees
+the service. The tab sits before "Services" only for a person who pinned it: each person's own "Show in tab bar" switch on
+the service's card (`PUT /api/me/tabs/{module}`, off until set; `pinned` on the account payload's `tab`). A hub payload
+without `pinned` (no tab pins) puts every tab in the bar, as before. The tab's own look: the manifest's icon (`web/src/lib/tabs.ts` maps the names of `docs/snippets/tab-icons.json`
 to lucide icons, and a test checks the map against that file) and its label in the language the person reads, else
 English (added to i18next at runtime as `moduletab.<id>`). With such tabs `/` opens the first of them. The tab bar of a
 phone shows four and "More", the sidebar all.
@@ -420,6 +423,11 @@ the background). States: skeleton after 150 ms; the module's `empty` state, else
 a row; an error with "Try again" (502 `upstream` reads "The service didn't answer"); the offline banner of §8.8. A module that is
 gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says "Service switched off",
 and the tab leaves the bar with the account's next load.
+
+The service's card (inside its collapsible card, for everyone who sees the service) has "Open" and the "Show in tab bar" switch.
+"Open" goes to `/tab/:id` while the person pins the module, else to `/module/:id`: the same page and document without a tab, under
+"Services" with "Back". The switch is optimistic and goes back with a toast when the hub refuses. `/tab/:id` of a module the person
+does not pin moves (replace) to `/module/:id`, so an old link keeps working.
 
 ### 8.10 Notifications and calls — `/account/notifications`
 
