@@ -70,8 +70,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   key) or show them on its screen. Wire types in `pkg/contract` (`OutboxItem` gains `lines`, `code`, `requires`,
   `bundle`; `NotifyResult` gains `confirm`; new states `approved` and `denied`), and the formats, checks and Go helpers
   in the new package `pkg/contract/confirm` (HPKE P-256/HKDF-SHA256/AES-256-GCM from Go's `crypto/hpke`, ECDSA P-256,
-  fingerprints), with vectors in `docs/snippets/confirm-vector.json` for the iPhone app. Contract only: the hub and the
-  app implement it in later releases.
+  fingerprints), with vectors in `docs/snippets/confirm-vector.json` for the iPhone app. The hub's side is below; the
+  app implements it in a later release.
 - A sealed field of a module form may say `seal: device`: the iPhone app seals the form's submission as one bundle to
   its own key, which the module stores and cannot open; it travels as `bundle` in `contract.FormRequest`, and a form
   whose sealed fields are all sealed to the device needs no `key` in its `FormState`. Setup fields cannot
@@ -80,6 +80,36 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   bundles, its form route refuses a `bundle`, and a value of a field sealed to the device, with 400 `invalid`, and
   conformance asks a key only of a form with a field sealed to the module.
 - `hubctl module check` checks confirmations in the outbox with `confirm.CheckItem`.
+- **Device keys** ([docs/PUSH.md, "Device keys"](docs/PUSH.md#device-keys)): `PUT /api/me/devices/{device}` takes an
+  iPhone's `keys` (`sign`, `agree`, `proof`), checked with `confirm.DeviceKeys.Check` for this hub and device (400
+  `invalid` on a watch, for a bad proof, or two equal keys); new keys replace both, the same keys again change nothing,
+  a put without `keys` keeps them. Only a session sets them: the device's own secret route ignores `keys`. Every
+  device API shows `"keys": {"sign", "agree", "set_at"}` with the keys' fingerprints; setting or replacing them is
+  audited as `device.keys` (the keys' ids only). Stored in `notify_devices` as public keys.
+- **Confirmations, the hub's side** ([docs/PUSH.md, "Confirmations"](docs/PUSH.md#confirmations)): the outbox takes
+  `kind: confirm` items as written (`confirm.CheckItem`; a text that is not clean is refused, never cleaned). No
+  person's switch applies, and `GET /api/me/notify` shows none for them. The hub pushes a time-sensitive alert, outside
+  the urgent budget and never again once sent, to the person's iPhones with device keys (with a bundle, only the one
+  whose `agree` key it is sealed to); a phone with keys but no alert token gets no push and confirms from the app's
+  list. With no such phone a `requires: device` confirmation ends `no_devices` at once (`no_keys`, or `key_gone` for a
+  bundle); a `requires: any` one stays open for the web app. 5 open and 20 in 10 minutes per person and module, past
+  which `refused`/`rate_limited`. Open confirmations are looked at again every minute, and at once when a device's keys
+  are replaced or a device is deleted: those whose phone is gone end `no_devices`. They end `expired` 15 seconds after
+  `expires_at`.
+- **The phone's routes**: `GET /api/notify/public/v1/confirms/{id}?cap=` (the module's item exactly as taken, the hub,
+  the module's name; only the state once settled) and `POST …/confirms/{id}/answer` (204; 409 `decided` with `state`;
+  410 `expired`; 400 `invalid`; 404 `not_found`). The hub verifies a signed answer against the device's registered
+  signing key over the request it handed out (`confirm.VerifyAnswer`), takes the first valid answer only, and passes
+  the decision to the module once in `notify/result` (`confirm`: `via`, `decided_at`, the device's key and signature,
+  the envelope). The hub forgets the envelope once the module took the result, and the item when the confirmation
+  ends.
+- **Pending confirmations**: `GET /api/me/confirms` (the viewer's open ones, newest first, with `web` and a receiver's
+  name and fingerprint), `GET /api/me/confirms/{id}?device=` (the document, plus the device's `cap`), and
+  `POST /api/me/confirms/{id}` `{"decision"}`: any session denies (`via: session`); an approval needs `requires: any`
+  without a bundle (else 403 `device_required`) and a fresh step-up (else 403 `step_up_required`), `via: passkey`.
+- **Discovery** says `"confirm": true` whenever it says `"push": true`.
+- `notify.Service.HoldsAgreeKey`: whether a key id is the `agree` key of one of a person's devices, for the check of a
+  form's `bundle`.
 
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.

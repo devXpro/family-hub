@@ -52,11 +52,16 @@ func (s *Service) RegisterRoutes(r *gin.Engine) {
 	me.POST("/devices/:device/test", s.testDevice)
 	me.GET("/notify", s.getSwitches)
 	me.PUT("/notify/:module", s.putSwitch)
+	me.GET("/confirms", s.listConfirms)
+	me.GET("/confirms/:confirm", s.getMyConfirm)
+	me.POST("/confirms/:confirm", s.decideOnWeb)
 
 	pub := r.Group(PublicPrefix, httpx.Middleware(gkpeople.NoStore))
 	pub.GET("/calls/:call", s.getCall)
 	pub.POST("/calls/:call/answer", s.answerCall(CallAnswered))
 	pub.POST("/calls/:call/decline", s.answerCall(CallDeclined))
+	pub.GET("/confirms/:confirm", s.getConfirm)
+	pub.POST("/confirms/:confirm/answer", s.answerConfirm)
 	pub.POST("/devices/:device/tokens", s.deviceTokens)
 	pub.DELETE("/devices/:device", s.deviceGone)
 }
@@ -67,6 +72,7 @@ type apiError struct {
 	code    string
 	message string
 	wait    time.Duration // Retry-After of a 429
+	state   string        // a confirmation's state, in the answer's "state" (409 decided)
 }
 
 func (e *apiError) Error() string { return e.message }
@@ -93,6 +99,10 @@ func (s *Service) fail(c *gin.Context, err error) {
 	}
 	if ae.wait > 0 {
 		c.Header("Retry-After", strconv.Itoa(max(1, int(math.Ceil(ae.wait.Seconds())))))
+	}
+	if ae.state != "" {
+		c.AbortWithStatusJSON(ae.status, gin.H{"error": ae.code, "message": ae.message, "state": ae.state})
+		return
 	}
 	httpx.Error(c, ae.status, ae.code, ae.message)
 }

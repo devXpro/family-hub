@@ -28,8 +28,8 @@ type notifyModule struct {
 	kinds  []string
 }
 
-// seen returns the modules the viewer's account has on and may see (core.ModuleRegistry.Enabled) that declare notify,
-// by id.
+// seen returns the modules the viewer's account has on and may see (core.ModuleRegistry.Enabled) that declare a kind
+// with a switch (alert, call), by id, with those kinds only: a confirmation has no switch.
 func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, error) {
 	mods, err := s.Registry.List(ctx)
 	if err != nil {
@@ -38,7 +38,13 @@ func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, e
 	var out []notifyModule
 	for _, m := range mods {
 		man, err := modules.ManifestOf(m)
-		if err != nil || len(man.Notify) == 0 {
+		if err != nil {
+			continue
+		}
+		kinds := slices.DeleteFunc(slices.Clone(man.Notify), func(k string) bool {
+			return k != contract.NotifyAlert && k != contract.NotifyCall
+		})
+		if len(kinds) == 0 {
 			continue
 		}
 		on, err := s.Registry.Enabled(ctx, a, m.ID)
@@ -46,7 +52,7 @@ func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, e
 			return nil, err
 		}
 		if on {
-			out = append(out, notifyModule{module: m, kinds: man.Notify})
+			out = append(out, notifyModule{module: m, kinds: kinds})
 		}
 	}
 	slices.SortFunc(out, func(x, y notifyModule) int {

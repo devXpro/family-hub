@@ -57,13 +57,13 @@ func (s *Service) sendResults(ctx context.Context, m core.ModuleID) {
 }
 
 // SendResult sends item it's result to its module once, and records the outcome: taken, to be sent again, or dropped
-// after resultLife.
+// after resultLife. A confirmation's envelope is forgotten once the result is taken or dropped.
 func (s *Service) SendResult(ctx context.Context, it Item) error {
 	if it.Result == nil || it.Module == "" {
 		return nil
 	}
 	r := contract.NotifyResult{ID: it.ItemID, State: it.Result.State, Reason: it.Result.Reason,
-		Device: it.Result.Device, At: rfc3339(it.Result.At)}
+		Device: it.Result.Device, At: rfc3339(it.Result.At), Confirm: it.Result.Confirm}
 	sendErr := s.Modules.NotifyResult(ctx, it.Module, it.Account, it.Person, r)
 	if sendErr != nil && ctx.Err() != nil {
 		return nil
@@ -82,6 +82,12 @@ func (s *Service) SendResult(ctx context.Context, it Item) error {
 	}
 	for range 5 {
 		it.ResultPending, it.ResultAttempts, it.ResultNextAt = pending, attempts, next
+		if !pending && it.Result != nil && it.Result.Confirm != nil && it.Result.Confirm.Envelope != "" {
+			// The module took the envelope (or never will): the hub keeps it no longer.
+			a := *it.Result.Confirm
+			a.Envelope = ""
+			it.Result.Confirm = &a
+		}
 		err := s.Store.UpdateItem(ctx, it)
 		if !errors.Is(err, core.ErrConflict) {
 			return err

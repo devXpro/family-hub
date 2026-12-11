@@ -399,3 +399,56 @@ func TestNotifyDeviceLimitHoldsInParallel(t *testing.T) {
 		core.ErrConflict)
 	require.NoError(t, n.AddDevice(ctx, testDevice("dBella-device-000001", "acc_a", "per_bella", "bb04", now), 8))
 }
+
+// TestNotifyConfirm: a device's keys, and a confirmation's item, state and decision, come back exactly as written; the
+// item every string of which the phone hashes is kept as JSON, and forgotten with the rest once it is cleared.
+func TestNotifyConfirm(t *testing.T) {
+	s, db := newStoreDB(t)
+	n := s.Notify()
+	now := ms()
+	d := testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)
+	d.Keys = &notify.DeviceKeys{Sign: bytes.Repeat([]byte{4}, 65), Agree: bytes.Repeat([]byte{5}, 65), SetAt: now}
+	require.NoError(t, n.PutDevice(ctx, d))
+	got, err := n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d, got)
+	d.Keys = nil
+	require.NoError(t, n.PutDevice(ctx, d), "a replace without keys")
+	got, err = n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.Keys)
+
+	oi := contract.OutboxItem{ID: "vault:lr_7", Account: "acc_a", Person: "per_alice", Kind: contract.NotifyConfirm,
+		Title: "Log in to <example.com> & more? 👩‍👩‍👧", Lines: []string{"Site: https://login.example.com", "Zoë"},
+		Code: "4821", Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T09:00:00+01:00",
+		ExpiresAt: "2027-01-15T08:02:00Z", Bundle: &contract.ConfirmBundle{Form: "add", Value: "dsealed.v1.x.y",
+			Expect: map[string]string{"site": "https://login.example.com"}, Context: `{"v":1,"req":"lr_7"}`,
+			Receiver: &contract.ConfirmReceiver{ID: "rcv_mac_1", Name: "Mac (Paseo)", Identity: "AAAA", Key: "BBBB",
+				KeyExp: 1800000300, KeyNonce: "lr_7", KeySig: "CCCC"}}}
+	it := testItem("ntf_aaaaaaaaaaaaaaaa", "vault", oi.ID, now)
+	it.Kind, it.Title = contract.NotifyConfirm, oi.Title
+	it.Confirm = &notify.Confirm{Item: oi, KID: "PsWcoui4YFCrX_mcxl4OMw", Admitted: true}
+	it.Targets = []notify.Target{{Device: d.ID, Name: notify.DeviceIPhone, Status: notify.TargetQuiet,
+		CapHash: hash("cap")}}
+	require.NoError(t, n.InsertItem(ctx, it))
+	back, err := n.GetItem(ctx, it.ID)
+	require.NoError(t, err)
+	assert.Equal(t, it, back)
+	raw := rawDoc(t, db, "notify_items", it.ID)
+	c := fmt.Sprint(raw["confirm"])
+	assert.Contains(t, c, "vault:lr_7", "the item is kept as JSON")
+
+	back.State = notify.StateDone
+	back.Confirm.Item = contract.OutboxItem{}
+	back.Result = &notify.Result{State: contract.ResultApproved, Device: notify.DeviceIPhone, At: now,
+		Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: 1800000042123, DeviceKey: "k",
+			DevicePub: "p", Request: "r", Sig: "s", Envelope: "fhenv.v1.e.f"}}
+	require.NoError(t, n.UpdateItem(ctx, back))
+	done, err := n.GetItem(ctx, it.ID)
+	require.NoError(t, err)
+	back.Version++
+	assert.Equal(t, back, done)
+	raw = rawDoc(t, db, "notify_items", it.ID)
+	c = fmt.Sprint(raw["confirm"])
+	assert.NotContains(t, c, "item", "a cleared item is gone from the document")
+}

@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndConfirm` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -102,7 +102,11 @@ Packages worth knowing:
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
   answers, the call state machine and its capabilities, the results' retries, the device and switch API, the public
-  call API and its limits, the outbox loops, a person's erase and logs without content.
+  call API and its limits, the outbox loops, a person's erase and logs without content; and confirmations
+  (`confirm_test.go`): device keys (proof, rotation, audit, never by the device's secret), intake as written, delivery
+  only to the phones that can confirm, `no_devices`, the limits, signed answers and every refusal, the envelope kept
+  only until the module takes it, the grace after `expires_at`, keys replaced and devices removed while open, the
+  person's list and web decisions with the step-up, and logs without content.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon.
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
@@ -193,8 +197,8 @@ link token (`POST /api/auth/app-connect/token`: a wrong verifier is `404` and le
 is `404`, a browser's headers are `400`), `POST /api/auth/token` knows the token as a device link, and neither the code
 nor the token reaches a log line.
 
-`TestEndToEndNotify` is a module's call through the real hub: a fixture module with `notify: [alert, call]` served in
-the test process, a fake push relay that checks the hub's signature, and the app's own session. The app registers its
+`TestEndToEndNotify` is a module's call through the real hub: a fixture module with `notify: [alert, call, confirm]`
+served in the test process, a fake push relay that checks the hub's signature, and the app's own session. The app registers its
 iPhone with a seal key; the module writes an outbox item; the relay gets a VoIP push whose payload opens with the
 device's key and only for its bundle and device; the phone answers through the public call API with the capability
 inside; the module gets `answered` with the item's account and person; the device updates and deletes itself with
@@ -210,6 +214,13 @@ its field with its code, and a value sealed to another key is `key_expired`; the
 the sealed field, a date-time without its offset, an unknown key and ids of no action; a document action posted as a
 plain one reaches hello; and the form is 403 while the module is switched off, 404 once it is hidden, 404 for a form
 hello does not declare.
+
+`TestEndToEndConfirm` is a module's confirmation through the same real hub: the app registers its iPhone with device
+keys made in software, the module asks to hand a bundle sealed to that phone to its receiver, the relay gets a
+time-sensitive alert, the phone fetches the item with its capability, opens the bundle, seals an envelope to the
+receiver's key and answers with a signed approval; the module's own `confirm.VerifyAnswer` passes and the receiver opens
+the envelope; the hub's database then holds neither the envelope nor the bundle. A `requires: any` confirmation is
+approved by the app's session within its sign-in's step-up (`via: passkey`). No secret reaches a log line.
 
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the

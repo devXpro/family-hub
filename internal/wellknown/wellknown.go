@@ -71,6 +71,10 @@ type Discovery struct {
 	// "pinned" on a tab of GET /api/account): always true. A client that reads no such key (an older
 	// hub) shows every module tab.
 	TabPins bool `json:"tab_pins"`
+	// Confirm says the hub takes an iPhone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
+	// confirmations (docs/PUSH.md, "Confirmations"): true whenever Push is. A hub that predates it has no such key,
+	// which a reader takes as false: the app sends its keys, and offers confirmations, only to a hub that says so.
+	Confirm bool `json:"confirm"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -122,7 +126,7 @@ func New(o Options) (*Routes, error) {
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
 			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
-			TabPins: true})
+			TabPins: true, Confirm: o.Push})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}

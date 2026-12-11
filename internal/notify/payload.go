@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/devXpro/family-hub/internal/pushrelay"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // Plain is the JSON inside a sealed payload (docs/PUSH.md, "The sealed payload"). Empty fields are left out; the
@@ -16,7 +17,7 @@ import (
 type Plain struct {
 	V          int    `json:"v"`
 	Hub        string `json:"hub"`
-	Kind       string `json:"kind"` // contract.NotifyCall, contract.NotifyAlert or KindTest
+	Kind       string `json:"kind"` // contract.NotifyCall, contract.NotifyAlert, contract.NotifyConfirm or KindTest
 	ID         string `json:"id"`
 	Module     string `json:"module,omitempty"`
 	ModuleName string `json:"module_name,omitempty"`
@@ -26,10 +27,11 @@ type Plain struct {
 	Speech     string `json:"speech,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Urgent     bool   `json:"urgent,omitempty"`
-	T0         int64  `json:"t0,omitempty"`  // calls: when the hub sent the push, Unix milliseconds
-	Exp        int64  `json:"exp,omitempty"` // calls: when it stops ringing, Unix milliseconds
-	Cap        string `json:"cap,omitempty"` // calls: the device's own capability
-	API        string `json:"api,omitempty"` // calls: the public call API
+	Code       string `json:"code,omitempty"` // confirmations: the code the sheet shows
+	T0         int64  `json:"t0,omitempty"`   // calls: when the hub sent the push, Unix milliseconds
+	Exp        int64  `json:"exp,omitempty"`  // calls: when it stops ringing; confirmations: their end
+	Cap        string `json:"cap,omitempty"`  // calls and confirmations: the device's own capability
+	API        string `json:"api,omitempty"`  // calls and confirmations: the public API
 }
 
 // KindTest is the kind of a hub-originated test call or alert in a payload: no module, no title.
@@ -113,7 +115,7 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 		if err != nil {
 			return false, fmt.Errorf("notify: encode the payload: %w", err)
 		}
-		outer, err := outerPayload(pushType, p.Urgent, t.device, strings.Repeat("A", sealedSize(len(plain))))
+		outer, err := outerPayload(pushType, timeSensitive(p), t.device, strings.Repeat("A", sealedSize(len(plain))))
 		if err != nil {
 			return false, err
 		}
@@ -131,8 +133,12 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return outerPayload(pushType, p.Urgent, t.device, s)
+	return outerPayload(pushType, timeSensitive(p), t.device, s)
 }
+
+// timeSensitive says whether the alert of p breaks through Focus: an urgent alert, and every confirmation, which the
+// urgent budget does not count.
+func timeSensitive(p Plain) bool { return p.Urgent || p.Kind == contract.NotifyConfirm }
 
 // outerPayload is the JSON Apple gets: the alert's aps with the app's fallback strings, or a VoIP push's r and s only.
 func outerPayload(pushType string, urgent bool, device, s string) ([]byte, error) {

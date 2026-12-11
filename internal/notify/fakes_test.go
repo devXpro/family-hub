@@ -68,7 +68,15 @@ func cloneItem(it Item) Item {
 	}
 	if it.Result != nil {
 		r := *it.Result
+		if r.Confirm != nil {
+			a := *r.Confirm
+			r.Confirm = &a
+		}
 		it.Result = &r
+	}
+	if it.Confirm != nil {
+		c := *it.Confirm
+		it.Confirm = &c
 	}
 	return it
 }
@@ -394,7 +402,7 @@ func (m *memStore) item(t *testing.T, id string) Item {
 }
 
 // byItemID returns the item of module mod with the module's id itemID.
-func (m *memStore) byItemID(t *testing.T, mod core.ModuleID, itemID string) Item { //nolint:unparam // one module yet
+func (m *memStore) byItemID(t *testing.T, mod core.ModuleID, itemID string) Item {
 	t.Helper()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -469,10 +477,30 @@ type fakeHub struct {
 	mu       sync.Mutex
 	people   map[core.PersonID]core.Person
 	passkeys map[string]core.Passkey // by credential id
+	audit    []core.AuditEntry
 }
 
 func (h *fakeHub) People() core.PersonStore    { return fakePeople{h: h} }
 func (h *fakeHub) Passkeys() core.PasskeyStore { return fakePasskeys{h: h} }
+func (h *fakeHub) Audit() core.AuditStore      { return fakeAudit{h: h} }
+
+func (h *fakeHub) audited() []core.AuditEntry {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.audit)
+}
+
+type fakeAudit struct {
+	core.AuditStore
+	h *fakeHub
+}
+
+func (a fakeAudit) Append(_ context.Context, e core.AuditEntry) error {
+	a.h.mu.Lock()
+	defer a.h.mu.Unlock()
+	a.h.audit = append(a.h.audit, e)
+	return nil
+}
 
 type fakePeople struct {
 	core.PersonStore
@@ -798,9 +826,10 @@ func (f fakeSessions) Viewer(r *http.Request) (core.Viewer, error) {
 	if p == "" {
 		return core.Viewer{}, core.ErrNoSession
 	}
+	stepUp, _ := time.Parse(time.RFC3339, r.Header.Get("X-Test-Step-Up")) // until when the session has a step-up
 	return core.Viewer{Person: core.Person{ID: p, AccountID: core.AccountID(acc)},
 		Account: core.Account{ID: core.AccountID(acc)},
-		Session: core.Session{Kind: gk.SessionKind(r.Header.Get("X-Test-Kind"))}}, nil
+		Session: core.Session{Kind: gk.SessionKind(r.Header.Get("X-Test-Kind")), StepUpUntil: stepUp}}, nil
 }
 
 func (f fakeSessions) RequireViewer(next http.Handler) http.Handler {

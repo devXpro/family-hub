@@ -719,8 +719,10 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   assistant just asked for, and the module's action waits for it.
 - **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
   only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One time-sensitive push per
-  device, which the `urgent` budget of alerts does not count and which is never sent again. A device that answers
-  settles it for all.
+  device, which the `urgent` budget of alerts does not count and which is never sent again (a phone that takes no
+  notifications gets none, and confirms from the app's list). A device that answers settles it for all. A device
+  removed, or whose keys are replaced, while a confirmation is open is dropped from it; one left with none ends as
+  below.
 - **When no device can confirm**, a `requires: device` confirmation ends at once with `no_devices`: reason `no_keys`
   when no phone of the person has device keys (no app, or an app too old to make them), `key_gone` when no phone holds
   the key the bundle is sealed to any more (removed, reset, or Face ID enrolled again: the bundle can never be opened
@@ -740,7 +742,7 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 | `approved` | the person approved it (and, with `show`, the phone showed the values) | | always: `via` `device` (signed) or `passkey` (the web app); `envelope` with a receiver |
 | `denied` | the person denied it | `untrusted`: the person declined to trust a receiver the phone did not know | `via` `device` (signed or not) or `session` |
 | `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
-| `expired` | no answer before `expires_at` | | absent |
+| `expired` | no answer before `expires_at` (reported 15 s after it, `ConfirmAnswerGrace`) | | absent |
 | `no_devices` | no device can confirm it | `no_keys`, `key_gone` | absent |
 | `refused` | as for every item | as for every item | absent |
 
@@ -783,7 +785,9 @@ What a module does with it:
   that lies, once you pin `device_pub` per person the first time you see it (a new phone then shows up as a new key,
   which you may ask the person to confirm another way). An approval `via: passkey` carries no signature: it is the
   hub's word, which is what `requires: any` accepts.
-- **Hand the envelope to the receiver** unopened, e.g. through your public sub-path; it opens only there.
+- **Hand the envelope to the receiver** unopened, e.g. through your public sub-path; it opens only there. The hub
+  keeps it only until you answer 2xx to the result (or the result is dropped after a day): keep it yourself until the
+  receiver has fetched it.
 
 ### Sealed to the device
 
