@@ -57,16 +57,21 @@ export interface FHAccount extends Account {
 export type Label = string | Record<string, string>
 
 /** A setup field's type; a sealed one is encrypted in the browser to the module's key (SetupState.key). */
-export type SetupFieldType = 'text' | 'secret' | 'sealed'
+export type SetupFieldType = 'text' | 'secret' | 'sealed' | 'datetime'
 
 export interface SetupField {
   key: string
   label: Label
-  type: SetupFieldType
+  /** a SetupFieldType, or a type of a newer contract that this client does not draw (lib/forms.ts fieldKnown) */
+  type: string
   required: boolean
   set: boolean
   /** the id of the step the field belongs to, when the module declares setup_steps */
   step?: string
+  /** an HTML autocomplete token of docs/snippets/autocomplete.json, put on the input as it is */
+  autocomplete?: string
+  /** where a sealed value goes: absent or "module" (the module's key); any other value is a newer contract's */
+  seal?: string
 }
 
 /** contract.SealKey: the module's public key for sealed fields, RSA 3072 (e = 65537) as base64 of the DER SPKI. */

@@ -6,6 +6,7 @@ import { api, qk as gatekeeperKeys, seg } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { jobDone } from './status'
 import type { NotifyState } from './notify'
+import { formsPath, type FormDef, type FormOpener } from './forms'
 import { refreshMs, type TabDocument } from './tabs'
 import type { AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
@@ -24,6 +25,8 @@ export const qk = {
   icons: ['icons'] as const,
   notify: ['me', 'notify'] as const,
   tab: (id: string) => ['tab', id] as const,
+  /** one open form: the same form read again is a fresh one (its key, its prefill), never kept */
+  form: (id: string, form: string, opener: FormOpener, lang: string) => ['form', id, form, opener.section, opener.row, opener.action, lang] as const,
 }
 
 export function useSetup(id: string, enabled = true) {
@@ -112,5 +115,30 @@ export function useModuleTab(id: string, lang: string) {
     queryFn: () => api.get<TabDocument>(`/account/modules/${seg(id)}/tab`, { query: { lang } }),
     staleTime: 0,
     refetchInterval: (q) => refreshMs(q.state.data),
+  })
+}
+
+
+/** formQuery reads a form of module id with the ids of its opener (the hub passes them to the module), in language lang. */
+export function formQuery(id: string, form: string, opener: FormOpener, lang: string) {
+  return {
+    queryKey: qk.form(id, form, opener, lang),
+    queryFn: () => api.get<FormDef>(formsPath(id, form), { query: { lang, ...opener } }),
+    staleTime: 0,
+  }
+}
+
+/**
+ * useForm is the form on screen. Nothing is kept once it closes, and it is not read again behind the person's back
+ * (on focus or reconnecting): a new key must not arrive while they type, only when the form asks for one.
+ */
+export function useForm(id: string, form: string | undefined, opener: FormOpener | undefined, lang: string) {
+  return useQuery({
+    ...formQuery(id, form ?? '', opener ?? { section: '', row: '', action: '' }, lang),
+    enabled: !!form && !!opener,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 }

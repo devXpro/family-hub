@@ -115,6 +115,7 @@
   "deploy.update.button": "Atualizar {{module}}",
   "deploy.update.title": "Atualizar {{module}}",
   "error.module_off": "Este serviço está desativado: você não pode entrar nele agora.",
+  "form.update_needed": "Atualização necessária: recarregue a página",
   "job.done.deploy": "{{module}} está instalado",
   "job.done.remove": "{{module}} foi removido",
   "job.done.rollback": "{{module}} voltou à versão anterior",

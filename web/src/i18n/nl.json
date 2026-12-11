@@ -115,6 +115,7 @@
   "deploy.update.button": "Werk {{module}} bij",
   "deploy.update.title": "{{module}} bijwerken",
   "error.module_off": "Deze dienst is uitgezet: je kunt er nu niet bij inloggen.",
+  "form.update_needed": "Update nodig: laad de pagina opnieuw",
   "job.done.deploy": "{{module}} is geïnstalleerd",
   "job.done.remove": "{{module}} is verwijderd",
   "job.done.rollback": "{{module}} staat weer op de vorige versie",

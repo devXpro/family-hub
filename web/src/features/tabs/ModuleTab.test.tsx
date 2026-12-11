@@ -253,3 +253,122 @@ describe('the screen without a tab', () => {
     expect(await screen.findAllByText("This page doesn't exist")).not.toHaveLength(0)
   })
 })
+
+describe('the document’s own actions and the forms they open', () => {
+  const withActions = (actions: TabDocument['actions']) =>
+    doc({
+      actions,
+      sections: [
+        {
+          id: 'today',
+          rows: [{ id: 'dishes', title: 'Dishes', actions: [{ id: 'edit', title: 'Edit', form: 'new_chore' }] }],
+        },
+      ],
+    })
+
+  const simpleForm = {
+    id: 'new_chore',
+    title: { en: 'New chore' },
+    fields: [{ key: 'title', label: { en: 'Title' }, type: 'text', required: true, value: 'Dishes' }],
+  }
+
+  it('draws the document’s buttons after the title', async () => {
+    page(() => json(withActions([{ id: 'clear', title: 'Clear done' }, { id: 'add', title: 'Add', form: 'new_chore' }])))
+    expect(await screen.findByRole('button', { name: 'Clear done' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
+  })
+
+  it('draws no button for a document without actions, nor for null', async () => {
+    page(() => json(withActions(null)))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chores this week' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear done' })).toBeNull()
+  })
+
+  it('posts a document action with an empty section and row', async () => {
+    const user = userEvent.setup()
+    const fetch = page((_url, init) => (init?.method === 'POST' ? json({ toast: 'Cleared' }) : json(withActions([{ id: 'clear', title: 'Clear done' }]))))
+    await user.click(await screen.findByRole('button', { name: 'Clear done' }))
+    expect((await screen.findAllByText('Cleared')).length).toBeGreaterThan(0)
+    const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: '', row: '', action: 'clear' })
+  })
+
+  it('a document action with a question asks it first, and posts the same way', async () => {
+    const user = userEvent.setup()
+    const fetch = page((_url, init) => (init?.method === 'POST' ? json({}) : json(withActions([{ id: 'clear', title: 'Clear done', style: 'destructive', confirm: 'Clear everything done?' }]))))
+    await user.click(await screen.findByRole('button', { name: 'Clear done' }))
+    const ask = await screen.findByRole('alertdialog')
+    expect(within(ask).getByText('Clear everything done?')).toBeInTheDocument()
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toEqual([])
+    await user.click(within(ask).getByRole('button', { name: 'Clear done' }))
+    await waitFor(() => expect(calls(fetch).filter((c) => c.startsWith('POST'))).toHaveLength(1))
+    const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: '', row: '', action: 'clear' })
+  })
+
+  it('a form action opens the form instead of posting an action', async () => {
+    const user = userEvent.setup()
+    const fetch = page((url, init) => {
+      if (url.includes('/forms/new_chore')) return init?.method === 'POST' ? json({ toast: 'Added' }) : json({ ...simpleForm, fields: [{ ...simpleForm.fields[0], value: undefined }] })
+      return json(withActions([{ id: 'add', title: 'Add', form: 'new_chore' }]))
+    })
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('heading', { name: 'New chore' })).toBeInTheDocument()
+    expect(calls(fetch)).toContain('GET /api/account/modules/chores/forms/new_chore?lang=en&action=add')
+    expect(calls(fetch).some((c) => c.includes('/tab/action'))).toBe(false)
+    // Posted as the form's own route, with the opener's ids (empty ones included), and the tab is read again.
+    await user.type(screen.getByLabelText('Title'), 'Water the plants')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls(fetch)).toContain('POST /api/account/modules/chores/forms/new_chore?lang=en'))
+    const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ values: { title: 'Water the plants' }, section: '', row: '', action: 'add' })
+    expect((await screen.findAllByText('Added')).length).toBeGreaterThan(0)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('a row’s form action opens the form with the row’s ids and the module’s prefill, and the answer’s document replaces the old one', async () => {
+    const user = userEvent.setup()
+    const fetch = page((url, init) => {
+      if (url.includes('/forms/new_chore')) {
+        return init?.method === 'POST' ? json({ document: doc({ title: 'After edit', sections: [{ id: 'today', rows: [{ id: 'dishes', title: 'Dishes, twice' }] }] }), toast: 'Saved' }) : json(simpleForm)
+      }
+      return json(withActions([]))
+    })
+    await user.click(await screen.findByRole('button', { name: 'Actions for Dishes' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit' }))
+    expect(await screen.findByLabelText('Title')).toHaveValue('Dishes')
+    expect(calls(fetch)).toContain('GET /api/account/modules/chores/forms/new_chore?lang=en&section=today&row=dishes&action=edit')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'After edit' })).toBeInTheDocument()
+    expect(screen.getByText('Dishes, twice')).toBeInTheDocument()
+    const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ values: { title: 'Dishes' }, section: 'today', row: 'dishes', action: 'edit' })
+    expect(calls(fetch).filter((c) => c.startsWith('GET') && c.includes('/tab?'))).toHaveLength(1) // the answer's document, no second read
+  })
+
+  it('a form the page cannot draw says "Update needed" and posts nothing', async () => {
+    const user = userEvent.setup()
+    const fetch = page((url) => (url.includes('/forms/') ? json({ ...simpleForm, fields: [{ key: 'c', label: { en: 'Colour' }, type: 'color', required: true }] }) : json(withActions([{ id: 'add', title: 'Add', form: 'new_chore' }]))))
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('Update needed: reload the page')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Colour')).toBeNull()
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toEqual([])
+  })
+
+  it('a module switched off meanwhile: the form closes and the tab is read again', async () => {
+    const user = userEvent.setup()
+    let tabs = 0
+    const fetch = page((url, init) => {
+      if (url.includes('/forms/')) return init?.method === 'POST' ? json({ error: 'not_found', message: 'gone' }, 404) : json(simpleForm)
+      tabs++
+      return json(withActions([{ id: 'add', title: 'Add', form: 'new_chore' }]))
+    })
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    await user.type(await screen.findByLabelText('Title'), 'x')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(tabs).toBe(2))
+    await waitFor(() => expect(screen.queryByLabelText('Title')).toBeNull())
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toHaveLength(1)
+  })
+})

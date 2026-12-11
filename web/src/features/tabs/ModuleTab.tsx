@@ -1,6 +1,7 @@
 import {
   ActionSheet,
   api,
+  Button,
   ButtonLink,
   errorText,
   ErrorState,
@@ -23,19 +24,21 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useParams } from 'react-router'
 import { PageTitle } from '@/components/ui/page-title'
+import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab } from '@/lib/queries'
 import { hasTab, hostOf, isPinned, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
+import { FormSheet, type OpenForm } from './FormSheet'
 import { TabView } from './TabView'
 
 // A module's tab (/tab/:id, DESIGN.md §8.9): the document the module writes for the person, in the language they read,
 // drawn by TabView. The page loads it again on focus and every refresh_after seconds while it is on screen; a row's
 // URL and actions go through the hub's own sheets, so a module never opens a link or runs anything unasked.
 
-/** What the person picked in a row's "…": it may still need its question answered. */
+/** What the person picked, in a row's "…" or among the document's own buttons (row ""): it may still need its question answered. */
 interface Pick {
   section: string
-  row: TabRow
+  row: string
   action: TabAction
 }
 
@@ -69,6 +72,7 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
   const [asking, setAsking] = useState<Pick>()
   const [opening, setOpening] = useState<TabRow>()
   const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState<OpenForm>()
   const label = tab ? tabLabel(tab, lang) : ''
   const key = [...qk.tab(id), lang]
   // The screen without a tab hangs under "Services", where its card is.
@@ -79,7 +83,7 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
     try {
       const res = await api.post<TabActionResult | undefined>(
         `/account/modules/${seg(id)}/tab/action`,
-        { section, row: row.id, action: action.id },
+        { section, row, action: action.id },
         { query: { lang } },
       )
       if (res?.document) qc.setQueryData(key, res.document)
@@ -97,8 +101,18 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
 
   const choose = (pick: Pick) => {
     setMenu(undefined)
-    if (pick.action.confirm) setAsking(pick)
+    // A form is its own question (the contract allows no `confirm` with it): the sheet opens, nothing is posted here.
+    if (pick.action.form) setForm({ module: id, form: pick.action.form, title: pick.action.title, opener: { section: pick.section, row: pick.row, action: pick.action.id } })
+    else if (pick.action.confirm) setAsking(pick)
     else void run(pick)
+  }
+
+  /** A form the module took: its answer is handled like an action's (the new document, else read the tab again). */
+  const formDone = async (res: FormResult | undefined) => {
+    setForm(undefined)
+    if (res?.document) qc.setQueryData(key, res.document)
+    else await qc.invalidateQueries({ queryKey: key })
+    if (res?.toast) toast(res.toast)
   }
 
   const open = (url: string | undefined) => {
@@ -127,6 +141,21 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
   return (
     <Page title={doc.data?.title || label} back={back} largeTitle={false}>
       {(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}
+      {/* The document's own buttons (at most 2), after the title: posted with an empty section and row, or a form. */}
+      {(doc.data?.actions ?? []).length > 0 && (
+        <div className="-mt-2 mb-5 flex flex-wrap gap-2">
+          {(doc.data?.actions ?? []).map((a) => (
+            <Button
+              key={a.id}
+              variant={a.style === 'destructive' ? 'destructive' : 'tinted'}
+              disabled={busy}
+              onClick={() => choose({ section: '', row: '', action: a })}
+            >
+              {a.title}
+            </Button>
+          ))}
+        </div>
+      )}
       {err && !doc.data ? (
         <ErrorState text={errorText(err, t)} onRetry={() => void doc.refetch()} />
       ) : !doc.data ? (
@@ -146,11 +175,12 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
               destructive={a.style === 'destructive'}
               centered
               disabled={busy}
-              onClick={() => menu && choose({ section: menu.section, row: menu.row, action: a })}
+              onClick={() => menu && choose({ section: menu.section, row: menu.row.id, action: a })}
             />
           ))}
         </Section>
       </Sheet>
+      <FormSheet open={form} onClose={() => setForm(undefined)} onDone={(res) => void formDone(res)} onGone={() => void qc.invalidateQueries({ queryKey: key })} />
       <ActionSheet
         open={!!asking}
         title={asking?.action.confirm ?? ''}

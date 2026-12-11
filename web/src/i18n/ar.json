@@ -126,6 +126,7 @@
   "deploy.update.button": "حدّث {{module}}",
   "deploy.update.title": "تحديث {{module}}",
   "error.module_off": "هذه الخدمة متوقفة: لا يمكنك تسجيل الدخول إليها الآن.",
+  "form.update_needed": "التحديث مطلوب: أعد تحميل الصفحة",
   "job.done.deploy": "تم تثبيت {{module}}",
   "job.done.remove": "تمت إزالة {{module}}",
   "job.done.rollback": "عادت {{module}} إلى الإصدار السابق",
