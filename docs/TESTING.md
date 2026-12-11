@@ -78,6 +78,9 @@ Packages worth knowing:
   copy of `pkg/contract` or `pkg/conformance` (fix: `make -C examples/hello vendor`).
 - `pkg/contract/sealed`: sealed setup fields, and `TestWebCryptoVector` and `TestSwiftVector`, which open values sealed
   by WebCrypto and by the iPhone app's own code (see below).
+- `pkg/contract/confirm`: confirmations (device keys, bundles, request hashes, decisions, receiver keys, envelopes),
+  and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
+  `go test ./pkg/contract/confirm -run TestVector -update`).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks.
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
