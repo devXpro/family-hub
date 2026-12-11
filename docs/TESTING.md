@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -83,13 +83,18 @@ Packages worth knowing:
 - `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
   (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
-  rule, including the setup scope, steps and sealing key checks.
+  rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
+  tab, each form opened by the action of the tab that names it, its key).
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
 - `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
   full flows to prove that no secret reaches them.
+- `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
+  shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
+  limit shared with the tab, no value in a log) and the pins, over a fake caller; `internal/gateway`'s
+  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -191,6 +196,17 @@ iPhone with a seal key; the module writes an outbox item; the relay gets a VoIP 
 device's key and only for its bundle and device; the phone answers through the public call API with the capability
 inside; the module gets `answered` with the item's account and person; the device updates and deletes itself with
 its secret; and no text, key, token, secret or capability reaches a log line.
+
+`TestEndToEndTab` opens hello's tab through the real hub (switched off, then on; the pins; two notes in the viewer's
+language; a row's action and its refusal). `TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
+document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`) and the sealed one's
+autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
+row's badge says so) and is found in no log line, no document of the hub's database and no answer; "Edit" on the row
+opens the form prefilled (a `text` and a `datetime`, never the sealed field); hello's refusal reaches the browser at
+its field with its code, and a value sealed to another key is `key_expired`; the hub itself refuses a plaintext for
+the sealed field, a date-time without its offset, an unknown key and ids of no action; a document action posted as a
+plain one reaches hello; and the form is 403 while the module is switched off, 404 once it is hidden, 404 for a form
+hello does not declare.
 
 `TestStack` (opt-in with `FH_E2E_STACK=1`) runs `deploy/install.sh --src <repo> --no-up` into a temporary folder, brings
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the

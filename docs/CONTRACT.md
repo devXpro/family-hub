@@ -905,7 +905,9 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules; `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
-| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules |
+| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
+| `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
+| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a sealed field, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form: that would write as a person |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 

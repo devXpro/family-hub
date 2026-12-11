@@ -471,7 +471,7 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -678,7 +678,8 @@ label binds the ciphertext to the module, the account, the person, the field and
     exist, is hidden from the account or has no tab is the same 404, one switched off is 403 `module_off`. The
     account and the person are the session's; no parameter names either. The POST runs the CSRF checks of the account
     API (the `X-Family-Hub` header, the same-origin checks), needs `application/json`, and takes from the person's
-    write limits like every write under `/api/account`; the three ids must match `^[A-Za-z0-9._:-]{1,128}$`. The GET
+    write limits like every write under `/api/account`; the action id must match `^[A-Za-z0-9._:-]{1,128}$`, and the
+    section and the row both match it (an action of a row) or are both empty (an action of the whole document). The GET
     has a limit of its own, per person: 60 a minute with a burst of 20, then 429 `rate_limited` with `Retry-After`
     (the module is not asked); the apps' timer is at least 15 s, so a person using the app never meets it.
   - *The call.* `clt=hub`, scope `tab`, with the viewer's `acc`, `sub`, `name` and `role`; the module is told the
@@ -697,8 +698,27 @@ label binds the ciphertext to the module, the account, the person, the field and
     and cut to 200 characters) in a `422 action_refused`; a document that breaks a rule is a 502, and the log names
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
     manifest, never from an answer.
+    Every document's actions name only forms the manifest declares (`contract.CheckTabForms`), or it is a 502 too.
   - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
     person's tab content is stored by the hub (only the person's pins, next).
+  - *Forms* (CONTRACT.md "Forms"). `GET /api/account/modules/{id}/forms/{form}?lang=&section=&row=&action=` and
+    `POST /api/account/modules/{id}/forms/{form}?lang=` (`{"values","section","row","action"}`), with the same who,
+    the same 404 and 403, and a form the manifest does not declare as one more 404. The GET takes from the person's
+    tab reads (one bucket for the tab and its forms); the POST runs the CSRF checks and the write limits, as an action
+    does, and takes a body of at most 256 KiB. The ids have the shape of an action's. Before the module is asked, the
+    hub checks every value: a key of the form, at most 4 KiB of text, a `sealed` field's value `""` or of the sealed
+    form (`sealed.Valid`, so a plaintext of a sealed field never leaves the hub), a `datetime` field's value `""` or
+    RFC 3339 with an offset (`contract.ValidDatetime`); a refusal names the key at most, never a value. The call has
+    scope `form` (a module takes it on `/hub/v1/forms/*` only, so a token for a tab is never taken by a form, nor the
+    reverse; conformance checks both), the viewer's identity, `Accept-Language`, 10 s. The module's state goes through
+    `contract.ParseFormState` (prefill only of `text` and `datetime` fields, never of a secret or sealed one) and its
+    key through `sealed.CheckKey`; its answer to a POST through `ParseTabActionResult` and `CheckTabForms`; a refusal
+    through `ParseFormRefusal` (a sentence cut to 200 characters, a code, a field the form has) to a `422
+    form_refused`; anything else is a 502. The form's texts come from the manifest. The hub stores, logs and audits
+    none of the values (the e2e test seals a marker and finds it in no log line, no document of the database and no
+    answer); a sealed value is sealed under the form's own label (`fh-sealed-form/v1|…`), so a value sealed for a
+    setup field, another form or another field does not open. Forms are bound to an action of the tab no more than
+    actions are (below): the module checks that the action exists for the person and opens that form.
   - *Pins.* `GET /api/me/tabs` and `PUT /api/me/tabs/{module}` `{"pinned": bool}` keep which tabs a person has in their
     tab bar. They are `/api/me` routes like the notification switches: any session of the person (cookie or app header),
     the CSRF checks and the per-person write limits on the `PUT`, a body of at most 2 KiB. The account and the person
