@@ -4,10 +4,14 @@ import Foundation
 // routes (the form must be declared and opened by an action of the document, keys known, values at most 4 KiB, a
 // sealed field only sealed, a date-time that parses, the module on), and a sample module behind them, the school
 // diary's: "Add a note" (a text and a date-time, also opened by a note's "Edit" with its prefill) and "Portal login"
-// (an address, a login and a sealed password with autofill hints, the AutoFill sample).
+// (an address, a login and a sealed password with autofill hints, the AutoFill sample). With `offerSavedLogins`,
+// "Save a login" replaces "Portal login": its password is sealed to the person's own iPhone (docs/CONTRACT.md, "Sealed
+// to the device"), the hub checks the bundle as FB1's does (no such field in the values, the bundle's form, room for
+// the bound text, a key of one of the person's iPhones), and the module keeps the bundle as it came on a row of its
+// "Logins" whose "Log in" asks a confirmation that opens it (`askConfirm(savedLogin:)`).
 //
 // Not real: the module (it never opens a sealed value; a value sealed to a key other than the current one is
-// `key_expired`, see `rotateFormKey`).
+// `key_expired`, see `rotateFormKey`), and the browser's 403 `device_required` (the fake has only the app's session).
 
 /// A form the fake hub received: which form, the action that opened it and the values as sent.
 public struct FakeFormPost: Sendable, Hashable {
@@ -16,7 +20,25 @@ public struct FakeFormPost: Sendable, Hashable {
 }
 
 extension FakeHub {
+    /// A login the fake module saved: the site and the login as sent, the bundle exactly as it came.
+    struct MSavedLogin: Sendable {
+        var site: String
+        var login: String
+        var bundle: String
+    }
+
     // MARK: Switches for tests
+
+    /// The school diary's second document action is "Save a login" (a form whose password is sealed to the device)
+    /// instead of "Portal login".
+    public func offerSavedLogins() {
+        db.push.docActions["school"] = (FakeData.docActions["school"] ?? []).prefix(1) + [FakeData.saveLoginAction]
+    }
+
+    /// The bundle of a login the fake module saved (row `row` of its "Logins" for the viewer), as it came.
+    public func savedLoginBundle(row: String) -> String? {
+        db.viewer.flatMap { db.push.logins["\($0) \(row)"]?.bundle }
+    }
 
     /// Every form that reached the hub so far, oldest first, refused ones too.
     public func receivedForms() -> [FakeFormPost] { db.push.formPosts }
@@ -49,9 +71,13 @@ extension FakeHub {
         let v = try viewer()
         var form = try declaredForm(v, moduleID, formID, opener: opener)
         let sections = tabSections(v, moduleID)
-        // The module's state: the key while the form has a sealed field, the prefill of the row being edited.
-        if form.fields.contains(where: { $0.type == .sealed }) {
+        // The module's state: the key while the form has a field sealed to it, the prefill of the row being edited.
+        if form.fields.contains(where: { $0.type == .sealed && !$0.sealsToDevice }) {
             form.key = SealKey(kid: db.push.formKid, alg: FakeData.sealKey.alg, spki: FakeData.sealKey.spki)
+        }
+        // The hub's: the key ids a bundle may be sealed to (the app's session only, which is all the fake has).
+        if form.sealsToDevice {
+            form.device = FormDevice(agree: agreeKIDs(of: v.id))
         }
         if formID == FakeData.noteForm, !opener.row.isEmpty {
             guard let row = sections.first(where: { $0.id == opener.section })?.rows.first(where: { $0.id == opener.row })
@@ -86,6 +112,9 @@ extension FakeHub {
                 throw fail(400, "invalid", "\(key) is not a field of this form")
             }
             guard value.utf8.count <= 4096 else { throw fail(400, "invalid", "\(key) is too long") }
+            if field.sealsToDevice {
+                throw fail(400, "invalid", "the value of \(key) is sealed to the device: send it in the bundle only")
+            }
             if field.type == .sealed && Self.sealedForm(value) == nil {
                 throw fail(400, "invalid", "the value of \(key) must be sealed on the device")
             }
@@ -93,9 +122,19 @@ extension FakeHub {
                 throw fail(400, "invalid", "\(key) is not a date-time with its offset")
             }
         }
+        if let bundle = request.bundle, !bundle.isEmpty, let message = checkBundle(v, form, bundle, request.values) {
+            throw fail(400, "invalid", message)
+        }
         // The module's own checks and answer.
         let values = request.values
         switch formID {
+        case FakeData.deviceForm:
+            let site = values["site"] ?? ""
+            guard site.hasPrefix("https://") else { throw refused("That is not a web address.", field: "site") }
+            guard let bundle = request.bundle, !bundle.isEmpty else {
+                throw refused("Enter the password.", field: "password")
+            }
+            return saveLogin(v, moduleID, site: site, login: values["login"] ?? "", bundle: bundle)
         case FakeData.noteForm:
             return try saveNote(v, moduleID, values, opener: request.opener)
         case FakeData.loginForm:
@@ -136,6 +175,50 @@ extension FakeHub {
             throw refused("This is no longer there: reload the tab.")
         }
         return form
+    }
+
+    /// The key ids of the key agreement keys of the person's iPhones (the hub's `AgreeKIDs`), sorted.
+    private func agreeKIDs(of person: String) -> [String] {
+        db.push.devices.filter { $0.person == person && $0.platform == .ios }
+            .compactMap { $0.keys.map { ConfirmFormat.kid($0.agree) } }.sorted()
+    }
+
+    /// The hub's `checkBundle`: what is wrong with a submission's bundle, or nil. The form has a field sealed to the
+    /// device; the bundle has the form and size of one; its plaintext has room for the text fields it binds (the hub
+    /// cannot open it: the phone compares them, with `expect`); its key is one of the person's iPhones'.
+    private func checkBundle(_ v: MPerson, _ form: ModuleForm, _ bundle: String, _ values: [String: String])
+        -> String? {
+        guard form.sealsToDevice else { return "this form has no field sealed to the device: send no bundle" }
+        guard let (kid, ct) = try? DeviceBundle.parse(bundle) else {
+            return "the bundle must be \(DeviceBundle.prefix)<kid>.<ciphertext>, at most \(DeviceBundle.maxLength) characters"
+        }
+        let bound = form.bundleParts(values).bound
+        let least = (try? DeviceBundle.json(DeviceBundle(values: ["a": ""], bound: bound)).count) ?? Int.max
+        guard ct.count - ConfirmFormat.encLength - ConfirmFormat.tagLength >= least else {
+            return "the bundle has no room for the text fields it must bind"
+        }
+        guard agreeKIDs(of: v.id).contains(kid) else {
+            return "the bundle must be sealed to the key of one of your iPhones"
+        }
+        return nil
+    }
+
+    /// "Save a login": the module keeps the bundle as it came (it cannot open it) on a new row of its "Logins", whose
+    /// "Log in" asks the person's iPhone to approve.
+    private func saveLogin(_ v: MPerson, _ moduleID: String, site: String, login: String, bundle: String)
+        -> TabActionResult {
+        var sections = tabSections(v, moduleID)
+        if !sections.contains(where: { $0.id == "logins" }) {
+            sections.append(TabSection(id: "logins", title: "Logins", rows: []))
+        }
+        let si = sections.firstIndex { $0.id == "logins" } ?? sections.count - 1
+        let row = "k\(sections[si].rows.count + 1)"
+        let host = URL(string: site)?.host() ?? site
+        sections[si].rows.append(TabRow(id: row, title: host, subtitle: login.isEmpty ? nil : login, emoji: "🔑",
+                                        actions: [TabAction(id: "log_in", title: "Log in")]))
+        db.push.tabs["\(v.id) \(moduleID)"] = sections
+        db.push.logins["\(v.id) \(row)"] = MSavedLogin(site: site, login: login, bundle: bundle)
+        return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
     }
 
     /// `contract.ValidTabActionRequest`: an action id, and a section and a row both given or both "".
@@ -211,6 +294,9 @@ extension FakeHub {
 extension FakeData {
     static let noteForm = "note"
     static let loginForm = "portal_login"
+    /// "Save a login": its password is sealed to the person's own iPhone (the form a vault module would have).
+    static let deviceForm = "add"
+    static let saveLoginAction = TabAction(id: "save_login", title: "Save a login", form: deviceForm)
 
     /// The mock modules' own document actions (at most 2).
     static let docActions: [String: [TabAction]] = [
@@ -239,6 +325,17 @@ extension FakeData {
                               autocomplete: "username"),
                     FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
                               required: true, autocomplete: "current-password"),
+                ]),
+            deviceForm: ModuleForm(
+                id: deviceForm, title: LocalizedText(["en": "Save a login"]),
+                description: LocalizedText(["en": "Only this iPhone can open the password, after Face ID."]),
+                fields: [
+                    FormField(key: "site", label: LocalizedText(["en": "Site"]), type: .text, required: true,
+                              autocomplete: "url"),
+                    FormField(key: "login", label: LocalizedText(["en": "Login"]), type: .text,
+                              autocomplete: "username"),
+                    FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
+                              required: true, autocomplete: "current-password", seal: FieldRule.deviceSeal),
                 ]),
         ],
     ]

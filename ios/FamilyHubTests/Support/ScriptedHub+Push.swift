@@ -60,4 +60,22 @@ extension ScriptedHub {
         await gate("setTabPin")
         try await base.setTabPin(moduleID: moduleID, pinned: pinned)
     }
+
+    func pendingConfirms() async throws -> [PendingConfirm] {
+        intercept("pendingConfirms")
+        try check("pendingConfirms")
+        return try await base.pendingConfirms()
+    }
+
+    func confirmDocument(id: String, device: String?) async throws -> ConfirmDocument {
+        intercept("confirmDocument")
+        try check("confirmDocument")
+        return try await base.confirmDocument(id: id, device: device)
+    }
+
+    func denyConfirm(id: String) async throws {
+        intercept("denyConfirm")
+        try check("denyConfirm")
+        try await base.denyConfirm(id: id)
+    }
 }

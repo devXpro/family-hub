@@ -842,8 +842,9 @@ however it likes (e.g. its public sub-path) and puts them in `bundle.receiver`. 
    (`failed`/`mismatch`), builds the envelope, **signs it** with its device signing key and seals it to the
    short-lived key, signs its decision, and overwrites the plaintexts.
 
-For `show`, steps 1 and 2 are skipped: the phone opens the bundle, checks `expect`, shows the values (labelled by the
-form's field labels) for `show` seconds behind a privacy screen, forgets them, and answers `approved` with no envelope.
+For `show`, steps 1 and 2 are skipped: the phone opens the bundle, checks `expect`, shows the values (under their
+field keys, e.g. `password`: a confirmation carries no form labels, and the bundle holds only keys and values) for
+`show` seconds behind a privacy screen, forgets them, and answers `approved` with no envelope.
 
 The envelope's plaintext (`confirm.Envelope`), JSON padded with zero bytes to a multiple of 256, at most 4 KiB before
 padding (`EnvelopeMaxPlain`; the envelope string is at most 6 KiB):

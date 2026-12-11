@@ -138,10 +138,19 @@ struct FakeHubFormsTests {
 
     @Test func aNewerModulesFieldReachesTheApp() async throws {
         let hub = FakeHub(stepUpFresh: true)
-        await hub.addFormField(FormField(key: "pin", label: LocalizedText(["en": "PIN"]), type: .sealed, seal: "device"),
+        await hub.addFormField(FormField(key: "pin", label: LocalizedText(["en": "PIN"]), type: .sealed,
+                                         seal: "elsewhere"),
                                module: "school", form: "note")
         let form = try await hub.form(moduleID: "school", formID: "note", language: "en", opener: Self.addNote)
         #expect(!form.isDrawable)
         #expect(form.key != nil)
+
+        // A field sealed to the device: no module key for it, the key ids the hub takes instead.
+        let device = FakeHub(stepUpFresh: true)
+        await device.addFormField(FormField(key: "pin", label: LocalizedText(["en": "PIN"]), type: .sealed,
+                                            seal: "device"),
+                                  module: "school", form: "note")
+        let sealed = try await device.form(moduleID: "school", formID: "note", language: "en", opener: Self.addNote)
+        #expect(sealed.isDrawable && sealed.key == nil && sealed.device == FormDevice(agree: []))
     }
 }

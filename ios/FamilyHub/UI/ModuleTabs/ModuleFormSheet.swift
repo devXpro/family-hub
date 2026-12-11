@@ -23,6 +23,8 @@ struct ModuleFormSheet: View {
                     }
                 } else if !form.isDrawable {
                     UpdateAppView()
+                } else if let gate = form.deviceGate, gate != .ready {
+                    DeviceGateView(form: form, gate: gate)
                 } else {
                     ModuleFormFields(form: form, finish: finish)
                 }
@@ -128,6 +130,46 @@ private struct ModuleFormFields: View {
     private func submit() async {
         let outcome = await form.submit()
         await finish(outcome)
+    }
+}
+
+/// A form with fields sealed to the device that this iPhone cannot fill yet: nothing is drawn and nothing is sent.
+/// Without keys the hub takes, a button opens «Notifications and calls» (where «Confirm on This iPhone» makes them) in
+/// the sheet; back here, the form is read again for the key ids the hub takes now.
+private struct DeviceGateView: View {
+    let form: ModuleFormModel
+    let gate: ModuleFormModel.DeviceGate
+    @Environment(AppModel.self) private var appModel
+    @State private var left = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text(gate == .needsKeys ? L.Tabs.deviceTitle : L.Tabs.deviceHubTitle)
+            } icon: {
+                Image(systemName: gate == .needsKeys ? "faceid" : "lock.trianglebadge.exclamationmark")
+            }
+            .accessibilityIdentifier(gate == .needsKeys ? "form.device.keys" : "form.device.hub")
+        } description: {
+            Text(gate == .needsKeys ? L.Tabs.deviceText : L.Tabs.deviceHubText)
+        } actions: {
+            if gate == .needsKeys {
+                NavigationLink {
+                    NotifySettingsView(hub: form.hub, push: appModel.push)
+                        .environment(form.hub)
+                        .onAppear { left = true }
+                } label: {
+                    Text(L.Tabs.deviceOpen)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("form.device.settings")
+            }
+        }
+        .onAppear {
+            guard left else { return }
+            left = false
+            Task { await form.load() }
+        }
     }
 }
 

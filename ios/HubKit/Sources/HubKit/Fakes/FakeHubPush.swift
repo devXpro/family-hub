@@ -104,6 +104,8 @@ extension FakeHub: PushPublicAPI {
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.
         var formPosts: [FakeFormPost] = []
+        /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
+        var logins: [String: MSavedLogin] = [:]
         /// A counter of the fake module's confirmations.
         var seq = 0
         /// The confirmations, oldest first (FakeHubConfirm.swift).
@@ -548,6 +550,12 @@ extension FakeHub: PushPublicAPI {
         case "delete":
             sections[si].rows.remove(at: ri)
             toast = "Удалено"
+        case "log_in":
+            // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
+            guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {
+                throw refuse("No iPhone can confirm it.")
+            }
+            toast = "Approve it on your iPhone"
         default:
             throw refuse("Это действие в демо недоступно.")
         }

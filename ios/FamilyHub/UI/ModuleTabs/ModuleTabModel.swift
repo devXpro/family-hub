@@ -190,7 +190,7 @@ final class ModuleTabModel {
     /// Opens a form of the module in a sheet, for the action that names it.
     func open(_ form: String, title: String, opener: TabActionRequest) {
         openForm = ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
-                                   language: language)
+                                   confirms: app?.push.confirms, language: language)
     }
 
     /// A form's sheet ended with `outcome`: the module's answer is shown as an action's; a module, tab or form gone

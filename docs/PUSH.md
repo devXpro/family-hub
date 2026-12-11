@@ -444,8 +444,8 @@ hour.
    - open the bundle with the item's `acc`, `person` and `bundle.form` (`failed`/`open`) and check `expect`
      (`failed`/`mismatch`);
    - for a receiver, build the envelope, sign it with the signing key, seal it (`failed`/`too_large` past 4 KiB);
-     for `show`, show the values, labelled with the form's field labels, for `show` seconds behind a privacy screen
-     (hidden in the app switcher), then forget them.
+     for `show`, show the values under their field keys (a confirmation carries no form labels), for `show` seconds
+     behind a privacy screen (hidden in the app switcher), then forget them.
 
    Sign the decision, send it, and overwrite every plaintext.
 4. Pins live in the Keychain of this device only, per hub, module and receiver id: the identity key, the name, when.

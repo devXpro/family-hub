@@ -41,6 +41,9 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
     case deviceTaken
     /// 409 from `PUT /api/me/devices/{device}`: the person has 8 devices on this hub.
     case tooManyDevices
+    /// 403 from a module form with fields sealed to the device: only the app on an iPhone may send it (a browser's
+    /// session is refused before anything is read).
+    case deviceRequired
     /// 500: something broke on the hub.
     case `internal`
     /// HubKit's: the hub did not answer, or answered something that is not its JSON (a proxy's error page).
@@ -74,6 +77,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case "push_off": self = .pushOff
         case "device_taken": self = .deviceTaken
         case "too_many_devices": self = .tooManyDevices
+        case "device_required": self = .deviceRequired
         case "internal": self = .internal
         default: self = .other(wire)
         }
@@ -101,6 +105,7 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case .pushOff: "push_off"
         case .deviceTaken: "device_taken"
         case .tooManyDevices: "too_many_devices"
+        case .deviceRequired: "device_required"
         case .internal: "internal"
         case .unreachable: "unreachable"
         case .offline: "offline"

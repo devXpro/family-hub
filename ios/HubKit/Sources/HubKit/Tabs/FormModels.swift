@@ -17,11 +17,14 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
     public var key: SealKey?
     /// The module's plain text above the fields, already in the language asked for.
     public var notice: String?
+    /// For a form with fields sealed to the device, read through the app's session: the key ids the hub takes a
+    /// bundle for. Nil from a hub that predates such forms (it refuses every bundle).
+    public var device: FormDevice?
 
-    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice }
+    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice, device }
 
     public init(id: String, title: LocalizedText, description: LocalizedText? = nil, submit: LocalizedText? = nil,
-                fields: [FormField], key: SealKey? = nil, notice: String? = nil) {
+                fields: [FormField], key: SealKey? = nil, notice: String? = nil, device: FormDevice? = nil) {
         self.id = id
         self.title = title
         self.description = description
@@ -29,6 +32,7 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
         self.fields = fields
         self.key = key
         self.notice = notice
+        self.device = device
     }
 
     public init(from decoder: Decoder) throws {
@@ -40,10 +44,46 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
         fields = try c.decodeList([FormField].self, forKey: .fields)
         key = try c.decodeIfPresent(SealKey.self, forKey: .key)
         notice = try c.decodeIfPresent(String.self, forKey: .notice).flatMap { $0.isEmpty ? nil : $0 }
+        device = try c.decodeIfPresent(FormDevice.self, forKey: .device)
     }
 
     /// Every field is one this app draws (`FieldRule`): otherwise the form says "Update the app" and sends nothing.
-    public var isDrawable: Bool { fields.allSatisfy { FieldRule.isDrawable(type: $0.type, seal: $0.seal) } }
+    public var isDrawable: Bool { fields.allSatisfy { FieldRule.isDrawableInForm(type: $0.type, seal: $0.seal) } }
+
+    /// The form has a field sealed to the device: only this iPhone's own key may take its values.
+    public var sealsToDevice: Bool { fields.contains(where: \.sealsToDevice) }
+
+    /// The parts of a bundle (docs/CONTRACT.md, "Sealed to the device") from what is in the fields: the values of the
+    /// fields sealed to the device that have one, and every text field that has one (bound in). Neither ever goes in
+    /// the request's `values`.
+    public func bundleParts(_ values: [String: String]) -> (values: [String: String], bound: [String: String]) {
+        var sealed: [String: String] = [:]
+        var bound: [String: String] = [:]
+        for f in fields {
+            guard let value = values[f.key], !value.isEmpty else { continue }
+            if f.sealsToDevice {
+                sealed[f.key] = value
+            } else if f.type == .text {
+                bound[f.key] = value
+            }
+        }
+        return (sealed, bound)
+    }
+}
+
+/// `device` of a form read through the app's session: the key ids of the key agreement keys of the person's
+/// iPhones on this hub, which a bundle may be sealed to (`[]` while none has keys).
+public struct FormDevice: Sendable, Hashable, Codable {
+    public var agree: [String]
+
+    public init(agree: [String]) { self.agree = agree }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        agree = try c.decodeList([String].self, forKey: .agree)
+    }
+
+    enum CodingKeys: String, CodingKey { case agree }
 }
 
 /// A field of a module's form: a setup field without `step` and `set`, with the module's prefill.
@@ -84,21 +124,29 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         value = try c.decodeIfPresent(String.self, forKey: .value)
         seal = try c.decodeIfPresent(String.self, forKey: .seal)
     }
+
+    /// A `sealed` field with `seal: device`: its value goes only into the submission's bundle, sealed to this
+    /// iPhone's own key (docs/CONTRACT.md, "Sealed to the device").
+    public var sealsToDevice: Bool { type == .sealed && seal == FieldRule.deviceSeal }
 }
 
-/// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed) and the action that
-/// opened the form (`section` and `row` "" for a document action).
+/// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed), the action that
+/// opened the form (`section` and `row` "" for a document action) and, for a form with fields sealed to the device,
+/// the bundle that holds their values (`values` never names those fields).
 public struct FormRequest: Sendable, Hashable, Codable {
     public var values: [String: String]
     public var section: String
     public var row: String
     public var action: String
+    /// `dsealed.v1.<kid>.<…>` (`DeviceBundle`); nil when no field sealed to the device has a value (nothing is sent).
+    public var bundle: String?
 
-    public init(values: [String: String], opener: TabActionRequest) {
+    public init(values: [String: String], opener: TabActionRequest, bundle: String? = nil) {
         self.values = values
         section = opener.section
         row = opener.row
         action = opener.action
+        self.bundle = bundle?.isEmpty == true ? nil : bundle
     }
 
     /// The action that opened the form.
@@ -110,13 +158,21 @@ public struct FormRequest: Sendable, Hashable, Codable {
 /// nothing, so a value meant for somewhere else (the person's own device, say) is never sealed to the module or sent in
 /// the clear.
 public enum FieldRule {
-    /// The `seal` values this app knows: absent, or "module" (the module's key, as `Sealed` does).
+    /// The `seal` values this app knows for a setup field: absent, or "module" (the module's key, as `Sealed` does).
     public static let knownSeals: Set<String> = ["module"]
+    /// `seal: device`: a form's sealed field sealed to the person's own iPhone (never a setup field's).
+    public static let deviceSeal = "device"
 
     public static func isDrawable(type: SetupFieldType, seal: String?) -> Bool {
         if case .other = type { return false }
         guard let seal else { return true }
         return knownSeals.contains(seal)
+    }
+
+    /// A field of a module's form: as a setup field, and also a `sealed` one with `seal: device` (forms only).
+    public static func isDrawableInForm(type: SetupFieldType, seal: String?) -> Bool {
+        if type == .sealed && seal == deviceSeal { return true }
+        return isDrawable(type: type, seal: seal)
     }
 
     /// Every field of a setup step is one this app draws.
