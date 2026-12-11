@@ -1,13 +1,14 @@
 #!/bin/bash
-# Builds Family Hub for the App Store, checks the .ipa, uploads it to App Store Connect, waits for the processing and
-# checks that the internal TestFlight group has the build. The app, its Notification Service Extension
+# Builds Family Hub for the App Store, checks the .ipa, uploads it to App Store Connect, waits for the processing,
+# checks that the internal TestFlight group has the build, then adds it to the external group with the public link,
+# which submits it for Beta App Review (the owner's order, 2026-12-11; --internal-only skips that). The app, its Notification Service Extension
 # (FamilyHubNotifications), its watch app (FamilyHubWatch) and the watch's Notification Service Extension
 # (FamilyHubWatchNotifications), each with its own App Store profile; push (APNs, time-sensitive alerts on the iPhone and
 # on the watch) and the Keychain group the app shares with the extension (the watch and its extension: the same group's
-# name, the watch's own Keychain); no Associated Domains, no App Groups; the internal group only (external testing comes later), and no
-# git (the build number is written into project.yml, nothing is committed).
+# name, the watch's own Keychain); no Associated Domains, no App Groups; and no git (the build number is written
+# into project.yml, nothing is committed).
 #
-#   ios/scripts/testflight.sh [--notes "What to test"] [--dry-run]
+#   ios/scripts/testflight.sh [--notes "What to test"] [--dry-run] [--internal-only]
 #
 # Needs: asc signed in (its default profile: an API key with Admin access), jq, xcodegen, Xcode, timeout; the Apple
 # Distribution identity of team V79UBK43S9 in the login keychain with its key usable by codesign. Steps:
@@ -27,7 +28,11 @@
 #     its signature, push in production, time-sensitive alerts, the shared group only, standalone, the VoIP background
 #     mode, the app's version; and the watch's extension inside the watch app (PlugIns/FamilyHubWatchNotifications.appex):
 #     its signature, bundle id, application-identifier, the shared group only, the app's version;
-#  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build.
+#  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build;
+#  8. add to the external group and submit for Beta App Review. The first build of a version waits for Apple's review
+#     (hours to a day or two); later builds of the same version usually pass at once. The review notes, the contacts
+#     and the testers' description are the app's, kept in App Store Connect (asc testflight review view/edit,
+#     asc testflight app-localizations).
 # --dry-run stops after step 6: no upload, and project.yml keeps its build number. It works before the App Store
 # Connect app record exists (APP_ID empty: the build number comes from project.yml).
 # It stops with "NEEDS A HUMAN:" when only a person can go on (the app record, the TestFlight group, portal-only
@@ -39,6 +44,8 @@ APP_ID=6844717481
 # The internal TestFlight group: its name and id (access to all builds).
 TF_GROUP=Owner
 TF_GROUP_ID=5092a6d8-6e2e-4a10-bae8-c0df6ba3b7f4
+# The external TestFlight group, with the public link https://testflight.apple.com/join/fbMzXFw8 (at most 100 testers).
+EXT_GROUP=Public
 TEAM=V79UBK43S9
 LOCALE=en-US
 BUNDLE=com.devxpro.familyhub
@@ -79,7 +86,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --notes) NOTES="$2"; shift 2 ;;
     --dry-run) DRY_RUN=yes; shift ;;
-    *) echo "usage: $0 [--notes TEXT] [--dry-run]" >&2; exit 2 ;;
+    --internal-only) EXT_GROUP=""; shift ;;
+    *) echo "usage: $0 [--notes TEXT] [--dry-run] [--internal-only]" >&2; exit 2 ;;
   esac
 done
 
@@ -422,5 +430,19 @@ case "$INTERNAL" in
   IN_BETA_TESTING|READY_FOR_BETA_TESTING) ;;
   *) die "build $BUILD_RES: internal TestFlight state is \"$INTERNAL\"" ;;
 esac
+
+# --- 8. external group, Beta App Review ---------------------------------------------------------------------------
+EXTERNAL="skipped (--internal-only)"
+if [ -n "$EXT_GROUP" ]; then
+  step "TestFlight group $EXT_GROUP (external): Beta App Review"
+  asc builds add-groups --build-id "$BUILD_RES" --group "$EXT_GROUP" --submit --confirm --output json > "$WORK/external.json" \
+    || die "adding to $EXT_GROUP and submitting for Beta App Review failed, see $WORK/external.json (the build is in $TF_GROUP)"
+  EXTERNAL=$(asc builds list --app "$APP_ID" --version "$VERSION" --build-number "$BUILD" --include buildBetaDetail --output json \
+    | jq -r '.included[]? | select(.type == "buildBetaDetails") | .attributes.externalBuildState')
+  case "$EXTERNAL" in
+    WAITING_FOR_BETA_REVIEW|IN_BETA_REVIEW|BETA_APPROVED|IN_BETA_TESTING) ;;
+    *) die "build $BUILD_RES: external TestFlight state is \"$EXTERNAL\" after the submission (the build is in $TF_GROUP)" ;;
+  esac
+fi
 echo
-echo "DONE: $VERSION ($BUILD), build $BUILD_RES, $STATE, in group $TF_GROUP, internal TestFlight $INTERNAL. No testers were added."
+echo "DONE: $VERSION ($BUILD), build $BUILD_RES, $STATE, in group $TF_GROUP, internal TestFlight $INTERNAL, external $EXTERNAL${EXT_GROUP:+ (group $EXT_GROUP)}. No testers were added."

@@ -421,7 +421,8 @@ zh-Hant.
 
 ```sh
 scripts/testflight.sh --dry-run                     # build, sign and check an .ipa; nothing is uploaded
-scripts/testflight.sh --notes "What to test"        # the same, then upload to the internal TestFlight group
+scripts/testflight.sh --notes "What to test"        # the same, then upload: the internal group Owner, then the
+                                                    # external group Public (Beta App Review); --internal-only skips it
 ```
 
 - Signing is manual for the archive: the Apple Distribution identity of team V79UBK43S9 in the login keychain and
@@ -444,7 +445,13 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload to t
   groups, the shared group only, the app's version and build. The iPhone's extension has no app groups either.
 - `APP_ID` (the App Store Connect app) and `TF_GROUP`/`TF_GROUP_ID` (the internal TestFlight group) are set at the
   top of the script. While they are empty, only `--dry-run` works (the build number then comes from `project.yml`),
-  and a real run stops with "NEEDS A HUMAN". External testing is not in the script yet.
+  and a real run stops with "NEEDS A HUMAN".
+- Every build also goes to the external group `EXT_GROUP` (`Public`, the public link
+  https://testflight.apple.com/join/fbMzXFw8, at most 100 testers) and is submitted for Beta App Review; the first
+  build of a version waits for Apple, later ones usually pass at once. `--internal-only` skips it. The testers'
+  description and the review notes and contacts live in App Store Connect (`asc testflight app-localizations`,
+  `asc testflight review view/edit`): no demo account, the notes say the app is a client for a self-hosted hub that
+  shows its welcome screen without one.
 - The script never changes the bundle ids' capabilities: Apple takes every change as a change of the bundle id and
   invalidates all of its profiles. Push and time-sensitive notifications are switched on in the portal, for the app and
   for the watch app. The watch's extension's bundle id is registered by the script when missing.
