@@ -81,6 +81,26 @@ extension FakeHub {
     @discardableResult
     public func askConfirm(_ kind: FakeConfirmKind, moduleID: String = "school", person: String? = nil,
                            lifetime: TimeInterval = 120) -> String? {
+        ask(.kind(kind), moduleID: moduleID, person: person, lifetime: lifetime)
+    }
+
+    /// The fake module asks to log in with a login it saved through its form sealed to the device (row `row` of its
+    /// "Logins"): the bundle exactly as the phone sent it, for the receiver, with `expect` on the saved site. Only the
+    /// iPhone whose key the bundle is sealed to gets it; nil when that one cannot confirm (or no such login).
+    @discardableResult
+    public func askConfirm(savedLogin row: String, moduleID: String = "school", person: String? = nil,
+                           lifetime: TimeInterval = 120) -> String? {
+        guard let pid = person ?? db.viewer, let saved = db.push.logins["\(pid) \(row)"] else { return nil }
+        return ask(.saved(saved), moduleID: moduleID, person: pid, lifetime: lifetime)
+    }
+
+    /// What the fake module asks: a made-up bundle of its own kind, or a saved login's.
+    private enum Ask {
+        case kind(FakeConfirmKind)
+        case saved(MSavedLogin)
+    }
+
+    private func ask(_ what: Ask, moduleID: String, person: String?, lifetime: TimeInterval) -> String? {
         guard !conditions.pushOff, conditions.confirm, let pid = person ?? db.viewer,
               let p = db.people.first(where: { $0.id == pid }),
               let m = visible(to: p.account).first(where: { $0.id == moduleID })
@@ -93,6 +113,26 @@ extension FakeHub {
         let expires = t0.addingTimeInterval(lifetime)
         let code = String(format: "%04d", 1000 + (n * 7919) % 9000)
         var item: ConfirmItem
+        let kind: FakeConfirmKind
+        switch what {
+        case .kind(let k):
+            kind = k
+        case .saved(let saved):
+            guard let kid = DeviceBundle.kid(of: saved.bundle),
+                  let device = targets.first(where: { $0.keys.map { ConfirmFormat.kid($0.agree) } == kid })
+            else { return nil }
+            targets = [device]
+            var bundle = ConfirmBundleRef(form: FakeData.deviceForm, value: saved.bundle)
+            bundle.expect = ["site": saved.site]
+            bundle.receiver = makeReceiverKey(module: moduleID, nonce: "c_\(n)", now: t0)
+            bundle.context = "{\"v\":1,\"req\":\"c_\(n)\",\"exp\":\(Int64(expires.timeIntervalSince1970))}"
+            let host = URL(string: saved.site)?.host() ?? saved.site
+            item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid, title: "Log in to \(host)?",
+                               lines: ["Site: \(saved.site)", "Receiver: \(db.push.receiver.name)"], code: code,
+                               requires: ConfirmRequires.device, createdAt: created,
+                               expiresAt: Self.rfc3339(expires), bundle: bundle)
+            return deliver(item, to: targets, person: pid, module: m, expires: expires, t0: t0)
+        }
         switch kind {
         case .plain:
             item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid, title: "Send the message?",
@@ -125,7 +165,15 @@ extension FakeHub {
                                    expiresAt: Self.rfc3339(expires), bundle: bundle)
             }
         }
+        return deliver(item, to: targets, person: pid, module: m, expires: expires, t0: t0)
+    }
+
+    /// The hub takes the module's item: a confirmation with a capability per target device and a time-sensitive push
+    /// to each. Nil without a target (`no_devices`).
+    private func deliver(_ item: ConfirmItem, to targets: [MDevice], person pid: String, module m: MModule,
+                         expires: Date, t0: Date) -> String? {
         guard !targets.isEmpty else { return nil }
+        let moduleID = m.id
         var c = MConfirm(id: newID("ntf"), person: pid, module: moduleID, moduleName: m.manifest.name, item: item,
                          caps: [:], expires: expires)
         for d in targets {

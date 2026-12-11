@@ -110,9 +110,16 @@ struct FormModelsTests {
         }
         let form = ModuleForm(id: "f", title: LocalizedText(["en": "F"]), fields: [
             FormField(key: "a", label: LocalizedText(["en": "A"]), type: .text),
-            FormField(key: "b", label: LocalizedText(["en": "B"]), type: .sealed, seal: "device"),
+            FormField(key: "b", label: LocalizedText(["en": "B"]), type: .sealed, seal: "elsewhere"),
         ])
         #expect(!form.isDrawable)
+        var device = form
+        device.fields = form.fields.map { f in
+            var f = f
+            if f.seal != nil { f.seal = "device" }
+            return f
+        }
+        #expect(device.isDrawable, "a form draws a field sealed to the device (DeviceFormTests)")
 
         // A setup step follows the same rule, and a setup field of an unknown type no longer breaks the whole state.
         let state = try HubJSON.decoder().decode(SetupState.self, from: Data("""
