@@ -50,7 +50,9 @@ final class ConfirmSheetModel: Identifiable {
         case problem(Problem)
     }
 
-    /// One shown value: the field's key (a form's own label once forms come with the module's labels) and its value.
+    /// One shown value: the field's key and its value. The key stands in for the form field's label: a confirmation
+    /// names only the bundle's form id, and the form's labels come only from the form route, which needs the action
+    /// that opened the form and asks the module.
     struct Shown: Identifiable, Equatable {
         let key: String
         let value: String
