@@ -75,7 +75,7 @@ func TestMigrationsAndIndexes(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"accounts", "people", "passkeys", "sessions", "invites", "oauth_clients",
 		"oauth_codes", "oauth_grants", "oauth_tokens", "modules", "account_modules", "person_erases", "module_alerts",
-		"hub_settings", "person_setups", "notify_devices", "notify_switches", "notify_items", "audit",
+		"hub_settings", "person_setups", "tab_pins", "notify_devices", "notify_switches", "notify_items", "audit",
 		"schema_migrations"}, names, "no legacy_keys in a new database")
 	specs, err := db.Collection("person_setups").Indexes().ListSpecifications(ctx)
 	require.NoError(t, err)
@@ -667,4 +667,50 @@ func TestPersonSetups(t *testing.T) {
 	has, err = s.PersonSetups().Has(ctx, other.ID, "notes", p3.ID)
 	require.NoError(t, err)
 	assert.True(t, has, "another account's stays")
+}
+
+// TestTabPins: a person's pinned tabs, by (account, person, module); only pinned ones are stored; deleting a person or
+// an account takes theirs along; DeleteModule drops a module's.
+func TestTabPins(t *testing.T) {
+	s := newStore(t)
+	acc, other := seedAccount(t, s, "A"), seedAccount(t, s, "B")
+	p1, p2 := seedPerson(t, s, acc.ID, "One", false), seedPerson(t, s, acc.ID, "Two", false)
+	p3 := seedPerson(t, s, other.ID, "Three", false)
+	pins := s.TabPins()
+	set := func(a core.AccountID, p core.PersonID, m core.ModuleID, on bool) {
+		require.NoError(t, pins.Set(ctx, a, p, m, on))
+	}
+	pinned := func(a core.AccountID, p core.PersonID) []core.ModuleID {
+		got, err := pins.Pinned(ctx, a, p)
+		require.NoError(t, err)
+		return got
+	}
+	assert.Empty(t, pinned(acc.ID, p1.ID), "never set is off")
+
+	set(acc.ID, p1.ID, "photos", true)
+	set(acc.ID, p1.ID, "notes", true)
+	set(acc.ID, p1.ID, "notes", true) // again: still one
+	set(acc.ID, p2.ID, "notes", true)
+	set(other.ID, p3.ID, "notes", true)
+	assert.Equal(t, []core.ModuleID{"notes", "photos"}, pinned(acc.ID, p1.ID))
+	assert.Equal(t, []core.ModuleID{"notes"}, pinned(acc.ID, p2.ID), "a pin is the person's own")
+
+	set(acc.ID, p1.ID, "photos", false)
+	set(acc.ID, p1.ID, "photos", false) // off again: no error
+	assert.Equal(t, []core.ModuleID{"notes"}, pinned(acc.ID, p1.ID))
+
+	require.NoError(t, pins.DeleteModule(ctx, "notes"))
+	assert.Empty(t, pinned(acc.ID, p1.ID))
+	assert.Empty(t, pinned(other.ID, p3.ID))
+
+	set(acc.ID, p1.ID, "notes", true)
+	set(acc.ID, p2.ID, "notes", true)
+	set(other.ID, p3.ID, "notes", true)
+	require.NoError(t, s.People().Delete(ctx, p2.ID))
+	assert.Empty(t, pinned(acc.ID, p2.ID), "gone with the person")
+	assert.Equal(t, []core.ModuleID{"notes"}, pinned(acc.ID, p1.ID), "the other person's stay")
+
+	require.NoError(t, s.Accounts().Delete(ctx, acc.ID))
+	assert.Empty(t, pinned(acc.ID, p1.ID), "gone with the account")
+	assert.Equal(t, []core.ModuleID{"notes"}, pinned(other.ID, p3.ID), "another account's stays")
 }

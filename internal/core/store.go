@@ -18,6 +18,7 @@ type Store interface {
 	ModuleAlerts() ModuleAlertStore
 	Settings() SettingsStore
 	PersonSetups() PersonSetupStore
+	TabPins() TabPinStore
 }
 
 // The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
@@ -78,6 +79,18 @@ type PersonSetupStore interface {
 	// Delete removes the record of (account, module, person); a missing one is not an error.
 	Delete(ctx context.Context, a AccountID, m ModuleID, p PersonID) error
 	// DeleteModule removes every record of module m.
+	DeleteModule(ctx context.Context, m ModuleID) error
+}
+
+// TabPinStore keeps which module tabs each person has pinned to their tab bar (docs/DESIGN.md, "Tab pins"). A pin
+// never set is off; only pinned tabs are stored. Deleting an account deletes its pins, deleting a person
+// (People().Delete) theirs; the caller deletes a module's pins when the module is removed (DeleteModule).
+type TabPinStore interface {
+	// Pinned returns the modules person p of account a has pinned, sorted.
+	Pinned(ctx context.Context, a AccountID, p PersonID) ([]ModuleID, error)
+	// Set pins or unpins module m for person p of account a; unpinning a tab that is not pinned is not an error.
+	Set(ctx context.Context, a AccountID, p PersonID, m ModuleID, pinned bool) error
+	// DeleteModule removes every pin of module m.
 	DeleteModule(ctx context.Context, m ModuleID) error
 }
 

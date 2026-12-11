@@ -38,6 +38,7 @@ const (
 	colModuleAlerts   = "module_alerts"
 	colHubSettings    = "hub_settings"
 	colPersonSetups   = "person_setups"
+	colTabPins        = "tab_pins"
 	// colNotifyDevices, colNotifySwitches and colNotifyItems are in notify.go.
 )
 
@@ -71,6 +72,9 @@ func (s *Store) ModuleAlerts() core.ModuleAlertStore { return moduleAlertStore{s
 
 // PersonSetups returns the records of who is connected to a person-scoped module.
 func (s *Store) PersonSetups() core.PersonSetupStore { return personSetupStore{s} }
+
+// TabPins returns the people's pinned module tabs.
+func (s *Store) TabPins() core.TabPinStore { return tabPinStore{s} }
 
 // Settings returns the hub's own settings.
 func (s *Store) Settings() core.SettingsStore { return settingsStore{s} }

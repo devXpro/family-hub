@@ -125,11 +125,15 @@ func TestWipeOfKeptData(t *testing.T) {
 	assert.Contains(t, e.dep.Calls(), "Remove school wipe")
 	_, err = e.st.Modules().GetAccountModule(t.Context(), friends.ID, "school")
 	require.NoError(t, err, "the rows wait for the job")
+	require.NoError(t, e.st.TabPins().Set(t.Context(), friends.ID, owner.ID, "school", true))
 
 	e.dep.Finish(j.ID, deployapi.JobSucceeded)
 	waitJob(t, ended)
 	_, err = e.st.Modules().GetAccountModule(t.Context(), friends.ID, "school")
 	require.ErrorIs(t, err, core.ErrNotFound)
+	pinned, err := e.st.TabPins().Pinned(t.Context(), friends.ID, owner.ID)
+	require.NoError(t, err)
+	assert.Empty(t, pinned, "the pins of a wiped module go with its switch rows")
 	w = e.do(http.MethodGet, "/api/admin/modules/kept", nil, rootTok)
 	assert.Equal(t, "[]", strings.TrimSpace(w.Body.String()))
 	var removes, dones int
