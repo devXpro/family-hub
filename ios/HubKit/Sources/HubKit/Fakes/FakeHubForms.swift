@@ -41,6 +41,12 @@ extension FakeHub {
         db.push.extraFormFields["\(module) \(form)", default: []].append(field)
     }
 
+    /// Adds a field to the setup of a module's manifest (a long setup form for layout checks).
+    public func addSetupField(_ field: ManifestSetupField, module: String) {
+        guard let i = db.modules.firstIndex(where: { $0.id == module }) else { return }
+        db.modules[i].manifest.setup.append(field)
+    }
+
     // MARK: The routes
 
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws

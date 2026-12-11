@@ -68,6 +68,12 @@ step with a field `type` or a `seal` the app does not know says "Update the app"
 DEBUG: `-fakeTabForm school:portal_login` opens that document action's form on FakeHub's sample tab, whose
 "Add a note" and "Portal login" forms are the samples.
 
+**Keyboard-safe sheets.** The setup sheet and a module's form sheet put their submit button under the list, not over
+it (`keyboardSafeBottomBar`: with the keyboard up, a bottom inset left a short list running under the button and
+a long one with its focused field out of sight), and scroll the focused field into view when focus moves and when
+the keyboard changes size (`scrollsFocusIntoView`). `KeyboardSafeFormUITests` checks it on FakeHub with
+`-fakeLongForms YES` (six more text fields on the school module's setup and "Portal login" form).
+
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
 (`ActiveHub.moduleTabs`), while `ActiveHub.moduleScreens` lists every module with a tab. An older hub has no pins and
@@ -177,7 +183,8 @@ permission screen; `-screen family -familyScreen notify` opens «Уведомл�
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
 `-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
 written to that file: the UI tests' record of what was sent), `-fakeTabForm <module>:<action>` (opens a document
-action's form), `-appearance light|dark`. Add
+action's form), `-fakeLongForms YES` (six more text fields on the school module's setup and its "Portal login" form, for
+keyboard layout checks), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 

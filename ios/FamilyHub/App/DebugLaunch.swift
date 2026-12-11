@@ -36,6 +36,8 @@ import UserNotifications
 ///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens the form of that document action
 ///   (for example `school:portal_login`), as a tap on its header button would.
+/// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
+///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -138,6 +140,7 @@ enum DebugLaunch {
             if arg("fakeSaved") == "signed-out" { await hub.forgetSession() }
             if arg("fakeSaved") == "signed-out-second", hubs.count > 1 { await hubs[1].forgetSession() }
             await setState(hub)
+            if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -217,6 +220,16 @@ enum DebugLaunch {
             try? await Task.sleep(for: .seconds(heal))
             await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins))
             model.env.network.set(online: true)
+        }
+    }
+
+    /// `-fakeLongForms`: six more text fields on the school module's setup and "Portal login" form.
+    @MainActor private static func addLongForms(_ hub: FakeHub) async {
+        for n in 1...6 {
+            let label = LocalizedText(["en": "Extra \(n)"])
+            await hub.addSetupField(ManifestSetupField(key: "extra\(n)", label: label, type: .text), module: "school")
+            await hub.addFormField(FormField(key: "extra\(n)", label: label, type: .text), module: "school",
+                                   form: "portal_login")
         }
     }
 
