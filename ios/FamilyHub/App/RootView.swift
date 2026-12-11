@@ -29,6 +29,11 @@ struct RootView: View {
         } message: { link in
             Text(plain: L.Tabs.linkMessage(link.host))
         }
+        // A confirmation's sheet, over whatever shows (ConfirmCenter): from a tapped push or the pending banner.
+        .sheet(item: Binding(get: { model.push.confirms.sheet },
+                             set: { if $0 == nil { model.push.confirms.close() } })) { sheet in
+            ConfirmSheet(model: sheet) { model.push.confirms.close() }
+        }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
                 .environment(model)

@@ -14,6 +14,8 @@ struct ShellView: View {
     var body: some View {
         let problem = hub.connection.problem
         tabs
+            // Confirmations waiting for this person on the hub (a hub whose discovery says `confirm`).
+            .safeAreaInset(edge: .top, spacing: 0) { ConfirmBanner() }
             .connectionAccessory(problem, isRetrying: hub.connection.isRetrying) { hub.connection.retryNow() }
             // G2: nothing takes taps while the iPhone has no network. G3 leaves the content alone: the next call may
             // work, and the banner offers «Повторить».

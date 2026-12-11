@@ -56,7 +56,11 @@ extension AppEnvironment {
             biometry: biometry,
             push: PushParts(system: pushSystem ?? FakePushSystem(), store: InMemoryPushKeyStore(),
                             publicAPI: FakePublicAPI(hubs: hubs), speaker: FakeSpeaker(), environment: .sandbox,
-                            defaults: defaults, openURL: { _ in }),
+                            defaults: defaults, openURL: { _ in },
+                            // Software keys behind a Face ID that always says yes, nothing in the Keychain.
+                            keyring: DeviceKeyring(store: InMemoryDeviceKeyStore(),
+                                                   provider: SoftwareDeviceKeyProvider(verifier: ApprovingVerifier())),
+                            pins: InMemoryReceiverPinStore()),
             snapshots: snapshots)
     }
 }
@@ -167,6 +171,14 @@ struct FakePublicAPI: PushPublicAPI {
     func answer(_ call: PushCall) async throws { try await hub(call.origin).answer(call) }
 
     func decline(_ call: PushCall) async throws { try await hub(call.origin).decline(call) }
+
+    func confirmation(_ ref: PushConfirmRef) async throws -> ConfirmDocument {
+        try await hub(ref.origin).confirmation(ref)
+    }
+
+    func answerConfirmation(_ ref: PushConfirmRef, _ body: ConfirmAnswerBody) async throws {
+        try await hub(ref.origin).answerConfirmation(ref, body)
+    }
 }
 
 /// The hub's page in the sheet, played by FakeHub: by default the person approves at once (the grant is issued on the

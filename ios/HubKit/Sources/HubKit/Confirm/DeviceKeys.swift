@@ -124,7 +124,9 @@ public protocol DeviceKeyProvider: Sendable {
     func unlock(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> UnlockedDeviceKeys
 }
 
-/// The Secure Enclave's keys, Face ID with the current set of faces before each use.
+#if !os(watchOS)
+/// The Secure Enclave's keys, Face ID with the current set of faces before each use. Not on the watch, which never
+/// confirms.
 public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
     public init() {}
 
@@ -195,6 +197,8 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
             open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
     }
 }
+
+#endif
 
 #if DEBUG
 /// Software keys for the simulator and the tests, which have no Secure Enclave. Compiled only into DEBUG builds, so
@@ -395,6 +399,7 @@ public struct DeviceKeyring: Sendable {
 
 /// The one place that picks the provider: the Secure Enclave everywhere, except a DEBUG build on a simulator (which
 /// has no Secure Enclave), where software keys stand in. A release build has no software provider at all.
+#if !os(watchOS)
 public enum DeviceKeyProviders {
     /// - Parameter verifier: the gate of the simulator's software keys (ignored on a device).
     public static func platform(verifier: any UserVerifier) -> any DeviceKeyProvider {
@@ -405,3 +410,4 @@ public enum DeviceKeyProviders {
         #endif
     }
 }
+#endif

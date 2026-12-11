@@ -60,6 +60,11 @@ struct NotifySettingsView: View {
         }
         services
         devices
+        if hub.document?.confirm == true {
+            ConfirmSettingsSection(hub: hub, registered: !model.offersThisPhone && model.thisDeviceID != nil,
+                                   reload: { await model.load() },
+                                   hubFingerprint: model.devices.first { model.isThisDevice($0) }?.keys?.sign)
+        }
     }
 
     // MARK: Services

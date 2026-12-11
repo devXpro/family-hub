@@ -1,3 +1,4 @@
+import CryptoKit
 import HubKit
 import SwiftUI
 import UserNotifications
@@ -75,6 +76,9 @@ enum DebugLaunch {
         }
     }
 
+    /// `-fakeConfirm` or `-fakeConfirmKeys`: the fake hub takes device keys and sends confirmations.
+    private static var confirms: Bool { arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" }
+
     /// The fake hubs of this launch, made once.
     @MainActor private static var hubs: [FakeHub] = []
 
@@ -85,7 +89,8 @@ enum DebugLaunch {
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
         guard let origin else { return nil }
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
-        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins), stepUpFresh: true, origin: origin,
+        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins, confirm: confirms), stepUpFresh: true,
+                        origin: origin,
                         latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
@@ -142,6 +147,7 @@ enum DebugLaunch {
         breakLater(hub, model)
         logTabActions(hub)
         if arg("fakePush") == "demo" { await pushDemo(hub, model) }
+        if confirms { await confirmDemo(hub, model) }
         switch arg("screen") {
         case "scan": model.currentOnboarding?.showsScanner = true
         case "address":
@@ -179,6 +185,45 @@ enum DebugLaunch {
         }
     }
 
+    /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
+    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|changed|banner` does that too,
+    /// then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner instead;
+    /// `changed`: the receiver was trusted before with another key).
+    @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
+        var active: ActiveHub?
+        for _ in 0..<200 {
+            if let a = model.active, a.state == .ready, a.me != nil, model.push.confirms.entry(for: a) != nil {
+                active = a
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        await model.push.registrar.idle()
+        guard let active, let target = model.push.target(active) else { return }
+        try? await model.push.confirms.enable(active, registrar: model.push.registrar, target: target)
+        guard let name = arg("fakeConfirm") else { return }
+        if name == "changed" {
+            let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
+            try? model.push.parts.pins.save(ReceiverPin(origin: hub.origin, module: "school", receiver: "rcv_mac_1",
+                                                        identity: ConfirmFormat.encode(stranger), name: "Mac (Paseo)",
+                                                        pinnedAt: Date(timeIntervalSinceNow: -86400 * 3)))
+        }
+        let kind: FakeHub.FakeConfirmKind = switch name {
+        case "show": .show
+        case "plain", "banner": .plain
+        case "mismatch": .mismatch
+        default: .login
+        }
+        guard await hub.askConfirm(kind) != nil else { return }
+        guard name != "banner",
+              let push = await hub.sentPushes().last(where: { $0.payload.kind == .confirm })
+        else {
+            await model.push.confirms.refreshPending(active)
+            return
+        }
+        await model.push.openNotification(push.dictionary)
+    }
+
     /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, kept written to
     /// that file (the UI tests read it from the simulator's file system).
     @MainActor private static func logTabActions(_ hub: FakeHub) {
@@ -203,20 +248,20 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins)
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms)
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins))
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms))
             model.env.network.set(online: true)
         }
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins)
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: confirms)
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true
