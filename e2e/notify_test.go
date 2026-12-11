@@ -225,7 +225,7 @@ func TestEndToEndNotify(t *testing.T) {
 	h.secret(reg.Secret)
 	code, raw = phone.do(http.MethodGet, "/api/me/notify", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	assert.Contains(t, string(raw), `"id":"ring","name":"Ring","kinds":["alert","call"],"alert":true,"call":true`)
+	assert.Contains(t, string(raw), `"id":"ring","name":"Ring","kinds":["alert","call","confirm"],"alert":true,"call":true,"confirm":true`)
 	// The app's own session reads and writes the tab pins too; the ring module has no tab, so there is nothing to pin.
 	code, raw = phone.do(http.MethodGet, "/api/me/tabs", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)

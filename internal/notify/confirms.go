@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	gk "github.com/devXpro/mcp-gatekeeper/core"
 	"github.com/devXpro/mcp-gatekeeper/people/actorname"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -142,6 +144,12 @@ func (s *Service) admitConfirm(ctx context.Context, it *Item, now time.Time) (do
 		sum := sha256.Sum256([]byte(s.capFor(it.ID, targets[i].Device)))
 		targets[i].CapHash = sum[:]
 	}
+	// Only the first few confirmations of an hour break through Focus (it.Urgent, the push's time-sensitive level); the
+	// rest are ordinary pushes, and a muted module's push none.
+	if slices.ContainsFunc(targets, func(t Target) bool { return t.Status == TargetPending }) {
+		key := "c|" + string(it.Account) + "|" + string(it.Person) + "|" + string(it.Module)
+		it.Urgent, _ = s.urgent.allow(now, []string{key}, []int{contract.ConfirmUrgentPerHour})
+	}
 	it.Targets, it.Confirm.Admitted = targets, true
 	if err := s.Store.UpdateItem(ctx, *it); err != nil {
 		if errors.Is(err, core.ErrConflict) {
@@ -181,12 +189,18 @@ func (s *Service) confirmLimits(ctx context.Context, it Item, now time.Time) (*R
 }
 
 // confirmTargets are the devices of the person of confirmation it that can confirm it (canConfirm) and whose passkey
-// is alive: pushed to when they take alerts, quiet otherwise (they answer from the app's list).
+// is alive: pushed to when they take alerts and the person has not muted the module's confirmations (Switch.Confirm),
+// quiet otherwise (they answer from the app's list).
 func (s *Service) confirmTargets(ctx context.Context, it Item) ([]Target, error) {
 	devices, err := s.Store.ListDevices(ctx, it.Person)
 	if err != nil {
 		return nil, err
 	}
+	sw, err := s.switchOf(ctx, it.Account, it.Person, it.Module)
+	if err != nil {
+		return nil, err
+	}
+	muted := !switchOn(sw, contract.NotifyConfirm)
 	var out []Target
 	for _, d := range devices {
 		if !canConfirm(d, it) {
@@ -200,7 +214,7 @@ func (s *Service) confirmTargets(ctx context.Context, it Item) ([]Target, error)
 			continue
 		}
 		status := TargetPending
-		if d.AlertToken == "" {
+		if d.AlertToken == "" || muted {
 			status = TargetQuiet
 		}
 		out = append(out, Target{Device: d.ID, Name: d.Name, Status: status})
@@ -387,12 +401,24 @@ func (s *Service) confirmDocOf(ctx context.Context, it Item) confirmDoc {
 		ModuleName: s.moduleName(ctx, it.Module), Item: &item}
 }
 
-// moduleName is the hub's name of module m, else its id.
+// moduleName is how the hub names module m on a confirmation (its "module_name"): its display name, cleaned as an
+// alert's text is (no control or format characters, no line breaks), then its id, which the registry gives to one
+// module only: "Vault · vault". A module chooses its own name, even another module's, but never its id, and the id
+// comes last, so one module cannot pass for another. Without a name it is the id alone.
 func (s *Service) moduleName(ctx context.Context, m core.ModuleID) string {
-	if mod, _, err := s.Registry.Get(ctx, m); err == nil && mod.Name != "" {
-		return mod.Name
+	if mod, _, err := s.Registry.Get(ctx, m); err == nil {
+		return moduleLabel(mod.Name, m)
 	}
 	return string(m)
+}
+
+// moduleLabel is the label of module m named name: the cleaned name, " · ", the id.
+func moduleLabel(name string, m core.ModuleID) string {
+	name = strings.Join(strings.Fields(cleanText(name, false)), " ")
+	if name == "" {
+		return string(m)
+	}
+	return name + " · " + string(m)
 }
 
 // getConfirm is GET …/confirms/{confirm}?cap=: the confirmation's document for any of its capabilities.
@@ -643,9 +669,37 @@ func (s *Service) getMyConfirm(c *gin.Context) {
 	doc := s.confirmDocOf(c.Request.Context(), it)
 	if dev := c.Query("device"); doc.State == confirmOpen && dev != "" &&
 		slices.ContainsFunc(it.Targets, func(t Target) bool { return t.Device == dev && len(t.CapHash) > 0 }) {
-		doc.Cap = s.capFor(it.ID, dev)
+		ok, err := s.sessionHoldsDevice(c.Request.Context(), viewer(c), dev)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		if ok {
+			doc.Cap = s.capFor(it.ID, dev)
+		}
 	}
 	c.JSON(http.StatusOK, doc)
+}
+
+// sessionHoldsDevice reports whether the viewer's session is the app of device dev: an app session (never a browser's)
+// of the person's own device that sessionOwns. A capability is a device's own power: answering as the phone, even
+// unsigned, reaches the module as "from the phone".
+func (s *Service) sessionHoldsDevice(ctx context.Context, v core.Viewer, dev string) (bool, error) {
+	if v.Session.Kind != gk.SessionApp {
+		return false, nil
+	}
+	d, err := s.Store.GetDevice(ctx, dev)
+	if errors.Is(err, core.ErrNotFound) || err == nil && (d.Person != v.Person.ID || d.Account != v.Account.ID) {
+		return false, nil
+	}
+	return err == nil && s.sessionOwns(v, d), err
+}
+
+// sessionOwns reports whether the viewer's session is device d's own: it signed in with the passkey d registered with.
+// A device that remembers no passkey (registered by a session that did not say) cannot tell, and every app session of
+// its person counts as its own.
+func (s *Service) sessionOwns(v core.Viewer, d Device) bool {
+	return len(d.CredentialID) == 0 || bytes.Equal(d.CredentialID, s.Credential(v))
 }
 
 // decideOnWeb is POST /api/me/confirms/{confirm} {"decision": "approved"|"denied"}: any session of the person denies;

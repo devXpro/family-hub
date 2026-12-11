@@ -151,7 +151,15 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, errEnvUnsupported(d.Env, s.servedEnvs()))
 		return
 	}
-	if cred := s.Credential(v); len(cred) > 0 {
+	// An entry is its own passkey's: another app session of the person (an old phone) neither replaces its keys nor
+	// takes its passkey over, unless the person steps up with a fresh passkey just now.
+	owns := created || s.sessionOwns(v, d)
+	fresh := now.Before(v.Session.StepUpUntil)
+	if keysSet && !owns && !fresh {
+		s.fail(c, errStepUpRequired)
+		return
+	}
+	if cred := s.Credential(v); len(cred) > 0 && (owns || fresh) {
 		d.CredentialID = cred
 	}
 	d.LastUsedAt = now

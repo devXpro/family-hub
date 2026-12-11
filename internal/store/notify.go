@@ -268,6 +268,7 @@ type notifySwitchDoc struct {
 	Module  string `bson:"module_id"`
 	Alert   *bool  `bson:"alert,omitempty"`
 	Call    *bool  `bson:"call,omitempty"`
+	Confirm *bool  `bson:"confirm,omitempty"`
 }
 
 func (n notifyStore) ListSwitches(ctx context.Context, a core.AccountID, p core.PersonID) ([]notify.Switch, error) {
@@ -279,7 +280,7 @@ func (n notifyStore) ListSwitches(ctx context.Context, a core.AccountID, p core.
 	out := make([]notify.Switch, len(docs))
 	for i, d := range docs {
 		out[i] = notify.Switch{Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
-			Module: core.ModuleID(d.Module), Alert: d.Alert, Call: d.Call}
+			Module: core.ModuleID(d.Module), Alert: d.Alert, Call: d.Call, Confirm: d.Confirm}
 	}
 	return out, nil
 }
@@ -287,7 +288,7 @@ func (n notifyStore) ListSwitches(ctx context.Context, a core.AccountID, p core.
 func (n notifyStore) PutSwitch(ctx context.Context, sw notify.Switch) error {
 	id := string(sw.Account) + "|" + string(sw.Person) + "|" + string(sw.Module)
 	return n.s.c(colNotifySwitches).upsert(ctx, id, notifySwitchDoc{ID: id, Account: string(sw.Account),
-		Person: string(sw.Person), Module: string(sw.Module), Alert: sw.Alert, Call: sw.Call})
+		Person: string(sw.Person), Module: string(sw.Module), Alert: sw.Alert, Call: sw.Call, Confirm: sw.Confirm})
 }
 
 type notifyItemDoc struct {

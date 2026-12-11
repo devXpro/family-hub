@@ -322,8 +322,8 @@ func TestConfirmIsDelivered(t *testing.T) {
 	aps, _ := outer["aps"].(map[string]any)
 	assert.Equal(t, "time-sensitive", aps["interruption-level"])
 	assert.Equal(t, Plain{V: 1, Hub: hubURL, Kind: contract.NotifyConfirm, ID: ids[0], Module: "vault",
-		ModuleName: "Vault", Title: oi.Title, Code: "4821", T0: ms(it.TakenAt), Exp: ms(it.ExpiresAt), Cap: p.Cap,
-		API: hubURL + PublicPrefix}, p)
+		ModuleName: "Vault · vault", Title: oi.Title, Code: "4821", T0: ms(it.TakenAt), Exp: ms(it.ExpiresAt),
+		Cap: p.Cap, Urgent: true, API: hubURL + PublicPrefix}, p)
 	assert.Len(t, p.Cap, 43)
 	assert.NotContains(t, string(req.Payload), "Bella")
 
@@ -332,13 +332,13 @@ func TestConfirmIsDelivered(t *testing.T) {
 	it = e.deliver(ids[0])
 	assert.Equal(t, StatePending, it.State)
 	assert.Len(t, e.relay.pushes(), 1)
-	// The urgent budget is not spent.
-	assert.Empty(t, e.svc.urgent.m)
+	// It took one of the module's urgent confirmations of the hour, not an urgent alert's.
+	assert.Len(t, e.svc.urgent.m, 1)
 
-	// The switches list no confirm kind: a module's confirmations cannot be silenced.
+	// The switches list the confirm kind next to alert (and not call, which the module does not declare).
 	a := e.do(aliceApp, http.MethodGet, "/api/me/notify", nil)
 	require.Equal(t, http.StatusOK, a.code)
-	assert.Contains(t, fmt.Sprint(a.body["modules"]), "kinds:[alert]")
+	assert.Contains(t, fmt.Sprint(a.body["modules"]), "kinds:[alert confirm]")
 	a = e.do(aliceApp, http.MethodPut, "/api/me/notify/vault", map[string]any{"call": false})
 	assert.Equal(t, http.StatusBadRequest, a.code)
 
@@ -353,16 +353,239 @@ func TestConfirmIsDelivered(t *testing.T) {
 		got[0].Result)
 }
 
-// TestConfirmOnlyModule: a module that declares only confirm gets no switches at all.
+// TestConfirmOnlyModule: a module that declares only confirm has the confirm switch and no other.
 func TestConfirmOnlyModule(t *testing.T) {
 	e := newConfirmEnv(t)
 	e.reg.put(core.Module{ID: vault, Name: "Vault", State: core.ModuleRunning},
 		contract.Manifest{ID: string(vault), Name: "Vault", Notify: []string{contract.NotifyConfirm}})
-	a := e.do(aliceApp, http.MethodGet, "/api/me/notify", nil)
+	vaultSwitches := func() any {
+		a := e.do(aliceApp, http.MethodGet, "/api/me/notify", nil)
+		require.Equal(t, http.StatusOK, a.code)
+		mods, _ := a.body["modules"].([]any)
+		for _, m := range mods {
+			if m, _ := m.(map[string]any); m["id"] == "vault" {
+				return m
+			}
+		}
+		return nil
+	}
+	assert.Equal(t, map[string]any{"id": "vault", "name": "Vault", "kinds": []any{"confirm"}, "confirm": true},
+		vaultSwitches())
+	assert.Equal(t, http.StatusBadRequest, e.do(aliceApp, http.MethodPut, "/api/me/notify/vault",
+		map[string]any{"alert": false}).code, "the module sends no alerts")
+	assert.Equal(t, http.StatusNoContent, e.do(aliceApp, http.MethodPut, "/api/me/notify/vault",
+		map[string]any{"confirm": false}).code)
+	assert.Equal(t, map[string]any{"id": "vault", "name": "Vault", "kinds": []any{"confirm"}, "confirm": false},
+		vaultSwitches())
+}
+
+// TestConfirmMute (SR1 L5): with the module's confirm switch off, a confirmation still opens and waits in the app's
+// list, but no push is sent and no urgent slot is spent; the switch is the person's own, per module; switched back on,
+// the next one is pushed again.
+func TestConfirmMute(t *testing.T) {
+	e := newConfirmEnv(t)
+	k := newPhone(t, "dAlice-iPhone-000001")
+	e.keyed(k, alice)
+	e.keyed(newPhone(t, "dBella-iPhone-000001"), bella)
+	require.Equal(t, http.StatusNoContent, e.do(aliceApp, http.MethodPut, "/api/me/notify/vault",
+		map[string]any{"confirm": false}).code)
+
+	ids := e.takeVault(e.confirmItem("c1", alice, contract.RequiresDevice), e.confirmItem("c2", bella, contract.RequiresDevice))
+	muted := e.deliver(ids[0])
+	assert.Equal(t, StatePending, muted.State, "open, not denied or refused")
+	require.Len(t, muted.Targets, 1)
+	assert.Equal(t, TargetQuiet, muted.Targets[0].Status)
+	assert.False(t, muted.Urgent)
+	assert.Empty(t, e.svc.urgent.m)
+	// Bella did not mute it.
+	assert.Equal(t, TargetSent, e.deliver(ids[1]).Targets[0].Status)
+	require.Len(t, e.relay.pushes(), 1)
+	_, outer := e.open(e.relay.pushes()[0])
+	assert.Equal(t, "dBella-iPhone-000001", outer["r"])
+
+	// Alice's phone still opens it from the list and can answer it.
+	a := e.do(aliceApp, http.MethodGet, "/api/me/confirms", nil)
+	list, _ := a.body["confirms"].([]any)
+	require.Len(t, list, 1)
+	a = e.do(aliceApp, http.MethodGet, "/api/me/confirms/"+ids[0]+"?device="+k.id, nil)
+	capability, _ := a.body["cap"].(string)
+	require.Len(t, capability, 43)
+
+	require.Equal(t, http.StatusNoContent, e.do(aliceApp, http.MethodPut, "/api/me/notify/vault",
+		map[string]any{"confirm": true}).code)
+	next := e.takeVault(e.confirmItem("c3", alice, contract.RequiresDevice))
+	assert.Equal(t, TargetSent, e.deliver(next[0]).Targets[0].Status)
+	assert.Len(t, e.relay.pushes(), 2)
+}
+
+// TestConfirmUrgentBudget (SR1 L5): only the first contract.ConfirmUrgentPerHour confirmations of a person and module
+// in an hour are time-sensitive; the rest are ordinary pushes, and the hour renews the budget.
+func TestConfirmUrgentBudget(t *testing.T) {
+	e := newConfirmEnv(t)
+	e.keyed(newPhone(t, "dAlice-iPhone-000001"), alice)
+	level := func(id string) string {
+		e.t.Helper()
+		ids := e.takeVault(e.confirmItem(id, alice, contract.RequiresDevice))
+		e.deliver(ids[0])
+		pushes := e.relay.pushes()
+		require.NotEmpty(t, pushes)
+		_, outer := e.open(pushes[len(pushes)-1])
+		level, _ := outer["aps"].(map[string]any)["interruption-level"].(string)
+		a := e.do(aliceApp, http.MethodPost, "/api/me/confirms/"+ids[0], map[string]any{"decision": "denied"})
+		require.Equal(t, http.StatusNoContent, a.code)
+		return level
+	}
+	for i := range contract.ConfirmUrgentPerHour {
+		assert.Equal(t, "time-sensitive", level(fmt.Sprintf("u%d", i)), "confirmation %d", i)
+	}
+	assert.Equal(t, "active", level("u-over"))
+	e.clk.add(urgentWindow)
+	assert.Equal(t, "time-sensitive", level("u-later"))
+}
+
+// TestConfirmModuleLabel (SR1 L3): the name a confirmation carries is the module's cleaned name and, last, its id: a
+// module called "Vault" is "Vault · evil" when its id is evil; control, format and line-break characters are gone.
+func TestConfirmModuleLabel(t *testing.T) {
+	assert.Equal(t, "Vault · evil", moduleLabel("Vault", "evil"))
+	assert.Equal(t, "Vault · vault · evil", moduleLabel("Vault · vault", "evil"), "the id stays last")
+	assert.Equal(t, "Va ult · evil", moduleLabel("Va\u202e\n ult\u200b", "evil"))
+	assert.Equal(t, "evil", moduleLabel(" \u202e ", "evil"), "nothing left of the name")
+
+	e := newConfirmEnv(t)
+	k := newPhone(t, "dAlice-iPhone-000001")
+	e.keyed(k, alice)
+	e.reg.put(core.Module{ID: "evil", Name: "Vault\u202e", State: core.ModuleRunning},
+		contract.Manifest{ID: "evil", Name: "Vault", Notify: []string{contract.NotifyConfirm}})
+	e.reg.enable(accA, "evil", true)
+	ids, err := e.svc.Take(ctx, "evil", []contract.OutboxItem{e.confirmItem("c1", alice, contract.RequiresDevice)})
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	id := e.st.byItemID(t, "evil", "c1").ID
+	e.deliver(id)
+	p, _ := e.open(e.relay.pushes()[0])
+	assert.Equal(t, "Vault · evil", p.ModuleName)
+	a := e.do(aliceApp, http.MethodGet, "/api/me/confirms", nil)
+	list, _ := a.body["confirms"].([]any)
+	require.Len(t, list, 1)
+	assert.Equal(t, "Vault · evil", list[0].(map[string]any)["module_name"])
+	a = e.do(aliceApp, http.MethodGet, "/api/me/confirms/"+id+"?device="+k.id, nil)
+	assert.Equal(t, "Vault · evil", a.body["module_name"])
+}
+
+// TestConfirmLivesWithinTheHubsClock (SR1 L1): a confirmation whose created_at is more than a minute ahead of the
+// hub's clock, or whose expires_at is more than 15 minutes and a minute ahead, is refused invalid at intake; a minute
+// of skew is fine; the strings are not changed.
+func TestConfirmLivesWithinTheHubsClock(t *testing.T) {
+	e := newConfirmEnv(t)
+	e.keyed(newPhone(t, "dAlice-iPhone-000001"), alice)
+	now := e.clk.now()
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	item := func(id string, created, expires time.Duration) contract.OutboxItem {
+		oi := e.confirmItem(id, alice, contract.RequiresDevice)
+		oi.CreatedAt, oi.ExpiresAt = at(created), at(expires)
+		return oi
+	}
+	year := 365 * 24 * time.Hour
+	ids := e.takeVault(
+		item("future", year, year+15*time.Minute),
+		item("late-start", 2*time.Minute, 12*time.Minute),
+		item("skewed", 50*time.Second, 50*time.Second+15*time.Minute),
+		item("fresh", 0, 15*time.Minute),
+		item("past", -20*time.Minute, -10*time.Minute),
+	)
+	assert.Equal(t, "refused/invalid", result(t, e.deliver(ids[0])))
+	assert.Equal(t, "refused/invalid", result(t, e.deliver(ids[1])))
+	assert.Equal(t, StatePending, e.deliver(ids[2]).State, "within the minute of skew")
+	assert.Equal(t, StatePending, e.deliver(ids[3]).State)
+	assert.Equal(t, "expired", result(t, e.deliver(ids[4])), "already over: expired, as before")
+
+	e.clk.add(31 * 24 * time.Hour)
+	a := e.do(aliceApp, http.MethodGet, "/api/me/confirms", nil)
+	list, _ := a.body["confirms"].([]any)
+	assert.Empty(t, list, "nothing stays approvable for months")
+}
+
+// TestConfirmCapabilityIsTheDevicesOwn (SR1 L2): the capability of a phone goes to that phone's app session only: not
+// to a browser session, and not to another app session of the person (another passkey), so neither can answer as the
+// phone; and the unsigned answers they could make are the phone's alone.
+func TestConfirmCapabilityIsTheDevicesOwn(t *testing.T) {
+	e := newConfirmEnv(t)
+	k := newPhone(t, "dAlice-iPhone-000001")
+	e.cred = []byte("cred-iphone")
+	e.hub.passkeys["cred-iphone"] = core.Passkey{PersonID: alice, CredentialID: e.cred}
+	d := e.keyed(k, alice)
+	d.CredentialID = []byte("cred-iphone")
+	require.NoError(t, e.st.PutDevice(ctx, d))
+	ids := e.takeVault(e.confirmItem("c1", alice, contract.RequiresDevice))
+	e.deliver(ids[0])
+	get := func(w who) answer {
+		return e.do(w, http.MethodGet, "/api/me/confirms/"+ids[0]+"?device="+k.id, nil)
+	}
+
+	a := get(aliceApp)
+	capability, _ := a.body["cap"].(string)
+	assert.Len(t, capability, 43, "the phone's own session")
+
+	a = get(aliceBrowser)
 	require.Equal(t, http.StatusOK, a.code)
-	assert.NotContains(t, fmt.Sprint(a.body["modules"]), "vault")
-	assert.Equal(t, http.StatusNotFound, e.do(aliceApp, http.MethodPut, "/api/me/notify/vault",
-		map[string]any{"alert": false}).code)
+	assert.Nil(t, a.body["cap"], "a browser session never gets a phone's capability")
+	assert.Equal(t, "open", a.body["state"], "but sees the confirmation")
+
+	e.cred = []byte("cred-old-phone")
+	a = get(aliceApp)
+	require.Equal(t, http.StatusOK, a.code)
+	assert.Nil(t, a.body["cap"], "nor does another app session of the person")
+
+	// Without it, the unsigned failure a browser could have filed as "from the phone" has no door.
+	forged := e.answerConfirm(ids[0], map[string]any{"cap": strings.Repeat("A", 43), "device": k.id,
+		"decision": "failed", "reason": "receiver_changed", "decided_at": ms(e.clk.now())})
+	assert.Equal(t, http.StatusNotFound, forged.code)
+	assert.Equal(t, StatePending, e.deliver(ids[0]).State)
+
+	// A device that remembers no passkey cannot tell its sessions apart: any app session of its person has it.
+	e.cred = nil
+	d.CredentialID = nil
+	require.NoError(t, e.st.PutDevice(ctx, d))
+	a = get(aliceApp)
+	assert.Len(t, a.body["cap"], 43)
+}
+
+// TestDeviceKeysOnlyFromTheDevicesOwnSession (SR1 L2): another app session of the person (another passkey) cannot
+// replace an entry's keys or take its passkey over, unless it has a fresh step-up; the entry's own session can.
+func TestDeviceKeysOnlyFromTheDevicesOwnSession(t *testing.T) {
+	e := newConfirmEnv(t)
+	k, evil := newPhone(t, "dAlice-iPhone-000001"), newPhone(t, "dAlice-iPhone-000001")
+	e.cred = []byte("cred-iphone")
+	require.Equal(t, http.StatusCreated, e.register(aliceApp, k.id, false).code)
+	put := func(p phone, header ...string) answer {
+		return e.do(aliceApp, http.MethodPut, "/api/me/devices/"+k.id, map[string]any{"keys": p.wire(t, hubURL, k.id)},
+			header...)
+	}
+	require.Equal(t, http.StatusOK, put(k).code, "the entry's own session sets its keys")
+	stored := func() Device {
+		d, err := e.st.GetDevice(ctx, k.id)
+		require.NoError(t, err)
+		return d
+	}
+	assert.Equal(t, k.signPub(), stored().Keys.Sign)
+
+	e.cred = []byte("cred-old-phone")
+	a := put(evil)
+	assert.Equal(t, http.StatusForbidden, a.code, "%v", a.body)
+	assert.Equal(t, "step_up_required", a.body["error"])
+	assert.Equal(t, k.signPub(), stored().Keys.Sign, "the keys stay")
+	// It may still refresh the tokens, but the entry stays its own passkey's.
+	tokens := map[string]any{"alert_token": tokenHex(k.id, "z")}
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+k.id, tokens)
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	assert.Equal(t, []byte("cred-iphone"), stored().CredentialID)
+	assert.Equal(t, http.StatusForbidden, put(evil).code, "so the passkey cannot be taken by a plain put either")
+
+	// With a fresh passkey step-up, the person may take it over.
+	fresh := e.clk.now().Add(time.Minute).Format(time.RFC3339)
+	require.Equal(t, http.StatusOK, put(evil, "X-Test-Step-Up", fresh).code)
+	assert.Equal(t, evil.signPub(), stored().Keys.Sign)
+	assert.Equal(t, []byte("cred-old-phone"), stored().CredentialID)
 }
 
 // TestConfirmBundleGoesToItsPhone: a confirmation of a bundle goes only to the phone whose key agreement key the
@@ -407,7 +630,7 @@ func TestConfirmNoDevices(t *testing.T) {
 	assert.Equal(t, true, list[0].(map[string]any)["web"])
 }
 
-// TestConfirmLimits: 5 open per person and module, then 20 in ten minutes, then refused rate_limited; another person
+// TestConfirmLimits: 5 open per person and module, then 6 in ten minutes, then refused rate_limited; another person
 // and another module have their own.
 func TestConfirmLimits(t *testing.T) {
 	e := newConfirmEnv(t)
@@ -422,28 +645,17 @@ func TestConfirmLimits(t *testing.T) {
 	}
 	assert.Equal(t, "refused/rate_limited", result(t, e.deliver(ids[5])), "a sixth while five are open")
 
-	// Decided ones make room, up to 20 in ten minutes.
-	n := 5
-	for round := 0; n < 20; round++ {
-		for _, id := range ids[:5] {
-			a := e.do(aliceApp, http.MethodPost, "/api/me/confirms/"+id, map[string]any{"decision": "denied"})
-			require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
-		}
-		items = nil
-		for i := range 5 {
-			items = append(items, e.confirmItem(fmt.Sprintf("r%d-%d", round, i), alice, contract.RequiresDevice))
-		}
-		ids = e.takeVault(items...)
-		for _, id := range ids {
-			assert.Equal(t, StatePending, e.deliver(id).State, "confirmation %d", n)
-			n++
-		}
+	// Decided ones make room, up to ConfirmMaxPer10Min in ten minutes.
+	for _, id := range ids[:5] {
+		a := e.do(aliceApp, http.MethodPost, "/api/me/confirms/"+id, map[string]any{"decision": "denied"})
+		require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
 	}
-	for _, id := range ids {
-		e.do(aliceApp, http.MethodPost, "/api/me/confirms/"+id, map[string]any{"decision": "denied"})
-	}
+	require.Equal(t, 6, contract.ConfirmMaxPer10Min)
+	ids = e.takeVault(e.confirmItem("r1", alice, contract.RequiresDevice))
+	assert.Equal(t, StatePending, e.deliver(ids[0]).State, "the sixth in ten minutes")
+	e.do(aliceApp, http.MethodPost, "/api/me/confirms/"+ids[0], map[string]any{"decision": "denied"})
 	ids = e.takeVault(e.confirmItem("x1", alice, contract.RequiresDevice))
-	assert.Equal(t, "refused/rate_limited", result(t, e.deliver(ids[0])), "a 21st in ten minutes")
+	assert.Equal(t, "refused/rate_limited", result(t, e.deliver(ids[0])), "a seventh in ten minutes")
 	e.keyed(newPhone(t, "dBella-iPhone-000001"), bella)
 	ids = e.takeVault(e.confirmItem("x2", bella, contract.RequiresDevice))
 	assert.Equal(t, StatePending, e.deliver(ids[0]).State, "Bella has her own")
@@ -469,7 +681,7 @@ func TestConfirmApproved(t *testing.T) {
 	assert.Equal(t, hubURL, doc["hub"])
 	assert.Equal(t, id, doc["id"])
 	assert.Equal(t, "vault", doc["module"])
-	assert.Equal(t, "Vault", doc["module_name"])
+	assert.Equal(t, "Vault · vault", doc["module_name"])
 	assert.Nil(t, doc["cap"])
 	assert.Equal(t, oi, item, "the module's item exactly")
 	assert.Equal(t, confirm.RequestHash(hubURL, "vault", oi), confirm.RequestHash(hubURL, "vault", item))
@@ -771,10 +983,10 @@ func TestConfirmSessionRoutes(t *testing.T) {
 	b, err := json.Marshal(a.body)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"confirms":[
-		{"id":"`+ids[1]+`","module":"vault","module_name":"Vault","title":"Send the message?",
+		{"id":"`+ids[1]+`","module":"vault","module_name":"Vault · vault","title":"Send the message?",
 		 "lines":["To: Bella","Zoë's agent asked"],"code":"4821","requires":"any",
 		 "created_at":"2026-12-10T09:00:01.000Z","expires_at":"2026-12-10T09:02:01.000Z","web":true},
-		{"id":"`+ids[0]+`","module":"vault","module_name":"Vault","title":"Send the message?",
+		{"id":"`+ids[0]+`","module":"vault","module_name":"Vault · vault","title":"Send the message?",
 		 "lines":["To: Bella","Zoë's agent asked"],"code":"4821","requires":"device",
 		 "created_at":"2026-12-10T09:00:00.000Z","expires_at":"2026-12-10T09:02:00.000Z","web":false,
 		 "receiver":{"name":"Mac (Paseo)","fingerprint":"`+confirm.Fingerprint(confirm.PublicKey(rc.identity))+`"}}]}`,

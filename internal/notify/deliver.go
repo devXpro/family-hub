@@ -124,6 +124,9 @@ func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now ti
 	if !it.Test {
 		if m, _, err := s.Registry.Get(ctx, it.Module); err == nil {
 			moduleName = m.Name
+			if it.Kind == contract.NotifyConfirm {
+				moduleName = moduleLabel(m.Name, it.Module) // a confirmation names its module by id too
+			}
 		}
 	}
 	outcomes := make(map[string]outcome, len(sendable))
@@ -619,8 +622,11 @@ func (s *Service) switchOf(ctx context.Context, a core.AccountID, p core.PersonI
 // switchOn reports whether sw lets kind through: a switch never set is on.
 func switchOn(sw Switch, kind string) bool {
 	v := sw.Alert
-	if kind == contract.NotifyCall {
+	switch kind {
+	case contract.NotifyCall:
 		v = sw.Call
+	case contract.NotifyConfirm:
+		v = sw.Confirm
 	}
 	return v == nil || *v
 }

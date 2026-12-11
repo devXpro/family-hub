@@ -9,7 +9,6 @@ import (
 	"unicode"
 
 	"github.com/devXpro/family-hub/internal/pushrelay"
-	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // Plain is the JSON inside a sealed payload (docs/PUSH.md, "The sealed payload"). Empty fields are left out; the
@@ -136,9 +135,9 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 	return outerPayload(pushType, timeSensitive(p), t.device, s)
 }
 
-// timeSensitive says whether the alert of p breaks through Focus: an urgent alert, and every confirmation, which the
-// urgent budget does not count.
-func timeSensitive(p Plain) bool { return p.Urgent || p.Kind == contract.NotifyConfirm }
+// timeSensitive says whether the alert of p breaks through Focus: an urgent alert, and a confirmation the hub marked
+// urgent (the first contract.ConfirmUrgentPerHour of an hour, per person and module).
+func timeSensitive(p Plain) bool { return p.Urgent }
 
 // outerPayload is the JSON Apple gets: the alert's aps with the app's fallback strings, or a VoIP push's r and s only.
 func outerPayload(pushType string, urgent bool, device, s string) ([]byte, error) {

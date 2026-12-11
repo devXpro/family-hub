@@ -230,6 +230,9 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 			}
 		}
 		reason := refusal(oi, man.Notify)
+		if reason == "" && oi.Kind == contract.NotifyConfirm && confirm.CheckClock(oi, now) != nil {
+			reason = contract.RefusedInvalid // the hub's clock bounds a confirmation's life, not the module's
+		}
 		if reason == "" && !s.Config.On() {
 			reason = contract.RefusedDisabled
 		}

@@ -20,6 +20,8 @@ type moduleSwitches struct {
 	Kinds []string `json:"kinds"`
 	Alert *bool    `json:"alert,omitempty"`
 	Call  *bool    `json:"call,omitempty"`
+	// Confirm is the push of the module's confirmations (Switch.Confirm), present when the module declares confirm.
+	Confirm *bool `json:"confirm,omitempty"`
 }
 
 // notifyModule is a module the viewer sees that declares notify.
@@ -29,7 +31,7 @@ type notifyModule struct {
 }
 
 // seen returns the modules the viewer's account has on and may see (core.ModuleRegistry.Enabled) that declare a kind
-// with a switch (alert, call), by id, with those kinds only: a confirmation has no switch.
+// with a switch (alert, call, confirm), by id, with those kinds only.
 func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, error) {
 	mods, err := s.Registry.List(ctx)
 	if err != nil {
@@ -42,7 +44,7 @@ func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, e
 			continue
 		}
 		kinds := slices.DeleteFunc(slices.Clone(man.Notify), func(k string) bool {
-			return k != contract.NotifyAlert && k != contract.NotifyCall
+			return k != contract.NotifyAlert && k != contract.NotifyCall && k != contract.NotifyConfirm
 		})
 		if len(kinds) == 0 {
 			continue
@@ -91,10 +93,13 @@ func (s *Service) getSwitches(c *gin.Context) {
 		ms := moduleSwitches{ID: string(m.module.ID), Name: m.module.Name, Kinds: m.kinds}
 		for _, k := range m.kinds {
 			on := switchOn(sw, k)
-			if k == contract.NotifyAlert {
+			switch k {
+			case contract.NotifyAlert:
 				ms.Alert = &on
-			} else {
+			case contract.NotifyCall:
 				ms.Call = &on
+			case contract.NotifyConfirm:
+				ms.Confirm = &on
 			}
 		}
 		out = append(out, ms)
@@ -107,12 +112,13 @@ func (s *Service) getSwitches(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"push": s.Config.On(), "modules": out, "devices": devices})
 }
 
-// putSwitch is PUT /api/me/notify/{module} {"alert": bool, "call": bool}: either or both, of the kinds the module
-// declares.
+// putSwitch is PUT /api/me/notify/{module} {"alert": bool, "call": bool, "confirm": bool}: any of them, of the kinds
+// the module declares.
 func (s *Service) putSwitch(c *gin.Context) {
 	var body struct {
-		Alert *bool `json:"alert"`
-		Call  *bool `json:"call"`
+		Alert   *bool `json:"alert"`
+		Call    *bool `json:"call"`
+		Confirm *bool `json:"confirm"`
 	}
 	if err := decodeBody(c, &body, maxBody); err != nil {
 		s.fail(c, err)
@@ -132,11 +138,12 @@ func (s *Service) putSwitch(c *gin.Context) {
 	}
 	kinds := mods[i].kinds
 	switch {
-	case body.Alert == nil && body.Call == nil:
-		s.fail(c, invalid("give alert, call or both"))
+	case body.Alert == nil && body.Call == nil && body.Confirm == nil:
+		s.fail(c, invalid("give alert, call, confirm or several"))
 		return
 	case body.Alert != nil && !slices.Contains(kinds, contract.NotifyAlert),
-		body.Call != nil && !slices.Contains(kinds, contract.NotifyCall):
+		body.Call != nil && !slices.Contains(kinds, contract.NotifyCall),
+		body.Confirm != nil && !slices.Contains(kinds, contract.NotifyConfirm):
 		s.fail(c, invalid("the module does not send that kind"))
 		return
 	}
@@ -150,6 +157,9 @@ func (s *Service) putSwitch(c *gin.Context) {
 	}
 	if body.Call != nil {
 		sw.Call = body.Call
+	}
+	if body.Confirm != nil {
+		sw.Confirm = body.Confirm
 	}
 	if err := s.Store.PutSwitch(ctx, sw); err != nil {
 		s.fail(c, err)

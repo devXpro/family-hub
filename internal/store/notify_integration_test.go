@@ -126,11 +126,14 @@ func TestNotifySwitches(t *testing.T) {
 	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_bella", Module: "notes", Alert: &off}))
 	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "notes", Call: &off,
 		Alert: &off}))
+	require.NoError(t, n.PutSwitch(ctx, notify.Switch{Account: "acc_a", Person: "per_alice", Module: "vault",
+		Confirm: &off}))
 	list, err := n.ListSwitches(ctx, "acc_a", "per_alice")
 	require.NoError(t, err)
 	assert.Equal(t, []notify.Switch{
 		{Account: "acc_a", Person: "per_alice", Module: "hello", Alert: &on},
 		{Account: "acc_a", Person: "per_alice", Module: "notes", Alert: &off, Call: &off},
+		{Account: "acc_a", Person: "per_alice", Module: "vault", Confirm: &off},
 	}, list)
 }
 

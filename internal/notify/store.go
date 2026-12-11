@@ -49,6 +49,9 @@ type Switch struct {
 	Module  core.ModuleID
 	Alert   *bool
 	Call    *bool
+	// Confirm is the push of the module's confirmations: off, they go to no phone's lock screen (TargetQuiet), and
+	// wait in the app's list and on the web until they expire. It never refuses or denies one.
+	Confirm *bool
 }
 
 // States of an Item.

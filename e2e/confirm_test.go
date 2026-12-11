@@ -128,7 +128,7 @@ func TestEndToEndConfirm(t *testing.T) {
 	h.secret(reg.Secret)
 	code, raw = phone.do(http.MethodGet, "/api/me/notify", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	assert.Contains(t, string(raw), `"kinds":["alert","call"]`, "no switch for confirmations")
+	assert.Contains(t, string(raw), `"kinds":["alert","call","confirm"]`, "a switch for confirmations, that only mutes their push")
 
 	// The module's receiver and the bundle the app sealed to its own key with a form submission.
 	idKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

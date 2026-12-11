@@ -12,8 +12,9 @@ package contract
 //
 // This file holds the wire types and names only; package confirm has the formats, the checks and the crypto.
 
-// NotifyConfirm is the kind of a confirmation: a value of Manifest.Notify and OutboxItem.Kind. The person gets no
-// switch for it: a confirmation is always something the person (or their assistant) just asked for.
+// NotifyConfirm is the kind of a confirmation: a value of Manifest.Notify and OutboxItem.Kind. A confirmation is
+// always something the person (or their assistant) just asked for, so the person's switch for it never turns one
+// away: it only decides whether the phone's lock screen is told (docs/PUSH.md, "Confirmations").
 const NotifyConfirm = "confirm"
 
 // Who may approve a confirmation (OutboxItem.Requires).
@@ -87,8 +88,10 @@ const (
 	ConfirmMaxReceiverName = 40   // ConfirmReceiver.Name, 1..40 characters
 	ConfirmMaxShow         = 30   // ConfirmBundle.Show, seconds
 	ConfirmMaxPending      = 5    // confirmations open at once per person and module; the next is refused rate_limited
-	ConfirmMaxPer10Min     = 20   // confirmations per person and module in 10 minutes; the next is refused rate_limited
+	ConfirmMaxPer10Min     = 6    // confirmations per person and module in 10 minutes; the next is refused rate_limited
+	ConfirmUrgentPerHour   = 3    // confirmations per person and module in an hour that break through Focus; the rest are ordinary
 	ConfirmAnswerGrace     = 15   // seconds after ExpiresAt the hub still takes an answer decided before ExpiresAt
+	ConfirmClockSkew       = 60   // seconds CreatedAt may be ahead of the hub's clock, and ExpiresAt ahead of ConfirmLifeMax
 )
 
 // ConfirmBundle names a bundle in a confirmation: what the phone opens after the approval, and what it does with it.
