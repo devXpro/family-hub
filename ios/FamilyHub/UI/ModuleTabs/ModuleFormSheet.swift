@@ -90,8 +90,10 @@ private struct ModuleFormFields: View {
                 }
             }
         }
+        .scrollsFocusIntoView($focus)
+        .accessibilityIdentifier("form.list")
         .errorAlert($form.error)
-        .pinnedBottomBar {
+        .keyboardSafeBottomBar {
             Button { Task { await submit() } } label: {
                 HStack(spacing: 8) {
                     if form.saving {

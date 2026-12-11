@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Layout parts that keep rows readable at the accessibility sizes of Dynamic Type.
 
@@ -61,6 +62,28 @@ extension View {
         }
     }
 
+    /// `pinnedBottomBar` for a sheet with text fields: the bar sits under the content instead of floating over it. With
+    /// the keyboard up a bottom inset leaves a short list (one that fits above the keyboard but not above the keyboard
+    /// and the bar) running under the bar, with nothing to scroll, and a long one does not scroll its focused field
+    /// clear of the bar. Here the keyboard shrinks the content's own frame, so the list scrolls its focused field into
+    /// the space that is really left, above the bar and the keyboard.
+    func keyboardSafeBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        VStack(spacing: 0) {
+            self
+            bar()
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .padding(.top, 8)
+        }
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+
+    /// Keeps the focused field of a list in view: when focus moves to a field (and when the keyboard has finished
+    /// showing, which shrinks the list) the list scrolls the least it takes to bring that field's row on screen. The
+    /// fields are the list's `ForEach` rows, identified by the same keys `focus` holds.
+    func scrollsFocusIntoView(_ focus: FocusState<String?>.Binding) -> some View {
+        modifier(ScrollsFocusIntoView(focus: focus))
+    }
+
     /// At most `lines` lines, and as many as it takes from the accessibility sizes on (nothing is cut off there).
     func readableLineLimit(_ lines: Int) -> some View {
         modifier(ReadableLineLimit(lines: lines))
@@ -109,4 +132,31 @@ extension Color {
     static let successText = Color("SuccessText")
     static let warningText = Color("WarningText")
     static let dangerText = Color("DangerText")
+}
+
+private struct ScrollsFocusIntoView: ViewModifier {
+    var focus: FocusState<String?>.Binding
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .contentMargins(.bottom, 16, for: .scrollContent)
+                .onChange(of: focus.wrappedValue) { _, key in reveal(key, proxy) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                    reveal(focus.wrappedValue, proxy)
+                }
+        }
+    }
+
+    /// Scrolls at once, and again once the list has taken the keyboard's new height (its frame follows the keyboard's
+    /// notification by a moment, and a scroll made against the old frame leaves the row short of the new bottom).
+    private func reveal(_ key: String?, _ proxy: ScrollViewProxy) {
+        guard let key else { return }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(key) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard focus.wrappedValue == key else { return }
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(key) }
+        }
+    }
 }
