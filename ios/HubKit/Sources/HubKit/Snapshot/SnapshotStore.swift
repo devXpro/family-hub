@@ -3,9 +3,9 @@ import Foundation
 
 /// The snapshots on disk: one file per (hub origin, person), in the app's own container.
 ///
-/// - Every file is written atomically with `FileProtectionType.complete` (unreadable while the device is locked) and
-///   excluded from backups, as is the folder. The folder is the app's own (Application Support): never an app group,
-///   so the Notification Service Extensions cannot read it.
+/// - Every file is written atomically with `FileProtectionType.complete` on an iPhone or a watch (unreadable while the
+///   device is locked; `defaultProtection`) and excluded from backups, as is the folder. The folder is the app's own
+///   (Application Support): never an app group, so the Notification Service Extensions cannot read it.
 /// - A file carries a schema version; one of another version, one that does not decode (a damaged file, a schema
 ///   change), or one that names another hub or person is deleted and ignored. A file that cannot be read (the device is
 ///   locked, or there is none) is ignored and kept.
@@ -30,9 +30,36 @@ public actor SnapshotStore {
     }
 
     public nonisolated let directory: URL
+    /// The data protection class of the folder and the files; nil writes them without one.
+    public nonisolated let protection: FileProtectionType?
 
-    public init(directory: URL) {
+    /// - Parameters:
+    ///   - directory: the folder of the files (`defaultDirectory()` in the app).
+    ///   - protection: the protection class (`defaultProtection`: `.complete` on devices).
+    public init(directory: URL, protection: FileProtectionType? = SnapshotStore.defaultProtection) {
         self.directory = directory
+        self.protection = protection
+    }
+
+    /// `.complete` on an iPhone or a watch. Nil on the simulator and on macOS: both keep the files on the Mac's own file
+    /// system, which refuses to replace or delete a file of that class (and HubKit's tests run there).
+    public static var defaultProtection: FileProtectionType? {
+        #if (os(iOS) || os(watchOS)) && !targetEnvironment(simulator)
+        .complete
+        #else
+        nil
+        #endif
+    }
+
+    /// The options of a file's write: atomic, with the protection class's own option.
+    public static func writeOptions(_ protection: FileProtectionType?) -> Data.WritingOptions {
+        switch protection {
+        case .complete?: [.atomic, .completeFileProtection]
+        case .completeUnlessOpen?: [.atomic, .completeFileProtectionUnlessOpen]
+        case .completeUntilFirstUserAuthentication?: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        case FileProtectionType.none?: [.atomic, .noFileProtection]
+        default: [.atomic]
+        }
     }
 
     /// `<Application Support>/HubKit/snapshots`.
@@ -87,11 +114,11 @@ public actor SnapshotStore {
         }
         guard prepareDirectory() else { return false }
         do {
-            try data.write(to: url, options: Self.writeOptions)
+            try data.write(to: url, options: Self.writeOptions(protection))
         } catch {
             return false
         }
-        Self.protect(url)
+        protect(url)
         prune(keeping: url)
         return true
     }
@@ -131,32 +158,26 @@ public actor SnapshotStore {
         var isDirectory: ObjCBool = false
         if fm.fileExists(atPath: directory.path, isDirectory: &isDirectory) { return isDirectory.boolValue }
         do {
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: Self.protection)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: attributes)
         } catch {
             return false
         }
-        Self.protect(directory)
+        protect(directory)
         return true
     }
 
     /// Excluded from backups; the protection class once more, in case the system's default won.
-    private static func protect(_ url: URL) {
+    private func protect(_ url: URL) {
         var target = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? target.setResourceValues(values)
-        if !protection.isEmpty { try? FileManager.default.setAttributes(protection, ofItemAtPath: url.path) }
+        if let attributes { try? FileManager.default.setAttributes(attributes, ofItemAtPath: url.path) }
     }
 
-    // Data protection exists on iOS and watchOS (devices and simulators). macOS, where HubKit's tests run, refuses the
-    // class on a plain folder, so there the files are written without one.
-    #if os(iOS) || os(watchOS)
-    private static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
-    private static var protection: [FileAttributeKey: Any] { [.protectionKey: FileProtectionType.complete] }
-    #else
-    private static let writeOptions: Data.WritingOptions = [.atomic]
-    private static var protection: [FileAttributeKey: Any] { [:] }
-    #endif
+    private var attributes: [FileAttributeKey: Any]? {
+        protection.map { [.protectionKey: $0] }
+    }
 
     /// Keeps at most `maxFiles` files, dropping the least recently written (never `kept`).
     private func prune(keeping kept: URL) {

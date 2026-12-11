@@ -14,9 +14,9 @@ struct SnapshotStoreTests {
             .appendingPathComponent("snapshots-\(UUID().uuidString)", isDirectory: true))
     }
 
-    /// The hub's JSON of a value: equal answers as the hub writes them (milliseconds; FakeHub's own clock has finer
-    /// times, which a file keeps to the millisecond as the hub does).
-    private func wire<T: Encodable>(_ value: T) throws -> Data { try HubJSON.encoder().encode(value) }
+    /// FakeHub's clock: a whole second, so its times are whole milliseconds as the hub's are (a file keeps
+    /// milliseconds, as the hub writes them).
+    static let clock = Date(timeIntervalSince1970: 1_796_000_000)
 
     /// Every read the app keeps, from FakeHub's default scenario (Alice, owner and superadmin).
     private func fullSnapshot(_ hub: FakeHub) async throws -> HubSnapshot {
@@ -47,19 +47,19 @@ struct SnapshotStoreTests {
     }
 
     @Test func aSnapshotIsReadBackAsItWasWritten() async throws {
-        let hub = FakeHub(scenario: .default, origin: origin)
+        let hub = FakeHub(scenario: .default, origin: origin, now: { Self.clock })
         let snapshot = try await fullSnapshot(hub)
         #expect(snapshot.account != nil && snapshot.tab("school", language: "en") != nil)
         let store = tempStore()
         #expect(await store.write(snapshot))
         let read = try #require(await store.read(origin: origin, personID: snapshot.personID))
-        #expect(try wire(read) == wire(snapshot))
+        #expect(read == snapshot)
         // Another person on the same hub has none.
         #expect(await store.read(origin: origin, personID: "per_other") == nil)
     }
 
     @Test func theRecoveryNoticeIsNeverKept() async throws {
-        let hub = FakeHub(scenario: .default, origin: origin)
+        let hub = FakeHub(scenario: .default, origin: origin, now: { Self.clock })
         var me = try await hub.me()
         me.recoveryNotice = RecoveryNotice(at: Date(), by: PersonRef(id: "per_dana", name: "Dana"))
         var s = HubSnapshot(origin: origin, personID: me.person.id)
@@ -96,7 +96,7 @@ struct SnapshotStoreTests {
         #expect(url.lastPathComponent.range(of: #"^[0-9a-f]{16}-[0-9a-f]{16}\.json$"#, options: .regularExpression) != nil)
     }
 
-    @Test func filesAreProtectedAndNeverBackedUp() async throws {
+    @Test func filesAreNeverBackedUp() async throws {
         let store = tempStore()
         #expect(await store.write(HubSnapshot(origin: origin, personID: "per_alice")))
         let url = store.fileURL(origin: origin, personID: "per_alice")
@@ -104,11 +104,19 @@ struct SnapshotStoreTests {
             let values = try item.resourceValues(forKeys: [.isExcludedFromBackupKey])
             #expect(values.isExcludedFromBackup == true, "\(item.lastPathComponent) is backed up")
         }
-        #if os(iOS) || os(watchOS)
-        // Data protection exists on devices and simulators only; macOS keeps no class on a plain file.
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        #expect(attributes[.protectionKey] as? FileProtectionType == .complete)
+        // Written again (an atomic write is a new file): still excluded.
+        #expect(await store.write(HubSnapshot(origin: origin, personID: "per_alice")))
+        #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
+    @Test func filesAreWrittenAtomicallyWithTheirProtectionClass() {
+        // The class itself only holds on a device: the Mac's file system (macOS, the simulator) has none to keep.
+        #expect(SnapshotStore.writeOptions(.complete) == [.atomic, .completeFileProtection])
+        #expect(SnapshotStore.writeOptions(nil) == [.atomic])
+        #if os(macOS)
+        #expect(SnapshotStore.defaultProtection == nil)
         #endif
+        #expect(SnapshotStore(directory: FileManager.default.temporaryDirectory, protection: .complete).protection == .complete)
     }
 
     @Test func aFileOfAnotherSchemaIsDeletedAndIgnored() async throws {
@@ -151,7 +159,7 @@ struct SnapshotStoreTests {
     }
 
     @Test func aTabGoesWhenItsModuleLeavesTheAccount() async throws {
-        let hub = FakeHub(scenario: .default, origin: origin)
+        let hub = FakeHub(scenario: .default, origin: origin, now: { Self.clock })
         var s = try await fullSnapshot(hub)
         var account = try #require(s.account)
         #expect(s.tab("school", language: "en") != nil)
@@ -172,7 +180,7 @@ struct SnapshotStoreTests {
     }
 
     @Test func aTooLargeSnapshotLosesItsTabDocumentsFirst() async throws {
-        let hub = FakeHub(scenario: .default, origin: origin)
+        let hub = FakeHub(scenario: .default, origin: origin, now: { Self.clock })
         var s = try await fullSnapshot(hub)
         let small = try #require(s.tab("school", language: "en"))
         // 20 documents of about 250 KiB each: 5 MiB, over the cap.
@@ -191,7 +199,7 @@ struct SnapshotStoreTests {
         let read = try #require(await store.read(origin: origin, personID: s.personID))
         // The small document is the last to go; the account stays whole.
         #expect(read.tab("school", language: "en") == small)
-        #expect(try wire(read.account) == wire(s.account))
+        #expect(read.account == s.account)
     }
 
     @Test func atMostMaxFilesAreKept() async throws {
