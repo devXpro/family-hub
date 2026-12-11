@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **iPhone app: SR1 fixes** (M2, M3, L4, the app's side of L3 and L5): a form field once seen sealed to the device is
+  remembered per hub, module and form, and a later read that drops it or seals it elsewhere is refused with nothing
+  sent; such fields have their own hint. The trust step of a new receiver lists the module's trusted receivers and
+  warns when one has the same name (no filled default then) or the module already has one; a receiver is pinned only
+  once its values were sealed for it, and a pin is never replaced. Device keys are forgotten only when the enrolled
+  faces changed or the key is gone; a Keychain or signing failure after Face ID sends nothing and offers «Try Again».
+  The module is named with its id (`Vault · vault`); a «Confirmation Requests» switch per module; a confirmation push
+  is time-sensitive only when the hub marked it urgent; new keys the hub takes only after a step-up get one. Strings
+  in all 14 languages.
 - **Web app: confirmations** ([docs/DESIGN.md §8.11](docs/DESIGN.md)): while a module's confirmation waits, "Family"
   carries a dot and a row "Confirmations" leads to a list (`GET /api/me/confirms`, read every 15 s). Each card shows the
   service, title, lines, code, expiry and receiver. Deny works from any session; Approve is offered only for
