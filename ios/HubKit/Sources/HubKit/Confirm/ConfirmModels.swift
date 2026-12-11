@@ -92,7 +92,7 @@ public struct ConfirmReceiver: Sendable, Hashable, Codable {
 public struct ConfirmBundleRef: Sendable, Hashable, Codable {
     /// The module form whose submission the bundle is.
     public var form: String
-    /// `dsealed.v1.<kid>.<ciphertext>`.
+    /// `dsealed.v2.<kid>.<ciphertext>.<signature>`, exactly as the phone sealed and signed it.
     public var value: String
     /// Text field key → the value the bundle must carry bound in.
     public var expect: [String: String]

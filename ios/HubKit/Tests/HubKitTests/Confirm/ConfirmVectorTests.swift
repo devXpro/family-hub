@@ -4,9 +4,9 @@ import Foundation
 import Testing
 
 /// docs/snippets/confirm-vector.json, which Go's `confirm.TestVector` writes: the keys' ids and fingerprints, the tuple,
-/// the device keys' proof, the bundle and its binding, the receiver's key, the request tuples and hashes, the
-/// envelope and its binding, the signed decisions and the tampered ones. Swift computes every deterministic part
-/// itself and opens and verifies every ciphertext and signature.
+/// the device keys' proof, the bundle, its signature and its binding, the forged bundles, the receiver's key, the
+/// request tuples and hashes, the envelope and its binding, the signed decisions and the tampered ones. Swift computes
+/// every deterministic part itself and opens and verifies every ciphertext and signature.
 @Suite("Confirm: Go's vector")
 struct ConfirmVectorTests {
     let v: ConfirmVector
@@ -17,7 +17,7 @@ struct ConfirmVectorTests {
 
     @Test func theKeysIdsAndFingerprintsAreSwifts() throws {
         #expect(v.suite == ["kem": 0x0010, "kdf": 0x0001, "aead": 0x0002])
-        #expect(v.keys.count == 4)
+        #expect(v.keys.count == 5)
         for (name, k) in v.keys {
             let pub = try ConfirmFormat.decodeKey(k.public)
             #expect(ConfirmFormat.kid(pub) == k.kid, "\(name)")
@@ -45,31 +45,74 @@ struct ConfirmVectorTests {
         #expect(FakeHub.checkKeys(d.keys, hub: v.hub, device: "dAlice-iPhone-000002") == nil, "the proof binds the device")
     }
 
-    @Test func theBundleOpensOnlyWithItsBindingAndItsExpectChecks() throws {
+    @Test func theBundleOpensOnlyWithItsSignatureAndBindingAndItsExpectChecks() throws {
         let b = v.bundle
         let agree = try v.agreeKey()
         let pub = agree.publicKey.x963Representation
+        let bundleKey = try v.bundleKey().publicKey.x963Representation
         #expect(ConfirmFormat.encode(DeviceBundle.info(hub: v.hub, module: v.module, account: b.acc, person: b.person,
                                                        form: b.form, kid: ConfirmFormat.kid(pub))) == b.info)
         #expect(DeviceBundle.kid(of: b.value) == ConfirmFormat.kid(pub))
-        let opened = try DeviceBundle.open(b.value, agree: pub, hub: v.hub, module: v.module, account: b.acc,
-                                           person: b.person, form: b.form, with: Self.opener(agree))
+        let (kid, ct, _) = try DeviceBundle.parse(b.value)
+        #expect(ConfirmFormat.encode(DeviceBundle.statement(hub: v.hub, module: v.module, account: b.acc,
+                                                            person: b.person, form: b.form, kid: kid, ciphertext: ct))
+                == b.statement)
+        try DeviceBundle.verify(b.value, bundleKey: bundleKey, hub: v.hub, module: v.module, account: b.acc,
+                                person: b.person, form: b.form)
+        let opened = try DeviceBundle.open(b.value, agree: pub, bundleKey: bundleKey, hub: v.hub, module: v.module,
+                                           account: b.acc, person: b.person, form: b.form, with: Self.opener(agree))
         #expect(opened == b.plain)
         #expect(opened.holds(try #require(v.login.item.bundle?.expect)))
         #expect(v.expectRefusals.count == 3)
         for e in v.expectRefusals { #expect(!opened.holds(e), "\(e)") }
+        // Another binding: the signature does not verify, and the HPKE info does not open either.
         #expect(v.bundleRefusals.count == 5)
         for r in v.bundleRefusals {
+            let (hub, module) = (r.hub ?? v.hub, r.module ?? v.module)
+            let (acc, person, form) = (r.acc ?? b.acc, r.person ?? b.person, r.form ?? b.form)
+            #expect(throws: ConfirmFormatError.signature, "\(r.name)") {
+                try DeviceBundle.open(b.value, agree: pub, bundleKey: bundleKey, hub: hub, module: module,
+                                      account: acc, person: person, form: form, with: Self.opener(agree))
+            }
             #expect(throws: ConfirmFormatError.open, "\(r.name)") {
-                try DeviceBundle.open(b.value, agree: pub, hub: r.hub ?? v.hub, module: r.module ?? v.module,
-                                      account: r.acc ?? b.acc, person: r.person ?? b.person, form: r.form ?? b.form,
-                                      with: Self.opener(agree))
+                try ConfirmFormat.open(ct, with: agree, info: DeviceBundle.info(
+                    hub: hub, module: module, account: acc, person: person, form: form, kid: kid))
             }
         }
         let other = try v.shortLivedKey()
         #expect(throws: ConfirmFormatError.unknownKey) {
-            try DeviceBundle.open(b.value, agree: other.publicKey.x963Representation, hub: v.hub, module: v.module,
-                                  account: b.acc, person: b.person, form: b.form, with: Self.opener(other))
+            try DeviceBundle.open(b.value, agree: other.publicKey.x963Representation, bundleKey: bundleKey,
+                                  hub: v.hub, module: v.module, account: b.acc, person: b.person, form: b.form,
+                                  with: Self.opener(other))
+        }
+        #expect(throws: ConfirmFormatError.signature, "the bundle key, not the signing key") {
+            try DeviceBundle.open(b.value, agree: pub, bundleKey: try v.signKey().publicKey.x963Representation,
+                                  hub: v.hub, module: v.module, account: b.acc, person: b.person, form: b.form,
+                                  with: Self.opener(agree))
+        }
+    }
+
+    /// Bundles sealed to the right key with the right binding by someone without the bundle key: the phone refuses
+    /// every one before it opens anything, though their ciphertext opens.
+    @Test func forgedBundlesAreRefusedBeforeOpening() throws {
+        let b = v.bundle
+        let agree = try v.agreeKey()
+        let pub = agree.publicKey.x963Representation
+        let bundleKey = try v.bundleKey().publicKey.x963Representation
+        #expect(v.forgedBundles.count == 6)
+        for f in v.forgedBundles {
+            let want: ConfirmFormatError = f.error == "format" ? .format : .signature
+            #expect(throws: want, "\(f.name)") {
+                try DeviceBundle.open(f.value, agree: pub, bundleKey: bundleKey, hub: v.hub, module: v.module,
+                                      account: b.acc, person: b.person, form: b.form, with: Self.opener(agree))
+            }
+            guard want == .signature else {
+                #expect(DeviceBundle.kid(of: f.value) == nil, "\(f.name)")
+                continue
+            }
+            let (kid, ct, _) = try DeviceBundle.parse(f.value)
+            _ = try ConfirmFormat.open(ct, with: agree, info: DeviceBundle.info(
+                hub: v.hub, module: v.module, account: b.acc, person: b.person, form: b.form, kid: kid))
         }
     }
 
@@ -182,6 +225,7 @@ struct ConfirmVector: Decodable {
         let form: String
         let plain: DeviceBundle
         let info: String
+        let statement: String
         let value: String
     }
 
@@ -241,6 +285,13 @@ struct ConfirmVector: Decodable {
         let result: Result
     }
 
+    /// A bundle the phone must refuse, with the error: `format` or `signature`.
+    struct Forged: Decodable {
+        let name: String
+        let value: String
+        let error: String
+    }
+
     struct Binding: Decodable {
         let name: String
         let hub: String?
@@ -269,6 +320,7 @@ struct ConfirmVector: Decodable {
     let mismatch: Decision
     let expectRefusals: [[String: String]]
     let bundleRefusals: [Binding]
+    let forgedBundles: [Forged]
     let envelopeRefusals: [Binding]
     let decisionRefusals: [Result]
 
@@ -279,6 +331,7 @@ struct ConfirmVector: Decodable {
         case showApproval = "show_approval"
         case expectRefusals = "expect_refusals"
         case bundleRefusals = "bundle_refusals"
+        case forgedBundles = "forged_bundles"
         case envelopeRefusals = "envelope_refusals"
         case decisionRefusals = "decision_refusals"
     }
@@ -294,6 +347,7 @@ struct ConfirmVector: Decodable {
 
     func signKey() throws -> P256.Signing.PrivateKey { try .init(rawRepresentation: scalar("device_sign")) }
     func agreeKey() throws -> P256.KeyAgreement.PrivateKey { try .init(rawRepresentation: scalar("device_agree")) }
+    func bundleKey() throws -> P256.Signing.PrivateKey { try .init(rawRepresentation: scalar("device_bundle")) }
     func identityKey() throws -> P256.Signing.PrivateKey { try .init(rawRepresentation: scalar("receiver_identity")) }
     func shortLivedKey() throws -> P256.KeyAgreement.PrivateKey { try .init(rawRepresentation: scalar("receiver_key")) }
 

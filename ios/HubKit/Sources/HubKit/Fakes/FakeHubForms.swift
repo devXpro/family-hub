@@ -190,13 +190,15 @@ extension FakeHub {
     }
 
     /// The hub's `checkBundle`: what is wrong with a submission's bundle, or nil. The form has a field sealed to the
-    /// device; the bundle has the form and size of one; its plaintext has room for the text fields it binds (the hub
-    /// cannot open it: the phone compares them, with `expect`); its key is one of the person's iPhones'.
+    /// device; the bundle has the form and size of one, a 64-byte signature included (only the phone can verify it);
+    /// its plaintext has room for the text fields it binds (the hub cannot open it: the phone compares them, with
+    /// `expect`); its key is one of the person's iPhones'.
     private func checkBundle(_ v: MPerson, _ form: ModuleForm, _ bundle: String, _ values: [String: String])
         -> String? {
         guard form.sealsToDevice else { return "this form has no field sealed to the device: send no bundle" }
-        guard let (kid, ct) = try? DeviceBundle.parse(bundle) else {
-            return "the bundle must be \(DeviceBundle.prefix)<kid>.<ciphertext>, at most \(DeviceBundle.maxLength) characters"
+        guard let (kid, ct, _) = try? DeviceBundle.parse(bundle) else {
+            return "the bundle must be \(DeviceBundle.prefix)<kid>.<ciphertext>.<signature>, at most "
+                + "\(DeviceBundle.maxLength) characters"
         }
         let bound = form.bundleParts(values).bound
         let least = (try? DeviceBundle.json(DeviceBundle(values: ["a": ""], bound: bound)).count) ?? Int.max

@@ -4,7 +4,8 @@ import Foundation
 import Testing
 
 // The Swift-written vector, pkg/contract/confirm/testdata/swift-vector.json: what HubKit's own code makes with the
-// throwaway keys of Go's vector (the device keys' proof, a bundle sealed to the device, and the engine's approval of
+// throwaway keys of Go's vector (the device keys' proof, a bundle sealed to the device and signed with its bundle
+// key, the same values signed with another key, which the phone refuses, and the engine's approval of
 // the login confirmation with its envelope, plus a signed mismatch), which Go's TestSwiftVector opens and verifies.
 // To make it again, from the repository's root:
 //
@@ -22,13 +23,18 @@ struct ConfirmSwiftVectorTests {
         let v = try ConfirmVector.load()
         let origin = try #require(HubOrigin(v.hub))
         let record = SoftwareDeviceKeyProvider.record(deviceID: device, origin: origin, sign: try v.signKey(),
-                                                      agree: try v.agreeKey(), now: Date())
-        let keys = try await SoftwareDeviceKeyProvider(verifier: ApprovingVerifier()).unlock(record, reason: "test")
+                                                      agree: try v.agreeKey(), bundle: try v.bundleKey(), now: Date())
+        let provider = SoftwareDeviceKeyProvider(verifier: ApprovingVerifier())
+        let keys = try await provider.unlock(record, reason: "test")
         let proof = try keys.sign(ConfirmCrypto.keysStatement(hub: v.hub, device: device, sign: record.signPublic,
                                                               agree: record.agreePublic))
         let b = v.bundle
         let value = try plain.seal(to: record.agreePublic, hub: v.hub, module: v.module, account: b.acc,
-                                   person: b.person, form: b.form)
+                                   person: b.person, form: b.form, sign: { try provider.signBundle(record, $0) })
+        // A forgery: the same values sealed to the same key and binding, signed by the device signing key instead.
+        let forged = try plain.seal(to: record.agreePublic, hub: v.hub, module: v.module, account: b.acc,
+                                    person: b.person, form: b.form,
+                                    sign: { try v.signKey().signature(for: $0).rawRepresentation })
         // Go's login confirmation, naming the Swift bundle.
         var item = v.login.item
         item.bundle?.value = value
@@ -53,6 +59,16 @@ struct ConfirmSwiftVectorTests {
         let mismatch = try engine.approve(mismatchRequest, keys: keys, trust: true)
         #expect(mismatch.answer.decision == .failed && mismatch.answer.reason == "mismatch")
 
+        // The forgery is refused before anything opens: a signed failed/open, no envelope.
+        var forgedItem = item
+        forgedItem.bundle?.value = forged
+        let forgedRequest = try ConfirmRequest.make(
+            ConfirmDocument(state: "open", hub: v.hub, id: ref.id, module: v.module, item: forgedItem), ref: ref)
+        #expect(!engine.bundleSigned(forgedRequest, by: record.bundlePublic))
+        #expect(engine.bundleSigned(request, by: record.bundlePublic))
+        let refused = try engine.approve(forgedRequest, keys: keys, trust: true)
+        #expect(refused.answer.decision == .failed && refused.answer.reason == "open" && refused.answer.envelope == nil)
+
         func result(_ it: ConfirmItem, _ answer: ConfirmAnswerBody) -> ConfirmVector.Result {
             ConfirmVector.Result(
                 id: it.id, state: answer.decision.rawValue, reason: answer.reason.isEmpty ? nil : answer.reason,
@@ -68,7 +84,8 @@ struct ConfirmSwiftVectorTests {
             hub: v.hub, module: v.module, device: device, acc: b.acc, person: b.person, form: b.form,
             keys: DeviceKeysWire(sign: ConfirmFormat.encode(record.signPublic),
                                  agree: ConfirmFormat.encode(record.agreePublic), proof: ConfirmFormat.encode(proof)),
-            plain: plain, bundle: value, login: item, approval: result(item, approval.answer),
+            plain: plain, bundleKey: ConfirmFormat.encode(record.bundlePublic), bundle: value, forged: forged,
+            login: item, approval: result(item, approval.answer),
             mismatchItem: other, mismatch: result(other, mismatch.answer))
     }
 
@@ -96,10 +113,17 @@ struct ConfirmSwiftVectorTests {
         let v = try ConfirmVector.load()
         #expect(FakeHub.checkKeys(s.keys, hub: s.hub, device: s.device) != nil)
         let agree = try v.agreeKey()
-        let opened = try DeviceBundle.open(s.bundle, agree: agree.publicKey.x963Representation, hub: s.hub,
-                                           module: s.module, account: s.acc, person: s.person, form: s.form,
-                                           with: ConfirmVectorTests.opener(agree))
+        let bundleKey = try v.bundleKey().publicKey.x963Representation
+        #expect(s.bundleKey == ConfirmFormat.encode(bundleKey))
+        let opened = try DeviceBundle.open(s.bundle, agree: agree.publicKey.x963Representation, bundleKey: bundleKey,
+                                           hub: s.hub, module: s.module, account: s.acc, person: s.person,
+                                           form: s.form, with: ConfirmVectorTests.opener(agree))
         #expect(opened == s.plain && opened == Self.plain)
+        #expect(throws: ConfirmFormatError.signature) {
+            try DeviceBundle.open(s.forged, agree: agree.publicKey.x963Representation, bundleKey: bundleKey,
+                                  hub: s.hub, module: s.module, account: s.acc, person: s.person, form: s.form,
+                                  with: ConfirmVectorTests.opener(agree))
+        }
         #expect(ConfirmVector.verifies(s.approval, item: s.login, hub: s.hub, module: s.module))
         #expect(ConfirmVector.verifies(s.mismatch, item: s.mismatchItem, hub: s.hub, module: s.module))
         let envelope = try #require(s.approval.confirm?.envelope)
@@ -121,14 +145,19 @@ struct SwiftConfirmVector: Codable {
     let form: String
     let keys: DeviceKeysWire
     let plain: DeviceBundle
+    /// The bundle key's public part, the key `bundle` is signed with.
+    let bundleKey: String
     let bundle: String
+    /// The same values sealed to the same key and binding, signed with another key: refused.
+    let forged: String
     let login: ConfirmItem
     let approval: ConfirmVector.Result
     let mismatchItem: ConfirmItem
     let mismatch: ConfirmVector.Result
 
     enum CodingKeys: String, CodingKey {
-        case comment, hub, module, device, acc, person, form, keys, plain, bundle, login, approval, mismatch
+        case comment, hub, module, device, acc, person, form, keys, plain, bundle, forged, login, approval, mismatch
+        case bundleKey = "bundle_key"
         case mismatchItem = "mismatch_item"
     }
 }
