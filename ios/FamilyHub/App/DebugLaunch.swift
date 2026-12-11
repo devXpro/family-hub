@@ -94,8 +94,13 @@ enum DebugLaunch {
 
     /// The fake hubs' snapshots: a folder of their own next to the real ones.
     private static var fakeSnapshots: SnapshotStore? {
-        SnapshotStore.defaultDirectory().map {
-            SnapshotStore(directory: $0.deletingLastPathComponent().appendingPathComponent("snapshots-fake", isDirectory: true))
+        // Its own salt, kept in the defaults (the fake launch never touches the Keychain).
+        let key = "fakeSnapshotSalt"
+        let salt = UserDefaults.standard.data(forKey: key) ?? SnapshotStore.makeSalt()
+        UserDefaults.standard.set(salt, forKey: key)
+        return SnapshotStore.defaultDirectory().map {
+            SnapshotStore(directory: $0.deletingLastPathComponent().appendingPathComponent("snapshots-fake", isDirectory: true),
+                          salt: salt)
         }
     }
 

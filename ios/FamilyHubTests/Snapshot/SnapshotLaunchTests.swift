@@ -13,7 +13,7 @@ struct SnapshotLaunchTests {
 
     private func tempStore() -> SnapshotStore {
         SnapshotStore(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent("app-snapshots-\(UUID().uuidString)", isDirectory: true))
+            .appendingPathComponent("app-snapshots-\(UUID().uuidString)", isDirectory: true), salt: SnapshotStore.makeSalt())
     }
 
     /// The first launch on a hub: every screen reads once, as a person going through the tabs would, and the snapshot

@@ -123,7 +123,11 @@ struct ActiveSignInView: View {
             }
         }
         .onAppear {
-            if flow == nil { flow = SignInFlow(origin: hub.origin, hub: hub, model: model) }
+            guard flow == nil else { return }
+            let fresh = SignInFlow(origin: hub.origin, hub: hub, model: model)
+            flow = fresh
+            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
+            Task { await fresh.start() }
         }
     }
 }

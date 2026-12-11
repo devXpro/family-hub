@@ -56,9 +56,6 @@ final class ModuleTabModel {
         document = hub.snapshot?.tab(moduleID, language: language)
     }
 
-    /// A read again failed while the tab showed its document: said once, until a read succeeds.
-    private var toldRevalidation = false
-
     /// What the screen draws; nil while there is no document.
     var screen: TabScreen? { document.map { TabScreen($0, label: label) } }
 
@@ -80,7 +77,6 @@ final class ModuleTabModel {
             keep(fresh)
             loadError = nil
             loadedAt = Date()
-            toldRevalidation = false
         } catch is CancellationError {
         } catch let error as HubError where error.isConnectivity {
             // The connection banner says it; what is on screen stays.
@@ -93,14 +89,11 @@ final class ModuleTabModel {
             hub.keep { [moduleID] in $0.forgetTabs(moduleID) }
             await hub.refreshBadges()
         } catch {
-            if document == nil {
-                // The hub's error state, never a half-drawn tab.
-                loadError = error
-            } else if !toldRevalidation {
-                // The document on screen stays; the actions' alert says it once.
-                toldRevalidation = true
-                self.error = error
-            }
+            // The hub's error state, never a half-drawn tab: the module may refuse this person now (only it knows), so
+            // nothing of the document stays, on screen or on disk.
+            document = nil
+            loadError = error
+            hub.keep { [moduleID, language] in $0.setTab(moduleID, language: language, nil) }
         }
     }
 

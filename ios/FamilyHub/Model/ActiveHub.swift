@@ -1,6 +1,7 @@
 import Foundation
 import HubKit
 import Observation
+import UIKit
 
 /// The hub in use: its discovery document, the signed-in person, the client, and **the one helper every screen calls
 /// the hub through** (`call`), which steps up and signs in again as IA §1.4 and G5 say.
@@ -84,8 +85,18 @@ final class ActiveHub: Identifiable {
     /// The tabs show the snapshot, and discovery or the person has not been read again yet.
     @ObservationIgnored private var needsRevalidation = false
     @ObservationIgnored private var revalidating = false
-    /// `document` came from discovery in this run (not only from the snapshot): the ceremonies rely on it.
-    @ObservationIgnored private var documentVerified = false
+    /// `document` came from discovery in this run (not only from the snapshot): session traffic and the ceremonies
+    /// wait for it.
+    @ObservationIgnored private(set) var documentVerified = false
+    /// The one discovery read that the calls of a launch from the snapshot wait for.
+    @ObservationIgnored private var discoveryTask: Task<Result<DiscoveryDocument, any Error>, Never>?
+    /// Grows when what this instance reads stops belonging to the snapshot on disk: a wipe (sign-out, the session
+    /// gone, another person) or the instance retired. An answer whose call began before is dropped.
+    @ObservationIgnored private var snapshotEpoch = 0
+    /// No longer the active hub (switched away from, removed, replaced): nothing it reads is kept.
+    @ObservationIgnored private(set) var retired = false
+    /// The snapshot on disk could not be read (the device is locked): nothing is written over it until it can be.
+    @ObservationIgnored private var snapshotDeferred = false
 
     init(saved: SavedHub, model: AppModel, document: DiscoveryDocument? = nil, api: (any HubAPI)? = nil) {
         self.origin = saved.origin
@@ -121,13 +132,19 @@ final class ActiveHub: Identifiable {
     ///   - body: the call, on the hub's client.
     func call<T>(stepUp action: LocalizedStringResource? = nil,
                  _ body: (any HubAPI) async throws -> T) async throws -> T {
-        guard let api else { throw CancellationError() }
+        // An answer belongs to this hub instance and person: one that lands after a sign-out, another person, or a
+        // switch to another hub is dropped (and never reaches the snapshot).
+        let epoch = snapshotEpoch
+        // Launched from the snapshot: no session traffic before discovery's verdict (the screens draw meanwhile).
+        if !documentVerified, document != nil { _ = try await verifyDiscovery() }
+        guard let api, !retired else { throw CancellationError() }
         var steppedUp = false
         var signedInAgain = false
         while true {
             do {
                 let value = try await body(api)
                 connection.succeeded()
+                guard epoch == snapshotEpoch, !retired else { throw CancellationError() }
                 return value
             } catch let error as HubError where error.isConnectivity {
                 // Before the tabs show, the full screen and its own retries say it (`connect(quiet:)`).
@@ -243,6 +260,8 @@ final class ActiveHub: Identifiable {
         let api = self.api ?? model.env.connector.client(for: document, origin: origin, personID: saved.personID)
         self.api = api
         guard await api.currentSession() != nil else {
+            // No session for this person: nothing of theirs stays on this iPhone.
+            await wipeSnapshot()
             state = .signedOut(expired: false)
             return
         }
@@ -261,7 +280,7 @@ final class ActiveHub: Identifiable {
         do {
             me = try await call { try await $0.me() }
             state = .ready
-            beginSnapshot()
+            await beginSnapshot()
             if showsNotice { await showRecoveryNotice() }
             model?.push.hubReady(self)
         } catch is CancellationError {
@@ -277,8 +296,9 @@ final class ActiveHub: Identifiable {
 
     /// The hub's session ended on this device: O7 for it.
     func endSession(expired: Bool) async {
-        await api?.forgetSession()
+        // The snapshot first: should the app stop between the two, no file outlives the session.
         await wipeSnapshot()
+        await api?.forgetSession()
         me = nil
         badges = Badges()
         moduleTabs = nil
@@ -304,7 +324,17 @@ final class ActiveHub: Identifiable {
               let document = stored.document, let me = stored.me, me.person.id == saved.personID
         else { return false }
         let api = self.api ?? model.env.connector.client(for: document, origin: origin, personID: saved.personID)
-        guard await api.currentSession() != nil, state == .starting else { return false }
+        guard let session = await api.currentSession() else {
+            // No session for this person (the usual connect then shows sign-in): the snapshot goes.
+            await store.deleteAll(origin: origin)
+            return false
+        }
+        // Past the person's access term or the session's end by this iPhone's clock: neither shown nor kept.
+        if stored.hasExpired(at: model.env.now(), sessionEnd: session.expiresAt) {
+            await store.deleteAll(origin: origin)
+            return false
+        }
+        guard state == .starting, !retired else { return false }
         self.api = api
         self.document = document
         self.me = me
@@ -326,23 +356,8 @@ final class ActiveHub: Identifiable {
         guard let model, needsRevalidation, !revalidating, state == .ready else { return }
         revalidating = true
         defer { revalidating = false }
-        let verdict: DiscoveryVerdict
-        do {
-            verdict = try await model.discover(origin)
-        } catch let error as HubError where error.isConnectivity {
-            connection.failed(error)
-            return
-        } catch {
-            connection.failed(.unreachable())
-            return
-        }
-        guard state == .ready else { return }
-        guard case .ok(let fresh) = verdict else {
-            needsRevalidation = false
-            state = .blocked(verdict)
-            return
-        }
-        adopt(fresh)
+        // Discovery first (`call` waits for it too); a refusal blocks the hub, no answer raises the banner.
+        guard (try? await verifyDiscovery()) != nil, state == .ready else { return }
         do {
             let person = try await call { try await $0.me() }
             needsRevalidation = false
@@ -351,13 +366,49 @@ final class ActiveHub: Identifiable {
             await showRecoveryNotice()
             model.push.hubReady(self)
         } catch let error as HubError where error.code == .accessEnded || error.code == .forbidden {
-            // The hub refuses this person now: its words, as at a launch without a snapshot.
-            needsRevalidation = false
+            // The hub refuses this person now: its words, as at a launch without a snapshot, and nothing kept.
+            await wipeSnapshot()
             state = .failed(error)
         } catch {
             // Cancelled: signing in again did not happen, and the sign-in screen shows. No network: the banner, and
             // the next answer tries again. Another error: the snapshot stays; the screens' own reads say it.
         }
+    }
+
+    /// Discovery once more while the document in use came from the snapshot, shared by every caller (the launch's
+    /// revalidation, every `call`, the ceremonies). Throws the connectivity error (the banner says it) or, when the
+    /// hub refuses (moved, too old, too new, apps not allowed), `CancellationError` with the hub blocked.
+    private func verifyDiscovery() async throws -> DiscoveryDocument {
+        if documentVerified, let document { return document }
+        let task: Task<Result<DiscoveryDocument, any Error>, Never>
+        if let running = discoveryTask {
+            task = running
+        } else {
+            task = Task { await self.runDiscovery() }
+            discoveryTask = task
+        }
+        let result = await task.value
+        if discoveryTask == task { discoveryTask = nil }
+        return try result.get()
+    }
+
+    private func runDiscovery() async -> Result<DiscoveryDocument, any Error> {
+        guard let model else { return .failure(CancellationError()) }
+        let verdict: DiscoveryVerdict
+        do {
+            verdict = try await model.discover(origin)
+        } catch {
+            let failure = (error as? HubError).flatMap { $0.isConnectivity ? $0 : nil } ?? .unreachable()
+            if state == .ready { connection.failed(failure) }
+            return .failure(failure)
+        }
+        guard case .ok(let fresh) = verdict else {
+            needsRevalidation = false
+            state = .blocked(verdict)
+            return .failure(CancellationError())
+        }
+        adopt(fresh)
+        return .success(fresh)
     }
 
     /// A fresh discovery document of this hub: kept, and a client made again when its CSRF header changed.
@@ -373,32 +424,76 @@ final class ActiveHub: Identifiable {
     /// The discovery document a ceremony may use: read again first while the one in use came from the snapshot, so
     /// step-up and signing in again never trust it. Nil when discovery did not answer, or refused the hub (which then
     /// shows as blocked).
-    private func verifiedDocument() async -> DiscoveryDocument? {
-        if documentVerified { return document }
-        guard let model, let verdict = try? await model.discover(origin) else { return nil }
-        guard case .ok(let fresh) = verdict else {
-            needsRevalidation = false
-            state = .blocked(verdict)
-            return nil
-        }
-        adopt(fresh)
-        return fresh
+    func verifiedDocument() async -> DiscoveryDocument? {
+        try? await verifyDiscovery()
     }
 
-    /// The tabs show for this person: a snapshot of them starts (or goes on), with discovery and the person.
-    private func beginSnapshot() {
-        guard model?.env.snapshots != nil else { return }
-        if snapshot?.personID != saved.personID { snapshot = HubSnapshot(origin: origin, personID: saved.personID) }
+    /// The tabs show for this person: a snapshot of them starts (or goes on), with discovery and the person. When a
+    /// snapshot of this person is on disk but can't be read now (the device is locked), nothing is written over it:
+    /// the snapshot waits until the data is readable again.
+    private func beginSnapshot() async {
+        guard let store = model?.env.snapshots, !retired else { return }
+        if snapshot?.personID != saved.personID {
+            snapshot = nil
+            let personID = saved.personID
+            if let stored = await store.read(origin: origin, personID: personID) {
+                snapshot = stored
+            } else if await store.exists(origin: origin, personID: personID) {
+                deferSnapshot()
+                return
+            } else {
+                snapshot = HubSnapshot(origin: origin, personID: personID)
+            }
+        }
         keep {
             $0.document = document
             $0.setMe(me)
         }
     }
 
+    /// Waits for the device's data to become readable, then starts the snapshot from the file.
+    private func deferSnapshot() {
+        guard !snapshotDeferred else { return }
+        snapshotDeferred = true
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.protectedDataDidBecomeAvailableNotification) {
+                guard let self else { return }
+                await resumeSnapshot()
+                if !snapshotDeferred { return }
+            }
+        }
+    }
+
+    /// The data became readable: the snapshot on disk is read and goes on (a fresh one when it is gone meanwhile).
+    func resumeSnapshot() async {
+        guard snapshotDeferred, state == .ready, !retired else { return }
+        guard let store = model?.env.snapshots else { return }
+        if let stored = await store.read(origin: origin, personID: saved.personID) {
+            snapshot = stored
+        } else if await store.exists(origin: origin, personID: saved.personID) {
+            return
+        } else {
+            snapshot = HubSnapshot(origin: origin, personID: saved.personID)
+        }
+        snapshotDeferred = false
+        keep {
+            $0.document = document
+            $0.setMe(me)
+        }
+    }
+
+    /// This instance is no longer the active hub: nothing it still reads is kept.
+    func retire() {
+        retired = true
+        snapshotEpoch += 1
+        snapshot = nil
+        needsRevalidation = false
+    }
+
     /// Keeps a fresh answer in the snapshot, written soon. Nothing while the tabs don't show (an answer that arrives
-    /// after signing out is dropped).
+    /// after signing out is dropped), nor once the instance is retired.
     func keep(_ change: (inout HubSnapshot) -> Void) {
-        guard state == .ready, var next = snapshot else { return }
+        guard state == .ready, !retired, var next = snapshot else { return }
         change(&next)
         guard next != snapshot else { return }
         snapshot = next
@@ -407,7 +502,7 @@ final class ActiveHub: Identifiable {
         enqueue { [weak self] in
             guard let self else { return }
             saveQueued = false
-            guard let current = snapshot else { return }
+            guard !retired, let current = snapshot else { return }
             await store.write(current)
         }
     }
@@ -416,6 +511,7 @@ final class ActiveHub: Identifiable {
     /// removed, the family deleted), after any write already on its way.
     func wipeSnapshot() async {
         snapshot = nil
+        snapshotEpoch += 1
         needsRevalidation = false
         guard let store = model?.env.snapshots else { return }
         let origin = origin
@@ -491,8 +587,8 @@ final class ActiveHub: Identifiable {
             if signedIn.person.id != saved.personID {
                 // Another person's key was chosen: this hub on this iPhone belongs to them now, and nothing of the
                 // other person's stays here.
-                await model.env.connector.forgetSession(saved)
                 await wipeSnapshot()
+                await model.env.connector.forgetSession(saved)
             }
             saved.personID = signedIn.person.id
             saved.personName = signedIn.person.name
@@ -500,7 +596,7 @@ final class ActiveHub: Identifiable {
             model.remember(saved)
             me = try await api.me()
             state = .ready
-            beginSnapshot()
+            await beginSnapshot()
             await showRecoveryNotice()
             model.push.hubReady(self)
             return true
@@ -533,6 +629,7 @@ final class ActiveHub: Identifiable {
     /// For previews and screenshots: the hub as if signed in.
     func preview(document: DiscoveryDocument, me: Me) {
         self.document = document
+        documentVerified = true
         self.me = me
         state = .ready
     }

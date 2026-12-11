@@ -453,7 +453,8 @@ final class SignInFlow: Hashable, Identifiable {
         self.hub = hub
         self.model = model
         hasKey = model.env.knownHubs().contains(origin)
-        if let hub, let document = hub.document, let api = hub.api {
+        // The active hub's discovery only when it was read in this run: never the snapshot's (else `start` reads it).
+        if let hub, hub.documentVerified, let document = hub.document, let api = hub.api {
             self.document = document
             self.api = api
             phase = .ready
@@ -504,7 +505,11 @@ final class SignInFlow: Hashable, Identifiable {
                                                               reason: String(localized: L.signInReason(origin.string)))
             footnote = .normal
             if let hub {
-                if signedIn.person.id != hub.saved.personID { await model.env.connector.forgetSession(hub.saved) }
+                if signedIn.person.id != hub.saved.personID {
+                    // Another person: nothing of the one before stays on this iPhone.
+                    await hub.wipeSnapshot()
+                    await model.env.connector.forgetSession(hub.saved)
+                }
                 await hub.signedIn(signedIn)
                 model.remember(hub.saved)
             } else {
