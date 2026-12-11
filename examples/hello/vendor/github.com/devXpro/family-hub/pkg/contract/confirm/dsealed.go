@@ -176,6 +176,34 @@ func OpenBundle(priv *ecdh.PrivateKey, value, hub, module, account, person, form
 	return b, nil
 }
 
+// BundleHolds reports whether bundle string value has room for bound: whether the JSON of a bundle that binds exactly
+// these values, with the fewest bytes a value can take, fits the plaintext the bundle carries (its padded length).
+// Nobody but the phone can open a bundle, so this is all the hub can check of what the app bound into one: a bundle
+// too small for the text fields of its submission was not sealed with them. The phone checks the bound values
+// exactly, as a confirmation's expect (CheckExpect). JSON escapes only make a value longer, so the check never refuses
+// a bundle the app sealed as it should.
+func BundleHolds(value string, bound map[string]string) bool {
+	_, ct, err := ParseBundle(value)
+	if err != nil {
+		return false
+	}
+	return minBundleJSON(bound) <= len(ct)-encLen-tagLen
+}
+
+// minBundleJSON is the fewest bytes of the JSON of a Bundle that binds bound: its version, one value of a one-letter
+// key and an empty value, and bound as compact JSON without an escape.
+func minBundleJSON(bound map[string]string) int {
+	n := len(`{"v":1,"values":{"a":""}}`)
+	if len(bound) == 0 {
+		return n
+	}
+	n += len(`,"bound":{}`) + len(bound) - 1 // the commas between the entries
+	for k, v := range bound {
+		n += len(`"":""`) + len(k) + len(v)
+	}
+	return n
+}
+
 // CheckExpect does what the phone does before it opens anything further: every expected value is the bundle's bound
 // value of that key, exactly. A mismatch is contract.ReasonMismatch.
 func CheckExpect(b Bundle, expect map[string]string) bool {
