@@ -334,11 +334,16 @@ func TestEndToEndConfirm(t *testing.T) {
 	path = notify.PublicPrefix + "/confirms/" + pairPlain.ID
 	code, raw = anon.do(http.MethodGet, path+"?cap="+pairPlain.Cap, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	require.Equal(t, pair, doc.Item, "the trust reaches the phone exactly as written")
+	var pairDoc struct {
+		Hub    string              `json:"hub"`
+		Module string              `json:"module"`
+		Item   contract.OutboxItem `json:"item"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &pairDoc))
+	require.Equal(t, pair, pairDoc.Item, "the trust reaches the phone exactly as written")
 
 	// The phone pins the receiver and approves with a signed decision and no envelope.
-	request = confirm.RequestHash(doc.Hub, doc.Module, doc.Item)
+	request = confirm.RequestHash(pairDoc.Hub, pairDoc.Module, pairDoc.Item)
 	decided = time.Now().UnixMilli()
 	decision = confirm.Decision{Request: request, Decision: contract.ResultApproved, DeviceKey: confirm.KID(signPub),
 		DecidedAt: decided}
