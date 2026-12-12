@@ -90,7 +90,7 @@ private struct ModuleFormFields: View {
                 ForEach(form.fields) { field in
                     FieldRow(field: FieldSpec(key: field.key, label: form.label(field), type: field.type,
                                               required: field.required, autocomplete: field.autocomplete,
-                                              sealedToDevice: field.sealsToDevice),
+                                              sealedToDevice: field.sealsToDevice, scansQR: field.scansQR),
                              value: binding(field.key), error: error(field), focus: $focus)
                 }
             }

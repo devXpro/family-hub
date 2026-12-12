@@ -96,6 +96,20 @@ extension FakeHub {
     public static let fakeLogin = ["login": "alice@example.com", "password": "correct horse battery staple"]
     public static let fakeBound = ["site": "https://login.example.com", "alias": "example.com"]
 
+    /// The Mac waiting to be paired on the fake module ("Pair a Mac"): a fixed made-up key, so a test knows its code.
+    public static let pairingIdentity: P256.Signing.PrivateKey = {
+        let seed = Data(SHA256.hash(data: Data("fake-hub pairing receiver, a test key".utf8)))
+        return (try? P256.Signing.PrivateKey(rawRepresentation: seed)) ?? P256.Signing.PrivateKey()
+    }()
+
+    /// The waiting Mac's code: its key's fingerprint without spaces, as its QR code holds it.
+    public static var pairingCode: String {
+        ReceiverCode.of(identity: ConfirmFormat.encode(pairingIdentity.publicKey.x963Representation)) ?? ""
+    }
+
+    /// The waiting Mac's name.
+    public static let pairingName = "macbook-pro"
+
     /// The receiver's identity key (65 bytes): what the phone pins.
     public var receiverIdentity: Data {
         (try? P256.Signing.PrivateKey(rawRepresentation: db.push.receiver.identity))?.publicKey.x963Representation
@@ -114,6 +128,36 @@ extension FakeHub {
     public func askConfirm(_ kind: FakeConfirmKind, moduleID: String = "school", person: String? = nil,
                            lifetime: TimeInterval = 120) -> String? {
         ask(.kind(kind), moduleID: moduleID, person: person, lifetime: lifetime)
+    }
+
+    /// The fake module pairs a receiver (docs/CONTRACT.md "Pairing a receiver"): a confirmation with `trust` that asks
+    /// the person's iPhone to pin `identity` (base64url; by default the waiting Mac's, `pairingIdentity`) for a new
+    /// receiver id. Only iPhones whose registration lists `confirm_features: ["trust"]` get it; nil when none can
+    /// (`no_devices`).
+    @discardableResult
+    public func askPairing(identity: String? = nil, name: String = FakeHub.pairingName, moduleID: String = "school",
+                           person: String? = nil, lifetime: TimeInterval = 300) -> String? {
+        guard !conditions.pushOff, conditions.confirm, let pid = person ?? db.viewer,
+              let p = db.people.first(where: { $0.id == pid }),
+              let m = visible(to: p.account).first(where: { $0.id == moduleID })
+        else { return nil }
+        let identity = identity ?? ConfirmFormat.encode(Self.pairingIdentity.publicKey.x963Representation)
+        guard let code = ReceiverCode.of(identity: identity) else { return nil }
+        let targets = db.push.devices.filter {
+            $0.person == pid && $0.platform == .ios && $0.alertToken != nil && $0.keys != nil
+                && $0.confirmFeatures.contains(ConfirmTrust.feature)
+        }
+        db.push.seq += 1
+        let n = db.push.seq
+        let t0 = now()
+        let expires = t0.addingTimeInterval(lifetime)
+        let rcv = "rcv_pair_\(n)"
+        let item = ConfirmItem(id: "\(moduleID):pair:\(rcv)", account: p.account, person: pid, title: "Pair \(name)?",
+                               lines: ["Code: \(ReceiverCode.grouped(code))", "For: Paseo"],
+                               code: String(code.prefix(4)), requires: ConfirmRequires.device,
+                               createdAt: Self.rfc3339(t0), expiresAt: Self.rfc3339(expires),
+                               trust: ConfirmTrust(id: rcv, name: name, identity: identity))
+        return deliver(item, to: targets, person: pid, module: m, expires: expires, t0: t0)
     }
 
     /// The fake module asks to log in with a login it saved through its form sealed to the device (row `row` of its
@@ -358,11 +402,15 @@ extension FakeHub {
         for i in db.push.confirms.indices { settleConfirm(i) }
         return db.push.confirms.filter { $0.person == v.id && $0.state == "open" }.reversed().map { c in
             let r = c.item.bundle?.receiver
+            let trust = c.item.trust.map { t in
+                PendingConfirm.Receiver(name: t.name, fingerprint: ReceiverCode.of(identity: t.identity)
+                    .map(ReceiverCode.grouped) ?? "")
+            }
             return PendingConfirm(id: c.id, module: c.module, moduleName: c.moduleName, title: c.item.title,
                                   lines: c.item.lines, code: c.item.code, requires: c.item.requires,
                                   createdAt: c.item.createdAt, expiresAt: c.item.expiresAt,
                                   web: c.item.requires == ConfirmRequires.any && c.item.bundle == nil,
-                                  receiver: r.map { .init(name: $0.name, fingerprint: (try? ConfirmFormat.decodeKey($0.identity)).map(ConfirmFormat.fingerprint) ?? "") })
+                                  receiver: r.map { .init(name: $0.name, fingerprint: (try? ConfirmFormat.decodeKey($0.identity)).map(ConfirmFormat.fingerprint) ?? "") } ?? trust)
         }
     }
 

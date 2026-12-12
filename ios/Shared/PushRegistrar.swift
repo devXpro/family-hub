@@ -242,6 +242,9 @@ final class PushRegistrar {
     }
 
     /// This device's tokens as they would be sent to a hub now.
+    /// The confirmation features this iPhone registers with its device keys (`confirm_features`).
+    static let confirmFeatures = [ConfirmTrust.feature]
+
     private func fingerprint(_ origin: HubOrigin) -> String {
         let t = tokens(for: origin)
         return [environment.rawValue, t.voip.map(PushToken.hex) ?? "", t.alert.map(PushToken.hex) ?? ""]
@@ -358,7 +361,11 @@ final class PushRegistrar {
                                               alertToken: t.alert, ring: entry.isRegistered ? nil : true)
                 // The iPhone's device keys go with every put of its own entry to a hub that takes them, so a device
                 // the hub dropped and this put makes again has them too.
-                if target.confirm, entry.platform == .ios { mine.keys = keys(entry) }
+                if target.confirm, entry.platform == .ios {
+                    mine.keys = keys(entry)
+                    // What this app can approve beyond plain confirmations: pairings (`trust`).
+                    if mine.keys != nil { mine.confirmFeatures = PushRegistrar.confirmFeatures }
+                }
                 registration = mine
                 now = fingerprint(target.origin)
             } else {

@@ -9,6 +9,18 @@ extension L {
 }
 
 extension L.Tabs {
+    static var fieldScanHint: LocalizedStringResource {
+        .init("ios.tabs.field.scan.hint", defaultValue: "Point the camera at the QR code.", table: "ModuleTabs",
+              comment: "The camera sheet that fills a form's field from a QR code (for example the code a computer shows to pair with the iPhone), under the viewfinder.")
+    }
+
+    static var fieldScanDenied: LocalizedStringResource {
+        .init("ios.tabs.field.scan.denied",
+              defaultValue: "Allow the camera in Settings to scan the code, or type the code in the field.",
+              table: "ModuleTabs",
+              comment: "The camera sheet of a form's field when the camera is not allowed or there is none: text under the title \"No access to the camera\".")
+    }
+
     static var emptyTitle: LocalizedStringResource {
         .init("ios.tabs.empty.title", defaultValue: "Nothing here yet", table: "ModuleTabs",
               comment: "Title of a module's tab that has nothing to show, when the module sent no words of its own. Short.")

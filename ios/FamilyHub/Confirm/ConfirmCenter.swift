@@ -16,6 +16,8 @@ final class ConfirmCenter {
     private(set) var pendingOrigin: HubOrigin?
 
     @ObservationIgnored let parts: PushParts
+    /// The receiver codes this iPhone sent with a form (`pins: receiver`), which a pairing's key is checked against.
+    @ObservationIgnored let kept: KeptReceiverCodes
     /// The clock of the sheets and the answers.
     @ObservationIgnored var now: @Sendable () -> Date
     /// The retry of answers (tests make it instant).
@@ -26,6 +28,7 @@ final class ConfirmCenter {
     init(parts: PushParts) {
         self.parts = parts
         self.now = parts.now
+        kept = KeptReceiverCodes(defaults: parts.defaults)
     }
 
     // MARK: Opening
@@ -66,7 +69,7 @@ final class ConfirmCenter {
         let entry = (try? parts.store.entry(deviceID: ref.device)) ?? nil
         let record = entry.flatMap { parts.keyring.record(for: $0) }
         return ConfirmSheetModel(ref: ref, api: parts.publicAPI, keyring: parts.keyring, record: record,
-                                 engine: ConfirmEngine(pins: parts.pins, now: now), retry: retry,
+                                 engine: ConfirmEngine(pins: parts.pins, now: now), kept: kept, retry: retry,
                                  showSleep: showSleep, sessionDeny: deny,
                                  onDecided: { [weak self] in self?.decided(ref) })
     }
@@ -124,6 +127,15 @@ final class ConfirmCenter {
             await registrar.idle()
             if let refused = registrar.refusals[entry.deviceID] { throw refused }
         }
+    }
+
+    // MARK: Pairing
+
+    /// A form with a `pins: receiver` field was taken: its value is kept for the module on the hub, for ten minutes,
+    /// and the pending list is read again (the module's pairing confirmation may be there already).
+    func keepReceiverCode(_ value: String, module: String, on hub: ActiveHub) async {
+        kept.keep(value, origin: hub.origin, module: module, now: now())
+        await refreshPending(hub)
     }
 
     // MARK: Trusted receivers

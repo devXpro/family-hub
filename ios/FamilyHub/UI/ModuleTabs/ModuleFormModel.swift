@@ -286,6 +286,11 @@ final class ModuleFormModel: Identifiable {
                 let result = try await hub.call { [moduleID, formID, language] in
                     try await $0.submitForm(moduleID: moduleID, formID: formID, language: language, request)
                 }
+                // A receiver's code this iPhone sent: kept, so the module's pairing confirmation is checked against
+                // it (docs/CONTRACT.md "Pairing a receiver").
+                if let pins = form.pinsField, let value = typed[pins.key], let confirms {
+                    await confirms.keepReceiverCode(value, module: moduleID, on: hub)
+                }
                 return .done(result)
             } catch is CancellationError {
                 return .stays

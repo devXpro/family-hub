@@ -308,15 +308,23 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
   device only, or memory), `DeviceKeyring` (make and prove, unlock with one Face ID, forget, `sealBundle` for forms,
   signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID).
 - `ReceiverPins`: TOFU pins per hub, module and receiver id (Keychain, or memory).
+- `KeptReceiverCodes`: pairing a receiver (docs/CONTRACT.md "Pairing a receiver"): `ReceiverCode` normalises a code as
+  the vault does (`NormCode`) and makes one from an identity key; the store keeps the codes a `pins: receiver` form
+  sent, per hub and module, for ten minutes, in UserDefaults.
 - `ConfirmEngine`: the document checked against its push (`ConfirmRequest.make`), where the receiver stands, the
   approval after Face ID (every refusal after it a signed `failed`; a bundle this phone did not sign is refused
-  first, `bundleSigned`), the unsigned denial, and sending with retries.
+  first, `bundleSigned`), the unsigned denial, and sending with retries. A pairing (`ConfirmItem.trust`, no bundle) is
+  checked against the kept codes (`trustCheck`: matches, mismatch, compare); its approval pins the receiver and is
+  signed with no envelope, a mismatch throws `ConfirmTrustError.mismatch` and sends nothing.
 - The push's kind `confirm` (`PushConfirmRef`), `PushPublicAPI.confirmation`/`answerConfirmation`, and the session's
   `pendingConfirms`, `confirmDocument`, `denyConfirm`; discovery's `confirm`. FakeHub plays a module with a receiver
-  (`askConfirm`, `confirmResult`) and checks answers as the hub does.
+  (`askConfirm`, `askPairing`, `confirmResult`), keeps each device's `confirm_features` (pairings go only to devices that
+  list `trust`) and checks answers as the hub does.
 
 Tests: `ConfirmVectorTests` reads Go's `docs/snippets/confirm-vector.json` (every deterministic part recomputed, every
 ciphertext opened, every signature and refusal checked); `ConfirmSwiftVectorTests` makes
 `pkg/contract/confirm/testdata/swift-vector.json` (`FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit
---filter writeTheSwiftConfirmVector`), which Go's `TestSwiftVector` opens; `ConfirmEngineTests`, `ConfirmFakeHubTests`
+--filter writeTheSwiftConfirmVector`), which Go's `TestSwiftVector` opens; `ConfirmTrustTests` makes
+`pkg/contract/confirm/testdata/swift_trust_vector.json` (a pairing item and its request hash in hex, `--filter
+writeTheSwiftTrustVector` with the same variable), which Go's `TestSwiftTrustVector` reads; `ConfirmEngineTests`, `ConfirmFakeHubTests`
 and `ConfirmWireTests` cover the steps, the fake hub's round and the clients.

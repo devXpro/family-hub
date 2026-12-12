@@ -34,13 +34,19 @@ public enum ConfirmCrypto {
         return (identity, key)
     }
 
-    /// `RequestTuple`: the hub, the module and every field of the item exactly as written (Go's `request.go`).
+    /// `RequestTuple`: the hub, the module and every field of the item exactly as written (Go's `request.go`). An
+    /// item with `trust` (which never has a bundle) adds, after the bundle's "0", "trust" and the trust's id, name and
+    /// identity; an item without one adds nothing.
     public static func requestTuple(hub: String, module: String, _ it: ConfirmItem) -> Data {
         var f = [ConfirmFormat.Label.request, hub, module, it.account, it.person, it.id, it.title,
                  ConfirmFormat.number(Int64(it.lines.count))]
         f += it.lines
         f += [it.code, it.requires, it.createdAt, it.expiresAt]
-        guard let b = it.bundle else { return ConfirmFormat.tuple(f + ["0"]) }
+        guard let b = it.bundle else {
+            f.append("0")
+            if let t = it.trust { f += ["trust", t.id, t.name, t.identity] }
+            return ConfirmFormat.tuple(f)
+        }
         f += ["1", b.form, b.value, ConfirmFormat.number(Int64(b.expect.count))]
         for k in ConfirmFormat.sortedKeys(b.expect) { f += [k, b.expect[k] ?? ""] }
         f += [b.context, ConfirmFormat.number(Int64(b.show))]

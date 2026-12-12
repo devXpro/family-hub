@@ -122,8 +122,8 @@ enum CameraAccess: Equatable {
     }
 }
 
-/// VisionKit's scanner, QR codes only.
-private struct QRScannerView: UIViewControllerRepresentable {
+/// VisionKit's scanner, QR codes only (also a form field's, `FieldScanSheet`).
+struct QRScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
