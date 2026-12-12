@@ -707,15 +707,30 @@ so no message of one kind reads as another.
 - **Pairing a receiver** (a trust confirmation, CONTRACT.md "Pairing a receiver") moves the trust step to the pairing:
   the person scans or types the receiver's fingerprint into a form field marked `pins: receiver`, and the phone that
   sent it checks the identity key of the module's next trust confirmation against that value, so the person compares
-  nothing by eye. A lying hub or module that swaps in a key of its own gets "This is not the code you entered" with
-  only Deny. The check holds only on the phone that sent the form, within 10 minutes: a form sent from the web, or
-  another phone, falls back to the fingerprint shown for comparison, as the first-use trust step does. The kept value
-  is a public fingerprint, stored on the phone only (not in the Keychain) and never sent anywhere. A hub that lies
-  during the pairing can still slip its own signing key to the receiver as `device_pub` (the module hands the key of
-  the approving phone to its receiver): no values are exposed by it, and the real phone's later envelopes are refused
-  by that receiver, visibly. The hub sends a trust confirmation only to phones that registered `confirm_features:
-  ["trust"]`, so an app too old to pin a receiver never approves one blind; a hub that ignored this would only cause
-  such an app's signature to fail (it hashes the item without the trust).
+  nothing by eye. The phone approves a trust confirmation **only on a machine match** with a code the person entered on
+  it: one kept from this phone's form (for 10 minutes), or, when nothing is kept (a form sent from the web or another
+  phone, a later moment, a form served without `pins`), one scanned or typed on the confirmation sheet itself. A kept
+  code that does not match gives "This is not the code you entered" with only Deny. There is no by-eye fallback, and a
+  `pins` field starts empty on the phone whatever the form carries: the hub drops a module's prefill of it (logged
+  once per module, form and field) and the app ignores one, so no code the serving side chose is ever "the code you
+  entered". The kept value is a public fingerprint, stored on the phone only (not in the Keychain) and never sent
+  anywhere. The app also remembers per hub, module and form that a form had `pins`, and refuses a later read without
+  it.
+  What a lying hub (or module, or edge) can **no longer** do: make the phone pin a receiver key the person did not scan
+  or type, by serving the form without `pins`, failing the form's POST, prefilling the code, or sending the
+  confirmation at another time. So it cannot put its own key where the Mac's is and relay the person's approved
+  values through itself. What it **still can** do: the Mac pins the device key the hub hands it (`device_pub` in
+  `approved`, the key of the "approving phone"), and the phone's check says nothing about that key. A hub that lies
+  during the pairing, and answers the module's trust confirmation with a decision signed by a device key it registered
+  for the person, makes the Mac pin the hub's key. From then on the hub can fill accounts it controls into any target
+  an agent binds on that Mac, with no phone prompt, and the real phone's later envelopes are refused by that Mac
+  ("pair again"), visibly only when the hub lets a real approval through. No value of the person's is exposed by this;
+  the sealed values still go only to the key the phone pinned. Where the receiver shows the fingerprint of the phone
+  key it pinned, the person can compare it once with the app's device list. A stolen web session binding a pending
+  pairing of its own, or a lying module without the hub, gets no key pinned: the phone approves only on a code the
+  person entered. The hub sends a trust confirmation only to phones that registered `confirm_features: ["trust"]`, so
+  an app too old to pin a receiver never approves one blind; a hub that ignored this would only cause such an app's
+  signature to fail (it hashes the item without the trust).
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets

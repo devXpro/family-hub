@@ -132,6 +132,51 @@ func TestGetForm(t *testing.T) {
 		w.Body.String())
 }
 
+// TestGetFormDropsPinsPrefill: a module never prefills a field with pins (the phone keeps only what the person
+// entered), so the hub drops the value, from any state the module sends, and logs it once per module, form and field.
+func TestGetFormDropsPinsPrefill(t *testing.T) {
+	e := newEnv(t)
+	e.formsModule("notes", core.Visibility{All: true})
+	e.enable("notes")
+	tok := e.session(e.member)
+	const path = "/api/account/modules/notes/forms/pair?action=add"
+	const bare = `{"id":"pair","title":{"en":"Pair"},
+		"fields":[{"key":"code","label":{"en":"Code"},"type":"text","required":true,"scan":"qr","pins":"receiver"}]}`
+	warned := func() int { return e.logs.FilterMessageSnippet("prefilled a pins field").Len() }
+
+	e.caller.state = contract.FormState{Notice: "Scan the code.", Values: map[string]string{"code": "YWKM KTLR HZN7 PWC2"}}
+	for range 2 {
+		w := e.do(http.MethodGet, path, nil, tok)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "YWKM", "the prefill never reaches a client")
+		assert.JSONEq(t, `{"id":"pair","title":{"en":"Pair"},"notice":"Scan the code.",
+			"fields":[{"key":"code","label":{"en":"Code"},"type":"text","required":true,"scan":"qr","pins":"receiver"}]}`,
+			w.Body.String())
+	}
+	assert.Equal(t, 1, warned(), "logged once")
+	entry := e.logs.FilterMessageSnippet("prefilled a pins field").All()[0]
+	assert.Equal(t, "notes", entry.ContextMap()["module"])
+	assert.Equal(t, "pair", entry.ContextMap()["form"])
+	assert.Equal(t, "code", entry.ContextMap()["field"])
+	for _, en := range e.logs.All() {
+		assert.NotContains(t, en.Message, "YWKM", "the log never carries the value")
+		for _, v := range en.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(v), "YWKM")
+		}
+	}
+
+	// An empty prefill is nothing to drop, and a form without a pins field keeps its prefill.
+	e.caller.state = contract.FormState{Values: map[string]string{"code": ""}}
+	w := e.do(http.MethodGet, path, nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, bare, w.Body.String())
+	assert.Equal(t, 1, warned())
+	e.caller.state = contract.FormState{Values: map[string]string{"text": "Milk"}}
+	w = e.do(http.MethodGet, "/api/account/modules/notes/forms/new_note?action=add", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"value":"Milk"`)
+}
+
 // fakeKeys is a tabs.DeviceKeys: the agree key ids of each person's iPhones, or err.
 type fakeKeys struct {
 	mu   sync.Mutex

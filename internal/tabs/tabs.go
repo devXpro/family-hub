@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -85,6 +86,8 @@ type Handler struct {
 	log   *zap.Logger
 	now   func() time.Time
 	reads *readLimit
+	// pinsWarned holds the module/form/field keys whose prefill of a pins field was logged already.
+	pinsWarned sync.Map
 }
 
 var _ core.RouteRegistrar = (*Handler)(nil)

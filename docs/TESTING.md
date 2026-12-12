@@ -105,7 +105,8 @@ Packages worth knowing:
   full flows to prove that no secret reaches them.
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
-  limit shared with the tab, no value in a log) and the pins, over a fake caller; `internal/gateway`'s
+  limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
+  dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
@@ -216,7 +217,9 @@ inside; the module gets `answered` with the item's account and person; the devic
 its secret; and no text, key, token, secret or capability reaches a log line.
 
 `TestEndToEndTab` opens hello's tab through the real hub (switched off, then on; the pins; two notes in the viewer's
-language; a row's action and its refusal). `TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
+language; a row's action and its refusal). `TestEndToEndPinsPrefill` (a fixture module that prefills its `pins`
+field) shows the real hub dropping the value and logging the module, form and field once, never the value.
+`TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
 document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`), the text's `scan`
 and the sealed one's autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
 row's badge says so) and is found in no log line, no document of the hub's database and no answer; "Edit" on the row
