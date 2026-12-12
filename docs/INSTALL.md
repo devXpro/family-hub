@@ -435,7 +435,11 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   `off` every item of a module ends `refused` (`disabled`), devices cannot register (409 `push_off`) and the discovery
   document says `"push": false`, so the app offers no notifications.
 - `FH_APP_BUNDLES`: the app whose devices may register, per platform. Change it only for a build of the app of your
-  own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`).
+  own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`). To let an
+  Android app's phones in, add `android:<applicationId>` to the whole list, which replaces the default (e.g.
+  `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub`); no default
+  names one. An Android phone then registers for confirmations and forms sealed to the device (docs/PUSH.md,
+  "Android"); taking the entry out again makes those phones' keys count no more.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
@@ -520,7 +524,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APP_ATTEST_APP_IDS` | `V79UBK43S9.com.devxpro.familyhub` | the iPhone apps the app connect accepts, proven by Apple's App Attest: `,`-separated `<TEAMID>.<bundle id>`, or `none` to switch the check off. The default is the official app (see App Attest) |
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
-| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios` or `watchos`, each at most once |
+| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios`, `watchos` or `android` (its applicationId; none by default), each at most once |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`

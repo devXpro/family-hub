@@ -134,8 +134,8 @@ type NotifyResult struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"` // with ResultRefused, and a confirmation's ResultDenied, ResultFailed and ResultNoDevices
-	// Device is the kind of device a call was answered or declined on, "iPhone" or "Apple Watch"; never its owner's
-	// name for it.
+	// Device is the kind of device a call was answered or declined on, "iPhone" or "Apple Watch", or a confirmation
+	// decided on, "iPhone" or "Android phone"; never its owner's name for it.
 	Device string `json:"device,omitempty"`
 	At     string `json:"at"` // RFC 3339: when the state was reached
 	// Confirm is the decision of a confirmation: with ResultApproved, ResultDenied, and a ResultFailed the phone

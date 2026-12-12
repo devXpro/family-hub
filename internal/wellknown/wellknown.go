@@ -71,7 +71,7 @@ type Discovery struct {
 	// "pinned" on a tab of GET /api/account): always true. A client that reads no such key (an older
 	// hub) shows every module tab.
 	TabPins bool `json:"tab_pins"`
-	// Confirm says the hub takes an iPhone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
+	// Confirm says the hub takes a phone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
 	// confirmations (docs/PUSH.md, "Confirmations"): true whenever Push is. A hub that predates it has no such key,
 	// which a reader takes as false: the app sends its keys, and offers confirmations, only to a hub that says so.
 	Confirm bool `json:"confirm"`
