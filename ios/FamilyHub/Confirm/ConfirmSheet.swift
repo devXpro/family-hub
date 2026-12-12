@@ -107,7 +107,13 @@ private struct RequestView: View {
                     Text(L.Confirm.checked)
                 }
             }
-            if let receiver = request.receiver {
+            if let trust = request.trust {
+                Section {
+                    PairingRow(name: trust.name, check: model.trustCheck, status: model.status)
+                } header: {
+                    Text(L.Confirm.pairHeader)
+                }
+            } else if let receiver = request.receiver {
                 Section {
                     ReceiverRow(name: receiver.name, status: model.status)
                 } header: {
@@ -139,6 +145,7 @@ private struct RequestView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .accentFilledButton()
+                    .disabled(model.isMismatch)
                     .accessibilityIdentifier("confirm.approve")
                 }
                 Button(role: .destructive) { Task { await model.deny() } } label: {
@@ -199,6 +206,50 @@ private struct ReceiverRow: View {
         case .none:
             EmptyView()
         }
+    }
+}
+
+/// A pairing's receiver: its name, then how its key compares with what the person entered on this iPhone: a check
+/// mark when it is that code, a warning when it is not (approving is disabled), else the code to compare by eye.
+private struct PairingRow: View {
+    let name: String
+    let check: TrustCheck?
+    let status: ReceiverStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label { Text(verbatim: name).font(.headline) } icon: { Image(systemName: "desktopcomputer") }
+            switch check {
+            case .matches:
+                Label { Text(L.Confirm.pairMatch) } icon: { Image(systemName: "checkmark.circle.fill") }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.successText)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("confirm.pair.match")
+            case .mismatch:
+                VStack(alignment: .leading, spacing: 4) {
+                    Label { Text(L.Confirm.pairMismatchTitle) } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.callout.weight(.semibold))
+                    Text(L.Confirm.pairMismatchText).font(.callout)
+                }
+                .foregroundStyle(Color.dangerText)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("confirm.pair.mismatch")
+            case .compare(let fingerprint):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: fingerprint)
+                        .font(.title3.monospaced().weight(.semibold))
+                        .accessibilityIdentifier("confirm.pair.fingerprint")
+                    Text(L.Confirm.pairCompare(name)).font(.callout).foregroundStyle(.secondary)
+                }
+            case nil:
+                // A key that does not decode: refused at once, as a receiver's bad key.
+                if case .badKey = status { Text(L.Confirm.badKey).font(.footnote).foregroundStyle(Color.dangerText) }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -425,7 +476,7 @@ private struct OutcomeView: View {
 
     private var symbol: (name: String, color: Color) {
         switch outcome {
-        case .approved, .sent, .shown: ("checkmark.circle.fill", .green)
+        case .approved, .sent, .paired, .shown: ("checkmark.circle.fill", .green)
         case .denied: ("xmark.circle.fill", .secondary)
         case .failed(.receiverChanged), .forged: ("exclamationmark.triangle.fill", .red)
         case .failed: ("exclamationmark.circle.fill", .orange)
@@ -436,7 +487,7 @@ private struct OutcomeView: View {
 
     private var title: LocalizedStringResource? {
         switch outcome {
-        case .approved, .sent, .shown: L.Confirm.approved
+        case .approved, .sent, .paired, .shown: L.Confirm.approved
         case .denied: L.Confirm.denied
         case .failed(.receiverChanged): L.Confirm.changedTitle
         case .forged: L.Confirm.forgedTitle
@@ -451,7 +502,8 @@ private struct OutcomeView: View {
     private var text: LocalizedStringResource? {
         switch outcome {
         case .sent(let name): L.Confirm.sent(name)
-        case .failed(.receiverChanged): L.Confirm.changedText(request?.receiver?.name ?? "")
+        case .paired(let name): L.Confirm.paired(name)
+        case .failed(.receiverChanged): L.Confirm.changedText(request?.receiverName ?? "")
         case .forged: L.Confirm.forgedText
         case .failed(.receiverKey): L.Confirm.badKey
         case .failed(.mismatch): L.Confirm.mismatch

@@ -239,6 +239,7 @@ final class PushCenter {
         }
         parts.pins.deleteAll(origin: origin)
         parts.formSeals.deleteAll(origin: origin)
+        confirms.kept.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()
     }

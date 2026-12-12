@@ -76,7 +76,7 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes: [familyhub]
         NSFaceIDUsageDescription: Family Hub asks for Face ID to confirm it's you before it signs you in to a hub.
-        NSCameraUsageDescription: Family Hub uses the camera to scan a hub's QR code.
+        NSCameraUsageDescription: Family Hub uses the camera to scan QR codes, such as a hub's code or a pairing code.
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

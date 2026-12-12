@@ -40,7 +40,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Family Hub uses the camera to scan a hub's QR code.</string>
+	<string>Family Hub uses the camera to scan QR codes, such as a hub's code or a pairing code.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Family Hub asks for Face ID to confirm it's you before it signs you in to a hub.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -179,6 +179,38 @@ extension L {
                   comment: "The confirmation was approved and the hub took the answer.")
         }
 
+        // MARK: Pairing a receiver
+
+        static var pairHeader: LocalizedStringResource {
+            .init("confirm.pair.header", defaultValue: "Pair with", table: "Confirm",
+                  comment: "Section header on the confirmation sheet of a pairing: the device or program this iPhone is asked to trust, e.g. \"macbook-pro\". Short.")
+        }
+
+        static var pairMatch: LocalizedStringResource {
+            .init("confirm.pair.match", defaultValue: "Matches the code you entered", table: "Confirm",
+                  comment: "On the confirmation sheet of a pairing, with a check mark: the device's key is exactly the code the person scanned or typed on this iPhone a moment ago.")
+        }
+
+        static var pairMismatchTitle: LocalizedStringResource {
+            .init("confirm.pair.mismatch.title", defaultValue: "This is not the code you entered", table: "Confirm",
+                  comment: "Warning on the confirmation sheet of a pairing: the device's key is not the code the person scanned or typed on this iPhone. Approving is disabled.")
+        }
+
+        static var pairMismatchText: LocalizedStringResource {
+            .init("confirm.pair.mismatch.text", defaultValue: "Deny it and start pairing again.", table: "Confirm",
+                  comment: "Under «This is not the code you entered»: what to do.")
+        }
+
+        static func pairCompare(_ name: String) -> LocalizedStringResource {
+            .init("confirm.pair.compare", defaultValue: "Compare it with the code on \(name)'s screen.", table: "Confirm",
+                  comment: "On the confirmation sheet of a pairing sent from elsewhere (no code was entered on this iPhone): under a 16-character code in four groups, the person compares it with the code the device shows. Placeholder: the device's name, e.g. \"macbook-pro\".")
+        }
+
+        static func paired(_ name: String) -> LocalizedStringResource {
+            .init("confirm.done.paired", defaultValue: "\(name) is paired with this iPhone.", table: "Confirm",
+                  comment: "A pairing was approved: this iPhone trusts the device now. Placeholder: the device's name, e.g. \"macbook-pro\".")
+        }
+
         static func sent(_ name: String) -> LocalizedStringResource {
             .init("confirm.done.sent", defaultValue: "Approved and sent to \(name).", table: "Confirm",
                   comment: "The confirmation was approved and the data sealed for its receiver. Placeholder: the receiver's name.")

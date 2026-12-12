@@ -20,6 +20,8 @@ struct FieldSpec: Equatable, Identifiable {
     /// A form's `sealed` field with `seal: device`: a small lock sits beside its label, which no other field ever
     /// shows (a weakened field is never drawn at all).
     var sealedToDevice = false
+    /// A form's `text` field with `scan: qr`: a camera button in its box fills it from a QR code (`FieldScan`).
+    var scansQR = false
 
     var id: String { key }
 
@@ -126,6 +128,9 @@ struct FieldRow: View {
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(Text(shows ? L.Services.hide : L.Services.show))
+                    }
+                    if field.scansQR && FieldScan.isOffered {
+                        FieldScanButton(key: field.key, value: $value)
                     }
                 }
                 .padding(.horizontal, 12)

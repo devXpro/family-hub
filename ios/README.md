@@ -76,6 +76,15 @@ form again. DEBUG: `-fakeTabForm school:portal_login` opens that document action
 "Add a note" and "Portal login" forms are the samples; `-fakeSavedLogins YES` makes the second one "Save a login"
 (a password sealed to the device; a saved login's "Log in" asks a confirmation that opens it), `DeviceFormUITests`.
 
+**Scan and pins.** A form's `text` field with `scan: qr` has a camera button in its box (`FieldScanButton`,
+`UI/Services/FieldScan.swift`): VisionKit's QR scanner in a sheet, whose first code goes into the field unchanged. The
+button shows only where VisionKit can scan and the camera is not restricted (never on the simulator); a denied camera
+is explained in the sheet with «Open Settings». A field with `pins: receiver` carries a receiver's code (its key's
+fingerprint): once the form is taken, the app keeps the code it sent (see [Confirmations](#confirmations), "Pairing").
+DEBUG: `-fakePairing YES` makes the school diary's second header button "Pair a Mac" (a code field with both), whose
+waiting Mac's code is `FakeHub.pairingCode`; `-fakeScan <text>` shows the camera button everywhere and fills the field
+with the text, as a scan would (`PairingUITests`).
+
 **Keyboard-safe sheets.** The setup sheet and a module's form sheet put their submit button under the list, not over
 it (`keyboardSafeBottomBar`: with the keyboard up, a bottom inset left a short list running under the button and
 a long one with its focused field out of sight), and scroll the focused field into view when focus moves and when
@@ -369,6 +378,19 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   show, every 20 s in front, when the hub answers again and after a sheet closes; a tap opens the newest through
   `GET /api/me/confirms/{id}?device=` (with this iPhone's capability). A request not sent to this iPhone can only be
   denied there, through the session.
+- **Pairing** (docs/CONTRACT.md "Pairing a receiver"): a confirmation with `trust` and no bundle asks this iPhone to
+  pin a receiver's identity key. After a form with a `pins: receiver` field is taken, the app keeps the code it sent,
+  normalised (spaces, dashes and line breaks dropped, upper case), per hub and module for ten minutes
+  (`KeptReceiverCodes` in the push defaults: a fingerprint is public), and reads the pending list again. The sheet then
+  compares the key's fingerprint with the kept codes (`ConfirmEngine.trustCheck`): one of them → «Matches the code you
+  entered» with a check mark; codes kept but none matches → «This is not the code you entered», Approve disabled (the
+  engine refuses it too, sending nothing), Deny offered; nothing kept (the form was sent from the web or another phone)
+  → the fingerprint in groups of four to compare with the receiver's screen. «Approve» asks one Face ID, with no trust
+  step of its own, pins the receiver in the trusted receivers (so its later logins need no trust step), uses the kept
+  code up and sends a signed decision with no envelope. A receiver id pinned with another key is refused
+  (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
+  `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing out
+  of a hub forgets its kept codes.
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
@@ -385,7 +407,8 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
 - **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` (keys made, the fake module
   asks, the sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted; `forged`
   names a bundle the fake module sealed itself, which is refused; the others name bundles this iPhone signed,
-  `FakeHub.usePhone`), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
+  `FakeHub.usePhone`), `-fakeConfirm pair|pair-mismatch|pair-fallback` (a pairing with the waiting Mac's code kept, another
+  code kept, nothing kept), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` and `PairingUITests` drive them.
 
 ## The watch
 

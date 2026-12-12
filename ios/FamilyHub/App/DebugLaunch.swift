@@ -42,7 +42,14 @@ import UserNotifications
 ///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does that too, then the fake module asks and
 ///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
 ///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
-///   step warns; `forged`: the bundle is not one this iPhone signed).
+///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-fallback`: the
+///   fake module pairs a receiver (a confirmation with `trust`), with its code kept on this iPhone as after a form, a
+///   different code kept, or nothing kept.
+/// - `-fakePairing YES`: the fake hub says `confirm`, this iPhone's keys are made, and the school diary's second header
+///   button is "Pair a Mac", a form whose code field has `scan: qr` and `pins: receiver`; the waiting Mac's code is
+///   `FakeHub.pairingCode`.
+/// - `-fakeScan <text>`: a form field's camera button shows everywhere (the simulator too) and puts this text into the
+///   field, as a scan would.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
 ///   asks a confirmation that opens it (it waits in the pending banner).
@@ -92,7 +99,12 @@ enum DebugLaunch {
     }
 
     /// `-fakeConfirm` or `-fakeConfirmKeys`: the fake hub takes device keys and sends confirmations.
-    private static var confirms: Bool { arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" }
+    private static var confirms: Bool {
+        arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" || pairing
+    }
+
+    /// `-fakePairing YES`: the school diary offers "Pair a Mac".
+    private static var pairing: Bool { arg("fakePairing") == "YES" }
 
     /// `-fakeSavedLogins YES`: the school diary offers "Save a login", a form sealed to the device.
     private static var savedLogins: Bool { arg("fakeSavedLogins") == "YES" }
@@ -149,6 +161,7 @@ enum DebugLaunch {
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
         if savedLogins { await hub.offerSavedLogins() }
+        if pairing { await hub.offerPairing() }
         let link = arg("fakeLink")
         if let link {
             await openLink(link, on: hub, model: model)
@@ -231,6 +244,21 @@ enum DebugLaunch {
             await hub.usePhone(model.push.parts.keyring, entry: entry)
         }
         guard let name = arg("fakeConfirm") else { return }
+        if name.hasPrefix("pair") {
+            // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.
+            switch name {
+            case "pair": model.push.confirms.kept.keep(FakeHub.pairingCode, origin: hub.origin, module: "school",
+                                                       now: Date())
+            case "pair-mismatch": model.push.confirms.kept.keep("AAAA BBBB CCCC DDDD", origin: hub.origin,
+                                                                module: "school", now: Date())
+            default: break
+            }
+            guard await hub.askPairing() != nil,
+                  let push = await hub.sentPushes().last(where: { $0.payload.kind == .confirm })
+            else { return }
+            await model.push.openNotification(push.dictionary)
+            return
+        }
         if name == "changed" || name == "twin" {
             // `changed`: the same receiver id with another key; `twin`: another receiver id of the same name.
             let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
