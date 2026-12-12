@@ -14,15 +14,15 @@ type Device struct {
 	ID         string // the app's own id for this hub, ^[A-Za-z0-9_-]{16,64}$
 	Account    core.AccountID
 	Person     core.PersonID
-	Platform   string // PlatformIOS or PlatformWatchOS
+	Platform   string // PlatformIOS, PlatformWatchOS or PlatformAndroid
 	Bundle     string
 	Env        string // pushrelay.EnvProduction or EnvSandbox
-	VoIPToken  string // hex; a device always has one
-	AlertToken string // hex; optional, an iPhone's or a watch's own
+	VoIPToken  string // hex; an Apple device always has one, an Android device never
+	AlertToken string // hex; optional, an iPhone's or a watch's own; an Android device never
 	// SealKey is the device's key of sealed payloads. The store keeps it sealed with the hub's settings key; nil when
 	// it cannot be opened any more (a new settings key).
 	SealKey []byte
-	Name    string // DeviceIPhone or DeviceWatch
+	Name    string // DeviceIPhone, DeviceWatch or DeviceAndroid
 	Ring    bool
 	// SecretHash is the sha256 of the device's secret (the credential of its own token updates).
 	SecretHash []byte
@@ -30,8 +30,8 @@ type Device struct {
 	CredentialID []byte
 	CreatedAt    time.Time
 	LastUsedAt   time.Time
-	// Keys are the public parts of an iPhone's Secure Enclave keys (docs/PUSH.md, "Device keys"); nil: the device
-	// cannot confirm.
+	// Keys are the public parts of a phone's hardware-held keys, an iPhone's Secure Enclave or an Android phone's
+	// Keystore (docs/PUSH.md, "Device keys"); nil: the device cannot confirm.
 	Keys *DeviceKeys
 }
 

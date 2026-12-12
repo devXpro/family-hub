@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Android devices, opt-in** ([docs/PUSH.md, "Android"](docs/PUSH.md#android)): `FH_APP_BUNDLES` takes
+  `android:<applicationId>`, and a hub that names an Android app takes its phones' registrations (`platform: android`,
+  `name: "Android phone"`, `env: production`) with no push token, and their device keys. Such a phone confirms
+  `requires: device` from the app's list with its own capability and fills forms sealed to the device; the module's
+  result names it `Android phone`. No default names an Android app, so nothing changes for a hub that does not add one.
+
 ## [1.11.0] - 2026-12-12
 
 Per-person module access: the owner of a family picks, per module, who may use it, the whole family (the default and

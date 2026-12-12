@@ -731,6 +731,15 @@ so no message of one kind reads as another.
   passkey), and a signature by the registered key. For the same reason another app session of the person, such as a
   phone never signed out, cannot replace a device entry's keys or take its passkey over without a fresh passkey
   step-up. An unsigned denial or failure from a device is a hint to the module, not evidence.
+- **An Android phone's keys** (PUSH.md, "Android"; only on a hub whose `FH_APP_BUNDLES` names an Android app) are
+  taken as an iPhone's, by the same proof, and the hub can no more tell where their private parts live than it can for
+  an iPhone's Secure Enclave: it verifies no Android Key Attestation chain. That the signing key needs a strong
+  biometric for every use, is invalidated by a new enrolment and never leaves the Keystore rests on the Android app, as
+  the same for an iPhone rests on the iPhone app. A hub that names an Android app trusts that app's publisher with its
+  people's confirmations and device-sealed forms as it trusts the iPhone app's; one that names none takes no Android
+  device, and taking the name out takes the keys of the Android phones already registered out of every form and
+  every decision at once, and out of an open confirmation's devices at its next round, within a minute (their entries
+  stay until deleted).
 - **A person left out of the module** ("Module access per person" below) decides nothing more of it, even with a
   capability their phone already holds. Every round of a confirmation (and of an alert or a call) checks that the
   owner has not left the person out of the module (`core.ModuleRegistry.Allowed`) and ends it `refused`/`no_access`
@@ -757,7 +766,12 @@ so no message of one kind reads as another.
   one.
 - The hub sees `context`, the expected values, the receivers' names and keys, the text fields of every submission and
   the lengths of bundles and envelopes in steps of 256 bytes: keep personal data out of `context`.
-- An Apple Watch cannot confirm; only an iPhone with device keys can.
+- An Apple Watch cannot confirm; only a phone with device keys can: an iPhone, or an Android phone on a hub that names
+  the Android app.
+- The platform and the bundle a device registers with are the app's word: any app session of the person can register
+  an entry as `ios` or `android`. A device entry holds nothing but its own keys and tokens, so a false platform only
+  changes how the entry is named and which rules its fields follow. An entry never changes between Apple and
+  Android once registered.
 
 ### Delete everything
 
@@ -953,7 +967,7 @@ so no message of one kind reads as another.
     actions are (below): the module checks that the action exists for the person and opens that form. A form with a
     field sealed to the device takes nothing but the app's session (a browser's is 403 `device_required`), never that
     field in `values`, and a `bundle` only of the bundle's shape and size, sealed to the agree key of one of the
-    person's own iPhones (`HoldsAgreeKey`: another person's phone, or a key nobody registered, is 400) and with room
+    person's own phones (`HoldsAgreeKey`: another person's phone, or a key nobody registered, is 400) and with room
     for the text fields it binds (`confirm.BundleHolds`); the module gets it unchanged, and it is in no log line, no
     document of the database and no answer (`e2e.TestEndToEndDeviceForms`). The hub cannot open a bundle, so whether
     its bound values are the ones in `values` is the phone's check, at the confirmation (`expect`, `failed`/`mismatch`).

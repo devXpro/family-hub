@@ -212,7 +212,7 @@ func TestRegisterDeviceRules(t *testing.T) {
 	}
 	for name, change := range map[string]func(map[string]any){
 		"no voip token":   func(b map[string]any) { delete(b, "voip_token") },
-		"android":         func(b map[string]any) { b["platform"] = "android" },
+		"android":         func(b map[string]any) { b["platform"] = "android" }, // no android: in FH_APP_BUNDLES
 		"another bundle":  func(b map[string]any) { b["bundle"] = "com.example.other" },
 		"watch's bundle":  func(b map[string]any) { b["bundle"] = watchApp },
 		"env":             func(b map[string]any) { b["env"] = "staging" },

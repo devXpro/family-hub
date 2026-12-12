@@ -20,27 +20,36 @@ const (
 const (
 	PlatformIOS     = "ios"
 	PlatformWatchOS = "watchos"
+	// PlatformAndroid is an Android app's. No default names it: a hub takes Android devices only once FH_APP_BUNDLES
+	// names the app's applicationId (docs/PUSH.md, "Android").
+	PlatformAndroid = "android"
 )
 
 // Config is the hub's push setting: FH_PUSH_RELAY and FH_APP_BUNDLES, checked.
 type Config struct {
 	// Relay is the push relay's origin (no path, no trailing slash); empty: pushes are off.
 	Relay string
-	// Bundles maps a platform (PlatformIOS, PlatformWatchOS) to the bundle id whose devices may register.
+	// Bundles maps a platform (PlatformIOS, PlatformWatchOS, PlatformAndroid) to the bundle id (on Android the
+	// applicationId) whose devices may register.
 	Bundles map[string]string
 }
 
 // On reports whether the hub sends pushes.
 func (c Config) On() bool { return c.Relay != "" }
 
-var bundlePattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+var (
+	bundlePattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+	// applicationIDPattern is Android's rule for an applicationId: two or more segments, each a letter and then
+	// letters, digits or underscores.
+	applicationIDPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`)
+)
 
 // maxBundle bounds a bundle id: Apple's own limit is 155 characters.
 const maxBundle = 155
 
 // ParseConfig reads FH_PUSH_RELAY (relay: an https origin without a path, http only for localhost, or RelayOff) and
-// FH_APP_BUNDLES (bundles: platform:bundle pairs separated by ",", each platform at most once). A hub that sends needs
-// at least one bundle.
+// FH_APP_BUNDLES (bundles: platform:bundle pairs separated by ",", each platform at most once; android:<applicationId>
+// is an Android app's). A hub that sends needs at least one bundle.
 func ParseConfig(relay, bundles string) (Config, error) {
 	var c Config
 	relay = strings.TrimSpace(relay)
@@ -71,9 +80,13 @@ func ParseConfig(relay, bundles string) (Config, error) {
 		platform, bundle, ok := strings.Cut(raw, ":")
 		platform, bundle = strings.TrimSpace(platform), strings.TrimSpace(bundle)
 		switch {
-		case !ok || platform != PlatformIOS && platform != PlatformWatchOS:
-			return Config{}, fmt.Errorf("FH_APP_BUNDLES has %q, which is not ios:<bundle> or watchos:<bundle>", raw)
-		case len(bundle) > maxBundle || !bundlePattern.MatchString(bundle):
+		case !ok || platform != PlatformIOS && platform != PlatformWatchOS && platform != PlatformAndroid:
+			return Config{}, fmt.Errorf("FH_APP_BUNDLES has %q, which is not ios:<bundle>, watchos:<bundle> or "+
+				"android:<applicationId>", raw)
+		case platform == PlatformAndroid && (len(bundle) > maxBundle || !applicationIDPattern.MatchString(bundle)):
+			return Config{}, fmt.Errorf("FH_APP_BUNDLES has the applicationId %q, which is not an Android "+
+				"applicationId", bundle)
+		case platform != PlatformAndroid && (len(bundle) > maxBundle || !bundlePattern.MatchString(bundle)):
 			return Config{}, fmt.Errorf("FH_APP_BUNDLES has the bundle %q, which is not a reverse-DNS bundle id", bundle)
 		case c.Bundles[platform] != "":
 			return Config{}, fmt.Errorf("FH_APP_BUNDLES names the platform %s twice", platform)

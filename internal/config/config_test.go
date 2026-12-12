@@ -251,12 +251,20 @@ func TestPush(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, notify.Config{Relay: "https://push.example.com", Bundles: map[string]string{
 		"ios": "com.example.app"}}, c.Notify())
+	// An Android app is served only when FH_APP_BUNDLES names it; no default does.
+	c, err = Load(with("FH_APP_BUNDLES", "ios:com.devxpro.familyhub,android:com.example.family_hub"))
+	require.NoError(t, err)
+	assert.Equal(t, notify.Config{Relay: "https://push.devxpro.net", Bundles: map[string]string{
+		"ios": "com.devxpro.familyhub", "android": "com.example.family_hub"}}, c.Notify())
 
 	for env, want := range map[string]string{
 		"FH_PUSH_RELAY=http://push.example.com":      "FH_PUSH_RELAY",
 		"FH_PUSH_RELAY=https://u:p@push.example.com": "FH_PUSH_RELAY",
 		"FH_PUSH_RELAY=https://example.com/push":     "without a path",
-		"FH_APP_BUNDLES=android:com.example.app":     "FH_APP_BUNDLES",
+		"FH_APP_BUNDLES=windows:com.example.app":     "FH_APP_BUNDLES",
+		"FH_APP_BUNDLES=android:com.example-app.x":   "applicationId",
+		"FH_APP_BUNDLES=android:example":             "applicationId",
+		"FH_APP_BUNDLES=android:a.b,android:c.d":     "twice",
 		"FH_APP_BUNDLES=ios:a.b,ios:c.d":             "twice",
 		"FH_APP_BUNDLES=ios:not a bundle":            "reverse-DNS",
 		"FH_APP_BUNDLES= ":                           "is empty",
