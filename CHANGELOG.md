@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **iPhone app 0.6.1: form fields you can see.** Every text-like field of a module's form (and of a setup form) is a
+  visible box with a prompt, and the whole row taps into it: a login, e-mail or password shows "Enter or pick from
+  Passwords", an address shows `https://example.com`. Only passwords (`current-password`, `new-password`,
+  `one-time-code`) and plain `secret`/`sealed` fields are dotted, with the show button; a sealed field with `username`,
+  `email`, `tel`, `url`, `name`... is typed as visible text and still sealed on send. An address typed without a scheme
+  is sent as `https://...` (before it is sealed or bound, so the phone and the module hold the same text). A field
+  sealed to the device shows a small lock beside its label instead of a sentence under it.
+
 ## [1.10.0] - 2026-12-12
 
 Module screens, pins and forms for every module (stage 1), and confirmations with the phone's Secure Enclave keys,

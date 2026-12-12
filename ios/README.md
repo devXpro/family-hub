@@ -192,7 +192,8 @@ or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (
 `-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
 written to that file: the UI tests' record of what was sent), `-fakeTabForm <module>:<action>` (opens a document
 action's form), `-fakeLongForms YES` (six more text fields on the school module's setup and its "Portal login" form, for
-keyboard layout checks), `-appearance light|dark`. Add
+keyboard layout checks), `-fakeSealedLogin YES` (the "Portal login" form's login is a sealed field with the
+`username` hint, plus a text alias: a vault's "Add a login" form), `-appearance light|dark`. Add
 `-AppleLanguages "(ru)"` for Russian. The fake hubs keep their saved hubs in a defaults suite of their own and never
 touch the Keychain.
 
@@ -366,8 +367,8 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   off, the hub sends no push for them, and they still wait in the banner.
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
   fields bound in, to this iPhone's own key agreement key (never to a key it was sent) and signs it with the bundle key
-  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such a field has its own hint
-  ("Sealed to this iPhone: only your iPhone can open it."). The first time a form shows one, the field is remembered
+  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such a field has a small lock
+  beside its label (VoiceOver: "Sealed to this iPhone"), and no text under it. The first time a form shows one, the field is remembered
   per hub, module and form (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of
   that form where the field is gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and
   nothing is sent.
