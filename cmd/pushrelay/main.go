@@ -1,5 +1,6 @@
 // Command pushrelay is the push relay of docs/PUSH.md ("The relay"): it sends Apple's pushes to the official app with
-// the developer team's APNs key on behalf of any hub that signs its requests. It keeps nothing on disk.
+// the developer team's APNs key, and FCM's to an Android app with its Firebase project's service account, on behalf of
+// any hub that signs its requests. Either may be set up alone. It keeps nothing on disk.
 //
 //	pushrelay               serve (settings come from the environment, below)
 //	pushrelay healthcheck   exit 0 when the relay on PUSHRELAY_LISTEN's port answers /healthz (Docker's HEALTHCHECK)
@@ -7,12 +8,19 @@
 // Environment:
 //
 //	PUSHRELAY_LISTEN            the listen address (default :8080)
-//	PUSHRELAY_APNS_KEY_FILE     the APNs key, a .p8 file of the relay's own user, mode 0400 or 0600 (required)
-//	PUSHRELAY_APNS_KEY_ID       its id, 10 characters (required)
-//	PUSHRELAY_APNS_TEAM_ID      the developer team's id, 10 characters (required)
+//	PUSHRELAY_APNS_KEY_FILE     the APNs key, a .p8 file of the relay's own user, mode 0400 or 0600; empty: no pushes
+//	                            to Apple
+//	PUSHRELAY_APNS_KEY_ID       its id, 10 characters (required with the key)
+//	PUSHRELAY_APNS_TEAM_ID      the developer team's id, 10 characters (required with the key)
 //	PUSHRELAY_TOPICS            comma-separated topics pushes may go to (default the official app's four)
 //	PUSHRELAY_ENVS              comma-separated environments the key serves, production and/or sandbox (default
 //	                            production)
+//	PUSHRELAY_FCM_CREDENTIALS_FILE  a Firebase project's service account key (JSON), a file of the relay's own user,
+//	                            mode 0400 or 0600; empty: no pushes to FCM
+//	PUSHRELAY_FCM_APPS          comma-separated Android applicationIds FCM messages may go to (required with FCM)
+//
+// At least one of the APNs key and the FCM credentials is required.
+//
 //	PUSHRELAY_TRUSTED_PROXIES   comma-separated CIDRs whose CF-Connecting-IP or X-Forwarded-For names the client
 //	                            (default none)
 package main
@@ -37,6 +45,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/internal/pushrelay/apns"
+	"github.com/devXpro/family-hub/internal/pushrelay/fcm"
 )
 
 // version is what GET /v1/info says: -ldflags "-X main.version=…".
@@ -52,6 +61,8 @@ type config struct {
 	TeamID         string   `env:"APNS_TEAM_ID"`
 	Topics         []string `env:"TOPICS" envSeparator:","`
 	Envs           []string `env:"ENVS" envSeparator:","`
+	FCMFile        string   `env:"FCM_CREDENTIALS_FILE"`
+	FCMApps        []string `env:"FCM_APPS" envSeparator:","`
 	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
 }
 
@@ -63,6 +74,8 @@ type settings struct {
 	teamID  string
 	topics  []string
 	envs    []string
+	fcmFile string
+	fcmApps []string
 	proxies []netip.Prefix
 }
 
@@ -75,10 +88,21 @@ func loadConfig(environ map[string]string) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("config: %w", err)
 	}
-	s := settings{listen: cfg.Listen, keyFile: cfg.KeyFile, keyID: cfg.KeyID, teamID: cfg.TeamID}
+	s := settings{listen: cfg.Listen, keyFile: cfg.KeyFile, keyID: cfg.KeyID, teamID: cfg.TeamID, fcmFile: cfg.FCMFile}
+	for _, a := range cfg.FCMApps {
+		if a = strings.TrimSpace(a); a != "" {
+			s.fcmApps = append(s.fcmApps, a)
+		}
+	}
 	switch {
+	case s.keyFile == "" && s.fcmFile == "":
+		return settings{}, errors.New("config: PUSHRELAY_APNS_KEY_FILE or PUSHRELAY_FCM_CREDENTIALS_FILE is required")
+	case s.fcmFile != "" && len(s.fcmApps) == 0:
+		return settings{}, errors.New("config: PUSHRELAY_FCM_APPS is required with PUSHRELAY_FCM_CREDENTIALS_FILE")
+	case s.fcmFile == "" && len(s.fcmApps) > 0:
+		return settings{}, errors.New("config: PUSHRELAY_FCM_APPS needs PUSHRELAY_FCM_CREDENTIALS_FILE")
 	case s.keyFile == "":
-		return settings{}, errors.New("config: PUSHRELAY_APNS_KEY_FILE is required")
+		return s.withProxies(cfg)
 	case !apns.ValidID(s.keyID):
 		return settings{}, errors.New("config: PUSHRELAY_APNS_KEY_ID must be the key's 10 characters (capital letters and digits)")
 	case !apns.ValidID(s.teamID):
@@ -106,6 +130,11 @@ func loadConfig(environ map[string]string) (settings, error) {
 	if len(s.envs) == 0 {
 		s.envs = pushrelay.DefaultEnvs
 	}
+	return s.withProxies(cfg)
+}
+
+// withProxies is s with cfg's trusted proxies parsed.
+func (s settings) withProxies(cfg config) (settings, error) {
 	for _, p := range cfg.TrustedProxies {
 		if p = strings.TrimSpace(p); p == "" {
 			continue
@@ -154,13 +183,26 @@ func run() error {
 
 // serve runs the relay on ln until ctx ends, then lets the pushes in flight finish.
 func serve(ctx context.Context, s settings, ln net.Listener, log *zap.Logger) error {
-	key, err := apns.LoadKey(s.keyFile)
-	if err != nil {
-		_ = ln.Close()
-		return err
+	cfg := pushrelay.Config{Topics: s.topics, Envs: s.envs, FCMApps: s.fcmApps, TrustedProxies: s.proxies,
+		Version: version, Log: log}
+	if s.keyFile != "" {
+		key, err := apns.LoadKey(s.keyFile)
+		if err != nil {
+			_ = ln.Close()
+			return err
+		}
+		cfg.APNs = apns.New(key, s.keyID, s.teamID)
 	}
-	relay, err := pushrelay.NewServer(pushrelay.Config{APNs: apns.New(key, s.keyID, s.teamID), Topics: s.topics,
-		Envs: s.envs, TrustedProxies: s.proxies, Version: version, Log: log})
+	project := ""
+	if s.fcmFile != "" {
+		creds, err := fcm.LoadCredentials(s.fcmFile)
+		if err != nil {
+			_ = ln.Close()
+			return err
+		}
+		cfg.FCM, project = fcm.New(creds), creds.ProjectID
+	}
+	relay, err := pushrelay.NewServer(cfg)
 	if err != nil {
 		_ = ln.Close()
 		return err
@@ -169,7 +211,7 @@ func serve(ctx context.Context, s settings, ln net.Listener, log *zap.Logger) er
 		Handler:           relay.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       20 * time.Second,
-		WriteTimeout:      60 * time.Second, // Apple may be tried three times, each within apns.Timeout
+		WriteTimeout:      60 * time.Second, // Apple may be tried three times within apns.Timeout each; FCM within fcm.SendWithin
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
@@ -179,7 +221,8 @@ func serve(ctx context.Context, s settings, ln net.Listener, log *zap.Logger) er
 	}
 	log.Info("push relay serving", zap.String("addr", ln.Addr().String()), zap.String("version", version),
 		zap.String("key_id", s.keyID), zap.String("team_id", s.teamID), zap.Strings("topics", s.topics),
-		zap.Strings("envs", s.envs), zap.Strings("trusted_proxies", proxies))
+		zap.Strings("envs", s.envs), zap.String("fcm_project", project), zap.Strings("fcm_apps", s.fcmApps),
+		zap.Strings("trusted_proxies", proxies))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

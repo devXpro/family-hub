@@ -19,6 +19,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/pushrelay/apns"
+	"github.com/devXpro/family-hub/internal/pushrelay/fcm"
 )
 
 // DefaultTopics are the topics of the official app and its watch app, alerts and VoIP: the only ones the relay sends
@@ -33,6 +34,8 @@ var DefaultTopics = []string{
 const (
 	voipSuffix  = ".voip"
 	maxCollapse = 64
+	// maxFCMTTL bounds how long FCM keeps a push for an offline install.
+	maxFCMTTL = 24 * time.Hour
 )
 
 // DefaultEnvs are the environments the relay sends to unless Config.Envs says otherwise: production only. A
@@ -40,11 +43,13 @@ const (
 // BadEnvironmentKeyIdInToken.
 var DefaultEnvs = []string{EnvProduction}
 
-// Config is what the relay's server needs.
+// Config is what the relay's server needs: an APNs client, an FCM client, or both.
 type Config struct {
-	APNs           *apns.Client     // the client of Apple's service, with the team's key
-	Topics         []string         // the topics pushes may go to; nil: DefaultTopics
+	APNs           *apns.Client     // the client of Apple's service, with the team's key; nil: no pushes to Apple
+	Topics         []string         // the topics pushes may go to; nil: DefaultTopics (none without APNs)
 	Envs           []string         // the environments the key serves, EnvProduction or EnvSandbox; nil: DefaultEnvs
+	FCM            *fcm.Client      // the client of FCM, with a Firebase project's service account; nil: none
+	FCMApps        []string         // the Android apps (applicationIds) FCM messages may go to; required with FCM
 	TrustedProxies []netip.Prefix   // the peers whose CF-Connecting-IP or X-Forwarded-For names the client
 	Version        string           // what GET /v1/info says
 	Log            *zap.Logger      // nil: none
@@ -57,6 +62,8 @@ type Server struct {
 	apns      *apns.Client
 	topics    []string
 	envs      []string
+	fcm       *fcm.Client
+	fcmApps   []string
 	trusted   []netip.Prefix
 	log       *zap.Logger
 	now       func() time.Time
@@ -73,27 +80,42 @@ type Server struct {
 
 // NewServer makes the relay.
 func NewServer(cfg Config) (*Server, error) {
-	if cfg.APNs == nil {
-		return nil, errors.New("pushrelay: no APNs client")
+	if cfg.APNs == nil && cfg.FCM == nil {
+		return nil, errors.New("pushrelay: neither an APNs nor an FCM client")
 	}
-	topics := cfg.Topics
-	if topics == nil {
-		topics = DefaultTopics
-	}
-	if len(topics) == 0 {
-		return nil, errors.New("pushrelay: no topics")
-	}
-	envs := cfg.Envs
-	if envs == nil {
-		envs = DefaultEnvs
-	}
-	if len(envs) == 0 {
-		return nil, errors.New("pushrelay: no environments")
-	}
-	for _, e := range envs {
-		if e != EnvProduction && e != EnvSandbox {
-			return nil, fmt.Errorf("pushrelay: the environment %q is neither %s nor %s", e, EnvProduction, EnvSandbox)
+	var topics, envs []string
+	if cfg.APNs != nil {
+		topics = cfg.Topics
+		if topics == nil {
+			topics = DefaultTopics
 		}
+		if len(topics) == 0 {
+			return nil, errors.New("pushrelay: no topics")
+		}
+		envs = cfg.Envs
+		if envs == nil {
+			envs = DefaultEnvs
+		}
+		if len(envs) == 0 {
+			return nil, errors.New("pushrelay: no environments")
+		}
+		for _, e := range envs {
+			if e != EnvProduction && e != EnvSandbox {
+				return nil, fmt.Errorf("pushrelay: the environment %q is neither %s nor %s", e, EnvProduction, EnvSandbox)
+			}
+		}
+	}
+	var apps []string
+	if cfg.FCM != nil {
+		if len(cfg.FCMApps) == 0 {
+			return nil, errors.New("pushrelay: FCM needs the Android apps it may send to")
+		}
+		for _, a := range cfg.FCMApps {
+			if !applicationID.MatchString(a) {
+				return nil, fmt.Errorf("pushrelay: %q is not an Android applicationId", a)
+			}
+		}
+		apps = slices.Clone(cfg.FCMApps)
 	}
 	log := cfg.Log
 	if log == nil {
@@ -103,11 +125,11 @@ func NewServer(cfg Config) (*Server, error) {
 	if now == nil {
 		now = time.Now
 	}
-	info, err := json.Marshal(Info{Version: cfg.Version, Topics: topics, Envs: envs})
+	info, err := json.Marshal(Info{Version: cfg.Version, Topics: topics, Envs: envs, FCM: apps})
 	if err != nil {
 		return nil, err
 	}
-	return &Server{apns: cfg.APNs, topics: slices.Clone(topics), envs: slices.Clone(envs),
+	return &Server{apns: cfg.APNs, topics: slices.Clone(topics), envs: slices.Clone(envs), fcm: cfg.FCM, fcmApps: apps,
 		trusted: slices.Clone(cfg.TrustedProxies), log: log, now: now, infoReply: info,
 		perAddr: newBuckets(addrPerHour, addrBurst, addrStart, now),
 		per48:   newBuckets(net48PerHour, net48Burst, net48Start, now),
@@ -142,8 +164,10 @@ func (s *Server) Handler() http.Handler {
 }
 
 var (
-	hexToken = regexp.MustCompile(`^(?:[0-9a-f]{2}){16,100}$`)
-	uuid     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	// applicationID is Android's rule for an applicationId (docs/PUSH.md, "Android").
+	applicationID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`)
+	hexToken      = regexp.MustCompile(`^(?:[0-9a-f]{2}){16,100}$`)
+	uuid          = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
@@ -192,8 +216,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, status, code, words, zap.String("hub", hub))
 		return
 	}
-	tokenBytes, _ := hex.DecodeString(req.Token)
-	device := tag(tokenBytes)
+	device := tag(req.device)
 	// The hub's own share of the device's budget first, so that a hub past it does not spend the device's.
 	pair := string(pub) + device
 	if ok, wait, full := s.perPair[req.PushType].take(pair); !ok {
@@ -224,7 +247,11 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res := s.apns.Send(r.Context(), req)
+	if req.service == ServiceFCM {
+		s.sendFCM(w, r, req, hub, device)
+		return
+	}
+	res := s.apns.Send(r.Context(), req.apns)
 	fields := []zap.Field{zap.String("hub", hub), zap.String("token", device), zap.String("topic", req.Topic),
 		zap.String("type", req.PushType), zap.String("env", req.Env), zap.Int("status", res.Status),
 		zap.String("reason", res.Reason), zap.Duration("took", res.Took.Round(time.Millisecond))}
@@ -254,6 +281,30 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sendFCM sends an FCM push the limits admitted and answers with FCM's answer, or with the relay's refusal when FCM
+// was not reached or Google refuses the relay's service account. FCM's answers are neither counted nor blocked as bad
+// tokens: that rule is Apple's (it disconnects a provider that names many), and an FCM push leaves Apple's counts as
+// they are.
+func (s *Server) sendFCM(w http.ResponseWriter, r *http.Request, req push, hub, device string) {
+	res := s.fcm.Send(r.Context(), req.fcm)
+	fields := []zap.Field{zap.String("hub", hub), zap.String("token", device), zap.String("service", ServiceFCM),
+		zap.String("topic", req.Topic), zap.String("type", req.PushType), zap.Int("status", res.Status),
+		zap.String("reason", res.Reason), zap.Duration("took", res.Took.Round(time.Millisecond))}
+	switch {
+	case res.KeyRefused():
+		s.log.Error("push: Google refuses the relay's service account", fields...)
+		writeJSON(w, http.StatusBadGateway, Refusal{Error: RefusedKey,
+			Words: "Google refuses the relay's service account: " + res.Reason})
+	case res.Err != nil:
+		s.log.Warn("push: FCM could not be reached", append(fields, zap.Error(res.Err))...)
+		writeJSON(w, http.StatusBadGateway, Refusal{Error: RefusedFCMUnreachable,
+			Words: "Firebase Cloud Messaging could not be reached"})
+	default:
+		s.log.Info("push", fields...)
+		writeJSON(w, http.StatusOK, Answer{Status: res.Status, Reason: res.Reason})
+	}
+}
+
 const (
 	// badDeviceToken is Apple's reason for a token that is not one of its own (or not of that environment).
 	badDeviceToken = "BadDeviceToken"
@@ -269,11 +320,29 @@ func busyOr(full bool, words string) string {
 	return words
 }
 
+// push is a request the relay took: what its limits and log name, and the request to Apple or to FCM.
+type push struct {
+	service, PushType, Topic, Env string
+	device                        []byte // what the device's limits and log tag are of: the token's bytes
+	apns                          apns.Request
+	fcm                           fcm.Request
+}
+
 // parse reads and checks a push; a status that is not 0 refuses it with that code and words.
-func (s *Server) parse(body []byte) (req apns.Request, status int, code, words string) {
+func (s *Server) parse(body []byte) (req push, status int, code, words string) {
 	var in SendRequest
 	if err := json.Unmarshal(body, &in); err != nil {
 		return req, http.StatusBadRequest, RefusedBadRequest, "The request is not the JSON of a push"
+	}
+	switch in.Service {
+	case "", ServiceAPNs:
+	case ServiceFCM:
+		return s.parseFCM(in)
+	default:
+		return req, http.StatusBadRequest, RefusedBadRequest, "The service must be apns or fcm"
+	}
+	if s.apns == nil {
+		return req, http.StatusForbidden, RefusedEnv, "The relay sends no pushes to Apple"
 	}
 	in.Token = strings.ToLower(in.Token)
 	switch {
@@ -305,8 +374,47 @@ func (s *Server) parse(body []byte) (req apns.Request, status int, code, words s
 	if !ok {
 		return req, http.StatusBadRequest, RefusedBadRequest, "The payload is not a sealed push of the hub's shape"
 	}
-	return apns.Request{Token: in.Token, Env: in.Env, PushType: in.PushType, Topic: in.Topic, Priority: in.Priority,
-		Expiration: in.Expiration, CollapseID: in.CollapseID, ID: in.ID, Body: payload}, 0, "", ""
+	device, _ := hex.DecodeString(in.Token)
+	return push{service: ServiceAPNs, PushType: in.PushType, Topic: in.Topic, Env: in.Env, device: device,
+		apns: apns.Request{Token: in.Token, Env: in.Env, PushType: in.PushType, Topic: in.Topic, Priority: in.Priority,
+			Expiration: in.Expiration, CollapseID: in.CollapseID, ID: in.ID, Body: payload}}, 0, "", ""
+}
+
+// parseFCM checks a push to FCM (SendRequest's rules for ServiceFCM).
+func (s *Server) parseFCM(in SendRequest) (req push, status int, code, words string) {
+	switch {
+	case s.fcm == nil:
+		return req, http.StatusForbidden, RefusedTopic, "The relay sends no pushes to FCM"
+	case !ValidFCMToken(in.Token):
+		return req, http.StatusBadRequest, RefusedBadRequest,
+			"The token must be an FCM registration token: 16 to 1024 letters, digits, '_', '-' or ':'"
+	case in.Env != "" || in.CollapseID != "" || in.ID != "":
+		return req, http.StatusBadRequest, RefusedBadRequest, "An FCM push has no env, collapse id or id"
+	case in.PushType != PushAlert && in.PushType != PushVoIP:
+		return req, http.StatusBadRequest, RefusedBadRequest, "The push type must be alert or voip"
+	case !slices.Contains(s.fcmApps, in.Topic):
+		return req, http.StatusForbidden, RefusedTopic, "The relay does not send to that Android app"
+	case in.Priority != 10 && in.Priority != 5:
+		return req, http.StatusBadRequest, RefusedBadRequest, "The priority must be 10 or 5"
+	case in.Expiration < 0:
+		return req, http.StatusBadRequest, RefusedBadRequest, "The expiration must not be negative"
+	}
+	data, size, ok := fcmData(in.Payload)
+	switch {
+	case !ok:
+		return req, http.StatusBadRequest, RefusedBadRequest, "The payload is not a sealed push of the hub's shape"
+	case size > MaxFCMData:
+		return req, http.StatusRequestEntityTooLarge, RefusedTooLarge,
+			"The payload is over FCM's " + strconv.Itoa(MaxFCMData) + " bytes of a data message"
+	}
+	var ttl time.Duration
+	if in.Expiration > 0 {
+		// At most a day: a hub keeps no item longer, and FCM keeps up to 100 messages per offline install, so a far
+		// expiration would only let one hub crowd a device's queue.
+		ttl = min(max(time.Unix(in.Expiration, 0).Sub(s.now()), 0), maxFCMTTL)
+	}
+	return push{service: ServiceFCM, PushType: in.PushType, Topic: in.Topic, device: []byte(in.Token),
+		fcm: fcm.Request{Token: in.Token, Package: in.Topic, Priority: in.Priority, TTL: ttl, Data: data}}, 0, "", ""
 }
 
 func (s *Server) refuse(w http.ResponseWriter, status int, code, words string, fields ...zap.Field) {
