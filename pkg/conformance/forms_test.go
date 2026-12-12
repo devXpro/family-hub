@@ -202,4 +202,19 @@ func TestRunCatchesForms(t *testing.T) {
 		assert.Contains(t, failed(r), "form: get new_note")
 		assert.True(t, strings.Contains(r.String(), "value"), r.String())
 	})
+	t.Run("a prefilled pins field", func(t *testing.T) {
+		m := formsManifest()
+		note := m.Forms["new_note"]
+		note.Fields = []contract.SetupField{{Key: "text", Label: map[string]string{"en": "Code"}, Type: contract.FieldText,
+			Required: true, Scan: contract.ScanQR, Pins: contract.PinsReceiver}}
+		m.Forms["new_note"] = note
+		r := runWith(t, formsModule(formFaults{body: `{"values":{"text":"YWKM KTLR HZN7 PWC2"}}`}), m)
+		assert.Contains(t, failed(r), "form: get new_note")
+		assert.Contains(t, r.String(), "a module never prefills it")
+		assert.NotContains(t, r.String(), "YWKM", "a detail never quotes the value")
+
+		// An empty value is no prefill.
+		r = runWith(t, formsModule(formFaults{body: `{"values":{"text":""}}`}), m)
+		assert.NotContains(t, failed(r), "form: get new_note", r.String())
+	})
 }

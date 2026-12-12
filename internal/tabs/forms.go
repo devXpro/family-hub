@@ -129,8 +129,14 @@ func (h *Handler) getForm(c *gin.Context) {
 	out := formJSON{ID: id, Title: form.Title, Description: form.Description, Submit: form.Submit,
 		Fields: make([]formFieldJSON, 0, len(form.Fields)), Key: st.Key, Notice: st.Notice}
 	for _, f := range form.Fields {
+		value := st.Values[f.Key]
+		if f.Pins != "" && value != "" {
+			// A module never prefills a pins field: the phone must keep only what the person entered on it.
+			value = ""
+			h.warnPinsPrefill(m, id, f.Key)
+		}
 		out.Fields = append(out.Fields, formFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins, Value: st.Values[f.Key]})
+			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins, Value: value})
 	}
 	if sealsToDevice(form) && fromApp(c) {
 		v := viewer(c)
@@ -143,6 +149,15 @@ func (h *Handler) getForm(c *gin.Context) {
 		out.Device = &formDeviceJSON{Agree: kids}
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// warnPinsPrefill logs once per module, form and field that a module prefilled a pins field, which the hub drops.
+func (h *Handler) warnPinsPrefill(m core.ModuleID, form, field string) {
+	if _, seen := h.pinsWarned.LoadOrStore(string(m)+"/"+form+"/"+field, struct{}{}); seen {
+		return
+	}
+	h.log.Warn("tabs: a module prefilled a pins field, dropped (docs/CONTRACT.md, \"Scan and pins\")",
+		zap.String("module", string(m)), zap.String("form", form), zap.String("field", field))
 }
 
 // agreeKIDs is DeviceKeys.AgreeKIDs, [] without device keys.
