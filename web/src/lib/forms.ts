@@ -34,6 +34,10 @@ export interface FormField {
   autocomplete?: string
   /** see fieldKnown */
   seal?: string
+  /** "qr" on a text field: the iPhone app offers its camera; the web draws the plain input */
+  scan?: string
+  /** "receiver" on a text field: the iPhone app keeps the value it sent to check a pairing; the web ignores it */
+  pins?: string
   /** the module's prefill; text and datetime fields only */
   value?: string
 }

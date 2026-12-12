@@ -254,6 +254,22 @@ describe('the form sheet', () => {
     expect(h.posts[0].values).toEqual({ site: 'https://example.com', login: '' })
   })
 
+  it('a field to scan that pins a receiver is a plain text input here, sent as typed', async () => {
+    const user = userEvent.setup()
+    const scanned = fields({ login: { scan: 'qr', pins: 'receiver', required: true } }).filter((f) => f.type === 'text')
+    const h = hub({ get: () => json(formDef(null, { fields: scanned })) })
+    const { onDone } = sheet()
+    const code = await screen.findByLabelText('Login')
+    expect(code).toHaveAttribute('type', 'text')
+    expect(code).not.toHaveAttribute('scan')
+    expect(code).not.toHaveAttribute('pins')
+    expect(screen.queryByText('Update needed')).not.toBeInTheDocument()
+    await user.type(code, 'abcd efgh ijkl mnop')
+    await user.click(send())
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(h.posts[0].values).toEqual({ site: 'https://example.com', login: 'abcd efgh ijkl mnop' })
+  })
+
   it('a refusal at a field shows the module’s sentence there, keeps the text, empties the sealed field', async () => {
     const user = userEvent.setup()
     const h = hub({ post: () => json({ error: 'form_refused', message: 'That is not a web address.', field: 'site' }, 422) })
