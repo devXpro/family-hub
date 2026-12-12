@@ -50,7 +50,10 @@ type formFieldJSON struct {
 	Required     bool              `json:"required"`
 	Seal         string            `json:"seal,omitempty"`
 	Autocomplete string            `json:"autocomplete,omitempty"`
-	Value        string            `json:"value,omitempty"`
+	// Scan and Pins are the field's contract.SetupField.Scan and Pins, for the iPhone app (the web ignores them).
+	Scan  string `json:"scan,omitempty"`
+	Pins  string `json:"pins,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // formJSON is GET .../forms/{form}: the manifest's form, every text as a language map, merged with the module's
@@ -127,7 +130,7 @@ func (h *Handler) getForm(c *gin.Context) {
 		Fields: make([]formFieldJSON, 0, len(form.Fields)), Key: st.Key, Notice: st.Notice}
 	for _, f := range form.Fields {
 		out.Fields = append(out.Fields, formFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Seal: f.Seal, Autocomplete: f.Autocomplete, Value: st.Values[f.Key]})
+			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins, Value: st.Values[f.Key]})
 	}
 	if sealsToDevice(form) && fromApp(c) {
 		v := viewer(c)

@@ -39,6 +39,8 @@ type formJSON struct {
 		Type         string            `json:"type"`
 		Required     bool              `json:"required"`
 		Autocomplete string            `json:"autocomplete"`
+		Scan         string            `json:"scan"`
+		Pins         string            `json:"pins"`
 		Value        string            `json:"value"`
 	} `json:"fields"`
 	Key    *contract.SealKey `json:"key"`
@@ -93,6 +95,8 @@ func TestEndToEndForms(t *testing.T) {
 	assert.Equal(t, []string{"text", "datetime", "sealed"},
 		[]string{form.Fields[0].Type, form.Fields[1].Type, form.Fields[2].Type})
 	assert.True(t, form.Fields[0].Required)
+	assert.Equal(t, "qr", form.Fields[0].Scan, "the app offers its camera for the note's text")
+	assert.Empty(t, form.Fields[0].Pins)
 	assert.Equal(t, "current-password", form.Fields[2].Autocomplete)
 	for _, f := range form.Fields {
 		assert.Empty(t, f.Value, "nothing to prefill for a new note")

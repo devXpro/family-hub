@@ -54,8 +54,8 @@ var deviceForm = contract.Form{
 	},
 }
 
-// formsModule deploys module id with a tab and the forms new_note (one text field), site_login (loginForm) and
-// device_card (deviceForm).
+// formsModule deploys module id with a tab and the forms new_note (one text field), site_login (loginForm),
+// device_card (deviceForm) and pair (one text field to scan, which pins a receiver).
 func (e *env) formsModule(id string, vis core.Visibility) {
 	e.t.Helper()
 	man := contract.Manifest{Contract: 1, ID: id, Name: id, Version: "1.0.0",
@@ -66,6 +66,9 @@ func (e *env) formsModule(id string, vis core.Visibility) {
 				{Key: "text", Label: map[string]string{"en": "Text"}, Type: contract.FieldText, Required: true}}},
 			"site_login":  loginForm,
 			"device_card": deviceForm,
+			"pair": {Title: map[string]string{"en": "Pair"}, Fields: []contract.SetupField{
+				{Key: "code", Label: map[string]string{"en": "Code"}, Type: contract.FieldText, Required: true,
+					Scan: contract.ScanQR, Pins: contract.PinsReceiver}}},
 		}}
 	e.deploy(man, vis)
 }
@@ -120,6 +123,13 @@ func TestGetForm(t *testing.T) {
 	assert.JSONEq(t, `{"id":"device_card","title":{"en":"Add a card"},
 		"fields":[{"key":"name","label":{"en":"Name"},"type":"text","required":false},
 		  {"key":"number","label":{"en":"Number"},"type":"sealed","required":false,"seal":"device"}]}`, w.Body.String())
+
+	// A field to scan that pins a receiver carries both, for the app.
+	w = e.do(http.MethodGet, "/api/account/modules/notes/forms/pair?action=add", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `{"id":"pair","title":{"en":"Pair"},
+		"fields":[{"key":"code","label":{"en":"Code"},"type":"text","required":true,"scan":"qr","pins":"receiver"}]}`,
+		w.Body.String())
 }
 
 // fakeKeys is a tabs.DeviceKeys: the agree key ids of each person's iPhones, or err.
