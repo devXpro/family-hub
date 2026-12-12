@@ -323,6 +323,40 @@ func TestSetAccessRevokes(t *testing.T) {
 		withoutName(actions(f.st, modules.ActionAccess)[2].Detail))
 }
 
+// TestSetAccessWholeFamilyWithoutRow: "the whole family" on a module the account has no row of writes no row (the
+// absent row already reads so, and a row would put the module in the account's erase set), only the audit entry; on
+// a row it clears the list and keeps the row.
+func TestSetAccessWholeFamilyWithoutRow(t *testing.T) {
+	f := newFamily(t)
+	ctx := t.Context()
+	stored, without, err := f.s.SetAccess(ctx, f.acc, "school", core.ModuleAccess{}, f.alice.ID, "ip")
+	require.NoError(t, err)
+	assert.Equal(t, core.ModuleAccess{}, stored)
+	assert.Empty(t, without)
+	_, err = f.st.Modules().GetAccountModule(ctx, f.acc, "school")
+	require.ErrorIs(t, err, core.ErrNotFound, "no row is written")
+	entries := actions(f.st, modules.ActionAccess)
+	require.Len(t, entries, 1)
+	assert.Equal(t, map[string]string{"mode": "all", "people": "0", "revoked": "0"}, withoutName(entries[0].Detail))
+	for _, p := range []core.Person{f.alice, f.bob, f.carol} {
+		ok, err := f.s.Allowed(ctx, p, "school")
+		require.NoError(t, err)
+		assert.True(t, ok, p.Name)
+	}
+
+	_, _, err = f.s.SetAccess(ctx, f.acc, "school", core.ModuleAccess{Selected: true}, f.alice.ID, "ip")
+	require.NoError(t, err)
+	am := f.school(t)
+	assert.True(t, am.Access.Selected, "selected writes the row")
+	assert.Empty(t, am.Access.People)
+	_, _, err = f.s.SetAccess(ctx, f.acc, "school", core.ModuleAccess{}, f.alice.ID, "ip")
+	require.NoError(t, err)
+	am = f.school(t)
+	assert.Equal(t, core.ModuleAccess{}, am.Access, "the row stays, without a list")
+	assert.False(t, am.Enabled)
+	assert.Len(t, actions(f.st, modules.ActionAccess), 3)
+}
+
 // TestSetAccessIsOneTransaction: a failure anywhere leaves the row, the grants and the pins as they were.
 func TestSetAccessIsOneTransaction(t *testing.T) {
 	f := newFamily(t)

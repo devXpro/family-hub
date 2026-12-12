@@ -91,7 +91,8 @@ func (s *Service) visibleSwitch(ctx context.Context, a core.AccountID, id core.M
 // ErrInvalid); the owners are dropped from it (they always have access), and so are duplicates, and it is sorted;
 // without it the list is dropped.
 //
-// In one transaction it writes the row (an off one when a has none), then, for every person of a without access
+// In one transaction it writes the row (an off one when a has none and the access is selected; with the whole family
+// and no row it writes none, as the absent row already reads so), then, for every person of a without access
 // after the change (not only the newly excluded, so leftovers are swept too), revokes their live grants of the module
 // with their tokens, of every client, and deletes their tab pin of it, and audits ActionAccess. Nothing else of
 // those people is touched: the module keeps their data, their setup and their notification switches stay.
@@ -123,6 +124,7 @@ func (s *Service) SetAccess(ctx context.Context, a core.AccountID, id core.Modul
 			return err
 		}
 		am, err := s.st.Modules().GetAccountModule(ctx, a, id)
+		found := err == nil
 		if errors.Is(err, core.ErrNotFound) {
 			am, err = core.AccountModule{AccountID: a, ModuleID: id}, nil
 		}
@@ -130,8 +132,12 @@ func (s *Service) SetAccess(ctx context.Context, a core.AccountID, id core.Modul
 			return fmt.Errorf("modules: switch of %s: %w", id, err)
 		}
 		am.Access, am.UpdatedAt = stored, now
-		if err := s.st.Modules().SetAccountModule(ctx, am); err != nil {
-			return fmt.Errorf("modules: set the access of %s: %w", id, err)
+		// Without a row the module is already open to the whole family; a row would only put the module in the
+		// account's erase set.
+		if found || stored.Selected {
+			if err := s.st.Modules().SetAccountModule(ctx, am); err != nil {
+				return fmt.Errorf("modules: set the access of %s: %w", id, err)
+			}
 		}
 		without = nil
 		out := map[core.PersonID]bool{}
