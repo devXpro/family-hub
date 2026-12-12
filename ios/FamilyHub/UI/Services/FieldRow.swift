@@ -4,7 +4,7 @@ import UIKit
 
 // One field of a module's own form, drawn the same way in a service's setup sheet and in a module form's sheet
 // (docs/CONTRACT.md "Field types"): its label and the "optional" badge, the input by type, its autofill hint as the
-// field's `UITextContentType`, and its problem or hint under it (its own one for a field sealed to the device).
+// field's `UITextContentType`, and its problem or hint under it; a field sealed to the device has a small lock beside its label.
 
 /// What a field row needs to know of a setup field or a form field.
 struct FieldSpec: Equatable, Identifiable {
@@ -17,11 +17,14 @@ struct FieldSpec: Equatable, Identifiable {
     let autocomplete: String?
     /// The service keeps a value for it (setup only): the placeholder says so.
     var isSet = false
-    /// A form's `sealed` field with `seal: device`: its hint says only this iPhone can open it, a hint no other field
-    /// ever shows.
+    /// A form's `sealed` field with `seal: device`: a small lock sits beside its label, which no other field ever
+    /// shows (a weakened field is never drawn at all).
     var sealedToDevice = false
 
     var id: String { key }
+
+    /// Dots and a show button (`Autocomplete.isSecureEntry`).
+    var isSecure: Bool { Autocomplete.isSecureEntry(type: type, autocomplete: autocomplete) }
 }
 
 /// The autofill hints as the iPhone's text content types (`docs/snippets/autocomplete.json`): iOS offers the matching
@@ -71,8 +74,9 @@ enum AutofillHint {
     }
 }
 
-/// One field: its label and the "optional" badge, the input by type (text; secret and sealed with a show button,
-/// sealed with its hint; a date and time in the person's time zone), its autofill hint, and its problem.
+/// One field: its label and the "optional" badge, the input by type in a visible box with a prompt (text; a password
+/// in dots with a show button; a date and time in the person's time zone), its autofill hint, and its problem. The
+/// whole box taps into the input.
 struct FieldRow: View {
     let field: FieldSpec
     @Binding var value: String
@@ -88,6 +92,13 @@ struct FieldRow: View {
                 Text(verbatim: field.label)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if field.type == .sealed && field.sealedToDevice {
+                    Image(systemName: "lock.iphone")
+                        .font(.footnote)
+                        .foregroundStyle(Color.successText)
+                        .accessibilityLabel(Text(L.Tabs.sealedDeviceLabel))
+                        .accessibilityIdentifier("field.\(field.key).device")
+                }
                 if !field.required {
                     Text(L.Services.optional)
                         .font(.caption2.weight(.semibold))
@@ -108,7 +119,7 @@ struct FieldRow: View {
                         .focused(focus, equals: field.key)
                         .accessibilityLabel(Text(verbatim: field.label))
                         .accessibilityIdentifier("field.\(field.key)")
-                    if field.type == .secret || field.type == .sealed {
+                    if field.isSecure {
                         Button { shows.toggle() } label: {
                             Image(systemName: shows ? "eye.slash" : "eye")
                         }
@@ -117,25 +128,32 @@ struct FieldRow: View {
                         .accessibilityLabel(Text(shows ? L.Services.hide : L.Services.show))
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.tertiarySystemFill)))
             }
             if let error {
                 error.font(.footnote).foregroundStyle(Color.dangerText)
-            } else if field.type == .sealed && field.sealedToDevice {
-                Label { Text(L.Tabs.sealedDeviceHint) } icon: { Image(systemName: "lock.iphone") }
-                    .font(.footnote)
-                    .foregroundStyle(Color.successText)
-                    .accessibilityIdentifier("field.\(field.key).device")
-            } else if field.type == .sealed {
+            } else if field.type == .sealed && !field.sealedToDevice {
                 Label { Text(L.Services.sealedHint) } icon: { Image(systemName: "lock.fill") }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)
+        // The whole row is the tap area (its label, its box, the space around them), not only the text in the box.
+        .contentShape(Rectangle())
+        .onTapGesture { if field.type != .datetime { focus.wrappedValue = field.key } }
     }
 
+    /// The input's prompt: that a value is kept (setup), else by the field's autofill hint, else none.
     private var placeholder: Text {
-        field.isSet ? Text(L.Services.placeholderSet) : Text(verbatim: "")
+        if field.isSet { return Text(L.Services.placeholderSet) }
+        switch Autocomplete.prompt(for: field.autocomplete) {
+        case .passwords: return Text(L.Tabs.fieldPromptPasswords)
+        case .url: return Text(verbatim: "https://example.com")
+        case nil: return Text(verbatim: "")
+        }
     }
 
     private var contentType: UITextContentType? {
@@ -143,7 +161,7 @@ struct FieldRow: View {
     }
 
     @ViewBuilder private var input: some View {
-        if field.type == .text || shows {
+        if !field.isSecure || shows {
             TextField(text: $value, prompt: placeholder) { Text(verbatim: field.label) }
                 .textContentType(contentType)
         } else {

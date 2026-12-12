@@ -811,92 +811,182 @@
         }
       }
     },
-    "ios.tabs.form.sealed.device.hint" : {
-      "comment" : "Under a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it.",
+    "ios.tabs.form.field.prompt.passwords" : {
+      "comment" : "Grey placeholder inside an empty login, e-mail or password field of a form: the person can type it or pick a saved one with the keyboard's Passwords suggestion. Short.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مُشفّر لهذا الـ iPhone: لا يمكن فتحه إلا على الـ iPhone الخاص بك."
+            "value" : "أدخل أو اختر من كلمات السر"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für dieses iPhone versiegelt: Nur dein iPhone kann es öffnen."
+            "value" : "Eingeben oder aus Passwörtern wählen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sealed to this iPhone: only your iPhone can open it."
+            "value" : "Enter or pick from Passwords"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sellado para este iPhone: solo tu iPhone puede abrirlo."
+            "value" : "Escribe o elige de Contraseñas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scellé pour cet iPhone : seul votre iPhone peut l'ouvrir."
+            "value" : "Saisissez ou choisissez dans Mots de passe"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sigillato per questo iPhone: solo il tuo iPhone può aprirlo."
+            "value" : "Inserisci o scegli da Password"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verzegeld voor deze iPhone: alleen jouw iPhone kan het openen."
+            "value" : "Voer in of kies uit Wachtwoorden"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zapieczętowane dla tego iPhone'a: tylko Twój iPhone może to otworzyć."
+            "value" : "Wpisz lub wybierz z Haseł"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selado para este iPhone: só o seu iPhone pode abri-lo."
+            "value" : "Digite ou escolha em Senhas"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для этого iPhone: открыть может только ваш iPhone."
+            "value" : "Введите или выберите из Паролей"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone için mühürlendi: yalnızca sizin iPhone'unuz açabilir."
+            "value" : "Girin veya Parolalar'dan seçin"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для цього iPhone: відкрити може лише ваш iPhone."
+            "value" : "Введіть або виберіть із Паролів"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已为这部 iPhone 加密：只有您的 iPhone 能打开。"
+            "value" : "输入或从“密码”中选取"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已為這部 iPhone 加密：只有你的 iPhone 能打開。"
+            "value" : "輸入或從「密碼」中選取"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.sealed.device.label" : {
+      "comment" : "Spoken by VoiceOver for the small lock beside the label of a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُشفّر لهذا الـ iPhone"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für dieses iPhone versiegelt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sealed to this iPhone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sellado para este iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scellé pour cet iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigillato per questo iPhone"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verzegeld voor deze iPhone"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapieczętowane dla tego iPhone'a"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selado para este iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запечатано для этого iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone için mühürlendi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запечатано для цього iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已为这部 iPhone 加密"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已為這部 iPhone 加密"
           }
         }
       }

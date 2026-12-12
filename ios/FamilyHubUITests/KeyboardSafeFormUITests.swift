@@ -36,9 +36,12 @@ final class KeyboardSafeFormUITests: XCTestCase {
         if !password.waitForExistence(timeout: 15) { shoot("UXF1-debug-no-password") }
         XCTAssertTrue(password.exists, "the password field shows")
         // The first field has focus, so the keyboard is up, and the password's row is only half in view above the
-        // button. Tap the sliver that shows: the list moves the whole row into view.
+        // button (its label shows, its box is below the list). Tap the label, which is part of the row: the list
+        // moves the whole row into view.
         shoot("UXF1-login-keyboard-up")
-        password.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0)).withOffset(CGVector(dx: 0, dy: 3)).tap()
+        let label = app.collectionViews["form.list"].staticTexts["Password"]
+        XCTAssertTrue(label.exists, "the password's label shows")
+        label.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).tap()
         UITestLaunch.pause(2)
         shoot("UXF1-login-password-focused")
         let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Encrypted'")).firstMatch

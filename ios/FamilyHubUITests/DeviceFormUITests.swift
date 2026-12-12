@@ -46,8 +46,10 @@ final class DeviceFormUITests: XCTestCase {
         // Back in the form: it reads again and draws the fields.
         let password = app.secureTextFields["field.password"]
         XCTAssertTrue(password.waitForExistence(timeout: 10), "the form is drawn:\n\(app.debugDescription)")
-        XCTAssertTrue(app.descendants(matching: .any)["field.password.device"].exists,
-                      "the hint only a field sealed to this iPhone shows")
+        let lock = app.descendants(matching: .any)["field.password.device"]
+        XCTAssertTrue(lock.exists, "the lock only a field sealed to this iPhone shows")
+        XCTAssertEqual(lock.label, "Sealed to this iPhone", "what VoiceOver says; no sentence under the field")
+        XCTAssertFalse(app.staticTexts["Sealed to this iPhone: only your iPhone can open it."].exists)
         XCTAssertEqual(UITestLaunch.received(log), [], "nothing sent yet")
         let site = app.textFields["field.site"]
         site.tap()
@@ -57,7 +59,7 @@ final class DeviceFormUITests: XCTestCase {
         login.typeText("alice@example.com")
         password.tap()
         password.typeText("correct horse battery staple")
-        shoot(app, "AW1-form")
+        shoot(app, "UXF2-after-device-form")
         let submit = app.buttons["form.submit"]
         XCTAssertTrue(submit.isEnabled)
         submit.tap()

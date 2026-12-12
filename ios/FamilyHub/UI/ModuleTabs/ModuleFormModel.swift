@@ -244,9 +244,16 @@ final class ModuleFormModel: Identifiable {
         problem = nil
         saving = true
         defer { saving = false }
+        // An address typed without a scheme gets `https://` before anything is sealed or bound, so what this iPhone
+        // binds and what the module stores are the same text; the field shows what is sent.
+        var typed = values
+        for f in fields {
+            guard let value = typed[f.key] else { continue }
+            typed[f.key] = Autocomplete.normalized(value, type: f.type, autocomplete: f.autocomplete)
+            if f.type == .text { values[f.key] = typed[f.key] }
+        }
         // A sealed value's plaintext leaves the fields here, whatever happens next. It lives on in this call only, so
         // that a key the module replaced meanwhile (key_expired) is answered once with the new key without typing again.
-        let typed = values
         for f in fields where f.type == .sealed { values[f.key] = "" }
         var key = form.key
         var resent = false

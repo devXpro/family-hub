@@ -118,6 +118,28 @@ struct DeviceFormModelTests {
         #expect(result?.envelope?.bound == ["site": "https://login.example.com", "login": "alice@example.com"])
     }
 
+    @Test func theAddressBoundInTheBundleIsTheOneTheModuleStores() async throws {
+        let s = try await Self.make()
+        let form = try await open(s)
+        form.values["site"] = "login.example.com"
+        form.values["login"] = "alice@example.com"
+        form.values["password"] = "correct horse battery staple"
+        await s.tab.finish(await form.submit())
+        let posted = try #require(await s.hub.receivedForms().last)
+        #expect(posted.request.values["site"] == "https://login.example.com")
+        let row = try #require(s.tab.screen?.row(section: "logins", row: "k1"))
+        s.tab.choose(try #require(row.actions.first { $0.id == "log_in" }), on: row)
+        #expect(await eventually { s.app.model.toast?.text == "Approve it on your iPhone" })
+        await s.app.center.refreshPending(s.active)
+        let pending = try #require(s.app.center.pending.first)
+        await s.app.center.open(pending, on: s.active, device: s.app.center.entry(for: s.active)?.deviceID)
+        let sheet = try #require(s.app.center.sheet)
+        await sheet.approve()
+        await sheet.trust()
+        let result = await s.hub.confirmResult(id: pending.id)
+        #expect(result?.envelope?.bound["site"] == "https://login.example.com", "bound with its scheme")
+    }
+
     @Test func aBundleTooLargeIsMarkedAtTheFieldAndNothingIsSent() async throws {
         let s = try await Self.make()
         let form = try await open(s)

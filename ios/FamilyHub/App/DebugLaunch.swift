@@ -48,6 +48,8 @@ import UserNotifications
 ///   asks a confirmation that opens it (it waits in the pending banner).
 /// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
+/// - `-fakeSealedLogin YES`: the school module's "Portal login" form has a login sealed to the module (with the
+///   `username` hint) and a text alias, like a password vault's "Add a login" form (field-rendering checks).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -162,6 +164,7 @@ enum DebugLaunch {
             if arg("fakeSaved") == "signed-out-second", hubs.count > 1 { await hubs[1].forgetSession() }
             await setState(hub)
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
+            if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -300,6 +303,16 @@ enum DebugLaunch {
             await hub.addFormField(FormField(key: "extra\(n)", label: label, type: .text), module: "school",
                                    form: "portal_login")
         }
+    }
+
+    /// `-fakeSealedLogin`: the "Portal login" form's login becomes a sealed field with the `username` hint, and an alias
+    /// text field follows the password.
+    @MainActor private static func addSealedLogin(_ hub: FakeHub) async {
+        await hub.addFormField(FormField(key: "login", label: LocalizedText(["en": "Login"]), type: .sealed,
+                                         required: true, autocomplete: "username"),
+                               module: "school", form: "portal_login")
+        await hub.addFormField(FormField(key: "alias", label: LocalizedText(["en": "Name"]), type: .text),
+                               module: "school", form: "portal_login")
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {

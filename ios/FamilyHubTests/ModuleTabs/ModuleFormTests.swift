@@ -241,10 +241,61 @@ struct ModuleFormTests {
         #expect(payload == ["site": "s", "login": "l", "password": ""], "an empty sealed field is sent as \"\"")
     }
 
+    @Test func anAddressWithoutASchemeIsSentWithHttps() async throws {
+        let (app, model, fake) = try await ready()
+        let form = try await open(model, "portal_login")
+        form.values["site"] = " school.example.org "
+        form.values["login"] = "bella"
+        form.values["password"] = "secret"
+        await model.finish(await form.submit())
+        let sent = try #require(await fake.receivedForms().last?.request.values)
+        #expect(sent["site"] == "https://school.example.org", "the module stores what the phone sends")
+        #expect(form.values["site"] == "https://school.example.org", "and the field shows it")
+        #expect(sent["login"] == "bella", "other text is not touched")
+        #expect(model.openForm == nil && app.model.toast != nil)
+    }
+
+    @Test func aSealedAddressIsNormalisedBeforeItIsSealed() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, now: { ModuleFormTests.now })
+        await fake.addFormField(FormField(key: "site", label: LocalizedText(["en": "Site"]), type: .sealed,
+                                          required: true, autocomplete: "url"),
+                                module: "school", form: "portal_login")
+        let (_, model, _) = try await ready(fake)
+        let form = try await open(model, "portal_login")
+        form.values["site"] = "ipko.pl"
+        form.values["login"] = "bella"
+        form.values["password"] = "secret"
+        await model.finish(await form.submit())
+        let sent = try #require(await fake.receivedForms().last?.request.values)
+        let sealed = try #require(sent["site"])
+        #expect(sealed.hasPrefix("sealed.v1.test-only-key-1."))
+        #expect(!sealed.contains("ipko"))
+        #expect(form.values["site"] == "", "a sealed value's plaintext leaves the field")
+    }
+
+    @Test func aSealedLoginIsAVisibleFieldAndOnlyPasswordsAreDots() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, now: { ModuleFormTests.now })
+        await fake.addFormField(FormField(key: "login", label: LocalizedText(["en": "Login"]), type: .sealed,
+                                          required: true, autocomplete: "username"),
+                                module: "school", form: "portal_login")
+        await fake.addFormField(FormField(key: "token", label: LocalizedText(["en": "Token"]), type: .sealed),
+                                module: "school", form: "portal_login")
+        let (_, model, _) = try await ready(fake)
+        let form = try await open(model, "portal_login")
+        func spec(_ f: FormField) -> FieldSpec {
+            FieldSpec(key: f.key, label: f.key, type: f.type, required: f.required, autocomplete: f.autocomplete)
+        }
+        let byKey = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.key, spec($0)) })
+        #expect(byKey["site"]?.isSecure == false, "an address")
+        #expect(byKey["login"]?.isSecure == false, "sealed on send, typed as plain text")
+        #expect(byKey["password"]?.isSecure == true)
+        #expect(byKey["token"]?.isSecure == true, "a plain sealed field is a secret")
+    }
+
     @Test func aRefusalShowsAtTheFieldItNames() async throws {
         let (app, model, _) = try await ready()
         let form = try await open(model, "portal_login")
-        form.values["site"] = "school.example.org"
+        form.values["site"] = "http://school.example.org"
         form.values["login"] = "bella"
         form.values["password"] = "secret"
         let outcome = await form.submit()

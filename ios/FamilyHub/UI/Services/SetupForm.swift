@@ -201,7 +201,13 @@ final class SetupForm {
         guard missing.isEmpty, tooLong.isEmpty else { return .stays }
         guard fields.contains(where: filled) else { return .nothingToSend }
         notice = nil
-        let typed = values
+        // An address typed without a scheme gets `https://` (the field shows what is sent).
+        var typed = values
+        for f in fields {
+            guard let value = typed[f.key] else { continue }
+            typed[f.key] = Autocomplete.normalized(value, type: f.type, autocomplete: f.autocomplete)
+            if f.type == .text { values[f.key] = typed[f.key] }
+        }
         // A sealed value's plaintext leaves the form here, whatever happens next; only its sealed form goes out.
         for f in fields where f.type == .sealed { values[f.key] = nil }
         let payload: [String: String]

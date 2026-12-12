@@ -204,6 +204,53 @@ public enum Autocomplete {
         "url": "URL",
         "username": "username",
     ]
+
+    /// The tokens of a password: such a field is drawn as dots whatever its type.
+    public static let passwordTokens: Set<String> = ["current-password", "new-password", "one-time-code"]
+
+    /// Whether a field is entered as dots, with a show button: a field with a password token, and a `secret` or
+    /// `sealed` field without a token of another kind (`username`, `email`, `tel`, `url`, `name`...). A sealed login
+    /// is still sealed on send, but it is typed as plain visible text.
+    public static func isSecureEntry(type: SetupFieldType, autocomplete: String?) -> Bool {
+        if let autocomplete, passwordTokens.contains(autocomplete) { return true }
+        guard type == .secret || type == .sealed else { return false }
+        guard let autocomplete else { return true }
+        return tokens[autocomplete] == nil
+    }
+
+    /// What an empty text-like field shows inside its input, by its token.
+    public enum Prompt: Equatable, Sendable {
+        /// A login or a password: it may be typed or picked from the person's saved passwords.
+        case passwords
+        /// An address: the shape of one.
+        case url
+    }
+
+    /// The prompt of a field with this token; nil for any other (or none).
+    public static func prompt(for autocomplete: String?) -> Prompt? {
+        switch autocomplete {
+        case "username", "email", "tel", "current-password", "new-password": .passwords
+        case "url": .url
+        default: nil
+        }
+    }
+
+    /// The text a `url` field sends: trimmed, and with `https://` in front when it names no scheme (`ipko.pl` becomes
+    /// `https://ipko.pl`; a value with `://` is left as it is, the module judges it). Any other field, and an empty
+    /// value, come back unchanged. Applied before sealing or binding, so that what the phone binds and what the
+    /// module stores are the same text.
+    public static func normalized(_ value: String, type: SetupFieldType, autocomplete: String?) -> String {
+        guard autocomplete == "url", type != .datetime else { return value }
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return value }
+        return hasScheme(text) ? text : "https://" + text
+    }
+
+    /// `scheme://` at the start (RFC 3986's scheme syntax).
+    private static func hasScheme(_ text: String) -> Bool {
+        guard let range = text.range(of: "://"), let first = text.first, first.isASCII, first.isLetter else { return false }
+        return text[..<range.lowerBound].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }
+    }
 }
 
 /// The value of a `datetime` field (`contract.ParseDatetime`): an RFC 3339 date-time with its UTC offset, the seconds

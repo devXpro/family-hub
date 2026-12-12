@@ -104,9 +104,13 @@ extension L.Tabs {
               comment: "Under the title. A field that only this iPhone could open would now go to the hub or the service; the app refuses the form. Nothing was sent.")
     }
 
-    static var sealedDeviceHint: LocalizedStringResource {
-        .init("ios.tabs.form.sealed.device.hint", defaultValue: "Sealed to this iPhone: only your iPhone can open it.",
-              table: "ModuleTabs",
-              comment: "Under a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it.")
+    static var sealedDeviceLabel: LocalizedStringResource {
+        .init("ios.tabs.form.sealed.device.label", defaultValue: "Sealed to this iPhone", table: "ModuleTabs",
+              comment: "Spoken by VoiceOver for the small lock beside the label of a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it. Short.")
+    }
+
+    static var fieldPromptPasswords: LocalizedStringResource {
+        .init("ios.tabs.form.field.prompt.passwords", defaultValue: "Enter or pick from Passwords", table: "ModuleTabs",
+              comment: "Grey placeholder inside an empty login, e-mail or password field of a form: the person can type it or pick a saved one with the keyboard's Passwords suggestion. Short.")
     }
 }
