@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,8 @@ type deviceJSON struct {
 	CreatedAt  string          `json:"created_at"`
 	LastUsedAt string          `json:"last_used_at"`
 	Keys       *deviceKeysJSON `json:"keys,omitempty"`
+	// ConfirmFeatures are the features of Device.ConfirmFeatures; left out when there are none.
+	ConfirmFeatures []string `json:"confirm_features,omitempty"`
 }
 
 // deviceKeysJSON is a device's keys as the device API shows them: their fingerprints (confirm.Fingerprint) and when
@@ -64,7 +67,7 @@ type deviceKeysJSON struct {
 
 func deviceOut(d Device) deviceJSON {
 	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
-		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt)}
+		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures}
 	if k := d.Keys; k != nil {
 		out.Keys = &deviceKeysJSON{Sign: confirm.Fingerprint(k.Sign), Agree: confirm.Fingerprint(k.Agree),
 			SetAt: rfc3339(k.SetAt)}
@@ -84,6 +87,9 @@ type putDeviceBody struct {
 	Ring       *bool   `json:"ring"`
 	// Keys are an iPhone's device keys (docs/PUSH.md, "Device keys"): given, they replace the stored ones.
 	Keys *confirm.DeviceKeys `json:"keys"`
+	// ConfirmFeatures are the kinds of confirmation beyond the basic ones the app can approve: given, the known ones
+	// replace the stored ones; unknown ones are ignored.
+	ConfirmFeatures *[]string `json:"confirm_features"`
 }
 
 // putDevice registers a device of the viewer, or updates one (docs/PUSH.md, PUT /api/me/devices/{device}). Only the
@@ -228,6 +234,9 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	if b.Ring != nil {
 		d.Ring = *b.Ring
 	}
+	if b.ConfirmFeatures != nil {
+		d.ConfirmFeatures = knownConfirmFeatures(*b.ConfirmFeatures)
+	}
 	if b.SealKey != nil {
 		key, err := base64.StdEncoding.DecodeString(*b.SealKey)
 		if err != nil || len(key) != SealKeySize {
@@ -253,6 +262,22 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 		return invalid("name must be iPhone or Apple Watch")
 	}
 	return nil
+}
+
+// confirmFeatures are the confirmation features this hub knows (docs/PUSH.md, "confirm_features").
+var confirmFeatures = []string{contract.ConfirmFeatureTrust}
+
+// knownConfirmFeatures are the features of list this hub knows, sorted, without repeats; nil when there are none. An
+// app may list features of a newer hub: they are dropped, never refused.
+func knownConfirmFeatures(list []string) []string {
+	var out []string
+	for _, f := range list {
+		if slices.Contains(confirmFeatures, f) && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // token reports whether t is hex of minTokenBytes to maxTokenBytes bytes.

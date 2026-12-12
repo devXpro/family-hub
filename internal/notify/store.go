@@ -33,6 +33,10 @@ type Device struct {
 	// Keys are the public parts of an iPhone's Secure Enclave keys (docs/PUSH.md, "Device keys"); nil: the device
 	// cannot confirm.
 	Keys *DeviceKeys
+	// ConfirmFeatures are the kinds of confirmation beyond the basic ones that the device's app said it can approve
+	// (docs/PUSH.md, "confirm_features"), only those the hub knows (confirmFeatures), sorted, without repeats; nil:
+	// none.
+	ConfirmFeatures []string
 }
 
 // DeviceKeys are a device's two public keys, each the 65-byte uncompressed P-256 point, and when they were set.

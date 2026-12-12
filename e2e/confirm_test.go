@@ -38,8 +38,9 @@ import (
 // confirmation, opens the bundle, seals the values to the receiver's short-lived key and answers with a signed
 // approval; the module gets it with the envelope, its own check passes and the receiver opens the envelope; the hub then
 // keeps neither the envelope nor the bundle. A second confirmation, requires any, is approved by a session with a fresh
-// step-up and reaches the module as via passkey. No text, key, signature, capability, value or envelope reaches a log
-// line.
+// step-up and reaches the module as via passkey. A trust confirmation (pairing a receiver) ends no_devices while the
+// phone's registration does not list the trust feature, and once it does reaches the phone, which approves it with a
+// signed decision and no envelope. No text, key, signature, capability, value or envelope reaches a log line.
 func TestEndToEndConfirm(t *testing.T) {
 	relay := &fakeRelay{t: t}
 	relaySrv := httptest.NewServer(relay)
@@ -283,6 +284,77 @@ func TestEndToEndConfirm(t *testing.T) {
 	assert.Equal(t, contract.ResultApproved, results[1].State)
 	require.NotNil(t, results[1].Confirm)
 	assert.Equal(t, contract.ViaPasskey, results[1].Confirm.Via)
+
+	// A trust confirmation (pair a receiver) while the phone has not said it can approve one: no_devices at once.
+	pairKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	pairItem := func(id, title string) contract.OutboxItem {
+		now := time.Now().UTC()
+		return contract.OutboxItem{ID: id, Account: acc, Person: person, Kind: contract.NotifyConfirm, Title: title,
+			Lines: []string{"Code: " + confirm.Fingerprint(confirm.PublicKey(pairKey))}, Code: "ABCD",
+			Requires: contract.RequiresDevice, CreatedAt: now.Format(time.RFC3339),
+			ExpiresAt: now.Add(2 * time.Minute).Format(time.RFC3339),
+			Trust: &contract.ConfirmTrust{ID: "rcv_mac_2", Name: "macbook-pro",
+				Identity: confirm.Encode(confirm.PublicKey(pairKey))}}
+	}
+	require.NoError(t, fixture.box.Add(pairItem("vault:pair:old", "Pair macbook-pro?")))
+	require.Eventually(t, func() bool { r, _ := fixture.got(); return len(r) > 2 }, 30*time.Second,
+		50*time.Millisecond, "the trust confirmation's result never reached the module")
+	results, _ = fixture.got()
+	assert.Equal(t, contract.NotifyResult{ID: "vault:pair:old", State: contract.ResultNoDevices,
+		Reason: contract.ReasonNoKeys}, contract.NotifyResult{ID: results[2].ID, State: results[2].State,
+		Reason: results[2].Reason}, "no phone of hers can pair a receiver yet")
+
+	// The app says it can when it registers; the next one reaches the phone.
+	code, raw = phone.do(http.MethodPut, "/api/me/devices/"+deviceID, map[string]any{"confirm_features": []string{"trust"}})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"confirm_features":["trust"]`)
+	pairTitle := "Pair-marker-" + randHex(6)
+	h.secret(pairTitle)
+	pair := pairItem("vault:pair:rcv_mac_2", pairTitle)
+	require.NoError(t, fixture.box.Add(pair))
+	var pairPlain notify.Plain
+	require.Eventually(t, func() bool {
+		for _, p := range relay.pushes() {
+			var o struct {
+				S string `json:"s"`
+			}
+			if p.PushType != pushrelay.PushAlert || json.Unmarshal(p.Payload, &o) != nil {
+				continue
+			}
+			padded, err := notify.Open(sealKey, notify.AAD(ringBundle, deviceID), o.S)
+			if err == nil && json.Unmarshal(bytes.TrimRight(padded, "\x00"), &pairPlain) == nil &&
+				pairPlain.Title == pairTitle {
+				return true
+			}
+		}
+		return false
+	}, 30*time.Second, 50*time.Millisecond, "the trust confirmation never reached the relay")
+	h.secret(pairPlain.Cap)
+	path = notify.PublicPrefix + "/confirms/" + pairPlain.ID
+	code, raw = anon.do(http.MethodGet, path+"?cap="+pairPlain.Cap, nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.Equal(t, pair, doc.Item, "the trust reaches the phone exactly as written")
+
+	// The phone pins the receiver and approves with a signed decision and no envelope.
+	request = confirm.RequestHash(doc.Hub, doc.Module, doc.Item)
+	decided = time.Now().UnixMilli()
+	decision = confirm.Decision{Request: request, Decision: contract.ResultApproved, DeviceKey: confirm.KID(signPub),
+		DecidedAt: decided}
+	sig, err = confirm.Sign(sign, decision.Statement())
+	require.NoError(t, err)
+	code, raw = anon.do(http.MethodPost, path+"/answer", map[string]any{"cap": pairPlain.Cap, "device": deviceID,
+		"decision": "approved", "decided_at": decided, "device_key": confirm.KID(signPub), "sig": confirm.Encode(sig)})
+	require.Equal(t, http.StatusNoContent, code, "%s", raw)
+	require.Eventually(t, func() bool { r, _ := fixture.got(); return len(r) > 3 }, 30*time.Second,
+		50*time.Millisecond, "the pairing's approval never reached the module")
+	results, _ = fixture.got()
+	assert.Equal(t, "vault:pair:rcv_mac_2", results[3].ID)
+	assert.Equal(t, contract.ResultApproved, results[3].State)
+	require.NotNil(t, results[3].Confirm)
+	assert.Empty(t, results[3].Confirm.Envelope)
+	require.NoError(t, confirm.VerifyAnswer(h.url, ringModule, pair, results[3]), "the module's own check")
 
 	logs := h.allLogs()
 	for _, s := range h.secrets {
