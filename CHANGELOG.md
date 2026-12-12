@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-12
+
+Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.8.0.
+
 Pairing a receiver once, at the start: a module's form can take a code by QR or by hand, and a **trust confirmation**
 lets the phone pin the module's receiver with one Face ID, checked against the code the person entered on that
 phone. Additive: old modules and old apps keep working; an app that cannot pair is never sent a trust confirmation.
