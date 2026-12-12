@@ -455,6 +455,7 @@ func (b *browser) register(d *device, token, name, accountName string) signedIn 
 type connector struct {
 	clientID string
 	access   string
+	refresh  string
 }
 
 func pkce() (verifier, challenge string) {
@@ -541,7 +542,7 @@ func (b *browser) connect(module, redirect, clientName string) connector {
 	require.NotEmpty(t, tok.AccessToken)
 	b.h.secret(tok.AccessToken)
 	b.h.secret(tok.RefreshToken)
-	return connector{clientID: reg.ClientID, access: tok.AccessToken}
+	return connector{clientID: reg.ClientID, access: tok.AccessToken, refresh: tok.RefreshToken}
 }
 
 // bearer adds the connector's token to every request, as the assistant does.

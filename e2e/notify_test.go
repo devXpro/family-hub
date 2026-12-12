@@ -57,6 +57,7 @@ type ringFixture struct {
 	mu      sync.Mutex
 	results []contract.NotifyResult
 	claims  []contract.IdentityClaims
+	erased  []string // the people the hub asked the module to forget
 }
 
 func runRingFixture(t *testing.T, jwks, issuer string) (*ringFixture, string) {
@@ -81,9 +82,23 @@ func runRingFixture(t *testing.T, jwks, issuer string) (*ringFixture, string) {
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		})))
+	mux.Handle("DELETE "+contract.PathPerson, v.Middleware(contract.ScopeDelete)(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			f.erased = append(f.erased, r.PathValue("person"))
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		})))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv.URL
+}
+
+// forgotten lists the people the hub told the module to erase.
+func (f *ringFixture) forgotten() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.erased...)
 }
 
 func (f *ringFixture) got() ([]contract.NotifyResult, []contract.IdentityClaims) {
