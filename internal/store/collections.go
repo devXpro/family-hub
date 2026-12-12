@@ -31,7 +31,7 @@ func collections() map[string][]mongo.IndexModel {
 		// tab_pins is made the same way, on a database that lacks it.
 		colTabPins: {asc("account_id"), asc("person_id"), asc("module_id")},
 		// The notification service's (notify.go), also made on a database that lacks them.
-		colNotifyDevices: {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token"),
+		colNotifyDevices: {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token"), asc("fcm_token"),
 			// A person's devices hold distinct slots, so parallel registrations cannot pass the limit.
 			{Keys: bson.D{{Key: "person_id", Value: 1}, {Key: "slot", Value: 1}}, Options: options.Index().
 				SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "slot", Value: bson.D{{Key: "$exists", Value: true}}}})}},

@@ -19,6 +19,9 @@ type Device struct {
 	Env        string // pushrelay.EnvProduction or EnvSandbox
 	VoIPToken  string // hex; an Apple device always has one, an Android device never
 	AlertToken string // hex; optional, an iPhone's or a watch's own; an Android device never
+	// FCMToken is an Android device's FCM registration token, as the app got it (case matters): its calls and alerts
+	// both; optional, and never an Apple device's.
+	FCMToken string
 	// SealKey is the device's key of sealed payloads. The store keeps it sealed with the hub's settings key; nil when
 	// it cannot be opened any more (a new settings key).
 	SealKey []byte
@@ -174,12 +177,13 @@ type Store interface {
 	// DeleteDeviceWithVoIPToken deletes device id only while its VoIP token is still token; a missing device, or one
 	// whose token has changed meanwhile, is core.ErrNotFound and stays.
 	DeleteDeviceWithVoIPToken(ctx context.Context, id, token string) error
+	// DeleteDeviceWithFCMToken is DeleteDeviceWithVoIPToken for an Android device's FCM token.
+	DeleteDeviceWithFCMToken(ctx context.Context, id, token string) error
 	// BoundDevices returns every device that remembers a passkey, with its ID, Account, Person and CredentialID only.
 	BoundDevices(ctx context.Context) ([]Device, error)
-	// DevicesWithToken returns every device of the hub whose VoIP or alert token is token.
+	// DevicesWithToken returns every device of the hub whose VoIP, alert or FCM token is token.
 	DevicesWithToken(ctx context.Context, token string) ([]Device, error)
-	// ClearToken clears the VoIP token and the alert token of device id that are token; a missing one is not an
-	// error.
+	// ClearToken clears the VoIP, alert and FCM tokens of device id that are token; a missing one is not an error.
 	ClearToken(ctx context.Context, id, token string) error
 	// TouchDevice sets a device's LastUsedAt; a missing one is not an error.
 	TouchDevice(ctx context.Context, id string, at time.Time) error

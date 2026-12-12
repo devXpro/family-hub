@@ -79,8 +79,10 @@ type Deps struct {
 	Registry core.ModuleRegistry
 	Modules  ModuleClient
 	Relay    Relay // nil with pushes on: every send fails as unreachable, and that is logged
-	Key      RelayKey
-	Sessions core.Sessions
+	// AndroidRelay is the relay of an Android device's pushes (Config.AndroidRelay); nil: Relay.
+	AndroidRelay Relay
+	Key          RelayKey
+	Sessions     core.Sessions
 	// Credential gives the passkey of the viewer's session; nil is core.Session.CredentialID.
 	Credential CredentialOf
 	Log        *zap.Logger

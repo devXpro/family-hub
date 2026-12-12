@@ -80,6 +80,8 @@ type Config struct {
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
 	PushRelay  string `env:"PUSH_RELAY" envDefault:"https://push.devxpro.net"`
 	AppBundles string `env:"APP_BUNDLES" envDefault:"ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"`
+	// PushRelayAndroid is the relay of an Android app's pushes (FCM) when it is not PushRelay's; empty: PushRelay's.
+	PushRelayAndroid string `env:"PUSH_RELAY_ANDROID"`
 
 	// TunnelDir holds the cloudflared config and credentials (data/tunnel of the stack), at the same path in the
 	// hub and in the cloudflared container, so the paths inside config.yml work in both.
@@ -183,7 +185,10 @@ func (c *Config) check() error {
 	if c.appLinks.Name, err = core.CheckAppName(c.AppName); err != nil {
 		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
 	}
-	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
+	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err == nil {
+		c.push, err = c.push.WithAndroidRelay(c.PushRelayAndroid)
+	}
+	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(c.Store.URIFile) == "" {
@@ -271,7 +276,7 @@ func (c Config) NativeApps() core.NativeApps { return c.apps }
 // AppLinks are the iPhone app's links, none by default.
 func (c Config) AppLinks() core.AppLinks { return c.appLinks }
 
-// Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
+// Notify is the push setting of the notification service: FH_PUSH_RELAY, FH_APP_BUNDLES and FH_PUSH_RELAY_ANDROID.
 func (c Config) Notify() notify.Config { return c.push }
 
 // Identity is identity.Config: the keys live in <DataDir>/keys.

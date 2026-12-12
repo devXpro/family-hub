@@ -25,10 +25,13 @@ const (
 	PlatformAndroid = "android"
 )
 
-// Config is the hub's push setting: FH_PUSH_RELAY and FH_APP_BUNDLES, checked.
+// Config is the hub's push setting: FH_PUSH_RELAY, FH_APP_BUNDLES and FH_PUSH_RELAY_ANDROID, checked.
 type Config struct {
 	// Relay is the push relay's origin (no path, no trailing slash); empty: pushes are off.
 	Relay string
+	// AndroidRelay is the origin of the relay an Android device's pushes go through (FCM), when it is not Relay's:
+	// the Firebase project belongs to whoever ships the Android app, not to the iPhone app's team. Empty: Relay.
+	AndroidRelay string
 	// Bundles maps a platform (PlatformIOS, PlatformWatchOS, PlatformAndroid) to the bundle id (on Android the
 	// applicationId) whose devices may register.
 	Bundles map[string]string
@@ -36,6 +39,51 @@ type Config struct {
 
 // On reports whether the hub sends pushes.
 func (c Config) On() bool { return c.Relay != "" }
+
+// RelayFor is the origin of the relay the pushes of a device of platform go through.
+func (c Config) RelayFor(platform string) string {
+	if platform == PlatformAndroid && c.AndroidRelay != "" {
+		return c.AndroidRelay
+	}
+	return c.Relay
+}
+
+// WithAndroidRelay is c with FH_PUSH_RELAY_ANDROID: empty, Android pushes go through FH_PUSH_RELAY; else a relay's
+// origin, with FH_PUSH_RELAY's rules. It needs pushes on.
+func (c Config) WithAndroidRelay(relay string) (Config, error) {
+	relay = strings.TrimSpace(relay)
+	if relay == "" {
+		return c, nil
+	}
+	if !c.On() {
+		return Config{}, fmt.Errorf("FH_PUSH_RELAY_ANDROID is set but FH_PUSH_RELAY is %s: pushes are off", RelayOff)
+	}
+	origin, err := relayOrigin("FH_PUSH_RELAY_ANDROID", relay, "")
+	if err != nil {
+		return Config{}, err
+	}
+	c.AndroidRelay = origin
+	return c, nil
+}
+
+// relayOrigin checks the relay setting name: an https origin without a path (http only for localhost), and returns it
+// without a trailing slash. or ends the words of a value that is no URL at all.
+func relayOrigin(name, relay, or string) (string, error) {
+	u, err := url.Parse(relay)
+	local := err == nil && isLocalhost(u.Hostname())
+	switch {
+	case err != nil || u.Host == "" || u.Opaque != "":
+		return "", fmt.Errorf("%s %q is not a URL%s", name, relay, or)
+	case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
+		return "", fmt.Errorf("%s %q must be the relay's origin without credentials, query or fragment", name, relay)
+	case u.Path != "" && u.Path != "/":
+		// The relay's requests are signed over their path (pushrelay.SendPath), which a base path would change.
+		return "", fmt.Errorf("%s %q must be the relay's origin without a path, e.g. %s", name, relay, DefaultRelay)
+	case u.Scheme != "https" && (u.Scheme != "http" || !local):
+		return "", fmt.Errorf("%s %q must use https", name, relay)
+	}
+	return strings.TrimSuffix(relay, "/"), nil
+}
 
 var (
 	bundlePattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
@@ -54,22 +102,11 @@ func ParseConfig(relay, bundles string) (Config, error) {
 	var c Config
 	relay = strings.TrimSpace(relay)
 	if relay != RelayOff {
-		u, err := url.Parse(relay)
-		local := err == nil && isLocalhost(u.Hostname())
-		switch {
-		case err != nil || u.Host == "" || u.Opaque != "":
-			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q is not a URL (or %q)", relay, RelayOff)
-		case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
-			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be the relay's origin without credentials, query or "+
-				"fragment", relay)
-		case u.Path != "" && u.Path != "/":
-			// The relay's requests are signed over their path (pushrelay.SendPath), which a base path would change.
-			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must be the relay's origin without a path, e.g. %s", relay,
-				DefaultRelay)
-		case u.Scheme != "https" && (u.Scheme != "http" || !local):
-			return Config{}, fmt.Errorf("FH_PUSH_RELAY %q must use https", relay)
+		origin, err := relayOrigin("FH_PUSH_RELAY", relay, fmt.Sprintf(" (or %q)", RelayOff))
+		if err != nil {
+			return Config{}, err
 		}
-		c.Relay = strings.TrimSuffix(relay, "/")
+		c.Relay = origin
 	}
 	c.Bundles = map[string]string{}
 	for _, raw := range strings.Split(bundles, ",") {

@@ -65,7 +65,7 @@ type deviceKeysJSON struct {
 }
 
 func deviceOut(d Device) deviceJSON {
-	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
+	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.alertToken() != "",
 		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt)}
 	if k := d.Keys; k != nil {
 		out.Keys = &deviceKeysJSON{Sign: confirm.Fingerprint(k.Sign), Agree: confirm.Fingerprint(k.Agree),
@@ -81,6 +81,7 @@ type putDeviceBody struct {
 	Env        *string `json:"env"`
 	VoIPToken  *string `json:"voip_token"`
 	AlertToken *string `json:"alert_token"`
+	FCMToken   *string `json:"fcm_token"`
 	SealKey    *string `json:"seal_key"`
 	Name       *string `json:"name"`
 	Ring       *bool   `json:"ring"`
@@ -238,6 +239,7 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	set(&d.Env, b.Env)
 	set(&d.VoIPToken, b.VoIPToken)
 	set(&d.AlertToken, b.AlertToken)
+	set(&d.FCMToken, b.FCMToken)
 	set(&d.Name, b.Name)
 	if b.Ring != nil {
 		d.Ring = *b.Ring
@@ -259,6 +261,8 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 		return invalid("env must be production or sandbox")
 	case d.Platform == PlatformAndroid:
 		return androidRules(*d)
+	case d.FCMToken != "":
+		return invalid("fcm_token is an android device's only")
 	case !token(d.VoIPToken):
 		return invalid("voip_token must be hex of 16 to 100 bytes")
 	case d.AlertToken != "" && !token(d.AlertToken):
@@ -271,14 +275,16 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	return nil
 }
 
-// androidRules are the rules of an Android device that differ from Apple's: no APNs token, production only, and its
-// own name. The rest applyDevice checked.
+// androidRules are the rules of an Android device that differ from Apple's: no APNs token but an optional FCM token,
+// production only, and its own name. The rest applyDevice checked.
 func androidRules(d Device) error {
 	switch {
 	case d.Env != pushrelay.EnvProduction:
 		return invalid("env must be production on android")
 	case d.VoIPToken != "" || d.AlertToken != "":
 		return invalid("an android device has no voip_token or alert_token")
+	case d.FCMToken != "" && !pushrelay.ValidFCMToken(d.FCMToken):
+		return invalid("fcm_token must be an FCM registration token: 16 to 1024 letters, digits, '_', '-' or ':'")
 	case len(d.SealKey) != SealKeySize:
 		return invalid("seal_key must be standard base64 of 32 bytes")
 	case d.Name != DeviceAndroid:
@@ -299,7 +305,7 @@ func token(t string) bool {
 // install is the one that gets its pushes.
 func (s *Service) replaceHolders(c *gin.Context, d Device) error {
 	ctx := c.Request.Context()
-	for _, t := range []string{d.VoIPToken, d.AlertToken} {
+	for _, t := range []string{d.VoIPToken, d.AlertToken, d.FCMToken} {
 		if t == "" {
 			continue
 		}
@@ -433,11 +439,11 @@ func (s *Service) testDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if body.Kind == contract.NotifyAlert && d.AlertToken == "" {
+	if body.Kind == contract.NotifyAlert && d.alertToken() == "" {
 		s.fail(c, invalid("the device takes no alerts"))
 		return
 	}
-	if body.Kind == contract.NotifyCall && d.Platform == PlatformAndroid && d.VoIPToken == "" {
+	if body.Kind == contract.NotifyCall && d.Platform == PlatformAndroid && d.callToken() == "" {
 		s.fail(c, invalid("the device takes no calls"))
 		return
 	}
@@ -459,10 +465,12 @@ func (s *Service) testDevice(c *gin.Context) {
 	c.JSON(http.StatusAccepted, gin.H{"id": id})
 }
 
-// tokensBody is POST …/devices/{device}/tokens: each optional; "" clears the alert token.
+// tokensBody is POST …/devices/{device}/tokens: each optional; "" clears the alert token, and an Android device's FCM
+// token.
 type tokensBody struct {
 	VoIPToken  *string `json:"voip_token"`
 	AlertToken *string `json:"alert_token"`
+	FCMToken   *string `json:"fcm_token"`
 }
 
 // deviceTokens is the device's own token update with its secret (docs/PUSH.md, "The device's own updates").
@@ -487,6 +495,18 @@ func (s *Service) deviceTokens(c *gin.Context) {
 	}
 	if d.Platform == PlatformAndroid { // an empty one is none
 		body.VoIPToken, body.AlertToken = nil, nil
+	}
+	if body.FCMToken != nil {
+		t := *body.FCMToken
+		switch {
+		case d.Platform != PlatformAndroid && t != "":
+			s.fail(c, invalid("fcm_token is an android device's only"))
+			return
+		case t != "" && !pushrelay.ValidFCMToken(t):
+			s.fail(c, invalid("fcm_token must be an FCM registration token: 16 to 1024 letters, digits, '_', '-' or ':'"))
+			return
+		}
+		d.FCMToken = t
 	}
 	if body.VoIPToken != nil {
 		if !token(strings.ToLower(*body.VoIPToken)) {
@@ -559,4 +579,21 @@ func (s *Service) byDeviceSecret(c *gin.Context) (Device, error) {
 		return Device{}, errNoCall
 	}
 	return d, nil
+}
+
+// callToken is the token device d rings by: an Apple device's VoIP token, an Android device's FCM token; "" for none.
+func (d Device) callToken() string {
+	if d.Platform == PlatformAndroid {
+		return d.FCMToken
+	}
+	return d.VoIPToken
+}
+
+// alertToken is the token device d takes alerts and confirmations by: an Apple device's alert token, an Android
+// device's FCM token; "" for none.
+func (d Device) alertToken() string {
+	if d.Platform == PlatformAndroid {
+		return d.FCMToken
+	}
+	return d.AlertToken
 }
