@@ -34,7 +34,7 @@ const (
 // Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
 // never compared. Bump it with every release tag; a build may set it with
 // -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
-var Version = "1.9.1"
+var Version = "1.10.0"
 
 // APILevel is the level of the hub's own API for apps: 1 at the first release with an app. It grows only on a change
 // that breaks an existing app.

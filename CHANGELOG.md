@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
+Module screens, pins and forms for every module (stage 1), and confirmations with the phone's Secure Enclave keys,
+device-sealed form values and authenticated bundles (stage 2). A **full upgrade**: the deployer validates the new
+manifest fields (`forms`, `autocomplete`, `seal`, `datetime`, `notify: confirm`) and runs the new conformance rows, so
+every module restarts once. Modules that use these fields need this hub. Gatekeeper v0.8.0. After the upgrade no module
+tab is in anyone's tab bar until the person pins it ("Show in tab bar" on the module's service page).
+
 ### Added
 
 - **iPhone app: SR1 fixes** (M2, M3, L4, the app's side of L3 and L5): a form field once seen sealed to the device is
@@ -411,7 +419,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/devXpro/family-hub/compare/v1.9.1...v1.10.0
 [1.8.0]: https://github.com/devXpro/family-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/devXpro/family-hub/compare/v1.5.0...v1.6.0
