@@ -3,6 +3,8 @@
 package store_test
 
 import (
+	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,6 +137,94 @@ func TestModuleAccessWritersKeepTheList(t *testing.T) {
 	assert.Equal(t, want, am.Access)
 	assert.True(t, am.Configured)
 	assert.False(t, am.Enabled)
+}
+
+// pausingStore is the real store whose first GetAccountModule after arm() stops after its read until released.
+type pausingStore struct {
+	*store.Store
+	mu               sync.Mutex
+	armed            bool
+	readDone, resume chan struct{}
+}
+
+func (p *pausingStore) arm() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.armed, p.readDone, p.resume = true, make(chan struct{}), make(chan struct{})
+}
+
+func (p *pausingStore) Modules() core.ModuleStore {
+	return pausingModules{ModuleStore: p.Store.Modules(), p: p}
+}
+
+type pausingModules struct {
+	core.ModuleStore
+	p *pausingStore
+}
+
+func (m pausingModules) GetAccountModule(ctx context.Context, a core.AccountID, id core.ModuleID) (core.AccountModule,
+	error) {
+	am, err := m.ModuleStore.GetAccountModule(ctx, a, id)
+	m.p.mu.Lock()
+	paused := m.p.armed
+	m.p.armed = false
+	m.p.mu.Unlock()
+	if paused {
+		close(m.p.readDone)
+		<-m.p.resume
+	}
+	return am, err
+}
+
+// TestModuleAccessSurvivesConcurrentWriters: a writer of the row (the setup flag, Touch) that read it before the
+// owner's SetAccess committed and writes after it must not put the old access back; its transaction re-runs on the
+// new row.
+func TestModuleAccessSurvivesConcurrentWriters(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, f accessFamily)
+		race  func(s *modules.Service, f accessFamily) error
+		check func(t *testing.T, am core.AccountModule)
+	}{
+		{"SetConfigured on an existing row", func(t *testing.T, f accessFamily) {
+			require.NoError(t, f.s.Modules().SetAccountModule(ctx, core.AccountModule{AccountID: f.acc.ID,
+				ModuleID: "school", Enabled: true, UpdatedAt: ms()}))
+		}, func(s *modules.Service, f accessFamily) error {
+			return s.SetConfigured(ctx, f.acc.ID, "school", true)
+		}, func(t *testing.T, am core.AccountModule) {
+			assert.True(t, am.Enabled)
+			assert.True(t, am.Configured, "the setup flag is written too")
+		}},
+		{"Touch on a module without a row", func(*testing.T, accessFamily) {},
+			func(s *modules.Service, f accessFamily) error { return s.Touch(ctx, f.acc.ID, "school") },
+			func(t *testing.T, am core.AccountModule) {
+				assert.False(t, am.Enabled)
+				assert.False(t, am.Configured)
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAccessFamily(t)
+			tc.setup(t, f)
+			p := &pausingStore{Store: f.s}
+			s := modules.New(p, admintest.NewDeployer(), nil, nil, modules.Options{})
+			t.Cleanup(func() { _ = s.OnStop(ctx) })
+			p.arm()
+			done := make(chan error, 1)
+			go func() { done <- tc.race(s, f) }()
+			<-p.readDone
+			want := core.ModuleAccess{Selected: true, People: []core.PersonID{f.bob.ID}}
+			_, _, err := s.SetAccess(ctx, f.acc.ID, "school", want, f.owner.ID, "")
+			require.NoError(t, err)
+			close(p.resume)
+			require.NoError(t, <-done)
+			am := f.row(t, "school")
+			assert.Equal(t, want, am.Access, "the list stays")
+			tc.check(t, am)
+			ok, err := s.Allowed(ctx, f.carol, "school")
+			require.NoError(t, err)
+			assert.False(t, ok, "the person left out stays out")
+		})
+	}
 }
 
 // TestModuleAccessChangeRevokes: SetAccess on the real store revokes the left-out person's grant of the module with

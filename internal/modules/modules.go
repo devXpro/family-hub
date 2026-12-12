@@ -321,8 +321,15 @@ func (s *Service) SetEnabled(ctx context.Context, a core.AccountID, id core.Modu
 }
 
 // SetConfigured records what module id said about account a's setup. A module the account never touched gets a
-// switch row (off) once it reports the account configured, so that deleting the account reaches it.
+// switch row (off) once it reports the account configured, so that deleting the account reaches it. It runs in a store
+// transaction, like every writer of the row: it reads, changes and writes the whole row, and a concurrent write (the
+// owner's SetAccess) makes the transaction re-run on the new row instead of putting the old one back.
 func (s *Service) SetConfigured(ctx context.Context, a core.AccountID, id core.ModuleID, configured bool) error {
+	return s.st.Tx(ctx, func(ctx context.Context) error { return s.setConfigured(ctx, a, id, configured) })
+}
+
+// setConfigured is SetConfigured inside its transaction.
+func (s *Service) setConfigured(ctx context.Context, a core.AccountID, id core.ModuleID, configured bool) error {
 	am, err := s.st.Modules().GetAccountModule(ctx, a, id)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
@@ -343,8 +350,14 @@ func (s *Service) SetConfigured(ctx context.Context, a core.AccountID, id core.M
 }
 
 // Touch makes sure account a has a switch row for module id (off unless it was on), so that deleting the account
-// reaches the module: the hub calls it before the account's first setup reaches the module.
+// reaches the module: the hub calls it before the account's first setup reaches the module. It runs in a store
+// transaction, so a row written concurrently (the owner's SetAccess) is never replaced by an empty one.
 func (s *Service) Touch(ctx context.Context, a core.AccountID, id core.ModuleID) error {
+	return s.st.Tx(ctx, func(ctx context.Context) error { return s.touch(ctx, a, id) })
+}
+
+// touch is Touch inside its transaction.
+func (s *Service) touch(ctx context.Context, a core.AccountID, id core.ModuleID) error {
 	_, err := s.st.Modules().GetAccountModule(ctx, a, id)
 	if err == nil {
 		return nil
