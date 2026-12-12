@@ -386,19 +386,31 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   `GET /api/me/confirms/{id}?device=` (with this iPhone's capability). A request not sent to this iPhone can only be
   denied there, through the session.
 - **Pairing** (docs/CONTRACT.md "Pairing a receiver"): a confirmation with `trust` and no bundle asks this iPhone to
-  pin a receiver's identity key. After a form with a `pins: receiver` field is taken, the app keeps the code it sent,
-  normalised (spaces, dashes and line breaks dropped, upper case), per hub and module for ten minutes
-  (`KeptReceiverCodes` in the push defaults: a fingerprint is public), and reads the pending list again. The sheet then
-  compares the key's fingerprint with the kept codes (`ConfirmEngine.trustCheck`): one of them → «Matches the code you
-  entered» with a check mark; codes kept but none matches → «This is not the code you entered», Approve disabled (the
-  engine refuses it too, sending nothing), Deny offered; nothing kept (the form was sent from the web or another phone)
-  → the fingerprint in groups of four to compare with the receiver's screen. «Approve» asks one Face ID, with no trust
-  step of its own, pins the receiver in the trusted receivers (so its later logins need no trust step), uses the kept
-  code up and sends a signed decision with no envelope. A pairing's sheet has no large code card (the app checks the code itself; the fallback's grouped
-  fingerprint is what the person compares); its countdown sits under the «Pair with» section. A receiver id pinned with another key is refused
-  (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
-  `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing out
-  of a hub forgets its kept codes.
+  pin a receiver's identity key. It is approved only on a machine match, never by comparing a code by eye (SR3 H1).
+  - **The form.** A `pins: receiver` field always starts empty: a `value` the form brings is ignored, and the field
+    gets no AutoFill hint, so only what the person scans or types here is sent. After such a form is taken, the app
+    keeps the code it sent, normalised (spaces, dashes and line breaks dropped, upper case), per hub and module for
+    ten minutes (`KeptReceiverCodes` in the push defaults: a fingerprint is public), and reads the pending list again.
+    The first read of a form with a `pins: receiver` field remembers the field per hub, module and form
+    (`KeychainFormSealPinStore` under its own service, `com.devxpro.familyhub.form-pins`); a later read of that form
+    without it is refused whole ("This form changed …", `ModuleFormModel.pinsDropped`), and nothing is sent.
+  - **The sheet** checks the key's fingerprint (`ConfirmEngine.trustCheck`) against the codes the person entered here:
+    a kept one that matches → «Matches the code you entered» with a check mark; codes kept but none matches → «This is
+    not the code you entered», Approve disabled, no scanner on the sheet, only Deny; nothing kept (the form was sent
+    from the web or another phone, or a hub stripped `pins`) → «Scan the Code» (the form fields' VisionKit scanner;
+    `-fakeScan` in DEBUG) and a field «Or type it», and Approve stays disabled until what was scanned or typed is the
+    key's fingerprint (a whole code that is not says so). The engine refuses any approval without a match too
+    (`ConfirmTrustError`), sending nothing.
+  - **The trust step's protections.** The sheet says "<name> will receive the data you approve in <module>", lists
+    the receivers this iPhone already trusts for the module, and warns as the trust step does: loudest for one of the
+    same name (a number the module adds to a taken name, `macbook-pro-2`, counts as the same name), and then «Deny»
+    comes first and «Approve» is not the filled default.
+  - «Approve» asks one Face ID, with no trust step of its own, pins the receiver in the trusted receivers (so its later
+    logins need no trust step), uses a kept code up and sends a signed decision with no envelope. A pairing's sheet has
+    no large code card; its countdown sits under the «Pair with» section. A receiver id pinned with another key is
+    refused (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
+    `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing
+    out of a hub forgets its kept codes and its remembered `pins` fields.
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
@@ -415,8 +427,11 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
 - **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` (keys made, the fake module
   asks, the sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted; `forged`
   names a bundle the fake module sealed itself, which is refused; the others name bundles this iPhone signed,
-  `FakeHub.usePhone`), `-fakeConfirm pair|pair-mismatch|pair-fallback` (a pairing with the waiting Mac's code kept, another
-  code kept, nothing kept), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` and `PairingUITests` drive them.
+  `FakeHub.usePhone`), `-fakeConfirm pair|pair-mismatch|pair-scan|pair-twin` (a pairing with the waiting Mac's code
+  kept, another code kept, nothing kept, the code kept with a same-name receiver trusted already), `-fakePairing
+  YES|prefill|stripped` (the "Pair a Mac" form; `prefill` and `stripped` serve it as a lying hub would, prefilled with
+  a stranger's code and, for `stripped`, without `pins`, and pair the stranger's key whatever code is sent),
+  `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` and `PairingUITests` drive them.
 
 ## The watch
 

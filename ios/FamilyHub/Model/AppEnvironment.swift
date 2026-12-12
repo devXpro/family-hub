@@ -158,6 +158,7 @@ struct AppEnvironment {
                             keyring: DeviceKeyring(store: KeychainDeviceKeyStore(),
                                                    provider: DeviceKeyProviders.platform(verifier: DeviceOwnerVerifier())),
                             pins: KeychainReceiverPinStore(), formSeals: KeychainFormSealPinStore(),
+                            formPins: KeychainFormSealPinStore(service: KeychainFormSealPinStore.pinsService),
                             watchChannel: WatchSessionChannel.shared, seenTaps: PushConfig.seenStore(.taps),
                             seenCalls: PushConfig.seenStore(.calls)),
             snapshots: SnapshotStore.defaultDirectory().flatMap { directory in

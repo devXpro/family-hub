@@ -371,6 +371,12 @@ struct ConfirmSheetModelTests {
         #expect(ConfirmSheetModel.sameName("Café", "cafe"))
         #expect(ConfirmSheetModel.sameName("Ｍac", "Mac"), "full-width")
         #expect(!ConfirmSheetModel.sameName("Mac (Paseo)", "Mac (Work)"))
+        // A number a service adds to a name that is taken (SR3 L4).
+        #expect(ConfirmSheetModel.sameName("macbook-pro", "macbook-pro-2"))
+        #expect(ConfirmSheetModel.sameName("MacBook-Pro-3", "macbook-pro-12"))
+        #expect(!ConfirmSheetModel.sameName("macbook-pro", "macbook"))
+        #expect(!ConfirmSheetModel.sameName("mac-mini", "mac"))
+        #expect(!ConfirmSheetModel.sameName("-2", "-3"), "a name that is only a number stays itself")
     }
 
     // MARK: This iPhone failing on its own (SR1 L4)

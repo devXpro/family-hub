@@ -201,9 +201,39 @@ extension L {
                   comment: "Under «This is not the code you entered»: what to do.")
         }
 
-        static func pairCompare(_ name: String) -> LocalizedStringResource {
-            .init("confirm.pair.compare", defaultValue: "Compare it with the code on \(name)'s screen.", table: "Confirm",
-                  comment: "On the confirmation sheet of a pairing sent from elsewhere (no code was entered on this iPhone): under a 16-character code in four groups, the person compares it with the code the device shows. Placeholder: the device's name, e.g. \"macbook-pro\".")
+        static func pairEnter(_ name: String) -> LocalizedStringResource {
+            .init("confirm.pair.enter", defaultValue: "To approve, scan the code \(name) shows, or type it.",
+                  table: "Confirm",
+                  comment: "On the confirmation sheet of a pairing when no code was entered on this iPhone yet (the pairing was started from the web or another phone): the person scans the QR code the device shows, or types its 16-character code, before Approve works. Placeholder: the device's name, e.g. \"macbook-pro\".")
+        }
+
+        static var pairScan: LocalizedStringResource {
+            .init("confirm.pair.scan", defaultValue: "Scan the Code", table: "Confirm",
+                  comment: "Button on the confirmation sheet of a pairing: opens the camera to scan the QR code the device shows. Short.")
+        }
+
+        static var pairType: LocalizedStringResource {
+            .init("confirm.pair.type", defaultValue: "Or type it", table: "Confirm",
+                  comment: "Placeholder of the text field under «Scan the Code» on the confirmation sheet of a pairing: the person may type the device's 16-character code instead. Short.")
+        }
+
+        static func pairWrong(_ name: String) -> LocalizedStringResource {
+            .init("confirm.pair.wrong", defaultValue: "This code doesn't match \(name)'s key. Check it, or deny.",
+                  table: "Confirm",
+                  comment: "Warning on the confirmation sheet of a pairing: the code the person just scanned or typed is not the key this request would trust; Approve stays disabled. Placeholder: the device's name, e.g. \"macbook-pro\".")
+        }
+
+        static var pairRepair: LocalizedStringResource {
+            .init("confirm.pair.repair",
+                  defaultValue: "A device that was set up again gets a new key and has to be paired again. If you didn't just set it up yourself, someone may be trying to get your data: tap Deny.",
+                  table: "Confirm",
+                  comment: "In the warning on a pairing's confirmation sheet: why a new device of a known name can be expected (set up again), and what to do otherwise. «Deny» is the button of the same sheet.")
+        }
+
+        static func pairReceives(_ name: String, module: String) -> LocalizedStringResource {
+            .init("confirm.pair.receives", defaultValue: "\(name) will receive the data you approve in \(module).",
+                  table: "Confirm",
+                  comment: "One sentence on the confirmation sheet of a pairing: once paired, the device gets whatever the person approves in this service later (for a password vault: logins). Placeholders: the device's name (e.g. \"macbook-pro\") and the service's name (e.g. \"Vault · vault\").")
         }
 
         static func paired(_ name: String) -> LocalizedStringResource {

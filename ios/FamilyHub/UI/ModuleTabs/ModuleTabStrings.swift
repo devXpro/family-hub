@@ -121,6 +121,13 @@ extension L.Tabs {
               comment: "Under the title. A field that only this iPhone could open would now go to the hub or the service; the app refuses the form. Nothing was sent.")
     }
 
+    static var pinsDroppedText: LocalizedStringResource {
+        .init("ios.tabs.form.pins.dropped.text",
+              defaultValue: "This form no longer checks the code you scan, so another device could be paired in its place. Nothing was sent. Contact whoever runs the hub.",
+              table: "ModuleTabs",
+              comment: "Under the title «This form changed». A pairing form (where the person scans or types the code a computer shows, to pair it with this iPhone) came back without the check this iPhone saw before; the app refuses the form. Nothing was sent.")
+    }
+
     static var sealedDeviceLabel: LocalizedStringResource {
         .init("ios.tabs.form.sealed.device.label", defaultValue: "Sealed to this iPhone", table: "ModuleTabs",
               comment: "Spoken by VoiceOver for the small lock beside the label of a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it. Short.")

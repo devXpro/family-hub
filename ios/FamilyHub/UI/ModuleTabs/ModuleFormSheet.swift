@@ -22,7 +22,9 @@ struct ModuleFormSheet: View {
                         LoadingRows(count: 2)
                     }
                 } else if form.weakened != nil {
-                    WeakenedFormView()
+                    WeakenedFormView(pins: false)
+                } else if form.pinsDropped {
+                    WeakenedFormView(pins: true)
                 } else if !form.isDrawable {
                     UpdateAppView()
                 } else if let gate = form.deviceGate, gate != .ready {
@@ -88,8 +90,10 @@ private struct ModuleFormFields: View {
             }
             Section {
                 ForEach(form.fields) { field in
+                    // A receiver's code is only what the person scans or types: no AutoFill suggestion for it.
                     FieldRow(field: FieldSpec(key: field.key, label: form.label(field), type: field.type,
-                                              required: field.required, autocomplete: field.autocomplete,
+                                              required: field.required,
+                                              autocomplete: field.pinsReceiver ? nil : field.autocomplete,
                                               sealedToDevice: field.sealsToDevice, scansQR: field.scansQR),
                              value: binding(field.key), error: error(field), focus: $focus)
                 }
@@ -178,16 +182,18 @@ private struct DeviceGateView: View {
     }
 }
 
-/// A form that no longer seals to this iPhone a field it once did (`ModuleFormModel.weakened`): nothing is drawn and
-/// nothing is sent.
+/// A form that no longer seals to this iPhone a field it once did (`ModuleFormModel.weakened`), or no longer has the
+/// `pins: receiver` field it had (`pins`, `ModuleFormModel.pinsDropped`): nothing is drawn and nothing is sent.
 private struct WeakenedFormView: View {
+    let pins: Bool
+
     var body: some View {
         ContentUnavailableView {
             Label { Text(L.Tabs.weakenedTitle) } icon: { Image(systemName: "lock.trianglebadge.exclamationmark") }
         } description: {
-            Text(L.Tabs.weakenedText)
+            Text(pins ? L.Tabs.pinsDroppedText : L.Tabs.weakenedText)
         }
-        .accessibilityIdentifier("form.weakened")
+        .accessibilityIdentifier(pins ? "form.pinsDropped" : "form.weakened")
     }
 }
 

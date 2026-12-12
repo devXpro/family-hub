@@ -91,10 +91,24 @@ final class ModuleFormModel: Identifiable {
     /// (gone, not `sealed`, or sealed elsewhere): the form is refused, nothing is drawn or sent. Nil: none.
     private(set) var weakened: [String]?
 
+    /// A form once read with a `pins: receiver` field came back without it (docs/CONTRACT.md "Pairing a receiver"): the
+    /// form is refused, nothing is drawn or sent. Without the field, the code the person sends would not be kept, and
+    /// the pairing it starts could not be checked against it.
+    private(set) var pinsDropped = false
+
     /// Checks a read of the form against the fields this iPhone saw sealed to the device before, then remembers the
-    /// ones it seals so now (`FormSealPinStore`): the weakened keys, or nil. Throws when the store cannot be read: the
-    /// form is not drawn then.
+    /// ones it seals so now (`FormSealPinStore`): the weakened keys, or nil. The form's `pins: receiver` fields are
+    /// checked and remembered the same way (`pinsDropped`). Throws when a store cannot be read: the form is not drawn
+    /// then.
     private func checkSeals(_ fresh: ModuleForm) throws -> [String]? {
+        if let store = confirms?.parts.formPins {
+            let pinned = try store.fields(origin: hub.origin, module: moduleID, form: formID)
+            let now = fresh.pinsFieldKeys
+            pinsDropped = !pinned.isSubset(of: now)
+            if !pinsDropped && !now.isSubset(of: pinned) {
+                try store.add(origin: hub.origin, module: moduleID, form: formID, fields: now)
+            }
+        }
         guard let store = confirms?.parts.formSeals else { return nil }
         let pinned = try store.fields(origin: hub.origin, module: moduleID, form: formID)
         let weak = fresh.weakened(pinned)
@@ -143,8 +157,8 @@ final class ModuleFormModel: Identifiable {
     var isComplete: Bool { fields.allSatisfy { !$0.required || Self.filled(values[$0.key] ?? "") } }
 
     var canSubmit: Bool {
-        form != nil && weakened == nil && isDrawable && (deviceGate == nil || deviceGate == .ready) && isComplete
-            && !saving
+        form != nil && weakened == nil && !pinsDropped && isDrawable && (deviceGate == nil || deviceGate == .ready)
+            && isComplete && !saving
     }
 
     /// A manifest text in the app's language (`pt-BR`, else `pt`, else English, else any).
@@ -161,7 +175,8 @@ final class ModuleFormModel: Identifiable {
     // MARK: Reading
 
     /// Reads the form. The first answer fills the fields with the module's prefill; a later one (a new key) keeps
-    /// what is in them.
+    /// what is in them. A `pins: receiver` field always starts empty, whatever the form brings: only what the person
+    /// scans or types on this iPhone is ever kept as a receiver's code.
     func load() async {
         do {
             let fresh = try await read()
@@ -174,7 +189,7 @@ final class ModuleFormModel: Identifiable {
             if form == nil {
                 for f in fresh.fields {
                     switch f.type {
-                    case .text: values[f.key] = f.value ?? ""
+                    case .text: values[f.key] = f.pinsReceiver ? "" : f.value ?? ""
                     case .datetime: values[f.key] = f.value.flatMap { FormDatetime.parse($0) != nil ? $0 : nil } ?? ""
                     default: break
                     }
@@ -310,6 +325,10 @@ final class ModuleFormModel: Identifiable {
                         if let weak = try checkSeals(fresh) {
                             self.form = fresh
                             weakened = weak
+                            return .stays
+                        }
+                        if pinsDropped {
+                            self.form = fresh
                             return .stays
                         }
                         self.form = fresh

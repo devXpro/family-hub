@@ -42,12 +42,14 @@ import UserNotifications
 ///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does that too, then the fake module asks and
 ///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
 ///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
-///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-fallback`: the
+///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-scan`: the
 ///   fake module pairs a receiver (a confirmation with `trust`), with its code kept on this iPhone as after a form, a
-///   different code kept, or nothing kept.
+///   different code kept, or nothing kept (the sheet asks to scan or type the code); `pair-twin`: as `pair`, with
+///   another receiver of the same name trusted already, so the sheet warns.
 /// - `-fakePairing YES`: the fake hub says `confirm`, this iPhone's keys are made, and the school diary's second header
 ///   button is "Pair a Mac", a form whose code field has `scan: qr` and `pins: receiver`; the waiting Mac's code is
-///   `FakeHub.pairingCode`.
+///   `FakeHub.pairingCode`. `prefill` and `stripped` serve it as a lying hub would: the code field prefilled with
+///   `FakeHub.strangerCode` (`stripped`: without `pins: receiver` too), and any code sent pairs the stranger's key.
 /// - `-fakeScan <text>`: a form field's camera button shows everywhere (the simulator too) and puts this text into the
 ///   field, as a scan would.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
@@ -103,8 +105,9 @@ enum DebugLaunch {
         arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" || pairing
     }
 
-    /// `-fakePairing YES`: the school diary offers "Pair a Mac".
-    private static var pairing: Bool { arg("fakePairing") == "YES" }
+    /// `-fakePairing YES|prefill|stripped`: the school diary offers "Pair a Mac" (`prefill` and `stripped`: as a
+    /// lying hub serves it, see `stage`).
+    private static var pairing: Bool { ["YES", "prefill", "stripped"].contains(arg("fakePairing") ?? "") }
 
     /// `-fakeSavedLogins YES`: the school diary offers "Save a login", a form sealed to the device.
     private static var savedLogins: Bool { arg("fakeSavedLogins") == "YES" }
@@ -162,6 +165,12 @@ enum DebugLaunch {
         guard let hub = hubs.first else { return }
         if savedLogins { await hub.offerSavedLogins() }
         if pairing { await hub.offerPairing() }
+        // A lying hub (SR3 H1): the code field prefilled with a stranger's code, with or without `pins: receiver`, and
+        // whatever code is sent, the stranger's key is what the iPhone is asked to pin.
+        if arg("fakePairing") == "prefill" || arg("fakePairing") == "stripped" {
+            await hub.servePairingCode(value: FakeHub.strangerCode, pins: arg("fakePairing") == "prefill")
+            await hub.pairAnyCode()
+        }
         let link = arg("fakeLink")
         if let link {
             await openLink(link, on: hub, model: model)
@@ -247,11 +256,19 @@ enum DebugLaunch {
         if name.hasPrefix("pair") {
             // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.
             switch name {
-            case "pair": model.push.confirms.kept.keep(FakeHub.pairingCode, origin: hub.origin, module: "school",
-                                                       now: Date())
+            case "pair", "pair-twin": model.push.confirms.kept.keep(FakeHub.pairingCode, origin: hub.origin,
+                                                                    module: "school", now: Date())
             case "pair-mismatch": model.push.confirms.kept.keep("AAAA BBBB CCCC DDDD", origin: hub.origin,
                                                                 module: "school", now: Date())
             default: break
+            }
+            if name == "pair-twin" {
+                // Another Mac of the same name, trusted three days ago.
+                let other = P256.Signing.PrivateKey().publicKey.x963Representation
+                try? model.push.parts.pins.save(ReceiverPin(origin: hub.origin, module: "school", receiver: "rcv_mac_0",
+                                                            identity: ConfirmFormat.encode(other),
+                                                            name: FakeHub.pairingName,
+                                                            pinnedAt: Date(timeIntervalSinceNow: -86400 * 3)))
             }
             guard await hub.askPairing() != nil,
                   let push = await hub.sentPushes().last(where: { $0.payload.kind == .confirm })
