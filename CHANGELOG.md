@@ -28,10 +28,23 @@ phone. Additive: old modules and old apps keep working; an app that cannot pair 
 - `GET /api/me/confirms` names the receiver a trust confirmation pairs (`receiver`, its name and fingerprint), so the
   web app shows it as one to approve on the iPhone with the receiver, and may only deny it.
 - `examples/hello`: the note's text field says `scan: qr`.
+- Contract: **a module never prefills a `pins` field.** The form route drops a `values` entry for it and logs the
+  module, form and field once (never the value); the conformance suite (`hubctl module check`) fails a module whose
+  form GET carries one. The phone keeps only a code the person scanned or typed on it, so the check cannot be
+  satisfied by a code the serving side chose.
 - Tests: `TestCheckTrust`, `TestTrustVector`, `TestSwiftTrustVector` (reads the iPhone app's
   `swift_trust_vector.json` once it exists), the scan and pins validation and conformance rows, delivery with and
   without the feature (`internal/notify`, `TestEndToEndConfirm`), the form route's `scan` and `pins`
-  (`TestEndToEndForms`), and the web's plain input and pairing row ([docs/TESTING.md](docs/TESTING.md)).
+  (`TestEndToEndForms`), the pins prefill rule (`TestGetFormDropsPinsPrefill`, `TestEndToEndPinsPrefill`, the
+  conformance row), and the web's plain input and pairing row ([docs/TESTING.md](docs/TESTING.md)).
+
+### Changed
+
+- Docs: pairing is described as it now works. The phone approves a trust confirmation only on a machine match with a
+  code the person entered on it: one kept from this phone's form, or scanned or typed on the confirmation sheet itself
+  when nothing is kept. The by-eye comparison is gone from CONTRACT.md ("Pairing a receiver") and SECURITY.md, which
+  now say what a hostile hub can no longer do (make the phone pin a receiver key the person did not scan) and what it
+  still can (hand the receiver its own device key, which the receiver pins). Needs the iPhone app of the same change.
 
 ## [1.11.0] - 2026-12-12
 

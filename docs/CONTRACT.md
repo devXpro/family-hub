@@ -946,6 +946,10 @@ the key against what the person entered, and one Face ID pins it.
   being paired. When a POST of the form succeeds, the phone that sent it keeps the value, with spaces, dashes and line
   breaks dropped and in upper case, for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
   the app's suspension (it is a public fingerprint, not a secret). The web app ignores `pins`.
+  **A module never prefills a `pins` field.** The phone keeps only what the person scanned or typed on it, so a code
+  the module (or anything between it and the phone) put there would make the check a rubber stamp. The hub drops a
+  `values` entry for such a field from the form it serves and logs it once per module, form and field; the
+  conformance suite (`hubctl module check`) fails a module whose form GET carries one.
 
 ```yaml
 forms:
@@ -985,14 +989,34 @@ none does, it ends `no_devices`/`no_keys` at once. The web app lists it as one t
 receiver's name and fingerprint, and may only deny it. Its request hash covers the trust ([formats](#formats));
 `pkg/contract/confirm/testdata/trust-vector.json` is its vector.
 
-**On the phone.** With `fp` the fingerprint of `identity`, normalized as the kept value is:
+**On the phone.** The phone approves a trust confirmation only when a code the person entered itself matches the
+receiver's key; nothing in the item or the form can switch that check off. With `fp` the fingerprint of `identity`,
+normalized as the kept value is:
 
 - a value kept for this hub and module **equals** `fp`: the sheet shows the title and lines with "Matches the code you
   entered"; Approve (Face ID) pins the receiver and uses the kept value up;
 - values are kept for this module and **none equals** `fp`: the sheet warns "This is not the code you entered" and
   offers only Deny;
-- **nothing is kept** (the form was sent from the web or another phone): the sheet shows the fingerprint in groups of
-  four to compare with the code on the receiver's screen, and Approve.
+- **nothing is kept** (the form was sent from the web or another phone, the ten minutes ran out, or the form lost its
+  `pins` field): the sheet asks for the code itself, to scan the QR code on the receiver's screen or type it, and
+  enables Approve only when what was scanned or typed equals `fp`. There is no comparing by eye, and the sheet
+  shows no fingerprint to compare.
+
+The phone also remembers per hub, module and form that the form had a `pins` field, and treats a later read of that
+form without it as an error, so a form that loses `pins` is not drawn.
+
+**What a hostile hub can and cannot do.** The check runs on the phone, against a code the person scanned or typed on
+it, so the party that serves the form and the confirmation (the hub, a module or an edge in front of them) can no
+longer make the phone pin a key the person did not scan: it cannot drop `pins` to force a weaker sheet, prefill the
+code field with a code of its own, fail the form's POST, or send a confirmation at another moment to find nothing
+kept; each of these ends in a sheet that approves only on a match with a code the person enters. It cannot put its own
+key where the receiver's is. What it still can do is hand the receiver **its own device key**: the module passes the
+`device_pub` of `approved` to its receiver, which pins it, and a hub can sign the decision with a device key it
+registered for the person. The phone's check binds the **receiver's** key to the pairing, not the phone's. A hub that
+lies in this way can then fill accounts it controls through that receiver without a phone prompt, and the real phone's
+later envelopes are refused by the receiver; no value of the person's is exposed, since the phone seals them only to
+the key it pinned. A receiver that shows the fingerprint of the phone key it pinned lets the person compare it once
+with the app's device list ([SECURITY.md](SECURITY.md)).
 
 On approval the phone pins `identity` per (hub, module, `id`) in the same store as the receivers it trusted on first
 use ([receivers](#receivers-and-the-envelope)): a later confirmation with a bundle for that receiver id and that
@@ -1157,8 +1181,8 @@ at all.
 <a id="scan-and-pins"></a>**Scan and pins.** A `text` field of a form may say `scan: qr` (the iPhone app offers its camera
 and fills the field with a QR code's text) and `pins: receiver` (the phone keeps the value it sent for ten minutes, to
 check the module's next trust confirmation against it), at most one `pins` field per form; see
-[pairing a receiver](#pairing-a-receiver). The web app draws such a field as a plain text input. A setup field takes
-neither (`setup.field`).
+[pairing a receiver](#pairing-a-receiver). A module never prefills a `pins` field. The web app draws such a field as a
+plain text input. A setup field takes neither (`setup.field`).
 
 **The calls.** Both have scope `form` (`contract.ScopeForm`), `clt` `hub`, and the `acc`, `sub`, `name` and `role` of
 the person who fills the form in, with `Accept-Language` as for the tab; answer within 10 s.
@@ -1172,7 +1196,9 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
     without such a field (fields [sealed to the device](#sealed-to-the-device) need none);
   - `values`: optional prefill, key → value, for `text` and `datetime` fields only (e.g. the row being edited), at
     most 4 KiB each, a `datetime` one in the shape above. A value for a `secret` or `sealed` field, for a key the
-    form does not have, or a `datetime` that does not parse is refused: never send a secret back;
+    form does not have, or a `datetime` that does not parse is refused: never send a secret back. **Never prefill a
+    field with `pins`** ([scan and pins](#scan-and-pins)): the hub drops the value and logs it, and the conformance
+    suite fails the module;
   - `notice`: an optional plain text above the fields, at most 300 characters.
 
   Or refuse to open the form now (the row is gone, the person may not do it) with a refusal, below: the apps show its
