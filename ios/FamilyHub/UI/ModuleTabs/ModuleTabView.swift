@@ -103,8 +103,10 @@ private struct ModuleTabScreen: View {
             // again. A screen that is not in front reads again when it is shown next.
             .onChange(of: app.push.confirms.closedCount) {
                 model.invalidate()
-                if isSelected { Task { await model.load(force: true) } }
+                if isSelected { model.readAfterEvent() }
             }
+            .onChange(of: isSelected) { if !isSelected { model.cancelFollowUps() } }
+            .onDisappear { model.cancelFollowUps() }
             .errorAlert($model.error)
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
                                                                set: { if !$0 { model.linking = nil } }),
@@ -124,8 +126,9 @@ private struct ModuleTabScreen: View {
                 }
             }
             .sheet(item: $model.openForm, onDismiss: {
-                // A form closed, sent or not: read the document again (the module may have changed it meanwhile).
-                Task { await model.load(force: true) }
+                // A form closed, sent or not: read the document again, and twice more shortly after (the module may
+                // change it a moment later).
+                if isSelected { model.readAfterEvent() } else { model.invalidate() }
             }) { form in
                 ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
             }

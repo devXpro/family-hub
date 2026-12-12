@@ -58,6 +58,95 @@ struct RowActionsTests {
         #expect(await scripted.count("tab") == 2)
     }
 
+    // MARK: The reads after an event
+
+    /// A sleep the test releases by hand, recording how long each wait was asked to be.
+    private actor Gate {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private(set) var asked: [Duration] = []
+        func wait(_ duration: Duration) async {
+            asked.append(duration)
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        var waitingCount: Int { waiting.count }
+        func openAll() {
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    /// `reads` reads were made and the follow-ups wait at the gate for the next one.
+    private func reached(_ reads: Int, _ scripted: ScriptedHub, _ gate: Gate) async -> Bool {
+        await eventually {
+            let count = await scripted.count("tab")
+            let waiting = await gate.waitingCount
+            return count == reads && waiting == 1
+        }
+    }
+
+    @Test func anEventReadsAtOnceThenAfterOneAndAHalfAndFourSeconds() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let (_, model) = try await ready(scripted, fake: fake)
+        let gate = Gate()
+        model.followUpSleep = { await gate.wait($0) }
+        model.readAfterEvent()
+        #expect(await reached(1, scripted, gate))
+        #expect(await gate.asked == [.milliseconds(1500)], "the second read waits 1.5 s")
+        await gate.openAll()
+        #expect(await reached(2, scripted, gate))
+        #expect(await gate.asked == [.milliseconds(1500), .milliseconds(2500)], "the third is 4 s after the event")
+        await gate.openAll()
+        await model.followUp?.value
+        #expect(await scripted.count("tab") == 3)
+        #expect(model.document != nil)
+    }
+
+    @Test func aNewerForcedReadSupersedesTheReadsToCome() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let (_, model) = try await ready(scripted, fake: fake)
+        let gate = Gate()
+        model.followUpSleep = { await gate.wait($0) }
+        model.readAfterEvent()
+        #expect(await reached(1, scripted, gate))
+        let pending = model.followUp
+        await model.load(force: true)
+        #expect(await scripted.count("tab") == 2, "the pull's own read")
+        await gate.openAll()
+        await pending?.value
+        #expect(await scripted.count("tab") == 2, "the follow-ups are gone")
+    }
+
+    @Test func aScreenThatGoesAwayCancelsTheReadsToCome() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let (_, model) = try await ready(scripted, fake: fake)
+        let gate = Gate()
+        model.followUpSleep = { await gate.wait($0) }
+        model.readAfterEvent()
+        #expect(await reached(1, scripted, gate))
+        let pending = model.followUp
+        model.cancelFollowUps()
+        #expect(model.followUp == nil)
+        await gate.openAll()
+        await pending?.value
+        #expect(await scripted.count("tab") == 1)
+    }
+
+    @Test func aSecondEventRestartsTheSchedule() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        let (_, model) = try await ready(scripted, fake: fake)
+        model.followUpSleep = { _ in }
+        model.readAfterEvent()
+        await model.followUp?.value
+        #expect(await scripted.count("tab") == 3)
+        model.readAfterEvent()
+        await model.followUp?.value
+        #expect(await scripted.count("tab") == 6, "three more reads, not a pile of old ones")
+    }
+
     // MARK: The confirmation's closing
 
     @Test func closingASheetIsCountedAndClosingNothingIsNot() async throws {

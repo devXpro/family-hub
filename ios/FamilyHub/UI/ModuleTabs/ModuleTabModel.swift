@@ -33,6 +33,14 @@ final class ModuleTabModel {
     /// The form an action opened, shown in a sheet.
     var openForm: ModuleFormModel?
 
+    /// The reads that follow an event (a confirmation or a form closed), at these times after it: at once, then twice
+    /// more, as the module may learn the decision a moment later (the hub posts the result to it).
+    @ObservationIgnored var followUpOffsets: [Duration] = [.zero, .milliseconds(1500), .seconds(4)]
+    /// How the follow-ups wait (tests make it instant or hold it).
+    @ObservationIgnored var followUpSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// The follow-up reads still to come; nil when there are none.
+    @ObservationIgnored private(set) var followUp: Task<Void, Never>?
+
     private var loadedAt: Date?
     private var isLoading = false
     /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
@@ -74,6 +82,37 @@ final class ModuleTabModel {
 
     /// Reads the document, unless the last read is under 10 s old (the app's rule, IA §1.3) and `force` is off.
     func load(force: Bool = false) async {
+        // A newer read (a pull, a tick, an action's answer) supersedes the follow-ups still to come.
+        if force { cancelFollowUps() }
+        await read(force: force)
+    }
+
+    /// An event that may have changed the document happened (a confirmation or a form closed): reads now, again
+    /// about 1.5 s later and again about 4 s later. Only for a screen that is shown: `cancelFollowUps` when it is not,
+    /// and any newer forced read (a pull, a tick) cancels what is left.
+    func readAfterEvent() {
+        followUp?.cancel()
+        followUp = Task { [weak self] in
+            var waited = Duration.zero
+            for offset in self?.followUpOffsets ?? [] {
+                guard let self, !Task.isCancelled else { return }
+                if offset > waited {
+                    await followUpSleep(offset - waited)
+                    waited = offset
+                }
+                guard !Task.isCancelled else { return }
+                await read(force: true)
+            }
+        }
+    }
+
+    /// The screen went away: no read is left to come.
+    func cancelFollowUps() {
+        followUp?.cancel()
+        followUp = nil
+    }
+
+    private func read(force: Bool) async {
         if !force, document != nil, let loadedAt, Date().timeIntervalSince(loadedAt) < 10 { return }
         guard !isLoading else {
             if force { rereadRequested = true }
@@ -83,14 +122,14 @@ final class ModuleTabModel {
         defer { isLoading = false }
         repeat {
             rereadRequested = false
-            await read()
+            await fetch()
         } while rereadRequested && !Task.isCancelled
     }
 
     /// The next `load` reads again whatever the age of the last read (a confirmation closed meanwhile).
     func invalidate() { loadedAt = nil }
 
-    private func read() async {
+    private func fetch() async {
         do {
             let fresh = try await hub.call { [moduleID, language] in
                 try await $0.tab(moduleID: moduleID, language: language)

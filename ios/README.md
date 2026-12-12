@@ -52,8 +52,10 @@ the rule); a tab whose module goes away disappears, and a selected one gives way
 selects a module's tab, else asks Services to push its card (`opensService`). The screen is a native inset grouped list
 (`ModuleTabRoot`): read on show, on pull, when the app returns (at once, whatever the last read's age) and every
 `refresh_after` seconds while visible; and again right after a confirmation sheet closes, approved or denied
-(`ConfirmCenter.closedCount`), and right after one of the screen's forms closes, sent or not (a read asked for while
-another runs is not lost: it runs once more when that one ends). A row's actions are in plain sight (`RowActionsControl`):
+(`ConfirmCenter.closedCount`), and right after one of the screen's forms closes, sent or not: at once, about 1.5 s
+and about 4 s later (`ModuleTabModel.readAfterEvent`: the module may learn the decision a moment later; only while the
+screen is shown, cancelled when it goes away, superseded by any newer forced read such as a pull). A read asked for
+while another runs is not lost: it runs once more when that one ends. A row's actions are in plain sight (`RowActionsControl`):
 one action is a small bordered button with its title, two or more are one "…" menu (VoiceOver: "More actions", then the
 row's title) with all of them; swipe actions (destructive on the trailing edge) and a context menu stay as they were; `confirm` first; a
 refusal (422) shows the module's own sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
