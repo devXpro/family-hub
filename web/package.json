@@ -21,7 +21,7 @@
     "e2e": "playwright test --project=smoke"
   },
   "dependencies": {
-    "@devxpro/mcp-gatekeeper-ui": "github:devXpro/mcp-gatekeeper#31122400285a632a812c440b72c6f96da02855ae",
+    "@devxpro/mcp-gatekeeper-ui": "github:devXpro/mcp-gatekeeper#7bf8229aff267be669459cdbf3e2ff5e6c851b4e",
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "5.107.1",
     "class-variance-authority": "0.7.1",
