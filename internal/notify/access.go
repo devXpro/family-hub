@@ -85,9 +85,11 @@ func (s *Service) dueNow(ctx context.Context, it Item) error {
 	return errors.New("notify: the item keeps changing")
 }
 
-// personMay reports whether the person of item it may use its module now (core.ModuleRegistry.May); a person who is
-// gone, or of another account than the item's, may not.
-func (s *Service) personMay(ctx context.Context, it Item) (bool, error) {
+// leftOutOf reports whether the owner left the person of item it out of its module (core.ModuleRegistry.Allowed is
+// false). Only that: a module switched off for the family, or a person gone or of another account than the item's,
+// is not "left out" here, and those items keep their behaviour from before per-person access (the rounds' checks, the
+// person's erase).
+func (s *Service) leftOutOf(ctx context.Context, it Item) (bool, error) {
 	p, err := s.Hub.People().Get(ctx, it.Person)
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
@@ -98,11 +100,12 @@ func (s *Service) personMay(ctx context.Context, it Item) (bool, error) {
 	if p.AccountID != it.Account {
 		return false, nil
 	}
-	return s.Registry.May(ctx, p, it.Module)
+	ok, err := s.Registry.Allowed(ctx, p, it.Module)
+	return !ok && err == nil, err
 }
 
-// leftOut is what a route of item it does when its person may not use its module: it decides nothing and makes the
-// item due now, so that its next round ends it (refused, no_access), detached from the request.
+// leftOut is what a route of item it does when the owner left its person out of its module: it decides nothing and
+// makes the item due now, so that its next round ends it (refused, no_access), detached from the request.
 func (s *Service) leftOut(c *gin.Context, it Item) {
 	if err := s.dueNow(context.WithoutCancel(c.Request.Context()), it); err != nil {
 		s.log.Warn("notify: cannot make a notification due", zap.String("notification", it.ID), zap.Error(err))
@@ -110,16 +113,17 @@ func (s *Service) leftOut(c *gin.Context, it Item) {
 	kick(s.wake)
 }
 
-// publicMay reports whether the person of item it, which a public route found by one of its capabilities, may use its
-// module now. Otherwise the item is leftOut and the request is answered as for an unknown item: charged to its client
-// address (write: the POST bucket), 429 past the limit, else the one 404.
+// publicMay reports whether a public route may go on with item it, which it found by one of its capabilities: true
+// unless the owner left the item's person out of its module (leftOutOf). Then the item is leftOut and the request is
+// answered as for an unknown item: charged to its client address (write: the POST bucket), 429 past the limit, else
+// the one 404.
 func (s *Service) publicMay(c *gin.Context, it Item, write bool) bool {
-	may, err := s.personMay(c.Request.Context(), it)
+	out, err := s.leftOutOf(c.Request.Context(), it)
 	if err != nil {
 		s.fail(c, err)
 		return false
 	}
-	if may {
+	if !out {
 		return true
 	}
 	s.leftOut(c, it)

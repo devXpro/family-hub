@@ -422,7 +422,7 @@ func moduleLabel(name string, m core.ModuleID) string {
 }
 
 // getConfirm is GET …/confirms/{confirm}?cap=: the confirmation's document for any of its capabilities; the one 404
-// when its person may not use its module any more (publicMay).
+// when the owner left its person out of its module (publicMay).
 func (s *Service) getConfirm(c *gin.Context) {
 	it, ok := s.confirmWithCap(c, c.Query("cap"), "", false)
 	if !ok || !s.publicMay(c, it, false) {
@@ -444,8 +444,8 @@ type confirmAnswerBody struct {
 }
 
 // answerConfirm is a device's answer, POST …/confirms/{confirm}/answer: the first valid answer decides the
-// confirmation. A request with a valid capability is not charged to its address. When the confirmation's person may
-// not use its module any more, nothing is decided and the answer is the one 404 (publicMay).
+// confirmation. A request with a valid capability is not charged to its address. When the owner left the
+// confirmation's person out of its module, nothing is decided and the answer is the one 404 (publicMay).
 func (s *Service) answerConfirm(c *gin.Context) {
 	var body confirmAnswerBody
 	if err := decodeBody(c, &body, maxAnswerBody); err != nil {
@@ -605,7 +605,8 @@ func webApproves(it Item) bool {
 	return it.Confirm.Item.Requires == contract.RequiresAny && it.Confirm.Item.Bundle == nil
 }
 
-// listConfirms is GET /api/me/confirms: the viewer's open confirmations of the modules they may use, newest first.
+// listConfirms is GET /api/me/confirms: the viewer's open confirmations, but those of modules the owner left them out
+// of (core.ModuleRegistry.Allowed), newest first.
 func (s *Service) listConfirms(c *gin.Context) {
 	v := viewer(c)
 	ctx := c.Request.Context()
@@ -624,7 +625,7 @@ func (s *Service) listConfirms(c *gin.Context) {
 		}
 		ok, seen := may[it.Module]
 		if !seen {
-			if ok, err = s.Registry.May(ctx, v.Person, it.Module); err != nil {
+			if ok, err = s.Registry.Allowed(ctx, v.Person, it.Module); err != nil {
 				s.fail(c, err)
 				return
 			}
@@ -656,8 +657,8 @@ func (s *Service) listConfirms(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"confirms": out})
 }
 
-// myConfirm is the viewer's admitted confirmation of the route, or errNotFound. One of a module the viewer may not
-// use now is errNotFound too, and is made due to end (leftOut).
+// myConfirm is the viewer's admitted confirmation of the route, or errNotFound. One of a module the owner left the
+// viewer out of (core.ModuleRegistry.Allowed) is errNotFound too, and is made due to end (leftOut).
 func (s *Service) myConfirm(c *gin.Context) (Item, error) {
 	v := viewer(c)
 	id := c.Param("confirm")
@@ -673,7 +674,7 @@ func (s *Service) myConfirm(c *gin.Context) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	may, err := s.Registry.May(ctx, v.Person, it.Module)
+	may, err := s.Registry.Allowed(ctx, v.Person, it.Module)
 	if err != nil {
 		return Item{}, err
 	}

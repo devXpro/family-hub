@@ -337,17 +337,67 @@ func TestNoAccessCheckFails(t *testing.T) {
 	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
 }
 
-// TestCallOfAModuleSwitchedOff: the call routes ask whether the person may use the module now (May), so a call of a
-// module the family switched off while it rang reads missed too, and its next round ends it refused (not_enabled).
-func TestCallOfAModuleSwitchedOff(t *testing.T) {
+// TestSwitchedOffCallsAsBefore: a module switched off for the whole family is not a person left out. A call that rings
+// when the family switches the module off still reads ringing, takes an answer, and, unanswered, ends missed at its end
+// (not refused); none of it is made due early.
+func TestSwitchedOffCallsAsBefore(t *testing.T) {
 	e := newEnv(t)
 	pc := e.device(phoneOf(carol), carol, false)
-	id := e.take(e.item("c1", contract.NotifyCall, carol))[0]
-	require.Equal(t, StateRinging, e.deliver(id).State)
+	ids := e.take(e.item("c1", contract.NotifyCall, carol), e.item("c2", contract.NotifyCall, carol))
+	for _, id := range ids {
+		require.Equal(t, StateRinging, e.deliver(id).State)
+	}
 	capC := e.capOf(pc.ID)
+	var cap2 string
+	for _, req := range e.relay.pushes() {
+		if p, _ := e.open(req); p.ID == ids[1] {
+			cap2 = p.Cap
+		}
+	}
+	end := e.st.item(t, ids[1]).NextAt
 	e.reg.enable(accA, "notes", false)
-	a := e.do(nobody, http.MethodGet, PublicPrefix+"/calls/"+id+"?cap="+capC, nil)
-	assert.Equal(t, map[string]any{"state": "missed"}, a.body)
-	assert.Equal(t, e.clk.now(), e.st.item(t, id).NextAt, "made due")
-	assert.Equal(t, "refused/not_enabled", result(t, e.deliver(id)))
+
+	a := e.do(nobody, http.MethodGet, PublicPrefix+"/calls/"+ids[0]+"?cap="+capC, nil)
+	assert.Equal(t, map[string]any{"state": "ringing"}, a.body)
+	assert.Equal(t, end, e.st.item(t, ids[0]).NextAt, "not made due")
+	a = e.do(nobody, http.MethodPost, PublicPrefix+"/calls/"+ids[0]+"/answer", map[string]any{"cap": capC,
+		"device": pc.ID})
+	require.Equal(t, http.StatusNoContent, a.code)
+
+	a = e.do(nobody, http.MethodGet, PublicPrefix+"/calls/"+ids[1]+"?cap="+cap2, nil)
+	assert.Equal(t, map[string]any{"state": "ringing"}, a.body)
+	assert.Equal(t, end, e.st.item(t, ids[1]).NextAt, "not made due")
+	e.clk.add(end.Sub(e.clk.now()))
+	assert.Equal(t, contract.ResultMissed, result(t, e.deliver(ids[1])), "missed at its end, as before")
+	assert.Equal(t, map[string]string{"c1": contract.ResultAnswered, "c2": contract.ResultMissed},
+		e.moduleResults("notes"))
+}
+
+// TestSwitchedOffConfirmsAsBefore: an open confirmation of a module the family switched off is still listed, and can
+// still be decided on the web and by the phone, as before per-person access.
+func TestSwitchedOffConfirmsAsBefore(t *testing.T) {
+	e := newConfirmEnv(t)
+	k := newPhone(t, phoneOf(carol))
+	e.keyed(k, carol)
+	ids := e.takeVault(e.confirmItem("v1", carol, contract.RequiresAny), e.confirmItem("v2", carol, contract.RequiresAny))
+	for _, id := range ids {
+		require.Equal(t, StatePending, e.deliver(id).State)
+	}
+	capability := e.capOfItem(k.id, ids[1])
+	e.reg.enable(accA, vault, false)
+
+	a := e.do(carolApp, http.MethodGet, "/api/me/confirms", nil)
+	require.Equal(t, http.StatusOK, a.code)
+	assert.Len(t, a.body["confirms"], 2, "still listed")
+	a = e.do(carolApp, http.MethodGet, "/api/me/confirms/"+ids[0], nil)
+	assert.Equal(t, http.StatusOK, a.code)
+	a = e.do(carolApp, http.MethodPost, "/api/me/confirms/"+ids[0], map[string]any{"decision": "denied"})
+	require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
+
+	_, item := e.fetch(ids[1], capability)
+	a = e.answerConfirm(ids[1], k.answerBody(t, capability, item, contract.ResultApproved, "", ms(e.clk.now()), "",
+		true))
+	require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
+	assert.Equal(t, map[string]string{"v1": contract.ResultDenied, "v2": contract.ResultApproved},
+		e.moduleResults(vault))
 }
