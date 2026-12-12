@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/devXpro/family-hub v0.0.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/stretchr/testify v1.12.1
 )
 
