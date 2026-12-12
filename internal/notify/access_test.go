@@ -336,3 +336,18 @@ func TestNoAccessCheckFails(t *testing.T) {
 	e.reg.failMay = nil
 	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
 }
+
+// TestCallOfAModuleSwitchedOff: the call routes ask whether the person may use the module now (May), so a call of a
+// module the family switched off while it rang reads missed too, and its next round ends it refused (not_enabled).
+func TestCallOfAModuleSwitchedOff(t *testing.T) {
+	e := newEnv(t)
+	pc := e.device(phoneOf(carol), carol, false)
+	id := e.take(e.item("c1", contract.NotifyCall, carol))[0]
+	require.Equal(t, StateRinging, e.deliver(id).State)
+	capC := e.capOf(pc.ID)
+	e.reg.enable(accA, "notes", false)
+	a := e.do(nobody, http.MethodGet, PublicPrefix+"/calls/"+id+"?cap="+capC, nil)
+	assert.Equal(t, map[string]any{"state": "missed"}, a.body)
+	assert.Equal(t, e.clk.now(), e.st.item(t, id).NextAt, "made due")
+	assert.Equal(t, "refused/not_enabled", result(t, e.deliver(id)))
+}

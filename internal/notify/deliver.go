@@ -81,13 +81,13 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	}
 	if !first && !it.Test {
 		// A later round that sends again: the switches, the module, the membership and the access are checked again
-		// (SR1-19). One that sends nothing checks the person alone, so a person left out of the module ends a ringing
-		// call at once (AccessLost makes it due).
+		// (SR1-19). One that sends nothing checks whether the person may still use the module, so a person left out of
+		// it ends a ringing call at once (AccessLost, and the call's own routes, make it due).
 		var res *Result
 		if len(sendable) > 0 {
 			res, err = s.checks(ctx, it, now, false)
 		} else {
-			res, err = s.personChecks(ctx, it, now)
+			res, err = s.useChecks(ctx, it, now)
 		}
 		if err != nil {
 			return err
@@ -229,14 +229,7 @@ func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool
 	if !slices.Contains(man.Notify, it.Kind) {
 		return refusedWith(contract.RefusedKind), nil
 	}
-	on, err := s.Registry.Enabled(ctx, it.Account, it.Module)
-	if err != nil {
-		return nil, err
-	}
-	if !on {
-		return refusedWith(contract.RefusedNotEnabled), nil
-	}
-	if res, err := s.personChecks(ctx, it, now); res != nil || err != nil {
+	if res, err := s.useChecks(ctx, it, now); res != nil || err != nil {
 		return res, err
 	}
 	if first && !now.Before(it.ExpiresAt) {
@@ -255,9 +248,18 @@ func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool
 	return nil, nil
 }
 
-// personChecks are the checks of item it's person: an active member of the item's account (else refused person) who
-// may use its module (core.ModuleRegistry.Allowed; else refused no_access).
-func (s *Service) personChecks(ctx context.Context, it Item, now time.Time) (*Result, error) {
+// useChecks are the checks that item it's person may use its module now, in checks' order: the module is switched on
+// for the account and visible to it (else refused not_enabled), the person is an active member of the account (else
+// refused person) and the owner did not leave them out of the module (core.ModuleRegistry.Allowed; else refused
+// no_access).
+func (s *Service) useChecks(ctx context.Context, it Item, now time.Time) (*Result, error) {
+	on, err := s.Registry.Enabled(ctx, it.Account, it.Module)
+	if err != nil {
+		return nil, err
+	}
+	if !on {
+		return refusedWith(contract.RefusedNotEnabled), nil
+	}
 	p, err := s.Hub.People().Get(ctx, it.Person)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return nil, err

@@ -591,8 +591,8 @@ the account's owner has not left them out of it (`no_access`); the person's own 
 (`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in 10 minutes and
 600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything (`disabled`).
 Before every later attempt to send (a retry) the hub checks the module, the person, their access and their switch
-again, with the same results; a ringing call and an alert that is not sent again are checked for the person and their
-access too.
+again, with the same results; a ringing call and an alert that is not sent again are checked for the module, the
+person and their access too.
 
 **A person may be left out of a module the family has on.** The account's owner picks, per module, who may use it:
 the whole family (the default) or selected people (docs/SECURITY.md, "Module access per person"). A person left out

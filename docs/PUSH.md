@@ -301,7 +301,8 @@ pushes **of that device's environment** for 10 minutes; the other environment go
 Every round that sends again checks the person's switch, the module (switched on for the account and visible to it),
 the person's membership and their access to the module again, as the first did: an alert retried after the person
 switched alerts off ends `off`, and so on (unless a device took the alert already: then it ends `delivered`). A round
-that sends nothing (a ringing call, an alert waiting for its deadline) checks the person's membership and access.
+that sends nothing (a ringing call, an alert waiting for its deadline) checks the module, the person's membership and
+their access.
 
 **A person left out of a module.** When the account's owner leaves a person out of a module the family has on
 (docs/SECURITY.md, "Module access per person"), the hub sends them nothing more of it: a new item ends
