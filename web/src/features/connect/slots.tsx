@@ -1,12 +1,14 @@
-import { api, ButtonLink, CardDivider, errorText, quote, Row, seg, StatusPill, SwitchRow, toast, useLang, useStepUp, type CardSlotProps } from '@devxpro/mcp-gatekeeper-ui'
+import { api, ButtonLink, CardDivider, errorText, quote, Row, seg, StatusPill, SwitchRow, toast, useAccount, useLang, useStepUp, type CardSlotProps } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { accessValue } from '@/lib/access'
 import { qk, useModuleStatus, useSetup } from '@/lib/queries'
 import { isPersonal, type ServiceCard } from '@/lib/setup'
 import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
 import { canPin, hasTab, isPinned, moduleScreenPath, withPinned } from '@/lib/tabs'
 import type { AccountModule, FHAccount } from '@/lib/types'
+import { AccessSheet } from './AccessSheet'
 import { SetupSheet, SignOutRow } from './SetupSheet'
 
 // Family Hub's parts of a service card on the gatekeeper's /connect (DESIGN.md §8.4): the service's state, why it is
@@ -138,14 +140,15 @@ function ServiceScreen({ resource }: CardSlotProps) {
 }
 
 /**
- * ServiceEnd is the end of a service's card (the End slot): the owner's switch, then "Sign out" while the viewer can only
- * sign out of the service; a bare card has only "Sign out".
+ * ServiceEnd is the end of a service's card (the End slot): the owner's switch and "Who can use it", then "Sign out"
+ * while the viewer can only sign out of the service; a bare card has only "Sign out".
  */
 export function ServiceEnd(props: CardSlotProps) {
   const card = props.resource as ServiceCard
   return (
     <>
       {!card.bare && <ServiceSwitch {...props} />}
+      {!card.bare && <ServiceAccess {...props} />}
       {card.leaving && !card.enabled && <SignOutRow module={card} />}
     </>
   )
@@ -195,6 +198,25 @@ function ServiceSwitch({ resource, owner }: CardSlotProps) {
         onChange={(on) => toggle.mutate(on)}
         disabled={toggle.isPending}
       />
+    </>
+  )
+}
+
+/**
+ * ServiceAccess is the owner's "Who can use it" row and its sheet, also while the service is off. A hub without module
+ * access sends no `access`, and then there is no row.
+ */
+function ServiceAccess({ resource, owner }: CardSlotProps) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const members = useAccount<FHAccount>().data?.members ?? []
+  const m = resource as AccountModule
+  if (!owner || !m.access) return null
+  return (
+    <>
+      <CardDivider />
+      <Row onClick={() => setOpen(true)} title={t('access.title')} trailing={accessValue(t, m.access, members)} chevron />
+      <AccessSheet module={m} members={members} open={open} onClose={() => setOpen(false)} />
     </>
   )
 }
