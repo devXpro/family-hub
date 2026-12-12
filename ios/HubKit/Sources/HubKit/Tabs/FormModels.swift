@@ -98,13 +98,21 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
     public var value: String?
     /// See `SetupField.seal`.
     public var seal: String?
+    /// `qr` (`FormFieldScan.qr`) on a `text` field: the app offers its camera next to the field and puts a scanned QR
+    /// code's text into it unchanged. Any other value is ignored (a plain field).
+    public var scan: String?
+    /// `receiver` (`FormFieldPins.receiver`) on a `text` field: the value is the fingerprint of a receiver the person
+    /// is pairing; after the form is sent the phone keeps it (`KeptReceiverCodes`) and checks the module's next trust
+    /// confirmation against it. Any other value is ignored.
+    public var pins: String?
 
     public var id: String { key }
 
-    enum CodingKeys: String, CodingKey { case key, label, type, required, autocomplete, value, seal }
+    enum CodingKeys: String, CodingKey { case key, label, type, required, autocomplete, value, seal, scan, pins }
 
     public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool = false,
-                autocomplete: String? = nil, value: String? = nil, seal: String? = nil) {
+                autocomplete: String? = nil, value: String? = nil, seal: String? = nil, scan: String? = nil,
+                pins: String? = nil) {
         self.key = key
         self.label = label
         self.type = type
@@ -112,6 +120,8 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         self.autocomplete = autocomplete
         self.value = value
         self.seal = seal
+        self.scan = scan
+        self.pins = pins
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,11 +133,36 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         autocomplete = try c.decodeIfPresent(String.self, forKey: .autocomplete).flatMap { $0.isEmpty ? nil : $0 }
         value = try c.decodeIfPresent(String.self, forKey: .value)
         seal = try c.decodeIfPresent(String.self, forKey: .seal)
+        scan = try c.decodeIfPresent(String.self, forKey: .scan).flatMap { $0.isEmpty ? nil : $0 }
+        pins = try c.decodeIfPresent(String.self, forKey: .pins).flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    /// A `text` field with `scan: qr`: the app offers its camera next to it.
+    public var scansQR: Bool { type == .text && scan == FormFieldScan.qr }
+
+    /// A `text` field with `pins: receiver`: its value, once sent, is kept to check the next trust confirmation.
+    public var pinsReceiver: Bool { type == .text && pins == FormFieldPins.receiver }
 
     /// A `sealed` field with `seal: device`: its value goes only into the submission's bundle, sealed to this
     /// iPhone's own key (docs/CONTRACT.md, "Sealed to the device").
     public var sealsToDevice: Bool { type == .sealed && seal == FieldRule.deviceSeal }
+}
+
+/// The values of `FormField.scan` (Go's `contract.ScanQR`).
+public enum FormFieldScan {
+    public static let qr = "qr"
+}
+
+/// The values of `FormField.pins` (Go's `contract.PinsReceiver`, `contract.PinsKeepSeconds`).
+public enum FormFieldPins {
+    public static let receiver = "receiver"
+    /// How long the phone keeps a sent value: ten minutes.
+    public static let keepSeconds: TimeInterval = 600
+}
+
+extension ModuleForm {
+    /// The form's field with `pins: receiver` (at most one is allowed; the first is taken).
+    public var pinsField: FormField? { fields.first(where: \.pinsReceiver) }
 }
 
 /// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed), the action that

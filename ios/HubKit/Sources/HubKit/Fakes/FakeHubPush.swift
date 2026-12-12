@@ -58,6 +58,8 @@ extension FakeHub: PushPublicAPI {
         var lastUsedAt: Date?
         /// The device keys (docs/PUSH.md, "Device keys"): the signing and key agreement keys, 65 bytes each.
         var keys: MDeviceKeys?
+        /// `confirm_features` of its current registration: what it can approve beyond plain confirmations.
+        var confirmFeatures: [String] = []
     }
 
     struct MDeviceKeys: Sendable {
@@ -245,6 +247,8 @@ extension FakeHub: PushPublicAPI {
             d.name = r.name
             if let ring = r.ring { d.ring = ring }
             if let keys { d.keys = keys }
+            // Kept with the device; a put that names none says the device can approve none.
+            d.confirmFeatures = r.confirmFeatures ?? []
             d.lastUsedAt = now()
             db.push.devices[i] = d
             dropTokenHolders(of: d)
@@ -257,7 +261,7 @@ extension FakeHub: PushPublicAPI {
         let d = MDevice(id: id, person: v.id, platform: r.platform, bundle: r.bundle, env: r.env,
                         voipToken: r.voipToken, alertToken: r.alertToken, sealKey: key, name: r.name,
                         ring: r.ring ?? true, secretHash: Data(SHA256.hash(data: Data(secret.utf8))), createdAt: now(),
-                        keys: keys)
+                        keys: keys, confirmFeatures: r.confirmFeatures ?? [])
         db.push.devices.append(d)
         dropTokenHolders(of: d)
         return DeviceRegistered(device: deviceOut(d), secret: secret)

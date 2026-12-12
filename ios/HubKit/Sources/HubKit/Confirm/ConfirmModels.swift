@@ -135,6 +135,26 @@ public struct ConfirmBundleRef: Sendable, Hashable, Codable {
     }
 }
 
+/// A receiver's identity key to pin, with no values (`trust`): the module pairs one of its receivers (Go's
+/// `contract.ConfirmTrust`). On approval the phone pins `identity` per (hub, module, `id`), in the same store as the
+/// receivers of bundles, and answers a signed decision with no envelope.
+public struct ConfirmTrust: Sendable, Hashable, Codable {
+    public var id: String
+    public var name: String
+    /// The long-term ECDSA P-256 key, base64url of 65 bytes.
+    public var identity: String
+
+    public init(id: String, name: String, identity: String) {
+        self.id = id
+        self.name = name
+        self.identity = identity
+    }
+
+    /// The feature a phone lists in its device registration (`confirm_features`) when it can approve one (Go's
+    /// `contract.ConfirmFeatureTrust`).
+    public static let feature = "trust"
+}
+
 /// A module's confirmation exactly as the hub took it (`item`): what the phone shows and hashes.
 public struct ConfirmItem: Sendable, Hashable, Codable {
     /// The module's id of it (`vault:lr_7`); the hub's notification id is only the route's.
@@ -150,16 +170,19 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
     public var createdAt: String
     public var expiresAt: String
     public var bundle: ConfirmBundleRef?
+    /// A receiver to pin, never with a bundle.
+    public var trust: ConfirmTrust?
 
     enum CodingKeys: String, CodingKey {
-        case id, person, kind, title, lines, code, requires, bundle
+        case id, person, kind, title, lines, code, requires, bundle, trust
         case account = "acc"
         case createdAt = "created_at"
         case expiresAt = "expires_at"
     }
 
     public init(id: String, account: String, person: String, title: String, lines: [String] = [], code: String,
-                requires: String, createdAt: String, expiresAt: String, bundle: ConfirmBundleRef? = nil) {
+                requires: String, createdAt: String, expiresAt: String, bundle: ConfirmBundleRef? = nil,
+                trust: ConfirmTrust? = nil) {
         self.id = id
         self.account = account
         self.person = person
@@ -171,6 +194,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         self.createdAt = createdAt
         self.expiresAt = expiresAt
         self.bundle = bundle
+        self.trust = trust
     }
 
     public init(from decoder: Decoder) throws {
@@ -186,6 +210,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt) ?? ""
         bundle = try c.decodeIfPresent(ConfirmBundleRef.self, forKey: .bundle)
+        trust = try c.decodeIfPresent(ConfirmTrust.self, forKey: .trust)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -201,6 +226,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(expiresAt, forKey: .expiresAt)
         try c.encodeIfPresent(bundle, forKey: .bundle)
+        try c.encodeIfPresent(trust, forKey: .trust)
     }
 
     /// When it expires, read from `expires_at`; nil when that is not RFC 3339.

@@ -35,6 +35,13 @@ extension FakeHub {
         db.push.docActions["school"] = (FakeData.docActions["school"] ?? []).prefix(1) + [FakeData.saveLoginAction]
     }
 
+    /// The school diary's second document action is "Pair a Mac" (a form whose code field has `scan: qr` and `pins:
+    /// receiver`) instead of "Portal login". A code of the waiting Mac (`pairingCode`) pairs it: the module asks the
+    /// person's iPhone to trust it (`askPairing`).
+    public func offerPairing() {
+        db.push.docActions["school"] = (FakeData.docActions["school"] ?? []).prefix(1) + [FakeData.pairAction]
+    }
+
     /// The bundle of a login the fake module saved (row `row` of its "Logins" for the viewer), as it came.
     public func savedLoginBundle(row: String) -> String? {
         db.viewer.flatMap { db.push.logins["\($0) \(row)"]?.bundle }
@@ -144,6 +151,14 @@ extension FakeHub {
             return saveLogin(v, moduleID, site: site, login: values["login"] ?? "", bundle: bundle)
         case FakeData.noteForm:
             return try saveNote(v, moduleID, values, opener: request.opener)
+        case FakeData.pairForm:
+            // The vault module's pairing: the code is the waiting Mac's fingerprint, typed or scanned.
+            guard ReceiverCode.normalized(values["code"] ?? "") == Self.pairingCode else {
+                throw refused("No Mac is waiting with this code. Press Connect on the Mac again and scan the new code.",
+                              field: "code", code: "not_found")
+            }
+            askPairing(moduleID: moduleID, person: v.id)
+            return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.")
         case FakeData.loginForm:
             guard (values["site"] ?? "").hasPrefix("https://") else {
                 throw refused("That is not a web address.", field: "site")
@@ -312,6 +327,9 @@ extension FakeData {
     /// "Save a login": its password is sealed to the person's own iPhone (the form a vault module would have).
     static let deviceForm = "add"
     static let saveLoginAction = TabAction(id: "save_login", title: "Save a login", form: deviceForm)
+    /// "Pair a Mac": a code field the camera may fill, whose value pins the receiver being paired.
+    static let pairForm = "pair"
+    static let pairAction = TabAction(id: "pair", title: "Pair a Mac", form: pairForm)
 
     /// The mock modules' own document actions (at most 2).
     static let docActions: [String: [TabAction]] = [
@@ -340,6 +358,14 @@ extension FakeData {
                               autocomplete: "username"),
                     FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
                               required: true, autocomplete: "current-password"),
+                ]),
+            pairForm: ModuleForm(
+                id: pairForm, title: LocalizedText(["en": "Pair a Mac"]),
+                description: LocalizedText(["en": "Scan the QR code the Mac shows, or type its code."]),
+                submit: LocalizedText(["en": "Pair"]),
+                fields: [
+                    FormField(key: "code", label: LocalizedText(["en": "Code from the Mac"]), type: .text,
+                              required: true, scan: FormFieldScan.qr, pins: FormFieldPins.receiver),
                 ]),
             deviceForm: ModuleForm(
                 id: deviceForm, title: LocalizedText(["en": "Save a login"]),

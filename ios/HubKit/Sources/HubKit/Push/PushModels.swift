@@ -93,9 +93,13 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
     /// The device keys and their proof: an iPhone's, only on a hub whose discovery says `confirm`. Nil keeps the
     /// hub's.
     public var keys: DeviceKeysWire?
+    /// What kinds of confirmation this iPhone can approve beyond the plain ones (`confirm_features`, e.g.
+    /// `ConfirmTrust.feature`): sent with the keys. Nil sends none; a hub that predates it ignores it.
+    public var confirmFeatures: [String]?
 
     enum CodingKeys: String, CodingKey {
         case platform, bundle, env, name, ring, keys
+        case confirmFeatures = "confirm_features"
         case voipToken = "voip_token"
         case alertToken = "alert_token"
         case sealKey = "seal_key"
@@ -132,6 +136,7 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(ring, forKey: .ring)
         try c.encodeIfPresent(keys, forKey: .keys)
+        try c.encodeIfPresent(confirmFeatures, forKey: .confirmFeatures)
     }
 }
 
