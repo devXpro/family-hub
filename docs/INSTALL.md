@@ -438,8 +438,12 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`). To let an
   Android app's phones in, add `android:<applicationId>` to the whole list, which replaces the default (e.g.
   `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub`); no default
-  names one. An Android phone then registers for confirmations and forms sealed to the device (docs/PUSH.md,
-  "Android"); taking the entry out again makes those phones' keys count no more.
+  names one. An Android phone then registers for confirmations and forms sealed to the device, and for pushes
+  through FCM (docs/PUSH.md, "Android"); taking the entry out again makes those phones' keys count no more.
+- `FH_PUSH_RELAY_ANDROID`: the relay of the Android app's pushes, when it is not `FH_PUSH_RELAY`'s (empty, the
+  default: the same relay). The Android app's publisher runs it with their Firebase project's service account; the
+  iPhone app's relay usually has none, so set it to the relay that publisher names. Same rules as `FH_PUSH_RELAY`, and
+  only with pushes on.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
@@ -525,6 +529,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios`, `watchos` or `android` (its applicationId; none by default), each at most once |
+| `FH_PUSH_RELAY_ANDROID` | empty | the push relay of the Android app's pushes (FCM) when it is not `FH_PUSH_RELAY` (see Pushes and calls) |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`

@@ -656,7 +656,7 @@ so no message of one kind reads as another.
 |---|---|---|
 | The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
 | The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a bundle the phone accepts (it holds the public agree keys, never the bundle key); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
-| The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
+| The push relay, Cloudflare, Apple (Google's FCM for an Android phone) | a sealed push with the id, the title and the code inside | anything inside it |
 | The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal or the seconds of `show` | bundles sealed to another device |
 | The receiver | the envelope sealed to its short-lived key: the approved values, the bound text fields, the context | values of another request, another module or another person |
 | The assistant | the code and what the module tells it | the values: they never pass through it |
@@ -1037,9 +1037,14 @@ so no message of one kind reads as another.
     the device (ChaCha20-Poly1305 with the device's key, bound to the bundle and the device id): never a text, the
     module or the person. Requests to the relay are signed with `push-relay.key`. A relay's `refused` (Apple refuses its
     key itself) stops sending pushes of that environment for 10 minutes; its `env` and `topic` refusals fail that
-    device only. Delivery is at least once: every push carries the notification `id` and `t0` inside the seal, an
-    apns-id made of the notification and the device, and an alert the notification id as its collapse id; devices
-    deduplicate by `id`.
+    device only. An Android phone's pushes (PUSH.md, "Android") are the same sealed payload as an FCM data message:
+    the relay that holds the Android app's Firebase service account (`FH_PUSH_RELAY_ANDROID`, else `FH_PUSH_RELAY`'s)
+    and Google see what the relay and Apple see of an iPhone's, the FCM token in place of Apple's, and the app's
+    applicationId as the topic; Google refusing that account pauses Android pushes alone. The Android relay is another
+    operator's (whoever ships the Android app): it learns which hubs push to which Android installs, and can drop or
+    delay their pushes, but cannot open one or make one the app accepts. Delivery is at least once: every push carries
+    the notification `id` and `t0` inside the seal, an apns-id made of the notification and the device, and an alert
+    the notification id as its collapse id (an FCM push has neither); devices deduplicate by `id`.
   - *Data and its end.* The texts of an item are kept until its result, then cleared; the item (ids, times, the
     result) is forgotten after 7 days. A person who is removed, disabled or past their term loses their devices and
     switches, and their open items end `refused`/`person` with their capabilities forgotten (the person's erase, at
