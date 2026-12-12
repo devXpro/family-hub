@@ -84,9 +84,9 @@ func (g *Gateway) serveAPI(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// mcpguard checks the token, the person and the switch for the resource of a request path, the module's
-	// /mcp/<id>, which is the resource a native app's token is issued for. It is told that path, and the module the
-	// hub resolved: a request it lets through goes on as it came.
+	// mcpguard checks the token, the person, the switch and the person's access for the resource of a request path,
+	// the module's /mcp/<id>, which is the resource a native app's token is issued for. It is told that path, and the
+	// module the hub resolved: a request it lets through goes on as it came.
 	orig := c.Request
 	probe := orig.Clone(orig.Context())
 	probe.URL.Path, probe.URL.RawPath = core.MCPPaths.Path(mod.ID), ""

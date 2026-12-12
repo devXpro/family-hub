@@ -1,8 +1,8 @@
 // Package gateway is the hub's door to its modules:
 //   - /mcp/<id>, the MCP proxy for the assistants' connectors, behind the OAuth access tokens of MCP Gatekeeper's
-//     oauth: the gatekeeper's mcpguard checks the token, the person and the module switch, and keeps the limits, the
-//     header policy and the event streams; this package resolves the module, binds MCP session ids to the grant and
-//     signs the module's identity;
+//     oauth: the gatekeeper's mcpguard checks the token, the person, the module switch and whether the person may use
+//     the module, and keeps the limits, the header policy and the event streams; this package resolves the module,
+//     binds MCP session ids to the grant and signs the module's identity;
 //   - /api/<id>/…, the app API of a module with http.api, behind the OAuth access tokens of the hub's native apps,
 //     checked by mcpguard as at /mcp/<id>, and its public sub-path /api/<id>/public/…, behind rate limits only, with
 //     the hub's X-Hub-Public token in place of an identity (api.go);
@@ -26,7 +26,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
-	gk "github.com/devXpro/mcp-gatekeeper/core"
 	"github.com/devXpro/mcp-gatekeeper/mcpguard"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -98,7 +97,6 @@ type Gateway struct {
 	proxied  *proxyClient
 	sessions sessionBinder
 	public   *publicLimits
-	catalog  gk.ResourceCatalog // the module switch, as mcpguard checks it
 	recheck  time.Duration
 }
 
@@ -124,7 +122,7 @@ func New(d Deps, o Options) *Gateway {
 	if d.People != nil {
 		people = d.People
 	}
-	catalog := modules.Catalog(d.Modules)
+	catalog := modules.Catalog(d.Modules) // mcpguard asks it about the switch and the person: pass it itself
 	guard, err := mcpguard.New(mcpguard.Options{
 		Site: d.Site, Paths: core.MCPPaths, Tokens: d.Tokens, People: people, Resources: catalog,
 		PingInterval: o.PingInterval, Log: slogzap.New(d.Log), Clock: d.Now,
@@ -140,7 +138,6 @@ func New(d Deps, o Options) *Gateway {
 		proxied:  newProxyClient(o.HeaderTimeout),
 		sessions: sessionBinder{key: d.SessionKey},
 		public:   newPublicLimits(),
-		catalog:  catalog,
 		recheck:  o.AccessRecheck,
 	}
 }
@@ -168,8 +165,9 @@ func (g *Gateway) RegisterRoutes(r *gin.Engine) {
 func (g *Gateway) Close() { g.proxied.close() }
 
 // serveMCP is /mcp/<id>[/rest]: an assistant's MCP request with an access token for that module. The module and the
-// path are the hub's to resolve (404); then mcpguard checks the token, the person and the switch (401, 403), and the
-// call goes on with the caller in the request context. A native app's token is 403 here: apps use /api/<id>.
+// path are the hub's to resolve (404); then mcpguard checks the token, the person, the switch and the person's access
+// (401, 403), and the call goes on with the caller in the request context. A native app's token is 403 here: apps
+// use /api/<id>.
 func (g *Gateway) serveMCP(c *gin.Context) {
 	e := begin(c, doorMCP)
 	defer g.logCall(c, e)

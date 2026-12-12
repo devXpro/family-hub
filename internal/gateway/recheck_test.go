@@ -1,8 +1,8 @@
 package gateway
 
 // An open answer, an event stream or any other, is checked again every Options.AccessRecheck and cut only when its
-// access ended: the token or the grant revoked, the person gone or inactive, the module switched off. A healthy
-// stream, and one whose token merely reached its end of life, stays open.
+// access ended: the token or the grant revoked, the person gone or inactive, the module switched off or the person
+// left out of it. A healthy stream, and one whose token merely reached its end of life, stays open.
 
 import (
 	"bufio"
@@ -145,6 +145,11 @@ func TestAnOpenStreamIsCutWhenItsAccessEnds(t *testing.T) {
 		{"the module is switched off", "/mcp/hello", "Bearer tok-alice", endedModule, func(h *harness) {
 			h.registry.disable("acc_a", "hello")
 		}},
+		{"its person is left out of the module", "/mcp/hello", "Bearer tok-bob", endedModule, func(h *harness) {
+			h.registry.selectPeople("hello")
+		}},
+		{"a native app's person is left out of the module", "/api/notes/events", "Bearer tok-memo", endedModule,
+			func(h *harness) { h.registry.selectPeople("notes") }},
 		{"a native app's grant is revoked", "/api/notes/events", "Bearer tok-memo", endedGrant, func(h *harness) {
 			h.grants.grant("grt_per_bob", func(g *core.Grant) bool { g.RevokedAt = revoked(); return true })
 		}},
@@ -190,6 +195,20 @@ func TestAHealthyStreamStaysOpen(t *testing.T) {
 			nextEvent(t, s, r, ev)
 		}
 		assert.Zero(t, h.logs.FilterMessageSnippet("is cut").Len())
+	})
+
+	t.Run("of the owner and of a person picked, while others are left out", func(t *testing.T) {
+		for _, tok := range []string{"tok-alice", "tok-bob"} {
+			t.Run(tok, func(t *testing.T) {
+				h := newHarness(t, Options{AccessRecheck: testRecheck}, CallerOptions{})
+				s := serveStream(h.module)
+				r := openStream(t, h, "/mcp/hello", "Bearer "+tok)
+				h.registry.selectPeople("hello", "per_bob")
+				waitRechecks(t, h, h.grants.lookups(), 3)
+				nextEvent(t, s, r, "still-picked")
+				assert.Zero(t, h.logs.FilterMessageSnippet("is cut").Len())
+			})
+		}
 	})
 
 	t.Run("when its token reached its end of life and was swept", func(t *testing.T) {

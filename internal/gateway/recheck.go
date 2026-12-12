@@ -17,9 +17,10 @@ import (
 // long as the caller and the module keep it; the access check ran when the call came in. While it is open the gateway
 // checks again, every Options.AccessRecheck, that its access still holds, and cuts the answer only when it does not:
 // the call's token or its grant was revoked, its person is gone, disabled, past their term or moved to another
-// account, or the module is off or hidden for the account. The first check comes one period in, so a short answer
-// costs nothing. A client whose stream ends reconnects, and that request meets the full check. A token that merely
-// reached its end of life cuts nothing: a client refreshes it, and a healthy stream outlives it.
+// account, or the module is off or hidden for the account or the person was left out of it (ModuleRegistry.May). The
+// first check comes one period in, so a short answer costs nothing. A client whose stream ends reconnects, and that
+// request meets the full check. A token that merely reached its end of life cuts nothing: a client refreshes it, and
+// a healthy stream outlives it.
 
 const defaultAccessRecheck = time.Minute
 
@@ -131,11 +132,11 @@ func (g *Gateway) accessGone(ctx context.Context, a *streamAccess) (string, erro
 	case p.AccountID != a.account, !p.Active(g.deps.Now()):
 		return endedPerson, nil
 	}
-	on, err := g.catalog.Available(ctx, a.account, a.module)
+	may, err := g.deps.Modules.May(ctx, p, a.module)
 	switch {
 	case err != nil:
 		return "", err
-	case !on:
+	case !may:
 		return endedModule, nil
 	}
 	return "", nil

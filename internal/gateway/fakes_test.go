@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -55,8 +56,11 @@ type fakeRegistry struct {
 	modules   map[core.ModuleID]core.Module
 	manifests map[core.ModuleID]contract.Manifest
 	on        map[core.AccountID]map[core.ModuleID]bool
+	access    map[core.ModuleID]core.ModuleAccess // of account acc_a (selectPeople); none is the whole family
+	asked     []core.PersonID                     // the people Allowed was asked about
 	getErr    error
 	enableErr error
+	allowErr  error
 }
 
 func newFakeRegistry() *fakeRegistry {
@@ -130,14 +134,54 @@ func (f *fakeRegistry) Enabled(_ context.Context, a core.AccountID, m core.Modul
 	return f.on[a][m], nil
 }
 
-// Allowed lets everyone in: the fake keeps no access lists.
-func (f *fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
-	return true, nil
+// failAllowed makes Allowed fail with err (nil heals it).
+func (f *fakeRegistry) failAllowed(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.allowErr = err
 }
 
-// May is Enabled for p's account: the fake keeps no access lists.
+// selectPeople opens module m of account acc_a (Alice's family) only to its owner and people (with none: the owner
+// alone).
+func (f *fakeRegistry) selectPeople(m core.ModuleID, people ...core.PersonID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.access == nil {
+		f.access = map[core.ModuleID]core.ModuleAccess{}
+	}
+	f.access[m] = core.ModuleAccess{Selected: true, People: slices.Clone(people)}
+}
+
+// Allowed applies the hub's rule (modules.AllowedBy) to the row of p's account: acc_a's access list set with
+// selectPeople; without one, the whole family.
+func (f *fakeRegistry) Allowed(_ context.Context, p core.Person, m core.ModuleID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, p.ID)
+	if f.allowErr != nil {
+		return false, f.allowErr
+	}
+	acc, ok := f.access[m]
+	if p.AccountID != "acc_a" || !ok {
+		return true, nil
+	}
+	return modules.AllowedBy(core.AccountModule{AccountID: p.AccountID, ModuleID: m, Access: acc}, p), nil
+}
+
+// May is Enabled for p's account and Allowed for p.
 func (f *fakeRegistry) May(ctx context.Context, p core.Person, m core.ModuleID) (bool, error) {
-	return f.Enabled(ctx, p.AccountID, m)
+	on, err := f.Enabled(ctx, p.AccountID, m)
+	if err != nil || !on {
+		return false, err
+	}
+	return f.Allowed(ctx, p, m)
+}
+
+// askedAbout returns the people Allowed was asked about so far.
+func (f *fakeRegistry) askedAbout() []core.PersonID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.asked)
 }
 
 // fakePeople is the People of the gateway over a map.
