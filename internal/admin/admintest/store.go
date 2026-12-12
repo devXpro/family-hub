@@ -25,8 +25,9 @@ import (
 //   - ListGrantsByAccount and FindGrant see active grants only; revoking twice is a no-op.
 //   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, person
 //     setups, tab pins, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
-//     alerts; People.Delete to passkeys, sessions, grants, tokens and person setups, and queues
-//     the person's erase (reason removed). Audit entries stay.
+//     alerts; People.Delete to passkeys, sessions, grants, tokens, person setups, tab pins and the person's place in
+//     module access lists, and queues the person's erase (reason removed). Audit entries stay.
+//   - An empty access list reads back as nil (mongostore omits it).
 //   - Audit ids are 24 hex characters that grow; a malformed before is an error.
 //   - Tx runs fn under the store lock, with a context that marks the transaction, and restores everything when fn
 //     fails; a call with a context from outside a running Tx waits for it.
@@ -318,6 +319,13 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 
 func (d *data) deletePerson(id core.PersonID) {
 	delete(d.people, id)
+	for k, am := range d.switches {
+		if slices.Contains(am.Access.People, id) {
+			am.Access.People = slices.DeleteFunc(slices.Clone(am.Access.People),
+				func(p core.PersonID) bool { return p == id })
+			d.switches[k] = copySwitch(am)
+		}
+	}
 	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Person == id })
 	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.person == id })
 	maps.DeleteFunc(d.passkeys, func(_ string, pk core.Passkey) bool { return pk.PersonID == id })
@@ -1008,9 +1016,20 @@ func (r modules) SetAccountModule(ctx context.Context, am core.AccountModule) er
 		return err
 	}
 	defer r.s.lock(ctx)()
+	am = copySwitch(am)
 	am.UpdatedAt = ms(am.UpdatedAt)
 	r.s.d.switches[switchKey(am.AccountID, am.ModuleID)] = am
 	return nil
+}
+
+// copySwitch is am with its own access list, nil when empty.
+func copySwitch(am core.AccountModule) core.AccountModule {
+	if len(am.Access.People) == 0 {
+		am.Access.People = nil
+	} else {
+		am.Access.People = slices.Clone(am.Access.People)
+	}
+	return am
 }
 
 func (r modules) GetAccountModule(ctx context.Context, a core.AccountID, m core.ModuleID) (core.AccountModule, error) {
@@ -1022,7 +1041,7 @@ func (r modules) GetAccountModule(ctx context.Context, a core.AccountID, m core.
 	if !ok {
 		return core.AccountModule{}, notFound("account module")
 	}
-	return am, nil
+	return copySwitch(am), nil
 }
 
 func (r modules) DeleteAccountModule(ctx context.Context, a core.AccountID, m core.ModuleID) error {
@@ -1042,7 +1061,7 @@ func (r modules) ListAccountModules(ctx context.Context, a core.AccountID) ([]co
 	var out []core.AccountModule
 	for _, am := range r.s.d.switches {
 		if am.AccountID == a {
-			out = append(out, am)
+			out = append(out, copySwitch(am))
 		}
 	}
 	slices.SortFunc(out, func(x, y core.AccountModule) int { return cmp.Compare(x.ModuleID, y.ModuleID) })

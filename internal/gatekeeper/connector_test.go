@@ -56,6 +56,10 @@ func (registry) Enabled(context.Context, core.AccountID, core.ModuleID) (bool, e
 	return true, nil
 }
 
+func (registry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) { return true, nil }
+
+func (registry) May(context.Context, core.Person, core.ModuleID) (bool, error) { return true, nil }
+
 // oauthHub is the hub's OAuth server on an engine, over an in-memory store.
 type oauthHub struct {
 	st     *admintest.Store

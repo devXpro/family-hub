@@ -287,13 +287,21 @@ type Module struct {
 	UpdatedAt  time.Time
 }
 
-// AccountModule is one account's switch and setup flag for one module.
+// AccountModule is one account's switch, setup flag and access for one module.
 type AccountModule struct {
 	AccountID  AccountID
 	ModuleID   ModuleID
 	Enabled    bool
 	Configured bool
+	Access     ModuleAccess
 	UpdatedAt  time.Time
+}
+
+// ModuleAccess says who in an account may use a module the account has on: the whole family (the zero value, the
+// default) or, with Selected, the account's owner and People.
+type ModuleAccess struct {
+	Selected bool
+	People   []PersonID // sorted; never the owner; only people of the account
 }
 
 // Errors shared by the packages and the gatekeeper's; wrap them with %w.

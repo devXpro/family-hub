@@ -158,6 +158,14 @@ func (r fakeRegistry) Enabled(context.Context, core.AccountID, core.ModuleID) (b
 	return false, nil
 }
 
+func (r fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return true, nil
+}
+
+func (r fakeRegistry) May(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return false, nil
+}
+
 type harness struct {
 	c    *cmds
 	st   *admintest.Store

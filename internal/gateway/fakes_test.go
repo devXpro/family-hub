@@ -130,6 +130,16 @@ func (f *fakeRegistry) Enabled(_ context.Context, a core.AccountID, m core.Modul
 	return f.on[a][m], nil
 }
 
+// Allowed lets everyone in: the fake keeps no access lists.
+func (f *fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return true, nil
+}
+
+// May is Enabled for p's account: the fake keeps no access lists.
+func (f *fakeRegistry) May(ctx context.Context, p core.Person, m core.ModuleID) (bool, error) {
+	return f.Enabled(ctx, p.AccountID, m)
+}
+
 // fakePeople is the People of the gateway over a map.
 type fakePeople struct {
 	mu     sync.Mutex

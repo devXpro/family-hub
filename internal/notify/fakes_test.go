@@ -471,6 +471,16 @@ func (r *fakeRegistry) Enabled(_ context.Context, a core.AccountID, m core.Modul
 	return ok && r.enabled[string(a)+"|"+string(m)], nil
 }
 
+// Allowed lets everyone in: the fake keeps no access lists.
+func (r *fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return true, nil
+}
+
+// May is Enabled for p's account: the fake keeps no access lists.
+func (r *fakeRegistry) May(ctx context.Context, p core.Person, m core.ModuleID) (bool, error) {
+	return r.Enabled(ctx, p.AccountID, m)
+}
+
 // fakeHub is the hub's store with people and passkeys only.
 type fakeHub struct {
 	core.Store

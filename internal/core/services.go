@@ -40,6 +40,17 @@ type ModuleRegistry interface {
 	List(ctx context.Context) ([]Module, error)
 	// Enabled reports whether module m is visible to account a and switched on there.
 	Enabled(ctx context.Context, a AccountID, m ModuleID) (bool, error)
+	// Allowed reports whether person p may use module m apart from whether m is on for p's account (Enabled): the
+	// account's owner always, everyone while m is open to the whole family, otherwise the people the owner picked.
+	Allowed(ctx context.Context, p Person, m ModuleID) (bool, error)
+	// May reports whether person p may use module m now: Enabled for p's account and Allowed for p.
+	May(ctx context.Context, p Person, m ModuleID) (bool, error)
+}
+
+// AccessWatcher hears that people of account a may no longer use module m after a change of its access: the
+// notification service ends their open items of m at once.
+type AccessWatcher interface {
+	AccessLost(ctx context.Context, a AccountID, m ModuleID, people []PersonID)
 }
 
 // ModuleCaller makes the hub's own signed calls to a module for one account; internal/gateway implements it.

@@ -22,16 +22,18 @@ var _ gkstore.Cascade = cascade{}
 
 func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
 
-// DeletePerson deletes the person's person setups, tab pins and their devices and switches of the notification service. A
-// removed person's erase from the modules (person_erases) must outlive them: People().Delete queues it in the same
-// transaction; their notifications still open end at its first round (notify.Service.ErasePerson).
+// DeletePerson deletes the person's person setups, tab pins and their devices and switches of the notification service,
+// and pulls the person from every module's access list (account_modules.access_people). A removed person's erase from
+// the modules (person_erases) must outlive them: People().Delete queues it in the same transaction; their
+// notifications still open end at its first round (notify.Service.ErasePerson).
 func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
 	for _, name := range []string{colPersonSetups, colTabPins, colNotifyDevices, colNotifySwitches} {
 		if err := c.col(name).deleteMany(ctx, kv("person_id", string(p))); err != nil {
 			return err
 		}
 	}
-	return nil
+	return c.col(colAccountModules).updateMany(ctx, kv("access_people", string(p)),
+		bson.D{{Key: "$pull", Value: kv("access_people", string(p))}})
 }
 
 // DeleteAccount removes the account's module switches, person erases, module alerts, person setups and everything of

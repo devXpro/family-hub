@@ -24,7 +24,7 @@ type Store interface {
 // The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
 // hub's rows of it (internal/store's cascade): the module switches, the account's place in module visibility lists
 // and the account's person erases. People().Delete also queues a PersonErase of the person removed (reason
-// removed), in the same transaction. Deleting an account also deletes its module alerts; deleting a module (ModuleStore)
+// removed) and pulls the person from every module's access list (ModuleAccess.People), in the same transaction. Deleting an account also deletes its module alerts; deleting a module (ModuleStore)
 // deletes that module's alerts.
 type (
 	// AccountStore keeps accounts.

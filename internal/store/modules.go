@@ -57,22 +57,40 @@ func (d moduleDoc) toCore() core.Module {
 	return m
 }
 
+// accountModuleDoc is a document of account_modules. The access fields are absent in rows written before per-person
+// access and in every row open to the whole family, so such a row reads as the whole family: no migration.
 type accountModuleDoc struct {
-	ID         string    `bson:"_id"` // account id + "|" + module id
-	AccountID  string    `bson:"account_id"`
-	ModuleID   string    `bson:"module_id"`
-	Enabled    bool      `bson:"enabled"`
-	Configured bool      `bson:"configured"`
-	UpdatedAt  time.Time `bson:"updated_at"`
+	ID             string    `bson:"_id"` // account id + "|" + module id
+	AccountID      string    `bson:"account_id"`
+	ModuleID       string    `bson:"module_id"`
+	Enabled        bool      `bson:"enabled"`
+	Configured     bool      `bson:"configured"`
+	AccessSelected bool      `bson:"access_selected,omitempty"`
+	AccessPeople   []string  `bson:"access_people,omitempty"`
+	UpdatedAt      time.Time `bson:"updated_at"`
 }
 
 func accountModuleKey(a core.AccountID, m core.ModuleID) string { return string(a) + "|" + string(m) }
 
-func (d accountModuleDoc) toCore() core.AccountModule {
-	return core.AccountModule{
-		AccountID: core.AccountID(d.AccountID), ModuleID: core.ModuleID(d.ModuleID), Enabled: d.Enabled,
-		Configured: d.Configured, UpdatedAt: utc(d.UpdatedAt),
+func newAccountModuleDoc(am core.AccountModule) accountModuleDoc {
+	key := accountModuleKey(am.AccountID, am.ModuleID)
+	d := accountModuleDoc{ID: key, AccountID: string(am.AccountID), ModuleID: string(am.ModuleID), Enabled: am.Enabled,
+		Configured: am.Configured, AccessSelected: am.Access.Selected, UpdatedAt: am.UpdatedAt}
+	for _, p := range am.Access.People {
+		d.AccessPeople = append(d.AccessPeople, string(p))
 	}
+	return d
+}
+
+func (d accountModuleDoc) toCore() core.AccountModule {
+	am := core.AccountModule{
+		AccountID: core.AccountID(d.AccountID), ModuleID: core.ModuleID(d.ModuleID), Enabled: d.Enabled,
+		Configured: d.Configured, Access: core.ModuleAccess{Selected: d.AccessSelected}, UpdatedAt: utc(d.UpdatedAt),
+	}
+	for _, p := range d.AccessPeople {
+		am.Access.People = append(am.Access.People, core.PersonID(p))
+	}
+	return am
 }
 
 type moduleStore struct{ s *Store }
@@ -114,13 +132,10 @@ func (m moduleStore) Delete(ctx context.Context, id core.ModuleID) error {
 	})
 }
 
-// SetAccountModule inserts or replaces the switch of (account, module).
+// SetAccountModule inserts or replaces the switch of (account, module), its access included.
 func (m moduleStore) SetAccountModule(ctx context.Context, am core.AccountModule) error {
-	key := accountModuleKey(am.AccountID, am.ModuleID)
-	return m.s.c(colAccountModules).upsert(ctx, key, accountModuleDoc{
-		ID: key, AccountID: string(am.AccountID), ModuleID: string(am.ModuleID), Enabled: am.Enabled,
-		Configured: am.Configured, UpdatedAt: am.UpdatedAt,
-	})
+	d := newAccountModuleDoc(am)
+	return m.s.c(colAccountModules).upsert(ctx, d.ID, d)
 }
 
 func (m moduleStore) GetAccountModule(ctx context.Context, a core.AccountID, mod core.ModuleID) (core.AccountModule, error) {

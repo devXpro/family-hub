@@ -36,6 +36,7 @@ var ErrInvalid = errors.New("invalid")
 const (
 	ActionEnable   = "module.enable"
 	ActionDisable  = "module.disable"
+	ActionAccess   = "module.access" // who in the family may use a module changed (SetAccess)
 	ActionDeploy   = "module.deploy"
 	ActionRollback = "module.rollback"
 	ActionStart    = "module.start"
@@ -252,24 +253,8 @@ func (s *Service) List(ctx context.Context) ([]core.Module, error) {
 
 // Enabled implements core.ModuleRegistry: the module exists, is visible to account a, and a switched it on.
 func (s *Service) Enabled(ctx context.Context, a core.AccountID, id core.ModuleID) (bool, error) {
-	m, err := s.st.Modules().Get(ctx, id)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("modules: get %s: %w", id, err)
-	}
-	if !Visible(m, a) {
-		return false, nil
-	}
-	am, err := s.st.Modules().GetAccountModule(ctx, a, id)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("modules: switch of %s: %w", id, err)
-	}
-	return am.Enabled, nil
+	am, ok, err := s.visibleSwitch(ctx, a, id)
+	return ok && am.Enabled, err
 }
 
 // ManifestOf parses the manifest a module record keeps as JSON.
