@@ -99,6 +99,7 @@ func (h *Handler) icons(c *gin.Context) {
 	}
 	out := map[core.ModuleID]string{}
 	for _, m := range mods {
+		// switches is the viewer's own account's, as AllowedBy needs: its zero row is the whole family.
 		if !iconVisible(v, m, modules.AllowedBy(switches[m.ID], v.Person), slices.Contains(setups, m.ID)) {
 			continue
 		}

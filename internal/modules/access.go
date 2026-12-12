@@ -25,6 +25,10 @@ const (
 // for a person of another account than the row's; true for the account's owner; true while the module is open to the
 // whole family; otherwise whether the owner picked p. The zero row (an account without a row of the module, as a
 // lookup in Switches returns it) is the whole family.
+//
+// The zero row carries no account, so it cannot tell p's account from another: am must be a row of p's own account
+// (read for p.AccountID, or looked up in Switches(p.AccountID)), never one of a map of another account's rows, or a
+// person of that other account passes as "the whole family".
 func AllowedBy(am core.AccountModule, p core.Person) bool {
 	if am.AccountID != "" && am.AccountID != p.AccountID {
 		return false

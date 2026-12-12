@@ -546,6 +546,8 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		if !am.Enabled && v.Person.Role != core.RoleOwner {
 			continue // a member sees what is on; the owner also sees what can be switched on
 		}
+		// am is a row of the viewer's own account (switches is Switches(v.Account.ID)), as AllowedBy needs: its zero
+		// row is the whole family.
 		if !modules.AllowedBy(am, v.Person) {
 			continue // a person left out of the module sees no card of it (the owner never is)
 		}
@@ -595,6 +597,8 @@ func (h *Handler) leaving(ctx context.Context, v core.Viewer, mods []core.Module
 			continue
 		}
 		man, err := modules.ManifestOf(m)
+		// switches must be the viewer's own account's (AccountFields passes Switches(v.Account.ID)): AllowedBy reads
+		// the zero row as the whole family.
 		usable := modules.Visible(m, v.Account.ID) && modules.AllowedBy(switches[m.ID], v.Person)
 		if err != nil || !personScope(man) || usable && switches[m.ID].Enabled {
 			continue
