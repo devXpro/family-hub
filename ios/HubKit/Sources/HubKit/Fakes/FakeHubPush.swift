@@ -623,7 +623,9 @@ extension FakeData {
                     TabRow(id: "m2", title: "Экскурсия в музей", subtitle: "Открыть в дневнике", detail: "пн",
                            emoji: "🏛️", badge: TabBadge(text: "Архив", tone: .neutral),
                            url: "https://school.example.org/messages/42",
-                           actions: [TabAction(id: "archive", title: "В архив"), delete]),
+                           // Three actions: the app draws a menu button for them, not one button.
+                           actions: [TabAction(id: "archive", title: "В архив"), TabAction(id: "pin", title: "Pin"),
+                                     delete]),
                 ]),
             ]
         case "hello":

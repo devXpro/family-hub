@@ -220,6 +220,7 @@ actor ScriptedHub: HubAPI {
     func tab(moduleID: String, language: String) async throws -> TabDocument {
         intercept("tab")
         tabLanguages.append(language)
+        await gate("tab")
         try check("tab")
         return try await base.tab(moduleID: moduleID, language: language)
     }

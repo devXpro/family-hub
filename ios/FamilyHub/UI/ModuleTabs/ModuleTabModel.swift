@@ -35,6 +35,9 @@ final class ModuleTabModel {
 
     private var loadedAt: Date?
     private var isLoading = false
+    /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
+    /// before a confirmation or a form closed never leaves its older answer as the last word.
+    private var rereadRequested = false
     private var isActing = false
 
     /// An action that has a `confirm` question.
@@ -72,9 +75,22 @@ final class ModuleTabModel {
     /// Reads the document, unless the last read is under 10 s old (the app's rule, IA §1.3) and `force` is off.
     func load(force: Bool = false) async {
         if !force, document != nil, let loadedAt, Date().timeIntervalSince(loadedAt) < 10 { return }
-        guard !isLoading else { return }
+        guard !isLoading else {
+            if force { rereadRequested = true }
+            return
+        }
         isLoading = true
         defer { isLoading = false }
+        repeat {
+            rereadRequested = false
+            await read()
+        } while rereadRequested && !Task.isCancelled
+    }
+
+    /// The next `load` reads again whatever the age of the last read (a confirmation closed meanwhile).
+    func invalidate() { loadedAt = nil }
+
+    private func read() async {
         do {
             let fresh = try await hub.call { [moduleID, language] in
                 try await $0.tab(moduleID: moduleID, language: language)

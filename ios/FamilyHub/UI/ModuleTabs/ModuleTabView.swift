@@ -97,7 +97,14 @@ private struct ModuleTabScreen: View {
         content
             .refreshable { await model.load(force: true) }
             .task(id: Plan(selected: isSelected, seconds: model.refreshAfter)) { await read() }
-            .onHubRefresh { if isSelected { await model.load() } }
+            // The app came back to the foreground (or the hub answers again): read at once, whatever the last read's age.
+            .onHubRefresh { if isSelected { await model.load(force: true) } }
+            // A confirmation closed, approved or denied: the module may have learned the decision, so this screen reads
+            // again. A screen that is not in front reads again when it is shown next.
+            .onChange(of: app.push.confirms.closedCount) {
+                model.invalidate()
+                if isSelected { Task { await model.load(force: true) } }
+            }
             .errorAlert($model.error)
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
                                                                set: { if !$0 { model.linking = nil } }),
@@ -116,7 +123,10 @@ private struct ModuleTabScreen: View {
                     }
                 }
             }
-            .sheet(item: $model.openForm) { form in
+            .sheet(item: $model.openForm, onDismiss: {
+                // A form closed, sent or not: read the document again (the module may have changed it meanwhile).
+                Task { await model.load(force: true) }
+            }) { form in
                 ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
             }
             #if DEBUG
@@ -224,6 +234,7 @@ private struct TabEmptyView: View {
 private struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -246,17 +257,39 @@ private struct TabRowView: View {
             }
     }
 
-    private var rowBody: some View {
-        Group {
-            if row.url != nil {
-                Button { model.tap(row) } label: { RowContent(row: row) }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(.isLink)
-                    .accessibilityHint(Text(L.Tabs.linkHint))
-            } else {
-                RowContent(row: row)
+    /// The row's text, a button of its own when it has a link.
+    @ViewBuilder private var content: some View {
+        if row.url != nil {
+            Button { model.tap(row) } label: { RowContent(row: row) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityHint(Text(L.Tabs.linkHint))
+        } else {
+            RowContent(row: row)
+        }
+    }
+
+    /// The actions trail the row when its text still fits on one line beside them; else they go under the text (at the
+    /// end, or at the start from the accessibility sizes on), so that the text is never squeezed for them.
+    @ViewBuilder private var withActions: some View {
+        if row.actions.isEmpty {
+            content
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    content
+                    RowActionsControl(row: row, model: model)
+                }
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                    content
+                    RowActionsControl(row: row, model: model)
+                }
             }
         }
+    }
+
+    private var rowBody: some View {
+        withActions
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             ForEach(row.trailingActions) { action in swipeButton(action).tint(.red) }
         }
@@ -287,6 +320,56 @@ private struct TabRowView: View {
             model.choose(action, on: row)
         } label: {
             Text(verbatim: action.title)
+        }
+    }
+}
+
+/// A row's actions, in plain sight: one action is a small button with its title, two or more are one "…" menu with all
+/// of them. The swipe and the long press stay as they are; this is the way a person finds them without knowing about
+/// either. It asks the row's question the same way (`ModuleTabModel.choose`).
+private struct RowActionsControl: View {
+    let row: TabScreen.Row
+    let model: ModuleTabModel
+
+    private var key: String { "\(row.section).\(row.id)" }
+
+    var body: some View {
+        if row.actions.count == 1, let action = row.actions.first {
+            Button(role: action.isDestructive ? .destructive : nil) {
+                model.choose(action, on: row)
+            } label: {
+                Text(verbatim: action.title)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .fixedSize(horizontal: false, vertical: true)
+            // The row's title after the action's, so that a list of "Delete" buttons is told apart.
+            .accessibilityValue(Text(verbatim: row.title))
+            .accessibilityIdentifier("rowAction.\(key).\(action.id)")
+        } else {
+            Menu {
+                ForEach(row.actions) { action in
+                    Button(role: action.isDestructive ? .destructive : nil) {
+                        model.choose(action, on: row)
+                    } label: {
+                        Text(verbatim: action.title)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    // The glyph stops growing at the first accessibility size: the 44 pt target is enough there.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(L.Tabs.rowMore))
+            .accessibilityValue(Text(verbatim: row.title))
+            .accessibilityIdentifier("rowActions.\(key)")
         }
     }
 }
