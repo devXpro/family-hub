@@ -242,8 +242,8 @@ in again. The page is served without Cross-Origin-Opener-Policy so the connector
 
 ### 8.4 Services — `/connect`
 
-Large title, one line of intro, then a card per service (a member sees the enabled ones; the owner all the hub offers
-the family):
+Large title, one line of intro, then a card per service (a member sees the enabled ones the owner did not leave them
+out of; the owner all the hub offers the family):
 
 - header: module tile, name, description, a status pill — "Working" (green), "Needs setup" (orange), "Not responding"
   (red), "Off" (gray);
@@ -262,10 +262,14 @@ the family):
   everyone, members included, gets their own setup row (the hub refuses a login to one that is not on, the owner's
   too, with 403 `module_off`), titled "My <name>", which opens the setup sheet on their own setup;
 - leaving (`GET /api/account`'s `leaving`: `[{id, name, hidden}]`, always present): a personal module the person is
-  still signed in to but that is switched off for the family, or hidden from it (`hidden: true`), gets a row with only
+  still signed in to but that is switched off for the family, or hidden from it or one the owner left the person out
+  of (both `hidden: true`), gets a row with only
   "Sign out" (the reset below, a PUT with every setup key `""`, the keys from the setup GET, which answers
   for such a module too), no form. Once they are out it is gone for
-  them; they cannot log in again until it is on (and visible) again.
+  them; they cannot log in again until it is on (and visible, and open to them) again.
+- a member the owner left out of a service sees nothing of it: no card, no tile or icon, no tab; a personal one they
+  are still signed in to is only the bare "Sign out" card of a hidden one (below). Every other route answers them as
+  for a service that does not exist (404 `not_found`).
 
 **Setup sheet** (`GET/PUT /api/account/modules/{id}/setup`): the module's fields (labels from its `{ru, en}` map), secret
 fields with a show toggle. Values never come back: a saved field says "Saved — leave empty to keep", and only
@@ -294,9 +298,10 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
 - **Finished and half-done steps**: a configured stepped setup shows no form, only a done line and the reset; to change
   it the person resets and sets it up again. A stepped setup past its first step and not finished offers "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
 
-**Leaving** (`GET /api/account`'s `leaving`: the personal modules switched off for the family, or hidden from it, while
-the viewer is still signed in to them). The owner's card of a switched-off one keeps its switch, with "Sign out" / "Sign
-out" under it. What the account does not list (a member's switched-off module, a hidden one) gets a bare card: the
+**Leaving** (`GET /api/account`'s `leaving`: the personal modules switched off for the family, or hidden from it, or
+that the owner left the viewer out of, while the viewer is still signed in to them). The owner's card of a switched-off
+one keeps its switch, with "Sign out" / "Sign out" under it. What the account does not list (a member's switched-off
+module, a hidden one, one the member is left out of, which comes as `hidden: true`) gets a bare card: the
 tile dimmed, the name, a footnote "This service is switched off" ("This service is no longer available" /
 "This service is no longer available" when hidden) and "Sign out" only: no pill, address, assistant buttons, switch or
 setup row. "Sign out" is the reset's sheet and step-up, with its own text: signing in again waits until the service is on.
@@ -458,7 +463,8 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
 - Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, a `datetime` that is not RFC
   3339 with an offset, bad ids, a value of a field sealed to the device, a bundle the hub does not take), 403
   `module_off`, 403 `device_required` (a form with a field sealed to the device, from a browser), 404 `not_found` (no
-  such module for the family, no tab, no such form), 422 `form_refused`
+  such module for the family, no tab, no such form, or a person the owner left out of the module: for them the 404
+  comes before `module_off`, before the body is read and before the module is asked), 422 `form_refused`
   `{"error":"form_refused","message","field"?,"code"?}` (the module's sentence at `field`, or above the fields;
   `code` `key_expired`: the web app reads the form again for the new key and sends once more, without asking for the
   sealed values again; refused a second time, the module's sentence shows at the field and the sealed ones are empty), 429
@@ -486,7 +492,9 @@ The tab loads again on focus and every `refresh_after` seconds while the page is
 the background). States: skeleton after 150 ms; the module's `empty` state, else "Nothing here yet", when no section has
 a row; an error with "Try again" (502 `upstream` reads "The service didn't answer"); the offline banner of §8.8. A module that is
 gone or has no tab is the not-found page, a module switched off for the family (403 `module_off`) says "Service switched off",
-and the tab leaves the bar with the account's next load.
+and the tab leaves the bar with the account's next load. The tab, its actions and its forms answer a person the owner left
+out of the module 404 `not_found`, as for one that does not exist, switched off or not: their open page is the not-found
+page.
 
 #### Tab pins
 
@@ -494,10 +502,10 @@ Which module tabs sit in the person's own tab bar is the person's choice, kept o
 iPhone app agree. A pin never set is off.
 
 - `GET /api/me/tabs` → `{"modules": [{"id": "notes", "name": "Hello notes", "pinned": false}]}`: the modules the viewer
-  sees among the family's services (visible to the account and switched on) that declare `tab`, sorted by id, each with
-  the viewer's own pin. An empty list is `{"modules": []}`.
+  sees among the family's services (visible to the account, switched on, and not one the owner left the viewer out of)
+  that declare `tab`, sorted by id, each with the viewer's own pin. An empty list is `{"modules": []}`.
 - `PUT /api/me/tabs/{module}` with `{"pinned": true}` (or `false`) → 204. A module the viewer does not see (hidden from
-  the account, switched off, gone) or one without `tab` is 404 `not_found`, the same answer for all; a body that is not a
+  the account, switched off, left out of, gone) or one without `tab` is 404 `not_found`, the same answer for all; a body that is not a
   JSON object with a boolean `pinned` is 400 `invalid`. Unknown fields are ignored.
 - `GET /api/account` gains `"pinned": <bool>` inside each module's `tab` object (the viewer's own pin; false when never
   set), for every module that declares a tab, switched on or not, so a client that already reads the tabs from the
@@ -508,7 +516,8 @@ iPhone app agree. A pin never set is off.
 Like the notification switches, these are `/api/me` routes: any session of the person (the browser's cookie or the
 app's `Authorization: Session`), the CSRF checks and the per-person write limit on the `PUT`. Pins are not audited. The
 pins of a module the family switches off stay and come back when it is switched on again; deleting the person, the
-account or the module (with its data) deletes them.
+account or the module (with its data) deletes them. Leaving a person out of a module drops their pin of it at once;
+picked again, they see the tab unpinned and pin it again.
 
 The service's card (inside its collapsible card, for everyone who sees the service) has "Open" and the "Show in tab bar" switch.
 "Open" goes to `/tab/:id` while the person pins the module, else to `/module/:id`: the same page and document without a tab, under

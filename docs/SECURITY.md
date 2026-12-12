@@ -517,7 +517,11 @@ or the audit. A hidden module takes that sign-out, and the setup read that names
 hub records as connected (`person_setups`); anyone else gets what they got before: 404 for a read and for the
 owner's write, `forbidden` for a member's write. A member's
 write to an account-scoped module is `forbidden` before step-up; the owner writes any visible account-scoped module's
-setup, on or off, as before.
+setup, on or off, as before. A person the owner left out of a module ("Module access per person", below) is treated
+for its setup as for a module hidden from the family: an account-scoped setup reads 404 and a member's write is
+`forbidden`, the answers of a module that does not exist; so does a personal one they are not signed in to; one they
+are still signed in to (`person_setups`) takes their own setup read and their sign-out, and any other write is 403
+`module_off` before step-up, whether the module is on or off. The owner is never left out.
 
 The record (`person_setups`, one row per (account, module, person), ids and a time only, `_id` =
 `account|module|person`) is written from every setup answer the hub relays for that person: `configured` puts the row,
@@ -787,6 +791,15 @@ so no message of one kind reads as another.
   personal setup and their notification switches stay. Ticking them again, or opening the module to the whole family,
   only lets them in: nothing comes back by itself, they pin the tab again and reconnect their assistant. Switching a
   module off for the family stays as before and keeps the connections.
+- **The account's doors.** A person left out is answered as for a module that does not exist, checked before
+  anything else that could tell them more: `GET /api/account` lists no card of the module to them; the icons
+  (`/api/account/icons`, `/icons/{id}`) skip it and answer 404; `GET .../status` is 404 with no call to the module;
+  the setup routes are those of a module hidden from the family ("Who may do what"); the tab, its actions and its
+  forms are 404 before `module_off`, before a body is read and before the module is asked; `GET /api/me/tabs` does not
+  list it and `PUT /api/me/tabs/{module}` is 404. The one thing they keep (as for a hidden module) is a personal
+  module they are still signed in to: `GET /api/account`'s `leaving` lists it with `hidden: true`, its icon shows on
+  that card, and they may read their own setup and sign out, so a disconnect stays possible. The superadmin sees
+  every icon, as before.
 
 ### Modules
 
@@ -827,8 +840,10 @@ so no message of one kind reads as another.
 - **Module tabs** (CONTRACT.md "Tabs"). A module with `tab` in its manifest gets two routes under the account API:
   `GET /api/account/modules/{id}/tab?lang=<tag>` and `POST /api/account/modules/{id}/tab/action?lang=<tag>`
   (`{"section","row","action"}`).
-  - *Who.* Any signed-in person of an account the module is visible to and switched on for: a module that does not
-    exist, is hidden from the account or has no tab is the same 404, one switched off is 403 `module_off`. The
+  - *Who.* Any signed-in person of an account the module is visible to and switched on for, whom the owner did not
+    leave out of it: a module that does not exist, is hidden from the account or has no tab is the same 404, and so is
+    one the person is left out of, checked before the switch, before a body is read and before the module is asked
+    (left out and switched off at once is that 404, not `module_off`); one switched off is 403 `module_off`. The
     account and the person are the session's; no parameter names either. The POST runs the CSRF checks of the account
     API (the `X-Family-Hub` header, the same-origin checks), needs `application/json`, and takes from the person's
     write limits like every write under `/api/account`; the action id must match `^[A-Za-z0-9._:-]{1,128}$`, and the
@@ -885,9 +900,10 @@ so no message of one kind reads as another.
     tab bar. They are `/api/me` routes like the notification switches: any session of the person (cookie or app header),
     the CSRF checks and the per-person write limits on the `PUT`, a body of at most 2 KiB. The account and the person
     are the session's, so a pin is the person's own and no parameter names another. A module that does not exist, is
-    hidden from the account, is switched off or has no tab is the same 404, so a family learns nothing of the modules
-    of others. A pin is a module id with the account and the person, nothing else; it is not audited, and the rows go
-    with the person, the account or the module's data.
+    hidden from the account, is switched off, has no tab or is one the person is left out of (`May`) is the same 404,
+    so a family learns nothing of the modules of others and a person left out nothing of that module. A pin is a module
+    id with the account and the person, nothing else; it is not audited, and the rows go with the person, the account
+    or the module's data; leaving a person out of the module deletes theirs.
 
 - **Pushes and calls** (CONTRACT.md "Notifications", PUSH.md). The hub pulls the outbox of every running module that
   declares `notify` and delivers its items to the people's phones and watches through the push relay.

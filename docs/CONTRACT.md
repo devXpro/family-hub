@@ -348,7 +348,9 @@ Rules:
   for the family, or hidden from it, it still relays that person's setup reads and disconnect to you (any other write
   is refused with 403 `module_off` before you are called). So expect a setup read and a disconnect for an account
   that has you off or does not see you, and answer them as usual: `configured: false` is what lets the hub forget
-  the person. A hidden module stays 404 for anyone the hub does not remember as connected.
+  the person. A hidden module stays 404 for anyone the hub does not remember as connected. A person the family's
+  owner left out of your module, on or off, keeps exactly that too: their setup read and their disconnect, as for a
+  hidden module.
 - **Delete** is idempotent: a second call for the same account answers 204 too. Crypto-shredding (dropping the
   account's data key) counts as deleting.
 - <a id="person-delete"></a>**Person delete** (`person_delete: true`; `contract.PathPerson`, `contract.PersonPath`).
