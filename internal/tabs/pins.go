@@ -20,10 +20,10 @@ type pinModule struct {
 	Pinned bool   `json:"pinned"`
 }
 
-// seenTabs returns the modules the viewer's account has on and may see (modules.Service.Enabled) that declare a tab,
-// sorted by id.
+// seenTabs returns the modules that declare a tab and the viewer may use now (modules.Service.May: their account sees
+// them and has them on, and the owner did not leave the viewer out of them), sorted by id.
 func (h *Handler) seenTabs(c *gin.Context) ([]core.Module, bool) {
-	ctx, a := c.Request.Context(), viewer(c).Account.ID
+	ctx, p := c.Request.Context(), viewer(c).Person
 	mods, err := h.Modules.List(ctx)
 	if err != nil {
 		h.failInternal(c, err)
@@ -35,12 +35,12 @@ func (h *Handler) seenTabs(c *gin.Context) ([]core.Module, bool) {
 		if err != nil || man.Tab == nil {
 			continue
 		}
-		on, err := h.Modules.Enabled(ctx, a, m.ID)
+		may, err := h.Modules.May(ctx, p, m.ID)
 		if err != nil {
 			h.failInternal(c, err)
 			return nil, false
 		}
-		if on {
+		if may {
 			out = append(out, m)
 		}
 	}

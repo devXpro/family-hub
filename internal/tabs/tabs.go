@@ -233,16 +233,18 @@ func (h *Handler) failCall(c *gin.Context, m core.ModuleID, err error) {
 	}
 }
 
-// tabModule finds module {id} for the viewer: it must exist, be visible to the viewer's account and declare a tab
-// (404 otherwise, the same answer for all three, so a family learns nothing of the modules of others), and be switched
-// on for the account (403 module_off).
+// tabModule finds module {id} for the viewer: it must exist, be visible to the viewer's account, declare a tab and
+// be one the owner did not leave the viewer out of (404 otherwise, the same answer for all four, so a family learns
+// nothing of the modules of others and a person left out nothing of a module of their family), and be switched on
+// for the account (403 module_off). Every handler calls it first, before it reads a body or calls the module.
 func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, bool) {
 	ctx, id := c.Request.Context(), core.ModuleID(c.Param("id"))
 	if !modules.ValidID(id) {
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
 		return "", contract.Manifest{}, false
 	}
-	a := viewer(c).Account.ID
+	v := viewer(c)
+	a := v.Account.ID
 	m, man, err := h.Modules.Get(ctx, id)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
@@ -253,6 +255,16 @@ func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, b
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 		return "", contract.Manifest{}, false
 	case !modules.Visible(m, a) || man.Tab == nil:
+		fail(c, http.StatusNotFound, codeNotFound, "no such module")
+		return "", contract.Manifest{}, false
+	}
+	allowed, err := h.Modules.Allowed(ctx, v.Person, id)
+	if err != nil {
+		h.log.Error("tabs: cannot read the access", zap.String("module", string(id)), zap.Error(err))
+		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
+		return "", contract.Manifest{}, false
+	}
+	if !allowed {
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
 		return "", contract.Manifest{}, false
 	}
