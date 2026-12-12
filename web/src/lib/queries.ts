@@ -8,7 +8,7 @@ import type { ConfirmList } from './confirms'
 import { jobDone } from './status'
 import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
-import { refreshMs, type TabDocument } from './tabs'
+import { refreshMs, type TabDiscovery, type TabDocument, type TabPage } from './tabs'
 import type { AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
 export const qk = {
@@ -135,6 +135,44 @@ export function useModuleTab(id: string, lang: string) {
   })
 }
 
+
+/** qk.tabPage is one row's page; under the module's tab key, so whatever reads the tab again reads its pages too. */
+export const tabPageKey = (id: string, section: string, row: string, lang: string) => [...qk.tab(id), 'page', section, row, lang] as const
+
+/** useTabPage is a row's own page (GET .../tab/page): read again on focus (the app's query client retries no API error, so a 404 `gone` is answered at once). */
+export function useTabPage(id: string, section: string, row: string, lang: string, enabled = true) {
+  return useQuery({
+    queryKey: tabPageKey(id, section, row, lang),
+    queryFn: () => api.get<TabPage>(`/account/modules/${seg(id)}/tab/page`, { query: { lang, section, row } }),
+    enabled,
+    staleTime: 0,
+  })
+}
+
+/**
+ * useTabDiscovery reads what the hub says about module tabs in its discovery document (`tab_pages`, `form_fields`).
+ * A hub that predates a key, or a document that cannot be read, means "none of it": rows show no pages then.
+ * `enabled` is false for a list that has no row with a page, which needs no answer.
+ */
+export function useTabDiscovery(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['discovery', 'tabs'] as const,
+    queryFn: async (): Promise<TabDiscovery> => {
+      try {
+        const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' } })
+        if (!res.ok) return {}
+        const d = (await res.json()) as TabDiscovery
+        return { tab_pages: d.tab_pages === true, form_fields: Array.isArray(d.form_fields) ? d.form_fields : [] }
+      } catch {
+        return {}
+      }
+    },
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  })
+}
 
 /** formQuery reads a form of module id with the ids of its opener (the hub passes them to the module), in language lang. */
 export function formQuery(id: string, form: string, opener: FormOpener, lang: string) {

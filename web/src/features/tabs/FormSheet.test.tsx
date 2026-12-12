@@ -468,3 +468,161 @@ describe('the client rule: a field this app does not know', () => {
     expect(screen.queryByText('Update needed: reload the page')).toBeNull()
   })
 })
+
+describe('the newer field types', () => {
+  const newFields = (): FormField[] => [
+    { key: 'emoji', label: { en: 'Icon' }, type: 'emoji', required: false, value: '🎢' },
+    { key: 'title', label: { en: 'Title' }, type: 'text', required: true, value: 'Trip' },
+    { key: 'notes', label: { en: 'Text' }, type: 'textarea', required: false, value: 'Line one\nLine two' },
+    {
+      key: 'who',
+      label: { en: 'Who for' },
+      type: 'people',
+      required: true,
+      value: 'alice,carlos',
+      options: [
+        { id: 'alice', label: 'You', initial: 'Y', me: true },
+        { id: 'bella', label: 'Bella' },
+        { id: 'carlos', label: 'Carlos' },
+      ],
+    },
+    {
+      key: 'alert',
+      label: { en: 'How to remind' },
+      type: 'choice',
+      required: true,
+      value: 'call',
+      options: [
+        { id: 'call', label: 'Call', emoji: '📞' },
+        { id: 'none', label: 'List only' },
+      ],
+    },
+    {
+      key: 'kind',
+      label: { en: 'Kind' },
+      type: 'choice',
+      required: false,
+      options: ['home', 'school', 'trip', 'other'].map((id) => ({ id, label: id })),
+    },
+  ]
+  const def = (over: Partial<FormDef> = {}): FormDef => ({
+    id: 'site_login',
+    title: { en: 'Edit' },
+    submit: { en: 'Save' },
+    fields: newFields(),
+    ...over,
+  })
+
+  it('draws the emoji tile beside the title, then the textarea, the people chips and the choices, all prefilled', async () => {
+    hub({ get: () => json(def()) })
+    sheet()
+    const tile = await screen.findByLabelText('Icon')
+    const title = field('Title')
+    expect(tile).toHaveValue('🎢')
+    expect(title).toHaveValue('Trip')
+    // Side by side: the same row of the layout holds both.
+    expect(tile.closest('.flex.items-center')).toBe(title.closest('.flex.items-center'))
+    // The title field's own label is hidden visually, not removed.
+    expect(title.closest('div.flex.flex-col')?.querySelector('.sr-only')).not.toBeNull()
+    const notes = field('Text')
+    expect(notes.tagName).toBe('TEXTAREA')
+    expect(notes).toHaveValue('Line one\nLine two')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    expect(within(who).getByRole('button', { name: /You/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(who).getByRole('button', { name: /Bella/ })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(who).getByRole('button', { name: /Carlos/ })).toHaveAttribute('aria-pressed', 'true')
+    // Two options: a segmented control; four: a list.
+    const alert = screen.getByRole('radiogroup', { name: 'How to remind' })
+    expect(within(alert).getByRole('radio', { name: '📞 Call' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(alert).getByRole('radio', { name: 'List only' })).toHaveAttribute('aria-checked', 'false')
+    const kind = field('Kind')
+    expect(kind.tagName).toBe('SELECT')
+    expect(within(kind).getAllByRole('option').map((o) => o.textContent)).toEqual(['—', 'home', 'school', 'trip', 'other'])
+  })
+
+  it('keeps one emoji of what is typed, and never a letter', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(def()) })
+    sheet()
+    const tile = await screen.findByLabelText('Icon')
+    await user.clear(tile)
+    expect(tile).toHaveValue('')
+    await user.type(tile, 'abc')
+    expect(tile).toHaveValue('')
+    // An emoji keyboard (or a paste) puts a whole emoji in: the field keeps the last one.
+    await user.click(tile)
+    await user.paste('ab🎟️c')
+    expect(tile).toHaveValue('🎟️')
+    await user.click(tile)
+    await user.paste('🧺')
+    expect(tile).toHaveValue('🧺')
+  })
+
+  it('sends the people as ids joined by a comma in the options’ order, the choices and the text with its line breaks', async () => {
+    const user = userEvent.setup()
+    const h = hub({ get: () => json(def()), post: () => json({ toast: 'Saved' }) })
+    const { onDone } = sheet()
+    await screen.findByLabelText('Icon')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    await user.click(within(who).getByRole('button', { name: /Bella/ }))
+    await user.click(within(who).getByRole('button', { name: /You/ }))
+    await user.click(screen.getByRole('radio', { name: 'List only' }))
+    await user.selectOptions(field('Kind'), 'trip')
+    await user.type(field('Text'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(h.posts[0].values).toEqual({ emoji: '🎢', title: 'Trip', notes: 'Line one\nLine two!', who: 'bella,carlos', alert: 'none', kind: 'trip' })
+  })
+
+  it('a required people field needs at least one person', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(def()) })
+    sheet()
+    await screen.findByLabelText('Icon')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeEnabled()
+    await user.click(within(who).getByRole('button', { name: /You/ }))
+    await user.click(within(who).getByRole('button', { name: /Carlos/ }))
+    expect(save).toBeDisabled()
+  })
+
+  it('without an emoji field in front of the title the fields are drawn one after another', async () => {
+    hub({ get: () => json(def({ fields: newFields().slice(1) })) })
+    sheet()
+    const title = await screen.findByLabelText('Title')
+    expect(title.closest('.flex.items-center')?.querySelector('input[aria-label]')).toBeNull()
+    expect(screen.queryByLabelText('Icon')).toBeNull()
+  })
+
+  it('a refusal at a people field is shown at it', async () => {
+    const user = userEvent.setup()
+    hub({
+      get: () => json(def()),
+      post: () => json({ error: 'form_refused', message: 'Pick someone else.', field: 'who' }, 422),
+    })
+    sheet()
+    await screen.findByLabelText('Icon')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Pick someone else.')).toBeInTheDocument()
+  })
+})
+
+describe('the sheet’s header', () => {
+  it('has Cancel on the left, the title, and the submit word on the right; no close cross and no bottom button', async () => {
+    const user = userEvent.setup()
+    hub({})
+    const { onClose } = sheet()
+    const title = await screen.findByRole('heading', { name: 'Add a login' })
+    const bar = title.parentElement as HTMLElement
+    expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    const add = within(bar).getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+    expect(add).toHaveAttribute('form', 'module-form')
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1)
+    await user.click(within(bar).getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+

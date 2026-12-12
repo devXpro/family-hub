@@ -27,6 +27,7 @@ import {
   MessageSquare,
   PawPrint,
   Phone,
+  Plus,
   Pill,
   Plane,
   Settings,
@@ -60,6 +61,18 @@ export interface TabAction {
   confirm?: string
   /** the id of a form of the module's manifest: the action opens it in a sheet instead of being posted (lib/forms.ts) */
   form?: string
+  /** a name of docs/snippets/tab-icons.json: a document action with one is a round icon button in the header */
+  icon?: string
+}
+
+/** A person a row (or a page) is about; the colour comes from the id (lib/people.ts). */
+export interface TabPerson {
+  id: string
+  name: string
+  /** one grapheme; empty: the first grapheme of the name */
+  initial?: string
+  /** the viewer */
+  me?: boolean
 }
 
 export interface TabRow {
@@ -72,6 +85,10 @@ export interface TabRow {
   /** https only: a tap shows the host and opens it once the person confirms */
   url?: string
   actions?: TabAction[] | null
+  /** at most 8 */
+  people?: TabPerson[] | null
+  /** the row has its own page (a tap opens it instead of the actions) */
+  page?: boolean
 }
 
 export interface TabSection {
@@ -95,6 +112,42 @@ export interface TabDocument {
   refresh_after?: number
   /** at most 2 buttons of the whole document, posted with an empty section and row */
   actions?: TabAction[] | null
+}
+
+export type TabBlockType = 'text' | 'facts' | 'people'
+
+export interface TabFact {
+  label: string
+  value: string
+}
+
+/** One card of a page; a block of a type this app does not know is skipped. */
+export interface TabBlock {
+  type: TabBlockType | string
+  title?: string
+  text?: string
+  facts?: TabFact[] | null
+  people?: TabPerson[] | null
+}
+
+/** GET /api/account/modules/{id}/tab/page?section=&row=: one row's own screen. 404 `gone` when the row is gone. */
+export interface TabPage {
+  version: number
+  emoji?: string
+  title: string
+  subtitle?: string
+  badge?: TabBadge
+  blocks?: TabBlock[] | null
+  actions?: TabAction[] | null
+  /** shown as "Edit" (or its title) at the top right; has a form */
+  edit?: TabAction
+}
+
+/** The part of GET /.well-known/family-hub the module tabs read. A hub that predates a key sends none of it. */
+export interface TabDiscovery {
+  tab_pages?: boolean
+  /** the field types the hub validates beyond the first ones */
+  form_fields?: string[]
 }
 
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */
@@ -156,6 +209,7 @@ export const TAB_ICONS: Record<string, LucideIcon> = {
   phone: Phone,
   photo: ImageIcon,
   pill: Pill,
+  plus: Plus,
   school: GraduationCap,
   star: Star,
   wallet: Wallet,
@@ -258,3 +312,27 @@ export const BADGE_TONE: Record<TabTone, string> = {
 
 /** badgeClass is the tone's classes; an unknown tone reads as neutral, as the contract says of an empty one. */
 export const badgeClass = (tone: string | undefined): string => BADGE_TONE[(tone as TabTone) ?? 'neutral'] ?? BADGE_TONE.neutral
+
+/** rowPagePath is the route of a row's page, under the module's own screen (its tab, or "/module" when unpinned). */
+export function rowPagePath(m: Pick<AccountModule, 'id' | 'tab'>, section: string, row: string): string {
+  return `${moduleScreenPath(m)}/${encodeURIComponent(section)}/${encodeURIComponent(row)}`
+}
+
+/** hasPage: the row opens its own page, and this hub serves pages (discovery says `tab_pages`). */
+export const hasPage = (row: Pick<TabRow, 'page'>, discovery: TabDiscovery | undefined): boolean => !!row.page && discovery?.tab_pages === true
+
+/** hasAnyPage: some row of the document has a page. */
+export const hasAnyPage = (d: TabDocument | undefined): boolean => !!d && sectionsOf(d).some((s) => rowsOf(s).some((r) => r.page))
+
+/** The document actions drawn as round icon buttons in the header (an action with an `icon`), and the others as before. */
+export function splitHeaderActions(actions: readonly TabAction[] | null | undefined): { icons: TabAction[]; buttons: TabAction[] } {
+  const all = actions ?? []
+  return { icons: all.filter((a) => !!a.icon), buttons: all.filter((a) => !a.icon) }
+}
+
+/** The blocks of a page this app draws, in order; one of an unknown type, or without its content, is skipped. */
+export function knownBlocks(blocks: readonly TabBlock[] | null | undefined): TabBlock[] {
+  return (blocks ?? []).filter(
+    (b) => (b.type === 'text' && !!b.text) || (b.type === 'facts' && (b.facts ?? []).length > 0) || (b.type === 'people' && (b.people ?? []).length > 0),
+  )
+}

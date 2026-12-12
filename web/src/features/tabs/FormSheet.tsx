@@ -6,8 +6,6 @@ import {
   errorText,
   isApiError,
   label,
-  Sheet,
-  SheetFooter,
   Skeleton,
   toast,
   useLang,
@@ -19,7 +17,9 @@ import { CircleAlert, Info } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceOnly, FieldInput, UpdateNeeded } from '@/components/ui/field-input'
-import { formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
+import { ModalSheet, SheetPrimary } from '@/components/ui/modal-sheet'
+import { ChoiceField, EmojiField, PeopleField, TextareaField } from '@/components/ui/form-fields'
+import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
 import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
 
@@ -53,9 +53,9 @@ export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
   const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang)
   const title = (form.data && label(form.data.title, lang)) || shown?.title || ''
   return (
-    <Sheet open={!!open} onClose={onClose} title={title}>
+    <ModalSheet open={!!open} onClose={onClose} title={title}>
       {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} onClose={onClose} onDone={onDone} onGone={onGone} />}
-    </Sheet>
+    </ModalSheet>
   )
 }
 
@@ -114,6 +114,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   if (verdict === 'update') return <UpdateNeeded />
   if (verdict === 'device') return <DeviceOnly />
 
+  const header = emojiTitleHeader(fields)
   const ready = fields.every((f) => !f.required || values[f.key]?.trim())
 
   /** values is what is sent: the typed ones, a datetime as RFC 3339, a sealed one sealed to `key` (never plaintext). */
@@ -201,25 +202,51 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
         </div>
       )}
       <div className="flex flex-col gap-5">
-        {fields.map((f, i) => (
-          <FieldInput
-            key={f.key}
-            field={f}
-            label={nameOf(f)}
-            badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
-            value={values[f.key] ?? ''}
-            onChange={(value) => setValues((v) => ({ ...v, [f.key]: value }))}
-            error={problem?.field === f.key ? problem.text : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
-            hint={f.type === 'sealed' ? t('setup.sealed.hint') : undefined}
-            autoFocusOnOpen={i === 0}
-          />
-        ))}
+        {fields.map((f, i) => {
+          // An emoji field followed by a text field: the tile and the title side by side at the top.
+          if (header && i === 0) return null
+          const common = {
+            label: nameOf(f),
+            badge: !f.required ? <Badge>{t('common.optional')}</Badge> : undefined,
+            error: problem?.field === f.key ? problem.text : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined,
+          }
+          const set = (value: string) => setValues((v) => ({ ...v, [f.key]: value }))
+          const value = values[f.key] ?? ''
+          const first = i === (header ? 1 : 0)
+          if (f.type === 'textarea') return <TextareaField key={f.key} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
+          if (f.type === 'emoji') return <EmojiField key={f.key} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
+          if (f.type === 'choice') return <ChoiceField key={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
+          if (f.type === 'people') return <PeopleField key={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
+          const input = (
+            <FieldInput
+              key={f.key}
+              field={f}
+              label={common.label}
+              hideLabel={header && i === 1}
+              badge={header && i === 1 ? undefined : common.badge}
+              value={value}
+              onChange={set}
+              error={common.error}
+              hint={f.type === 'sealed' ? t('setup.sealed.hint') : undefined}
+              autoFocusOnOpen={first}
+              className={header && i === 1 ? 'h-[60px]! rounded-2xl text-[19px]! font-semibold' : undefined}
+            />
+          )
+          if (!header || i !== 1) return input
+          const emoji = fields[0]
+          return (
+            <div key={f.key} className="flex items-center gap-3.5">
+              <EmojiField label={nameOf(emoji)} hideLabel value={values[emoji.key] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [emoji.key]: v }))} />
+              <div className="min-w-0 flex-1">{input}</div>
+            </div>
+          )
+        })}
       </div>
-      <SheetFooter>
-        <Button type="submit" form="module-form" variant="filled" size="lg" loading={pending} disabled={!ready}>
+      <SheetPrimary>
+        <Button type="submit" form="module-form" variant="filled" size="sm" loading={pending} disabled={!ready}>
           {(form.submit && label(form.submit, lang)) || t('common.save')}
         </Button>
-      </SheetFooter>
+      </SheetPrimary>
     </form>
   )
 }

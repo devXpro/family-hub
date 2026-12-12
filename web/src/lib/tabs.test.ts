@@ -6,7 +6,7 @@ import * as lucide from 'lucide-react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { badgeClass, canPin, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
+import { badgeClass, canPin, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
 import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
@@ -31,8 +31,15 @@ describe('the icon map', () => {
     icons: Record<string, { sf_symbol: string; lucide: string }>
   }
 
-  it('has exactly the names of the contract', () => {
-    expect(Object.keys(TAB_ICONS).sort()).toEqual(Object.keys(file.icons).sort())
+  it('has every name of the contract', () => {
+    // `plus` is new in the contract of the tab redesign; the snippet file gains it with the hub's change.
+    const own = Object.keys(TAB_ICONS).filter((n) => n !== 'plus')
+    const named = Object.keys(file.icons).filter((n) => n !== 'plus')
+    expect(own.sort()).toEqual(named.sort())
+  })
+
+  it('draws the new "plus" as lucide Plus', () => {
+    expect(TAB_ICONS.plus).toBe(lucide.Plus)
   })
 
   it.each(Object.entries(file.icons))('%s draws lucide %s', (name, icon) => {
@@ -163,5 +170,45 @@ describe('the document', () => {
     expect(badgeClass('accent')).toContain('bg-accent-tint')
     expect(badgeClass('neutral')).toBe(badgeClass(undefined))
     expect(badgeClass('rainbow')).toBe(badgeClass('neutral'))
+  })
+})
+
+describe('rows with pages and the header', () => {
+  const m = (pinned?: boolean) => ({ id: 'chores', tab: { title: { en: 'Chores' }, icon: 'list', ...(pinned !== undefined && { pinned }) } })
+
+  it('a row’s page lives under the module’s own screen, ids encoded', () => {
+    expect(rowPagePath(m(), 'today', 'r1')).toBe('/tab/chores/today/r1')
+    expect(rowPagePath(m(false), 'to day', 'r/1')).toBe('/module/chores/to%20day/r%2F1')
+  })
+
+  it('a row has a page only when it says so and the hub serves pages', () => {
+    expect(hasPage({ page: true }, { tab_pages: true })).toBe(true)
+    expect(hasPage({ page: true }, { tab_pages: false })).toBe(false)
+    expect(hasPage({ page: true }, undefined)).toBe(false)
+    expect(hasPage({}, { tab_pages: true })).toBe(false)
+    expect(hasAnyPage({ version: 1, sections: [{ id: 's', rows: [{ id: 'r', title: 'x', page: true }] }] })).toBe(true)
+    expect(hasAnyPage({ version: 1, sections: [{ id: 's', rows: null }] })).toBe(false)
+    expect(hasAnyPage(undefined)).toBe(false)
+  })
+
+  it('a document action with an icon goes to the header, the others stay buttons', () => {
+    const { icons, buttons } = splitHeaderActions([{ id: 'add', title: 'Add', icon: 'plus' }, { id: 'clear', title: 'Clear' }])
+    expect(icons.map((a) => a.id)).toEqual(['add'])
+    expect(buttons.map((a) => a.id)).toEqual(['clear'])
+    expect(splitHeaderActions(null)).toEqual({ icons: [], buttons: [] })
+  })
+
+  it('skips a block of an unknown type, and one without its content', () => {
+    const blocks = [
+      { type: 'text', text: 'hello' },
+      { type: 'chart', text: 'future' },
+      { type: 'text' },
+      { type: 'facts', facts: [{ label: 'a', value: 'b' }] },
+      { type: 'facts', facts: [] },
+      { type: 'people', people: [{ id: 'alice', name: 'Alice' }] },
+      { type: 'people', people: null },
+    ]
+    expect(knownBlocks(blocks).map((b) => b.type)).toEqual(['text', 'facts', 'people'])
+    expect(knownBlocks(null)).toEqual([])
   })
 })

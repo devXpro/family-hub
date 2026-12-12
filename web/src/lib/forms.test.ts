@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { deviceOnly, fieldKnown, formReady, formsPath, formVerdict, KNOWN_FIELD_TYPES, setupFieldKnown, toLocalInput, toRfc3339 } from './forms'
+import { deviceOnly, emojiTitleHeader, fieldKnown, fieldOptions, formReady, formsPath, formVerdict, idsOf, isOneEmoji, KNOWN_FIELD_TYPES, lastEmoji, setupFieldKnown, toggledIds, toLocalInput, toRfc3339 } from './forms'
 
 // The client rule of the contract (a field this app does not know is never drawn) and the date-time conversions of
 // the `datetime` field. The zone is the one of the machine in production, so these tests set it themselves.
@@ -11,8 +11,8 @@ afterEach(() => {
 })
 
 describe('fieldKnown, formReady', () => {
-  it('knows the four types, with the seal absent or "module"', () => {
-    expect(KNOWN_FIELD_TYPES).toEqual(['text', 'secret', 'sealed', 'datetime'])
+  it('knows the eight types, with the seal absent or "module"', () => {
+    expect(KNOWN_FIELD_TYPES).toEqual(['text', 'secret', 'sealed', 'datetime', 'textarea', 'emoji', 'choice', 'people'])
     for (const type of KNOWN_FIELD_TYPES) {
       expect(fieldKnown({ type }), type).toBe(true)
       expect(fieldKnown({ type, seal: 'module' }), type).toBe(true)
@@ -29,6 +29,7 @@ describe('fieldKnown, formReady', () => {
     expect(setupFieldKnown({ type: 'text' })).toBe(true)
     expect(setupFieldKnown({ type: 'sealed', seal: 'module' })).toBe(true)
     expect(setupFieldKnown({ type: 'datetime' })).toBe(false)
+    for (const type of ['textarea', 'emoji', 'choice', 'people']) expect(setupFieldKnown({ type }), type).toBe(false)
     expect(setupFieldKnown({ type: 'color' })).toBe(false)
   })
 
@@ -106,5 +107,49 @@ describe('datetime', () => {
 
   it('refuses what is not a local date-time (an empty or half-typed picker)', () => {
     for (const v of ['', '2026-12-12', '2026-12-12T09', '2026-13-40T09:00', 'soon', '2026-12-12T09:00+01:00']) expect(toRfc3339(v), v).toBeUndefined()
+  })
+})
+
+describe('the newer field types', () => {
+  it('a form with them is ready, and the web draws them', () => {
+    expect(formVerdict([{ type: 'emoji' }, { type: 'textarea' }, { type: 'choice' }, { type: 'people' }])).toBe('ready')
+  })
+
+  it('the options of a field are what the hub sent, none when it sent none', () => {
+    const options = [{ id: 'call', label: 'Call', emoji: '📞' }, { id: 'none', label: 'List only' }]
+    expect(fieldOptions({ options })).toEqual(options)
+    expect(fieldOptions({ options: null })).toEqual([])
+    expect(fieldOptions({})).toEqual([])
+  })
+
+  it('a people value is the ids in the options’ order, joined by a comma, no repeats', () => {
+    const options = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    expect(idsOf('')).toEqual([])
+    expect(idsOf('a,c')).toEqual(['a', 'c'])
+    expect(toggledIds('', options, 'c')).toBe('c')
+    expect(toggledIds('c', options, 'a')).toBe('a,c')
+    expect(toggledIds('a,c', options, 'b')).toBe('a,b,c')
+    expect(toggledIds('a,b,c', options, 'b')).toBe('a,c')
+    expect(toggledIds('a', options, 'a')).toBe('')
+  })
+
+  it('an emoji field keeps one emoji', () => {
+    expect(isOneEmoji('🎢')).toBe(true)
+    expect(isOneEmoji('👨‍👩‍👧')).toBe(true)
+    expect(isOneEmoji('🇵🇱')).toBe(true)
+    expect(isOneEmoji('')).toBe(false)
+    expect(isOneEmoji('a')).toBe(false)
+    expect(isOneEmoji('1')).toBe(false)
+    expect(isOneEmoji('🎢🎟️')).toBe(false)
+    expect(lastEmoji('🎢🎟️')).toBe('🎟️')
+    expect(lastEmoji('🎢abc')).toBe('🎢')
+    expect(lastEmoji('abc')).toBe('')
+  })
+
+  it('an emoji field and a text field at the start are the header', () => {
+    expect(emojiTitleHeader([{ type: 'emoji' }, { type: 'text' }, { type: 'textarea' }])).toBe(true)
+    expect(emojiTitleHeader([{ type: 'text' }, { type: 'emoji' }])).toBe(false)
+    expect(emojiTitleHeader([{ type: 'emoji' }, { type: 'textarea' }])).toBe(false)
+    expect(emojiTitleHeader([])).toBe(false)
   })
 })

@@ -1,0 +1,102 @@
+import { Check } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { cn } from '@devxpro/mcp-gatekeeper-ui'
+import { initialOf, orderedPeople, personColorVars } from '@/lib/people'
+import type { TabPerson } from '@/lib/tabs'
+
+// People of a row, a page or a form (docs/CONTRACT.md "Tabs"): a circle in the person's colour with their initial,
+// chips of a circle and a name, and the stacked circles with a count for three and more. Every name is a React text
+// node; a person's colour comes from their id only (lib/people.ts), so it is the same everywhere.
+
+/** PersonCircle is the person's colour circle with the white initial; `size` is its diameter in px. */
+export function PersonCircle({ person, size = 20, dimmed, ring, className }: { person: Pick<TabPerson, 'id' | 'name' | 'initial'>; size?: number; dimmed?: boolean; ring?: boolean; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      data-person-circle={person.id}
+      style={{ ...personColorVars(person.id), width: size, height: size, fontSize: Math.round(size * 0.55) }}
+      className={cn(
+        'inline-grid shrink-0 place-items-center rounded-full bg-[var(--person-light)] leading-none font-bold text-white dark:bg-[var(--person-dark)]',
+        dimmed && 'opacity-45',
+        ring && 'ring-2 ring-surface-1',
+        className,
+      )}
+    >
+      {initialOf(person)}
+    </span>
+  )
+}
+
+/** PeopleChips is the trailing people of a list row: 1 or 2 named chips, 3 and more stacked circles and a count. */
+export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
+  const { t } = useTranslation()
+  const list = orderedPeople(people)
+  if (list.length === 0) return null
+  if (list.length <= 2) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5" data-testid="people-chips">
+        {list.map((p) => (
+          <span key={p.id} className="inline-flex items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label">
+            <PersonCircle person={p} />
+            {p.name}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label"
+      data-testid="people-chips"
+      title={list.map((p) => p.name).join(', ')}
+    >
+      <span className="inline-flex">
+        {list.slice(0, 4).map((p, i) => (
+          <PersonCircle key={p.id} person={p} ring className={i > 0 ? '-ms-[5px]' : undefined} />
+        ))}
+      </span>
+      {t('tabpage.people_count', { count: list.length })}
+    </span>
+  )
+}
+
+/** PeopleBlock is a page's "people" card: larger chips (28 px circles). */
+export function PeopleBlock({ people }: { people: readonly TabPerson[] }) {
+  return (
+    <div className="flex flex-wrap gap-2 p-3 px-4">
+      {orderedPeople(people).map((p) => (
+        <span key={p.id} className="inline-flex items-center gap-2 rounded-full bg-surface-2 py-1 ps-1 pe-3 text-[15px] leading-5 font-medium text-label ring-1 ring-separator">
+          <PersonCircle person={p} size={28} />
+          {p.name}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** PersonToggle is a person of a form's `people` field: a chip that is tinted and checked while selected. */
+export function PersonToggle({
+  person,
+  selected,
+  onToggle,
+}: {
+  person: Pick<TabPerson, 'id' | 'name' | 'initial'>
+  selected: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex min-h-[34px] items-center gap-[7px] rounded-full border-[1.5px] py-1 ps-1 pe-3 text-[15px] leading-5 font-medium outline-offset-2',
+        selected ? 'border-transparent bg-accent-tint text-label' : 'border-surface-3 text-label-2',
+      )}
+    >
+      <PersonCircle person={person} size={26} dimmed={!selected} />
+      {person.name}
+      {selected && <Check aria-hidden className="-ms-0.5 size-3.5 text-accent-text" strokeWidth={3.5} />}
+    </button>
+  )
+}
