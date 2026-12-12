@@ -246,10 +246,9 @@ private struct BlockCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title = block.title {
                 Text(verbatim: title)
-                    .font(.footnote.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                    .padding(.horizontal, 36)
+                    .padding(.horizontal, 32)
                     .padding(.top, 20)
                     .padding(.bottom, 7)
                     .accessibilityAddTraits(.isHeader)
