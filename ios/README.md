@@ -50,10 +50,17 @@ Services, in the account's module order (`ActiveHub.moduleTabs`, read with the a
 tab (`AppModel.landsOnLeftmost`: at launch and when a hub is switched to, once its tabs are known; any selection drops
 the rule); a tab whose module goes away disappears, and a selected one gives way to the leftmost. `AppModel.openModule(id)`
 selects a module's tab, else asks Services to push its card (`opensService`). The screen is a native inset grouped list
-(`ModuleTabRoot`): read on show, on pull, when the app returns and every `refresh_after` seconds while visible; swipe
-actions (destructive on the trailing edge) and a context menu; `confirm` first; a refusal (422) shows the module's own
-sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
-`-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab.
+(`ModuleTabRoot`): read on show, on pull, when the app returns (at once, whatever the last read's age) and every
+`refresh_after` seconds while visible; and again right after a confirmation sheet closes, approved or denied
+(`ConfirmCenter.closedCount`), and right after one of the screen's forms closes, sent or not: at once, about 1.5 s
+and about 4 s later (`ModuleTabModel.readAfterEvent`: the module may learn the decision a moment later; only while the
+screen is shown, cancelled when it goes away, superseded by any newer forced read such as a pull). A read asked for
+while another runs is not lost: it runs once more when that one ends. A row's actions are in plain sight (`RowActionsControl`):
+one action is a small bordered button with its title, two or more are one "…" menu (VoiceOver: "More actions", then the
+row's title) with all of them; swipe actions (destructive on the trailing edge) and a context menu stay as they were; `confirm` first; a
+refusal (422) shows the module's own sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
+`-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab (its message `m1` has
+two actions, `m2` three, and `m1` one once read: `RowActionsUITests`).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
 an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens

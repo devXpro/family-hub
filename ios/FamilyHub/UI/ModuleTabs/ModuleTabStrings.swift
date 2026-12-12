@@ -52,6 +52,11 @@ extension L.Tabs {
               comment: "VoiceOver hint of a row of a module's tab that opens a website. Short.")
     }
 
+    static var rowMore: LocalizedStringResource {
+        .init("ios.tabs.row.more", defaultValue: "More actions", table: "ModuleTabs",
+              comment: "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has two or more actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.")
+    }
+
     static var formDatetimeChoose: LocalizedStringResource {
         .init("ios.tabs.form.datetime.choose", defaultValue: "Choose date and time", table: "ModuleTabs",
               comment: "Button in a module's form for a date-and-time field that is still empty: it shows a date and time picker. Short.")

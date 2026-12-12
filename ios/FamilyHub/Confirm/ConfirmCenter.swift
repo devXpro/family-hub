@@ -10,6 +10,9 @@ import Observation
 final class ConfirmCenter {
     /// The confirmation sheet, when one is open (`RootView` presents it).
     var sheet: ConfirmSheetModel?
+    /// How many sheets have been closed (approved, denied or dismissed): the module screens read their documents
+    /// again when it grows, as the module may have learned the decision by then.
+    private(set) var closedCount = 0
     /// The active hub's open confirmations for this person, newest first (the banner).
     private(set) var pending: [PendingConfirm] = []
     /// The hub `pending` is of.
@@ -76,6 +79,7 @@ final class ConfirmCenter {
 
     /// Closes the sheet.
     func close() {
+        if sheet != nil { closedCount += 1 }
         sheet?.dismissed()
         sheet = nil
     }
