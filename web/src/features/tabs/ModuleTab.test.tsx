@@ -372,3 +372,48 @@ describe('the document’s own actions and the forms they open', () => {
     expect(calls(fetch).filter((c) => c.startsWith('POST'))).toHaveLength(1)
   })
 })
+
+describe('rows with pages and the icon actions of the header', () => {
+  const paged = (): TabDocument =>
+    doc({
+      actions: [
+        { id: 'add', title: 'Add', icon: 'plus', form: 'new_task' },
+        { id: 'clear', title: 'Clear done' },
+      ],
+      sections: [{ id: 'today', title: 'Today', rows: [{ id: 'r1', title: 'Paged row', page: true, people: [{ id: 'alice', name: 'Alice' }] }, { id: 'r2', title: 'Plain row' }] }],
+    })
+  const answer = (pages: boolean) => (url: string) => (url === '/.well-known/family-hub' ? json({ tab_pages: pages }) : json(paged()))
+
+  it('draws a document action with an icon as a round button in the header, named by its title, and the others as before', async () => {
+    page(answer(true))
+    const add = await screen.findByRole('button', { name: 'Add' })
+    expect(add.className).toContain('rounded-full')
+    expect(add.querySelector('svg')).not.toBeNull()
+    expect(add.textContent).toBe('')
+    expect(screen.getByRole('button', { name: 'Clear done' }).textContent).toBe('Clear done')
+  })
+
+  it('links a row with a page to it, under the module’s own screen', async () => {
+    page(answer(true))
+    expect(await screen.findByRole('link', { name: /Paged row/ })).toHaveAttribute('href', '/tab/chores/today/r1')
+    expect(screen.queryByRole('link', { name: /Plain row/ })).toBeNull()
+  })
+
+  it('links to /module/ under a module that is not in the tab bar', async () => {
+    page(answer(true), { at: '/module/chores', pinned: false })
+    expect(await screen.findByRole('link', { name: /Paged row/ })).toHaveAttribute('href', '/module/chores/today/r1')
+  })
+
+  it('draws no link when the hub’s discovery does not say it serves pages', async () => {
+    page(answer(false))
+    await screen.findByText('Paged row')
+    expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
+  })
+
+  it('asks discovery only for a list that has a row with a page', async () => {
+    const fetch = page(() => json(doc()))
+    await screen.findByText('Dishes')
+    expect(fetch.mock.calls.map(([u]) => String(u))).not.toContain('/.well-known/family-hub')
+  })
+})
+

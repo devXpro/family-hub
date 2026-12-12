@@ -7,19 +7,20 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import type { TabDocument } from '@/lib/tabs'
-import { TabView } from './TabView'
+import type { TabPerson } from '@/lib/tabs'
+import { TabView, type TabViewProps } from './TabView'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
   await i18n.changeLanguage('en')
 })
 
-function view(doc: TabDocument) {
+function view(doc: TabDocument, pageTo?: TabViewProps['pageTo']) {
   const onOpenUrl = vi.fn()
   const onActions = vi.fn()
   const { container } = render(
     <MemoryRouter>
-      <TabView doc={doc} onOpenUrl={onOpenUrl} onActions={onActions} />
+      <TabView doc={doc} onOpenUrl={onOpenUrl} onActions={onActions} pageTo={pageTo} />
     </MemoryRouter>,
   )
   return { container, onOpenUrl, onActions }
@@ -140,5 +141,112 @@ describe('the document renderer', () => {
     view({ version: 1, sections: null })
     expect(screen.getByRole('heading', { name: 'Nothing here yet' })).toBeInTheDocument()
     expect(screen.getByText('When the service has something to show, it will appear here.')).toBeInTheDocument()
+  })
+})
+
+const ALICE: TabPerson = { id: 'alice', name: 'Alice', me: true }
+const BELLA: TabPerson = { id: 'bella', name: 'Bella' }
+const CARLOS: TabPerson = { id: 'carlos', name: 'Carlos' }
+const DANA: TabPerson = { id: 'dana', name: 'Dana' }
+
+describe('the A3 row', () => {
+  it('draws the title, then the meta line: detail, subtitle after a dot, badge, people', () => {
+    view({
+      version: 1,
+      sections: [{ id: 's', rows: [{ id: 'r', emoji: '🔧', title: 'Check the reply', detail: '09:00', subtitle: 'Mon, 14 Dec', badge: { text: 'snoozed', tone: 'warning' }, people: [ALICE] }] }],
+    })
+    const row = screen.getByText('Check the reply').closest('.fh-row') as HTMLElement
+    expect(row.textContent).toBe('🔧Check the reply09:00· Mon, 14 Decsnoozed' + 'AAlice')
+    expect(within(row).getByText('09:00').className).toContain('font-semibold')
+    expect(within(row).getByText('snoozed').className).toContain('rounded-md')
+  })
+
+  it('clamps a long title to two lines', () => {
+    view({ version: 1, sections: [{ id: 's', rows: [{ id: 'r', title: 'A very long title '.repeat(20) }] }] })
+    expect(screen.getByText(/A very long title/).className).toContain('line-clamp-2')
+  })
+
+  it('shows the emoji column when any row of the section has an emoji, so titles line up', () => {
+    const { container } = view({
+      version: 1,
+      sections: [
+        { id: 'a', title: 'With', rows: [{ id: 'r1', emoji: '🍽️', title: 'One' }, { id: 'r2', title: 'Two' }] },
+        { id: 'b', title: 'Without', rows: [{ id: 'r3', title: 'Three' }] },
+      ],
+    })
+    const rows = container.querySelectorAll<HTMLElement>('.fh-row')
+    expect(rows[0].className).toContain('--row-inset:56px')
+    expect(rows[1].className).toContain('--row-inset:56px')
+    expect(rows[1].querySelector('.w-7')).not.toBeNull()
+    expect(rows[2].className).toContain('--row-inset:16px')
+    expect(rows[2].querySelector('.w-7')).toBeNull()
+  })
+
+  it('draws one or two people as named chips with their colour, three and more as stacked circles and a count', () => {
+    const { container } = view({
+      version: 1,
+      sections: [
+        {
+          id: 's',
+          rows: [
+            { id: 'one', title: 'One', people: [ALICE] },
+            { id: 'two', title: 'Two', people: [BELLA, ALICE] },
+            { id: 'many', title: 'Many', people: [ALICE, BELLA, CARLOS, DANA] },
+          ],
+        },
+      ],
+    })
+    const [one, two, many] = Array.from(container.querySelectorAll<HTMLElement>('.fh-row'))
+    expect(within(one).getByText('Alice')).toBeInTheDocument()
+    // The viewer comes first.
+    expect(Array.from(two.querySelectorAll('[data-person-circle]')).map((c) => c.getAttribute('data-person-circle'))).toEqual(['alice', 'bella'])
+    expect(within(two).getByText('Bella')).toBeInTheDocument()
+    expect(many.querySelectorAll('[data-person-circle]')).toHaveLength(4)
+    expect(within(many).getByText('4 people')).toBeInTheDocument()
+    expect(within(many).queryByText('Alice')).toBeNull()
+    // alice → palette index 7 (brown), bella → 3 (pink): the circle carries both themes' colours.
+    const alice = one.querySelector<HTMLElement>('[data-person-circle="alice"]')
+    expect(alice?.style.getPropertyValue('--person-light')).toBe('#A2845E')
+    expect(alice?.style.getPropertyValue('--person-dark')).toBe('#AC8E68')
+    expect(alice?.textContent).toBe('A')
+  })
+
+  it('a row with a page is a link to it, with no "…" even when it has actions', async () => {
+    const { onActions } = view(
+      { version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Paged', page: true, actions: [{ id: 'a', title: 'Done' }] }] }] },
+      (section, row) => `/tab/chores/${section}/${row.id}`,
+    )
+    expect(screen.getByRole('link', { name: /Paged/ })).toHaveAttribute('href', '/tab/chores/sec/r')
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(onActions).not.toHaveBeenCalled()
+  })
+
+  it('a row with a page and a URL opens the page, not the link', () => {
+    view({ version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Both', page: true, url: 'https://example.com/x' }] }] }, () => '/p')
+    expect(screen.getByRole('link', { name: /Both/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('without a page route a row that claims a page is a plain row', () => {
+    view({ version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Paged', page: true }] }] })
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('opens the actions with the context menu (long press) of a row, with a page or not', async () => {
+    const user = userEvent.setup()
+    const { onActions } = view(
+      { version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Paged', page: true, actions: [{ id: 'a', title: 'Done' }] }, { id: 'n', title: 'Nothing' }] }] },
+      () => '/p',
+    )
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('Nothing') })
+    expect(onActions).not.toHaveBeenCalled()
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('Paged') })
+    expect(onActions).toHaveBeenCalledWith('sec', expect.objectContaining({ id: 'r' }))
+  })
+
+  it('the quiet "…" is there for a row with actions and no page', () => {
+    view({ version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Milk', actions: [{ id: 'a', title: 'Done' }] }] }] })
+    expect(screen.getByRole('button', { name: 'Actions for Milk' }).className).toContain('text-label-3')
   })
 })

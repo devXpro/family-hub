@@ -5,6 +5,7 @@ import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
 import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
+import type { MPages } from './pages'
 
 export const SCENARIOS = [
   'default',
@@ -25,6 +26,7 @@ export const SCENARIOS = [
   'tabs-unpinned',
   'tabs-old-hub',
   'tabs-forms',
+  'tabs-pages',
   'confirms',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
@@ -193,6 +195,8 @@ export interface MChores {
   fail?: number
   /** the scenario "tabs-forms": the module also has forms (see chores.ts); what was added, renamed, and the key trap */
   forms?: MChoreForms
+  /** the scenario "tabs-pages": the module of the tab redesign (people on rows, row pages, the newer form fields; see pages.ts) */
+  pages?: MPages
 }
 
 /** MConfirm is a confirmation of the mock hub: what the module asked, whose it is, and how it was decided (if it was). */
@@ -637,6 +641,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     case 'tabs-unpinned':
     case 'tabs-old-hub':
     case 'tabs-forms':
+    case 'tabs-pages':
     case 'confirms': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
@@ -652,7 +657,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.allowlist.push('github.com/example/chores-module@main')
       s.switches.push({ account: 'acc_family', module: 'chores', enabled: true, set: {}, healthy: true })
       s.modules = s.modules.map((m) => (m.id === 'photos' ? { ...m, manifest: { ...PHOTOS, notify: ['alert'] } } : m))
-      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }) }
+      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }), ...(scenario === 'tabs-pages' && { pages: { done: [], gone: [], snoozed: [], edits: {}, added: [], seq: 0 } }) }
       s.notify = {
         push: true,
         devices: [

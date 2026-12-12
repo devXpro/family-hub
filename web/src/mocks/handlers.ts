@@ -10,6 +10,7 @@ import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvi
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
+import { pagesCheck, pagesPage } from './pages'
 
 // ---------------------------------------------------------------- state
 
@@ -498,6 +499,9 @@ function plan(repo: string, ref: string): PlanResponse {
 // ---------------------------------------------------------------- handlers
 
 export const handlers = [
+  // ------------------------------------------------ discovery (the part the module tabs read)
+  http.get('/.well-known/family-hub', () => HttpResponse.json({ tab_pages: !!db.chores?.pages, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [] })),
+
   // ------------------------------------------------ auth
   http.get('/api/me', async () => {
     await delay(ms(150))
@@ -927,6 +931,21 @@ export const handlers = [
     return HttpResponse.json(choresDocument(db.chores, new URL(request.url).searchParams.get('lang') ?? 'en'))
   }),
 
+  // A row's own page (docs/CONTRACT.md "Tabs"): 404 `gone` when the module no longer has the row.
+  http.get('/api/account/modules/:id/tab/page', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id !== 'chores' || !db.chores?.pages) return fail(404, 'not_found', 'no such page')
+    const q = new URL(request.url).searchParams
+    const page = pagesPage(db.chores.pages, q.get('lang') ?? 'en', q.get('row') ?? '')
+    return page ? HttpResponse.json(page) : fail(404, 'gone', 'that is gone')
+  }),
+
   http.post('/api/account/modules/:id/tab/action', async ({ request, params }) => {
     await delay(ms(200))
     const g = guard(request)
@@ -973,7 +992,7 @@ export const handlers = [
     const opener = { section: b.section ?? '', row: b.row ?? '', action: b.action ?? '' }
     const form = String(params.form)
     const def = m.id === 'chores' && db.chores && choresForm(db.chores, lang, form, opener)
-    if (!def || !db.chores?.forms) return fail(404, 'not_found', 'no such form')
+    if (!def || !(db.chores?.forms || db.chores?.pages)) return fail(404, 'not_found', 'no such form')
     // The hub's own checks: the form's keys only, 4 KiB at most, and a sealed field takes "" or a sealed value, never a plaintext.
     const values = b.values ?? {}
     // The hub takes no value of a field sealed to the device from the web: its key never travels in `values`, and there is no bundle.
@@ -988,7 +1007,10 @@ export const handlers = [
     if (!Object.keys(values).every((k) => keys.includes(k))) return fail(400, 'invalid', 'check what you entered')
     // The module replaces its key once when the title is "expire": a value sealed to the old key is key_expired.
     const sealedField = def.fields?.find((f) => f.type === 'sealed')
-    if (values.title?.trim() === 'expire' && !db.chores.forms.expired) {
+    // The newer field types: the hub's own checks (textarea length, one emoji, offered options, the order of people).
+    const bad = pagesCheck(def, values)
+    if (bad) return fail(400, 'invalid', bad)
+    if (values.title?.trim() === 'expire' && db.chores.forms && !db.chores.forms.expired) {
       db.chores.forms.expired = true
       rotateKey()
       save()

@@ -25,8 +25,8 @@ import { useTranslation } from 'react-i18next'
 import { Navigate, useParams } from 'react-router'
 import { PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
-import { qk, useModuleTab } from '@/lib/queries'
-import { hasTab, hostOf, isPinned, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
+import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
+import { hasAnyPage, hasPage, hasTab, hostOf, isPinned, rowPagePath, splitHeaderActions, tabIcon, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { TabView } from './TabView'
@@ -65,8 +65,11 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
   const lang = useLang()
   const qc = useQueryClient()
   const account = useAccount<FHAccount>()
-  const tab = account.data?.modules?.find((m) => m.id === id)?.tab
+  const mod = account.data?.modules?.find((m) => m.id === id)
+  const tab = mod?.tab
   const doc = useModuleTab(id, lang)
+  // Only a list with a row that has a page needs to know whether this hub serves pages.
+  const discovery = useTabDiscovery(hasAnyPage(doc.data)).data
   const showSkeleton = useDelayed(doc.isPending)
   const [menu, setMenu] = useState<{ section: string; row: TabRow }>()
   const [asking, setAsking] = useState<Pick>()
@@ -74,6 +77,9 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<OpenForm>()
   const label = tab ? tabLabel(tab, lang) : ''
+  // A row with a page links to it, under this module's own screen (its tab, or "/module" without one).
+  const pageTo = (section: string, row: TabRow) => (hasPage(row, discovery) ? rowPagePath(mod ?? { id }, section, row.id) : undefined)
+  const { icons, buttons } = splitHeaderActions(doc.data?.actions)
   const key = [...qk.tab(id), lang]
   // The screen without a tab hangs under "Services", where its card is.
   const back = screen ? { to: '/connect', label: t('tab.connect') } : undefined
@@ -140,11 +146,34 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
 
   return (
     <Page title={doc.data?.title || label} back={back} largeTitle={false}>
-      {(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}
-      {/* The document's own buttons (at most 2), after the title: posted with an empty section and row, or a form. */}
-      {(doc.data?.actions ?? []).length > 0 && (
+      {/* The large title, with the document's icon actions as round buttons at its end (the label is the action's title). */}
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">{(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}</div>
+        {icons.length > 0 && (
+          <div className="flex shrink-0 gap-2 pt-1 lg:pt-5">
+            {icons.map((a) => {
+              const Icon = tabIcon(a.icon)
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-label={a.title}
+                  title={a.title}
+                  disabled={busy}
+                  onClick={() => choose({ section: '', row: '', action: a })}
+                  className="inline-grid size-[38px] place-items-center rounded-full bg-surface-2 text-accent-text hover:opacity-80 disabled:opacity-40"
+                >
+                  <Icon aria-hidden className="size-[22px]" strokeWidth={2.2} />
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      {/* The document's own buttons without an icon (at most 2 in all), after the title: posted with an empty section and row, or a form. */}
+      {buttons.length > 0 && (
         <div className="-mt-2 mb-5 flex flex-wrap gap-2">
-          {(doc.data?.actions ?? []).map((a) => (
+          {buttons.map((a) => (
             <Button
               key={a.id}
               variant={a.style === 'destructive' ? 'destructive' : 'tinted'}
@@ -162,7 +191,7 @@ function ModuleTab({ id, screen = false }: { id: string; screen?: boolean }) {
         showSkeleton && <SkeletonRows rows={4} subtitle={false} icon={false} />
       ) : (
         <div aria-busy={busy}>
-          <TabView doc={doc.data} onOpenUrl={setOpening} onActions={(section, row) => setMenu({ section, row })} />
+          <TabView doc={doc.data} onOpenUrl={setOpening} onActions={(section, row) => setMenu({ section, row })} pageTo={pageTo} />
         </div>
       )}
 
