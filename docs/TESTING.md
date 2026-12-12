@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -224,6 +224,24 @@ time-sensitive alert, the phone fetches the item with its capability, opens the 
 receiver's key and answers with a signed approval; the module's own `confirm.VerifyAnswer` passes and the receiver opens
 the envelope; the hub's database then holds neither the envelope nor the bundle. A `requires: any` confirmation is
 approved by the app's session within its sign-in's step-up (`via: passkey`). No secret reaches a log line.
+
+`TestEndToEndModuleAccess` walks the per-person module access through every door of the real hub. Alice (the owner), Bob
+and Carol sign up with virtual passkeys, each connects an assistant to hello (DCR, PKCE, consent) and pins its tab; Dana
+is a fourth member. ring, a fixture served in the test process with a fake push relay, is the module of the
+notifications. The default (the whole family) lets all three in; the owner without a fresh passkey gets `403
+step_up_required` and a member `403 forbidden`; after a step-up, picking Bob alone answers the stored list (the owner's id
+dropped, duplicates gone) and the family log holds `module.access` with counts only. Then Carol is out: her access token
+is `401` (revoked with her connection), her refresh token is `invalid_grant`, a new connector stops at the consent (`403`),
+and her account, icons, pins, tab, action, form, status, setup and notification switches answer as for a module that does
+not exist (`404 not_found`), while Bob and Alice keep their tokens and pins. A call that rang Carol's phone reads as
+`missed`, cannot be answered and ends `refused`/`no_access` (the module hears it); an item the module leaves for her
+afterwards ends the same and sends nothing, while Bob's passes the check. Putting her back shows the module again (her
+pin gone, her old tokens still dead), a new consent connects a new assistant, and the module was never asked to forget
+her; removing Dana takes her id off the list and the hub asks the module to forget her alone. A call that rings once the
+owner has reopened the module to the whole family stays ringing and answerable after a family-wide switch-off, as it did
+before access existed. No token, code, capability
+or secret reaches a log line. A confirmation of a person left out (404, `refused`/`no_access`) is covered by the notify
+package's tests, not here.
 
 `TestEndToEndDeviceForms` sends a form whose password is sealed to the device through the real hub, to a fixture
 module served in the test process. Bob signs up in the app (Alice, in the browser, invited him) and registers his
