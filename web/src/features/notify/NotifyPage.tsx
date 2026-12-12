@@ -27,6 +27,7 @@ import {
   declaredKinds,
   devicesOf,
   isOn,
+  rings,
   setRing,
   setSwitch,
   switchedModules,
@@ -175,11 +176,13 @@ function DeviceCard({ device: d }: { device: NotifyDevice }) {
   return (
     <>
       <Section header={d.name} id={`notify-device-${d.id}`} footer={`${seen} · ${added}`}>
-        <SwitchRow
-          title={t('notify.ring')}
-          checked={d.ring}
-          onChange={(on) => void ring(on)}
-        />
+        {rings(d) && (
+          <SwitchRow
+            title={t('notify.ring')}
+            checked={d.ring}
+            onChange={(on) => void ring(on)}
+          />
+        )}
         {d.keys && (
           <>
             <Row title={t('notify.device.keys.sign')} subtitle={<Fingerprint value={d.keys.sign} />} />
