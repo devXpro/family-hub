@@ -164,6 +164,9 @@ public protocol HubAPI: Sendable {
     /// document, the toast, a refusal) in `language`. A refusal of the module is `actionRefused` (422), with its
     /// sentence for the person in `HubError.refusal`.
     func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
+    /// `GET /api/account/modules/{id}/tab/page?lang=&section=&row=`: a row's own page (rows with `page`; hubs whose
+    /// discovery says `tab_pages`). A row that is gone for the person is 404 (`HubError.isGone`).
+    func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage
 
     // MARK: Forms (docs/CONTRACT.md, "Forms"; DESIGN.md §8.9)
 
@@ -269,6 +272,9 @@ extension HubAPI {
     public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("tabAction")
+    }
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        throw HubError.notImplemented("tabPage")
     }
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
         -> ModuleForm {

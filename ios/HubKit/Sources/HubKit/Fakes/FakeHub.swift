@@ -41,12 +41,16 @@ public actor FakeHub: HubAPI {
         /// The hub takes device keys and sends confirmations (with `push`): discovery says `confirm`. Off, it is an
         /// older hub that ignores `keys`.
         public var confirm = false
+        /// The hub serves rows' own pages and validates the new form field types (hub 1.13): discovery says
+        /// `tab_pages` and `form_fields`. Off, it is an older hub.
+        public var tabPages = true
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
-                    tabPins: TabPinMode = .startsOn, confirm: Bool = false) {
+                    tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true) {
+            self.tabPages = tabPages
             self.tabPins = tabPins
             self.confirm = confirm
             self.pushOff = pushOff
@@ -221,7 +225,10 @@ public actor FakeHub: HubAPI {
                                            push: !conditions.pushOff,
                                            watchAlerts: !conditions.pushOff && conditions.watchAlerts,
                                            tabPins: conditions.tabPins != .unsupported,
-                                           confirm: !conditions.pushOff && conditions.confirm))
+                                           confirm: !conditions.pushOff && conditions.confirm,
+                                           tabPages: conditions.tabPages,
+                                           formFields: conditions.tabPages ? ["textarea", "emoji", "choice", "people"]
+                                                                           : []))
     }
 
     public func currentSession() -> StoredSession? {

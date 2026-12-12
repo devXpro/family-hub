@@ -80,6 +80,23 @@ final class ModuleFormModel: Identifiable {
 
     var fields: [FormField] { form?.fields ?? [] }
 
+    /// The options of a `choice` or `people` field for this opening.
+    func options(_ field: FormField) -> [FormOption] { form?.options(for: field) ?? [] }
+
+    /// Toggles one person of a `people` field: the value is the chosen ids joined by ",", in the options' order.
+    func toggle(_ id: String, in field: FormField) {
+        var chosen = Set((values[field.key] ?? "").split(separator: ",").map(String.init))
+        if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) }
+        values[field.key] = options(field).map(\.id).filter(chosen.contains).joined(separator: ",")
+    }
+
+    /// The form starts with an `emoji` field followed by a `text` field: the apps draw the emoji tile and that field
+    /// side by side at the top.
+    var headerFields: (emoji: FormField, title: FormField)? {
+        guard fields.count >= 2, fields[0].type == .emoji, fields[1].type == .text else { return nil }
+        return (fields[0], fields[1])
+    }
+
     /// Every field is one the app draws (`FieldRule`): otherwise "Update the app", and nothing is sent.
     var isDrawable: Bool { form?.isDrawable ?? true }
 
@@ -191,6 +208,16 @@ final class ModuleFormModel: Identifiable {
                     switch f.type {
                     case .text: values[f.key] = f.pinsReceiver ? "" : f.value ?? ""
                     case .datetime: values[f.key] = f.value.flatMap { FormDatetime.parse($0) != nil ? $0 : nil } ?? ""
+                    case .textarea, .emoji: values[f.key] = f.value ?? ""
+                    case .choice:
+                        // A prefill must name an offered option.
+                        let offered = fresh.options(for: f).map(\.id)
+                        values[f.key] = f.value.flatMap { offered.contains($0) ? $0 : nil } ?? ""
+                    case .people:
+                        // The offered people the prefill names, in the options' order.
+                        let named = Set((f.value ?? "").split(separator: ",").map(String.init))
+                        values[f.key] = fresh.options(for: f).map(\.id).filter(named.contains)
+                            .joined(separator: ",")
                     default: break
                     }
                 }

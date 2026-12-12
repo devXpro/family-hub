@@ -104,16 +104,23 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     /// The hub takes device keys and sends confirmations (docs/PUSH.md, "Device keys", "Confirmations"). A missing
     /// key is false: an older hub silently ignores `keys`, so the app sends them only when this says so.
     public var confirm: Bool
+    /// The hub serves rows' own pages (`GET …/tab/page`): rows with `page` open one. A missing key is false.
+    public var tabPages: Bool
+    /// The form field types this hub validates (`textarea`, `emoji`, `choice`, `people`); empty from an older hub.
+    public var formFields: [String]
 
     enum CodingKeys: String, CodingKey {
         case name, version, gatekeeper, app, push, confirm
+        case tabPages = "tab_pages"
+        case formFields = "form_fields"
         case apiLevel = "api_level"
         case watchAlerts = "watch_alerts"
         case tabPins = "tab_pins"
     }
 
     public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
-                push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false, confirm: Bool = false) {
+                push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false, confirm: Bool = false,
+                tabPages: Bool = false, formFields: [String] = []) {
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
@@ -123,6 +130,8 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         self.watchAlerts = watchAlerts
         self.tabPins = tabPins
         self.confirm = confirm
+        self.tabPages = tabPages
+        self.formFields = formFields
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +145,8 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         watchAlerts = try c.decodeIfPresent(Bool.self, forKey: .watchAlerts) ?? false
         tabPins = try c.decodeIfPresent(Bool.self, forKey: .tabPins) ?? false
         confirm = try c.decodeIfPresent(Bool.self, forKey: .confirm) ?? false
+        tabPages = try c.decodeIfPresent(Bool.self, forKey: .tabPages) ?? false
+        formFields = (try? c.decodeIfPresent([String].self, forKey: .formFields)) ?? []
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.

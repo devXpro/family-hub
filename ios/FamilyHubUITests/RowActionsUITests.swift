@@ -1,9 +1,9 @@
 import HubKit
 import XCTest
 
-/// A row's actions in plain sight, on FakeHub's school tab (the "Diary" tab): the message `m1` has two actions (a "…"
-/// menu), `m2` has three (a menu, and a link on the row itself); once `m1` is read it has one (a small button). The
-/// question of a destructive action stays as it is, and the swipe still works. Screenshots go to `$FH_SHOTS_DIR` when
+/// A row's actions in plain sight, on FakeHub's school tab (the "Diary" tab): a row with actions and no page keeps a
+/// quiet "…" menu: the message `m1` has two actions, `m2` three (and a link on the row itself); once `m1` is read it has
+/// one, still in the menu. The question of a destructive action stays as it is, and the swipe still works. Screenshots go to `$FH_SHOTS_DIR` when
 /// the runner has it: `TEST_RUNNER_FH_SHOTS_DIR=<dir> xcodebuild test …`.
 @MainActor
 final class RowActionsUITests: XCTestCase {
@@ -35,7 +35,7 @@ final class RowActionsUITests: XCTestCase {
 
     // MARK: A menu, then a button
 
-    func testAMenuForSeveralActionsAndAButtonForOne() async throws {
+    func testAQuietMenuForEveryRowWithActions() async throws {
         let words = try await Self.words()
         let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-appearance", "light"])
         try openMessages(app)
@@ -45,7 +45,6 @@ final class RowActionsUITests: XCTestCase {
         XCTAssertTrue(menu1.waitForExistence(timeout: 10), "two actions: a menu button, no swipe needed")
         XCTAssertTrue(menu2.exists, "three actions: a menu button")
         XCTAssertEqual(menu1.label, "More actions")
-        XCTAssertFalse(app.buttons["rowAction.messages.m1.delete"].exists, "two actions are not two buttons")
         XCTAssertEqual(UITestLaunch.received(log), [], "looking sends nothing")
         shoot(app, "A5b-light-menus")
 
@@ -58,19 +57,18 @@ final class RowActionsUITests: XCTestCase {
         dismissMenu(app)
         XCTAssertEqual(UITestLaunch.received(log), [], "closing the menu sends nothing")
 
-        // "Read" is sent at once; m1 then has one action left: a button with its title.
+        // "Read" is sent at once; m1 then has one action left, still in its menu.
         menu1.tap()
         try UITestLaunch.tapButton(app, words.read)
         XCTAssertTrue(UITestLaunch.waitFor(log, ["messages:m1:read"]))
-        let button = app.buttons["rowAction.messages.m1.delete"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "one action: a button")
-        XCTAssertEqual(button.label, words.delete)
-        XCTAssertFalse(menu1.exists, "no menu any more")
         UITestLaunch.pause(1)
+        XCTAssertTrue(menu1.waitForExistence(timeout: 5), "one action: still the menu")
+        XCTAssertFalse(app.buttons["rowAction.messages.m1.delete"].exists, "never a visible button")
         shoot(app, "A5b-light-one-and-three")
 
         // Its question comes first, as with the swipe; the yes sends one action.
-        button.tap()
+        menu1.tap()
+        try UITestLaunch.tapButton(app, words.delete)
         let question = app.staticTexts[words.question]
         XCTAssertTrue(question.waitForExistence(timeout: 3), "the question shows")
         UITestLaunch.pause(1)
@@ -78,13 +76,14 @@ final class RowActionsUITests: XCTestCase {
         XCTAssertEqual(UITestLaunch.received(log), ["messages:m1:read"], "nothing is sent before the yes")
         try UITestLaunch.tapButton(app, UITestLaunch.cancel)
         XCTAssertTrue(question.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(button.exists, "Cancel keeps the row and its button")
+        XCTAssertTrue(menu1.exists, "Cancel keeps the row and its menu")
 
-        button.tap()
+        menu1.tap()
+        try UITestLaunch.tapButton(app, words.delete)
         XCTAssertTrue(question.waitForExistence(timeout: 3))
         try UITestLaunch.tapButton(app, words.delete)
         XCTAssertTrue(UITestLaunch.waitFor(log, ["messages:m1:read", "messages:m1:delete"]))
-        XCTAssertTrue(button.waitForNonExistence(timeout: 5), "the module's new document drops the row")
+        XCTAssertTrue(menu1.waitForNonExistence(timeout: 5), "the module's new document drops the row")
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -123,7 +122,7 @@ final class RowActionsUITests: XCTestCase {
         dark.buttons["rowActions.messages.m1"].tap()
         try UITestLaunch.tapButton(dark, words.read)
         XCTAssertTrue(UITestLaunch.waitFor(darkLog, ["messages:m1:read"]))
-        XCTAssertTrue(dark.buttons["rowAction.messages.m1.delete"].waitForExistence(timeout: 5))
+        XCTAssertTrue(dark.buttons["rowActions.messages.m1"].waitForExistence(timeout: 5))
         UITestLaunch.pause(1)
         shoot(dark, "A5b-dark-one-and-three")
         dark.terminate()

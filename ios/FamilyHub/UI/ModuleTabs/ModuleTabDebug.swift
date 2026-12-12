@@ -7,6 +7,8 @@ import Foundation
 ///   `confirm` question, as a swipe would (for example `school:messages:m1:delete`).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens that document action's form, as
 ///   its header button would (for example `school:portal_login`).
+/// - `-fakeTabPage <module>:<section>:<row>`: once that module's tab has its document, pushes that row's page (for
+///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
 enum ModuleTabDebug {
     #if DEBUG
     @MainActor
@@ -22,6 +24,32 @@ enum ModuleTabDebug {
               let action = row.actions.first(where: { $0.id == parts[3] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
         model.choose(action, on: row)
+    }
+
+    @MainActor
+    static func openPage(_ model: ModuleTabModel, push: (RowPageRoute) -> Void) async {
+        guard let spec = UserDefaults.standard.string(forKey: "fakeTabPage") else { return }
+        let parts = spec.split(separator: ":").map(String.init)
+        guard parts.count == 3, parts[0] == model.moduleID else { return }
+        for _ in 0..<100 where model.document == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // The tab's stack may be rebuilt while the account settles: push again (the caller ignores a push when a
+        // page is already up).
+        for _ in 0..<4 {
+            try? await Task.sleep(for: .milliseconds(600))
+            push(RowPageRoute(section: parts[1], row: parts[2]))
+        }
+    }
+
+    @MainActor
+    static func stagePage(_ model: RowPageModel) async {
+        guard UserDefaults.standard.string(forKey: "fakeTabPageEdit") == "YES" else { return }
+        for _ in 0..<100 where model.page == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        model.edit()
     }
 
     @MainActor

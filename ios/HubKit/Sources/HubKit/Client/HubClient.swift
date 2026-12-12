@@ -522,6 +522,13 @@ public actor HubClient: HubAPI {
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
     }
 
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        try await call(TabPage.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab/page",
+                       query: [URLQueryItem(name: "lang", value: language),
+                               URLQueryItem(name: "section", value: section),
+                               URLQueryItem(name: "row", value: row)])
+    }
+
     // MARK: Forms
 
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws

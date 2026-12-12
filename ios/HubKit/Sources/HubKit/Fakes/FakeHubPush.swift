@@ -107,6 +107,8 @@ extension FakeHub: PushPublicAPI {
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.
         var formPosts: [FakeFormPost] = []
+        /// The people-and-pages sample's tasks (`offerPeoplePages`); nil: the school diary is the plain sample.
+        var tasks: [FakeHub.MTask]?
         /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
         var hostilePairing: String?
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
@@ -521,6 +523,7 @@ extension FakeHub: PushPublicAPI {
     }
 
     func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
+        if id == "school", db.push.tasks != nil { return taskSections() }
         let key = "\(v.id) \(id)"
         if let kept = db.push.tabs[key] { return kept }
         let sections = FakeData.tabSections(id)
@@ -535,7 +538,8 @@ extension FakeHub: PushPublicAPI {
 
     /// The module's document actions.
     func docActions(_ module: String) -> [TabAction] {
-        db.push.docActions[module] ?? FakeData.docActions[module] ?? []
+        if module == "school", db.push.tasks != nil { return [FakeData.addTaskAction] }
+        return db.push.docActions[module] ?? FakeData.docActions[module] ?? []
     }
 
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
@@ -558,6 +562,7 @@ extension FakeHub: PushPublicAPI {
         if request.section.isEmpty && request.row.isEmpty {
             return try documentAction(v, moduleID, request.action)
         }
+        if moduleID == "school", let result = try taskAction(v, moduleID, request) { return result }
         guard let si = sections.firstIndex(where: { $0.id == request.section }),
               let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }),
               sections[si].rows[ri].actions.contains(where: { $0.id == request.action })

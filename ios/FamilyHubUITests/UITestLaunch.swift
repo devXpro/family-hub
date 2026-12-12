@@ -22,6 +22,12 @@ enum UITestLaunch {
         return text.split(separator: "\n").map(String.init)
     }
 
+    /// The values of the forms the fake hub received, `<form>:key=value;key=value` each (`-fakeTabLog`'s `.values`).
+    static func receivedValues(_ log: URL) -> [String] {
+        let text = (try? String(contentsOf: URL(filePath: log.path + ".values"), encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+
     /// Waits until the fake hub's record is exactly this.
     static func waitFor(_ log: URL, _ expected: [String], timeout: TimeInterval = 5) -> Bool {
         let end = Date().addingTimeInterval(timeout)

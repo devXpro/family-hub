@@ -13,13 +13,13 @@ struct SnapshotKeysTests {
         "app_attest", "app_connect", "app_store_url", "assistant", "badge", "call", "client", "client_name", "commit",
         "configured", "confirm", "connections", "created_at", "created_by", "csrf_header", "current", "deployed_at",
         "description", "detail", "deviceLinks", "device_links", "devices", "document", "emoji", "empty", "enabled",
-        "enabled_in", "expires_at", "footer", "form", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
+        "enabled_in", "expires_at", "footer", "form", "form_fields", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
         "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
         "me", "members", "mode", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
-        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "people", "person", "personID", "pinned", "platform",
+        "ownSetups", "owners", "page", "passkeys", "path", "patterns", "pending_recovery", "people", "person", "personID", "pinned", "platform",
         "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
         "scheme", "secrets", "sections", "serviceDetails", "session_scheme", "sessions", "setup_errors",
-        "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pins", "tabs", "text",
+        "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pages", "tab_pins", "tabs", "text",
         "title", "tone", "version", "visibility", "watch_alerts", "you",
     ]
 

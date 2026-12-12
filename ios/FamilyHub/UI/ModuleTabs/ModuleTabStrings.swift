@@ -54,7 +54,27 @@ extension L.Tabs {
 
     static var rowMore: LocalizedStringResource {
         .init("ios.tabs.row.more", defaultValue: "More actions", table: "ModuleTabs",
-              comment: "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has two or more actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.")
+              comment: "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.")
+    }
+
+    static var peopleWord: LocalizedStringResource {
+        .init("ios.tabs.people.word", defaultValue: "people", table: "ModuleTabs",
+              comment: "The word after a number on a list row when three or more people share it, e.g. \"3 people\". A short noun or abbreviation that does not change with the number (like \"чел.\" in Russian). Lower case where the language does that.")
+    }
+
+    static func rowFor(_ names: String) -> LocalizedStringResource {
+        .init("ios.tabs.row.for", defaultValue: "For \(names)", table: "ModuleTabs",
+              comment: "VoiceOver, spoken at the end of a list row: who the row is for. The placeholder is a list of names such as \"Alice and Bella\"; keep it as it is. Short.")
+    }
+
+    static var rowPageHint: LocalizedStringResource {
+        .init("ios.tabs.row.page.hint", defaultValue: "Opens the details", table: "ModuleTabs",
+              comment: "VoiceOver hint of a list row that opens a page of its own with its details and actions. Short.")
+    }
+
+    static var emojiChange: LocalizedStringResource {
+        .init("ios.tabs.form.emoji.change", defaultValue: "Choose emoji", table: "ModuleTabs",
+              comment: "VoiceOver label of the square button at the top of a form that shows an emoji: it opens the emoji keyboard to pick another one. Short.")
     }
 
     static var formDatetimeChoose: LocalizedStringResource {

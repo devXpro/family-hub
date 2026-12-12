@@ -73,7 +73,9 @@ final class ModuleTabModel {
     }
 
     /// What the screen draws; nil while there is no document.
-    var screen: TabScreen? { document.map { TabScreen($0, label: label) } }
+    var screen: TabScreen? {
+        document.map { TabScreen($0, label: label, pages: hub.document?.tabPages == true) }
+    }
 
     /// Seconds until the next read while the tab is on screen; 0: none.
     var refreshAfter: Int { document?.refreshAfter ?? 0 }
@@ -229,7 +231,7 @@ final class ModuleTabModel {
 
     /// The module's answer to an action or a form: its document replaces the old one (without one, the tab is read
     /// again), and its toast is shown in the app's capsule.
-    private func apply(_ result: TabActionResult) async {
+    func apply(_ result: TabActionResult) async {
         if let fresh = result.document {
             keep(fresh)
             loadError = nil
@@ -244,8 +246,13 @@ final class ModuleTabModel {
 
     /// Opens a form of the module in a sheet, for the action that names it.
     func open(_ form: String, title: String, opener: TabActionRequest) {
-        openForm = ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
-                                   confirms: app?.push.confirms, language: language)
+        openForm = makeForm(form, title: title, opener: opener)
+    }
+
+    /// A form of the module for the action that names it, not shown yet (a row's page shows its own).
+    func makeForm(_ form: String, title: String, opener: TabActionRequest) -> ModuleFormModel {
+        ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
+                        confirms: app?.push.confirms, language: language)
     }
 
     /// A form's sheet ended with `outcome`: the module's answer is shown as an action's; a module, tab or form gone
