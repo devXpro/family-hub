@@ -97,6 +97,8 @@ extension FakeHub {
         var set: [String: Bool]
         var healthy: Bool
         var error: String?
+        /// Who of the family may use the module (the owner always may).
+        var access = ModuleAccess.all
     }
 
     struct MPersonal: Sendable {
@@ -199,6 +201,8 @@ extension FakeHub {
         var seq = 100
         /// Devices, switches, calls, pushes and tabs (FakeHubPush.swift).
         var push = PushState()
+        /// Every access change that reached the hub, `module:mode:person,person` each (the owner's id is dropped).
+        var accessChanges: [String] = []
     }
 }
 
@@ -387,7 +391,8 @@ enum FakeData {
             ],
             switches: [
                 .init(account: fam, module: "school", enabled: true, set: ["login": true, "password": true], healthy: true),
-                .init(account: fam, module: "photos", enabled: true, set: ["login": true, "password": true], healthy: true),
+                .init(account: fam, module: "photos", enabled: true, set: ["login": true, "password": true], healthy: true,
+                      access: .selected(["per_bob"])),
                 .init(account: friends, module: "school", enabled: true, set: ["login": true, "password": true],
                       healthy: true),
                 // "weather" is not deployed any more but its data was kept.

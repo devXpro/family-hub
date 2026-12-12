@@ -102,6 +102,9 @@ public protocol HubAPI: Sendable {
 
     /// `POST /api/account/modules/{id}/enable` or `/disable` (owner, step-up).
     func setModuleEnabled(id: String, enabled: Bool) async throws
+    /// `PUT /api/account/modules/{id}/access` (owner, step-up): who of the family may use the module. Answers what the
+    /// hub stored (the owner's id dropped, sorted).
+    func setModuleAccess(id: String, access: ModuleAccess) async throws -> ModuleAccess
     /// `GET /api/account/modules/{id}/setup`.
     func setup(moduleID: String) async throws -> SetupState
     /// `PUT /api/account/modules/{id}/setup` (step-up): every key "" signs out of a personal setup.

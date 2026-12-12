@@ -416,6 +416,10 @@ public actor HubClient: HubAPI {
         try await perform("POST", "/api/account/modules/\(Self.seg(id))/\(enabled ? "enable" : "disable")")
     }
 
+    public func setModuleAccess(id: String, access: ModuleAccess) async throws -> ModuleAccess {
+        try await call(ModuleAccess.self, "PUT", "/api/account/modules/\(Self.seg(id))/access", body: access)
+    }
+
     public func setup(moduleID: String) async throws -> SetupState {
         try await call(SetupState.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/setup")
     }

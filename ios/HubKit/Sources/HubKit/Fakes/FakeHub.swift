@@ -743,8 +743,17 @@ public actor FakeHub: HubAPI {
             && !$0.used && $0.expiresAt > now() }
             .map { InviteRow(id: $0.id, name: $0.name, expiresAt: $0.expiresAt) }
         let modules = visible(to: v.account)
-            .filter { v.role == .owner || db.switches[switchIndex(v.account, $0.id)].enabled }
+            .filter { m in
+                let s = db.switches[switchIndex(v.account, m.id)]
+                return v.role == .owner || (s.enabled && Self.allows(s.access, v))
+            }
             .map { accountModule(v.account, $0.id) }
+            // The owner reads who may use each module; a member never does.
+            .map { m in
+                var m = m
+                if v.role == .owner { m.access = db.switches[switchIndex(v.account, m.id)].access }
+                return m
+            }
             .map { m in
                 guard conditions.tabPins != .unsupported, var tab = m.tab else { return m }
                 var m = m
@@ -948,6 +957,46 @@ public actor FakeHub: HubAPI {
             configured: configured, error: error, step: step?.id, key: sealedHere ? FakeData.sealKey : nil,
             note: step?.note, errorText: error.flatMap { man?.setupErrors[$0] })
     }
+
+    /// The hub's rule: the owner always, everyone while the module is open to the family, else the people listed.
+    private static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
+        person.role == .owner || access.mode == .all || access.people.contains(person.id)
+    }
+
+    public func setModuleAccess(id: String, access: ModuleAccess) async throws -> ModuleAccess {
+        try await gate()
+        let v = try viewer(owner: true, stepUp: true)
+        // Allowed while the module is off, so the owner can prepare the list.
+        guard visible(to: v.account).contains(where: { $0.id == id }) else {
+            throw fail(404, "not_found", "no such module")
+        }
+        let family = db.people.filter { $0.account == v.account }
+        var stored = ModuleAccess.all
+        if access.mode == .selected {
+            let owners = Set(family.filter { $0.role == .owner }.map(\.id))
+            let known = Set(family.map(\.id))
+            guard access.people.count <= 100, access.people.allSatisfy(known.contains) else {
+                throw fail(400, "invalid", "people must be people of the family")
+            }
+            stored = .selected(Array(Set(access.people).subtracting(owners)).sorted())
+        }
+        let i = switchIndex(v.account, id)
+        db.switches[i].access = stored
+        // A person left out loses their connections to the module; their data stays.
+        let before = db.grants.count
+        db.grants.removeAll { g in
+            g.account == v.account && g.module == id
+                && family.first(where: { $0.id == g.person }).map { !Self.allows(stored, $0) } == true
+        }
+        db.accessChanges.append("\(id):\(stored.mode.rawValue):\(stored.people.joined(separator: ","))")
+        audit("module.access", account: v.account, target: id,
+              detail: ["mode": stored.mode.rawValue, "people": String(stored.people.count),
+                       "revoked": String(before - db.grants.count)])
+        return stored
+    }
+
+    /// Every access change that reached the hub so far, oldest first: `module:mode:person,person`.
+    public func receivedAccessChanges() -> [String] { db.accessChanges }
 
     public func setup(moduleID: String) async throws -> SetupState {
         try await gate()

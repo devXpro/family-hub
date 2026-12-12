@@ -9,14 +9,14 @@ import Testing
 struct SnapshotKeysTests {
     /// Every key a snapshot file may hold (map keys such as module ids and language tags aside).
     static let allowed: Set<String> = [
-        "account", "accounts", "actions", "admin", "alert", "alerts", "all", "allowlist", "api_level", "app",
+        "access", "account", "accounts", "actions", "admin", "alert", "alerts", "all", "allowlist", "api_level", "app",
         "app_attest", "app_connect", "app_store_url", "assistant", "badge", "call", "client", "client_name", "commit",
         "configured", "confirm", "connections", "created_at", "created_by", "csrf_header", "current", "deployed_at",
         "description", "detail", "deviceLinks", "device_links", "devices", "document", "emoji", "empty", "enabled",
         "enabled_in", "expires_at", "footer", "form", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
         "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
-        "me", "members", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
-        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "person", "personID", "pinned", "platform",
+        "me", "members", "mode", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
+        "ownSetups", "owners", "passkeys", "path", "patterns", "pending_recovery", "people", "person", "personID", "pinned", "platform",
         "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
         "scheme", "secrets", "sections", "serviceDetails", "session_scheme", "sessions", "setup_errors",
         "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pins", "tabs", "text",

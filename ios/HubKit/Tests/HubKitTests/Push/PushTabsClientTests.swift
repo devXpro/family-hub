@@ -320,6 +320,7 @@ struct PushTabsClientTests {
             func revokeConnection(id: String) async throws {}
             func accountAudit(before: String?, limit: Int) async throws -> [AuditEntry] { [] }
             func setModuleEnabled(id: String, enabled: Bool) async throws {}
+            func setModuleAccess(id: String, access: ModuleAccess) async throws -> ModuleAccess { throw HubError.offline }
             func setup(moduleID: String) async throws -> SetupState { throw HubError.offline }
             func putSetup(moduleID: String, values: [String: String]) async throws -> SetupState { throw HubError.offline }
             func moduleStatus(id: String) async throws -> ModuleStatus { throw HubError.offline }

@@ -316,6 +316,12 @@ actor ScriptedHub: HubAPI {
         return try await base.setModuleEnabled(id: id, enabled: enabled)
     }
 
+    func setModuleAccess(id: String, access: ModuleAccess) async throws -> ModuleAccess {
+        intercept("setModuleAccess")
+        try check("setModuleAccess")
+        return try await base.setModuleAccess(id: id, access: access)
+    }
+
     func setup(moduleID: String) async throws -> SetupState {
         intercept("setup")
         try check("setup")

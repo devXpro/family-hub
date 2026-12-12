@@ -53,6 +53,46 @@ public struct SetupStep: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// Who of the family may use a module (`access` of the owner's modules in `GET /api/account`, and the body and the
+/// answer of `PUT /api/account/modules/{id}/access`): everyone, or the owner and the people listed. The owner is never
+/// in the list: the hub always lets them in.
+public struct ModuleAccess: Sendable, Hashable, Codable {
+    public enum Mode: String, Sendable, Hashable, Codable {
+        case all
+        case selected
+    }
+
+    public var mode: Mode
+    /// Person ids, empty for `all`.
+    public var people: [String]
+
+    enum CodingKeys: String, CodingKey { case mode, people }
+
+    public init(mode: Mode, people: [String] = []) {
+        self.mode = mode
+        self.people = mode == .selected ? people : []
+    }
+
+    /// The whole family.
+    public static let all = ModuleAccess(mode: .all)
+
+    /// The owner and these people.
+    public static func selected(_ people: [String]) -> ModuleAccess { ModuleAccess(mode: .selected, people: people) }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let mode = try c.decode(Mode.self, forKey: .mode)
+        self.init(mode: mode, people: try c.decodeIfPresent([String].self, forKey: .people) ?? [])
+    }
+
+    /// `people` only for `selected`, as the hub's route takes it.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(mode, forKey: .mode)
+        if mode == .selected { try c.encode(people, forKey: .people) }
+    }
+}
+
 /// A module of the family (`modules` of `GET /api/account`).
 public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
     public var id: String
@@ -72,9 +112,12 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
     public var setupErrors: [String: LocalizedText]
     /// The module's own tab (label and icon), when its manifest declares one and the viewer sees it.
     public var tab: ModuleTab?
+    /// Who may use it: only in the owner's account (a member's has none), and only on a hub that has per-person
+    /// access. Anything this app cannot read is nil.
+    public var access: ModuleAccess?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description, enabled, configured, healthy, tab
+        case id, name, description, enabled, configured, healthy, tab, access
         case mcpURL = "mcp_url"
         case setupScope = "setup_scope"
         case setupSteps = "setup_steps"
@@ -83,7 +126,7 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
 
     public init(id: String, name: String, description: String, enabled: Bool, configured: Bool, healthy: Bool,
                 mcpURL: String, setupScope: SetupScope = .account, setupSteps: [SetupStep] = [],
-                setupErrors: [String: LocalizedText] = [:], tab: ModuleTab? = nil) {
+                setupErrors: [String: LocalizedText] = [:], tab: ModuleTab? = nil, access: ModuleAccess? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -95,6 +138,7 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         self.setupSteps = setupSteps
         self.setupErrors = setupErrors
         self.tab = tab
+        self.access = access
     }
 
     public init(from decoder: Decoder) throws {
@@ -111,6 +155,8 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         setupErrors = try c.decodeIfPresent([String: LocalizedText].self, forKey: .setupErrors) ?? [:]
         // A tab this app cannot read is no tab: the module's tile and services stay.
         tab = (try? c.decodeIfPresent(ModuleTab.self, forKey: .tab)) ?? nil
+        // Likewise an access of a newer contract (an unknown mode, a bad shape) is none: the account still reads.
+        access = (try? c.decodeIfPresent(ModuleAccess.self, forKey: .access)) ?? nil
     }
 
     /// Every person of the family has their own setup of it.
