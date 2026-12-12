@@ -2881,92 +2881,92 @@
         }
       }
     },
-    "confirm.pair.compare" : {
-      "comment" : "On the confirmation sheet of a pairing sent from elsewhere (no code was entered on this iPhone): under a 16-character code in four groups, the person compares it with the code the device shows. Placeholder: the device's name, e.g. \"macbook-pro\".",
+    "confirm.pair.enter" : {
+      "comment" : "On the confirmation sheet of a pairing when no code was entered on this iPhone yet (the pairing was started from the web or another phone): the person scans the QR code the device shows, or types its 16-character code, before Approve works. Placeholder: the device's name, e.g. \"macbook-pro\".",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "قارنه بالرمز الظاهر على شاشة «%@»."
+            "value" : "للموافقة، امسح الرمز الذي يعرضه «%@» أو اكتبه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vergleiche ihn mit dem Code auf dem Bildschirm von „%@“."
+            "value" : "Scanne zum Bestätigen den Code, den „%@“ anzeigt, oder tippe ihn ein."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Compare it with the code on %@'s screen."
+            "value" : "To approve, scan the code %@ shows, or type it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compáralo con el código que aparece en la pantalla de «%@»."
+            "value" : "Para aprobar, escanea el código que muestra «%@» o escríbelo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comparez-le avec le code affiché sur l’écran de « %@ »."
+            "value" : "Pour approuver, scannez le code affiché par « %@ » ou saisissez-le."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confrontalo con il codice sullo schermo di «%@»."
+            "value" : "Per approvare, scansiona il codice mostrato da «%@» o digitalo."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vergelijk hem met de code op het scherm van „%@”."
+            "value" : "Scan om goed te keuren de code die „%@” toont, of typ hem."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Porównaj go z kodem na ekranie „%@”."
+            "value" : "Aby zatwierdzić, zeskanuj kod wyświetlany przez „%@” albo go wpisz."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compare-o com o código na tela de “%@”."
+            "value" : "Para aprovar, escaneie o código que “%@” mostra ou digite-o."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сверьте его с кодом на экране «%@»."
+            "value" : "Чтобы подтвердить, отсканируйте код, который показывает «%@», или введите его."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bunu “%@” ekranındaki kodla karşılaştırın."
+            "value" : "Onaylamak için “%@” cihazının gösterdiği kodu tarayın veya yazın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Звірте його з кодом на екрані «%@»."
+            "value" : "Щоб підтвердити, відскануйте код, який показує «%@», або введіть його."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请将它与“%@”屏幕上的代码进行比对。"
+            "value" : "要批准，请扫描“%@”显示的代码，或手动输入。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請將它與「%@」螢幕上的代碼比對。"
+            "value" : "若要核准，請掃描「%@」顯示的代碼，或手動輸入。"
           }
         }
       }
@@ -3327,6 +3327,456 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這不是你輸入的代碼"
+          }
+        }
+      }
+    },
+    "confirm.pair.receives" : {
+      "comment" : "One sentence on the confirmation sheet of a pairing: once paired, the device gets whatever the person approves in this service later (for a password vault: logins). Placeholders: the device's name (e.g. \"macbook-pro\") and the service's name (e.g. \"Vault · vault\").",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيتلقى «%1$@» البيانات التي توافق عليها في «%2$@»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ erhält die Daten, die du in „%2$@“ bestätigst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ will receive the data you approve in %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» recibirá los datos que apruebes en «%2$@»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » recevra les données que vous approuverez dans « %2$@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» riceverà i dati che approverai in «%2$@»."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” ontvangt de gegevens die je in „%2$@” goedkeurt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” otrzyma dane, które zatwierdzisz w „%2$@”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” vai receber os dados que você aprovar em “%2$@”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» будет получать данные, которые вы одобрите в «%2$@»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”, “%2$@” içinde onayladığınız verileri alacak."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» отримуватиме дані, які ви схвалите в «%2$@»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”将收到您在“%2$@”中批准的数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」將收到你在「%2$@」中核准的資料。"
+          }
+        }
+      }
+    },
+    "confirm.pair.repair" : {
+      "comment" : "In the warning on a pairing's confirmation sheet: why a new device of a known name can be expected (set up again), and what to do otherwise. «Deny» is the button of the same sheet.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجهاز الذي أُعيد إعداده يحصل على مفتاح جديد ويجب إقرانه من جديد. إن لم تكن قد أعددته بنفسك للتو، فقد يحاول أحدهم الحصول على بياناتك: اضغط «رفض»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein neu eingerichtetes Gerät bekommt einen neuen Schlüssel und muss erneut gekoppelt werden. Wenn du es nicht gerade selbst eingerichtet hast, versucht vielleicht jemand, an deine Daten zu kommen: Tippe auf „Ablehnen“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A device that was set up again gets a new key and has to be paired again. If you didn't just set it up yourself, someone may be trying to get your data: tap Deny."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dispositivo configurado de nuevo recibe una clave nueva y hay que volver a enlazarlo. Si no acabas de configurarlo tú mismo, alguien podría intentar obtener tus datos: toca «Rechazar»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un appareil reconfiguré reçoit une nouvelle clé et doit être jumelé à nouveau. Si vous ne venez pas de le configurer vous-même, quelqu'un essaie peut-être d'obtenir vos données : touchez « Refuser »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dispositivo configurato di nuovo riceve una nuova chiave e va abbinato di nuovo. Se non l'hai appena configurato tu, qualcuno potrebbe cercare di ottenere i tuoi dati: tocca «Rifiuta»."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een opnieuw ingesteld apparaat krijgt een nieuwe sleutel en moet opnieuw worden gekoppeld. Als je het niet net zelf hebt ingesteld, probeert iemand misschien je gegevens te krijgen: tik op „Weigeren”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urządzenie skonfigurowane ponownie dostaje nowy klucz i trzeba je sparować jeszcze raz. Jeśli przed chwilą sam go nie konfigurowałeś, ktoś może próbować zdobyć Twoje dane: stuknij „Odrzuć”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um dispositivo configurado de novo recebe uma chave nova e precisa ser pareado outra vez. Se você não acabou de configurá-lo, alguém pode estar tentando obter seus dados: toque em “Recusar”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Устройство, которое настроили заново, получает новый ключ, и пару нужно создать снова. Если вы только что не настраивали его сами, возможно, кто-то пытается получить ваши данные: нажмите «Отклонить»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden kurulan bir cihaz yeni bir anahtar alır ve yeniden eşleştirilmesi gerekir. Az önce kendiniz kurmadıysanız, biri verilerinizi ele geçirmeye çalışıyor olabilir: “Reddet”e dokunun."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пристрій, який налаштували заново, отримує новий ключ, і пару потрібно створити знову. Якщо ви щойно не налаштовували його самі, можливо, хтось намагається отримати ваші дані: натисніть «Відхилити»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新设置的设备会获得新的密钥，需要再次配对。如果您刚才没有亲自设置，可能有人试图获取您的数据：请轻点“拒绝”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新設定的裝置會取得新的密鑰，需要再次配對。如果你剛才沒有親自設定，可能有人試圖取得你的資料：請點一下「拒絕」。"
+          }
+        }
+      }
+    },
+    "confirm.pair.scan" : {
+      "comment" : "Button on the confirmation sheet of a pairing: opens the camera to scan the QR code the device shows. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "امسح الرمز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code scannen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Scan the Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear el código"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanner le code"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scansiona il codice"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code scannen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeskanuj kod"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear o código"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканировать код"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodu Tara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканувати код"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描代码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描代碼"
+          }
+        }
+      }
+    },
+    "confirm.pair.type" : {
+      "comment" : "Placeholder of the text field under «Scan the Code» on the confirmation sheet of a pairing: the person may type the device's 16-character code instead. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أو اكتبه"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder eintippen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Or type it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O escríbelo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou saisissez-le"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppure digitalo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Of typ hem"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Albo wpisz go"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou digite-o"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Или введите его"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya da yazın"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Або введіть його"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或手动输入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或手動輸入"
+          }
+        }
+      }
+    },
+    "confirm.pair.wrong" : {
+      "comment" : "Warning on the confirmation sheet of a pairing: the code the person just scanned or typed is not the key this request would trust; Approve stays disabled. Placeholder: the device's name, e.g. \"macbook-pro\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الرمز لا يطابق مفتاح «%@». تحقّق منه أو ارفض الطلب."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Code passt nicht zum Schlüssel von „%@“. Prüfe ihn oder lehne ab."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This code doesn't match %@'s key. Check it, or deny."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código no coincide con la clave de «%@». Revísalo o rechaza la solicitud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code ne correspond pas à la clé de « %@ ». Vérifiez-le ou refusez la demande."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo codice non corrisponde alla chiave di «%@». Controllalo o rifiuta la richiesta."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze code past niet bij de sleutel van „%@”. Controleer hem of weiger het verzoek."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten kod nie pasuje do klucza „%@”. Sprawdź go albo odrzuć prośbę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código não corresponde à chave de “%@”. Confira-o ou recuse a solicitação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот код не совпадает с ключом «%@». Проверьте его или отклоните запрос."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kod “%@” anahtarıyla eşleşmiyor. Kontrol edin veya isteği reddedin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей код не збігається з ключем «%@». Перевірте його або відхиліть запит."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此代码与“%@”的密钥不符。请检查，或拒绝此请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此代碼與「%@」的密鑰不符。請檢查，或拒絕此請求。"
           }
         }
       }

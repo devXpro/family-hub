@@ -155,7 +155,7 @@ struct ConfirmTrustTests {
         #expect(r.trust?.name == "Zoë's MacBook" && r.receiver == nil && r.receiverName == "Zoë's MacBook")
         #expect(e.trustCheck(r, kept: ["AAAABBBBCCCCDDDD", "YWKMKTLRHZN7PWC2"]) == .matches(code: "YWKMKTLRHZN7PWC2"))
         #expect(e.trustCheck(r, kept: ["AAAABBBBCCCCDDDD"]) == .mismatch(fingerprint: "YWKM KTLR HZN7 PWC2"))
-        #expect(e.trustCheck(r, kept: []) == .compare(fingerprint: "YWKM KTLR HZN7 PWC2"))
+        #expect(e.trustCheck(r, kept: []) == .needsCode)
         #expect(e.trustCheck(try request(v.login.item), kept: ["YWKMKTLRHZN7PWC2"]) == nil)
         #expect(e.status(r) == .new(fingerprint: "YWKM KTLR HZN7 PWC2"))
     }
@@ -188,9 +188,15 @@ struct ConfirmTrustTests {
         login.bundle?.receiver?.keySig = ConfirmFormat.encode(try identity.signature(for: statement).rawRepresentation)
         #expect(engine(pins).status(try request(login)) == .pinned(fingerprint: "YWKM KTLR HZN7 PWC2", since: now))
 
-        // The same pairing again (an approval elsewhere replayed here): approved, the pin kept as it was.
-        let again = try engine(pins).approve(r, keys: try await keys(), trust: true)
+        // The same pairing again (an approval elsewhere replayed here): a match is needed again; approved, the pin
+        // kept as it was.
+        let unlocked = try await keys()
+        #expect(throws: ConfirmTrustError.needsCode) {
+            _ = try engine(pins).approve(r, keys: unlocked, trust: true)
+        }
+        let again = try engine(pins).approve(r, keys: unlocked, trust: true, kept: ["YWKMKTLRHZN7PWC2"])
         #expect(again.answer.decision == .approved)
+        #expect(try pins.pin(origin: origin, module: v.module, receiver: "rcv_k3v7q2m9")?.pinnedAt == now)
     }
 
     @Test func aKeyThatIsNotTheEnteredCodeIsNeverApproved() async throws {
@@ -200,11 +206,31 @@ struct ConfirmTrustTests {
         #expect(throws: ConfirmTrustError.mismatch) {
             _ = try engine(pins).approve(r, keys: unlocked, trust: true, kept: ["AAAABBBBCCCCDDDD"])
         }
+        // Nothing entered (the form was sent elsewhere, or a hub kept it from being kept): never approved, whatever the
+        // person saw; there is no comparison by eye.
+        #expect(throws: ConfirmTrustError.needsCode) {
+            _ = try engine(pins).approve(r, keys: unlocked, trust: true, kept: [])
+        }
         #expect(try pins.pins(origin: origin).isEmpty)
-        // Nothing kept (the form was sent elsewhere): the person compared it by eye, and it pins.
-        let fallback = try engine(pins).approve(r, keys: try await keys(), trust: true, kept: [])
-        #expect(fallback.answer.decision == .approved)
+        // The code scanned or typed on the sheet itself is a match like a kept one.
+        let scanned = try engine(pins).approve(r, keys: unlocked, trust: true, kept: ["YWKMKTLRHZN7PWC2"])
+        #expect(scanned.answer.decision == .approved)
         #expect(try pins.pins(origin: origin).count == 1)
+    }
+
+    @Test func aPairingListsTheModulesOtherTrustedReceivers() throws {
+        let pins = InMemoryReceiverPinStore()
+        let stranger = ConfirmFormat.encode(P256.Signing.PrivateKey().publicKey.x963Representation)
+        try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_old", identity: stranger,
+                                  name: "Zoë's MacBook", pinnedAt: now))
+        try pins.save(ReceiverPin(origin: origin, module: "other", receiver: "rcv_other", identity: stranger,
+                                  name: "Elsewhere", pinnedAt: now))
+        let r = try request(try item())
+        #expect(try engine(pins).trusted(r).map(\.receiver) == ["rcv_old"])
+        // Its own receiver id is not "another" one.
+        try pins.save(ReceiverPin(origin: origin, module: v.module, receiver: "rcv_k3v7q2m9", identity: stranger,
+                                  name: "Zoë's MacBook", pinnedAt: now))
+        #expect(try engine(pins).trusted(r).map(\.receiver) == ["rcv_old"])
     }
 
     @Test func aReceiverPinnedWithAnotherKeyIsRefusedAndABadKeyToo() async throws {
@@ -232,7 +258,8 @@ struct ConfirmTrustTests {
 
     @Test func aPairingThePersonDidNotTrustIsDeniedUntrusted() async throws {
         let pins = InMemoryReceiverPinStore()
-        let answer = try engine(pins).approve(try request(try item()), keys: try await keys(), trust: false).answer
+        let answer = try engine(pins).approve(try request(try item()), keys: try await keys(), trust: false,
+                                            kept: ["YWKMKTLRHZN7PWC2"]).answer
         #expect(answer.decision == .denied && answer.reason == "untrusted")
         #expect(try pins.pins(origin: origin).isEmpty)
     }

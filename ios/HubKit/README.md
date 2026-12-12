@@ -314,11 +314,13 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
 - `ConfirmEngine`: the document checked against its push (`ConfirmRequest.make`), where the receiver stands, the
   approval after Face ID (every refusal after it a signed `failed`; a bundle this phone did not sign is refused
   first, `bundleSigned`), the unsigned denial, and sending with retries. A pairing (`ConfirmItem.trust`, no bundle) is
-  checked against the kept codes (`trustCheck`: matches, mismatch, compare); its approval pins the receiver and is
-  signed with no envelope, a mismatch throws `ConfirmTrustError.mismatch` and sends nothing.
+  checked against the codes the person entered (kept from a form, or entered on the sheet; `trustCheck`: matches,
+  mismatch, needsCode); only a match is approved: its approval pins the receiver and is signed with no envelope, a
+  mismatch or no code throws `ConfirmTrustError` and sends nothing. `trusted` lists the module's other pinned receivers
+  (a bundle's or a pairing's). `KeychainFormSealPinStore.pinsService` remembers forms with a `pins: receiver` field.
 - The push's kind `confirm` (`PushConfirmRef`), `PushPublicAPI.confirmation`/`answerConfirmation`, and the session's
   `pendingConfirms`, `confirmDocument`, `denyConfirm`; discovery's `confirm`. FakeHub plays a module with a receiver
-  (`askConfirm`, `askPairing`, `confirmResult`), keeps each device's `confirm_features` (pairings go only to devices that
+  (`askConfirm`, `askPairing`, `confirmResult`; a lying pairing with `servePairingCode` and `pairAnyCode`), keeps each device's `confirm_features` (pairings go only to devices that
   list `trust`) and checks answers as the hub does.
 
 Tests: `ConfirmVectorTests` reads Go's `docs/snippets/confirm-vector.json` (every deterministic part recomputed, every

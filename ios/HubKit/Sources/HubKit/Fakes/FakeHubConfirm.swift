@@ -110,6 +110,21 @@ extension FakeHub {
     /// The waiting Mac's name.
     public static let pairingName = "macbook-pro"
 
+    /// A key nobody scanned: what a lying hub or module would have the phone pin in place of the waiting Mac's
+    /// (`pairAnyCode(as:)`). A fixed made-up key, so a test knows its code.
+    public static let strangerIdentity: P256.Signing.PrivateKey = {
+        let seed = Data(SHA256.hash(data: Data("fake-hub stranger receiver, a test key".utf8)))
+        return (try? P256.Signing.PrivateKey(rawRepresentation: seed)) ?? P256.Signing.PrivateKey()
+    }()
+
+    /// The stranger's public identity key, base64url.
+    public static var strangerIdentityKey: String {
+        ConfirmFormat.encode(strangerIdentity.publicKey.x963Representation)
+    }
+
+    /// The stranger's code, as its QR code would hold it.
+    public static var strangerCode: String { ReceiverCode.of(identity: strangerIdentityKey) ?? "" }
+
     /// The receiver's identity key (65 bytes): what the phone pins.
     public var receiverIdentity: Data {
         (try? P256.Signing.PrivateKey(rawRepresentation: db.push.receiver.identity))?.publicKey.x963Representation

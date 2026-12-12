@@ -6,8 +6,10 @@ import Observation
 /// shown with its receiver's standing; «Approve» asks one Face ID (after the trust step for a new receiver), then
 /// opens, checks, re-seals or shows, signs and sends; «Deny» sends an unsigned denial. A bundle this iPhone did not
 /// sign (`forged`: it was not saved here), a receiver whose pinned key changed, or whose short-lived key fails, is
-/// refused at once, unsigned, and the person is told. A pairing (`trust`) is checked against the codes this iPhone kept
-/// from a form: a match shows a check mark, a mismatch cannot be approved, nothing kept shows the fingerprint to compare;
+/// refused at once, unsigned, and the person is told. A pairing (`trust`) is approved only on a machine match: it is
+/// checked against the codes this iPhone kept from a form (a match shows a check mark, a mismatch cannot be approved
+/// and offers only «Deny»); with nothing kept, the person scans or types the receiver's code on the sheet itself, and
+/// «Approve» waits for it to match. The sheet lists the module's trusted receivers and warns as the trust step does;
 /// «Approve» pins the receiver with one Face ID, with no trust step of its own.
 @Observable
 @MainActor
@@ -84,10 +86,13 @@ final class ConfirmSheetModel: Identifiable {
     private(set) var request: ConfirmRequest?
     private(set) var status: ReceiverStatus = .none
     private(set) var shown: [Shown] = []
-    /// The trust step: the receivers this iPhone already trusts for the request's module (none: a first receiver).
+    /// The trust step and a pairing's sheet: the receivers this iPhone already trusts for the request's module (none:
+    /// a first receiver).
     private(set) var trusted: [ReceiverPin] = []
-    /// A pairing's key against the codes this iPhone kept for the module; nil for any other request.
-    private(set) var trustCheck: TrustCheck?
+    /// A pairing with no code kept on this iPhone: the person scans or types it on the sheet (`enteredCode`).
+    private(set) var codeOnSheet = false
+    /// What the person scanned or typed on a pairing's sheet (`codeOnSheet`).
+    var enteredCode = ""
 
     @ObservationIgnored private let api: any PushPublicAPI
     @ObservationIgnored private let keyring: DeviceKeyring
@@ -96,7 +101,7 @@ final class ConfirmSheetModel: Identifiable {
     /// The receiver codes this iPhone kept (nil: none, as in a test that has no store).
     @ObservationIgnored private let kept: KeptReceiverCodes?
     /// The kept codes a pairing was checked against when it loaded: the approval is checked against the same ones.
-    @ObservationIgnored private var keptCodes: [String] = []
+    private var keptCodes: [String] = []
     @ObservationIgnored private let retry: CallRetry
     @ObservationIgnored private let showSleep: @Sendable (Duration) async -> Void
     /// The session's denial, for a request that was not sent to this iPhone (from the banner): the only answer then.
@@ -125,9 +130,30 @@ final class ConfirmSheetModel: Identifiable {
     /// This iPhone may approve: it holds the keys of the device the request was sent to, with its capability.
     var canApprove: Bool { record != nil && sessionDeny == nil && !ref.cap.isEmpty }
 
-    /// A pairing whose key is not the code the person entered on this iPhone: «Approve» is disabled.
-    var isMismatch: Bool {
-        if case .mismatch = trustCheck { return true }
+    /// The codes a pairing is checked against: the ones kept from a form, or, with none kept, what the person scanned
+    /// or typed on the sheet (normalised).
+    private var enteredCodes: [String] {
+        guard codeOnSheet else { return keptCodes }
+        let code = ReceiverCode.normalized(enteredCode)
+        return code.isEmpty ? [] : [code]
+    }
+
+    /// A pairing's key against the codes the person entered on this iPhone; nil for any other request.
+    var trustCheck: TrustCheck? {
+        guard let request, request.trust != nil else { return nil }
+        return engine.trustCheck(request, kept: enteredCodes)
+    }
+
+    /// What the person entered on a pairing's sheet is a whole code, and not this key's: the sheet says so.
+    var isWrongEntry: Bool {
+        guard codeOnSheet, case .mismatch(let fingerprint) = trustCheck else { return false }
+        return ReceiverCode.normalized(enteredCode).count >= ReceiverCode.normalized(fingerprint).count
+    }
+
+    /// «Approve» can be pressed: any request but a pairing, and a pairing only when an entered code matches its key.
+    var isApprovable: Bool {
+        guard request?.trust != nil else { return true }
+        if case .matches = trustCheck { return true }
         return false
     }
 
@@ -153,19 +179,32 @@ final class ConfirmSheetModel: Identifiable {
         }
     }
 
-    /// The trust step's warning, if the module already has a trusted receiver: one of the same name first.
+    /// The trust step's (and a pairing's) warning, if the module already has a trusted receiver: one of the same name
+    /// first.
     var trustWarning: TrustWarning? {
-        guard let name = request?.receiver?.name, !trusted.isEmpty else { return nil }
+        guard let name = request?.receiverName, !trusted.isEmpty else { return nil }
         if let twin = trusted.first(where: { Self.sameName($0.name, name) }) { return .sameName(twin) }
         return .another
     }
 
     /// Two receiver names a person would read as one: the same once spaces around them, case, accents and
-    /// full-width forms are set aside.
+    /// full-width forms are set aside, and a number a service adds to a name that is taken (`macbook-pro-2`).
     static func sameName(_ a: String, _ b: String) -> Bool {
-        a.trimmingCharacters(in: .whitespacesAndNewlines)
-            .compare(b.trimmingCharacters(in: .whitespacesAndNewlines),
-                     options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
+        func same(_ x: String, _ y: String) -> Bool {
+            x.compare(y, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
+        }
+        let a = a.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = b.trimmingCharacters(in: .whitespacesAndNewlines)
+        return same(a, b) || same(withoutNumber(a), withoutNumber(b))
+    }
+
+    /// A name without a trailing `-<digits>` (`macbook-pro-2` → `macbook-pro`); the name itself when it has none or is
+    /// only that.
+    private static func withoutNumber(_ name: String) -> String {
+        guard let dash = name.lastIndex(of: "-"), dash != name.startIndex else { return name }
+        let digits = name[name.index(after: dash)...]
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber) else { return name }
+        return String(name[..<dash])
     }
 
     /// The time left at `now`, never below zero.
@@ -200,7 +239,14 @@ final class ConfirmSheetModel: Identifiable {
         status = engine.status(r)
         if r.trust != nil {
             keptCodes = kept?.codes(origin: ref.origin, module: r.module, now: engine.now()) ?? []
-            trustCheck = engine.trustCheck(r, kept: keptCodes)
+            codeOnSheet = keptCodes.isEmpty
+            // The module's trusted receivers, listed and warned about as in the trust step. Unreadable: where the
+            // receiver stands is not known either, and «Approve» reads both again first.
+            do {
+                trusted = try engine.trusted(r)
+            } catch {
+                status = .unknown
+            }
         }
         guard engine.now() < r.expires else {
             phase = .done(.expired)
@@ -241,7 +287,7 @@ final class ConfirmSheetModel: Identifiable {
     /// this iPhone could not read its trusted receivers, it reads them again first, and approves nothing while it
     /// cannot.
     func approve() async {
-        guard phase == .ready, canApprove, !isMismatch, let r = request else { return }
+        guard phase == .ready, canApprove, isApprovable, let r = request else { return }
         guard !expireIfDue() else { return }
         if case .unknown = status {
             status = engine.status(r)
@@ -257,6 +303,18 @@ final class ConfirmSheetModel: Identifiable {
                 return
             default:
                 break
+            }
+            if r.trust != nil {
+                // A pairing's trusted receivers were not read either: read now, and shown before anything is approved
+                // when they bring a warning.
+                do {
+                    trusted = try engine.trusted(r)
+                } catch {
+                    status = .unknown
+                    phase = .problem(.notSent)
+                    return
+                }
+                if trustWarning != nil { return }
             }
         }
         // A pairing is the trust itself: Face ID pins it, with no step of its own.
@@ -334,9 +392,9 @@ final class ConfirmSheetModel: Identifiable {
         guard !expireIfDue(from: .working) else { return }
         let approval: ConfirmApproval
         do {
-            approval = try engine.approve(r, keys: keys, trust: trust || r.trust != nil, kept: keptCodes)
-        } catch ConfirmTrustError.mismatch {
-            // Never reached through the sheet (Approve is disabled then): nothing was sent.
+            approval = try engine.approve(r, keys: keys, trust: trust || r.trust != nil, kept: enteredCodes)
+        } catch is ConfirmTrustError {
+            // Never reached through the sheet (Approve is disabled without a match): nothing was sent.
             phase = back
             return
         } catch {
@@ -352,8 +410,8 @@ final class ConfirmSheetModel: Identifiable {
             if let bundle = approval.shown, let seconds = r.showSeconds {
                 show(bundle, seconds: seconds)
             } else if let t = r.trust {
-                // The code the person entered paired its receiver: it is used up.
-                if case .matches(let code) = trustCheck {
+                // The code the person entered paired its receiver: a kept one is used up.
+                if !codeOnSheet, case .matches(let code) = trustCheck {
                     kept?.consume(code, origin: ref.origin, module: r.module, now: engine.now())
                 }
                 finish(.paired(t.name))

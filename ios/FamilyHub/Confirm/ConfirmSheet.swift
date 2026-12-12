@@ -80,8 +80,7 @@ private struct RequestView: View {
                 }
                 .padding(.vertical, 4)
             }
-            // A pairing has no code card: the app checks the code itself, and the fallback's fingerprint row is what
-            // the person compares.
+            // A pairing has no code card: the app checks the receiver's code itself, against one the person entered.
             if request.trust == nil {
                 Section {
                     VStack(spacing: 6) {
@@ -113,11 +112,26 @@ private struct RequestView: View {
             }
             if let trust = request.trust {
                 Section {
-                    PairingRow(name: trust.name, check: model.trustCheck, status: model.status)
+                    PairingRow(model: model, name: trust.name, module: request.moduleLabel)
                 } header: {
                     Text(L.Confirm.pairHeader)
                 } footer: {
                     Countdown(model: model)
+                }
+                // The trust step's protections: the loud warning, then the receivers already trusted for the module.
+                if let warning = model.trustWarning {
+                    Section {
+                        TrustWarningBox(warning: warning, module: request.moduleLabel, pairing: true)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                if !model.trusted.isEmpty {
+                    Section {
+                        TrustedList(pins: model.trusted, module: request.moduleLabel)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
                 }
             } else if let receiver = request.receiver {
                 Section {
@@ -140,31 +154,46 @@ private struct RequestView: View {
         .safeAreaInset(edge: .bottom) { buttons }
     }
 
+    /// A pairing under a warning: «Deny» comes first and «Approve» is not the filled default, as in the trust step.
+    private var warns: Bool { request.trust != nil && model.trustWarning != nil }
+
     private var buttons: some View {
         VStack(spacing: 10) {
             if model.phase == .working {
                 ProgressView().controlSize(.large).padding(.vertical, 8)
             } else {
+                if warns { deny }
                 if model.canApprove {
-                    Button { Task { await model.approve() } } label: {
-                        Label { Text(L.Confirm.approve) } icon: { Image(systemName: "faceid") }
-                            .frame(maxWidth: .infinity)
+                    if warns {
+                        approve.buttonStyle(.bordered).controlSize(.large)
+                    } else {
+                        approve.accentFilledButton()
                     }
-                    .accentFilledButton()
-                    .disabled(model.isMismatch)
-                    .accessibilityIdentifier("confirm.approve")
                 }
-                Button(role: .destructive) { Task { await model.deny() } } label: {
-                    Text(L.Confirm.deny).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityIdentifier("confirm.deny")
+                if !warns { deny }
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
+    }
+
+    private var approve: some View {
+        Button { Task { await model.approve() } } label: {
+            Label { Text(L.Confirm.approve) } icon: { Image(systemName: "faceid") }
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(!model.isApprovable)
+        .accessibilityIdentifier("confirm.approve")
+    }
+
+    private var deny: some View {
+        Button(role: .destructive) { Task { await model.deny() } } label: {
+            Text(L.Confirm.deny).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("confirm.deny")
     }
 }
 
@@ -215,24 +244,33 @@ private struct ReceiverRow: View {
     }
 }
 
-/// A pairing's receiver: its name, then how its key compares with what the person entered on this iPhone: a check
-/// mark when it is that code, a warning when it is not (approving is disabled), else the code to compare by eye.
+/// A pairing's receiver: its name, what it will receive, then how its key compares with what the person entered on
+/// this iPhone. With a code kept from a form: a check mark when it is that code, a warning when it is not (approving is
+/// disabled, only «Deny» helps). With none kept: «Scan the Code» and a field to type it, and the check mark once what
+/// was entered matches. There is never a code to compare by eye.
 private struct PairingRow: View {
+    let model: ConfirmSheetModel
     let name: String
-    let check: TrustCheck?
-    let status: ReceiverStatus
+    let module: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label { Text(verbatim: name).font(.headline) } icon: { Image(systemName: "desktopcomputer") }
-            switch check {
+            Text(L.Confirm.pairReceives(name, module: module))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("confirm.pair.receives")
+            if model.codeOnSheet, model.trustCheck != nil {
+                PairingCodeEntry(model: model, name: name)
+            }
+            switch model.trustCheck {
             case .matches:
                 Label { Text(L.Confirm.pairMatch) } icon: { Image(systemName: "checkmark.circle.fill") }
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(Color.successText)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("confirm.pair.match")
-            case .mismatch:
+            case .mismatch where !model.codeOnSheet:
                 VStack(alignment: .leading, spacing: 4) {
                     Label { Text(L.Confirm.pairMismatchTitle) } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -243,19 +281,74 @@ private struct PairingRow: View {
                 .foregroundStyle(Color.dangerText)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("confirm.pair.mismatch")
-            case .compare(let fingerprint):
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: fingerprint)
-                        .font(.title3.monospaced().weight(.semibold))
-                        .accessibilityIdentifier("confirm.pair.fingerprint")
-                    Text(L.Confirm.pairCompare(name)).font(.callout).foregroundStyle(.secondary)
+            case .mismatch:
+                if model.isWrongEntry {
+                    Label { Text(L.Confirm.pairWrong(name)) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.dangerText)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("confirm.pair.wrong")
                 }
+            case .needsCode:
+                EmptyView()
             case nil:
                 // A key that does not decode: refused at once, as a receiver's bad key.
-                if case .badKey = status { Text(L.Confirm.badKey).font(.footnote).foregroundStyle(Color.dangerText) }
+                switch model.status {
+                case .badKey: Text(L.Confirm.badKey).font(.footnote).foregroundStyle(Color.dangerText)
+                default: EmptyView()
+                }
+            }
+            if case .unknown = model.status {
+                Text(L.Confirm.receiverUnknown).font(.footnote).foregroundStyle(Color.warningText)
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// A pairing with no code kept on this iPhone: the person scans the receiver's QR code (the form fields' VisionKit
+/// scanner; DEBUG `-fakeScan`) or types its code; «Approve» waits for a match.
+private struct PairingCodeEntry: View {
+    let model: ConfirmSheetModel
+    let name: String
+    @State private var scanning = false
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L.Confirm.pairEnter(name)).font(.callout)
+            if FieldScan.isOffered {
+                Button {
+                    if let fake = FieldScan.fakeText {
+                        model.enteredCode = fake
+                    } else {
+                        scanning = true
+                    }
+                } label: {
+                    Label { Text(L.Confirm.pairScan) } icon: { Image(systemName: "qrcode.viewfinder") }
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("confirm.pair.scan")
+            }
+            TextField(text: $model.enteredCode) { Text(L.Confirm.pairType) }
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .textContentType(nil)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.tertiarySystemFill)))
+                .accessibilityIdentifier("confirm.pair.code")
+        }
+        .disabled(model.phase != .ready)
+        .sheet(isPresented: $scanning) {
+            FieldScanSheet { code in
+                model.enteredCode = code
+                scanning = false
+            }
+        }
     }
 }
 
@@ -350,6 +443,8 @@ private struct TrustView: View {
 private struct TrustWarningBox: View {
     let warning: ConfirmSheetModel.TrustWarning
     let module: String
+    /// On a pairing's sheet, whose button is «Deny».
+    var pairing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -365,7 +460,7 @@ private struct TrustWarningBox: View {
                                                  fingerprint: pin.fingerprint))
                     .font(.callout)
             }
-            Text(L.Confirm.trustRepair).font(.callout)
+            Text(pairing ? L.Confirm.pairRepair : L.Confirm.trustRepair).font(.callout)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)

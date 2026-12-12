@@ -27,6 +27,9 @@ extension ModuleForm {
 
     /// The keys of this form's fields sealed to the device.
     public var deviceFieldKeys: Set<String> { Set(fields.filter(\.sealsToDevice).map(\.key)) }
+
+    /// The keys of this form's `pins: receiver` fields.
+    public var pinsFieldKeys: Set<String> { Set(fields.filter(\.pinsReceiver).map(\.key)) }
 }
 
 /// The remembered fields in the Keychain of this device only: one generic password per field, service
@@ -34,6 +37,9 @@ extension ModuleForm {
 /// a line break), no data, `WhenUnlockedThisDeviceOnly`. Added, never replaced.
 public struct KeychainFormSealPinStore: FormSealPinStore {
     public static let defaultService = "com.devxpro.familyhub.form-seals"
+    /// The same store, under its own service, remembers a form's `pins: receiver` fields (docs/CONTRACT.md "Pairing a
+    /// receiver"): a later read of the form without them is refused (`ModuleForm.pinsFieldKeys`).
+    public static let pinsService = "com.devxpro.familyhub.form-pins"
     public let service: String
 
     public init(service: String = defaultService) {

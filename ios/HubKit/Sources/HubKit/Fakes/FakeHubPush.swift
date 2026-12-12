@@ -107,6 +107,8 @@ extension FakeHub: PushPublicAPI {
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.
         var formPosts: [FakeFormPost] = []
+        /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
+        var hostilePairing: String?
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
         var logins: [String: MSavedLogin] = [:]
         /// A counter of the fake module's confirmations.
