@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -26,6 +27,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
 	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
@@ -64,44 +66,9 @@ func TestEndToEndAndroid(t *testing.T) {
 	})
 
 	// Alice signs in with the app and switches both modules on.
-	phone := h.appClient()
-	link := h.adminRun("setup-link")
-	i := strings.Index(link, h.url+"/setup#t=")
-	require.GreaterOrEqual(t, i, 0, link)
-	setup := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
-	h.secret(setup)
-	code, raw := phone.do(http.MethodPost, "/api/auth/register/begin",
-		map[string]string{"token": setup, "name": "Alice", "account_name": "Example Family"})
-	require.Equal(t, http.StatusOK, code, "%s", raw)
-	var begun struct {
-		Options json.RawMessage `json:"options"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &begun))
-	d := h.device()
-	opts, err := virtualwebauthn.ParseAttestationOptions(string(begun.Options))
-	require.NoError(t, err)
-	d.auth.Options.UserHandle = []byte(opts.UserID)
-	cred := virtualwebauthn.CreateAttestationResponse(d.rp, d.auth, d.cred, *opts)
-	code, raw = phone.do(http.MethodPost, "/api/auth/register/finish",
-		map[string]any{"credential": json.RawMessage(cred), "session_transport": "header"})
-	require.Equal(t, http.StatusOK, code, "%s", raw)
-	var signed struct {
-		Session struct {
-			Token string `json:"token"`
-		} `json:"session"`
-		signedIn
-	}
-	require.NoError(t, json.Unmarshal(raw, &signed))
-	phone.token = signed.Session.Token
-	h.secret(phone.token)
-	acc, person := string(signed.Account.ID), string(signed.Person.ID)
-	for _, m := range []string{ringModule, cardsModule} {
-		code, raw = phone.do(http.MethodPut, "/api/admin/modules/"+m+"/visibility",
-			map[string]any{"all": true, "accounts": []string{}})
-		require.Equal(t, http.StatusOK, code, "%s", raw)
-		code, raw = phone.do(http.MethodPost, "/api/account/modules/"+m+"/enable", nil)
-		require.Equal(t, http.StatusNoContent, code, "%s", raw)
-	}
+	phone, acc, person := androidOwner(t, h, ringModule, cardsModule)
+	var code int
+	var raw []byte
 
 	// The app registers the phone with its keys and no push token.
 	const deviceID = "dAlice-Android-e2e-01"
@@ -239,5 +206,127 @@ func TestEndToEndAndroid(t *testing.T) {
 	}
 	for _, s := range []string{confirm.Encode(signPub), confirm.Encode(agreePub)} {
 		assert.NotContains(t, logs, s, "a key reached the logs")
+	}
+}
+
+// androidOwner signs Alice up with the app on hub h, as its own passkey authenticator, and switches modules on for
+// the family: her app client, her account and her person.
+func androidOwner(t *testing.T, h *hub, modules ...string) (*appClient, string, string) {
+	t.Helper()
+	phone := h.appClient()
+	link := h.adminRun("setup-link")
+	i := strings.Index(link, h.url+"/setup#t=")
+	require.GreaterOrEqual(t, i, 0, link)
+	setup := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
+	h.secret(setup)
+	code, raw := phone.do(http.MethodPost, "/api/auth/register/begin",
+		map[string]string{"token": setup, "name": "Alice", "account_name": "Example Family"})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var begun struct {
+		Options json.RawMessage `json:"options"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &begun))
+	d := h.device()
+	opts, err := virtualwebauthn.ParseAttestationOptions(string(begun.Options))
+	require.NoError(t, err)
+	d.auth.Options.UserHandle = []byte(opts.UserID)
+	cred := virtualwebauthn.CreateAttestationResponse(d.rp, d.auth, d.cred, *opts)
+	code, raw = phone.do(http.MethodPost, "/api/auth/register/finish",
+		map[string]any{"credential": json.RawMessage(cred), "session_transport": "header"})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var signed struct {
+		Session struct {
+			Token string `json:"token"`
+		} `json:"session"`
+		signedIn
+	}
+	require.NoError(t, json.Unmarshal(raw, &signed))
+	phone.token = signed.Session.Token
+	h.secret(phone.token)
+	for _, m := range modules {
+		code, raw = phone.do(http.MethodPut, "/api/admin/modules/"+m+"/visibility",
+			map[string]any{"all": true, "accounts": []string{}})
+		require.Equal(t, http.StatusOK, code, "%s", raw)
+		code, raw = phone.do(http.MethodPost, "/api/account/modules/"+m+"/enable", nil)
+		require.Equal(t, http.StatusNoContent, code, "%s", raw)
+	}
+	return phone, string(signed.Account.ID), string(signed.Person.ID)
+}
+
+// TestEndToEndAndroidPush: on a hub whose Android pushes go through a relay of their own (FH_PUSH_RELAY_ANDROID), the
+// discovery document says fcm; an Android phone registers its FCM token, and a module's call to its person reaches
+// that relay as an FCM push, sealed for the app and the device, while FH_PUSH_RELAY's relay gets nothing.
+func TestEndToEndAndroidPush(t *testing.T) {
+	apple, android := &fakeRelay{t: t}, &fakeRelay{t: t}
+	appleSrv, androidSrv := httptest.NewServer(apple), httptest.NewServer(android)
+	t.Cleanup(appleSrv.Close)
+	t.Cleanup(androidSrv.Close)
+	dep := admintest.NewDeployer()
+	var ring *ringFixture
+	h := startHubWith(t, map[string]string{
+		"FH_PUSH_RELAY":         appleSrv.URL,
+		"FH_PUSH_RELAY_ANDROID": androidSrv.URL,
+		"FH_APP_BUNDLES":        "ios:" + ringBundle + ",android:" + androidApp,
+	}, fx.Decorate(func(core.Deployer) core.Deployer { return dep }), func(h *hub, cfg config.Config) {
+		var upstream string
+		ring, upstream = runRingFixture(t, filepath.Join(cfg.Identity().KeysDir(), "identity.jwks"), h.url)
+		dep.SetInfo(deployapi.ModuleInfo{ID: ringModule, Repo: "github.com/example/ring", Path: "app",
+			Commit: strings.Repeat("ef", 20), State: string(core.ModuleRunning), Upstream: upstream,
+			Manifest: ringManifest(t), Since: time.Now().UTC()})
+	})
+	phone, acc, person := androidOwner(t, h, ringModule)
+	code, raw := phone.do(http.MethodGet, "/.well-known/family-hub", nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"fcm":true`)
+
+	const deviceID = "dAlice-Android-e2e-02"
+	sealKey := make([]byte, 32)
+	_, _ = rand.Read(sealKey)
+	h.secret(base64.StdEncoding.EncodeToString(sealKey))
+	token := "fMx" + randHex(8) + ":APA91bH-" + strings.Repeat("Qz", 40)
+	h.secret(token)
+	code, raw = phone.do(http.MethodPut, "/api/me/devices/"+deviceID, map[string]any{"platform": "android",
+		"bundle": androidApp, "env": "production", "seal_key": base64.StdEncoding.EncodeToString(sealKey),
+		"name": "Android phone", "fcm_token": token})
+	require.Equal(t, http.StatusCreated, code, "%s", raw)
+	assert.Contains(t, string(raw), `"alerts":true`)
+
+	marker := "Pills-marker-" + randHex(6)
+	h.secret(marker)
+	require.NoError(t, ring.box.Add(contract.OutboxItem{ID: "pills:1", Account: acc, Person: person,
+		Kind: contract.NotifyCall, Title: marker, Speech: "Time for the " + marker,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339)}))
+	var push pushrelay.SendRequest
+	require.Eventually(t, func() bool {
+		p := android.pushes()
+		if len(p) > 0 {
+			push = p[0]
+		}
+		return len(p) > 0
+	}, 30*time.Second, 50*time.Millisecond, "the call never reached the Android relay")
+	assert.Equal(t, pushrelay.ServiceFCM, push.Service)
+	assert.Equal(t, token, push.Token)
+	assert.Equal(t, pushrelay.PushVoIP, push.PushType)
+	assert.Equal(t, androidApp, push.Topic)
+	assert.Empty(t, push.Env)
+	assert.NotContains(t, string(push.Payload), marker)
+	var outer struct {
+		R string `json:"r"`
+		S string `json:"s"`
+	}
+	require.NoError(t, json.Unmarshal(push.Payload, &outer))
+	assert.LessOrEqual(t, pushrelay.FCMDataSize(outer.R, outer.S), pushrelay.MaxFCMData)
+	padded, err := notify.Open(sealKey, notify.AAD(androidApp, deviceID), outer.S)
+	require.NoError(t, err)
+	var plain notify.Plain
+	require.NoError(t, json.Unmarshal(bytes.TrimRight(padded, "\x00"), &plain))
+	assert.Equal(t, contract.NotifyCall, plain.Kind)
+	assert.Equal(t, marker, plain.Title)
+	h.secret(plain.Cap)
+	assert.Empty(t, apple.pushes(), "nothing went to FH_PUSH_RELAY's relay")
+
+	logs := h.allLogs()
+	for _, s := range h.secrets {
+		assert.NotContains(t, logs, s, "a secret reached the logs")
 	}
 }
