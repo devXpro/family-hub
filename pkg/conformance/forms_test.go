@@ -148,6 +148,15 @@ func TestRunForms(t *testing.T) {
 		r := runWith(t, formsModule(formFaults{noKey: true}), m)
 		assert.True(t, r.OK(), r.String())
 	})
+	t.Run("a form with scan and pins passes", func(t *testing.T) {
+		m := formsManifest()
+		note := m.Forms["new_note"]
+		note.Fields = []contract.SetupField{{Key: "text", Label: map[string]string{"en": "Code"}, Type: contract.FieldText,
+			Required: true, Scan: contract.ScanQR, Pins: contract.PinsReceiver}}
+		m.Forms["new_note"] = note
+		r := runWith(t, formsModule(formFaults{}), m)
+		assert.True(t, r.OK(), r.String())
+	})
 	t.Run("without forms, no form checks", func(t *testing.T) {
 		m := formsManifest()
 		m.Forms = nil

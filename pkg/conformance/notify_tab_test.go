@@ -279,7 +279,20 @@ func TestRunConfirmOutbox(t *testing.T) {
 	}
 	r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem("")}), m)
 	assert.True(t, r.OK(), r.String())
+	// A trust confirmation (pair a receiver): requires device, no bundle.
+	const identity = "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0"
+	trust := func(id, name, key string) string {
+		return `,"trust":{"id":"` + id + `","name":"` + name + `","identity":"` + key + `"}`
+	}
+	r = runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem(`,"requires":"device"` +
+		trust("rcv_1", "macbook-pro", identity))}), m)
+	assert.True(t, r.OK(), r.String())
 	for name, extra := range map[string]string{
+		"trust with requires any":      trust("rcv_1", "macbook-pro", identity),
+		"trust with a bundle":          `,"requires":"device","bundle":{"form":"add","value":"dsealed.v2.x.y.z","show":5}` + trust("rcv_1", "macbook-pro", identity),
+		"trust with a bad id":          `,"requires":"device"` + trust("rcv 1", "macbook-pro", identity),
+		"trust without a name":         `,"requires":"device"` + trust("rcv_1", "", identity),
+		"trust with no key":            `,"requires":"device"` + trust("rcv_1", "macbook-pro", "AAAA"),
 		"without a code":               `,"code":""`,
 		"with a body":                  `,"body":"text"`,
 		"with a line break":            `,"lines":["a\nb"]`,

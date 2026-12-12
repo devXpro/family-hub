@@ -170,6 +170,19 @@ func TestValidateFormsRefuse(t *testing.T) {
 		{"field seal on text", func(m *Manifest) {
 			setForm(m, "site_login", func(f *Form) { f.Fields[1].Seal = SealDevice })
 		}, "form.field.seal", "forms.site_login.fields[1].seal"},
+		{"scan unknown", func(m *Manifest) { setForm(m, "new_note", func(f *Form) { f.Fields[0].Scan = "barcode" }) },
+			"form.field.scan", "forms.new_note.fields[0].scan"},
+		{"scan on a sealed field", func(m *Manifest) {
+			setForm(m, "site_login", func(f *Form) { f.Fields[2].Scan = ScanQR })
+		}, "form.field.scan", "forms.site_login.fields[2].scan"},
+		{"pins unknown", func(m *Manifest) { setForm(m, "new_note", func(f *Form) { f.Fields[0].Pins = "device" }) },
+			"form.field.pins", "forms.new_note.fields[0].pins"},
+		{"pins on a sealed field", func(m *Manifest) {
+			setForm(m, "site_login", func(f *Form) { f.Fields[2].Pins = PinsReceiver })
+		}, "form.field.pins", "forms.site_login.fields[2].pins"},
+		{"two pins fields", func(m *Manifest) {
+			setForm(m, "site_login", func(f *Form) { f.Fields[0].Pins, f.Fields[1].Pins = PinsReceiver, PinsReceiver })
+		}, "form.field.pins", "forms.site_login.fields[1].pins"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,6 +207,35 @@ func TestFormFieldSeal(t *testing.T) {
 
 	setForm(&m, "site_login", func(f *Form) { f.Fields[2].Seal = SealModule })
 	assert.Empty(t, Validate(m))
+}
+
+// TestFormFieldScanPins: a text field of a module form may say scan: qr and pins: receiver (one pins field per form,
+// in every form); a setup field may say neither.
+func TestFormFieldScanPins(t *testing.T) {
+	m, err := Parse([]byte(validYAML + formsYAML +
+		"  pair:\n    title: {en: Pair}\n    fields:\n" +
+		"      - {key: code, label: {en: Code}, type: text, required: true, scan: qr, pins: receiver}\n"))
+	require.NoError(t, err)
+	assert.Equal(t, SetupField{Key: "code", Label: map[string]string{"en": "Code"}, Type: FieldText, Required: true,
+		Scan: ScanQR, Pins: PinsReceiver}, m.Forms["pair"].Fields[0])
+	assert.Empty(t, Validate(m))
+	setForm(&m, "new_note", func(f *Form) { f.Fields[0].Pins = PinsReceiver })
+	assert.Empty(t, Validate(m), "one pins field in each of two forms")
+	setForm(&m, "site_login", func(f *Form) { f.Fields[0].Scan = ScanQR })
+	assert.Empty(t, Validate(m), "scan alone, without pins")
+
+	for name, f := range map[string]func(*SetupField){
+		"scan": func(f *SetupField) { f.Scan = ScanQR },
+		"pins": func(f *SetupField) { f.Pins = PinsReceiver },
+		"both": func(f *SetupField) { f.Scan, f.Pins = ScanQR, PinsReceiver },
+	} {
+		m := validManifest(t)
+		f(&m.Setup[0])
+		ps := Validate(m)
+		require.Len(t, ps, 1, "%s: %v", name, ps)
+		assert.Equal(t, "setup.field", ps[0].Code, name)
+		assert.Equal(t, "setup[0]", ps[0].Field, name)
+	}
 }
 
 func TestFormRequestBundle(t *testing.T) {
