@@ -24,6 +24,7 @@ import (
 	gk "github.com/devXpro/mcp-gatekeeper/core"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/pushrelay"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
@@ -36,6 +37,8 @@ const (
 	bella    core.PersonID  = "per_bellaaaaaaaaaaaa"
 	carlos   core.PersonID  = "per_carlosaaaaaaaaaa"
 	dana     core.PersonID  = "per_danaaaaaaaaaaaaa" // of account B
+	bob      core.PersonID  = "per_bobaaaaaaaaaaaaa" // of account A: a member the owner picks for a module
+	carol    core.PersonID  = "per_carolaaaaaaaaaaa" // of account A: a member the owner leaves out of a module
 	hubURL                  = "https://hub.example.com"
 	iosApp                  = "com.example.familyhub"
 	watchApp                = "com.example.familyhub.watchkitapp"
@@ -419,7 +422,21 @@ func (m *memStore) byItemID(t *testing.T, mod core.ModuleID, itemID string) Item
 type fakeRegistry struct {
 	mu      sync.Mutex
 	modules map[core.ModuleID]core.Module
-	enabled map[string]bool // account|module
+	enabled map[string]bool              // account|module
+	access  map[string]core.ModuleAccess // account|module; absent: the whole family
+	failMay error                        // Allowed and May fail with it
+}
+
+// leaveOut opens module m of account A to the owner and the people named only (nil: the whole family again).
+func (r *fakeRegistry) leaveOut(m core.ModuleID, people []core.PersonID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := string(accA) + "|" + string(m)
+	if people == nil {
+		delete(r.access, key)
+		return
+	}
+	r.access[key] = core.ModuleAccess{Selected: true, People: people}
 }
 
 func (r *fakeRegistry) put(m core.Module, man contract.Manifest) {
@@ -471,14 +488,24 @@ func (r *fakeRegistry) Enabled(_ context.Context, a core.AccountID, m core.Modul
 	return ok && r.enabled[string(a)+"|"+string(m)], nil
 }
 
-// Allowed lets everyone in: the fake keeps no access lists.
-func (r *fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
-	return true, nil
+// Allowed is the hub's rule (modules.AllowedBy) over the fake's access lists.
+func (r *fakeRegistry) Allowed(_ context.Context, p core.Person, m core.ModuleID) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failMay != nil {
+		return false, r.failMay
+	}
+	key := string(p.AccountID) + "|" + string(m)
+	return modules.AllowedBy(core.AccountModule{AccountID: p.AccountID, ModuleID: m, Access: r.access[key]}, p), nil
 }
 
-// May is Enabled for p's account: the fake keeps no access lists.
+// May is Enabled for p's account and Allowed for p.
 func (r *fakeRegistry) May(ctx context.Context, p core.Person, m core.ModuleID) (bool, error) {
-	return r.Enabled(ctx, p.AccountID, m)
+	on, err := r.Enabled(ctx, p.AccountID, m)
+	if err != nil || !on {
+		return false, err
+	}
+	return r.Allowed(ctx, p, m)
 }
 
 // fakeHub is the hub's store with people and passkeys only.
@@ -696,8 +723,8 @@ func (c *clock) add(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// env is a Service over the fakes, with module "notes" (alert and call) on for account A, and people Alice, Bella
-// and Carlos in A and Dana in B.
+// env is a Service over the fakes, with module "notes" (alert and call) on for account A, and people Alice (the
+// owner), Bella, Carlos, Bob and Carol in A and Dana in B.
 type env struct {
 	t       *testing.T
 	clk     *clock
@@ -723,7 +750,8 @@ func newEnvWith(t *testing.T, relay string) *env {
 	cfg, err := ParseConfig(relay, "ios:"+iosApp+",watchos:"+watchApp)
 	require.NoError(t, err)
 	e := &env{t: t, clk: &clock{t: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}, st: newMemStore(),
-		reg:   &fakeRegistry{modules: map[core.ModuleID]core.Module{}, enabled: map[string]bool{}},
+		reg: &fakeRegistry{modules: map[core.ModuleID]core.Module{}, enabled: map[string]bool{},
+			access: map[string]core.ModuleAccess{}},
 		hub:   &fakeHub{people: map[core.PersonID]core.Person{}, passkeys: map[string]core.Passkey{}},
 		mods:  &fakeModules{outbox: map[core.ModuleID][]contract.OutboxItem{}, acks: map[core.ModuleID][][]string{}},
 		relay: &fakeRelay{answers: map[string][]relayAnswer{}}, devKeys: map[string][]byte{}}
@@ -731,8 +759,9 @@ func newEnvWith(t *testing.T, relay string) *env {
 		contract.Manifest{ID: "notes", Name: "Hello notes", Notify: []string{contract.NotifyAlert, contract.NotifyCall}})
 	e.reg.enable(accA, "notes", true)
 	for _, p := range []core.Person{
-		{ID: alice, AccountID: accA, Name: "Alice"}, {ID: bella, AccountID: accA, Name: "Bella"},
+		{ID: alice, AccountID: accA, Name: "Alice", Role: core.RoleOwner}, {ID: bella, AccountID: accA, Name: "Bella"},
 		{ID: carlos, AccountID: accA, Name: "Carlos"}, {ID: dana, AccountID: accB, Name: "Dana"},
+		{ID: bob, AccountID: accA, Name: "Bob"}, {ID: carol, AccountID: accA, Name: "Carol"},
 	} {
 		e.hub.people[p.ID] = p
 	}
@@ -741,7 +770,7 @@ func newEnvWith(t *testing.T, relay string) *env {
 	e.svc = New(Deps{Config: cfg, Site: gk.Site{PublicURL: hubURL, ClientIP: gk.ClientIPRemote}, Store: e.st,
 		Hub: e.hub, Registry: e.reg, Modules: e.mods, Relay: e.relay,
 		Key:      RelayKey{Private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, 32)), Cap: bytes.Repeat([]byte{4}, 32)},
-		Sessions: fakeSessions{}, Credential: func(core.Viewer) []byte { return e.cred }, Log: zap.New(zc)},
+		Sessions: fakeSessions{hub: e.hub}, Credential: func(core.Viewer) []byte { return e.cred }, Log: zap.New(zc)},
 		Options{Now: e.clk.now})
 	gin.SetMode(gin.TestMode)
 	e.engine = gin.New()
@@ -827,8 +856,9 @@ func (e *env) open(req pushrelay.SendRequest) (Plain, map[string]any) {
 	return p, outer
 }
 
-// fakeSessions is core.Sessions: the person of X-Test-Person with the session kind of X-Test-Kind.
-type fakeSessions struct{}
+// fakeSessions is core.Sessions: the person of X-Test-Person with the session kind of X-Test-Kind, and the role hub
+// knows for them (when it is set).
+type fakeSessions struct{ hub *fakeHub }
 
 func (f fakeSessions) Viewer(r *http.Request) (core.Viewer, error) {
 	p := core.PersonID(r.Header.Get("X-Test-Person"))
@@ -836,8 +866,14 @@ func (f fakeSessions) Viewer(r *http.Request) (core.Viewer, error) {
 	if p == "" {
 		return core.Viewer{}, core.ErrNoSession
 	}
+	var role core.Role
+	if f.hub != nil {
+		f.hub.mu.Lock()
+		role = f.hub.people[p].Role
+		f.hub.mu.Unlock()
+	}
 	stepUp, _ := time.Parse(time.RFC3339, r.Header.Get("X-Test-Step-Up")) // until when the session has a step-up
-	return core.Viewer{Person: core.Person{ID: p, AccountID: core.AccountID(acc)},
+	return core.Viewer{Person: core.Person{ID: p, AccountID: core.AccountID(acc), Role: role},
 		Account: core.Account{ID: core.AccountID(acc)},
 		Session: core.Session{Kind: gk.SessionKind(r.Header.Get("X-Test-Kind")), StepUpUntil: stepUp}}, nil
 }

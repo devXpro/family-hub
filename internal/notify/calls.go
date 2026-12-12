@@ -37,9 +37,21 @@ type callState struct {
 
 // getCall is GET …/calls/{call}?cap=: the state of the call for any of its capabilities. A request with a valid
 // capability is not charged to its address (SR1-12): only a ringing device has one, and it must always get through.
+// A call whose person may not use its module any more reads missed, as one past its end, so the device stops ringing,
+// and the call is made due to end.
 func (s *Service) getCall(c *gin.Context) {
 	it, ok := s.callWithCap(c, c.Query("cap"), "", false)
 	if !ok {
+		return
+	}
+	may, err := s.personMay(c.Request.Context(), it)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	if !may {
+		s.leftOut(c, it)
+		c.JSON(http.StatusOK, callState{State: CallMissed})
 		return
 	}
 	st := callState{State: it.Call.State}
@@ -54,7 +66,8 @@ func (s *Service) getCall(c *gin.Context) {
 
 // answerCall is POST …/calls/{call}/answer or …/decline: the first answer or decline of a ringing call decides it,
 // with the capability of the device named (any of the call's when none is named); a later one changes nothing. A
-// request with a valid capability is not charged to its address.
+// request with a valid capability is not charged to its address. A call whose person may not use its module any more
+// is answered as an unknown call, changes nothing, and is made due to end.
 func (s *Service) answerCall(state string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body callAnswer
@@ -64,7 +77,8 @@ func (s *Service) answerCall(state string) gin.HandlerFunc {
 			}
 			return
 		}
-		if _, ok := s.callWithCap(c, body.Cap, body.Device, true); !ok {
+		it, ok := s.callWithCap(c, body.Cap, body.Device, true)
+		if !ok || !s.publicMay(c, it, true) {
 			return
 		}
 		if err := s.Answer(c.Request.Context(), c.Param("call"), body.Cap, body.Device, state); err != nil {

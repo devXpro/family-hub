@@ -26,6 +26,7 @@ import (
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -294,4 +295,25 @@ func TestGatekeeperGetsTheStampedStore(t *testing.T) {
 	require.NoError(t, app.Err())
 	assert.IsType(t, stampedStore{}, gs)
 	assert.Equal(t, cs, gs)
+}
+
+// TestNotifyHearsAccessChanges: the graph's core.AccessWatcher, which the admin API calls after a change of module
+// access, is the notification service.
+func TestNotifyHearsAccessChanges(t *testing.T) {
+	cfg := testConfig(t)
+	uri := filepath.Join(t.TempDir(), "mongo.uri")
+	require.NoError(t, os.WriteFile(uri, []byte("mongodb://127.0.0.1:1/"), 0o600))
+	cfg.Store.URIFile = uri
+	dir, err := os.MkdirTemp("/tmp", "fh-app-") // the admin socket's path must fit in 103 bytes
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
+	var (
+		w   core.AccessWatcher
+		svc *notify.Service
+	)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc), fx.NopLogger)
+	require.NoError(t, app.Err())
+	require.NotNil(t, svc)
+	assert.Same(t, svc, w)
 }

@@ -30,13 +30,15 @@ type Params struct {
 	Credential CredentialOf `optional:"true"`
 }
 
-// Results are the service, its routes (group "routes") and its part of a person's erase (group "person_erasers").
+// Results are the service, its routes (group "routes"), its part of a person's erase (group "person_erasers") and the
+// watcher of changes of module access (core.AccessWatcher, which the admin API calls after a change).
 type Results struct {
 	fx.Out
 
 	Service *Service
 	Routes  core.RouteRegistrar `group:"routes"`
 	Eraser  people.HubEraser    `group:"person_erasers"`
+	Watcher core.AccessWatcher
 }
 
 // Module provides the notification service and runs it while the app runs. The module caller (core.ModuleCaller)
@@ -65,5 +67,5 @@ func newFx(p Params) (Results, error) {
 		Relay: relay, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential, Log: p.Log.Named("notify")},
 		Options{})
 	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
-	return Results{Service: s, Routes: s, Eraser: s}, nil
+	return Results{Service: s, Routes: s, Eraser: s, Watcher: s}, nil
 }

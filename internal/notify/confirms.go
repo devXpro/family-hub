@@ -421,10 +421,11 @@ func moduleLabel(name string, m core.ModuleID) string {
 	return name + " · " + string(m)
 }
 
-// getConfirm is GET …/confirms/{confirm}?cap=: the confirmation's document for any of its capabilities.
+// getConfirm is GET …/confirms/{confirm}?cap=: the confirmation's document for any of its capabilities; the one 404
+// when its person may not use its module any more (publicMay).
 func (s *Service) getConfirm(c *gin.Context) {
 	it, ok := s.confirmWithCap(c, c.Query("cap"), "", false)
-	if !ok {
+	if !ok || !s.publicMay(c, it, false) {
 		return
 	}
 	c.JSON(http.StatusOK, s.confirmDocOf(c.Request.Context(), it))
@@ -443,7 +444,8 @@ type confirmAnswerBody struct {
 }
 
 // answerConfirm is a device's answer, POST …/confirms/{confirm}/answer: the first valid answer decides the
-// confirmation. A request with a valid capability is not charged to its address.
+// confirmation. A request with a valid capability is not charged to its address. When the confirmation's person may
+// not use its module any more, nothing is decided and the answer is the one 404 (publicMay).
 func (s *Service) answerConfirm(c *gin.Context) {
 	var body confirmAnswerBody
 	if err := decodeBody(c, &body, maxAnswerBody); err != nil {
@@ -452,7 +454,7 @@ func (s *Service) answerConfirm(c *gin.Context) {
 		}
 		return
 	}
-	if _, ok := s.confirmWithCap(c, body.Cap, body.Device, true); !ok {
+	if it, ok := s.confirmWithCap(c, body.Cap, body.Device, true); !ok || !s.publicMay(c, it, true) {
 		return
 	}
 	if body.Device == "" {
@@ -603,7 +605,7 @@ func webApproves(it Item) bool {
 	return it.Confirm.Item.Requires == contract.RequiresAny && it.Confirm.Item.Bundle == nil
 }
 
-// listConfirms is GET /api/me/confirms: the viewer's open confirmations, newest first.
+// listConfirms is GET /api/me/confirms: the viewer's open confirmations of the modules they may use, newest first.
 func (s *Service) listConfirms(c *gin.Context) {
 	v := viewer(c)
 	ctx := c.Request.Context()
@@ -614,9 +616,21 @@ func (s *Service) listConfirms(c *gin.Context) {
 	}
 	now := s.now()
 	names := map[core.ModuleID]string{}
+	may := map[core.ModuleID]bool{}
 	var mine []Item
 	for _, it := range open {
-		if it.Confirm != nil && it.Confirm.Admitted && now.Before(it.ExpiresAt) {
+		if it.Confirm == nil || !it.Confirm.Admitted || !now.Before(it.ExpiresAt) {
+			continue
+		}
+		ok, seen := may[it.Module]
+		if !seen {
+			if ok, err = s.Registry.May(ctx, v.Person, it.Module); err != nil {
+				s.fail(c, err)
+				return
+			}
+			may[it.Module] = ok
+		}
+		if ok {
 			mine = append(mine, it)
 		}
 	}
@@ -642,19 +656,32 @@ func (s *Service) listConfirms(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"confirms": out})
 }
 
-// myConfirm is the viewer's admitted confirmation of the route, or errNotFound.
+// myConfirm is the viewer's admitted confirmation of the route, or errNotFound. One of a module the viewer may not
+// use now is errNotFound too, and is made due to end (leftOut).
 func (s *Service) myConfirm(c *gin.Context) (Item, error) {
 	v := viewer(c)
 	id := c.Param("confirm")
 	if !ntfPattern.MatchString(id) {
 		return Item{}, errNotFound
 	}
-	it, err := s.Store.GetItem(c.Request.Context(), id)
+	ctx := c.Request.Context()
+	it, err := s.Store.GetItem(ctx, id)
 	if errors.Is(err, core.ErrNotFound) || err == nil && (it.Confirm == nil || !it.Confirm.Admitted ||
 		it.Account != v.Account.ID || it.Person != v.Person.ID) {
 		return Item{}, errNotFound
 	}
-	return it, err
+	if err != nil {
+		return Item{}, err
+	}
+	may, err := s.Registry.May(ctx, v.Person, it.Module)
+	if err != nil {
+		return Item{}, err
+	}
+	if !may {
+		s.leftOut(c, it)
+		return Item{}, errNotFound
+	}
+	return it, nil
 }
 
 // getMyConfirm is GET /api/me/confirms/{confirm}?device=: the public route's document, and the capability of device

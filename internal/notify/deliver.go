@@ -79,13 +79,16 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			sendable = append(sendable, i)
 		}
 	}
-	if len(sendable) == 0 {
-		s.settle(&it, now, now)
-		return s.save(ctx, it)
-	}
 	if !first && !it.Test {
-		// A later round that sends again: the switches, the module and the membership are checked again (SR1-19).
-		res, err := s.checks(ctx, it, now, false)
+		// A later round that sends again: the switches, the module, the membership and the access are checked again
+		// (SR1-19). One that sends nothing checks the person alone, so a person left out of the module ends a ringing
+		// call at once (AccessLost makes it due).
+		var res *Result
+		if len(sendable) > 0 {
+			res, err = s.checks(ctx, it, now, false)
+		} else {
+			res, err = s.personChecks(ctx, it, now)
+		}
 		if err != nil {
 			return err
 		}
@@ -97,6 +100,10 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			s.finish(&it, *res, now)
 			return s.save(ctx, it)
 		}
+	}
+	if len(sendable) == 0 {
+		s.settle(&it, now, now)
+		return s.save(ctx, it)
 	}
 
 	// Claim the round: the capabilities first (a device may answer as soon as it rings), and a lease.
@@ -207,36 +214,30 @@ func (s *Service) admit(ctx context.Context, it Item, now time.Time) (*Result, e
 }
 
 // checks are admit's checks but the limits: the kind is declared, the module is switched on for the account and
-// visible to it, the person is an active member of the account, the item has not expired (first round only: later,
-// an alert fails at its deadline and a call rings to its end), and the person's switch is on. Every round that sends
-// runs them (SR1-19), so a switch turned off, a module switched off or hidden, or a person who left stops a retry.
+// visible to it, the person is an active member of the account and may use the module (the owner did not leave them
+// out), the item has not expired (first round only: later, an alert fails at its deadline and a call rings to its
+// end), and the person's switch is on. Every round that sends runs them (SR1-19), so a switch turned off, a module
+// switched off or hidden, a person who left or a person left out of the module stops a retry.
 func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool) (*Result, error) {
-	refused := func(reason string) *Result {
-		return &Result{State: contract.ResultRefused, Reason: reason}
-	}
 	_, man, err := s.Registry.Get(ctx, it.Module)
 	if errors.Is(err, core.ErrNotFound) {
-		return refused(contract.RefusedNotEnabled), nil
+		return refusedWith(contract.RefusedNotEnabled), nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !slices.Contains(man.Notify, it.Kind) {
-		return refused(contract.RefusedKind), nil
+		return refusedWith(contract.RefusedKind), nil
 	}
 	on, err := s.Registry.Enabled(ctx, it.Account, it.Module)
 	if err != nil {
 		return nil, err
 	}
 	if !on {
-		return refused(contract.RefusedNotEnabled), nil
+		return refusedWith(contract.RefusedNotEnabled), nil
 	}
-	p, err := s.Hub.People().Get(ctx, it.Person)
-	if err != nil && !errors.Is(err, core.ErrNotFound) {
-		return nil, err
-	}
-	if err != nil || p.AccountID != it.Account || !p.Active(now) {
-		return refused(contract.RefusedPerson), nil
+	if res, err := s.personChecks(ctx, it, now); res != nil || err != nil {
+		return res, err
 	}
 	if first && !now.Before(it.ExpiresAt) {
 		return &Result{State: contract.ResultExpired}, nil
@@ -252,6 +253,31 @@ func (s *Service) checks(ctx context.Context, it Item, now time.Time, first bool
 		return &Result{State: contract.ResultOff}, nil
 	}
 	return nil, nil
+}
+
+// personChecks are the checks of item it's person: an active member of the item's account (else refused person) who
+// may use its module (core.ModuleRegistry.Allowed; else refused no_access).
+func (s *Service) personChecks(ctx context.Context, it Item, now time.Time) (*Result, error) {
+	p, err := s.Hub.People().Get(ctx, it.Person)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return nil, err
+	}
+	if err != nil || p.AccountID != it.Account || !p.Active(now) {
+		return refusedWith(contract.RefusedPerson), nil
+	}
+	ok, err := s.Registry.Allowed(ctx, p, it.Module)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return refusedWith(contract.RefusedNoAccess), nil
+	}
+	return nil, nil
+}
+
+// refusedWith is the result of an item the hub refused for reason.
+func refusedWith(reason string) *Result {
+	return &Result{State: contract.ResultRefused, Reason: reason}
 }
 
 // targets are the devices of the item's person that take its kind (docs/PUSH.md, "Delivery"); a test's is its one

@@ -30,9 +30,10 @@ type notifyModule struct {
 	kinds  []string
 }
 
-// seen returns the modules the viewer's account has on and may see (core.ModuleRegistry.Enabled) that declare a kind
-// with a switch (alert, call, confirm), by id, with those kinds only.
-func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, error) {
+// seen returns the modules person p may use now (core.ModuleRegistry.May: on for their account, visible to it, and
+// the owner did not leave them out) that declare a kind with a switch (alert, call, confirm), by id, with those kinds
+// only.
+func (s *Service) seen(ctx context.Context, p core.Person) ([]notifyModule, error) {
 	mods, err := s.Registry.List(ctx)
 	if err != nil {
 		return nil, err
@@ -49,7 +50,7 @@ func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, e
 		if len(kinds) == 0 {
 			continue
 		}
-		on, err := s.Registry.Enabled(ctx, a, m.ID)
+		on, err := s.Registry.May(ctx, p, m.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -69,12 +70,12 @@ func (s *Service) seen(ctx context.Context, a core.AccountID) ([]notifyModule, e
 	return out, nil
 }
 
-// getSwitches is GET /api/me/notify: whether the hub sends pushes, the viewer's switches of every module they see that
-// declares notify, and their devices.
+// getSwitches is GET /api/me/notify: whether the hub sends pushes, the viewer's switches of every module they may use
+// that declares notify, and their devices.
 func (s *Service) getSwitches(c *gin.Context) {
 	v := viewer(c)
 	ctx := c.Request.Context()
-	mods, err := s.seen(ctx, v.Account.ID)
+	mods, err := s.seen(ctx, v.Person)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -113,7 +114,7 @@ func (s *Service) getSwitches(c *gin.Context) {
 }
 
 // putSwitch is PUT /api/me/notify/{module} {"alert": bool, "call": bool, "confirm": bool}: any of them, of the kinds
-// the module declares.
+// the module declares; a module the viewer may not use (seen) is 404 not_found.
 func (s *Service) putSwitch(c *gin.Context) {
 	var body struct {
 		Alert   *bool `json:"alert"`
@@ -126,7 +127,7 @@ func (s *Service) putSwitch(c *gin.Context) {
 	}
 	v := viewer(c)
 	ctx := c.Request.Context()
-	mods, err := s.seen(ctx, v.Account.ID)
+	mods, err := s.seen(ctx, v.Person)
 	if err != nil {
 		s.fail(c, err)
 		return
