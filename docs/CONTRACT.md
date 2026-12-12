@@ -745,9 +745,11 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   web until they expire, but no phone is pushed. Nothing is denied or refused for it, so the module sees no difference:
   a confirmation is always something the person or their assistant just asked for, and the module's action waits for
   it.
-- **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
-  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One push per device, never
-  sent again (a phone that takes no notifications, or a muted module, gets none, and confirms from the app's list).
+- **The devices.** The hub sends a confirmation to the person's phones that registered device keys (iPhones, and
+  Android phones on a hub that serves the Android app, pushed through FCM or confirming from the app's list); with a
+  bundle, only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One push per device,
+  never sent again (a phone that takes no notifications, or a muted module, gets none, and confirms from the app's
+  list).
   The push is time-sensitive for the first 3 confirmations of an hour per person and module
   (`ConfirmUrgentPerHour`), ordinary after that; the `urgent` budget of alerts is separate. A device that answers
   settles it for all. A device
@@ -780,6 +782,9 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 | `expired` | no answer before `expires_at` (reported 15 s after it, `ConfirmAnswerGrace`) | | absent |
 | `no_devices` | no device can confirm it | `no_keys`, `key_gone` | absent |
 | `refused` | as for every item | as for every item | absent |
+
+A decision a phone took (`via` `device`) also names the kind of phone in the result's `device`: `iPhone`, or
+`Android phone` on a hub that serves the Android app.
 
 `confirm` (`contract.ConfirmAnswer`):
 
@@ -839,8 +844,8 @@ A `type: sealed` field of a **module form** with `seal: device` (`contract.SealD
 iPhone rather than to the module. A setup field cannot be: the web app fills the setup, and only the app can seal to
 a device (`contract.Validate` refuses it, `setup.seal`).
 
-- **Only the iPhone app fills such a form.** The web app shows it as "use the Family Hub app on your iPhone" and
-  sends nothing.
+- **Only the app fills such a form**: the iPhone app, or an Android app on a hub that serves one (PUSH.md,
+  "Android"). The web app shows it as "use the Family Hub app on your iPhone" and sends nothing.
 - **One bundle per submission.** The app seals every field of the submission that is sealed to the device and has a
   value, together with every text field of the submission (bound in, `bound`), as one bundle (`confirm.Bundle`) to its
   own Secure Enclave key agreement key, never to a key it was sent, and **signs** it with its own bundle key; the
@@ -854,7 +859,7 @@ a device (`contract.Validate` refuses it, `setup.seal`).
   guesses of its values against the signature.
 - **The hub** takes such a form only from the app's session (a browser's gets 403 `device_required`, its text fields
   too), and for it only a bundle of the right form (`confirm.ValidBundle`, a 64-byte signature included: an unsigned
-  bundle is refused) whose key id is the key agreement key of one of that person's iPhones and that has room for the
+  bundle is refused) whose key id is the key agreement key of one of that person's phones and that has room for the
   submission's text fields it binds (`confirm.BundleHolds`; 400 `invalid` otherwise, before anything reaches the
   module). It cannot verify the signature (only the phone holds the bundle key) and cannot open a bundle, so it cannot
   compare the bound values with `values` exactly: the phone does, with the confirmation's `expect`. It passes the

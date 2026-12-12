@@ -57,6 +57,10 @@ services:
       # App Attest at the app's connect: empty is the official app (docs/INSTALL.md, "App Attest").
       FH_APP_ATTEST_APP_IDS: ${FH_APP_ATTEST_APP_IDS:-}
       FH_APP_ATTEST_DEVELOPMENT: ${FH_APP_ATTEST_DEVELOPMENT:-off}
+      # Pushes (docs/INSTALL.md, "Pushes and calls"): the relay, and the apps whose devices may register.
+      FH_PUSH_RELAY: ${FH_PUSH_RELAY:-https://push.devxpro.net}
+      FH_APP_BUNDLES: ${FH_APP_BUNDLES:-ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp}
+      FH_PUSH_RELAY_ANDROID: ${FH_PUSH_RELAY_ANDROID:-} # the Android app's relay; empty: FH_PUSH_RELAY's
       FH_TUNNEL_DIR: /etc/cloudflared
       FH_TUNNEL_SERVICE: http://fh-hub:8080
     volumes:

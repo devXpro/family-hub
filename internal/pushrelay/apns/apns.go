@@ -24,12 +24,12 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/devXpro/family-hub/internal/pushrelay/secretfile"
 )
 
 // Apple's hosts, by environment.
@@ -67,29 +67,9 @@ func ValidID(id string) bool { return tenChars.MatchString(id) }
 // ECDSA P-256 key. It must be a regular file of the process's own user that nobody else may read or write, and that
 // is not executable (0400 or 0600). What an error says is about the file, never what is in it.
 func LoadKey(path string) (*ecdsa.PrivateKey, error) {
-	// O_NONBLOCK: a FIFO in its place fails the check below instead of hanging the open.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the operator names the key file
+	raw, err := secretfile.Read(path, maxKeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("apns: the key file: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("apns: the key file: %w", err)
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("apns: the key file %s is not a regular file", path)
-	}
-	if perm := fi.Mode().Perm(); perm&0o177 != 0 {
-		return nil, fmt.Errorf("apns: the key file %s has mode %04o and it is a secret: chmod 400 %s", path, perm, path)
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int64(st.Uid) != int64(os.Geteuid()) {
-		return nil, fmt.Errorf("apns: the key file %s belongs to uid %d, not to this process's user (uid %d)", path,
-			st.Uid, os.Geteuid())
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxKeyFile+1))
-	if err != nil {
-		return nil, fmt.Errorf("apns: the key file: %w", err)
+		return nil, fmt.Errorf("apns: %w", err)
 	}
 	if len(raw) > maxKeyFile {
 		return nil, fmt.Errorf("apns: the key file %s is over %d KiB: not a .p8 key", path, maxKeyFile>>10)

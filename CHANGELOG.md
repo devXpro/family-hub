@@ -4,6 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Android devices, opt-in** ([docs/PUSH.md, "Android"](docs/PUSH.md#android)): `FH_APP_BUNDLES` takes
+  `android:<applicationId>`, and a hub that names an Android app takes its phones' registrations (`platform: android`,
+  `name: "Android phone"`, `env: production`) with no push token, and their device keys. Such a phone confirms
+  `requires: device` from the app's list with its own capability and fills forms sealed to the device; the module's
+  result names it `Android phone`. No default names an Android app, so nothing changes for a hub that does not add one.
+- **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says
+  `"fcm": true`), and its calls, alerts and confirmations go as FCM data messages with the same sealed `{"r","s"}`
+  payload; a call's texts are shortened to FCM's 4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device
+  as Apple's refusal of a VoIP token does; `SENDER_ID_MISMATCH` clears the token and keeps the phone's keys.
+  `FH_PUSH_RELAY_ANDROID` sends Android pushes through a relay of their own (the Firebase project is the Android app's
+  publisher's), else through `FH_PUSH_RELAY`'s; the stock compose file passes it to the hub.
+- **Push relay: FCM HTTP v1** next to APNs (`PUSHRELAY_FCM_CREDENTIALS_FILE`, `PUSHRELAY_FCM_APPS`): a relay may hold
+  the APNs key, a Firebase service account, or both, and `/v1/info` lists its Android apps (`fcm`). The service account
+  file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of
+  a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
+  is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
+
 ## [1.11.0] - 2026-12-12
 
 Per-person module access: the owner of a family picks, per module, who may use it, the whole family (the default and

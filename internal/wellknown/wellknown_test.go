@@ -143,6 +143,14 @@ func TestDiscovery(t *testing.T) {
 	// GET only.
 	notServed(t, do(h, http.MethodPost, DiscoveryPath))
 	notServed(t, do(h, http.MethodHead, DiscoveryPath))
+
+	// A hub that serves an Android app says it takes an FCM token; with pushes off it does not.
+	rec = do(routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart, Push: true, FCM: true}),
+		http.MethodGet, DiscoveryPath)
+	assert.Contains(t, rec.Body.String(), `"confirm":true,"fcm":true}`)
+	rec = do(routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart, FCM: true}), http.MethodGet,
+		DiscoveryPath)
+	assert.NotContains(t, rec.Body.String(), `"fcm"`)
 }
 
 func TestDiscoveryApp(t *testing.T) {

@@ -45,6 +45,7 @@ type notifyDeviceDoc struct {
 	Env        string `bson:"env"`
 	VoIPToken  string `bson:"voip_token"`
 	AlertToken string `bson:"alert_token"`
+	FCMToken   string `bson:"fcm_token,omitempty"` // an Android device's; left out on Apple's
 	// SealKey is the device's seal key sealed with the settings key (SettingsKey.sealFor, sealKeyAAD + the id).
 	SealKey      string    `bson:"seal_key"`
 	Name         string    `bson:"name"`
@@ -77,7 +78,8 @@ func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 		return notifyDeviceDoc{}, err
 	}
 	doc := notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
-		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
+		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, FCMToken: d.FCMToken,
+		SealKey: sealed, Name: d.Name,
 		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
 		LastUsedAt: d.LastUsedAt}
 	if k := d.Keys; k != nil {
@@ -172,7 +174,8 @@ func (n notifyStore) device(d notifyDeviceDoc) notify.Device {
 	}
 	out := notify.Device{ID: d.ID, Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
 		Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken,
-		SealKey: key, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID,
+		FCMToken: d.FCMToken,
+		SealKey:  key, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID,
 		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt)}
 	if k := d.Keys; k != nil {
 		out.Keys = &notify.DeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: utc(k.SetAt)}
@@ -209,6 +212,13 @@ func (n notifyStore) DeleteDeviceWithVoIPToken(ctx context.Context, id, token st
 	return n.s.c(colNotifyDevices).deleteOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "voip_token", Value: token}})
 }
 
+func (n notifyStore) DeleteDeviceWithFCMToken(ctx context.Context, id, token string) error {
+	if token == "" { // a device without the token is not the one FCM refused
+		return core.ErrNotFound
+	}
+	return n.s.c(colNotifyDevices).deleteOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "fcm_token", Value: token}})
+}
+
 func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) {
 	docs, err := findAll[struct {
 		ID           string `bson:"_id"`
@@ -231,7 +241,8 @@ func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) 
 
 func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]notify.Device, error) {
 	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices),
-		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}}}, idIs(1))
+		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token), kv("fcm_token", token)}}},
+		idIs(1))
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +255,7 @@ func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]noti
 
 func (n notifyStore) ClearToken(ctx context.Context, id, token string) error {
 	c := n.s.c(colNotifyDevices)
-	for _, field := range []string{"voip_token", "alert_token"} {
+	for _, field := range []string{"voip_token", "alert_token", "fcm_token"} {
 		if err := c.updateMany(ctx, bson.D{{Key: "_id", Value: id}, {Key: field, Value: token}},
 			bson.D{{Key: "$set", Value: kv(field, "")}}); err != nil {
 			return err

@@ -1,5 +1,5 @@
 // Pushes and calls on the web (docs/PUSH.md, "Switches" and "Devices"): the wire types of GET /api/me/notify and the
-// rules of what the page shows. The web lists and switches devices but registers none: only the iPhone app does.
+// rules of what the page shows. The web lists and switches devices but registers none: only the apps do.
 
 /** The two kinds a module may declare in its manifest's `notify`: "Notifications" and "Calls". */
 export type NotifyKind = 'alert' | 'call'
@@ -17,7 +17,7 @@ export interface NotifyModule {
 }
 
 /**
- * The public keys an iPhone made for confirmations, as fingerprints (docs/PUSH.md "Device keys"): four groups of four
+ * The public keys a phone made for confirmations, as fingerprints (docs/PUSH.md "Device keys"): four groups of four
  * characters each. A device without keys cannot confirm and has none of this.
  */
 export interface DeviceKeys {
@@ -32,9 +32,9 @@ export interface DeviceKeys {
 /** One install of the app (or of its watch app) of the viewer on this hub. */
 export interface NotifyDevice {
   id: string
-  platform: 'ios' | 'watchos'
-  /** the kind of device, never the person's own name for it: iPhone or Apple Watch */
-  name: 'iPhone' | 'Apple Watch'
+  platform: 'ios' | 'watchos' | 'android'
+  /** the kind of device, never the person's own name for it: iPhone, Apple Watch or Android phone */
+  name: 'iPhone' | 'Apple Watch' | 'Android phone'
   /** "Ring this device" */
   ring: boolean
   /** it has an alert token, so it takes notifications */
@@ -71,8 +71,17 @@ export const devicesOf = (n: NotifyState | undefined): NotifyDevice[] => n?.devi
 /** showNotifications: the row on "Family" shows only when the hub can send or the person already has devices. */
 export const showNotifications = (n: NotifyState | undefined): boolean => !!n && (n.push || devicesOf(n).length > 0)
 
-/** testKinds are the tests a device can take: every device rings; only one with an alert token gets a banner. */
-export const testKinds = (d: NotifyDevice): NotifyKind[] => (d.alerts ? ['call', 'alert'] : ['call'])
+/**
+ * testKinds are the tests a device can take: every Apple device rings, and only one with an alert token gets a banner.
+ * An Android phone takes both through its one FCM token (then `alerts` is true), and neither without one.
+ */
+export const testKinds = (d: NotifyDevice): NotifyKind[] => {
+  if (d.platform === 'android') return d.alerts ? ['call', 'alert'] : []
+  return d.alerts ? ['call', 'alert'] : ['call']
+}
+
+/** rings: the device can ring, so "Ring this device" means something; an Android phone only with its FCM token. */
+export const rings = (d: NotifyDevice): boolean => d.platform !== 'android' || d.alerts
 
 /** setSwitch is the state with one switch changed (the optimistic update; the module and kind must exist). */
 export function setSwitch(n: NotifyState, module: string, kind: NotifyKind, on: boolean): NotifyState {

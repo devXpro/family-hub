@@ -36,6 +36,16 @@ const (
 // Apple's reasons that drop a token with a 400 (docs/PUSH.md, "Delivery").
 var droppingReasons = []string{"BadDeviceToken", "DeviceTokenNotForTopic"}
 
+// FCM's error codes that drop a token: the install is gone (404), or the token is another Firebase project's (403).
+const (
+	fcmUnregistered = "UNREGISTERED"
+	fcmMismatch     = "SENDER_ID_MISMATCH"
+)
+
+// pauseFCM is the key of the pause of Android pushes in relayState: Google refusing the relay's service account
+// pauses those alone, never Apple's environments.
+const pauseFCM = "fcm"
+
 // outcome is what became of one push.
 type outcome struct {
 	status     string        // TargetSent, TargetPending, TargetDropped or TargetFailed
@@ -305,9 +315,9 @@ func (s *Service) targets(ctx context.Context, it Item) ([]Target, error) {
 			continue
 		case it.Test && d.ID != it.Device:
 			continue
-		case it.Kind == contract.NotifyCall && (d.VoIPToken == "" || !d.Ring && !it.Test):
+		case it.Kind == contract.NotifyCall && (d.callToken() == "" || !d.Ring && !it.Test):
 			continue
-		case it.Kind == contract.NotifyAlert && d.AlertToken == "":
+		case it.Kind == contract.NotifyAlert && d.alertToken() == "":
 			continue
 		}
 		alive, err := s.alive(ctx, d)
@@ -360,10 +370,10 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	} else if !alive {
 		return outcome{status: TargetDropped}
 	}
-	pushType, token, topic := pushrelay.PushAlert, d.AlertToken, d.Bundle
+	pushType, token, topic := pushrelay.PushAlert, d.alertToken(), d.Bundle
 	expiration := s.deadline(it)
 	if it.Call != nil {
-		pushType, token, topic, expiration = pushrelay.PushVoIP, d.VoIPToken, d.Bundle+voipSuffix, it.Call.Exp
+		pushType, token, topic, expiration = pushrelay.PushVoIP, d.callToken(), d.Bundle+voipSuffix, it.Call.Exp
 	}
 	if token == "" {
 		return outcome{status: TargetDropped}
@@ -372,30 +382,40 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		log.Warn("notify: the device's seal key cannot be read (a new settings key?); it gets no pushes")
 		return outcome{status: TargetFailed}
 	}
-	payload, err := buildPayload(s.plain(it, t, moduleName), pushType,
+	android := d.Platform == PlatformAndroid
+	shape, pause := pushType, d.Env
+	if android {
+		shape, pause, topic = shapeFCM, pauseFCM, d.Bundle
+	}
+	payload, err := buildPayload(s.plain(it, t, moduleName), shape,
 		sealTarget{key: d.SealKey, bundle: d.Bundle, device: d.ID})
 	if err != nil {
 		log.Warn("notify: cannot build a payload", zap.Error(err))
 		return outcome{status: TargetFailed}
 	}
-	if s.Relay == nil {
+	relay := s.relayOf(d)
+	if relay == nil {
 		log.Warn("notify: no push relay client is wired")
 		return outcome{status: TargetPending}
 	}
-	if until, paused := s.paused(d.Env, now); paused {
-		return outcome{status: TargetPending, retryAfter: until.Sub(now), env: d.Env}
+	if until, paused := s.paused(pause, now); paused {
+		return outcome{status: TargetPending, retryAfter: until.Sub(now), env: pause}
 	}
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	req := pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic, Priority: priorityNow,
 		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
-	if it.Call == nil {
+	switch {
+	case android:
+		// FCM has no environment, apns-id or collapse id: a second push of an alert is told apart by its id inside.
+		req.Service, req.Env, req.ID = pushrelay.ServiceFCM, "", ""
+	case it.Call == nil:
 		req.CollapseID = it.ID // a second push of the same alert replaces the first on the device
 	}
-	ans, err := s.Relay.Send(sctx, req)
+	ans, err := relay.Send(sctx, req)
 	if err != nil {
 		o := s.refused(log, err)
-		o.env = d.Env
+		o.env = pause
 		return o
 	}
 	switch {
@@ -405,6 +425,15 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		}
 		log.Debug("notify: push sent", zap.String("type", pushType))
 		return outcome{status: TargetSent}
+	case android && (ans.Status == 404 && ans.Reason == fcmUnregistered || ans.Status == 403 && ans.Reason == fcmMismatch):
+		s.dropToken(ctx, log, d, pushType, ans)
+		return outcome{status: TargetDropped}
+	case android && (ans.Status == 429 || ans.Status >= 500):
+		log.Info("notify: FCM asks to try again", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
+		return outcome{status: TargetPending}
+	case android:
+		log.Warn("notify: FCM refused a push", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
+		return outcome{status: TargetFailed}
 	case ans.Status == 410 || ans.Status == 400 && slices.Contains(droppingReasons, ans.Reason):
 		s.dropToken(ctx, log, d, pushType, ans)
 		return outcome{status: TargetDropped}
@@ -433,6 +462,9 @@ func (s *Service) refused(log *zap.Logger, err error) outcome {
 	case code == pushrelay.RefusedUnreachable:
 		log.Warn("notify: the push relay cannot reach Apple")
 		return outcome{status: TargetPending}
+	case code == pushrelay.RefusedFCMUnreachable:
+		log.Warn("notify: the push relay cannot reach FCM")
+		return outcome{status: TargetPending}
 	case code == pushrelay.RefusedUnauthorized:
 		// Most likely the hub's clock: it may be right again soon.
 		log.Error("notify: the push relay refuses the hub's signature; check the hub's clock")
@@ -452,16 +484,40 @@ func (s *Service) refused(log *zap.Logger, err error) outcome {
 	}
 }
 
-// dropToken forgets the token Apple refused for good: a device without a VoIP token is dropped, an alert token
-// cleared. Only that token: a device that sent a new one while the push was with Apple (a watch updating its tokens)
-// keeps it.
+// relayOf is the relay the pushes of device d go through: an Android device's own (FH_PUSH_RELAY_ANDROID) when the hub
+// has one, else the hub's.
+func (s *Service) relayOf(d Device) Relay {
+	if d.Platform == PlatformAndroid && s.AndroidRelay != nil {
+		return s.AndroidRelay
+	}
+	return s.Relay
+}
+
+// dropToken forgets the token Apple (or FCM) refused for good: a device without a VoIP token is dropped, an alert token
+// cleared. On Android, UNREGISTERED (the app is gone, its Keystore keys with it) drops the device, as Apple's refusal of
+// a VoIP token drops an iPhone, and its person's open confirmations are looked at again; SENDER_ID_MISMATCH (the token
+// is another Firebase project's: most likely the relay's setting, for every device) clears the token only, so the
+// phone keeps its keys and confirms from the list. Only that token: a device that sent a new one while the push was on
+// its way (a watch updating its tokens) keeps it.
 func (s *Service) dropToken(ctx context.Context, log *zap.Logger, d Device, pushType string, ans pushrelay.Answer) {
 	var err error
-	if pushType == pushrelay.PushVoIP {
+	switch {
+	case d.Platform == PlatformAndroid && ans.Reason == fcmUnregistered:
+		err = s.Store.DeleteDeviceWithFCMToken(ctx, d.ID, d.FCMToken)
+		log.Info("notify: FCM says the app is gone; the device is dropped", zap.Int("status", ans.Status),
+			zap.String("reason", ans.Reason))
+		if err == nil && d.Keys != nil {
+			s.recheckConfirms(ctx, d.Account, d.Person)
+		}
+	case d.Platform == PlatformAndroid:
+		err = s.Store.ClearToken(ctx, d.ID, d.FCMToken)
+		log.Warn("notify: FCM says the device's token is another Firebase project's (check the Android relay); "+
+			"the token is cleared", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
+	case pushType == pushrelay.PushVoIP:
 		err = s.Store.DeleteDeviceWithVoIPToken(ctx, d.ID, d.VoIPToken)
 		log.Info("notify: Apple refused the device's VoIP token; the device is dropped", zap.Int("status", ans.Status),
 			zap.String("reason", ans.Reason))
-	} else {
+	default:
 		err = s.Store.ClearToken(ctx, d.ID, d.AlertToken)
 		log.Info("notify: Apple refused the device's alert token; it is cleared", zap.Int("status", ans.Status),
 			zap.String("reason", ans.Reason))

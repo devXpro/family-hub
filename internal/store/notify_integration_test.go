@@ -455,3 +455,40 @@ func TestNotifyConfirm(t *testing.T) {
 	c = fmt.Sprint(raw["confirm"])
 	assert.NotContains(t, c, "item", "a cleared item is gone from the document")
 }
+
+// TestNotifyAndroidDevice: an Android device's FCM token is kept as it came (case matters), found, cleared and the
+// device deleted with it as a VoIP token's; an Apple device's document has no fcm_token at all.
+func TestNotifyAndroidDevice(t *testing.T) {
+	s, db := newStoreDB(t)
+	n := s.Notify()
+	now := ms()
+	d := testDevice("dAlice-Android-00001", "acc_a", "per_alice", "", now)
+	d.Platform, d.Name, d.FCMToken = notify.PlatformAndroid, notify.DeviceAndroid, "fMxToken:APA91b-Mixed_Case"
+	ios := testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)
+	require.NoError(t, n.PutDevice(ctx, d))
+	require.NoError(t, n.PutDevice(ctx, ios))
+	got, err := n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, d, got)
+	assert.NotContains(t, rawDoc(t, db, "notify_devices", ios.ID), "fcm_token")
+
+	held, err := n.DevicesWithToken(ctx, d.FCMToken)
+	require.NoError(t, err)
+	require.Len(t, held, 1)
+	assert.Equal(t, d.ID, held[0].ID)
+	held, err = n.DevicesWithToken(ctx, "fmxtoken:apa91b-mixed_case")
+	require.NoError(t, err)
+	assert.Empty(t, held, "another case is another token")
+
+	require.ErrorIs(t, n.DeleteDeviceWithFCMToken(ctx, d.ID, "fMxOther:APA91b"), core.ErrNotFound)
+	require.ErrorIs(t, n.DeleteDeviceWithFCMToken(ctx, ios.ID, ""), core.ErrNotFound, "no token is not a match")
+	require.NoError(t, n.ClearToken(ctx, d.ID, d.FCMToken))
+	got, err = n.GetDevice(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.FCMToken)
+	got.FCMToken = "fMxNew:APA91b"
+	require.NoError(t, n.PutDevice(ctx, got))
+	require.NoError(t, n.DeleteDeviceWithFCMToken(ctx, d.ID, "fMxNew:APA91b"))
+	_, err = n.GetDevice(ctx, d.ID)
+	assert.ErrorIs(t, err, core.ErrNotFound)
+}

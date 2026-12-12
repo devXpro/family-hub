@@ -33,7 +33,7 @@ const codeDeviceRequired = "device_required"
 // DeviceKeys is what the forms need of the people's device keys (docs/PUSH.md, "Device keys"); *notify.Service is
 // one.
 type DeviceKeys interface {
-	// AgreeKIDs are the key ids of the key agreement keys of person p's iPhones in account a, sorted.
+	// AgreeKIDs are the key ids of the key agreement keys of person p's phones in account a, sorted.
 	AgreeKIDs(ctx context.Context, a core.AccountID, p core.PersonID) ([]string, error)
 	// HoldsAgreeKey reports whether kid is one of them.
 	HoldsAgreeKey(ctx context.Context, a core.AccountID, p core.PersonID, kid string) (bool, error)
@@ -67,7 +67,7 @@ type formJSON struct {
 }
 
 // formDeviceJSON is what the app needs to fill a form with fields sealed to the device (docs/CONTRACT.md, "Sealed to
-// the device"), given to the app's session only: the key ids (confirm.KID) of the agree keys of the person's iPhones,
+// the device"), given to the app's session only: the key ids (confirm.KID) of the agree keys of the person's phones,
 // the keys the hub takes a bundle sealed to, [] when none. The app seals to its own key, never to one it is sent:
 // these are ids, no keys. When its own key's id is not among them, the hub would refuse its bundle, so it asks the
 // person to set the phone up for confirmations before anything is typed.
@@ -218,7 +218,8 @@ func (h *Handler) postForm(c *gin.Context) {
 // returns what is wrong, or "": the form has a field sealed to the device; the bundle has the shape and the size of
 // one, a 64-byte signature included (confirm.ValidBundle: only the phone holds the key that verifies it); it has room
 // for the text fields of the submission it binds (confirm.BundleHolds: the hub cannot open it, the phone checks the
-// bound values exactly); and it is sealed to the agree key of one of the person's iPhones (DeviceKeys.HoldsAgreeKey).
+// bound values exactly); and it is sealed to the agree key of one of the person's phones (DeviceKeys.HoldsAgreeKey).
+// The answers still say "iPhones", as the iPhone app shows them; an Android app shows its own words.
 // The answer never names a value or the bundle. The values were checked before (checkValues), so no field sealed to
 // the device is among them.
 func (h *Handler) checkBundle(ctx context.Context, v core.Viewer, form contract.Form, body formBody) (string, error) {

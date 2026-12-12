@@ -251,15 +251,32 @@ func TestPush(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, notify.Config{Relay: "https://push.example.com", Bundles: map[string]string{
 		"ios": "com.example.app"}}, c.Notify())
+	// An Android app is served only when FH_APP_BUNDLES names it; no default does.
+	c, err = Load(with("FH_APP_BUNDLES", "ios:com.devxpro.familyhub,android:com.example.family_hub"))
+	require.NoError(t, err)
+	assert.Equal(t, notify.Config{Relay: "https://push.devxpro.net", Bundles: map[string]string{
+		"ios": "com.devxpro.familyhub", "android": "com.example.family_hub"}}, c.Notify())
+
+	// An Android app's pushes may go through a relay of their own (its Firebase project's).
+	c, err = Load(with("FH_PUSH_RELAY_ANDROID", "https://fcm.example.org/"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://fcm.example.org", c.Notify().RelayFor(notify.PlatformAndroid))
+	assert.Equal(t, "https://push.devxpro.net", c.Notify().RelayFor(notify.PlatformIOS))
+	_, err = Load(with("FH_PUSH_RELAY", "off", "FH_PUSH_RELAY_ANDROID", "https://fcm.example.org"))
+	assert.ErrorContains(t, err, "FH_PUSH_RELAY_ANDROID", "pushes off")
 
 	for env, want := range map[string]string{
-		"FH_PUSH_RELAY=http://push.example.com":      "FH_PUSH_RELAY",
-		"FH_PUSH_RELAY=https://u:p@push.example.com": "FH_PUSH_RELAY",
-		"FH_PUSH_RELAY=https://example.com/push":     "without a path",
-		"FH_APP_BUNDLES=android:com.example.app":     "FH_APP_BUNDLES",
-		"FH_APP_BUNDLES=ios:a.b,ios:c.d":             "twice",
-		"FH_APP_BUNDLES=ios:not a bundle":            "reverse-DNS",
-		"FH_APP_BUNDLES= ":                           "is empty",
+		"FH_PUSH_RELAY_ANDROID=http://fcm.example.org": "FH_PUSH_RELAY_ANDROID",
+		"FH_PUSH_RELAY=http://push.example.com":        "FH_PUSH_RELAY",
+		"FH_PUSH_RELAY=https://u:p@push.example.com":   "FH_PUSH_RELAY",
+		"FH_PUSH_RELAY=https://example.com/push":       "without a path",
+		"FH_APP_BUNDLES=windows:com.example.app":       "FH_APP_BUNDLES",
+		"FH_APP_BUNDLES=android:com.example-app.x":     "applicationId",
+		"FH_APP_BUNDLES=android:example":               "applicationId",
+		"FH_APP_BUNDLES=android:a.b,android:c.d":       "twice",
+		"FH_APP_BUNDLES=ios:a.b,ios:c.d":               "twice",
+		"FH_APP_BUNDLES=ios:not a bundle":              "reverse-DNS",
+		"FH_APP_BUNDLES= ":                             "is empty",
 	} {
 		k, v, _ := strings.Cut(env, "=")
 		_, err := Load(with(k, v))

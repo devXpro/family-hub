@@ -101,24 +101,39 @@ type sealTarget struct {
 	device string
 }
 
-// Payload is the push payload of p for t: the outer JSON of pushType (pushrelay.PushAlert or PushVoIP) around p sealed
-// with t's key, at most pushrelay.MaxPayload[pushType] bytes. When it would be larger, p's body is shortened, then its
-// speech, each ending in "…".
-func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
-	limit, ok := pushrelay.MaxPayload[pushType]
+// shapeFCM is the payload of an Android device's push, a call or an alert alike: {"r","s"} as a VoIP push's, sent as
+// an FCM data message, which holds pushrelay.MaxFCMData bytes of keys and values (pushrelay.FCMDataSize). With a
+// device id of 64 characters that is 11 blocks of sealed plaintext, as an alert's on Apple, where a VoIP push holds 14.
+const shapeFCM = "fcm"
+
+// Payload is the push payload of p for t: the outer JSON of shape (pushrelay.PushAlert, PushVoIP, or shapeFCM) around
+// p sealed with t's key, at most pushrelay.MaxPayload[shape] bytes (for shapeFCM, MaxFCMData as FCM counts them). When
+// it would be larger, p's body is shortened, then its speech, each ending in "…".
+func buildPayload(p Plain, shape string, t sealTarget) ([]byte, error) {
+	limit, ok := pushrelay.MaxPayload[shape]
+	size := func(outer []byte, _ string) int { return len(outer) }
+	if shape == shapeFCM {
+		limit, ok = pushrelay.MaxFCMData, true
+		size = func(_ []byte, s string) int { return pushrelay.FCMDataSize(t.device, s) }
+	}
 	if !ok {
-		return nil, fmt.Errorf("notify: unknown push type %q", pushType)
+		return nil, fmt.Errorf("notify: unknown push type %q", shape)
+	}
+	pushType := shape
+	if shape == shapeFCM {
+		pushType = pushrelay.PushVoIP // the same {"r","s"}
 	}
 	fits := func(p Plain) (bool, error) {
 		plain, err := marshal(p)
 		if err != nil {
 			return false, fmt.Errorf("notify: encode the payload: %w", err)
 		}
-		outer, err := outerPayload(pushType, timeSensitive(p), t.device, strings.Repeat("A", sealedSize(len(plain))))
+		s := strings.Repeat("A", sealedSize(len(plain)))
+		outer, err := outerPayload(pushType, timeSensitive(p), t.device, s)
 		if err != nil {
 			return false, err
 		}
-		return len(outer) <= limit, nil
+		return size(outer, s) <= limit, nil
 	}
 	p, err := fit(p, fits)
 	if err != nil {

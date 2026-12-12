@@ -24,7 +24,7 @@ import (
 )
 
 // Confirmations (docs/CONTRACT.md "Confirmations", docs/PUSH.md "Confirmations"): a module's item of kind
-// contract.NotifyConfirm goes as a time-sensitive alert push to the person's iPhones that registered device keys (with
+// contract.NotifyConfirm goes as a time-sensitive alert push to the person's phones that registered device keys (with
 // a bundle, only to the one whose key agreement key it is sealed to), and stays open until a device answers with a
 // decision signed by its device key, the person decides on the web (an approval with a fresh passkey step-up, only for
 // requires any without a bundle), or it expires. The decision goes to the module once, as every result. The hub keeps
@@ -203,7 +203,7 @@ func (s *Service) confirmTargets(ctx context.Context, it Item) ([]Target, error)
 	muted := !switchOn(sw, contract.NotifyConfirm)
 	var out []Target
 	for _, d := range devices {
-		if !canConfirm(d, it) {
+		if !s.canConfirm(d, it) {
 			continue
 		}
 		alive, err := s.alive(ctx, d)
@@ -214,7 +214,7 @@ func (s *Service) confirmTargets(ctx context.Context, it Item) ([]Target, error)
 			continue
 		}
 		status := TargetPending
-		if d.AlertToken == "" || muted {
+		if d.alertToken() == "" || muted {
 			status = TargetQuiet
 		}
 		out = append(out, Target{Device: d.ID, Name: d.Name, Status: status})
@@ -238,7 +238,7 @@ func (s *Service) recheckConfirm(ctx context.Context, it *Item, now time.Time) (
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			return nil, err
 		}
-		ok := err == nil && canConfirm(d, *it)
+		ok := err == nil && s.canConfirm(d, *it)
 		if ok {
 			if ok, err = s.alive(ctx, d); err != nil {
 				return nil, err
@@ -256,11 +256,30 @@ func (s *Service) recheckConfirm(ctx context.Context, it *Item, now time.Time) (
 	return nil, nil
 }
 
-// canConfirm reports whether device d can confirm item it: an iPhone of the item's account and person with device
-// keys, and for a bundle the one whose key agreement key the bundle is sealed to.
-func canConfirm(d Device, it Item) bool {
-	return it.Confirm != nil && d.Account == it.Account && d.Person == it.Person && d.Platform == PlatformIOS &&
-		d.Keys != nil && (it.Confirm.KID == "" || confirm.KID(d.Keys.Agree) == it.Confirm.KID)
+// canConfirm reports whether device d can confirm item it: a phone whose keys count (keysCount) of the item's account
+// and person, and for a bundle the one whose key agreement key the bundle is sealed to.
+func (s *Service) canConfirm(d Device, it Item) bool {
+	return it.Confirm != nil && d.Account == it.Account && d.Person == it.Person && s.keysCount(d) &&
+		(it.Confirm.KID == "" || confirm.KID(d.Keys.Agree) == it.Confirm.KID)
+}
+
+// holdsKeys reports whether a device of platform may hold device keys: an iPhone or an Android phone, never a watch.
+func holdsKeys(platform string) bool { return platform == PlatformIOS || platform == PlatformAndroid }
+
+// keysCount reports whether device d's keys confirm and take bundles: it has keys, and it is an iPhone, or an Android
+// phone of the app FH_APP_BUNDLES names now. An operator who takes the Android app out of FH_APP_BUNDLES takes its
+// phones' keys out with it, without deleting a device.
+func (s *Service) keysCount(d Device) bool {
+	if d.Keys == nil {
+		return false
+	}
+	switch d.Platform {
+	case PlatformIOS:
+		return true
+	case PlatformAndroid:
+		return d.Bundle != "" && d.Bundle == s.Config.Bundles[PlatformAndroid]
+	}
+	return false
 }
 
 // needsDevice reports whether confirmation it ends no_devices when no device can confirm it: everything but a
@@ -313,7 +332,7 @@ func (s *Service) HoldsAgreeKey(ctx context.Context, a core.AccountID, p core.Pe
 	return slices.Contains(kids, kid), nil
 }
 
-// AgreeKIDs are the key ids (confirm.KID) of the key agreement keys of person p's iPhones in account a, sorted and
+// AgreeKIDs are the key ids (confirm.KID) of the key agreement keys of person p's phones in account a, sorted and
 // without repeats: the keys a form's bundle may be sealed to (HoldsAgreeKey). The app checks that its own key is
 // among them before the person fills such a form in; it seals to its own key, never to one of these.
 func (s *Service) AgreeKIDs(ctx context.Context, a core.AccountID, p core.PersonID) ([]string, error) {
@@ -323,7 +342,7 @@ func (s *Service) AgreeKIDs(ctx context.Context, a core.AccountID, p core.Person
 	}
 	kids := []string{}
 	for _, d := range devices {
-		if d.Account == a && d.Platform == PlatformIOS && d.Keys != nil {
+		if d.Account == a && s.keysCount(d) {
 			kids = append(kids, confirm.KID(d.Keys.Agree))
 		}
 	}
@@ -496,7 +515,7 @@ func (s *Service) decideOnDevice(ctx context.Context, id string, b confirmAnswer
 			return err
 		}
 		d, err := s.Store.GetDevice(ctx, b.Device)
-		if errors.Is(err, core.ErrNotFound) || err == nil && !canConfirm(d, it) {
+		if errors.Is(err, core.ErrNotFound) || err == nil && !s.canConfirm(d, it) {
 			return invalid("the device cannot confirm this")
 		}
 		if err != nil {
@@ -792,18 +811,18 @@ func (s *Service) decideOnWeb(c *gin.Context) {
 	s.fail(c, fmt.Errorf("notify: confirmation %s keeps changing", c.Param("confirm")))
 }
 
-// setKeys applies the device keys of a PUT to device d (docs/PUSH.md, "Device keys"): only on an iPhone, two P-256
-// keys whose proof verifies for this hub and device. New keys replace both; the same keys again change nothing.
-// changed reports new keys, rotated that they replaced others.
+// setKeys applies the device keys of a PUT to device d (docs/PUSH.md, "Device keys"): only on a phone (holdsKeys),
+// two P-256 keys whose proof verifies for this hub and device. New keys replace both; the same keys again change
+// nothing. changed reports new keys, rotated that they replaced others.
 func (s *Service) setKeys(d *Device, k *confirm.DeviceKeys, now time.Time) (changed, rotated bool, err error) {
 	if k == nil {
-		if d.Keys != nil && d.Platform != PlatformIOS {
-			return false, false, invalid("keys are for an iPhone only")
+		if d.Keys != nil && !holdsKeys(d.Platform) {
+			return false, false, invalid("keys are for an iPhone or an Android phone only")
 		}
 		return false, false, nil
 	}
-	if d.Platform != PlatformIOS {
-		return false, false, invalid("keys are for an iPhone only")
+	if !holdsKeys(d.Platform) {
+		return false, false, invalid("keys are for an iPhone or an Android phone only")
 	}
 	sign, agree, err := k.Check(s.Site.PublicURL, d.ID)
 	if err != nil {

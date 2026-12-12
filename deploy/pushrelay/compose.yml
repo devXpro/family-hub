@@ -2,7 +2,8 @@
 # project apart from any hub. Run it from this folder, which holds the operator's own files beside this one:
 #
 #   .env                  from .env.example
-#   secrets/apns.p8       the APNs key, owned by 10100 (the relay's user), mode 0400
+#   secrets/apns.p8       the APNs key, owned by 10100 (the relay's user), mode 0400 (a relay for Apple)
+#   secrets/fcm.json      a Firebase service account key, owned by 10100, mode 0400 (a relay for an Android app)
 #   tunnel/config.yml     the tunnel's settings (README.md), owned by 10101 (cloudflared's user)
 #   tunnel/credentials.json
 #
@@ -37,11 +38,14 @@ services:
       # 55 MiB, and a flood is refused instead of killing the relay (a restart would forget every limit).
       GOMEMLIMIT: 100MiB
       PUSHRELAY_LISTEN: ":8080"
-      PUSHRELAY_APNS_KEY_FILE: /secrets/apns.p8
-      PUSHRELAY_APNS_KEY_ID: ${PUSHRELAY_APNS_KEY_ID:?set PUSHRELAY_APNS_KEY_ID in .env}
-      PUSHRELAY_APNS_TEAM_ID: ${PUSHRELAY_APNS_TEAM_ID:?set PUSHRELAY_APNS_TEAM_ID in .env}
+      # Apple, FCM or both: the relay refuses to start with neither, or with a key and not its ids.
+      PUSHRELAY_APNS_KEY_FILE: ${PUSHRELAY_APNS_KEY_FILE-/secrets/apns.p8}
+      PUSHRELAY_APNS_KEY_ID: ${PUSHRELAY_APNS_KEY_ID:-}
+      PUSHRELAY_APNS_TEAM_ID: ${PUSHRELAY_APNS_TEAM_ID:-}
       PUSHRELAY_TOPICS: ${PUSHRELAY_TOPICS:-}
       PUSHRELAY_ENVS: ${PUSHRELAY_ENVS:-production}
+      PUSHRELAY_FCM_CREDENTIALS_FILE: ${PUSHRELAY_FCM_CREDENTIALS_FILE:-}
+      PUSHRELAY_FCM_APPS: ${PUSHRELAY_FCM_APPS:-}
       # Only cloudflared, on this network, may name the client (CF-Connecting-IP); the same setting pins the subnet
       # below, so the two cannot drift apart.
       PUSHRELAY_TRUSTED_PROXIES: ${PUSHRELAY_SUBNET:-10.229.0.0/24}
