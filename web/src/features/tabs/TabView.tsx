@@ -3,6 +3,7 @@ import { Ellipsis, ExternalLink, Inbox } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { PeopleChips } from '@/components/ui/people'
+import { SectionTitle } from '@/components/ui/section-title'
 import { badgeClass, hostOf, isEmptyDocument, rowsOf, sectionsOf, type TabDocument, type TabRow } from '@/lib/tabs'
 
 // The module's document drawn as grouped lists (DESIGN.md §8.9, CONTRACT.md "Tabs"). Every string a module sends is a
@@ -33,7 +34,7 @@ export function TabView({ doc, onOpenUrl, onActions, pageTo }: TabViewProps) {
           // The emoji column is there when any row of the section has an emoji, so the titles line up.
           const emojis = rowsOf(s).some((r) => !!r.emoji)
           return (
-            <Section key={s.id} id={`tab-section-${s.id}`} header={s.title} footer={s.footer} label={s.title ? undefined : t('tabpage.section')}>
+            <Section key={s.id} id={`tab-section-${s.id}`} header={s.title && <SectionTitle>{s.title}</SectionTitle>} footer={s.footer} label={s.title ? undefined : t('tabpage.section')}>
               {rowsOf(s).map((row) => (
                 <TabRowView key={row.id} row={row} emojiColumn={emojis} to={pageTo?.(s.id, row)} onOpenUrl={onOpenUrl} onActions={() => onActions(s.id, row)} />
               ))}

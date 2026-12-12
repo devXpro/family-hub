@@ -6,8 +6,6 @@ import {
   errorText,
   isApiError,
   label,
-  Sheet,
-  SheetFooter,
   Skeleton,
   toast,
   useLang,
@@ -19,6 +17,7 @@ import { CircleAlert, Info } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceOnly, FieldInput, UpdateNeeded } from '@/components/ui/field-input'
+import { ModalSheet, SheetPrimary } from '@/components/ui/modal-sheet'
 import { ChoiceField, EmojiField, PeopleField, TextareaField } from '@/components/ui/form-fields'
 import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
@@ -54,9 +53,9 @@ export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
   const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang)
   const title = (form.data && label(form.data.title, lang)) || shown?.title || ''
   return (
-    <Sheet open={!!open} onClose={onClose} title={title}>
+    <ModalSheet open={!!open} onClose={onClose} title={title}>
       {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} onClose={onClose} onDone={onDone} onGone={onGone} />}
-    </Sheet>
+    </ModalSheet>
   )
 }
 
@@ -243,11 +242,11 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
           )
         })}
       </div>
-      <SheetFooter>
-        <Button type="submit" form="module-form" variant="filled" size="lg" loading={pending} disabled={!ready}>
+      <SheetPrimary>
+        <Button type="submit" form="module-form" variant="filled" size="sm" loading={pending} disabled={!ready}>
           {(form.submit && label(form.submit, lang)) || t('common.save')}
         </Button>
-      </SheetFooter>
+      </SheetPrimary>
     </form>
   )
 }

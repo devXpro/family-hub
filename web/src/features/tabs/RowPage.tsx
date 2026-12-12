@@ -23,6 +23,7 @@ import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useParams } from 'react-router'
 import { PeopleBlock } from '@/components/ui/people'
+import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
 import { badgeClass, knownBlocks, moduleScreenPath, tabLabel, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
@@ -147,7 +148,7 @@ function RowPageScreen() {
         <div aria-busy={busy}>
           <PageHeader page={p} />
           {knownBlocks(p.blocks).map((b, i) => (
-            <Section key={i} id={`page-block-${i}`} header={b.title} label={b.title ? undefined : t('tabpage.section')}>
+            <Section key={i} id={`page-block-${i}`} header={b.title && <SectionTitle>{b.title}</SectionTitle>} label={b.title ? undefined : t('tabpage.section')}>
               <Block block={b} />
             </Section>
           ))}

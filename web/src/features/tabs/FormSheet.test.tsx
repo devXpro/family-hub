@@ -608,3 +608,21 @@ describe('the newer field types', () => {
   })
 })
 
+describe('the sheet’s header', () => {
+  it('has Cancel on the left, the title, and the submit word on the right; no close cross and no bottom button', async () => {
+    const user = userEvent.setup()
+    hub({})
+    const { onClose } = sheet()
+    const title = await screen.findByRole('heading', { name: 'Add a login' })
+    const bar = title.parentElement as HTMLElement
+    expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    const add = within(bar).getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+    expect(add).toHaveAttribute('form', 'module-form')
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1)
+    await user.click(within(bar).getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+
