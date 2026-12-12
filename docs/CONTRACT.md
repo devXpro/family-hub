@@ -586,11 +586,20 @@ scripts need.
 
 **What the hub checks** before it sends anything, and the result when a check fails (`refused`, with a reason): the
 kind is declared (`kind`); the item is well formed (`invalid`); the module is switched on for the account and visible
-to it (`not_enabled`); the person is an active member of the account (`person`); the person's own switch for this
-module and kind (`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in
-10 minutes and 600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything
-(`disabled`). Before every later attempt to send (a retry) the hub checks the module, the person and their switch
-again, with the same results.
+to it (`not_enabled`); the person is an active member of the account (`person`); the person may use the module, i.e.
+the account's owner has not left them out of it (`no_access`); the person's own switch for this module and kind
+(`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in 10 minutes and
+600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything (`disabled`).
+Before every later attempt to send (a retry) the hub checks the module, the person, their access and their switch
+again, with the same results; a ringing call and an alert that is not sent again are checked for the person and their
+access too.
+
+**A person may be left out of a module the family has on.** The account's owner picks, per module, who may use it:
+the whole family (the default) or selected people (docs/SECURITY.md, "Module access per person"). A person left out
+gets nothing of the module: an item for them ends `refused`/`no_access` at its first round, and an item still open
+when the owner leaves them out (a retry of an alert, a ringing call, an open confirmation) ends the same way at once.
+Nothing is sent to them, and the module gets that result like any other. The module's data about them stays; the
+owner may pick them again, and their items are then taken as before.
 
 **The result.** The hub reports what became of every item with `POST /hub/v1/notify/result` (scope `notify`, the
 identity of the item's account and person, body `contract.NotifyResult`), and retries until the module answers 2xx
@@ -614,9 +623,9 @@ What a module does with a result is its own business: a reminder module may ring
 `declined`. A call rings at once on every device of the person that takes calls; the first answer or decline ends it
 on the others.
 
-**The person's switches.** Under the family's settings each person sees every module that declares `notify`, with a
-switch for each declared kind ("Notifications" for `alert`, "Calls" for `call`), on by default, and their own devices,
-each with "Ring this device", on by default. The module sees none of it, only the results.
+**The person's switches.** Under the family's settings each person sees every module they may use that declares
+`notify`, with a switch for each declared kind ("Notifications" for `alert`, "Calls" for `call`), on by default, and
+their own devices, each with "Ring this device", on by default. The module sees none of it, only the results.
 
 ## Confirmations
 
@@ -713,10 +722,12 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 
 ### What the hub does with it
 
-- **The checks of every item** (the kind is declared, the module is on and visible, the person is active; `refused`
-  with the same reasons), then its own limits: at most 5 confirmations open at once per person and module
-  (`ConfirmMaxPending`) and 6 in 10 minutes (`ConfirmMaxPer10Min`); past either, `refused`/`rate_limited`. They
-  count against the module's 600 items in 10 minutes too.
+- **The checks of every item** (the kind is declared, the module is on and visible, the person is active and may use
+  the module; `refused` with the same reasons, `no_access` for a person the owner left out), then its own limits: at
+  most 5 confirmations open at once per person and module (`ConfirmMaxPending`) and 6 in 10 minutes
+  (`ConfirmMaxPer10Min`); past either, `refused`/`rate_limited`. They count against the module's 600 items in 10
+  minutes too. The checks run again every minute while it is open, and at once when the owner leaves the person out
+  of the module: an open confirmation then ends `refused`/`no_access`.
 - **A switch that mutes, never refuses.** The person has a `confirm` switch per module (`GET`/`PUT /api/me/notify`,
   [PUSH.md](PUSH.md#switches)). Off, the module's confirmations are still taken and wait in the app's list and on the
   web until they expire, but no phone is pushed. Nothing is denied or refused for it, so the module sees no difference:
@@ -740,7 +751,8 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 - **The answer.** The hub takes the first valid answer: from a device of that person that holds the signing key it
   names, signed over the request the hub sent, decided before `expires_at` and received at most 15 s after it
   (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle for a receiver, sealed to the receiver's
-  key. A later answer changes nothing.
+  key, and only while the person may use the module (an answer of a person left out decides nothing, and the
+  confirmation ends `refused`/`no_access`). A later answer changes nothing.
 - **The module's name.** Wherever the hub names the module on a confirmation (`module_name`: the sheet, the list, the
   push), it is the module's display name, cleaned of control, format and line-break characters, then ` · ` and the
   module's id: `Vault · vault`. A module chooses its name, even another module's, but not its id, and the id comes

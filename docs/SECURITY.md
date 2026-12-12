@@ -731,6 +731,15 @@ so no message of one kind reads as another.
   passkey), and a signature by the registered key. For the same reason another app session of the person, such as a
   phone never signed out, cannot replace a device entry's keys or take its passkey over without a fresh passkey
   step-up. An unsigned denial or failure from a device is a hint to the module, not evidence.
+- **A person left out of the module** ("Module access per person" below) decides nothing more of it, even with a
+  capability their phone already holds. Every round of a confirmation (and of an alert or a call) checks that the
+  person may use the module (`core.ModuleRegistry.Allowed`, after the family's switch) and ends it
+  `refused`/`no_access` otherwise; every decision checks it too (`May`: the switch and the access), on the phone's
+  routes (`GET` and answer, keyed by the capability: the item's person) and on the web's (the viewer): a refusal is the
+  route's 404, decides nothing and makes the item due, so its next round ends it. A change of access makes every open
+  item of the people without access due at once (`AccessLost`), so a pending confirmation ends and a ringing call
+  stops (its `GET` reads `missed`) without waiting for the minute's look. A decision taken in the moment between the
+  check and the store's write still counts, as one taken just before the change would.
 - **What the hub keeps.** A confirmation's item (texts, bundle, receiver) until it ends; the decision's envelope until
   the module has taken the result (at most the result's day of retries); the devices' public keys. Its logs and audit
   name ids, states and key ids only: never a text, a code, a key, a signature, a capability or an envelope.
@@ -812,8 +821,10 @@ so no message of one kind reads as another.
   native apps), and deletes their pin of the module's tab; then it audits `module.access` in the family's log (target
   the module, `detail` `mode`, `people` the count of the list and `revoked` the count of grants revoked, with the
   actor's name). A failure anywhere leaves all of it as it was. After the commit the notification service hears who
-  lost the module (`core.AccessWatcher`). A consent approved in the same moment can still make a grant after the
-  sweep; the next change of access sweeps it.
+  lost the module (`core.AccessWatcher`) and ends their open alerts, calls and confirmations of it
+  (`refused`/`no_access`), in the background, so the owner's request never waits for it ("Confirmations, device keys
+  and re-sealing" above). A consent approved in the same moment can still make a grant after the sweep; the next
+  change of access sweeps it.
 - **What it leaves alone.** Nothing is erased and no module is asked anything: the person's data in the module, their
   personal setup and their notification switches stay. Ticking them again, or opening the module to the whole family,
   only lets them in: nothing comes back by itself, they pin the tab again and reconnect their assistant. Switching a

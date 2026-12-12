@@ -547,7 +547,8 @@ relay shows nothing. The page:
 
 - an intro line: calls ring the phone and the watch, notifications arrive as ordinary banners (a different line when the
   hub sends nothing);
-- one card per service of `modules`, named after it, with only the switches of the kinds it declared: "Notifications" for
+- one card per service of `modules` (the services the person may use: one the owner left them out of is not there, and
+  leaves the page on its next read), named after it, with only the switches of the kinds it declared: "Notifications" for
   `alert`, "Calls" for `call`. They are optimistic like the services' switch: `PUT /api/me/notify/{module}` with the one
   kind that changed, and a refusal puts the switch back and says the hub's words. A switch never set reads on. A
   service that declares `confirm` also has a switch for it, which only mutes the push of its confirmations (they stay in
@@ -566,7 +567,9 @@ relay shows nothing. The page:
 ### 8.11 Confirmations — `/account/confirmations`
 
 A module's confirmation (CONTRACT.md "Confirmations") is a question that a person answers with a decision. The web app
-shows the viewer's open ones (`GET /api/me/confirms`, docs/PUSH.md "Session routes"), newest first:
+shows the viewer's open ones (`GET /api/me/confirms`, docs/PUSH.md "Session routes"), newest first. The list
+follows the person's access: a confirmation of a service the owner left them out of is not in it, leaves the screen
+on the next read, and Approve or Deny on a card still shown reads "This request is gone." (404):
 
 - **Where it shows.** While at least one is open, "Family" carries a dot in the tab bar and a row "Confirmations" (an
   orange tile, "Waiting for your answer", the number of open ones) between "Sign-in" and "Notifications and calls". With

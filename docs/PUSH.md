@@ -202,10 +202,10 @@ updates itself with its secret instead:
 }
 ```
 
-`modules` holds the modules the viewer sees among the family's services that declare `notify`; `kinds` are the
-manifest's, and only a declared kind has its switch (`alert`, `call`, `confirm`). A switch never set is on. A client
-draws a switch for a kind it knows and ignores the others, so one that predates `confirm` shows a module that declares
-only `confirm` with no switch, or not at all.
+`modules` holds the modules the viewer may use among the family's services (on for the family, and the owner did not
+leave the viewer out of them) that declare `notify`; `kinds` are the manifest's, and only a declared kind has its
+switch (`alert`, `call`, `confirm`). A switch never set is on. A client draws a switch for a kind it knows and ignores
+the others, so one that predates `confirm` shows a module that declares only `confirm` with no switch, or not at all.
 
 What the `confirm` switch means: **off, the hub sends no push of that module's confirmations to this person's phones.**
 They are still taken and wait in the app's list and on the web ([confirmations](#confirmations)) until they expire; the
@@ -217,9 +217,9 @@ kind).
 ### `PUT /api/me/notify/{module}`
 
 `{"alert": false}`, `{"call": true}`, `{"confirm": false}` or several → 204. A kind the module does not declare → 400
-`invalid`; a module the viewer does not see, or one without `notify`, → 404 `not_found`. The switch is the person's
-own: an item of a kind switched off ends `off` without being sent. A confirmation is the exception, and is never
-`off`: it is taken whatever its switch, and a switch off only silences its push.
+`invalid`; a module the viewer does not see or may not use, or one without `notify`, → 404 `not_found`. The switch is
+the person's own: an item of a kind switched off ends `off` without being sent. A confirmation is the exception, and
+is never `off`: it is taken whatever its switch, and a switch off only silences its push.
 
 ## Delivery
 
@@ -298,9 +298,23 @@ retried with backoff while the item is alive (a call: until its ring would end).
 refusals fail that device only. A relay that answers `refused` (Apple refuses its key itself) stops the hub sending
 pushes **of that device's environment** for 10 minutes; the other environment goes on, and items fail as they expire.
 
-Every round that sends again checks the person's switch, the module (switched on for the account and visible to it)
-and the person's membership again, as the first did: an alert retried after the person switched alerts off ends
-`off`, and so on (unless a device took the alert already: then it ends `delivered`).
+Every round that sends again checks the person's switch, the module (switched on for the account and visible to it),
+the person's membership and their access to the module again, as the first did: an alert retried after the person
+switched alerts off ends `off`, and so on (unless a device took the alert already: then it ends `delivered`). A round
+that sends nothing (a ringing call, an alert waiting for its deadline) checks the person's membership and access.
+
+**A person left out of a module.** When the account's owner leaves a person out of a module the family has on
+(docs/SECURITY.md, "Module access per person"), the hub sends them nothing more of it: a new item ends
+`refused`/`no_access` at its first round, and every open one is made due at once, so its next round ends it the same
+way (an alert not sent again, a ringing call, an open confirmation). The module gets that result. What the phone sees:
+
+- a ringing call reads `missed` (`GET …/calls/{call}`), as a call past its end, so every device stops ringing; an
+  answer or a decline is the 404 of an unknown call and changes nothing ([calls](#calls));
+- an open confirmation is gone: the public routes and `GET /api/me/confirms/{id}` answer 404, `GET /api/me/confirms`
+  no longer lists it, and no decision is taken ([confirmations](#confirmations));
+- the module leaves `GET /api/me/notify` ([switches](#switches)).
+
+Each of these refusals also makes the item due at once. A push already on the phone stays there.
 
 **Delivery is at least once.** A push may reach a device twice: the hub sends a round again when it died in the
 middle (after a minute), and the relay tries a connection that failed once more. A push sent again carries the same
@@ -363,7 +377,10 @@ All three routes are public (no session: the device may be locked and the sessio
 capability of the call is never limited, so a ringing device always gets through; any other request is under the hub's
 public limits per client address (IPv6 per /64; GET 120 a minute, burst 30; POST 30 a minute, burst 10; the hub keeps
 the 4096 addresses seen last, and a new one takes the place of the one seen longest ago). An unknown call or a wrong
-capability is always 404 `{"error":"not_found"}`.
+capability is always 404 `{"error":"not_found"}`. A call whose person may no longer use its module (switched off for
+the family, or the owner left them out) reads `missed` to `GET`, and its answer and decline are that 404 (counted
+against the address's limits like any other) and change nothing; each of them makes the call due, and its next round
+ends it (`refused`, `no_access` for a person left out).
 
 - `GET /api/notify/public/v1/calls/{call}?cap=<cap>` → 200 `{"state": "ringing"}`, or `answered`/`declined` with
   `"device": "iPhone"`, or `missed`. Any capability of the call. While it rings, the app asks every 3 s (± 0.5 s) and
@@ -450,8 +467,9 @@ hour.
 
 - `GET /api/me/confirms` → `{"confirms": [{"id", "module", "module_name", "title", "lines", "code", "requires",
   "created_at", "expires_at", "web": true, "receiver": {"name": "Mac (Paseo)", "fingerprint": "YWKM KTLR HZN7 PWC2"}}]}`:
-  the viewer's open confirmations, newest first. `web` says whether the web app may approve it (`requires: any` and no
-  bundle); `receiver` only with a bundle for a receiver. The app shows a banner from it, the web app a list.
+  the viewer's open confirmations of the modules they may use, newest first. `web` says whether the web app may
+  approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver. The app shows a banner from
+  it, the web app a list.
 - `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
   confirmation's devices **and the session is that device's own app**: an app session (never a browser's) that signed
   in with the passkey the device is bound to (a device bound to none: any app session of its person). A browser
@@ -464,6 +482,11 @@ hour.
   session, `via: session`. `decided_at` is the hub's clock. 409 `decided`, 404 `not_found` (another person's, or not
   yet taken by the hub) as above; 410 `expired` once `expires_at` has passed (the grace is for a phone's answer decided
   before it).
+
+A confirmation whose person may no longer use its module (switched off for the family, or the owner left them out) is
+gone from every route: the public `GET` and answer are the one 404 (counted against the address's limits), the session
+`GET` and `POST` are 404 `not_found`, the list drops it, and nothing is decided. Each of these makes it due, and its
+next round ends it (`refused`, `no_access` for a person left out).
 
 **On the phone** (what the app must do; the formats are CONTRACT.md's, the vectors `docs/snippets/confirm-vector.json`):
 
