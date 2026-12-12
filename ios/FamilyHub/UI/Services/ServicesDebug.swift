@@ -6,7 +6,8 @@ import Foundation
 /// - `-servicesOpen <module id>`: pushes that service's page (C2);
 /// - `-servicesScreen <module id>`: pushes that module's screen (what "Open" and a notification for an unpinned tab do), over the
 ///   service's page when `-servicesOpen` names it too;
-/// - `-servicesSheet setup|browser-key`: on that page, opens the setup sheet (C3) or the browser-key step.
+/// - `-servicesSheet setup|browser-key|access`: on that page, opens the setup sheet (C3), the browser-key step or the
+///   owner's "Who can use it" sheet.
 enum ServicesDebug {
     /// The tab's stack at launch.
     static var path: [ServicesRoute] {
@@ -22,7 +23,8 @@ enum ServicesDebug {
     #if DEBUG
     /// Opens the sheet `-servicesSheet` names on the page `-servicesOpen` pushed, once the services are read.
     @MainActor
-    static func stage(model: ServicesModel, id: String, connector: AssistantConnector?, openSetup: () -> Void) async {
+    static func stage(model: ServicesModel, id: String, connector: AssistantConnector?, openSetup: () -> Void,
+                      openAccess: () -> Void) async {
         guard UserDefaults.standard.string(forKey: "servicesOpen") == id,
               let sheet = UserDefaults.standard.string(forKey: "servicesSheet") else { return }
         for _ in 0..<100 where model.account == nil {
@@ -33,6 +35,8 @@ enum ServicesDebug {
         switch sheet {
         case "setup":
             openSetup()
+        case "access":
+            openAccess()
         case "browser-key":
             if let url = AssistantConnector.url(.claude, for: card) {
                 connector?.pending = AssistantConnector.Pending(assistant: .claude, url: url)

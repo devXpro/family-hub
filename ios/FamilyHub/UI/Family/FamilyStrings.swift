@@ -904,6 +904,9 @@ extension L {
             case "module.deploy":
                 .init("audit.action.module.deploy", defaultValue: "Module deployed", table: "Family",
                       comment: "The log's words for the event \"module.deploy\". Short.")
+            case "module.access":
+                .init("audit.action.module.access", defaultValue: "Service access changed", table: "Family",
+                      comment: "The log's words for the event \"module.access\": the owner changed who of the family may use a service. Short.")
             case "module.disable":
                 .init("audit.action.module.disable", defaultValue: "Service switched off", table: "Family",
                       comment: "The log's words for the event \"module.disable\". Short.")

@@ -4,8 +4,8 @@ import UIKit
 
 /// C2: one service's page (one card of the web's /connect): its status, "Open" (the service's own screen) and the
 /// "Show in tab bar" switch, a collapsible section (collapsed by default) with the address, the ChatGPT and Claude
-/// buttons (C4) and the person's connections with their revoke buttons, the setup (C3), the owner's switch, and the
-/// sign-out of a personal service the person can only leave.
+/// buttons (C4) and the person's connections with their revoke buttons, the setup (C3), the owner's switch and "Who
+/// can use it" (a sheet), and the sign-out of a personal service the person can only leave.
 struct ServiceView: View {
     let id: String
     let model: ServicesModel
@@ -18,6 +18,7 @@ struct ServiceView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var connector: AssistantConnector?
     @State private var setupOpen = false
+    @State private var accessOpen = false
     @State private var asksLeave = false
     @State private var leaving = false
     /// The connect section is open. It starts closed and opens by itself when a connection is pending or the person
@@ -58,7 +59,8 @@ struct ServiceView: View {
                     await hub.refreshBadges()
                 })
                 #if DEBUG
-                await ServicesDebug.stage(model: model, id: id, connector: connector) { setupOpen = true }
+                await ServicesDebug.stage(model: model, id: id, connector: connector, openSetup: { setupOpen = true },
+                                          openAccess: { accessOpen = true })
                 #endif
             }
         }
@@ -76,6 +78,7 @@ struct ServiceView: View {
             }
             if hub.isOwner, !card.isBare {
                 switchSection(card)
+                if let access = card.module?.access { accessSection(card, access) }
             }
             if card.canOnlyLeave {
                 leaveSection(card)
@@ -91,6 +94,10 @@ struct ServiceView: View {
             SetupSheet(card: card, model: model)
         }
         .closesOnLink($setupOpen)
+        .sheet(isPresented: $accessOpen) {
+            AccessSheet(card: card, model: model)
+        }
+        .closesOnLink($accessOpen)
         .sheet(item: pendingBinding) { _ in
             if let connector { BrowserKeySheet(connector: connector) }
         }
@@ -183,6 +190,25 @@ struct ServiceView: View {
             .disabled(model.switching.contains(card.id))
         } footer: {
             if !card.enabled { Text(L.Services.enabledOff) }
+        }
+    }
+
+    /// The owner's "Who can use it": the row says who, and opens the sheet that changes it.
+    private func accessSection(_ card: ServiceCard, _ access: ModuleAccess) -> some View {
+        Section {
+            Button {
+                accessOpen = true
+            } label: {
+                HStack {
+                    Text(L.Services.access)
+                        .foregroundStyle(Color.primary)
+                    Spacer()
+                    Text(verbatim: AccessSummary.text(access, members: model.account?.members ?? []))
+                        .foregroundStyle(Color.secondary)
+                    RowChevron()
+                }
+            }
+            .accessibilityIdentifier("service.access")
         }
     }
 

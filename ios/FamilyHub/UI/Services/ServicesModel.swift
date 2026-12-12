@@ -421,6 +421,24 @@ final class ServicesModel {
         await hub.refreshBadges()
     }
 
+    /// The owner's "Who can use it": the hub's answer is kept at once and the account read again. True when the hub
+    /// stored it; a cancelled step-up changes nothing and says nothing, an error goes to `error`.
+    @discardableResult
+    func setAccess(_ card: ServiceCard, _ access: ModuleAccess) async -> Bool {
+        let stored: ModuleAccess
+        do {
+            stored = try await hub.call(stepUp: L.Services.stepUpAccess(ServicesFormat.quote(card.name))) {
+                try await $0.setModuleAccess(id: card.id, access: access)
+            }
+        } catch {
+            if !(error is CancellationError) { self.error = error }
+            return false
+        }
+        if let i = account?.modules.firstIndex(where: { $0.id == card.id }) { account?.modules[i].access = stored }
+        await load(force: true)
+        return true
+    }
+
     /// The person's pin of a service's tab (optimistic, as the owner's switch): the switch and the tab bar flip at
     /// once, and roll back with the hub's words on an error.
     func setPinned(_ card: ServiceCard, _ on: Bool) async {

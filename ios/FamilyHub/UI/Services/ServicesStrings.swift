@@ -229,6 +229,54 @@ extension L.Services {
               table: "Services", comment: "Under the family switch while the service is off.")
     }
 
+    // MARK: Who can use it (the owner's per-person access)
+
+    static var access: LocalizedStringResource {
+        .init("access.title", defaultValue: "Who can use it", table: "Services",
+              comment: "Row on a service's page (the family's owner) and the title of its sheet: which people of the family may use the service.")
+    }
+
+    static var accessAll: LocalizedStringResource {
+        .init("access.all", defaultValue: "Whole family", table: "Services",
+              comment: "The value of the \"Who can use it\" row and the first choice in its sheet's segmented control: every person of the family may use the service. Short.")
+    }
+
+    static var accessSelected: LocalizedStringResource {
+        .init("access.selected", defaultValue: "Selected people", table: "Services",
+              comment: "The second choice in the sheet's segmented control: only the people the owner ticks may use the service. Short.")
+    }
+
+    static var accessPeople: LocalizedStringResource {
+        .init("access.people", defaultValue: "People", table: "Services",
+              comment: "Header of the list of the family's people in the \"Who can use it\" sheet. Short.")
+    }
+
+    static var accessOwner: LocalizedStringResource {
+        .init("access.owner", defaultValue: "Owner · always has access", table: "Services",
+              comment: "Under the owner's name in the \"Who can use it\" sheet, whose row is ticked and cannot be changed. Keep the dot between the two parts.")
+    }
+
+    static var accessFooter: LocalizedStringResource {
+        .init("access.footer", defaultValue: "People you leave out lose their connections to this service at once. Their data in it stays.",
+              table: "Services",
+              comment: "Footer of the people list in the \"Who can use it\" sheet: what leaving someone out does.")
+    }
+
+    static var accessOnlyYou: LocalizedStringResource {
+        .init("access.only_you", defaultValue: "Only you", table: "Services",
+              comment: "The value of the \"Who can use it\" row when no one but the owner may use the service. Short.")
+    }
+
+    static func accessYouAnd(_ names: String) -> LocalizedStringResource {
+        .init("access.you_and", defaultValue: "You, \(names)", table: "Services",
+              comment: "The value of the \"Who can use it\" row: the owner (\"You\") and one or two other people. The placeholder is their names, already joined by commas, e.g. \"Bob, Dana\"; keep it as it is. Short.")
+    }
+
+    static func accessYouAndMore(_ count: Int) -> LocalizedStringResource {
+        .init("access.you_and_more", defaultValue: "You and \(count) more", table: "Services",
+              comment: "The value of the \"Who can use it\" row: the owner (\"You\") and three or more other people. The placeholder is how many others. Short.")
+    }
+
     static var notFoundTitle: LocalizedStringResource {
         .init("notfound.title", defaultValue: "This page doesn't exist", table: "Services",
               comment: "Title shown when the service whose page was open is gone.")
@@ -425,6 +473,11 @@ extension L.Services {
 
     static func stepUpDisable(_ module: String) -> LocalizedStringResource {
         .init("stepup.action.disable", defaultValue: "switch off \(module)", table: "Services",
+              comment: "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.")
+    }
+
+    static func stepUpAccess(_ module: String) -> LocalizedStringResource {
+        .init("stepup.action.access", defaultValue: "change who can use \(module)", table: "Services",
               comment: "The action in \"To …, confirm with Face ID or Touch ID.\", lowercase. The placeholder is the service's name in quotes.")
     }
 

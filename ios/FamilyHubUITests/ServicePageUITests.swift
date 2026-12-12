@@ -62,4 +62,63 @@ final class ServicePageUITests: XCTestCase {
         XCTAssertFalse(app.switches["service.pin"].exists, "no pins on an older hub")
         XCTAssertTrue(app.buttons["service.open"].exists || app.cells["service.open"].exists, "Open still shows")
     }
+
+    // MARK: Who can use it
+
+    /// The owner's "Who can use it" row, scrolled into view.
+    private func accessRow(_ app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons["service.access"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the owner's access row shows")
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        return row
+    }
+
+    func testTheOwnerPicksSelectedPeopleAndSaves() throws {
+        let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-fakeTabPins", "empty", "-servicesOpen", "school"])
+        let row = accessRow(app)
+        XCTAssertTrue(row.label.contains("Who can use it") && row.label.contains("Whole family"),
+                      "a service open to the family says so: \(row.label)")
+        row.tap()
+
+        let modes = app.segmentedControls["access.mode"]
+        XCTAssertTrue(modes.waitForExistence(timeout: 5), "the sheet's segmented control shows")
+        XCTAssertTrue(modes.buttons["Whole family"].isSelected)
+        XCTAssertFalse(app.buttons["access.save"].isEnabled, "nothing to save yet")
+        XCTAssertFalse(app.staticTexts["People"].exists, "no people list while the whole family is in")
+
+        modes.buttons["Selected people"].tap()
+        XCTAssertTrue(app.staticTexts["People"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Owner · always has access"].exists, "the owner's row is there, locked")
+        XCTAssertTrue(app.staticTexts["People you leave out lose their connections to this service at once. Their data in it stays."].exists)
+        let owner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'access.owner.'")).firstMatch
+        XCTAssertTrue(owner.exists)
+        XCTAssertFalse(owner.isEnabled, "the owner cannot be unticked")
+        XCTAssertTrue(app.buttons["access.save"].isEnabled, "nobody but the owner is a change")
+
+        let bob = app.buttons["access.person.per_bob"]
+        XCTAssertTrue(bob.waitForExistence(timeout: 5))
+        XCTAssertFalse(bob.isSelected)
+        bob.tap()
+        XCTAssertTrue(bob.isSelected, "ticked")
+        app.buttons["access.save"].tap()
+
+        XCTAssertTrue(UITestLaunch.waitFor(log, ["access:school:selected:per_bob"]), "the hub received the PUT")
+        XCTAssertTrue(app.segmentedControls["access.mode"].waitForNonExistence(timeout: 5), "the sheet closed")
+        let after = accessRow(app)
+        XCTAssertTrue(after.label.contains("You, "), "the row names who is in: \(after.label)")
+    }
+
+    func testCancelLeavesTheAccessAsItWas() throws {
+        let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-fakeTabPins", "empty", "-servicesOpen", "school"])
+        accessRow(app).tap()
+        let modes = app.segmentedControls["access.mode"]
+        XCTAssertTrue(modes.waitForExistence(timeout: 5))
+        modes.buttons["Selected people"].tap()
+        XCTAssertTrue(app.buttons["access.person.per_bob"].waitForExistence(timeout: 5))
+        try UITestLaunch.tapButton(app, UITestLaunch.cancel)
+        XCTAssertTrue(modes.waitForNonExistence(timeout: 5), "the sheet closed")
+        XCTAssertTrue(accessRow(app).label.contains("Whole family"))
+        UITestLaunch.pause(0.5)
+        XCTAssertTrue(UITestLaunch.received(log).isEmpty, "nothing reached the hub")
+    }
 }

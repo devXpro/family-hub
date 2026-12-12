@@ -93,6 +93,16 @@ address, the ChatGPT/Claude buttons and the connections are one section, collaps
 Claude» or «Not connected» (`ConnectSummary`) and which opens by itself while the browser-key step is pending or when the
 person comes back from an assistant (`AssistantConnector.returns`).
 
+**Who can use it.** On a hub that has per-person access, the owner's account carries `access` on each module
+(`ModuleAccess`: `all`, or `selected` with the people's ids, never the owner's; a member's modules have none, and an
+`access` the app cannot read is nil). The owner's service page then has a «Who can use it» row after the switch, whose
+value says «Whole family», «Only you», «You, Bob» or «You and 3 more» (`AccessSummary`), and opens `AccessSheet`: a
+segmented «Whole family» / «Selected people», the owner's row ticked and locked, a checkmark row per member, and Save
+(`ServicesModel.setAccess`: `PUT /api/account/modules/{id}/access` through `hub.call(stepUp:)`, then the account is read
+again). A member sees nothing new; a module they are left out of is gone from their next account read. On FakeHub the
+school module is `all` and photos is `selected` with Bob; `-servicesSheet access` opens the sheet, and `-fakeTabLog`
+also writes the changes the fake hub received, `access:<module>:<mode>:<person,person>`.
+
 ### Calling the hub: the one helper
 
 Every screen calls the hub through `ActiveHub.call`, never through a client of its own. The active hub is in the

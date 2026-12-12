@@ -257,8 +257,8 @@ enum DebugLaunch {
     }
 
     /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, then its forms,
-    /// `form:<form>:section:row:action`, kept written to that file (the UI tests read it from the simulator's file
-    /// system).
+    /// `form:<form>:section:row:action`, then its access changes, `access:<module>:<mode>:<person,person>`, kept
+    /// written to that file (the UI tests read it from the simulator's file system).
     @MainActor private static func logTabActions(_ hub: FakeHub) {
         guard let path = arg("fakeTabLog") else { return }
         let url = URL(filePath: path)
@@ -267,11 +267,13 @@ enum DebugLaunch {
             while !Task.isCancelled {
                 let actions = await hub.receivedTabActions()
                 let forms = await hub.receivedForms()
-                if actions.count + forms.count != written {
+                let accesses = await hub.receivedAccessChanges()
+                if actions.count + forms.count + accesses.count != written {
                     let lines = actions.map { "\($0.section):\($0.row):\($0.action)\n" }.joined()
                         + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
+                        + accesses.map { "access:\($0)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
-                    written = actions.count + forms.count
+                    written = actions.count + forms.count + accesses.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
