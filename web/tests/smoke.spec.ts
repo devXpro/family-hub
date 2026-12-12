@@ -1336,7 +1336,12 @@ for (const theme of ['dark', 'light'] as const) {
       await open(page, path, scenario)
       await expect(page.getByText(text).first()).toBeVisible()
       await page.waitForTimeout(500)
-      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      // The bar's inline title is an aria-hidden copy of the large title that fades in as the page scrolls: a page
+      // that an anchor scrolls a little (a taller card) leaves it half transparent, which is no contrast failure.
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .exclude('header .inset-x-\\[28\\%\\][aria-hidden="true"]')
+        .analyze()
       const serious = result.violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
         .map((v) => `${path} [${scenario}] ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)

@@ -328,6 +328,12 @@ npx --prefix web playwright install chromium
   module opens under the form label, a refusal at its field, a replaced key answered with one more POST, a row's "Edit"
   with the module's prefill and notice, a document action posted with an empty section and row, a form of an unknown
   field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
+- **Playwright access** (`web/tests/access.spec.ts`, the same project and CSP): the owner of the default scenario opens "Who can use it"
+  on the school diary (open to the family) and the photo album (kept to Alice and Bob: "You, Bob"), picks "Selected people", sees the
+  owner locked, ticks Bob, saves through the passkey step-up and reads "You, Bob" (the mock holds it), then back to "Whole family"; a
+  cancelled step-up sends nothing and keeps the sheet; a member has no row; axe on the sheet in both themes; Arabic mirrors the row and the
+  sheet. The vitest side (`src/features/connect/AccessSheet.test.tsx`) holds the row's values, the body of each mode, the step-up
+  words, the error toasts, a module without `access` and no physical left/right utilities in the two files.
 - **Playwright confirmations** (`web/tests/confirms.spec.ts`, scenario `confirms`, the same project and CSP): the dot on "Family"
   and the row with the number of open questions (and neither on a hub without them), each question's service, title,
   lines, code, expiry and receiver, Bob's question never shown to Alice, a phone-only question with no Approve and its

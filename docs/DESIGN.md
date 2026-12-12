@@ -258,6 +258,22 @@ out of; the owner all the hub offers the family):
 - "Connections": the person's connections (the owner sees everyone's, with names), each with "Disconnect" → an action
   sheet → `DELETE /api/account/connections/{grant}`;
 - owner only: "Setup" → the setup sheet, and the switch "On for the family" (optimistic);
+- owner only, under the switch and also while the service is off: "Who can use it" (shown only when the owner's
+  `GET /api/account` module carries `access`, so an older hub has no row), with its value at the end and a chevron: "Whole
+  family", "Only you", "You, Bob" / "You, Bob, Dana" (names in the family's order; an id the account no longer lists is
+  skipped) or "You and 3 more". A member's payload has no `access`, so a member never sees the row; a person left out
+  simply has no card (the hub stops listing the service for them). The row opens the **access sheet**:
+  - a single-choice list, "Whole family" / "Selected people";
+  - with "Selected people" (folded in with the same motion as the superadmin's families list), the section "People": the
+    owner first, ticked and locked (a row of the hub's own: the owner's name, "Owner · always has access", a lock glyph
+    and the tick; `role="checkbox"` with `aria-checked="true"` and `aria-disabled="true"`, not a button, so it takes no
+    focus), then a checkmark list of the other members. The section's footer: "People you leave out lose their
+    connections to this service at once. Their data in it stays.";
+  - "Save" (the one primary action) asks for step-up ("change who can use “<name>”"), then
+    `PUT /api/account/modules/{id}/access` with `{"mode": "all"}` or `{"mode": "selected", "people": [...]}` (members only,
+    never an owner). The answer is put into the cached account, the sheet closes with the toast "Saved". A cancelled
+    step-up sends nothing more and keeps the sheet; an error is a toast in the hub's words. The family log reads
+    "Service access changed" (`module.access`);
 - a module with a personal setup (`setup_scope: person` in `GET /api/account`'s module) switched on for the family:
   everyone, members included, gets their own setup row (the hub refuses a login to one that is not on, the owner's
   too, with 403 `module_off`), titled "My <name>", which opens the setup sheet on their own setup;
