@@ -23,6 +23,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // The paths.
@@ -35,6 +36,10 @@ const (
 // never compared. Bump it with every release tag; a build may set it with
 // -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
 var Version = "1.12.0"
+
+// FormFields are the discovery document's "form_fields": the module form field types this hub validates beyond text,
+// secret, sealed and datetime.
+var FormFields = []string{contract.FieldTextarea, contract.FieldEmoji, contract.FieldChoice, contract.FieldPeople}
 
 // APILevel is the level of the hub's own API for apps: 1 at the first release with an app. It grows only on a change
 // that breaks an existing app.
@@ -71,6 +76,13 @@ type Discovery struct {
 	// "pinned" on a tab of GET /api/account): always true. A client that reads no such key (an older
 	// hub) shows every module tab.
 	TabPins bool `json:"tab_pins"`
+	// TabPages says the hub serves a row's own page (GET /api/account/modules/{id}/tab/page, since v1.13.0): always
+	// true. An app facing a hub without the key (an older hub) opens no row's page.
+	TabPages bool `json:"tab_pages"`
+	// FormFields lists the form field types beyond the setup form's own that this hub validates and passes on (since
+	// v1.13.0): FormFields. An app draws a form field of another type only when it is listed; an older hub has no such
+	// key, which a reader takes as none.
+	FormFields []string `json:"form_fields"`
 	// Confirm says the hub takes an iPhone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
 	// confirmations (docs/PUSH.md, "Confirmations"): true whenever Push is. A hub that predates it has no such key,
 	// which a reader takes as false: the app sends its keys, and offers confirmations, only to a hub that says so.
@@ -126,7 +138,7 @@ func New(o Options) (*Routes, error) {
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
 			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
-			TabPins: true, Confirm: o.Push})
+			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}

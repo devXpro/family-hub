@@ -51,6 +51,9 @@ type fakeCaller struct {
 
 	doc    contract.TabDocument
 	tabErr error
+	pages  []pageCall
+	page   contract.TabPage
+	pgErr  error
 	result contract.TabActionResult
 	actErr error
 
@@ -77,6 +80,14 @@ type tabCall struct {
 	lang   string
 }
 
+type pageCall struct {
+	module  core.ModuleID
+	viewer  core.Viewer
+	lang    string
+	section string
+	row     string
+}
+
 type actionCall struct {
 	module core.ModuleID
 	viewer core.Viewer
@@ -89,6 +100,14 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 	defer f.mu.Unlock()
 	f.tabs = append(f.tabs, tabCall{m, v, lang})
 	return f.doc, f.tabErr
+}
+
+func (f *fakeCaller) TabPage(_ context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
+	contract.TabPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pages = append(f.pages, pageCall{m, v, lang, section, row})
+	return f.page, f.pgErr
 }
 
 func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, lang string,

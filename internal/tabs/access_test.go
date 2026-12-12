@@ -40,6 +40,7 @@ func tabDoors(m string) []tabDoor {
 	base := "/api/account/modules/" + m
 	return []tabDoor{
 		{"get the tab", http.MethodGet, base + "/tab", nil},
+		{"get a row's page", http.MethodGet, base + "/tab/page?section=mine&row=n1", nil},
 		{"run an action", http.MethodPost, base + "/tab/action", map[string]string{"section": "mine", "row": "n1",
 			"action": "delete"}},
 		{"open a form", http.MethodGet, base + "/forms/new_note?action=add", nil},
@@ -52,7 +53,7 @@ func tabDoors(m string) []tabDoor {
 func (e *env) calls() int {
 	e.caller.mu.Lock()
 	defer e.caller.mu.Unlock()
-	return len(e.caller.tabs) + len(e.caller.actions) + len(e.caller.forms) + len(e.caller.submits)
+	return len(e.caller.tabs) + len(e.caller.pages) + len(e.caller.actions) + len(e.caller.forms) + len(e.caller.submits)
 }
 
 // TestTabLeftOut: a person left out of a module gets, at every door of its tab (the tab, its actions, its forms read
@@ -66,6 +67,7 @@ func TestTabLeftOut(t *testing.T) {
 	bob, carol := e.member, e.person(e.acc, "Carol", core.RoleMember)
 	e.only("notes", bob)
 	e.caller.doc = sampleDoc()
+	e.caller.page = samplePage()
 	e.caller.result = contract.TabActionResult{Toast: "Done"}
 	missing := map[string]string{}
 	for _, d := range tabDoors("nothing") {
@@ -98,12 +100,12 @@ func TestTabLeftOut(t *testing.T) {
 	}
 	passes(e.owner)
 	passes(bob)
-	assert.Equal(t, 8, e.calls())
+	assert.Equal(t, 10, e.calls())
 
 	// Switched off and left out at once: still the 404, while Bob is told the module is off.
 	require.NoError(t, e.st.Modules().SetAccountModule(t.Context(), core.AccountModule{AccountID: e.acc.ID,
 		ModuleID: "notes", Access: core.ModuleAccess{Selected: true, People: []core.PersonID{bob.ID}}}))
-	e.caller.tabs, e.caller.actions, e.caller.forms, e.caller.submits = nil, nil, nil, nil
+	e.caller.tabs, e.caller.pages, e.caller.actions, e.caller.forms, e.caller.submits = nil, nil, nil, nil, nil
 	refused("off")
 	for _, d := range tabDoors("notes") {
 		w := e.do(d.method, d.path, d.body, e.session(bob))
