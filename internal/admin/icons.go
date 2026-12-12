@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
@@ -63,24 +65,41 @@ func (h *Handler) iconOf(m core.Module) ([]byte, string) {
 	return man.Icon, hash
 }
 
-// iconVisible reports whether the viewer may see module m's tile: the module is visible to their family, or they are
-// the superadmin, whose admin pages show every installed module.
-func iconVisible(v core.Viewer, m core.Module) bool {
-	return v.Person.Superadmin || modules.Visible(m, v.Account.ID)
+// iconVisible reports whether the viewer may see module m's tile: they are the superadmin, whose admin pages show
+// every installed module; or the module is visible to their family and the owner did not leave them out of it
+// (allowed); or it is on their "leaving" list, a person-scoped module their own setup is still connected to
+// (connected), whose sign-out card they see.
+func iconVisible(v core.Viewer, m core.Module, allowed, connected bool) bool {
+	if v.Person.Superadmin || modules.Visible(m, v.Account.ID) && allowed {
+		return true
+	}
+	man, err := modules.ManifestOf(m)
+	return connected && err == nil && personScope(man)
 }
 
 // icons is GET /api/account/icons: {"<module id>": "<hash>"} for the modules with an icon whose tiles the viewer
 // sees. A module without one is left out: the web app draws the hub's own tile for it.
 func (h *Handler) icons(c *gin.Context) {
-	mods, err := h.Modules.List(c.Request.Context())
+	ctx, v := c.Request.Context(), viewer(c)
+	mods, err := h.Modules.List(ctx)
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
-	v := viewer(c)
+	switches, err := h.Modules.Switches(ctx, v.Account.ID)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	setups, err := h.Store.PersonSetups().ListByPerson(ctx, v.Account.ID, v.Person.ID)
+	if err != nil {
+		// Only the icons of the sign-out cards are missing, as their cards are (AccountFields).
+		h.log.Warn("admin: cannot list the modules to sign out of", zap.Error(err))
+		setups = nil
+	}
 	out := map[core.ModuleID]string{}
 	for _, m := range mods {
-		if !iconVisible(v, m) {
+		if !iconVisible(v, m, modules.AllowedBy(switches[m.ID], v.Person), slices.Contains(setups, m.ID)) {
 			continue
 		}
 		if _, hash := h.iconOf(m); hash != "" {
@@ -99,15 +118,23 @@ func (h *Handler) icon(c *gin.Context) {
 		h.fail(c, errNoIcon)
 		return
 	}
-	m, err := h.Store.Modules().Get(c.Request.Context(), id)
+	ctx, v := c.Request.Context(), viewer(c)
+	m, err := h.Store.Modules().Get(ctx, id)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		h.fail(c, err)
 		return
 	}
 	var data []byte
 	var hash string
-	if err == nil && iconVisible(viewer(c), m) {
-		data, hash = h.iconOf(m)
+	if err == nil {
+		allowed, err := h.Modules.Allowed(ctx, v.Person, id)
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		if iconVisible(v, m, allowed, h.connected(c, id)) {
+			data, hash = h.iconOf(m)
+		}
 	}
 	if data == nil { // the same answer for a module that is hidden, missing or without an icon
 		h.fail(c, errNoIcon)
