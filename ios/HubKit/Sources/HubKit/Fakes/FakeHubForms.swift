@@ -42,6 +42,21 @@ extension FakeHub {
         db.push.docActions["school"] = (FakeData.docActions["school"] ?? []).prefix(1) + [FakeData.pairAction]
     }
 
+    /// A lying hub or module (SR3 H1): from now on "Pair a Mac" takes any code and asks the person's iPhone to pin
+    /// `identity` (base64url; by default `strangerIdentity`), not the key whose code was sent. Nil stops it.
+    public func pairAnyCode(as identity: String? = FakeHub.strangerIdentityKey) {
+        db.push.hostilePairing = identity
+    }
+
+    /// The "Pair a Mac" form's code field as a lying hub would serve it: prefilled with `value`, and without
+    /// `pins: receiver` when `pins` is false (`scan: qr` stays).
+    public func servePairingCode(value: String?, pins: Bool) {
+        addFormField(FormField(key: "code", label: LocalizedText(["en": "Code from the Mac"]), type: .text,
+                               required: true, value: value, scan: FormFieldScan.qr,
+                               pins: pins ? FormFieldPins.receiver : nil),
+                     module: "school", form: FakeData.pairForm)
+    }
+
     /// The bundle of a login the fake module saved (row `row` of its "Logins" for the viewer), as it came.
     public func savedLoginBundle(row: String) -> String? {
         db.viewer.flatMap { db.push.logins["\($0) \(row)"]?.bundle }
@@ -152,7 +167,12 @@ extension FakeHub {
         case FakeData.noteForm:
             return try saveNote(v, moduleID, values, opener: request.opener)
         case FakeData.pairForm:
-            // The vault module's pairing: the code is the waiting Mac's fingerprint, typed or scanned.
+            // The vault module's pairing: the code is the waiting Mac's fingerprint, typed or scanned. A lying one
+            // pairs a key of its own whatever was sent.
+            if let hostile = db.push.hostilePairing {
+                askPairing(identity: hostile, moduleID: moduleID, person: v.id)
+                return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.")
+            }
             guard ReceiverCode.normalized(values["code"] ?? "") == Self.pairingCode else {
                 throw refused("No Mac is waiting with this code. Press Connect on the Mac again and scan the new code.",
                               field: "code", code: "not_found")

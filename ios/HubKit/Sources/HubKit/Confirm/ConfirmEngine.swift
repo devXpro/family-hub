@@ -97,21 +97,25 @@ public enum ReceiverStatus: Sendable, Hashable {
     case unknown
 }
 
-/// How a pairing's receiver key compares with the codes this iPhone kept from a form (`KeptReceiverCodes`,
-/// docs/CONTRACT.md "Pairing a receiver").
+/// How a pairing's receiver key compares with the codes the person entered on this iPhone: kept from a form
+/// (`KeptReceiverCodes`, docs/CONTRACT.md "Pairing a receiver"), or scanned or typed on the sheet itself. Only a match
+/// is ever approved: there is no comparison by eye.
 public enum TrustCheck: Sendable, Hashable {
-    /// A kept code is the key's fingerprint: the person scanned or typed this very key.
+    /// An entered code is the key's fingerprint: the person scanned or typed this very key.
     case matches(code: String)
-    /// Codes are kept for the module and none is the key's fingerprint: not the key the person entered. Never approved.
+    /// Codes were entered and none is the key's fingerprint: not the key the person entered. Never approved.
     case mismatch(fingerprint: String)
-    /// Nothing kept (the form was sent from the web or another phone): the person compares the fingerprint by eye.
-    case compare(fingerprint: String)
+    /// Nothing entered yet (the form was sent from the web or another phone, or no code was kept): the person scans or
+    /// types the receiver's code on the sheet. Never approved as it is.
+    case needsCode
 }
 
 /// Why a pairing was not approved, with nothing sent.
 public enum ConfirmTrustError: Error, Sendable, Hashable {
     /// The key is not the one whose code the person entered on this iPhone.
     case mismatch
+    /// No code was entered on this iPhone for it.
+    case needsCode
 }
 
 /// What an approval came to: the answer to send, and for `show` the opened values to show.
@@ -175,20 +179,21 @@ public struct ConfirmEngine: Sendable {
         return .pinned(fingerprint: offered, since: pin.pinnedAt)
     }
 
-    /// A pairing's key against the codes this iPhone kept for the module (`kept`, normalised); nil for any other
-    /// request, or a key that does not decode.
+    /// A pairing's key against the codes the person entered on this iPhone for the module (`kept`, normalised: kept
+    /// from a form, or entered on the sheet); nil for any other request, or a key that does not decode.
     public func trustCheck(_ r: ConfirmRequest, kept: [String]) -> TrustCheck? {
         guard let t = r.trust, let code = ReceiverCode.of(identity: t.identity) else { return nil }
-        let fingerprint = ReceiverCode.grouped(code)
         if kept.contains(code) { return .matches(code: code) }
-        return kept.isEmpty ? .compare(fingerprint: fingerprint) : .mismatch(fingerprint: fingerprint)
+        return kept.isEmpty ? .needsCode : .mismatch(fingerprint: ReceiverCode.grouped(code))
     }
 
-    /// The receivers this iPhone already trusts for the request's module on its hub, other than the request's own,
-    /// by name: what the trust step of a new receiver lists. Throws when the pins cannot be read.
+    /// The receivers this iPhone already trusts for the request's module on its hub, other than the request's own (a
+    /// bundle's receiver, or the one a pairing pins), by name: what the trust step of a new receiver and a pairing's
+    /// sheet list. Throws when the pins cannot be read.
     public func trusted(_ r: ConfirmRequest) throws -> [ReceiverPin] {
-        try pins.pins(origin: r.ref.origin)
-            .filter { $0.module == r.module && $0.receiver != r.receiver?.id }
+        let own = r.receiver?.id ?? r.trust?.id
+        return try pins.pins(origin: r.ref.origin)
+            .filter { $0.module == r.module && $0.receiver != own }
             .sorted { ($0.name, $0.receiver) < ($1.name, $1.receiver) }
     }
 
@@ -217,8 +222,9 @@ public struct ConfirmEngine: Sendable {
     /// fails on its own: a pin it cannot read or save (`KeychainError`), or a signature it cannot make
     /// (`DeviceKeyError`). None of these says the keys are gone: the person tries again.
     ///
-    /// A pairing (`trust`, no bundle) is checked against the codes this iPhone kept (`kept`): a mismatch throws
-    /// `ConfirmTrustError.mismatch` and sends nothing; a key that does not decode is `failed`/`receiver_key`, one
+    /// A pairing (`trust`, no bundle) is approved only when one of the codes the person entered on this iPhone
+    /// (`kept`) is its key's fingerprint: a mismatch throws `ConfirmTrustError.mismatch`, no code at all
+    /// `ConfirmTrustError.needsCode`, and nothing is sent; a key that does not decode is `failed`/`receiver_key`, one
     /// pinned with another key `failed`/`receiver_changed`, a new one is pinned once the person trusted it (`trust`)
     /// and the approval is signed (no envelope).
     public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool,
@@ -236,8 +242,15 @@ public struct ConfirmEngine: Sendable {
         }
         guard let bundle = r.item.bundle else {
             guard let t = r.trust else { return ConfirmApproval(answer: try signed(.approved), shown: nil) }
-            if case .mismatch = trustCheck(r, kept: kept) { throw ConfirmTrustError.mismatch }
-            guard (try? ConfirmFormat.decodeKey(t.identity)) != nil else {
+            switch trustCheck(r, kept: kept) {
+            case .matches?:
+                break
+            case .mismatch?:
+                throw ConfirmTrustError.mismatch
+            case .needsCode?:
+                throw ConfirmTrustError.needsCode
+            case nil:
+                // A key that does not decode.
                 return ConfirmApproval(answer: try signed(.failed, .receiverKey), shown: nil)
             }
             var newPin: ReceiverPin?
