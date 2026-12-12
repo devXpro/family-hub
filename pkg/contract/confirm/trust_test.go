@@ -183,7 +183,7 @@ func TestCheckTrust(t *testing.T) {
 		"blank name":         func(it *contract.OutboxItem) { it.Trust.Name = "   " },
 		"long name":          func(it *contract.OutboxItem) { it.Trust.Name = strings.Repeat("n", contract.ConfirmMaxReceiverName+1) },
 		"name with newline":  func(it *contract.OutboxItem) { it.Trust.Name = "mac\nbook" },
-		"name with bidi":     func(it *contract.OutboxItem) { it.Trust.Name = "mac‮book" },
+		"name with bidi":     func(it *contract.OutboxItem) { it.Trust.Name = "mac\u202ebook" },
 		"identity not a key": func(it *contract.OutboxItem) { it.Trust.Identity = "x" },
 		"identity padded":    func(it *contract.OutboxItem) { it.Trust.Identity = Encode(k.identity.pub()) + "=" },
 		"identity of zeros":  func(it *contract.OutboxItem) { it.Trust.Identity = Encode(make([]byte, 65)) },

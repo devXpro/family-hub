@@ -16,12 +16,11 @@ import (
 )
 
 // trusting stores an iPhone of person p with device keys k whose registration lists the trust feature.
-func (e *env) trusting(k phone, p core.PersonID) Device {
+func (e *env) trusting(k phone, p core.PersonID) {
 	e.t.Helper()
 	d := e.keyed(k, p)
 	d.ConfirmFeatures = []string{contract.ConfirmFeatureTrust}
 	require.NoError(e.t, e.st.PutDevice(ctx, d))
-	return d
 }
 
 // trustItem is a valid trust confirmation of module vault for person p: pair the receiver "rcv_mac_1" with a fresh
