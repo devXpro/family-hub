@@ -36,6 +36,10 @@ struct TabScreen: Equatable {
         /// The https address a tap opens once the person has seen its host; nil for a row without one.
         var url: URL?
         var actions: [Action]
+        /// Who the row is for (at most `TabLimits.maxPeople`).
+        var people: [TabPerson] = []
+        /// The row has a page and the hub serves it: a tap opens the page (the page wins over `url`).
+        var page = false
 
         /// The host the confirmation shows, in ASCII (punycode for an internationalized name).
         var host: String? { url.flatMap(LinkHost.ascii) }
@@ -57,19 +61,24 @@ struct TabScreen: Equatable {
         var confirm: String?
         /// The form the action opens instead of being sent; nil: it is sent.
         var form: String?
+        /// The SF Symbol of the action's `icon`; nil: a text button. A name this app does not know is nil too.
+        var symbol: String?
 
-        init(id: String, title: String, isDestructive: Bool, confirm: String?, form: String? = nil) {
+        init(id: String, title: String, isDestructive: Bool, confirm: String?, form: String? = nil,
+             symbol: String? = nil) {
             self.id = id
             self.title = title
             self.isDestructive = isDestructive
             self.confirm = confirm
             self.form = form
+            self.symbol = symbol
         }
 
         init(_ action: TabAction) {
             // A form is the question itself: an action that opens one asks nothing first.
             self.init(id: action.id, title: action.title, isDestructive: action.style == .destructive,
-                      confirm: action.form == nil ? action.confirm : nil, form: action.form)
+                      confirm: action.form == nil ? action.confirm : nil, form: action.form,
+                      symbol: action.icon.flatMap(TabIcons.sfSymbol))
         }
     }
 
@@ -83,8 +92,9 @@ struct TabScreen: Equatable {
         self.actions = actions
     }
 
-    /// `label` is the tab's label, the title when the document has none.
-    init(_ document: TabDocument, label: String) {
+    /// `label` is the tab's label, the title when the document has none. `pages`: the hub serves rows' own pages
+    /// (discovery's `tab_pages`); without it a row's `page` is ignored.
+    init(_ document: TabDocument, label: String, pages: Bool = true) {
         title = document.title ?? label
         empty = document.empty.map { Empty(title: $0.title, text: $0.text) }
         actions = document.actions.prefix(TabDocument.maxActions).map(Action.init)
@@ -93,7 +103,8 @@ struct TabScreen: Equatable {
                 Row(id: row.id, section: section.id, emoji: row.emoji, title: row.title, subtitle: row.subtitle,
                     detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
                     url: row.httpsURL,
-                    actions: row.actions.map(Action.init))
+                    actions: row.actions.map(Action.init), people: Array(row.people.prefix(TabLimits.maxPeople)),
+                    page: pages && row.page)
             })
         }
     }

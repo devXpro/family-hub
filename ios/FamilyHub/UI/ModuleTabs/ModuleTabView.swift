@@ -17,6 +17,7 @@ struct ModuleTabRoot: View {
 private struct ModuleTabStack: View {
     let item: ModuleTabItem
     @State private var model: ModuleTabModel
+    @State private var path: [RowPageRoute] = []
 
     init(item: ModuleTabItem, hub: ActiveHub, app: AppModel) {
         self.item = item
@@ -24,12 +25,15 @@ private struct ModuleTabStack: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ModuleTabScreen(model: model, item: item)
                 .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
                 .navigationBarTitleDisplayMode(.large)
         }
         .onChange(of: item.label) { _, label in model.label = label }
+        #if DEBUG
+        .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
+        #endif
     }
 }
 
@@ -116,6 +120,7 @@ private struct ModuleTabScreen: View {
             } message: { link in
                 Text(plain: L.Tabs.linkMessage(link.host))
             }
+            .navigationDestination(for: RowPageRoute.self) { route in RowPageView(route: route, list: model) }
             .toolbar {
                 if let actions = model.screen?.actions, !actions.isEmpty {
                     ToolbarItemGroup(placement: .primaryAction) {
@@ -161,8 +166,10 @@ private struct ModuleTabScreen: View {
                 List {
                     ForEach(screen.sections) { section in
                         Section {
+                            // The emoji column is there when any row of the section has an emoji, so the titles align.
+                            let emojiColumn = section.rows.contains { $0.emoji != nil }
                             ForEach(section.rows) { row in
-                                TabRowView(row: row, model: model)
+                                TabRowView(row: row, model: model, emojiColumn: emojiColumn)
                             }
                         } header: {
                             if let header = section.header { Text(verbatim: header) }
@@ -193,7 +200,13 @@ private struct DocumentActionButton: View {
         Button(role: action.isDestructive ? .destructive : nil) {
             model.chooseDocument(action)
         } label: {
-            Text(verbatim: action.title)
+            // An action with an icon is a round icon button (its title is what VoiceOver says); without, its title.
+            if let symbol = action.symbol {
+                Image(systemName: symbol)
+                    .accessibilityLabel(Text(verbatim: action.title))
+            } else {
+                Text(verbatim: action.title)
+            }
         }
         .accessibilityIdentifier("docAction.\(action.id)")
         .confirmationDialog(
@@ -231,12 +244,15 @@ private struct TabEmptyView: View {
     }
 }
 
-/// A row: an emoji, the title with its badge, a subtitle, a trailing detail; a button when it has a link; swipe actions
-/// and a context menu for its actions. An action's question comes from the row itself, so that on iOS 26 its popover
+/// A row (the A3 look): an emoji column, the title in at most two lines, and a meta line under it: the detail first,
+/// the subtitle, the badge, and at the trailing edge the people. A row with a page opens it with a tap and shows no
+/// chevron nor "⋯"; a row with a link shows its host first; a row with actions and no page keeps a quiet "⋯". Swipe
+/// actions and a context menu stay. An action's question comes from the row itself, so that on iOS 26 its popover
 /// points at the row it acts on.
 private struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
+    let emojiColumn: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The question up is about this row.
@@ -260,33 +276,34 @@ private struct TabRowView: View {
             }
     }
 
-    /// The row's text, a button of its own when it has a link.
+    private var key: String { "\(row.section).\(row.id)" }
+
+    /// The row's text: a link to its page, a button of its own when it has a link, else plain.
     @ViewBuilder private var content: some View {
-        if row.url != nil {
-            Button { model.tap(row) } label: { RowContent(row: row) }
+        let look = RowContent(row: row, emojiColumn: emojiColumn)
+            .accessibilityIdentifier("row.\(key)")
+        if row.page {
+            NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
+                .navigationLinkIndicatorVisibility(.hidden)
+                .accessibilityHint(Text(L.Tabs.rowPageHint))
+        } else if row.url != nil {
+            Button { model.tap(row) } label: { look }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isLink)
                 .accessibilityHint(Text(L.Tabs.linkHint))
         } else {
-            RowContent(row: row)
+            look
         }
     }
 
-    /// The actions trail the row when its text still fits on one line beside them; else they go under the text (at the
-    /// end, or at the start from the accessibility sizes on), so that the text is never squeezed for them.
+    /// A quiet "⋯" trails the row that has actions and no page.
     @ViewBuilder private var withActions: some View {
-        if row.actions.isEmpty {
+        if row.actions.isEmpty || row.page {
             content
         } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    content
-                    RowActionsControl(row: row, model: model)
-                }
-                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                    content
-                    RowActionsControl(row: row, model: model)
-                }
+            HStack(alignment: .top, spacing: 4) {
+                content
+                RowMoreMenu(row: row, model: model)
             }
         }
     }
@@ -327,95 +344,129 @@ private struct TabRowView: View {
     }
 }
 
-/// A row's actions, in plain sight: one action is a small button with its title, two or more are one "…" menu with all
-/// of them. The swipe and the long press stay as they are; this is the way a person finds them without knowing about
-/// either. It asks the row's question the same way (`ModuleTabModel.choose`).
-private struct RowActionsControl: View {
+/// The quiet "⋯" of a row that has actions and no page: one menu with all of them (the swipe and the long press stay
+/// as they are; this is the way a person finds them without knowing about either). It asks the row's question the same
+/// way (`ModuleTabModel.choose`).
+private struct RowMoreMenu: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
 
     private var key: String { "\(row.section).\(row.id)" }
 
     var body: some View {
-        if row.actions.count == 1, let action = row.actions.first {
-            Button(role: action.isDestructive ? .destructive : nil) {
-                model.choose(action, on: row)
-            } label: {
-                Text(verbatim: action.title)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .fixedSize(horizontal: false, vertical: true)
-            // The row's title after the action's, so that a list of "Delete" buttons is told apart.
-            .accessibilityValue(Text(verbatim: row.title))
-            .accessibilityIdentifier("rowAction.\(key).\(action.id)")
-        } else {
-            Menu {
-                ForEach(row.actions) { action in
-                    Button(role: action.isDestructive ? .destructive : nil) {
-                        model.choose(action, on: row)
-                    } label: {
-                        Text(verbatim: action.title)
-                    }
+        Menu {
+            ForEach(row.actions) { action in
+                Button(role: action.isDestructive ? .destructive : nil) {
+                    model.choose(action, on: row)
+                } label: {
+                    Text(verbatim: action.title)
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title3)
-                    // The glyph stops growing at the first accessibility size: the 44 pt target is enough there.
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text(L.Tabs.rowMore))
-            .accessibilityValue(Text(verbatim: row.title))
-            .accessibilityIdentifier("rowActions.\(key)")
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body)
+                .foregroundStyle(.tertiary)
+                // The glyph stops growing at the first accessibility size: the 44 pt target is enough there.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
         }
+        .buttonStyle(.borderless)
+        .tint(Color(.tertiaryLabel))
+        .padding(.trailing, -10)
+        .accessibilityLabel(Text(L.Tabs.rowMore))
+        .accessibilityValue(Text(verbatim: row.title))
+        .accessibilityIdentifier("rowActions.\(key)")
     }
 }
 
-/// The row's look; VoiceOver reads it as one element: title, subtitle, detail, badge.
+/// The row's look; VoiceOver reads it as one element: title, detail, subtitle, badge and the people.
 private struct RowContent: View {
     let row: TabScreen.Row
+    let emojiColumn: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .title2) private var emojiScale: CGFloat = 1
+    private var emojiWidth: CGFloat { 28 * emojiScale.tileFactor }
+
+    private var hasMeta: Bool {
+        row.detail != nil || row.subtitle != nil || row.badge != nil || !row.people.isEmpty
+    }
 
     var body: some View {
-        AdaptiveHStack(alignment: .firstTextBaseline, spacing: 12) {
+        AdaptiveHStack(alignment: .top, spacing: 12) {
             if let emoji = row.emoji {
                 Text(verbatim: emoji)
                     .font(.title2)
+                    .frame(width: typeSize.isAccessibilitySize ? nil : emojiWidth)
                     .accessibilityHidden(true)
+            } else if emojiColumn && !typeSize.isAccessibilitySize {
+                Color.clear.frame(width: emojiWidth, height: 1)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                AdaptiveHStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: row.title)
-                        .font(.body)
-                        .nameText()
-                        .layoutPriority(1)
-                    if let badge = row.badge {
-                        TabBadgeView(badge: badge)
-                    }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: row.title)
+                    .font(.body)
+                    .readableLineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if hasMeta { meta }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 3)
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: spoken))
+    }
+
+    /// The detail, the subtitle and the badge, the people at the trailing edge; stacked when they do not fit on a line
+    /// (always from the accessibility sizes on).
+    @ViewBuilder private var meta: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                facts
+                if !row.people.isEmpty { PeopleChips(people: row.people) }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    facts
+                    Spacer(minLength: 8)
+                    if !row.people.isEmpty { PeopleChips(people: row.people) }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    facts
+                    if !row.people.isEmpty { PeopleChips(people: row.people) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var facts: some View {
+        if row.detail != nil || row.subtitle != nil || row.badge != nil {
+            HStack(spacing: 6) {
+                if let detail = row.detail {
+                    Text(verbatim: detail)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
                 }
                 if let subtitle = row.subtitle {
                     Text(verbatim: subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .readableLineLimit(1)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail = row.detail {
-                Text(verbatim: detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                if let badge = row.badge { TabBadgeView(badge: badge) }
             }
         }
-        .padding(.vertical, 2)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// What VoiceOver says: title, detail, subtitle, badge, then "For" and the people's names.
+    private var spoken: String {
+        var parts = [row.title]
+        parts.append(contentsOf: [row.detail, row.subtitle, row.badge?.text].compactMap { $0 })
+        if !row.people.isEmpty {
+            parts.append(String(localized: L.Tabs.rowFor(row.people.map(\.name).formatted(.list(type: .and)))))
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

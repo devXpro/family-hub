@@ -99,6 +99,7 @@ extension FakeHub {
         try await gate()
         let v = try viewer()
         var form = try declaredForm(v, moduleID, formID, opener: opener)
+        if formID == FakeData.taskForm { return try taskForm(form, opener: opener, language: language) }
         let sections = tabSections(v, moduleID)
         // The module's state: the key while the form has a field sealed to it, the prefill of the row being edited.
         if form.fields.contains(where: { $0.type == .sealed && !$0.sealsToDevice }) {
@@ -150,6 +151,7 @@ extension FakeHub {
             if field.type == .datetime && !value.isEmpty && FormDatetime.parse(value) == nil {
                 throw fail(400, "invalid", "\(key) is not a date-time with its offset")
             }
+            try checkNewFieldValue(field, value, form: form)
         }
         if let bundle = request.bundle, !bundle.isEmpty, let message = checkBundle(v, form, bundle, request.values) {
             throw fail(400, "invalid", message)
@@ -164,6 +166,8 @@ extension FakeHub {
                 throw refused("Enter the password.", field: "password")
             }
             return saveLogin(v, moduleID, site: site, login: values["login"] ?? "", bundle: bundle)
+        case FakeData.taskForm:
+            return try saveTask(v, moduleID, values, opener: request.opener)
         case FakeData.noteForm:
             return try saveNote(v, moduleID, values, opener: request.opener)
         case FakeData.pairForm:
@@ -203,7 +207,8 @@ extension FakeHub {
     private func declaredForm(_ v: MPerson, _ moduleID: String, _ formID: String, opener: TabActionRequest) throws
         -> ModuleForm {
         _ = try tabModule(v, moduleID)
-        guard var form = FakeData.forms[moduleID]?[formID] else { throw fail(404, "not_found", "no such form") }
+        guard var form = FakeData.forms[moduleID]?[formID] ?? (formID == FakeData.taskForm && moduleID == "school"
+            ? FakeData.taskFormDefinition : nil) else { throw fail(404, "not_found", "no such form") }
         for extra in db.push.extraFormFields["\(moduleID) \(formID)"] ?? [] {
             if let i = form.fields.firstIndex(where: { $0.key == extra.key }) {
                 form.fields[i] = extra
@@ -215,6 +220,8 @@ extension FakeHub {
         let actions: [TabAction]
         if opener.section.isEmpty {
             actions = docActions(moduleID)
+        } else if db.push.tasks != nil, moduleID == "school" {
+            actions = taskOpenerActions(opener)
         } else {
             actions = tabSections(v, moduleID).first { $0.id == opener.section }?.rows
                 .first { $0.id == opener.row }?.actions ?? []

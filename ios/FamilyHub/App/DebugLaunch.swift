@@ -34,9 +34,14 @@ import UserNotifications
 ///   first, so the tab bar holds them all; `empty` is a hub with pins where nothing is pinned yet (the real hub's start);
 ///   `none` is an older hub without pins (no `tab_pins`).
 /// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
-///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent).
+///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent);
+///   the values of each form as sent go to `<path>.values`, one `<form>:key=value;key=value` line each (sorted by
+///   key, a line break written `\n`).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens the form of that document action
 ///   (for example `school:portal_login`), as a tap on its header button would.
+/// - `-fakePeople YES`: the school diary's tab is the people-and-pages sample (rows with people and pages, a "+" icon
+///   button that opens a form with an emoji, a text area, a date-time, people and choices); `-fakeTabPage
+///   school:today:t1` pushes a row's page, and `-fakeTabPageEdit YES` opens its "Edit" form (`ModuleTabDebug`).
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
 ///   a Face ID that says yes) and registered once the tabs show.
 ///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does that too, then the fake module asks and
@@ -163,6 +168,7 @@ enum DebugLaunch {
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
+        if arg("fakePeople") == "YES" { await hub.offerPeoplePages() }
         if savedLogins { await hub.offerSavedLogins() }
         if pairing { await hub.offerPairing() }
         // A lying hub (SR3 H1): the code field prefilled with a stranger's code, with or without `pins: receiver`, and
@@ -318,6 +324,8 @@ enum DebugLaunch {
                         + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
                         + accesses.map { "access:\($0)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
+                    let values = forms.map { "\($0.form):\($0.valuesLine)\n" }.joined()
+                    try? Data(values.utf8).write(to: URL(filePath: path + ".values"), options: .atomic)
                     written = actions.count + forms.count + accesses.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))

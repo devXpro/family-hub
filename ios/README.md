@@ -55,12 +55,35 @@ selects a module's tab, else asks Services to push its card (`opensService`). Th
 (`ConfirmCenter.closedCount`), and right after one of the screen's forms closes, sent or not: at once, about 1.5 s
 and about 4 s later (`ModuleTabModel.readAfterEvent`: the module may learn the decision a moment later; only while the
 screen is shown, cancelled when it goes away, superseded by any newer forced read such as a pull). A read asked for
-while another runs is not lost: it runs once more when that one ends. A row's actions are in plain sight (`RowActionsControl`):
-one action is a small bordered button with its title, two or more are one "…" menu (VoiceOver: "More actions", then the
-row's title) with all of them; swipe actions (destructive on the trailing edge) and a context menu stay as they were; `confirm` first; a
+while another runs is not lost: it runs once more when that one ends. A row is the A3 look (`TabRowView`): an emoji
+column (when any row of the section has an emoji), the title in at most two lines, and a meta line under it: the
+`detail` first (semibold), the `subtitle`, the badge and, at the trailing edge, the row's people (`PeopleChips`); from
+the accessibility sizes on everything stacks. A row with a page shows no chevron and no "⋯"; a row with actions and no
+page keeps a quiet grey "⋯" menu (`RowMoreMenu`, VoiceOver: "More actions", then the row's title); swipe actions
+(destructive on the trailing edge) and a context menu stay as they were; each row is one VoiceOver element (title,
+detail, subtitle, badge, "For <names>"); `confirm` first; a
 refusal (422) shows the module's own sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
 `-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab (its message `m1` has
 two actions, `m2` three, and `m1` one once read: `RowActionsUITests`).
+
+**People and pages** (hub 1.13, discovery `tab_pages` and `form_fields`). A row's `people` are drawn with the palette of
+HubKit's `PeoplePalette` (a person's colour is `palette[fnv1a32(utf8(id)) % 8]`, light and dark hex, tested against the
+contract's vectors): up to two named chips, three and more as overlapped circles with the count and a localized
+"people" word. A row with `page` (and a hub that says `tab_pages`) pushes `RowPageView` (`GET …/tab/page?section=&row=`,
+read again after each action and when the app returns, not kept in the snapshot): a 64 pt emoji tile, the title, the
+badge and subtitle, the blocks (`text` selectable, `facts`, `people`; an unknown block type is skipped) as titled cards,
+the actions as buttons (the first filled, the others plain, destructive ones as red text, `confirm` asked as for a row's
+action) and "Edit" at the top right, which opens the page's `edit` form in a sheet of the page. An action's answer
+refreshes the list behind and the page; a 404 `gone` takes the screen back. A document action with an `icon` is a round
+icon button in the header (its title is the accessibility label). A form sheet has Cancel, the title and Save in its
+top bar; its new fields: `textarea`, `emoji` (a 60 pt tile that opens the emoji keyboard and keeps one emoji; drawn beside
+the title when the form starts with an emoji field and a text field), `choice` (segmented up to three options, else a
+menu) and `people` (toggle chips with a check mark; the value is the ids joined by "," in the options' order). The
+options come with the field (`FormField.options`, labels already in the app's language). DEBUG: `-fakePeople YES` turns
+FakeHub's school diary into a people-and-pages sample (a "+" icon button opens a form with all four new field types;
+"Edit" on a page opens it prefilled), `-fakeTabPage school:today:t1` pushes a row's page and `-fakeTabPageEdit YES` opens
+its "Edit" form; `-fakeTabLog <path>` also writes each form's values as sent to `<path>.values`
+(`PeoplePagesUITests`).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
 an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens
@@ -215,7 +238,7 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
-`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakePeople YES` / `-fakeTabPage <module>:<section>:<row>` / `-fakeTabPageEdit YES` (the people-and-pages sample, see "Module tabs"), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
 written to that file: the UI tests' record of what was sent), `-fakeTabForm <module>:<action>` (opens a document
 action's form), `-fakeLongForms YES` (six more text fields on the school module's setup and its "Portal login" form, for
 keyboard layout checks), `-fakeSealedLogin YES` (the "Portal login" form's login is a sealed field with the

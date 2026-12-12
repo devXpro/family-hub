@@ -105,6 +105,7 @@ public enum TabIcons {
         "phone": "phone",
         "photo": "photo",
         "pill": "pills",
+        "plus": "plus",
         "school": "graduationcap",
         "star": "star",
         "wallet": "wallet.bifold",
@@ -216,11 +217,16 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
     public var url: String?
     /// What the person can do with the row: swipe actions and a menu.
     public var actions: [TabAction]
+    /// Who the row is for (at most `TabLimits.maxPeople`); drawn as chips at the end of the meta line.
+    public var people: [TabPerson]
+    /// The row has a page of its own (`GET …/tab/page`): a tap opens it. With a `url` too, the page wins.
+    public var page: Bool
 
-    enum CodingKeys: String, CodingKey { case id, title, subtitle, detail, emoji, badge, url, actions }
+    enum CodingKeys: String, CodingKey { case id, title, subtitle, detail, emoji, badge, url, actions, people, page }
 
     public init(id: String, title: String, subtitle: String? = nil, detail: String? = nil, emoji: String? = nil,
-                badge: TabBadge? = nil, url: String? = nil, actions: [TabAction] = []) {
+                badge: TabBadge? = nil, url: String? = nil, actions: [TabAction] = [], people: [TabPerson] = [],
+                page: Bool = false) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -229,6 +235,8 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         self.badge = badge
         self.url = url
         self.actions = actions
+        self.people = people
+        self.page = page
     }
 
     public init(from decoder: Decoder) throws {
@@ -244,6 +252,8 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         badge = try c.decodeIfPresent(TabBadge.self, forKey: .badge)
         url = try text(.url)
         actions = try c.decodeList([TabAction].self, forKey: .actions)
+        people = try c.decodeList([TabPerson].self, forKey: .people)
+        page = try c.decodeIfPresent(Bool.self, forKey: .page) ?? false
     }
 
     /// `url` when it is an https URL whose host shows in ASCII (`LinkHost`); nil for anything else (the hub refuses
@@ -310,22 +320,27 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
     public var confirm: String?
     /// The id of the form the action opens.
     public var form: String?
+    /// A name of `TabIcons`: a document action with one is a round icon button in the header (its title is the
+    /// accessibility label).
+    public var icon: String?
 
-    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form }
+    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form, icon }
 
     public init(id: String, title: String, style: TabActionStyle = .default, confirm: String? = nil,
-                form: String? = nil) {
+                form: String? = nil, icon: String? = nil) {
         self.id = id
         self.title = title
         self.style = style
         self.confirm = confirm
         self.form = form
+        self.icon = icon
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
+        icon = try c.decodeIfPresent(String.self, forKey: .icon).flatMap { $0.isEmpty ? nil : $0 }
         style = try c.decodeIfPresent(TabActionStyle.self, forKey: .style) ?? .default
         confirm = try c.decodeIfPresent(String.self, forKey: .confirm).flatMap { $0.isEmpty ? nil : $0 }
         form = try c.decodeIfPresent(String.self, forKey: .form).flatMap { $0.isEmpty ? nil : $0 }
@@ -379,4 +394,128 @@ public struct TabActionResult: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey { case document, toast }
+}
+
+/// The limits of the tab redesign's contract that the app enforces when it draws.
+public enum TabLimits {
+    /// `contract.TabMaxPeople`: people on a row, in a people block, and options of a people field.
+    public static let maxPeople = 8
+    /// `contract.TabMaxBlocks`.
+    public static let maxBlocks = 12
+}
+
+/// `GET /api/account/modules/{id}/tab/page?section=&row=`: one row's own screen.
+public struct TabPage: Sendable, Hashable, Codable {
+    public var version: Int
+    /// Shown on a 64 pt tile left of the title.
+    public var emoji: String?
+    public var title: String
+    /// Under the title, e.g. "today, 21:15".
+    public var subtitle: String?
+    /// Before the subtitle.
+    public var badge: TabBadge?
+    /// Drawn in order, each a titled card (`TabLimits.maxBlocks`).
+    public var blocks: [TabBlock]
+    /// The first is a filled button, a destructive one a red text button under them.
+    public var actions: [TabAction]
+    /// "Edit" at the top right; has a `form`.
+    public var edit: TabAction?
+
+    enum CodingKeys: String, CodingKey { case version, emoji, title, subtitle, badge, blocks, actions, edit }
+
+    public init(version: Int = TabDocument.currentVersion, emoji: String? = nil, title: String,
+                subtitle: String? = nil, badge: TabBadge? = nil, blocks: [TabBlock] = [], actions: [TabAction] = [],
+                edit: TabAction? = nil) {
+        self.version = version
+        self.emoji = emoji
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+        self.blocks = blocks
+        self.actions = actions
+        self.edit = edit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? TabDocument.currentVersion
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji).flatMap { $0.isEmpty ? nil : $0 }
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle).flatMap { $0.isEmpty ? nil : $0 }
+        badge = try c.decodeIfPresent(TabBadge.self, forKey: .badge)
+        blocks = try c.decodeList([TabBlock].self, forKey: .blocks)
+        actions = try c.decodeList([TabAction].self, forKey: .actions)
+        edit = try c.decodeIfPresent(TabAction.self, forKey: .edit)
+    }
+}
+
+/// One card of a page. A `type` this app does not know is kept as it is and not drawn (`kind` is nil).
+public struct TabBlock: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable {
+        case text
+        case facts
+        case people
+    }
+
+    public var type: String
+    /// The card's header.
+    public var title: String?
+    /// `text`: line breaks kept, selectable.
+    public var text: String?
+    /// `facts`.
+    public var facts: [TabFact]
+    /// `people`: larger chips.
+    public var people: [TabPerson]
+
+    enum CodingKeys: String, CodingKey { case type, title, text, facts, people }
+
+    public init(type: String, title: String? = nil, text: String? = nil, facts: [TabFact] = [],
+                people: [TabPerson] = []) {
+        self.type = type
+        self.title = title
+        self.text = text
+        self.facts = facts
+        self.people = people
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.decode(String.self, forKey: .type)
+        title = try c.decodeIfPresent(String.self, forKey: .title).flatMap { $0.isEmpty ? nil : $0 }
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        facts = try c.decodeList([TabFact].self, forKey: .facts)
+        people = try c.decodeList([TabPerson].self, forKey: .people)
+    }
+
+    /// The block's kind; nil for a type of a newer contract (skipped).
+    public var kind: Kind? { Kind(rawValue: type) }
+
+    /// The card has what its kind draws.
+    public var isDrawable: Bool {
+        switch kind {
+        case .text: !(text ?? "").isEmpty
+        case .facts: !facts.isEmpty
+        case .people: !people.isEmpty
+        case nil: false
+        }
+    }
+}
+
+/// A label and its value, one line of a facts card.
+public struct TabFact: Sendable, Hashable, Codable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+    }
+
+    enum CodingKeys: String, CodingKey { case label, value }
 }

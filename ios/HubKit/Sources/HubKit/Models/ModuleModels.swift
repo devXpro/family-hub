@@ -187,8 +187,24 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
     case sealed
     /// A date and time, sent as RFC 3339 with the UTC offset (`FormDatetime`); form fields only.
     case datetime
+    /// Multi-line text (≤ 4000 characters, line breaks kept); form fields only.
+    case textarea
+    /// One emoji; form fields only.
+    case emoji
+    /// One option id (`FormField.options`); form fields only.
+    case choice
+    /// Option ids joined by ",", in the options' order; form fields only.
+    case people
     /// A type this app does not know, as the hub wrote it.
     case other(String)
+
+    /// A type only a module's form takes (never a setup step), as `datetime` is.
+    public var isFormOnly: Bool {
+        switch self {
+        case .datetime, .textarea, .emoji, .choice, .people: true
+        default: false
+        }
+    }
 
     public init(wire: String) {
         switch wire {
@@ -196,6 +212,10 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case "secret": self = .secret
         case "sealed": self = .sealed
         case "datetime": self = .datetime
+        case "textarea": self = .textarea
+        case "emoji": self = .emoji
+        case "choice": self = .choice
+        case "people": self = .people
         default: self = .other(wire)
         }
     }
@@ -207,6 +227,10 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case .secret: "secret"
         case .sealed: "sealed"
         case .datetime: "datetime"
+        case .textarea: "textarea"
+        case .emoji: "emoji"
+        case .choice: "choice"
+        case .people: "people"
         case .other(let s): s
         }
     }

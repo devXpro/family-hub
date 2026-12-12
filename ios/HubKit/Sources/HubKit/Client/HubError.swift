@@ -165,6 +165,8 @@ public struct HubError: Error, Sendable, Hashable, CustomStringConvertible {
     public var needsStepUp: Bool { code == .stepUpRequired }
     /// True for the hub (or the network) not answering: the app's offline and unreachable states.
     public var isConnectivity: Bool { code == .offline || code == .unreachable }
+    /// A row's page answered 404 (`{"error":"gone"}` or the hub's `not_found`): the row is gone for the person.
+    public var isGone: Bool { status == 404 || code == .other("gone") }
     /// The module's sentence for the person when it refused a tab action (`action_refused`) or a form
     /// (`form_refused`): show it as plain text. Nil for any other error.
     public var refusal: String? {
