@@ -47,6 +47,8 @@ type accountModuleJSON struct {
 	SetupScope  string                       `json:"setup_scope,omitempty"`
 	SetupSteps  []contract.SetupStep         `json:"setup_steps,omitempty"`
 	SetupErrors map[string]map[string]string `json:"setup_errors,omitempty"`
+	// Who in the family may use the module, for the owner only: a member's view has no access key.
+	Access *accessJSON `json:"access,omitempty"`
 }
 
 // accountTabJSON is a module's manifest tab with whether the viewer pinned it to their tab bar (GET /api/me/tabs).
@@ -467,10 +469,10 @@ func clip(s string, n int) string {
 }
 
 // AccountFields implements gkpeople.AccountFields: GET /api/account's "modules", the modules visible to the
-// viewer's account: all of them for the owner, so they can switch one on, only the enabled ones for a member.
-// healthy is the deployer's view (the module runs); the status route asks the module. "leaving" lists the
-// person-scoped modules the viewer can only sign out of (leaving); a failed lookup of them leaves it empty rather than
-// failing the whole page.
+// viewer's account: all of them for the owner, so they can switch one on, only the enabled ones for a member. The
+// owner's modules also say who in the family may use them ("access"); a member's never do. healthy is the
+// deployer's view (the module runs); the status route asks the module. "leaving" lists the person-scoped modules the
+// viewer can only sign out of (leaving); a failed lookup of them leaves it empty rather than failing the whole page.
 func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]any, error) {
 	mods, err := h.Modules.List(ctx)
 	if err != nil {
@@ -498,10 +500,14 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		if man.Tab != nil {
 			tab = &accountTabJSON{Tab: *man.Tab, Pinned: slices.Contains(pinned, m.ID)}
 		}
+		var access *accessJSON
+		if v.Person.Role == core.RoleOwner {
+			access = accessOf(am.Access) // a module without a row is the whole family
+		}
 		out = append(out, accountModuleJSON{ID: m.ID, Name: m.Name, Description: man.Description,
 			Enabled: am.Enabled, Configured: am.Configured, Healthy: m.State == core.ModuleRunning,
 			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
-			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: tab})
+			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: tab, Access: access})
 	}
 	leaving, err := h.leaving(ctx, v, mods, switches)
 	if err != nil {

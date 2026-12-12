@@ -25,6 +25,7 @@ func routes() []route {
 		{http.MethodDelete, "/api/account/members/per_x", true, false, true},
 		{http.MethodPost, "/api/account/modules/school/enable", true, false, true},
 		{http.MethodPost, "/api/account/modules/school/disable", true, false, true},
+		{http.MethodPut, "/api/account/modules/school/access", true, false, true},
 		{http.MethodGet, "/api/account/modules/school/setup", false, false, false},
 		{http.MethodPut, "/api/account/modules/school/setup", true, false, true},
 		{http.MethodGet, "/api/account/modules/school/status", false, false, false},

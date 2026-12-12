@@ -295,9 +295,9 @@ func TestAccountScopeAnswersUnchanged(t *testing.T) {
 			keys = append(keys, k)
 		}
 		switch string(m["id"]) {
-		case `"school"`:
-			assert.ElementsMatch(t, []string{"id", "name", "description", "enabled", "configured", "healthy", "mcp_url"},
-				keys)
+		case `"school"`: // the owner's view: "access" is the only key added since
+			assert.ElementsMatch(t, []string{"id", "name", "description", "enabled", "configured", "healthy", "mcp_url",
+				"access"}, keys)
 		case `"notes"`:
 			assert.JSONEq(t, `"person"`, string(m["setup_scope"]))
 			assert.JSONEq(t, `[{"id":"login","note":{"en":"Sign in to the service","ru":"Sign in to the service (ru)"}},`+
