@@ -5,7 +5,7 @@
 
 import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
-import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
+import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
@@ -137,6 +137,20 @@ function switchOf(accountId: string, moduleId: string) {
   return s
 }
 
+/** accessOf is who may use a module, as the owner sees it: the stored access, or the whole family by default. */
+function accessOf(accountId: string, moduleId: string): ModuleAccess {
+  const a = switchOf(accountId, moduleId).access
+  return a?.mode === 'selected' ? { mode: 'selected', people: [...(a.people ?? [])] } : { mode: 'all' }
+}
+
+/** mayUse: the person may use the module, apart from the family's switch (the owner always may). */
+function mayUse(accountId: string, moduleId: string, personId: string | undefined) {
+  const person = db.people.find((p) => p.id === personId)
+  if (person?.role === 'owner') return true
+  const a = accessOf(accountId, moduleId)
+  return a.mode === 'all' || (!!personId && (a.people ?? []).includes(personId))
+}
+
 /** personalOf is the viewer's own setup of a module with a personal setup, as that module keeps it. */
 function personalOf(v: MPerson, moduleId: string) {
   db.personal ??= []
@@ -225,10 +239,11 @@ function account(accountId: string): FHAccount {
     invites: db.invites
       .filter((i) => i.account === accountId && i.kind === 'member' && !i.used && new Date(i.expires_at).getTime() > Date.now())
       .map((i) => ({ id: i.id, name: i.name, expires_at: i.expires_at })),
-    // The owner gets every module visible to the family, to switch it on; a member only the ones that are on.
+    // The owner gets every module visible to the family, to switch it on, with who may use it; a member only the ones
+    // that are on and that they may use, with no word of who else may.
     modules: visibleTo(accountId)
-      .filter((m) => v?.role === 'owner' || switchOf(accountId, m.id).enabled)
-      .map((m) => accountModule(accountId, m.id)),
+      .filter((m) => v?.role === 'owner' || (switchOf(accountId, m.id).enabled && mayUse(accountId, m.id, v?.id)))
+      .map((m) => ({ ...accountModule(accountId, m.id), ...(v?.role === 'owner' ? { access: accessOf(accountId, m.id) } : {}) })),
     leaving: v ? leavingOf(v) : [],
   }
 }
@@ -1227,6 +1242,37 @@ export const handlers = [
     audit('account.recovery.revoke', { account: v.account, target: p.name })
     save()
     return noContent()
+  }),
+
+  // Who may use a module (PUT /api/account/modules/{id}/access): the owner's, with step-up; allowed while it is off.
+  http.put('/api/account/modules/:id/access', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request, { owner: true, stepUp: true })
+    if (g) return g
+    const v = viewer() as MPerson
+    if (!visibleTo(v.account).some((m) => m.id === params.id)) return fail(404, 'not_found', 'no such module')
+    const b = await body<{ mode?: string; people?: unknown }>(request)
+    if (b.mode === 'all') {
+      if (b.people !== undefined && b.people !== null) return fail(400, 'invalid', 'people only go with the mode selected')
+      const stored: ModuleAccess = { mode: 'all' }
+      delete switchOf(v.account, params.id as string).access
+      audit('module.access', { account: v.account, target: params.id as string, detail: { mode: 'all', people: '0', revoked: '0' } })
+      save()
+      return HttpResponse.json(stored)
+    }
+    if (b.mode !== 'selected' || !Array.isArray(b.people) || b.people.length > 100) return fail(400, 'invalid', 'a mode of all or selected, and a list of people')
+    const family = db.people.filter((p) => p.account === v.account)
+    const ids = b.people.filter((x): x is string => typeof x === 'string')
+    if (ids.length !== b.people.length || ids.some((id) => !family.some((p) => p.id === id))) return fail(400, 'invalid', 'a person is not in the family')
+    // The owner is dropped, duplicates too; the list is sorted.
+    const people = [...new Set(ids)].filter((id) => family.find((p) => p.id === id)?.role !== 'owner').sort()
+    const stored: ModuleAccess = { mode: 'selected', people }
+    switchOf(v.account, params.id as string).access = stored
+    // The mock keeps no one else's grants or pins, so "revoked" only counts the people left out.
+    const revoked = family.filter((p) => p.role !== 'owner' && !people.includes(p.id)).length
+    audit('module.access', { account: v.account, target: params.id as string, detail: { mode: 'selected', people: String(people.length), revoked: String(revoked) } })
+    save()
+    return HttpResponse.json(stored)
   }),
 
   http.post('/api/account/modules/:id/:switch', async ({ request, params }) => {

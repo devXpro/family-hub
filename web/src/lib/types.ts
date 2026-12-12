@@ -17,6 +17,13 @@ export interface SetupStep {
   note?: Record<string, string> | null
 }
 
+/** Who may use a module (the owner always may): the whole family, or the owner and the listed people. */
+export interface ModuleAccess {
+  mode: 'all' | 'selected'
+  /** person ids, sorted, never the owner's; only with mode "selected" */
+  people?: string[]
+}
+
 export interface AccountModule {
   id: string
   name: string
@@ -33,6 +40,8 @@ export interface AccountModule {
   setup_errors?: Record<string, Record<string, string>> | null
   /** the manifest's tab (label per language and icon), only when the module declares one (lib/tabs.ts) */
   tab?: ModuleTab
+  /** who may use the module: sent to the owner only, and only by a hub that knows module access */
+  access?: ModuleAccess
 }
 
 /**

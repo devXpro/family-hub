@@ -4,7 +4,7 @@
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
-import type { Manifest, ModuleState } from '@/lib/types'
+import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
 
 export const SCENARIOS = [
   'default',
@@ -83,6 +83,8 @@ export interface MSwitch {
   set: Record<string, boolean>
   healthy: boolean
   error?: string
+  /** who may use the module; absent: the whole family */
+  access?: ModuleAccess
 }
 
 /** MPersonal is one person's own setup of a module with a personal setup (setup_scope "person"), as the module keeps it. */
@@ -489,7 +491,8 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
     ],
     switches: [
       { account: fam, module: 'school', enabled: true, set: { login: true, password: true }, healthy: true },
-      { account: fam, module: 'photos', enabled: true, set: { login: true, password: true }, healthy: true },
+      // The photo album is kept to Alice and Bob; the school diary is open to the whole family.
+      { account: fam, module: 'photos', enabled: true, set: { login: true, password: true }, healthy: true, access: { mode: 'selected', people: ['per_bob'] } },
       { account: friends, module: 'school', enabled: true, set: { login: true, password: true }, healthy: true },
       // "weather" is not deployed any more but its data was kept: it shows in /admin under "not installed".
       { account: friends, module: 'weather', enabled: true, set: {}, healthy: false },
