@@ -123,6 +123,7 @@ const (
 	RefusedKind        = "kind"         // the manifest does not declare the item's kind
 	RefusedNotEnabled  = "not_enabled"  // the module is off for the account, or hidden from it
 	RefusedPerson      = "person"       // no such active person in the account
+	RefusedNoAccess    = "no_access"    // the person may not use the module: the account's owner left them out
 	RefusedRateLimited = "rate_limited" // too many items for the person, or for the module
 	RefusedDisabled    = "disabled"     // the hub sends no notifications at all (no relay configured)
 )
