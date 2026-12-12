@@ -18,6 +18,29 @@ struct TabRedesignTests {
         #expect(TabPerson(id: id, name: "x").colorIndex == index)
     }
 
+    /// docs/snippets/people-palette.json is written from contract.PeoplePalette: the same colours and vectors.
+    @Test func thePaletteMatchesTheContractsSnippet() throws {
+        struct Snippet: Decodable {
+            struct Color: Decodable { let light: String; let dark: String }
+            struct Vector: Decodable { let id: String; let fnv1a32: String; let index: Int }
+            let palette: [Color]
+            let vectors: [Vector]
+        }
+        let snippet = try JSONDecoder().decode(Snippet.self, from: Data(contentsOf: Repo.url("docs/snippets/people-palette.json")))
+        #expect(snippet.palette.count == PeoplePalette.entries.count)
+        for (entry, color) in zip(PeoplePalette.entries, snippet.palette) {
+            let light: String = String(format: "#%06X", Int(entry.light))
+            let dark: String = String(format: "#%06X", Int(entry.dark))
+            #expect(light == color.light.uppercased())
+            #expect(dark == color.dark.uppercased())
+        }
+        for v in snippet.vectors {
+            let hash: UInt32? = UInt32(String(v.fnv1a32.dropFirst(2)), radix: 16)
+            #expect(PeoplePalette.fnv1a32(v.id) == hash)
+            #expect(PeoplePalette.index(for: v.id) == v.index)
+        }
+    }
+
     @Test func thePaletteIsTheContractsInItsOrder() {
         #expect(PeoplePalette.entries.map(\.name) == ["blue", "purple", "orange", "pink", "teal", "green", "indigo", "brown"])
         #expect(PeoplePalette.entries.map(\.light) == [0x007AFF, 0xAF52DE, 0xFF9500, 0xFF2D55, 0x30B0C7, 0x34C759, 0x5856D6, 0xA2845E])

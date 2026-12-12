@@ -4,10 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-12
+
+Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.9.0.
+
+The tab redesign: people on rows, a row's own page, four new form field types, and one look for every module's tab on
+the web and the iPhone (title full width, a meta line with the time, the badge and the people; no "⋯" on rows with a
+page). Additive: a module that sends none of it, and an app or hub that predates it, keep working.
+
 ### Added
 
-Hub v1.13.0 (the tab redesign; web and iPhone app changes are listed with their own releases). Additive: a module that
-sends none of it, and an app or hub that predates it, keep working.
 
 - **People on a row** ([docs/CONTRACT.md](docs/CONTRACT.md#people-on-a-row)): a row may name up to 8 `people`
   (`contract.TabPerson`: `id`, `name`, `initial`, `me`). A person's colour is `contract.PersonColor(id)`, a palette entry
@@ -29,6 +35,11 @@ sends none of it, and an app or hub that predates it, keep working.
 - **`TabAction.Icon`** and the `plus` entry of `contract.TabIcons`: a document action with an icon is a round icon
   button in the apps' header.
 - **Discovery** says `"tab_pages": true` and `"form_fields": ["textarea","emoji","choice","people"]`.
+- **Web app:** the A3 list for every module's tab, row pages (`/tab/{module}/{section}/{row}`), people chips, the four
+  new field types, and module forms in a modal sheet (full height on phones, a centred dialog on wide screens) with
+  Cancel, the title and Save in its header.
+- **iPhone app 0.9.0:** the same list, row pages, people chips and field types; the form sheet has Cancel and Save in
+  its top bar.
 
 ### Changed
 

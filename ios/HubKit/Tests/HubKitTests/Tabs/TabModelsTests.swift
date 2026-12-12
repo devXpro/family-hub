@@ -14,9 +14,7 @@ struct TabModelsTests {
         }
         let data = try Data(contentsOf: Repo.url("docs/snippets/tab-icons.json"))
         let snippet = try JSONDecoder().decode(Snippet.self, from: data)
-        // The hub package adds "plus" to the snippet (tab redesign): until its branch is merged, it is expected here.
-        var expected = snippet.icons.mapValues(\.sf_symbol)
-        expected["plus"] = expected["plus"] ?? "plus"
+        let expected = snippet.icons.mapValues(\.sf_symbol)
         #expect(expected == TabIcons.sfSymbols)
         #expect(TabIcons.names == expected.keys.sorted())
         #expect(TabIcons.sfSymbol("school") == "graduationcap")

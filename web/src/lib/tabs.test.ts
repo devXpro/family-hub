@@ -32,10 +32,7 @@ describe('the icon map', () => {
   }
 
   it('has every name of the contract', () => {
-    // `plus` is new in the contract of the tab redesign; the snippet file gains it with the hub's change.
-    const own = Object.keys(TAB_ICONS).filter((n) => n !== 'plus')
-    const named = Object.keys(file.icons).filter((n) => n !== 'plus')
-    expect(own.sort()).toEqual(named.sort())
+    expect(Object.keys(TAB_ICONS).sort()).toEqual(Object.keys(file.icons).sort())
   })
 
   it('draws the new "plus" as lucide Plus', () => {
