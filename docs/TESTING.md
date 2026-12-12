@@ -81,7 +81,7 @@ Packages worth knowing:
   `docs/snippets/sealed-form-vector.json` (the form label's known answer and a value Go sealed to the test key, for the
   web app's and the app's tests; `go test ./pkg/contract/sealed -run TestFormVector -update` makes it again).
 - `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
-  (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
+  (`TestAutocompleteSnippet`), as it does `tab-icons.json` and `people-palette.json` (written with `go test ./pkg/contract -run TestPeoplePaletteSnippet -update-palette`).
 - `pkg/contract/confirm`: confirmations (device keys, bundles and their signatures, forged bundles the phone refuses
   (`TestForgedBundle`), request hashes, decisions, receiver keys, envelopes),
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with

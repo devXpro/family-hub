@@ -28,7 +28,7 @@ var PeoplePalette = []PaletteColor{
 func PersonColorIndex(id string) int {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(id))
-	return int(h.Sum32() % uint32(len(PeoplePalette)))
+	return int(h.Sum32() % uint32(len(PeoplePalette))) //nolint:gosec // the palette has 8 entries
 }
 
 // PersonColor is the colour of the person with id: PeoplePalette[PersonColorIndex(id)].

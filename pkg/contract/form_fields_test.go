@@ -61,7 +61,9 @@ func TestValidateNewFieldTypes(t *testing.T) {
 		{"option label", "form.field.option", "forms.edit_note.fields[3].options[0].label",
 			func(f *Form) { f.Fields[3].Options[0].Label = map[string]string{"ru": "Звонок"} }},
 		{"option long label", "form.field.option", "forms.edit_note.fields[3].options[0].label.en",
-			func(f *Form) { f.Fields[3].Options[0].Label = map[string]string{"en": strings.Repeat("a", FormMaxLabel+1)} }},
+			func(f *Form) {
+				f.Fields[3].Options[0].Label = map[string]string{"en": strings.Repeat("a", FormMaxLabel+1)}
+			}},
 		{"option emoji", "form.field.option", "forms.edit_note.fields[3].options[0].emoji",
 			func(f *Form) { f.Fields[3].Options[0].Emoji = "ab" }},
 		{"too many options", "form.field.options", "forms.edit_note.fields[4].options", func(f *Form) {

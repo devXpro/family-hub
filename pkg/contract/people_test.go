@@ -49,7 +49,7 @@ func TestPersonColorVectors(t *testing.T) {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(v.ID))
 		assert.Equal(t, v.Hash, h.Sum32(), v.ID)
-		assert.Equal(t, v.Hash%8, uint32(v.Index), "the vector's own index follows its hash: "+v.ID)
+		assert.Equal(t, int(v.Hash%8), v.Index, "the vector's own index follows its hash: "+v.ID)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestPeoplePaletteSnippet(t *testing.T) {
 	require.NoError(t, err)
 	wantJSON = append(wantJSON, '\n')
 	if *updatePalette {
-		require.NoError(t, os.WriteFile(palettePath, wantJSON, 0o644))
+		require.NoError(t, os.WriteFile(palettePath, wantJSON, 0o600))
 	}
 	got, err := os.ReadFile(palettePath)
 	require.NoError(t, err)
