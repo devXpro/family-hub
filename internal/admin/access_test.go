@@ -91,17 +91,14 @@ func TestPutAccess(t *testing.T) {
 	code, body = put("school", map[string]any{"mode": "selected", "people": []string{}}, tok)
 	require.Equal(t, http.StatusOK, code, body)
 	assert.JSONEq(t, `{"mode":"selected","people":[]}`, body)
-	code, body = put("school", map[string]any{"mode": "selected"}, tok)
-	require.Equal(t, http.StatusOK, code, body)
-	assert.JSONEq(t, `{"mode":"selected","people":[]}`, body)
-	require.Len(t, watcher.heard(), 3)
+	require.Len(t, watcher.heard(), 2)
 
 	// Back to the whole family: no list in the answer, nobody lost anything, the watcher is not called.
 	code, body = put("school", map[string]any{"mode": "all"}, tok)
 	require.Equal(t, http.StatusOK, code, body)
 	assert.JSONEq(t, `{"mode":"all"}`, body)
-	assert.Len(t, watcher.heard(), 3)
-	assert.Equal(t, 4, countOf(e.auditActions(acc.ID), modules.ActionAccess))
+	assert.Len(t, watcher.heard(), 2)
+	assert.Equal(t, 3, countOf(e.auditActions(acc.ID), modules.ActionAccess))
 
 	// Refusals write nothing and tell nobody.
 	member := e.session(bob, true)
@@ -118,6 +115,8 @@ func TestPutAccess(t *testing.T) {
 	for name, b := range map[string]any{
 		"unknown mode":             map[string]any{"mode": "some"},
 		"no mode":                  map[string]any{"people": []core.PersonID{bob.ID}},
+		"selected without people":  map[string]any{"mode": "selected"},
+		"selected with null":       map[string]any{"mode": "selected", "people": nil},
 		"people with all":          map[string]any{"mode": "all", "people": []core.PersonID{bob.ID}},
 		"an empty list with all":   map[string]any{"mode": "all", "people": []string{}},
 		"a person of no one":       map[string]any{"mode": "selected", "people": []string{"per_nobody"}},
@@ -137,8 +136,8 @@ func TestPutAccess(t *testing.T) {
 	}
 	_, err = e.st.Modules().GetAccountModule(t.Context(), acc.ID, "photos")
 	require.ErrorIs(t, err, core.ErrNotFound, "a hidden module gets no row")
-	assert.Len(t, watcher.heard(), 3)
-	assert.Equal(t, 4, countOf(e.auditActions(acc.ID), modules.ActionAccess))
+	assert.Len(t, watcher.heard(), 2)
+	assert.Equal(t, 3, countOf(e.auditActions(acc.ID), modules.ActionAccess))
 	am, err = e.st.Modules().GetAccountModule(t.Context(), acc.ID, "school")
 	require.NoError(t, err)
 	assert.Equal(t, core.ModuleAccess{}, am.Access)
@@ -152,7 +151,8 @@ func TestPutAccessWithoutWatcher(t *testing.T) {
 	carol := e.person(acc, "Carol", core.RoleMember, false)
 	e.module("school", core.Visibility{All: true})
 	g := e.grant(carol, core.AssistantChatGPT)
-	w := e.do(http.MethodPut, accessPath("school"), map[string]any{"mode": "selected"}, e.session(alice, true))
+	w := e.do(http.MethodPut, accessPath("school"), map[string]any{"mode": "selected", "people": []string{}},
+		e.session(alice, true))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	got, err := e.st.OAuth().GetGrant(t.Context(), g.ID)
 	require.NoError(t, err)

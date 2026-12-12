@@ -35,11 +35,12 @@ type accessBody struct {
 }
 
 // putAccess is PUT /api/account/modules/{id}/access (owner, step-up): who in the family may use module {id}, the
-// whole family or the owner and the people listed. A module hidden from the family is the 404 of one that does not
-// exist; one switched off takes a list, so the owner can prepare it before switching it on. The answer is the access
-// as stored (the owner's id dropped, duplicates dropped, sorted). The people left without access lose their grants of
-// the module and their pin of its tab in the same transaction (modules.Service.SetAccess); after it committed the
-// AccessWatcher, when there is one, hears who they are.
+// whole family ({"mode": "all"}, no people) or the owner and the people listed ({"mode": "selected", "people": [...]};
+// people is required, missing or null is 400 invalid, and the owner alone is "people": []). A module hidden from the
+// family is the 404 of one that does not exist; one switched off takes a list, so the owner can prepare it before
+// switching it on. The answer is the access as stored (the owner's id dropped, duplicates dropped, sorted). The
+// people left without access lose their grants of the module and their pin of its tab in the same transaction
+// (modules.Service.SetAccess); after it committed the AccessWatcher, when there is one, hears who they are.
 func (h *Handler) putAccess(c *gin.Context) {
 	m, _, ok := h.visibleModule(c)
 	if !ok {
@@ -58,10 +59,11 @@ func (h *Handler) putAccess(c *gin.Context) {
 			return
 		}
 	case modules.AccessSelected:
-		acc.Selected = true
-		if body.People != nil {
-			acc.People = *body.People
+		if body.People == nil {
+			h.fail(c, invalid(`the mode selected needs people (the owner alone is "people": [])`))
+			return
 		}
+		acc.Selected, acc.People = true, *body.People
 		if len(acc.People) > modules.MaxAccessPeople {
 			h.fail(c, invalid("at most 100 people may be picked"))
 			return
