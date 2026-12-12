@@ -179,7 +179,11 @@ address a minute (and at stop), so a flood from many /64s writes about two rows 
 ## 2. OAuth and consent
 
 The OAuth server is MCP Gatekeeper's `oauth`, wired by `internal/gatekeeper` over the module registry (`modules.Catalog`), with
-the switches of the FH_* environment. One
+the switches of the FH_* environment. The catalog is a `core.PersonalCatalog`: besides whether a module is on for an
+account (`Available`, the registry's `Enabled`) it answers whether a person may use it (`AllowedFor`, the registry's
+`Allowed`, section 4, "Module access per person"). The gatekeeper finds that out by a type assertion on the very value
+it is given, so `oauth.Options.Catalog` and mcpguard's `Options.Resources` are that value, never a wrapper; a test
+proves both wirings refuse a person left out. One
 OAuth 2.1 authorization server with its issuer at the hub's root, for every module. A token is bound to one module.
 
 ### Secrets and what they unlock
@@ -245,7 +249,10 @@ time.
    minutes of signing in is one click; deny never needs one.
 
 Order of the checks: `RequireViewer` (CSRF, then 401), the transaction (404), the binding (403 `other_browser`), the
-module (404) and its switch (403 `forbidden`), then the step-up. Approve reuses the person's active grant of
+module (404), its switch for the viewer's account (403 `forbidden`) and whether the viewer may use it (`AllowedFor`:
+403 `forbidden`, the same bytes as a module off for the family, so a person left out learns nothing about whether it
+is on for the others; nothing is stored), then the step-up. The view and approve both run these checks; deny does
+not, as it grants nothing. Approve reuses the person's active grant of
 (client, module) or creates one in one transaction; two racing approvals meet at the unique index. A grant is the
 person's own. Approve and deny take the transaction out of memory first, so of two calls one wins.
 
@@ -258,6 +265,12 @@ person's own. Approve and deny take the transaction out of memory first, so of t
   revokes the tokens that exchange issued (from an in-memory memo of spent codes).
 - **Refresh** rotates a new pair in the same family. A spent refresh token that comes back is reuse: the whole family
   is revoked and `oauth.refresh.reuse` audited, detached from the request. A dead token is `invalid_grant`.
+- **The person check.** The code exchange and the refresh (and a refresh's grace replay) ask, inside their store
+  transaction, whether the grant's person is active and may use the module (`AllowedFor`, a read of the account's row
+  of the module in the same transaction). A person left out gets `invalid_grant`, and nothing is spent, revoked or
+  audited: the code or refresh token works again once the owner ticks them, and their grants and tokens are revoked by
+  the change of access itself (section 4). The token endpoint does not ask whether the module is on for the account,
+  so a module switched off for the whole family keeps its connections and they work again when it is switched on.
 - **A grant lives at most 180 days** from its consent; refreshing never extends it. After that
   its tokens are refused, the next refresh revokes it (`oauth.grant.revoke`, `reason: expired`), and consent treats
   it as none, so reconnecting is one consent click under the step-up policy.
@@ -313,7 +326,7 @@ audit entry of a whole flow.
 ## 3. Gateway and identity
 
 `internal/identity`, `internal/gateway`, `core.ModuleCaller` (the identity token is specified in CONTRACT.md). The access check of `/mcp/<id>` (the token, the
-person, the switch, the 401 and 403), the header policy, the body and in-flight caps, the failure limit and the event
+person, the switch, the person's access through the hub's catalog, the 401 and 403), the header policy, the body and in-flight caps, the failure limit and the event
 streams are MCP Gatekeeper's `mcpguard`; the hub keeps the module resolution, the session
 binding, the identity tokens, the module calls and the re-check of open answers. `legacy_rest` in a manifest is accepted and ignored (with a warning once per
 module in the hub's log); no route serves it.
@@ -358,7 +371,16 @@ person must still exist, not be disabled and still belong to the account.
 module before all checks pass, in this order: the module exists and runs (404 `not_found`); the rest of the path is
 plain (404); a Bearer credential is there (401 `unauthorized`); the token is live and for this module (401
 `invalid_token`); its person exists, is enabled and is in the token's account
-(401); the module is on for the account (403 `forbidden`); the body is at most 1 MiB (413). Details:
+(401); the module is on for the account and the person may use it (403 `forbidden`); the body is at most 1 MiB
+(413). Details:
+- **The person's access** is mcpguard's call of the hub's catalog (`AllowedFor`, the registry's `Allowed`), right
+  after the switch, on every request of both doors: the owner always passes, everyone while the module is open to the
+  whole family, otherwise only the people the owner picked. A person left out gets the same 403 `forbidden` bytes and
+  headers as for a module off for the account (no `WWW-Authenticate`, not counted as a failure: the token is good, the
+  person may not use it), and the module is never called. A failure of the check is 500 `internal`. The gateway has no
+  path that forwards a named caller's request without this check: `/mcp/{id}` runs `Middleware`, the app API
+  `MiddlewareFor`, and the public sub-path names nobody (below). The hub's own calls (`core.ModuleCaller`) leave the
+  check to their callers (section 4).
 - A plain rest path has segments of `A-Z a-z 0-9 - . _ ~` only, no `.` or `..`, no empty segment but a trailing
   slash, after percent-decoding. A joined upstream path that is `/hub` or below it answers 404 before the token is
   looked at, in any letter case (for `http.mcp: "/"`).
@@ -381,7 +403,8 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 `/api/{id}/*rest` (GET, POST, PUT, PATCH, DELETE) for modules that declare `http.api`; nothing else answers there.
 - **Native apps only.** The access check is mcpguard's, run with the module's own `/mcp/{id}` (`MiddlewareFor`), so
   the token must be a live hub access token for that module's MCP resource, its person active and in the token's
-  account, and the module on for the account, with the same 401s (`resource_metadata` of `/mcp/{id}`), failure limit
+  account, the module on for the account and the person allowed to use it (403 `forbidden` otherwise, as at the MCP
+  door), with the same 401s (`resource_metadata` of `/mcp/{id}`), failure limit
   and in-flight cap as the MCP door. On top, the client's assistant must be `app:<ID>` of a native app the hub
   declares (`FH_NATIVE_APPS`, none by default, parsed by `core.ParseNativeApps` with the OAuth server's rules;
   `core.NativeApps.AppOf` is the one mapping): an assistant's token, or one of an app the hub does not declare (any
@@ -437,7 +460,10 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
   download, chunked lines, a long JSON answer); the first check comes a minute in, so short answers cost nothing. It
   is cut, and the module's request cancelled, as soon as a check finds its access token revoked, its grant revoked or
   gone, its person gone, disabled, past their term or in another account, or the module off or hidden for the
-  account; the call's log line then has `stream_cut` (`token`, `grant`, `person`, `module`). The client's reconnect
+  account or the person left out of it (the registry's `May`, asked with the person the check just read); the call's
+  log line then has `stream_cut` (`token`, `grant`, `person`, `module`, the last also for a person left out). A
+  change of access revokes the grants of the people it leaves out at once, so their streams end at the next check
+  through either cause. The client's reconnect
   meets the full check. There is no lifetime cut: a token that reaches its end of life (or is swept after it) cuts
   nothing, as the client refreshes it, so healthy streams of ChatGPT, Claude and the apps stay up for hours. A cut
   answer that is not an event stream stops where it was, after its status went out. A failed check (the database)
@@ -480,7 +506,8 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 
 - An open answer (an event stream or any other) runs on for up to a minute after its access ends (the next check).
   Once its access token was swept after its end of life, a revocation of that one token or of its refresh family
-  alone (RFC 7009, a reused refresh token) is not seen by the checks; the grant, the person and the switch still are,
+  alone (RFC 7009, a reused refresh token) is not seen by the checks; the grant, the person, the switch and the
+  person's access still are,
   and the stream ends at the client's next reconnect. The 180-day end of a grant is checked at the next request, not
   on an open stream.
 - In the window between a deployer starting a new module version and the hub's next sync (right after a deploy the
