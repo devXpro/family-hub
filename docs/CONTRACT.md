@@ -153,7 +153,7 @@ setup_errors:
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
-| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime` too, which takes no `autocomplete` ([field types](#field-types)). Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime` too, which takes no `autocomplete` ([field types](#field-types)); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
 
@@ -678,6 +678,7 @@ has vectors that the package writes and checks (`TestVector`), for other languag
 | `requires` | required: `device` (only a phone with device keys, with Face ID) or `any` (such a phone, or the hub's web app with a fresh passkey) |
 | `expires_at` | required, 30 s to 15 min after `created_at` (`ConfirmLifeMin`, `ConfirmLifeMax`): no answer is taken after it. The hub's own clock bounds the life too: `created_at` at most 60 s ahead of it and `expires_at` at most 15 min and 60 s ahead (`ConfirmClockSkew`), else the item is `refused`/`invalid` (`confirm.CheckClock`) |
 | `bundle` | optional, only with `requires: device`: the bundle to open (`contract.ConfirmBundle`), below |
+| `trust` | optional, only with `requires: device` and without `bundle`: a receiver for the phone to pin, with nothing to open (`contract.ConfirmTrust`), see [pairing a receiver](#pairing-a-receiver) |
 | `subtitle`, `body`, `speech`, `url`, `urgent`, `ring_for` | absent |
 
 The texts are **not cleaned**: the phone signs a hash of exactly what the module wrote, so a `title`, line, expected
@@ -746,15 +747,17 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   a confirmation is always something the person or their assistant just asked for, and the module's action waits for
   it.
 - **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
-  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`). One push per device, never
-  sent again (a phone that takes no notifications, or a muted module, gets none, and confirms from the app's list).
-  The push is time-sensitive for the first 3 confirmations of an hour per person and module
+  only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`); with `trust`, only to those
+  whose registration lists the feature `trust` (PUSH.md, `confirm_features`): an older app would not pin anything.
+  One push per device, never sent again (a phone that takes no notifications, or a muted module, gets none, and
+  confirms from the app's list). The push is time-sensitive for the first 3 confirmations of an hour per person and module
   (`ConfirmUrgentPerHour`), ordinary after that; the `urgent` budget of alerts is separate. A device that answers
   settles it for all. A device
   removed, or whose keys are replaced, while a confirmation is open is dropped from it; one left with none ends as
   below.
 - **When no device can confirm**, a `requires: device` confirmation ends at once with `no_devices`: reason `no_keys`
-  when no phone of the person has device keys (no app, or an app too old to make them), `key_gone` when no phone holds
+  when no phone of the person has device keys (no app, or an app too old to make them), or, for `trust`, no phone
+  with keys says it can pair (an app too old for it: ask the person to update the app), `key_gone` when no phone holds
   the key the bundle is sealed to any more (removed, reset, or Face ID enrolled again: the bundle can never be opened
   again; ask the person to fill the form again). A `requires: any` confirmation without such a phone stays open for
   the web app until it expires.
@@ -778,7 +781,7 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 | `denied` | the person denied it | `untrusted`: the person declined to trust a receiver the phone did not know | `via` `device` (signed or not) or `session` |
 | `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: not signed by the phone's own bundle key, i.e. not made by this phone, or sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
 | `expired` | no answer before `expires_at` (reported 15 s after it, `ConfirmAnswerGrace`) | | absent |
-| `no_devices` | no device can confirm it | `no_keys`, `key_gone` | absent |
+| `no_devices` | no device can confirm it | `no_keys` (also: no phone can pair, for `trust`), `key_gone` | absent |
 | `refused` | as for every item | as for every item | absent |
 
 `confirm` (`contract.ConfirmAnswer`):
@@ -927,6 +930,78 @@ it then checks `device_pub` against the device keys it pinned (the first one on 
 person's explicit say), checks that `context` is what it asked for (not used before, not expired), uses the values
 once, overwrites them and destroys the short-lived private key.
 
+### Pairing a receiver
+
+A module that pairs a receiver of its own (a daemon on the person's computer, say) can let the person's phone pin the
+receiver's identity key **at the pairing**, so that no later confirmation asks "Trust *name*?". The receiver shows a
+code: its identity key's fingerprint (`confirm.Fingerprint`, 16 characters of base32), as text and as a QR code; the
+person scans or types it into a module form on the phone; the module writes a **trust confirmation**; the phone checks
+the key against what the person entered, and one Face ID pins it.
+
+**The form.** A `text` field of a module form may say (never a setup field; `contract.Validate`):
+
+- `scan: qr` (`contract.ScanQR`): the iPhone app offers its camera next to the field and puts a scanned QR code's text
+  into the field unchanged; the web app draws the plain field. Any form may use it.
+- `pins: receiver` (`contract.PinsReceiver`), at most one field per form: the value is the fingerprint of a receiver
+  being paired. When a POST of the form succeeds, the phone that sent it keeps the value, with spaces, dashes and line
+  breaks dropped and in upper case, for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
+  the app's suspension (it is a public fingerprint, not a secret). The web app ignores `pins`.
+
+```yaml
+forms:
+  pair:
+    title: {en: Pair}
+    fields:
+      - {key: code, label: {en: Code from the computer}, type: text, required: true, scan: qr, pins: receiver}
+```
+
+**The item.** A confirmation with `trust` (`contract.ConfirmTrust`) and no `bundle`, `requires: device`:
+
+| Field of `trust` | Rule |
+|---|---|
+| `id` | `^[A-Za-z0-9._:-]{1,64}$`: the module's own id of the receiver, as `bundle.receiver.id` |
+| `name` | 1–40 characters, shown on the phone, as `bundle.receiver.name` |
+| `identity` | the receiver's long-term ECDSA P-256 key, as `bundle.receiver.identity` |
+
+```json
+{
+  "id": "vault:pair:rcv_2",
+  "acc": "acc_abcdefgh234567ab",
+  "person": "per_bcdefgh234567abc",
+  "kind": "confirm",
+  "title": "Pair macbook-pro?",
+  "lines": ["Code: YWKM KTLR HZN7 PWC2", "For: Paseo"],
+  "code": "YWKM",
+  "requires": "device",
+  "created_at": "2027-01-15T08:00:00Z",
+  "expires_at": "2027-01-15T08:05:00Z",
+  "trust": {"id": "rcv_2", "name": "macbook-pro",
+            "identity": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0"}
+}
+```
+
+The hub delivers it only to the person's phones whose registration lists `trust` (PUSH.md, `confirm_features`); when
+none does, it ends `no_devices`/`no_keys` at once. The web app lists it as one to approve on the iPhone, with the
+receiver's name and fingerprint, and may only deny it. Its request hash covers the trust ([formats](#formats));
+`pkg/contract/confirm/testdata/trust-vector.json` is its vector.
+
+**On the phone.** With `fp` the fingerprint of `identity`, normalized as the kept value is:
+
+- a value kept for this hub and module **equals** `fp`: the sheet shows the title and lines with "Matches the code you
+  entered"; Approve (Face ID) pins the receiver and uses the kept value up;
+- values are kept for this module and **none equals** `fp`: the sheet warns "This is not the code you entered" and
+  offers only Deny;
+- **nothing is kept** (the form was sent from the web or another phone): the sheet shows the fingerprint in groups of
+  four to compare with the code on the receiver's screen, and Approve.
+
+On approval the phone pins `identity` per (hub, module, `id`) in the same store as the receivers it trusted on first
+use ([receivers](#receivers-and-the-envelope)): a later confirmation with a bundle for that receiver id and that
+identity asks no trust step, one with another identity is `failed`/`receiver_changed` (so is a trust confirmation for
+an id the phone pinned with another identity: pair again under a new id). It answers a signed decision with **no
+envelope**; `confirm.VerifyAnswer` needs nothing new. `approved` carries `device_pub`, the phone's signing key: the
+module may hand it to its receiver, which then pins the phone's key from the start (a later envelope signed by another
+key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing: drop the receiver.
+
 ### Formats
 
 | | |
@@ -939,7 +1014,7 @@ once, overwrites them and destroys the short-lived private key.
 | Tuple | what is signed or bound: each field as a 4-byte big-endian length and its bytes; the first field names the format |
 | Bundle | `dsealed.v2.<kid of the agree key>.<base64url ciphertext>.<base64url sig>`, at most 3072 characters; plaintext `{"v": 1, "values": {…}, "bound": {…}}` (at most 2048 bytes) padded with zero bytes to a multiple of 256; info `Tuple("fh-dsealed/v1", hub, module, acc, person, form, kid)`; `sig` (64 bytes, the phone's bundle key) over `Tuple("fh-dsealed-sig/v1", hub, module, acc, person, form, kid, SHA-256 of the ciphertext (32 bytes))` (`confirm.BundleStatement`) |
 | Receiver key | `key_sig` over `Tuple("fh-receiver-key/v1", hub, module, receiver id, key (65 bytes), key_exp in decimal, key_nonce)` |
-| Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; strings exactly as the item carries them, numbers in decimal |
+| Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; an item with `trust` (never with a bundle) adds after the bundle's `"0"` the field `"trust"` and the trust's id, name and identity, an item without it adds nothing; strings exactly as the item carries them, numbers in decimal |
 | Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)` |
 | Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)` |
 
@@ -1078,6 +1153,12 @@ the other types. `""` is no value.
 any client that draws them, and every such client follows the rule below for a type it does not know ("Update the
 app"); setup sheets are older than that rule, and one of them would draw an unknown type as something else or not
 at all.
+
+<a id="scan-and-pins"></a>**Scan and pins.** A `text` field of a form may say `scan: qr` (the iPhone app offers its camera
+and fills the field with a QR code's text) and `pins: receiver` (the phone keeps the value it sent for ten minutes, to
+check the module's next trust confirmation against it), at most one `pins` field per form; see
+[pairing a receiver](#pairing-a-receiver). The web app draws such a field as a plain text input. A setup field takes
+neither (`setup.field`).
 
 **The calls.** Both have scope `form` (`contract.ScopeForm`), `clt` `hub`, and the `acc`, `sub`, `name` and `role` of
 the person who fills the form in, with `Accept-Language` as for the tab; answer within 10 s.
@@ -1269,6 +1350,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
 | `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.seal`, `.autocomplete` |
+| `setup.field` | `setup[i]` (a setup field with `scan` or `pins`, which belong to form fields only) |
 | `setup.scope` | `setup_scope` |
 | `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
 | `setup.steps` | `setup_steps[i].id`, `setup_steps[i].note`, `setup_steps[i].note.<lang>` |
@@ -1279,6 +1361,6 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `tab.title`, `tab.icon` | `tab.title`, `tab.title.<lang>`, `tab.icon` |
 | `forms` | `forms` (empty, more than 20, or without `tab`) |
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
-| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.step`, `form.field.seal`, `form.field.autocomplete` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.step`, `.seal`, `.autocomplete` |
+| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

@@ -4,6 +4,35 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+Pairing a receiver once, at the start: a module's form can take a code by QR or by hand, and a **trust confirmation**
+lets the phone pin the module's receiver with one Face ID, checked against the code the person entered on that
+phone. Additive: old modules and old apps keep working; an app that cannot pair is never sent a trust confirmation.
+
+### Added
+
+- **Contract: trust confirmations** ([docs/CONTRACT.md](docs/CONTRACT.md), "Pairing a receiver"): a confirmation may
+  carry `trust` (`contract.ConfirmTrust`: a receiver's `id`, `name` and `identity` key), `requires: device`, never
+  with a bundle (`confirm.CheckItem`). The request hash appends `"trust"` and its three fields after the bundle's `"0"`;
+  every other item hashes as before. The phone pins the identity as it pins a receiver it trusted on first use, and
+  approves with a signed decision and no envelope (`confirm.VerifyAnswer` unchanged). Its vector is
+  `pkg/contract/confirm/testdata/trust-vector.json`.
+- **Contract: `scan` and `pins` on form fields**: a `text` field of a module form may say `scan: qr` (the iPhone app
+  offers its camera) and `pins: receiver` (at most one per form: the phone keeps the value it sent for ten minutes and
+  checks the module's next trust confirmation against it). A setup field takes neither (`setup.field`); the checks are
+  `form.field.scan` and `form.field.pins`, in `contract.Validate`, the schema and `hubctl module check`. The hub's
+  form route hands both to the apps; the web app draws a plain text input and ignores `pins`.
+- **Device registration: `confirm_features`** ([docs/PUSH.md](docs/PUSH.md)): `PUT /api/me/devices/{device}` takes an
+  optional list of the confirmation features the app can approve; the hub keeps the ones it knows (`trust`), ignores
+  the rest, and lists them on the device. A trust confirmation goes only to the person's phones that list `trust`;
+  with none it ends `no_devices`/`no_keys` at once. Other confirmations go where they did.
+- `GET /api/me/confirms` names the receiver a trust confirmation pairs (`receiver`, its name and fingerprint), so the
+  web app shows it as one to approve on the iPhone with the receiver, and may only deny it.
+- `examples/hello`: the note's text field says `scan: qr`.
+- Tests: `TestCheckTrust`, `TestTrustVector`, `TestSwiftTrustVector` (reads the iPhone app's
+  `swift_trust_vector.json` once it exists), the scan and pins validation and conformance rows, delivery with and
+  without the feature (`internal/notify`, `TestEndToEndConfirm`), the form route's `scan` and `pins`
+  (`TestEndToEndForms`), and the web's plain input and pairing row ([docs/TESTING.md](docs/TESTING.md)).
+
 ## [1.11.0] - 2026-12-12
 
 Per-person module access: the owner of a family picks, per module, who may use it, the whole family (the default and

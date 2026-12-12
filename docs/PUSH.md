@@ -65,7 +65,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   "seal_key": "<base64 of 32 bytes>",
   "name": "iPhone",
   "ring": true,
-  "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"}
+  "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"},
+  "confirm_features": ["trust"]
 }
 ```
 
@@ -80,6 +81,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
 | `ring` | optional, default `true` on creation: "Ring this device" |
 | `keys` | optional, `ios` only and only on a hub whose discovery says `confirm`: the public parts of the phone's two Secure Enclave keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
+| `confirm_features` | optional, a list of strings: the kinds of [confirmation](#confirmations) beyond the basic ones that this app can approve. The hub keeps those it knows, today only `trust` (`contract.ConfirmFeatureTrust`: a confirmation that pairs a receiver, CONTRACT.md "Pairing a receiver"), and ignores the rest, so an app may list features of a newer hub. Given, it replaces the stored list (`[]` clears it); left out, the stored list stays. The app sends it with every registration that sends `keys`, listing what its version can do. Only a session sets it, never the device's own updates. A hub that predates the field ignores it, as any unknown field |
 
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
@@ -111,7 +113,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
  "created_at": "2026-12-10T09:00:00.000Z", "last_used_at": "2026-12-10T09:30:00.000Z"}
 ```
 
-`alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it. A device
+`alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it; a device
+that registered `confirm_features` the hub knows has `"confirm_features": ["trust"]`. A device
 with [device keys](#device-keys) also has `"keys": {"sign": "B3DF 6SAX B3X2 OPHT", "agree": "H3CZ ZIXI XBQF BK27",
 "set_at": "2026-12-10T09:00:00.000Z"}`: the keys' fingerprints and when they were set; a device without them has no
 `keys` and cannot confirm.
@@ -227,7 +230,7 @@ is never `off`: it is taken whatever its switch, and a switch off only silences 
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
 | `alert` | an alert push to every device of the person with an `alert_token`, `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
-| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to. A phone with keys but no alert token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
+| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to; with `trust` only to those that list `trust` in `confirm_features`. A phone with keys but no alert token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
@@ -402,10 +405,12 @@ A module's confirmation (CONTRACT.md, "Confirmations") is `open` until a device 
 `expires_at`. What the module sends and gets back is in CONTRACT.md; here is the phone's and the web app's side.
 
 **Its devices.** When the hub takes it, it picks the person's iPhones with [device keys](#device-keys) (with a bundle,
-only the one whose `agree` key it is sealed to) and gives each a capability: these, and only these, may answer it. It
-looks at them again every minute, and at once when a device of the person is deleted or replaces its keys: one that is
-gone, or that no longer holds the bundle's key, is dropped, and a `requires: device` confirmation left without any
-ends `no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
+only the one whose `agree` key it is sealed to; with `trust`, only those whose current registration lists `trust` in
+`confirm_features`) and gives each a capability: these, and only these, may answer it. When none qualifies, a
+`requires: device` confirmation ends `no_devices` at once. It looks at them again every minute, and at once when a
+device of the person is deleted or replaces its keys: one that is gone, no longer holds the bundle's key or no longer
+lists `trust` for a trust confirmation, is dropped, and a `requires: device` confirmation left without any ends
+`no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
 
 **The push.** An alert push like any other (sealed, topic `<bundle>`, collapse id the notification id, expiration the
 confirmation's `expires_at`), sent once per device and never again, and to no device at all while the person's
@@ -470,7 +475,8 @@ hour.
 - `GET /api/me/confirms` → `{"confirms": [{"id", "module", "module_name", "title", "lines", "code", "requires",
   "created_at", "expires_at", "web": true, "receiver": {"name": "Mac (Paseo)", "fingerprint": "YWKM KTLR HZN7 PWC2"}}]}`:
   the viewer's open confirmations, but those of modules the owner left them out of, newest first. `web` says whether
-  the web app may approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver. The app
+  the web app may approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver, or for a
+  trust confirmation the receiver it pairs (never `web`). The app
   shows a banner from it, the web app a list.
 - `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
   confirmation's devices **and the session is that device's own app**: an app session (never a browser's) that signed

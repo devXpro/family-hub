@@ -87,7 +87,13 @@ Packages worth knowing:
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
   `go test ./pkg/contract/confirm -run TestVector -update`), and `TestSwiftVector`, which opens and verifies what the
   iPhone app's HubKit sealed and signed (`pkg/contract/confirm/testdata/swift-vector.json`; written again with
-  `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector`).
+  `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector`). Trust
+  confirmations (`trust_test.go`): `TestCheckTrust` (requires device, no bundle, a receiver's id, name and key),
+  `TestTrustVector`, which checks `pkg/contract/confirm/testdata/trust-vector.json` (the item, its request tuple and
+  hash in hex, the fingerprint, a signed approval with no envelope; write it again with
+  `go test ./pkg/contract/confirm -run TestTrustVector -update`), and `TestSwiftTrustVector`, which checks the request
+  hash the iPhone app computed for a trust item (`pkg/contract/confirm/testdata/swift_trust_vector.json`: `hub`,
+  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
   tab, each form opened by the action of the tab that names it, its key).
@@ -109,7 +115,9 @@ Packages worth knowing:
   (`confirm_test.go`): device keys (proof, rotation, audit, never by the device's secret), intake as written, delivery
   only to the phones that can confirm, `no_devices`, the limits, signed answers and every refusal, the envelope kept
   only until the module takes it, the grace after `expires_at`, keys replaced and devices removed while open, the
-  person's list and web decisions with the step-up, and logs without content.
+  person's list and web decisions with the step-up, and logs without content; `trust_test.go`: the device's
+  `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
+  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon.
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
@@ -209,8 +217,8 @@ its secret; and no text, key, token, secret or capability reaches a log line.
 
 `TestEndToEndTab` opens hello's tab through the real hub (switched off, then on; the pins; two notes in the viewer's
 language; a row's action and its refusal). `TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
-document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`) and the sealed one's
-autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
+document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`), the text's `scan`
+and the sealed one's autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
 row's badge says so) and is found in no log line, no document of the hub's database and no answer; "Edit" on the row
 opens the form prefilled (a `text` and a `datetime`, never the sealed field); hello's refusal reaches the browser at
 its field with its code, and a value sealed to another key is `key_expired`; the hub itself refuses a plaintext for
@@ -223,7 +231,10 @@ keys made in software, the module asks to hand a bundle sealed to that phone to 
 time-sensitive alert, the phone fetches the item with its capability, opens the bundle, seals an envelope to the
 receiver's key and answers with a signed approval; the module's own `confirm.VerifyAnswer` passes and the receiver opens
 the envelope; the hub's database then holds neither the envelope nor the bundle. A `requires: any` confirmation is
-approved by the app's session within its sign-in's step-up (`via: passkey`). No secret reaches a log line.
+approved by the app's session within its sign-in's step-up (`via: passkey`). A trust confirmation (pairing a
+receiver) ends `no_devices`/`no_keys` while the phone's registration lacks `confirm_features: ["trust"]`; once the app
+lists it, the next one reaches the phone, which approves it with a signed decision and no envelope that the module's
+own check accepts. No secret reaches a log line.
 
 `TestEndToEndModuleAccess` walks the per-person module access through every door of the real hub. Alice (the owner), Bob
 and Carol sign up with virtual passkeys, each connects an assistant to hello (DCR, PKCE, consent) and pins its tab; Dana
@@ -333,7 +344,8 @@ npx --prefix web playwright install chromium
   the form label opens the Go-sealed value, the setup label and the `must_not_open_as` bindings do not), module forms
   (`src/features/tabs/FormSheet.test.tsx`: every field type, the prefill, the autocomplete tokens of
   `docs/snippets/autocomplete.json` in `field-input.test.tsx`, a datetime sent as RFC 3339 with the offset, the form label,
-  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal;
+  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal, a field
+  with `scan` and `pins` drawn and sent as a plain text input;
   `lib/forms.test.ts` for the date-time conversions in two zones; document actions and form actions in
   `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,

@@ -704,6 +704,18 @@ so no message of one kind reads as another.
     the first time it shows them and refuses a later read that weakens one, sending nothing; so this works only on the
     first read of that form on this phone (a new phone, or after signing out of the hub). Device sealing protects
     stored bundles and resists a passive hub.
+- **Pairing a receiver** (a trust confirmation, CONTRACT.md "Pairing a receiver") moves the trust step to the pairing:
+  the person scans or types the receiver's fingerprint into a form field marked `pins: receiver`, and the phone that
+  sent it checks the identity key of the module's next trust confirmation against that value, so the person compares
+  nothing by eye. A lying hub or module that swaps in a key of its own gets "This is not the code you entered" with
+  only Deny. The check holds only on the phone that sent the form, within 10 minutes: a form sent from the web, or
+  another phone, falls back to the fingerprint shown for comparison, as the first-use trust step does. The kept value
+  is a public fingerprint, stored on the phone only (not in the Keychain) and never sent anywhere. A hub that lies
+  during the pairing can still slip its own signing key to the receiver as `device_pub` (the module hands the key of
+  the approving phone to its receiver): no values are exposed by it, and the real phone's later envelopes are refused
+  by that receiver, visibly. The hub sends a trust confirmation only to phones that registered `confirm_features:
+  ["trust"]`, so an app too old to pin a receiver never approves one blind; a hub that ignored this would only cause
+  such an app's signature to fail (it hashes the item without the trust).
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
