@@ -30,9 +30,11 @@ const (
 	minTokenBytes = 16
 	maxTokenBytes = 100
 	secretBytes   = 32
-	// DeviceIPhone and DeviceWatch are the kinds of device a device's name may be: never its owner's name for it.
-	DeviceIPhone = "iPhone"
-	DeviceWatch  = "Apple Watch"
+	// DeviceIPhone, DeviceWatch and DeviceAndroid are the kinds of device a device's name may be: never its owner's
+	// name for it. DeviceAndroid is the one name of a PlatformAndroid device, phone or tablet.
+	DeviceIPhone  = "iPhone"
+	DeviceWatch   = "Apple Watch"
+	DeviceAndroid = "Android phone"
 	// deviceScheme is the Authorization scheme of a device's own updates.
 	deviceScheme = "Device"
 	// testRing is how long a test call rings (seconds); a test is tried for testLife.
@@ -82,7 +84,8 @@ type putDeviceBody struct {
 	SealKey    *string `json:"seal_key"`
 	Name       *string `json:"name"`
 	Ring       *bool   `json:"ring"`
-	// Keys are an iPhone's device keys (docs/PUSH.md, "Device keys"): given, they replace the stored ones.
+	// Keys are a phone's device keys, an iPhone's or an Android phone's (docs/PUSH.md, "Device keys"): given, they
+	// replace the stored ones.
 	Keys *confirm.DeviceKeys `json:"keys"`
 }
 
@@ -115,7 +118,13 @@ func (s *Service) putDevice(c *gin.Context) {
 	created := errors.Is(err, core.ErrNotFound)
 	switch {
 	case created:
-		if body.Platform == nil || body.Bundle == nil || body.Env == nil || body.VoIPToken == nil ||
+		// An Android device has no APNs token: it may register with no push token at all (docs/PUSH.md, "Android").
+		android := body.Platform != nil && *body.Platform == PlatformAndroid
+		if android && (body.Bundle == nil || body.Env == nil || body.SealKey == nil || body.Name == nil) {
+			s.fail(c, invalid("a new android device needs platform, bundle, env, seal_key and name"))
+			return
+		}
+		if body.Platform == nil || body.Bundle == nil || body.Env == nil || body.VoIPToken == nil && !android ||
 			body.SealKey == nil || body.Name == nil {
 			s.fail(c, invalid("a new device needs platform, bundle, env, voip_token, seal_key and name"))
 			return
@@ -137,6 +146,10 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, &apiError{status: http.StatusConflict, code: codeDeviceTaken,
 			message: "the device id belongs to someone else"})
 		return
+	case body.Platform != nil && (*body.Platform == PlatformAndroid) != (d.Platform == PlatformAndroid):
+		// An entry's keys, secret and passkey are one app's: an iPhone's entry never becomes an Android phone's.
+		s.fail(c, invalid("an android device stays android, and another device never becomes one"))
+		return
 	}
 	if err := s.applyDevice(&d, body); err != nil {
 		s.fail(c, err)
@@ -147,7 +160,8 @@ func (s *Service) putDevice(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if (created || body.Env != nil) && !s.serves(d.Env) {
+	// The relay's environments are Apple's; an Android device is always production (applyDevice).
+	if (created || body.Env != nil) && d.Platform != PlatformAndroid && !s.serves(d.Env) {
 		s.fail(c, errEnvUnsupported(d.Env, s.servedEnvs()))
 		return
 	}
@@ -237,12 +251,14 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	}
 	d.VoIPToken, d.AlertToken = strings.ToLower(d.VoIPToken), strings.ToLower(d.AlertToken)
 	switch {
-	case d.Platform != PlatformIOS && d.Platform != PlatformWatchOS:
-		return invalid("platform must be ios or watchos")
+	case d.Platform != PlatformIOS && d.Platform != PlatformWatchOS && d.Platform != PlatformAndroid:
+		return invalid("platform must be ios, watchos or android")
 	case s.Config.Bundles[d.Platform] == "" || d.Bundle != s.Config.Bundles[d.Platform]:
 		return invalid("bundle is not the app this hub serves on that platform")
 	case d.Env != pushrelay.EnvProduction && d.Env != pushrelay.EnvSandbox:
 		return invalid("env must be production or sandbox")
+	case d.Platform == PlatformAndroid:
+		return androidRules(*d)
 	case !token(d.VoIPToken):
 		return invalid("voip_token must be hex of 16 to 100 bytes")
 	case d.AlertToken != "" && !token(d.AlertToken):
@@ -251,6 +267,22 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 		return invalid("seal_key must be standard base64 of 32 bytes")
 	case d.Name != DeviceIPhone && d.Name != DeviceWatch:
 		return invalid("name must be iPhone or Apple Watch")
+	}
+	return nil
+}
+
+// androidRules are the rules of an Android device that differ from Apple's: no APNs token, production only, and its
+// own name. The rest applyDevice checked.
+func androidRules(d Device) error {
+	switch {
+	case d.Env != pushrelay.EnvProduction:
+		return invalid("env must be production on android")
+	case d.VoIPToken != "" || d.AlertToken != "":
+		return invalid("an android device has no voip_token or alert_token")
+	case len(d.SealKey) != SealKeySize:
+		return invalid("seal_key must be standard base64 of 32 bytes")
+	case d.Name != DeviceAndroid:
+		return invalid("name must be " + DeviceAndroid + " on android")
 	}
 	return nil
 }
@@ -405,6 +437,10 @@ func (s *Service) testDevice(c *gin.Context) {
 		s.fail(c, invalid("the device takes no alerts"))
 		return
 	}
+	if body.Kind == contract.NotifyCall && d.Platform == PlatformAndroid && d.VoIPToken == "" {
+		s.fail(c, invalid("the device takes no calls"))
+		return
+	}
 	now := s.now()
 	if ok, wait := s.tests.allow(now, []string{string(d.Person)}, []int{limitTests}); !ok {
 		s.fail(c, &apiError{status: http.StatusTooManyRequests, code: codeRateLimited,
@@ -443,6 +479,14 @@ func (s *Service) deviceTokens(c *gin.Context) {
 	if err := decodeBody(c, &body, maxPublicBody); err != nil {
 		s.fail(c, err)
 		return
+	}
+	if d.Platform == PlatformAndroid && (body.VoIPToken != nil && *body.VoIPToken != "" ||
+		body.AlertToken != nil && *body.AlertToken != "") {
+		s.fail(c, invalid("an android device has no voip_token or alert_token"))
+		return
+	}
+	if d.Platform == PlatformAndroid { // an empty one is none
+		body.VoIPToken, body.AlertToken = nil, nil
 	}
 	if body.VoIPToken != nil {
 		if !token(strings.ToLower(*body.VoIPToken)) {
