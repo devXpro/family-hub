@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **iPhone app 0.8.1: a call shows its title as the caller.** On the iPhone and the Apple Watch the ringing screen shows
+  the call's `title` where a contact's name would be (a reminder's text, as VoxBridge did) and the module's name as
+  the handle; before, it showed only the module's name. No change to the hub or the contract's wire.
+
 ## [1.12.0] - 2026-12-12
 
 Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.8.0.

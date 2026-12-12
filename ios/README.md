@@ -314,7 +314,8 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   session, in the background), one loop per device where the latest word wins, retries at 5, 20 and 60 s. Signing out
   of a hub or removing it deletes its devices there first. Removing this iPhone on the page keeps it off for that hub.
 - **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
-  (one that cannot be opened rings as «Family Hub» and ends at once); the ring follows the hub's call state every 3 s;
+  (one that cannot be opened rings as «Family Hub» and ends at once); the screen shows the call's `title` as the
+  caller, where a contact's name would be (a reminder's text, as in VoxBridge), and the module's name as the handle; the ring follows the hub's call state every 3 s;
   answering tells the hub and reads `speech` (else `title`, then `body`) aloud in the text's language; declining tells
   the hub; no answer ends at `exp` + 1 s. A call that rang here (the same hub and id) is never rung again until `exp`
   + 15 min: a replayed or re-sent push of it is reported and ended at once (HubKit's `PushSeen`, list `calls`).
