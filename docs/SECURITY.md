@@ -506,7 +506,8 @@ Accounts, members, invites, connections and the audit API are MCP Gatekeeper's `
 ### Who may do what
 
 Every `/api/account*` and `/api/admin/*` route needs a session (`RequireViewer`, which also runs the CSRF checks).
-Owner routes (invites, members, switches, setup writes, delete everything) need `Person.Role == owner`;
+Owner routes (invites, members, switches, module access, setup writes, delete everything) need
+`Person.Role == owner`;
 `/api/admin/*` needs `Person.Superadmin`; both are checked before step-up. The one exception is the setup write of a
 module with a personal setup (`setup_scope: person`): there every person of the account writes their own (still with
 step-up), and only while the module is switched on for the family. While it is off, or hidden from the family, the
@@ -525,7 +526,8 @@ and sign-out through, and it is dropped with the account (the cascade), with the
 that module's person erase for them succeeds, and per module when the module is removed with its data wiped (a
 `data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
-delete everything, creating and deleting accounts, a family's module switches and setup writes (a setup
+delete everything, creating and deleting accounts, a family's module switches, module access (it revokes
+connections) and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
 
@@ -747,6 +749,44 @@ so no message of one kind reads as another.
 - Modules without `person_delete` are not called: they keep a removed person's data until the account is deleted.
   Deleting the account drops its rows (the cascade; the modules erased the whole account).
 - The queue lives in Mongo and survives restarts; one hub process works it.
+
+### Module access per person
+
+- **The rule.** For each module the family has, the owner picks who may use it: the whole family (the default, and
+  what every row written before this existed reads as) or selected people. The owner always has access to every
+  module, and no request can leave them out: an owner's id in a list is dropped. A new member gets only the modules
+  open to the whole family; the owner adds them to a `selected` module by hand. Whether the module is on for the
+  family (`Enabled`) stays a separate switch: `core.ModuleRegistry.Allowed` is the list alone, `May` is both and is
+  the check the doors call; `modules.AllowedBy` is the same rule on a row already read. A person of another account
+  than the row's is never allowed.
+- **The record.** Two fields of the `account_modules` row of (account, module): `access_selected` (true for selected)
+  and `access_people` (person ids, sorted, never an owner, only people of the account, at most 100). Both are omitted
+  for the whole family, so an old row reads as the whole family and nothing migrates. Every writer of the row (the
+  switch, the setup flag, `Touch`) reads, changes and writes the whole row, so the list stays. Removing a person pulls
+  them from every list in the delete's transaction (the cascade, `$pull`); deleting the account deletes its rows;
+  removing a module with its data deletes the rows, and a `data=keep` removal keeps them, so a redeploy finds the
+  lists as they were.
+- **The route.** `PUT /api/account/modules/{id}/access` with `{"mode": "all"}` or
+  `{"mode": "selected", "people": ["per_…"]}`: owner (a member gets 403 `forbidden` before step-up), step-up, the CSRF
+  checks and the per-person write limits of every `/api/account` write. 200 is the access as stored, `{"mode": "all"}`
+  or `{"mode": "selected", "people": [...]}` (the owner's id and duplicates dropped, sorted, an array even when
+  empty: the owner alone). 400 `invalid`: another mode, `people` sent with `all`, an id that is not a person of the
+  family (the answer does not echo it), more than 100 ids. 404 `not_found`: a module the family cannot see, the same
+  answer as every module route, with no row or audit entry left behind. It works while the module is switched off,
+  so the owner can prepare the list before switching it on. `GET /api/account` names each module's `access` the same
+  way for the owner only; a member's modules carry no `access` key, so a member learns nothing of who else has what.
+- **What a change does**, in one store transaction: it writes the row (an off row when the family has none), then,
+  for **every** person of the family without access after the change (not only the newly left out, so leftovers are
+  swept too), revokes their live grants of that module with the grants' tokens, of every client (assistants and the
+  native apps), and deletes their pin of the module's tab; then it audits `module.access` in the family's log (target
+  the module, `detail` `mode`, `people` the count of the list and `revoked` the count of grants revoked, with the
+  actor's name). A failure anywhere leaves all of it as it was. After the commit the notification service hears who
+  lost the module (`core.AccessWatcher`). A consent approved in the same moment can still make a grant after the
+  sweep; the next change of access sweeps it.
+- **What it leaves alone.** Nothing is erased and no module is asked anything: the person's data in the module, their
+  personal setup and their notification switches stay. Ticking them again, or opening the module to the whole family,
+  only lets them in: nothing comes back by itself, they pin the tab again and reconnect their assistant. Switching a
+  module off for the family stays as before and keeps the connections.
 
 ### Modules
 
