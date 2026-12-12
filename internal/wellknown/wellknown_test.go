@@ -137,6 +137,8 @@ func TestDiscovery(t *testing.T) {
 		"push": true,
 		"watch_alerts": true,
 		"tab_pins": true,
+		"tab_pages": true,
+		"form_fields": ["textarea", "emoji", "choice", "people"],
 		"confirm": true
 	}`, rec.Body.String())
 
@@ -224,6 +226,19 @@ func TestDiscoveryTabPins(t *testing.T) {
 		var doc map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		assert.JSONEq(t, `true`, string(doc["tab_pins"]))
+	}
+}
+
+// TestDiscoveryTabPagesAndFormFields: the hub says it serves a row's page and which form field types it validates,
+// whether it sends pushes or not.
+func TestDiscoveryTabPagesAndFormFields(t *testing.T) {
+	for _, push := range []bool{true, false} {
+		rec := do(routes(t, Options{Name: "Family Hub", Gatekeeper: gkPart, Push: push}), http.MethodGet, DiscoveryPath)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var doc map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+		assert.JSONEq(t, `true`, string(doc["tab_pages"]))
+		assert.JSONEq(t, `["textarea","emoji","choice","people"]`, string(doc["form_fields"]))
 	}
 }
 

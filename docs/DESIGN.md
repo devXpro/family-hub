@@ -528,6 +528,10 @@ iPhone app agree. A pin never set is off.
   account payload needs no second request.
 - Discovery (`GET /.well-known/family-hub`) says `"tab_pins": true`. A client facing a hub without the key shows every
   module tab, as before.
+- Discovery also says `"tab_pages": true` (the hub serves `GET /api/account/modules/{id}/tab/page`, a row's own page)
+  and `"form_fields": ["textarea","emoji","choice","people"]` (the form field types it validates), both since v1.13.0
+  ([docs/CONTRACT.md](CONTRACT.md#row-pages)). A client facing a hub without them opens no row's page and draws no form
+  with those types.
 
 Like the notification switches, these are `/api/me` routes: any session of the person (the browser's cookie or the
 app's `Authorization: Session`), the CSRF checks and the per-person write limit on the `PUT`. Pins are not audited. The

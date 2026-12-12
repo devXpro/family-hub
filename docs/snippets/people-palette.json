@@ -1,0 +1,77 @@
+{
+  "comment": "contract.PeoplePalette (pkg/contract/people.go): the colours of the people on a row, light and dark hex, in order. A person's colour is palette[fnv1a32(utf8 bytes of id) % 8]; the vectors give each id's hash and index. A test of pkg/contract checks this file against the Go values.",
+  "palette": [
+    {
+      "name": "blue",
+      "light": "#007AFF",
+      "dark": "#0A84FF"
+    },
+    {
+      "name": "purple",
+      "light": "#AF52DE",
+      "dark": "#BF5AF2"
+    },
+    {
+      "name": "orange",
+      "light": "#FF9500",
+      "dark": "#FF9F0A"
+    },
+    {
+      "name": "pink",
+      "light": "#FF2D55",
+      "dark": "#FF375F"
+    },
+    {
+      "name": "teal",
+      "light": "#30B0C7",
+      "dark": "#40C8E0"
+    },
+    {
+      "name": "green",
+      "light": "#34C759",
+      "dark": "#30D158"
+    },
+    {
+      "name": "indigo",
+      "light": "#5856D6",
+      "dark": "#5E5CE6"
+    },
+    {
+      "name": "brown",
+      "light": "#A2845E",
+      "dark": "#AC8E68"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "alice",
+      "fnv1a32": "0x872213e7",
+      "index": 7
+    },
+    {
+      "id": "bella",
+      "fnv1a32": "0xac4d2e1b",
+      "index": 3
+    },
+    {
+      "id": "carlos",
+      "fnv1a32": "0x34c306e1",
+      "index": 1
+    },
+    {
+      "id": "dana",
+      "fnv1a32": "0xdca902eb",
+      "index": 3
+    },
+    {
+      "id": "p_01HZX3",
+      "fnv1a32": "0x909ced88",
+      "index": 0
+    },
+    {
+      "id": "Олег",
+      "fnv1a32": "0x33118b34",
+      "index": 4
+    }
+  ]
+}

@@ -153,7 +153,7 @@ setup_errors:
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
-| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime` too, which takes no `autocomplete` ([field types](#field-types)); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
 
@@ -284,6 +284,7 @@ Extra `processes` run from the same image with the same profile, environment and
 | `POST /hub/v1/outbox/ack` | `outbox` | Only with `notify`: body `contract.OutboxAck` → 204. |
 | `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` (with `confirm` for a [confirmation](#confirmations)) → 2xx. |
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
+| `GET /hub/v1/tab/page?section=&row=` | `tab` | Only with `tab`, when a row says `page: true`: `contract.TabPage`, or 404 `gone`, see [row pages](#row-pages). |
 | `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
 | `GET /hub/v1/forms/{form}` | `form` | Only with `forms`, for each declared form: `contract.FormState`, what the form needs now, see [forms](#forms). |
 | `POST /hub/v1/forms/{form}` | `form` | Only with `forms`: body `contract.FormRequest` → `contract.TabActionResult`, or a refusal `contract.FormRefusal`. |
@@ -1063,6 +1064,8 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
   action still exist for that person (`acc`, `sub`) and that the person may do it, as you would for a tool call. Then
   answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
   `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
+- `GET /hub/v1/tab/page?section=<id>&row=<id>` (scope `tab`, the same identity and `Accept-Language`) answers the
+  [page of a row](#row-pages) that says `page: true`.
 - Answer within 10 s. A module that is down, slow or breaks a rule of the document gets the hub's error state in the
   tab, never a half-drawn one.
 
@@ -1070,17 +1073,71 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
 an optional `title` and `footer` and its `rows`; `empty`, the empty state; `refresh_after`, 15–3600 seconds or `0`. A
 row has a `title`, and optionally a `subtitle` (a second line), a `detail` (short trailing text, e.g. "in 2 h"), one
 `emoji` before the title, a `badge` (`text` up to 24 characters, `tone` `neutral`, `accent`, `success`, `warning` or
-`danger`), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
+`danger`), `people` and `page` ([people on a row](#people-on-a-row), [row pages](#row-pages)), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
 (`id`, `title` up to 24 characters, `style` `default` or `destructive`, `confirm`, a question asked first, and
 `form`, below). The document may carry `actions` of its own, below.
 
+In the list a row draws its `emoji` in a column of its own (when any row of the section has one, so the texts align), its
+`title` over at most two lines, and under it a meta line: the `detail` first (semibold), then the `subtitle` (grey),
+then the `badge`, and the row's `people` at the trailing edge. There is no visible "⋯" on a row: its actions are a swipe
+(iPhone), a context menu or a long press, and the buttons of its page; a row with actions and no page keeps a quiet
+grey "⋯" at the trailing edge so that its actions stay findable. A row with a page shows no chevron, the whole row is
+tappable; a row with a `url` and no page behaves as before.
+
 **Document actions.** `actions` of the document itself, at most 2 (`contract.TabMaxDocActions`), are the buttons of
-the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions. The hub posts one to
+the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions, and may carry `icon`, one of the names of `contract.TabIcons`
+(`contract.TabRuleIcon` otherwise): a document action with an icon is drawn as a round icon button in the header (its
+`title` is the accessibility label), one without as before. A client that predates `icon` draws the title. The hub posts one to
 `POST /hub/v1/tab/action` with `section` and `row` both `""`. A hub or an app that predates them drops them, so a
 module never gets such a request from one, and its screen must still work without them. The hub forwards an action
 with `section` and `row` empty to **every** module that has a tab, also to one written when the hub refused empty ids:
 check, as for any action, that the action is one your own document offers `acc` and `sub` now, and refuse one you never
 declared.
+
+### People on a row
+
+A row, and a page (in its `people` block), may name the people it is about (`contract.TabPerson`, at most 8 per row,
+ids unique within the row): `id` (stable per person, the module's own id, `^[A-Za-z0-9._:-]{1,128}$`), `name` (1–40
+characters, e.g. "Alice", or the viewer's own word such as "You"), an optional `initial` (one character, no white space;
+absent: the first character of `name`, upper-cased) and `me`, the viewer (the apps may put that person first). The apps
+draw up to two people as a chip each (a 20 pt circle in the person's colour with the white initial, then the name), and
+three or more as overlapped circles and a count.
+
+The colour is chosen by the id so that it is the same everywhere: `contract.PersonColor(id)` is
+`contract.PeoplePalette[fnv1a32(UTF-8 bytes of id) % 8]` (FNV-1a 32-bit, offset `0x811c9dc5`, prime `0x01000193`). The
+palette, each entry with its light and dark hex, and test vectors (`alice` → 7, `bella` → 3, `carlos` → 1, `dana` → 3,
+`p_01HZX3` → 0, `Олег` → 4) are written to [`docs/snippets/people-palette.json`](snippets/people-palette.json), which
+the web app's and the iPhone app's tests check.
+
+### Row pages
+
+A row with `page: true` has a page of its own: a tap opens it (on the iPhone a pushed screen, on the web the route
+`/tab/{module}/{section}/{row}` with a back link); with both `page` and `url`, the page wins. The module serves it:
+
+- `GET /hub/v1/tab/page?section=<id>&row=<id>` (`contract.PathTabPage`; scope `tab`, `clt` `hub`, the `acc`, `sub`,
+  `name` and `role` of the person who looks and `Accept-Language`, as `GET /hub/v1/tab`) answers a `contract.TabPage`,
+  at most 256 KiB, or **404 `{"error":"gone","message":"…"}`** when the row is gone for that person. Authorize it as
+  an action: the hub checks the shape of the ids only, so check that the row exists for `acc` and `sub`. The hub's own
+  route for the apps is `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the tab's
+  (session, per-person access, a tab, the switch, the read limit), and passes a `gone` on as its own 404 `gone` (the
+  app then goes back and reads the tab again); any other failure is its usual 502 `upstream`.
+- The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title), `subtitle`, `badge`,
+  `blocks` (at most 12, each a titled card, drawn in order), `actions` (at most 4, buttons in a row, the first filled; a
+  destructive one is a red text button under them) and `edit`, an action drawn as "Edit" at the top right that must open
+  a [form](#forms) (`form`, no `confirm`) and whose id differs from the page's actions' ids.
+- A block (`contract.TabBlock`) has a `type`, an optional `title` and the content of its type: `text` (`text`, 1–4000
+  characters, line breaks kept, selectable), `facts` (`facts`, 1–20 of `{label` up to 60, `value` up to 200 characters`}`;
+  the value is drawn grey on the right, under the label at accessibility sizes) or `people` (`people`, 1–8, drawn as
+  larger chips). The apps skip a block of a type they do not know, and the hub keeps only its `type` and `title`.
+- Actions on a page post through `POST /hub/v1/tab/action` with the page's `section` and `row` and the action's `id`
+  (or open their `form` with them); the result's `document` refreshes the list, and the app then reads the page again
+  (or goes back if it answers `gone`).
+
+The hub checks the page with `contract.ParseTabPage` (`contract.ValidTabPage` for a value you decoded yourself, then
+`contract.CheckTabPageForms`): the rules of the document above, `version` 1, the lengths of `contract.Tab*`, a form
+that is declared, with the same text cleaning. `hubctl module check` and the conformance suite ask the page of the first
+row of your tab that says `page: true`, and the page of a row it does not have (404 `gone`). Discovery says
+`"tab_pages": true`; an app shows rows' pages only where the hub serves them.
 
 **Actions that open a form.** An action (of a row or of the document) with `form` names one of the manifest's
 [forms](#forms): the hub's apps open that form instead of posting the action, and send it to
@@ -1122,7 +1179,7 @@ the list below), never from the module's answers. Tab bars draw symbols in the s
 | `car` | car | `leaf` | leaf | `school` | graduation cap |
 | `cart` | shopping cart | `list` | list | `star` | star |
 | `chart` | bar chart | `mail` | envelope | `wallet` | wallet |
-| `checklist` | checklist | `map` | map | | |
+| `checklist` | checklist | `map` | map | `plus` | plus sign |
 | `clock` | clock | | | | |
 
 `contract.TabIcons` maps each name to its SF Symbol and its lucide icon.
@@ -1132,7 +1189,7 @@ the list below), never from the module's answers. Tab bars draw symbols in the s
 A module with a [tab](#tabs) may declare **forms** (`forms` in the manifest, `contract.Form`): "New reminder", "Add a
 login", "Edit". An action of its tab names one (`form`, see [tabs](#tabs)), and the hub's web app and iPhone app draw
 it natively, in the hub's look, with the field types of the setup form (`text`, `secret`, `sealed`), a date-time
-picker (`datetime`) and their [autofill hints](#autofill-hints). The module declares the form and answers two calls;
+picker (`datetime`), a multi-line `textarea`, an `emoji`, a `choice` and `people` ([the new types](#new-field-types)) and their [autofill hints](#autofill-hints). The module declares the form and answers two calls;
 it never draws anything.
 
 ```
@@ -1153,7 +1210,7 @@ forms:
 ```
 
 The texts come from the manifest, per language (the person's, else `en`); `submit` defaults to the hub's own "Save".
-Fields are setup fields without `step` (the manifest table has the limits), and may also be of type `datetime`. A form
+Fields are setup fields without `step` (the manifest table has the limits), and may also be of type `datetime`, `textarea`, `emoji`, `choice` or `people`. A form
 is not an MCP tool: adding, changing or removing one revokes no connection.
 
 <a id="field-types"></a>**Field types.**
@@ -1164,6 +1221,10 @@ is not an MCP tool: adding, changing or removing one revokes no connection.
 | `secret` | a password input | the text | no | any hint | yes | yes |
 | `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no | any hint | yes | yes |
 | `datetime` | a date-time picker in the person's time zone | RFC 3339 with the UTC offset | yes | none | **no** | yes |
+| `textarea` | a multi-line field | the text, line breaks kept | yes | any hint but a password | **no** | yes |
+| `emoji` | a tile; a tap opens the emoji keyboard | one emoji | yes | none | **no** | yes |
+| `choice` | up to 3 options a segmented control, more a menu | one option id | yes | none | **no** | yes |
+| `people` | chips with the person's colour | option ids joined by `,` | yes | none | **no** | yes |
 
 A `datetime` value is a date and a time with the UTC offset the person's device had for that moment, the seconds
 optional and no fraction of a second: `2026-12-12T09:00:00+01:00`, `2026-12-12T09:00+01:00` or
@@ -1173,10 +1234,41 @@ the picker in the person's own time zone and send the offset with it, so the mod
 it was picked in. A prefill uses the same shape; the apps show it in the person's time zone. `required` works as for
 the other types. `""` is no value.
 
-`datetime` is for forms only: a setup field of that type is a manifest problem (`setup.type`). Forms are newer than
+`datetime` and the four types below are for forms only: a setup field of one of them is a manifest problem (`setup.type`). Forms are newer than
 any client that draws them, and every such client follows the rule below for a type it does not know ("Update the
 app"); setup sheets are older than that rule, and one of them would draw an unknown type as something else or not
 at all.
+
+<a id="new-field-types"></a>**`textarea`, `emoji`, `choice` and `people`** (hub 1.13.0; a manifest that uses one needs a hub that
+knows it, and an older hub refuses the manifest; discovery lists them in `form_fields`):
+
+- `textarea`: the value is text of at most 4000 characters (`contract.FormMaxTextarea`), line breaks kept. The byte cap of
+  its value is 16000 (`contract.FormMaxTextareaBytes`) instead of 4 KiB, so that 4000 characters of any script fit.
+  The app grows the field to about 8 lines, then scrolls.
+- `emoji`: one emoji, by the rule of a row's `emoji` (at most 16 bytes, no ASCII, no control or bidirectional
+  characters: `contract.ValidEmoji`). The web app takes a text input limited to one emoji.
+- `choice`: one option id. At most 3 options are drawn as a segmented control, more as a menu or a list.
+- `people`: option ids joined by `,`, in the options' order, without repeats; `""` is none. Drawn as chips with the
+  person's colour circle ([people on a row](#people-on-a-row)); a selected chip is tinted and checked. `required` is at
+  least one.
+- **Options.** A `choice` or `people` field takes `options` in the manifest (static, at most 20): `id` (the value sent,
+  `^[A-Za-z0-9._:-]{1,128}$`, unique), `label` per language (1–60 characters, with an `en` entry) and an optional
+  `emoji`. A `choice` needs them unless the module sends them per opening. A module sends options per opening in the
+  form's state, `options`: field key → `contract.FormOption` list (`id`, `label` in the request's language, 1–60
+  characters, `emoji`, and for `people` an `initial` and `me`, as a [person's](#people-on-a-row)); they replace the
+  manifest's options of that field, and name a `choice` or `people` field of the form only. A `choice` left with no
+  option at all, and options that break a rule, make the hub refuse the state (`contract.TabRuleOption`).
+- **Prefill.** `values` may now prefill these four types too, with the same limits (a `choice` or `people` prefill
+  names options that are offered, a `textarea` one at most 16000 bytes).
+- **What the hub checks on a submit** (`contract.ValidFormValue`): a `textarea` is valid text of at most 4000
+  characters; an `emoji` is `""` or one emoji; a `choice` is `""` or one id; a `people` value is ids joined by `,`,
+  at most 20, no repeats; and a `choice` or `people` value names options of the manifest's static ones when the field has
+  them. The hub keeps no state of what it offered per opening, so **a module that sends options per opening checks
+  that the ids it gets are among them**, and checks `required` and the order of `people` itself.
+- **Emoji beside the title.** When a form's fields start with an `emoji` field followed by a `text` field, the apps
+  draw the emoji tile and that text field side by side at the top. There is no flag: it is the layout of that order.
+- To the apps the hub sends each such field's `options` already resolved: the module's per-opening ones, else the
+  static ones with their `label` in the request's language (the exact tag, then its language, then `en`).
 
 <a id="scan-and-pins"></a>**Scan and pins.** A `text` field of a form may say `scan: qr` (the iPhone app offers its camera
 and fills the field with a QR code's text) and `pins: receiver` (the phone keeps the value it sent for ten minutes, to
@@ -1194,11 +1286,13 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
     or `module`), as `SetupState.key` (the same `sealed.KeyPair` may serve the setup and every form: the labels keep
     them apart). The hub refuses (502) a key no client may seal to (`sealed.CheckKey`) and drops the key of a form
     without such a field (fields [sealed to the device](#sealed-to-the-device) need none);
-  - `values`: optional prefill, key → value, for `text` and `datetime` fields only (e.g. the row being edited), at
-    most 4 KiB each, a `datetime` one in the shape above. A value for a `secret` or `sealed` field, for a key the
+  - `values`: optional prefill, key → value, for `text`, `datetime`, `textarea`, `emoji`, `choice` and `people` fields
+    only (e.g. the row being edited), at most 4 KiB each (16000 bytes for a `textarea`), a `datetime` one in the shape
+    above, the others as [their types](#new-field-types) say. A value for a `secret` or `sealed` field, for a key the
     form does not have, or a `datetime` that does not parse is refused: never send a secret back. **Never prefill a
     field with `pins`** ([scan and pins](#scan-and-pins)): the hub drops the value and logs it, and the conformance
     suite fails the module;
+  - `options`: optional options per opening for `choice` and `people` fields, see the [new types](#new-field-types);
   - `notice`: an optional plain text above the fields, at most 300 characters.
 
   Or refuse to open the form now (the row is gone, the person may not do it) with a refusal, below: the apps show its
@@ -1209,7 +1303,7 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
   never in `values`). Before it calls you the hub checks that the form is declared, that every key is a field of it,
   every value at most 4 KiB and the value of a `sealed` field `""` or of the sealed form (`sealed.Valid`), so a
   plaintext never passes, the value of a `datetime` field `""` or one `contract.ParseDatetime` takes
-  (`contract.ValidDatetime`), the bundle as that section says, and the shape of the three ids
+  (`contract.ValidDatetime`), the values of the [new types](#new-field-types), the bundle as that section says, and the shape of the three ids
   (`contract.ValidTabActionRequest`). It checks nothing else: **check `required`, the values
   and the action yourself**, and authorize it as a tab action: the action must still exist for `acc` and `sub`, open
   this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now and a `toast`,
@@ -1246,7 +1340,9 @@ one (see [tabs](#tabs)).
 `type` of every field and, when a field carries `seal`, that value: absent or `module` is sealing to the module's key
 as above, `device` is [sealing to the device](#sealed-to-the-device) (forms only; the web app shows such a form as
 "use the Family Hub app on your iPhone"). For any other `type` or `seal` it shows "Update the app" and sends
-nothing (an app built before `datetime` does so for a form with a date-time), so a client never seals a value meant
+nothing (an app built before `datetime` does so for a form with a date-time, and one built before `textarea`, `emoji`,
+`choice` and `people` for a form with one of them: discovery's `form_fields` lists what the hub validates, so an app
+that reads it draws such a form only against a hub that knows the types), so a client never seals a value meant
 for the device to the module instead. Clients that predate forms see only setup fields, and a setup field is never
 sealed to the device or a `datetime`.
 
@@ -1277,8 +1373,8 @@ a one-time code or a contact field. A field without one gets what the apps give 
 | `country-name` | `country-name` | `.countryName` | any |
 | `bday` | `bday` | `.birthdate` | any |
 
-"Any" in the last column means `text`, `secret` and `sealed`: a `datetime` field takes no hint, the apps fill it with
-a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
+"Any" in the last column means `text`, `secret` and `sealed`, and `textarea` takes any hint but a password: a `datetime`,
+`emoji`, `choice` or `people` field takes no hint, the apps fill it with a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
 which saved entries a browser or a password manager offers is theirs to decide.
 
 ## Tools

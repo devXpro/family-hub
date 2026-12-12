@@ -4,6 +4,32 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+Hub v1.13.0 (the tab redesign; web and iPhone app changes are listed with their own releases). Additive: a module that
+sends none of it, and an app or hub that predates it, keep working.
+
+- **People on a row** ([docs/CONTRACT.md](docs/CONTRACT.md#people-on-a-row)): a row may name up to 8 `people`
+  (`contract.TabPerson`: `id`, `name`, `initial`, `me`). A person's colour is `contract.PersonColor(id)`, a palette entry
+  chosen by the FNV-1a hash of the id; `contract.PeoplePalette` and test vectors are written to
+  `docs/snippets/people-palette.json` for the apps' tests.
+- **Row pages** ([docs/CONTRACT.md](docs/CONTRACT.md#row-pages)): a row with `page: true` has a page of its own. The
+  module serves `GET /hub/v1/tab/page?section=&row=` (a `contract.TabPage`: emoji, title, subtitle, badge, `blocks` of
+  type `text`, `facts` or `people`, `actions` and an `edit` action that opens a form; 404 `gone` when the row is gone),
+  and the hub serves it to the apps at `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the
+  tab route (session, per-person module access, a tab, the switch and the read limit); a `gone` is its 404 `gone`.
+  Go: `contract.TabPage`, `TabBlock`, `TabFact`, `Block*`, `ParseTabPage`, `ValidTabPage`, `CheckTabPageForms`,
+  `PathTabPage`, `gateway.Caller.TabPage`, `gateway.ErrPageGone`. `hubctl module check` and the conformance suite ask a
+  module for the page of a row that says `page: true`.
+- **Form field types `textarea`, `emoji`, `choice` and `people`** ([docs/CONTRACT.md](docs/CONTRACT.md#new-field-types)),
+  forms only: `SetupField.Options` (static options), `FormState.Options` (options per opening), prefill of the new
+  types, and the hub's checks of the values on submit (`contract.ValidFormValue`). The form route sends the apps each
+  field's `options`, resolved to the request's language. The textarea's byte cap is 16000, not 4 KiB. A manifest that
+  uses a new type needs hub 1.13.0 (an older hub refuses it). `schema.json` knows them.
+- **`TabAction.Icon`** and the `plus` entry of `contract.TabIcons`: a document action with an icon is a round icon
+  button in the apps' header.
+- **Discovery** says `"tab_pages": true` and `"form_fields": ["textarea","emoji","choice","people"]`.
+
 ### Changed
 
 - **iPhone app 0.8.1: a call shows its title as the caller.** On the iPhone and the Apple Watch the ringing screen shows

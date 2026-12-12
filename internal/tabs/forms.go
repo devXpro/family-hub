@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -51,9 +52,12 @@ type formFieldJSON struct {
 	Seal         string            `json:"seal,omitempty"`
 	Autocomplete string            `json:"autocomplete,omitempty"`
 	// Scan and Pins are the field's contract.SetupField.Scan and Pins, for the iPhone app (the web ignores them).
-	Scan  string `json:"scan,omitempty"`
-	Pins  string `json:"pins,omitempty"`
-	Value string `json:"value,omitempty"`
+	Scan string `json:"scan,omitempty"`
+	Pins string `json:"pins,omitempty"`
+	// Options are the options of a choice or people field, labels already in the request's language: the module's per
+	// opening ones (contract.FormState.Options) when it sent any for the field, else the manifest's static ones.
+	Options []contract.FormOption `json:"options,omitempty"`
+	Value   string                `json:"value,omitempty"`
 }
 
 // formJSON is GET .../forms/{form}: the manifest's form, every text as a language map, merged with the module's
@@ -136,7 +140,8 @@ func (h *Handler) getForm(c *gin.Context) {
 			h.warnPinsPrefill(m, id, f.Key)
 		}
 		out.Fields = append(out.Fields, formFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins, Value: value})
+			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins,
+			Options: fieldOptions(f, st.Options[f.Key], langOf(c.Query("lang"))), Value: value})
 	}
 	if sealsToDevice(form) && fromApp(c) {
 		v := viewer(c)
@@ -149,6 +154,35 @@ func (h *Handler) getForm(c *gin.Context) {
 		out.Device = &formDeviceJSON{Agree: kids}
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// fieldOptions are the options to show for field f: the module's per-opening options when it sent any, else f's static
+// ones with their labels in lang. Nil for a field that is neither a choice nor a people field.
+func fieldOptions(f contract.SetupField, opened []contract.FormOption, lang string) []contract.FormOption {
+	if f.Type != contract.FieldChoice && f.Type != contract.FieldPeople {
+		return nil
+	}
+	if len(opened) > 0 {
+		return opened
+	}
+	out := make([]contract.FormOption, 0, len(f.Options))
+	for _, o := range f.Options {
+		out = append(out, contract.FormOption{ID: o.ID, Label: pickLabel(o.Label, lang), Emoji: o.Emoji})
+	}
+	return out
+}
+
+// pickLabel is the text of a language map in lang: the exact tag, then its language ("pt-BR" -> "pt"), then English.
+func pickLabel(texts map[string]string, lang string) string {
+	if t, ok := texts[lang]; ok {
+		return t
+	}
+	if base, _, found := strings.Cut(lang, "-"); found {
+		if t, ok := texts[base]; ok {
+			return t
+		}
+	}
+	return texts["en"]
 }
 
 // warnPinsPrefill logs once per module, form and field that a module prefilled a pins field, which the hub drops.
@@ -300,27 +334,39 @@ func formOf(c *gin.Context, man contract.Manifest) (string, contract.Form, bool)
 }
 
 // checkValues checks the values sent for form and returns what is wrong, or "". The answer names a key of the form at
-// most, never a value.
+// most, never a value. A choice or people value must name options of the manifest's when the field has them; the hub
+// keeps no state of the options a module offered per opening, so the module checks those itself.
 func checkValues(form contract.Form, values map[string]string) string {
-	types := make(map[string]string, len(form.Fields))
-	device := make(map[string]bool)
+	fields := make(map[string]contract.SetupField, len(form.Fields))
 	for _, f := range form.Fields {
-		types[f.Key] = f.Type
-		device[f.Key] = f.Seal == contract.SealDevice
+		fields[f.Key] = f
 	}
 	for k, v := range values {
-		typ, known := types[k]
+		f, known := fields[k]
+		limit := contract.FormMaxValueBytes
+		if f.Type == contract.FieldTextarea {
+			limit = contract.FormMaxTextareaBytes
+		}
 		switch {
 		case !known:
 			return strconv.Quote(clipKey(k)) + " is not a field of this form"
-		case device[k]:
+		case f.Seal == contract.SealDevice:
 			return k + " is sealed to the device: it travels in the bundle, never in values"
-		case len(v) > contract.FormMaxValueBytes || !utf8.ValidString(v):
+		case len(v) > limit || !utf8.ValidString(v):
 			return "the value of " + k + " is too long or not text"
-		case typ == contract.FieldSealed && !sealed.Valid(v):
+		case f.Type == contract.FieldSealed && !sealed.Valid(v):
 			return "the value of " + k + " must be sealed on the device"
-		case typ == contract.FieldDatetime && !contract.ValidDatetime(v):
+		case f.Type == contract.FieldDatetime && !contract.ValidDatetime(v):
 			return "the value of " + k + " must be an RFC 3339 date-time with a UTC offset"
+		case f.Type == contract.FieldTextarea && !contract.ValidFormValue(f, v, nil):
+			return "the value of " + k + " must be at most " + strconv.Itoa(contract.FormMaxTextarea) + " characters"
+		case f.Type == contract.FieldEmoji && !contract.ValidFormValue(f, v, nil):
+			return "the value of " + k + " must be one emoji"
+		case f.Type == contract.FieldChoice && !contract.ValidFormValue(f, v, contract.StaticOptionIDs(f)):
+			return "the value of " + k + " must be the id of one of its options"
+		case f.Type == contract.FieldPeople && !contract.ValidFormValue(f, v, contract.StaticOptionIDs(f)):
+			return "the value of " + k + " must be option ids joined by commas, at most " +
+				strconv.Itoa(contract.FormMaxOptions) + ", without repeats"
 		}
 	}
 	return ""

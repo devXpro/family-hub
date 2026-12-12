@@ -125,6 +125,10 @@
       "sf_symbol": "pills",
       "lucide": "Pill"
     },
+    "plus": {
+      "sf_symbol": "plus",
+      "lucide": "Plus"
+    },
     "school": {
       "sf_symbol": "graduationcap",
       "lucide": "GraduationCap"

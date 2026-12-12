@@ -34,6 +34,7 @@ const (
 	codeModuleOff = "module_off"
 	codeUpstream  = "upstream"
 	codeInvalid   = "invalid"
+	codeGone      = "gone"
 	codeRefused   = "action_refused"
 	codeInternal  = "internal"
 	// codeRateLimited is the code httpx gives the write limit's 429 too (httpsec.CodeRateLimited).
@@ -55,6 +56,7 @@ var reLang = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
 // Caller is what the handler needs of the hub's calls to a module; *gateway.Caller implements it.
 type Caller interface {
 	Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang string) (contract.TabDocument, error)
+	TabPage(ctx context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (contract.TabPage, error)
 	TabAction(ctx context.Context, m core.ModuleID, v core.Viewer, lang string, req contract.TabActionRequest) (
 		contract.TabActionResult, error)
 	Form(ctx context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
@@ -79,7 +81,7 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// Handler serves GET /api/account/modules/{id}/tab, POST /api/account/modules/{id}/tab/action, GET and POST
+// Handler serves GET /api/account/modules/{id}/tab, GET .../tab/page, POST /api/account/modules/{id}/tab/action, GET and POST
 // /api/account/modules/{id}/forms/{form}, and the pins under /api/me/tabs.
 type Handler struct {
 	Deps
@@ -138,6 +140,7 @@ var Module = fx.Module("tabs",
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/api/account/modules/:id", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
 	g.GET("/tab", h.get)
+	g.GET("/tab/page", h.getPage)
 	g.POST("/tab/action", h.action)
 	g.GET("/forms/:form", h.getForm)
 	g.POST("/forms/:form", h.postForm)
@@ -180,6 +183,37 @@ func (h *Handler) get(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, doc)
+}
+
+// pageIDsMessage is the 400 of a row's page asked with ids of the wrong shape.
+const pageIDsMessage = "section and row must both be ids of the form [A-Za-z0-9._:-], 1 to 128 characters"
+
+// getPage is GET /api/account/modules/{id}/tab/page?section=<id>&row=<id>&lang=<tag>: the page of a row of the viewer's
+// tab (contract.TabPage), checked like the document. The same checks as get (session, per-person access, a tab, the
+// switch) and the same read limit. 404 gone when the module says the row is gone for the person.
+func (h *Handler) getPage(c *gin.Context) {
+	m, _, ok := h.tabModule(c)
+	if !ok {
+		return
+	}
+	section, row := c.Query("section"), c.Query("row")
+	if !contract.ValidTabID(section) || !contract.ValidTabID(row) {
+		fail(c, http.StatusBadRequest, codeInvalid, pageIDsMessage)
+		return
+	}
+	if !h.admitRead(c) {
+		return
+	}
+	page, err := h.Caller.TabPage(c.Request.Context(), m, viewer(c), langOf(c.Query("lang")), section, row)
+	if errors.Is(err, gateway.ErrPageGone) {
+		fail(c, http.StatusNotFound, codeGone, "the row is gone")
+		return
+	}
+	if err != nil {
+		h.failCall(c, m, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
 }
 
 // actionBody is the body of POST .../tab/action.
