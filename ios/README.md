@@ -387,7 +387,8 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   engine refuses it too, sending nothing), Deny offered; nothing kept (the form was sent from the web or another phone)
   → the fingerprint in groups of four to compare with the receiver's screen. «Approve» asks one Face ID, with no trust
   step of its own, pins the receiver in the trusted receivers (so its later logins need no trust step), uses the kept
-  code up and sends a signed decision with no envelope. A receiver id pinned with another key is refused
+  code up and sends a signed decision with no envelope. A pairing's sheet has no large code card (the app checks the code itself; the fallback's grouped
+  fingerprint is what the person compares); its countdown sits under the «Pair with» section. A receiver id pinned with another key is refused
   (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
   `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing out
   of a hub forgets its kept codes.

@@ -80,19 +80,23 @@ private struct RequestView: View {
                 }
                 .padding(.vertical, 4)
             }
-            Section {
-                VStack(spacing: 6) {
-                    Text(L.Confirm.code).font(.footnote).foregroundStyle(.secondary)
-                    Text(verbatim: request.item.code)
-                        .font(.system(size: 44, weight: .bold, design: .monospaced))
-                        .tracking(6)
-                        .accessibilityIdentifier("confirm.code")
-                    Text(L.Confirm.codeHint).font(.footnote).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Countdown(model: model)
+            // A pairing has no code card: the app checks the code itself, and the fallback's fingerprint row is what
+            // the person compares.
+            if request.trust == nil {
+                Section {
+                    VStack(spacing: 6) {
+                        Text(L.Confirm.code).font(.footnote).foregroundStyle(.secondary)
+                        Text(verbatim: request.item.code)
+                            .font(.system(size: 44, weight: .bold, design: .monospaced))
+                            .tracking(6)
+                            .accessibilityIdentifier("confirm.code")
+                        Text(L.Confirm.codeHint).font(.footnote).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Countdown(model: model)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
             }
             if !request.expected.isEmpty {
                 Section {
@@ -112,6 +116,8 @@ private struct RequestView: View {
                     PairingRow(name: trust.name, check: model.trustCheck, status: model.status)
                 } header: {
                     Text(L.Confirm.pairHeader)
+                } footer: {
+                    Countdown(model: model)
                 }
             } else if let receiver = request.receiver {
                 Section {
