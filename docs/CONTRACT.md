@@ -591,8 +591,8 @@ the account's owner has not left them out of it (`no_access`); the person's own 
 (`off`, not refused: the person chose it); the limits, 12 calls and 30 alerts per person per module in 10 minutes and
 600 items per module in 10 minutes (`rate_limited`); a hub without a push relay refuses everything (`disabled`).
 Before every later attempt to send (a retry) the hub checks the module, the person, their access and their switch
-again, with the same results; a ringing call and an alert that is not sent again are checked for the module, the
-person and their access too.
+again, with the same results; a ringing call and an alert that is not sent again are checked for the person's access
+too (a person left out ends them `no_access`; a module switched off for the family lets them end as before).
 
 **A person may be left out of a module the family has on.** The account's owner picks, per module, who may use it:
 the whole family (the default) or selected people (docs/SECURITY.md, "Module access per person"). A person left out
@@ -751,8 +751,8 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 - **The answer.** The hub takes the first valid answer: from a device of that person that holds the signing key it
   names, signed over the request the hub sent, decided before `expires_at` and received at most 15 s after it
   (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle for a receiver, sealed to the receiver's
-  key, and only while the person may use the module (an answer of a person left out decides nothing, and the
-  confirmation ends `refused`/`no_access`). A later answer changes nothing.
+  key, and only while the owner has not left the person out of the module (an answer of a person left out decides
+  nothing, and the confirmation ends `refused`/`no_access`). A later answer changes nothing.
 - **The module's name.** Wherever the hub names the module on a confirmation (`module_name`: the sheet, the list, the
   push), it is the module's display name, cleaned of control, format and line-break characters, then ` · ` and the
   module's id: `Vault · vault`. A module chooses its name, even another module's, but not its id, and the id comes

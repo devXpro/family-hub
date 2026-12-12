@@ -301,8 +301,9 @@ pushes **of that device's environment** for 10 minutes; the other environment go
 Every round that sends again checks the person's switch, the module (switched on for the account and visible to it),
 the person's membership and their access to the module again, as the first did: an alert retried after the person
 switched alerts off ends `off`, and so on (unless a device took the alert already: then it ends `delivered`). A round
-that sends nothing (a ringing call, an alert waiting for its deadline) checks the module, the person's membership and
-their access.
+that sends nothing (a ringing call, an alert waiting for its deadline) checks only that the owner has not left the
+person out of the module; a module switched off for the family lets a ringing call ring to its end and end `missed`, as
+before.
 
 **A person left out of a module.** When the account's owner leaves a person out of a module the family has on
 (docs/SECURITY.md, "Module access per person"), the hub sends them nothing more of it: a new item ends
@@ -378,10 +379,10 @@ All three routes are public (no session: the device may be locked and the sessio
 capability of the call is never limited, so a ringing device always gets through; any other request is under the hub's
 public limits per client address (IPv6 per /64; GET 120 a minute, burst 30; POST 30 a minute, burst 10; the hub keeps
 the 4096 addresses seen last, and a new one takes the place of the one seen longest ago). An unknown call or a wrong
-capability is always 404 `{"error":"not_found"}`. A call whose person may no longer use its module (switched off for
-the family, or the owner left them out) reads `missed` to `GET`, and its answer and decline are that 404 (counted
-against the address's limits like any other) and change nothing; each of them makes the call due, and its next round
-ends it (`refused`, `no_access` for a person left out).
+capability is always 404 `{"error":"not_found"}`. A call whose person the owner left out of its module reads `missed`
+to `GET`, and its answer and decline are that 404 (counted against the address's limits like any other) and change
+nothing; each of them makes the call due, and its next round ends it `refused`/`no_access`. A module switched off for
+the family changes nothing here: its ringing call still answers.
 
 - `GET /api/notify/public/v1/calls/{call}?cap=<cap>` → 200 `{"state": "ringing"}`, or `answered`/`declined` with
   `"device": "iPhone"`, or `missed`. Any capability of the call. While it rings, the app asks every 3 s (± 0.5 s) and
@@ -468,9 +469,9 @@ hour.
 
 - `GET /api/me/confirms` → `{"confirms": [{"id", "module", "module_name", "title", "lines", "code", "requires",
   "created_at", "expires_at", "web": true, "receiver": {"name": "Mac (Paseo)", "fingerprint": "YWKM KTLR HZN7 PWC2"}}]}`:
-  the viewer's open confirmations of the modules they may use, newest first. `web` says whether the web app may
-  approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver. The app shows a banner from
-  it, the web app a list.
+  the viewer's open confirmations, but those of modules the owner left them out of, newest first. `web` says whether
+  the web app may approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver. The app
+  shows a banner from it, the web app a list.
 - `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
   confirmation's devices **and the session is that device's own app**: an app session (never a browser's) that signed
   in with the passkey the device is bound to (a device bound to none: any app session of its person). A browser
@@ -484,10 +485,10 @@ hour.
   yet taken by the hub) as above; 410 `expired` once `expires_at` has passed (the grace is for a phone's answer decided
   before it).
 
-A confirmation whose person may no longer use its module (switched off for the family, or the owner left them out) is
-gone from every route: the public `GET` and answer are the one 404 (counted against the address's limits), the session
-`GET` and `POST` are 404 `not_found`, the list drops it, and nothing is decided. Each of these makes it due, and its
-next round ends it (`refused`, `no_access` for a person left out).
+A confirmation whose person the owner left out of its module is gone from every route: the public `GET` and answer
+are the one 404 (counted against the address's limits), the session `GET` and `POST` are 404 `not_found`, the list
+drops it, and nothing is decided. Each of these makes it due, and its next round ends it `refused`/`no_access`. A
+module switched off for the family changes nothing here: its open confirmations are listed and decided as before.
 
 **On the phone** (what the app must do; the formats are CONTRACT.md's, the vectors `docs/snippets/confirm-vector.json`):
 

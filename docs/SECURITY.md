@@ -733,10 +733,11 @@ so no message of one kind reads as another.
   step-up. An unsigned denial or failure from a device is a hint to the module, not evidence.
 - **A person left out of the module** ("Module access per person" below) decides nothing more of it, even with a
   capability their phone already holds. Every round of a confirmation (and of an alert or a call) checks that the
-  person may use the module (`core.ModuleRegistry.Allowed`, after the family's switch) and ends it
-  `refused`/`no_access` otherwise; every decision checks it too (`May`: the switch and the access), on the phone's
-  routes (`GET` and answer, keyed by the capability: the item's person) and on the web's (the viewer): a refusal is the
-  route's 404, decides nothing and makes the item due, so its next round ends it. A change of access makes every open
+  owner has not left the person out of the module (`core.ModuleRegistry.Allowed`) and ends it `refused`/`no_access`
+  otherwise; every decision checks it too, on the phone's routes (`GET` and answer, keyed by the capability: the item's
+  person) and on the web's (the viewer): a refusal is the route's 404, decides nothing and makes the item due, so its
+  next round ends it. It is the person check alone that closes these routes: a module switched off for the whole
+  family keeps its open calls and confirmations answerable, and their rounds end them as before. A change of access makes every open
   item of the people without access due at once (`AccessLost`), so a pending confirmation ends and a ringing call
   stops (its `GET` reads `missed`) without waiting for the minute's look. A decision taken in the moment between the
   check and the store's write still counts, as one taken just before the change would.
