@@ -4,6 +4,39 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-12
+
+Per-person module access: the owner of a family picks, per module, who may use it, the whole family (the default and
+exactly the behaviour before; no data migration) or selected people. The owner always has access. A **hub-only
+upgrade**: nothing the deployer runs changed, so no module restarts. Gatekeeper v0.9.0. No module needs an update; a
+module that addresses a person who was left out gets the new refusal reason `no_access`. Switching a module off for the
+whole family works as before (connections stay; open calls and confirmations behave as before).
+
+### Added
+
+- **"Who can use it"** on a service, for the owner only, on the web and in the iPhone app 0.7.0: "Whole family" or
+  "Selected people", a tick per member, the owner ticked and locked; saved after Face ID or Touch ID
+  (`PUT /api/account/modules/{id}/access` with `{"mode": "all"}` or `{"mode": "selected", "people": [...]}`; `people`
+  is required with `selected`, `[]` is the owner alone; 400 `invalid`, 403 `forbidden` for a member, 403
+  `step_up_required`, 404 `not_found`). The owner's `GET /api/account` modules carry `access`; a member's never do.
+  The family log says "Service access changed" (`module.access`, with the number of people and of connections
+  revoked). Strings in all 14 languages ([docs/DESIGN.md §8.4](docs/DESIGN.md)).
+- **No door for a person left out** ([docs/SECURITY.md](docs/SECURITY.md), "Module access per person"): their card,
+  icon, tab, actions, forms, pin, status, setup, notification switches and confirmations are gone, with the 404 of a
+  module that does not exist; the consent and the MCP door answer the 403 of a module switched off; the token endpoint
+  refuses their codes and refresh tokens (`invalid_grant`), and every MCP and app API call is refused; an open stream is
+  cut within a minute; nothing is pushed or rung to them, their open confirmations take no decision, and the module
+  gets `refused`/`no_access`. A personal module they signed in to keeps only "Sign out", as a hidden one does.
+- **Leaving someone out** revokes, in one transaction, their connections to that module (assistants and native apps)
+  and their pin of its tab, and ends their open calls and confirmations of it at once. Their data in the module and
+  their settings stay: ticked again, they reconnect their assistant and pin the tab again. A new member gets only the
+  modules open to the whole family; removing a person takes them off every list.
+- **Contract:** the refusal reason `no_access` (additive), and a note for module authors: treat it as the signal to
+  drop the capabilities a module gave that person ([docs/CONTRACT.md](docs/CONTRACT.md)).
+- **Gatekeeper v0.9.0:** `core.PersonalCatalog`, asked at the consent, the token endpoint and every MCP call; the hub's
+  module catalog implements it. Go 1.26.12 there.
+- `TestEndToEndModuleAccess` walks every door with a real Mongo replica set ([docs/TESTING.md](docs/TESTING.md)).
+
 ### Changed
 
 - **iPhone app 0.6.1: form fields you can see.** Every text-like field of a module's form (and of a setup form) is a
@@ -13,6 +46,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `email`, `tel`, `url`, `name`... is typed as visible text and still sealed on send. An address typed without a scheme
   is sent as `https://...` (before it is sealed or bound, so the phone and the module hold the same text). A field
   sealed to the device shows a small lock beside its label instead of a sentence under it.
+
+### Fixed
+
+- CI's integration job: `TestCheckHello` expected 38 conformance rows of `examples/hello`, which has 39 since v1.10.0.
 
 ## [1.10.0] - 2026-12-12
 
