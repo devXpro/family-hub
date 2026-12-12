@@ -515,6 +515,11 @@ Rules:
   scope does that. The hub itself refuses a native app's token at `/mcp/<id>` with 403: apps use `/api/<id>` only.
 - A module without a public sub-path needs nothing for it: requests there reach `<http.api>/public/…` with only
   `X-Hub-Public`, and the app API's own check refuses them.
+- The hub checks who may use the module (the owner may leave a person out at any time) on authenticated requests
+  only: the public sub-path names nobody, so a capability you handed a person keeps working there until you drop it.
+  Drop a person's capabilities when a result for them comes back `refused`/`no_access`
+  ([Notifications](#notifications)), and re-check long-lived ones through a door the hub checks (an authenticated
+  request or an MCP call in that person's name).
 
 In Go:
 
@@ -600,6 +605,13 @@ gets nothing of the module: an item for them ends `refused`/`no_access` at its f
 when the owner leaves them out (a retry of an alert, a ringing call, an open confirmation) ends the same way at once.
 Nothing is sent to them, and the module gets that result like any other. The module's data about them stays; the
 owner may pick them again, and their items are then taken as before.
+
+The owner may leave a person out **at any time**, and the hub does not tell the module: a `refused` result with the
+reason `no_access` is the only sign, and only if the module sends that person something. Treat it as a signal to drop
+the capabilities you gave that person (a token or link of your public sub-path, a device you paired with them, a
+capability link in a tab row): the hub stops the person at every door it checks, but not at a capability you issued
+yourself. A capability that lives long should be re-checked through a door the hub checks (an MCP, app API or tab
+call in that person's name) rather than trusted until it expires.
 
 **The result.** The hub reports what became of every item with `POST /hub/v1/notify/result` (scope `notify`, the
 identity of the item's account and person, body `contract.NotifyResult`), and retries until the module answers 2xx

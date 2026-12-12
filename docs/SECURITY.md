@@ -803,7 +803,9 @@ so no message of one kind reads as another.
 - **The record.** Two fields of the `account_modules` row of (account, module): `access_selected` (true for selected)
   and `access_people` (person ids, sorted, never an owner, only people of the account, at most 100). Both are omitted
   for the whole family, so an old row reads as the whole family and nothing migrates. Every writer of the row (the
-  switch, the setup flag, `Touch`) reads, changes and writes the whole row, so the list stays. Removing a person pulls
+  switch, the setup flag, `Touch`, the change of access) reads, changes and writes the whole row inside a store
+  transaction, so a concurrent write is never undone: Mongo's write conflict makes the losing transaction re-run on the
+  new row, which carries the list (a writer outside one could put the old access back). Removing a person pulls
   them from every list in the delete's transaction (the cascade, `$pull`); deleting the account deletes its rows;
   removing a module with its data deletes the rows, and a `data=keep` removal keeps them, so a redeploy finds the
   lists as they were.
@@ -811,12 +813,16 @@ so no message of one kind reads as another.
   `{"mode": "selected", "people": ["per_…"]}`: owner (a member gets 403 `forbidden` before step-up), step-up, the CSRF
   checks and the per-person write limits of every `/api/account` write. 200 is the access as stored, `{"mode": "all"}`
   or `{"mode": "selected", "people": [...]}` (the owner's id and duplicates dropped, sorted, an array even when
-  empty: the owner alone). 400 `invalid`: another mode, `people` sent with `all`, an id that is not a person of the
-  family (the answer does not echo it), more than 100 ids. 404 `not_found`: a module the family cannot see, the same
-  answer as every module route, with no row or audit entry left behind. It works while the module is switched off,
-  so the owner can prepare the list before switching it on. `GET /api/account` names each module's `access` the same
-  way for the owner only; a member's modules carry no `access` key, so a member learns nothing of who else has what.
-- **What a change does**, in one store transaction: it writes the row (an off row when the family has none), then,
+  empty: the owner alone). 400 `invalid`: another mode, `people` sent with `all`, `selected` with `people` missing or
+  `null` (the owner alone is `"people": []`, so a truncated request never leaves the whole family out), an id that is
+  not a person of the family (the answer does not echo it), more than 100 ids. 404 `not_found`: a module the family
+  cannot see, the same answer as every module route, with no row or audit entry left behind. It works while the
+  module is switched off, so the owner can prepare the list before switching it on. `GET /api/account` names each
+  module's `access` the same way for the owner only; a member's modules carry no `access` key, so a member learns
+  nothing of who else has what.
+- **What a change does**, in one store transaction: it writes the row (an off row when the family has none and the
+  change selects people; the whole family on a module the family has no row of writes no row, as the absent row
+  already reads so and a row would put the module in the family's erase set), then,
   for **every** person of the family without access after the change (not only the newly left out, so leftovers are
   swept too), revokes their live grants of that module with the grants' tokens, of every client (assistants and the
   native apps), and deletes their pin of the module's tab; then it audits `module.access` in the family's log (target
@@ -839,6 +845,25 @@ so no message of one kind reads as another.
   module they are still signed in to: `GET /api/account`'s `leaving` lists it with `hidden: true`, its icon shows on
   that card, and they may read their own setup and sign out, so a disconnect stays possible. The superadmin sees
   every icon, as before.
+- **What stays out.** The check covers every door where the hub knows the person; these do not pass through one:
+  - **The public sub-path** (`/api/{id}/public/*`, "The app API and its public sub-path" in section 3) names nobody,
+    by design, so the hub cannot ask who calls. Whatever a module serves there it authorizes itself, with its own
+    capabilities.
+  - **A capability the module handed out** before the change (a token of its public sub-path, a receiver pairing, a
+    capability link in a tab row) keeps working until the module drops it. The hub ends its own items (alerts, calls,
+    confirmations, `refused`/`no_access`); the module learns of the change only from such a result, if it sends that
+    person anything, and should then drop what it gave them (CONTRACT.md "Notifications" and "App API").
+  - **Pushes already shown on a phone** stay there.
+  - **The iPhone app's cached tab documents** of the module stay on the device until its next account read
+    (`GET /api/account`), which prunes them; until then the app may show the last copy at launch.
+  - **An open answer** (an event stream or any other) runs on for up to one access re-check (`AccessRecheck`, a
+    minute) after the change, then it is cut (section 3).
+  - **Module data about other people.** Access is about who uses a module, not whose data it keeps: the person's
+    data stays in the module, and people who still use it may see what the module keeps about them.
+  - **The consent race.** A consent approved in the same moment as the change can leave a live grant after the sweep.
+    It is useless while the person is left out (the token endpoint refuses its code and refresh, every MCP and app
+    call is refused) and the next change of access of the module sweeps it; only if the owner lets the person in
+    again before that does it work again.
 
 ### Modules
 
@@ -1044,6 +1069,13 @@ so no message of one kind reads as another.
   only inside `detail` (e.g. `oauth.grant.revoke`) are not shown to that member (accepted).
 - Accounts see a deploy after the fact (the audit entry). A step-up bound to one exact deploy plan is not built.
 - Display names are free text and not unique.
+- **Module access per person stops at the hub's doors** ("What stays out" in "Module access per person"), accepted:
+  the public sub-path names nobody; a capability a module handed out (a public sub-path token, a receiver pairing, a
+  capability link in a tab row) keeps working until the module drops it, which it learns to do only from a
+  `refused`/`no_access` result; pushes already on a phone stay; the iPhone app keeps a left-out module's tab
+  documents until its next account read; an open answer runs on for up to one access re-check (a minute); module data
+  about other people is not filtered (access is about who uses a module, not whose data it keeps); a consent racing
+  the change leaves a grant that is useless while the person is left out and is swept by the next change.
 
 ## 5. The deployer: builds, source, jobs, runtime, firewall
 
