@@ -1,12 +1,13 @@
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@devxpro/mcp-gatekeeper-ui'
+import { cn, shownName } from '@devxpro/mcp-gatekeeper-ui'
 import { initialOf, orderedPeople, personColorVars } from '@/lib/people'
 import type { TabPerson } from '@/lib/tabs'
 
 // People of a row, a page or a form (docs/CONTRACT.md "Tabs"): a circle in the person's colour with their initial,
 // chips of a circle and a name, and the stacked circles with a count for three and more. Every name is a React text
-// node; a person's colour comes from their id only (lib/people.ts), so it is the same everywhere.
+// node, drawn as "Unnamed" when it has nothing visible (shownName); a person's colour comes from their id only
+// (lib/people.ts), so it is the same everywhere.
 
 /** PersonCircle is the person's colour circle with the white initial; `size` is its diameter in px. */
 export function PersonCircle({ person, size = 20, dimmed, ring, className }: { person: Pick<TabPerson, 'id' | 'name' | 'initial'>; size?: number; dimmed?: boolean; ring?: boolean; className?: string }) {
@@ -38,7 +39,7 @@ export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
         {list.map((p) => (
           <span key={p.id} className="inline-flex items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label">
             <PersonCircle person={p} />
-            {p.name}
+            {shownName(p.name, t)}
           </span>
         ))}
       </span>
@@ -48,7 +49,7 @@ export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
     <span
       className="inline-flex shrink-0 items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label"
       data-testid="people-chips"
-      title={list.map((p) => p.name).join(', ')}
+      title={list.map((p) => shownName(p.name, t)).join(', ')}
     >
       <span className="inline-flex">
         {list.slice(0, 4).map((p, i) => (
@@ -62,12 +63,13 @@ export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
 
 /** PeopleBlock is a page's "people" card: larger chips (28 px circles). */
 export function PeopleBlock({ people }: { people: readonly TabPerson[] }) {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-wrap gap-2 p-3 px-4">
       {orderedPeople(people).map((p) => (
         <span key={p.id} className="inline-flex items-center gap-2 rounded-full bg-surface-2 py-1 ps-1 pe-3 text-[15px] leading-5 font-medium text-label ring-1 ring-separator">
           <PersonCircle person={p} size={28} />
-          {p.name}
+          {shownName(p.name, t)}
         </span>
       ))}
     </div>
@@ -84,6 +86,7 @@ export function PersonToggle({
   selected: boolean
   onToggle: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <button
       type="button"
@@ -95,7 +98,7 @@ export function PersonToggle({
       )}
     >
       <PersonCircle person={person} size={26} dimmed={!selected} />
-      {person.name}
+      {shownName(person.name, t)}
       {selected && <Check aria-hidden className="-ms-0.5 size-3.5 text-accent-text" strokeWidth={3.5} />}
     </button>
   )

@@ -4,66 +4,103 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Gatekeeper v0.10.0-rc.3 (go.mod and the web's UI package at its commit, 056aaa1).
+## [1.14.0] - 2026-12-13
 
-### Added
+Gatekeeper v0.10.0 (go.mod and the web's UI package at its commit, b557235). The iPhone app ships as 1.0.0, its first
+App Store version.
 
-- **One-command install:** `curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash` runs `deploy/get.sh`
-  (the site serves it from a release tag). On Ubuntu 22.04/24.04 or Debian 12/13 (amd64, arm64) it checks the
-  server, installs Docker Engine from Docker's apt repository with its key's fingerprint checked, downloads the latest
-  release and checks its commit, asks for the public URL, the mode and the official modules (or takes flags and
-  `--yes`), runs `install.sh`, opens 80/443 in an active UFW with consent, brings the stack up, waits for the hub and
-  prints the setup link with a QR code. A second run keeps the stack. The official modules come from a list at
-  `--modules-url` (default `https://familyhub.devxpro.net/modules.txt`), so this repo still names no module; an
-  unreachable list only warns ([docs/INSTALL.md](docs/INSTALL.md#quick-start-one-command)).
-- **Caddy mode** (`install.sh --caddy`, the installer's default): `deploy/compose.caddy.yml` runs Caddy (pinned by
-  digest) on the host's network with automatic HTTPS from Let's Encrypt in front of proxy mode's loopback port, so
-  the hub sees IPv4 and IPv6 clients' own addresses; `--acme-email` is optional, `--caddy-tls staging|internal` is
-  for tests ([docs/INSTALL.md](docs/INSTALL.md#caddy-mode)).
-- **`hub admin --qr <command>`** prints a QR code of the link the command printed (`setup-link`, `reset-access`),
-  for a phone's camera (`rsc.io/qr`).
-- **Delete my account** (MCP Gatekeeper's `people.Options.SelfDelete`, now on): a person deletes their own account
-  with `DELETE /api/me` (session, CSRF header, step-up, `{"confirm": "<their own name>"}`), from the web's new row on
-  /account or from the app. A member always may; an owner while another active owner remains; the last owner deletes
-  the whole family instead, and the superadmin never. `GET /api/account` says which (`self_delete`: `allowed`,
-  `last_owner`, `superadmin`), and the refusals are `409` before any passkey is asked for. It goes through the same
-  `People().Delete` as an owner's removal: the person's passkeys, sessions (the app's too), connections, tab pins,
-  personal setups, notification devices and switches and their place in every module's list of selected people go,
-  and the modules with `person_delete` are asked to erase them with the reason of a removal (`removed`). The family's
-  log gets `account.member.leave`. `DELETE /api/me` is a remedy of the write limits: only the person's own budget
-  counts, so the rest of the family cannot hold it back ([docs/SECURITY.md](docs/SECURITY.md#a-person-leaves)).
-- **`FH_APP_CONNECT=on|off`** (default `on`; blank is `on`; for a demo server only): `off` takes app connect away. The
-  discovery document then has no `app_connect`, no `app_attest` (App Attest needs app connect) and no `app.scheme`;
-  `POST /api/me/app-connect` and `POST /api/auth/app-connect/token` answer `404`; `/connect-app` says that no app is set
-  up. The iPhone app then takes its older path and redeems a pasted one-time device link itself, with its own key.
-  Device links, operator links and the app's sessions are unchanged. `deploy/compose.yml` passes it
+The App Store release: a person can delete their own account, the official iPhone app works with a hub nobody
+configured for it, a new hub installs with one command (with automatic HTTPS), and the app has a demo, privacy
+manifests and no embedded browser. Additive for modules: nothing in the contract changed.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data migration and no new collection.
+- **`FH_APP_SCHEME` and `FH_APP_NAME` now default to the official app** (`familyhub`, `Family Hub AI`). A hub whose
+  `.env` sets them keeps its values. A hub that left `FH_APP_SCHEME` empty to keep the app out must set
+  `FH_APP_SCHEME=off` before upgrading.
+- **`deploy/compose.yml` passes `FH_PUSH_RELAY`, `FH_APP_BUNDLES` and `FH_APP_CONNECT`** to the hub. Before, a value of
+  the first two in `.env` never reached it. Unset or empty still means the defaults (the relay at
+  `https://push.devxpro.net`, the official app's bundles, app connect on). Check your `.env` for an old value of
+  `FH_PUSH_RELAY` or `FH_APP_BUNDLES` that you no longer mean: it now takes effect.
+- Names with nothing visible (only spaces, zero-width or other format characters) are refused from now on wherever a
+  name is set: the first setup, joining by an invite, the name an invite carries, a new family, passkey names
+  (gatekeeper v0.10.0, `400 invalid`). Names stored before stay, and the web draws them as "Unnamed".
+
+### For families
+
+- **Delete my account** ([docs/SECURITY.md](docs/SECURITY.md#a-person-leaves)), on the web's /account page and in the
+  iPhone app. A member always may; an owner while another owner remains; the last owner deletes the whole family
+  instead, and the superadmin never. It asks for a fresh passkey and the person's own name.
+  - Everything of theirs goes: passkeys, sessions (the app's too), assistant connections, tab pins, personal setups,
+    phones and watches, their place in every module's list of selected people, and their one-time links (device links,
+    app-connect grants, recovery links).
+  - Modules that keep per-person data are asked to erase it. The family's data and the invites the person made stay.
+  - The family's log records `account.member.leave`.
+- **"Connect in ChatGPT" on phones and tablets** opens a sheet with three steps (on a computer, open chatgpt.com, add
+  a custom MCP server with the address, approve with the passkey) and the address to copy, because the ChatGPT app
+  intercepts chatgpt.com and cannot add connectors. Computers and "Connect in Claude" are unchanged.
+- **A person's name that shows nothing** is drawn as "Unnamed" on people chips, in "Who can use it" and in the
+  superadmin's list of families.
+
+### The iPhone app 1.0.0
+
+- **Try the demo** on the welcome screen: the whole app on a sample family, on the phone only, with a Demo badge.
+- **Delete my account**: the same rules as the web, with the step-up, the refusals and a farewell screen.
+- **No embedded browser:** ChatGPT's steps are a sheet with Copy and Share, and the passkey a browser needs ("a key
+  for the browser") is added in the system's sign-in sheet. Links of the admin pages open in Safari.
+- **Privacy manifests** for the app, its extensions and the watch app, and an About group with the privacy policy,
+  support and the version.
+- The App Store listing and review notes in `ios/store/` (14 languages).
+
+### For operators
+
+- **One-command install** ([docs/INSTALL.md](docs/INSTALL.md#quick-start-one-command)):
+  `curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash` runs `deploy/get.sh`.
+  - On Ubuntu 22.04/24.04 or Debian 12/13 (amd64, arm64) it checks the server and installs Docker Engine from
+    Docker's apt repository, checking its key's fingerprint.
+  - It downloads the latest release and checks its commit, then asks for the public URL, the mode and the official
+    modules (or takes flags and `--yes`).
+  - It runs `install.sh`, opens ports 80/443 in an active UFW with consent, starts the stack, waits for the hub and
+    prints the setup link with a QR code.
+  - A second run keeps the stack, its `.env`, keys and data.
+  - The official modules come from a published list (`--modules-url`, default
+    `https://familyhub.devxpro.net/modules.txt`), so this repo still names no module. An unreachable list only warns.
+- **Caddy mode** ([docs/INSTALL.md](docs/INSTALL.md#caddy-mode)): `install.sh --caddy`, the installer's default.
+  `deploy/compose.caddy.yml` runs Caddy (pinned by digest) on the host's network in front of proxy mode's loopback
+  port.
+  - HTTPS from Let's Encrypt is automatic, and the hub sees the clients' own IPv4 and IPv6 addresses.
+  - `--acme-email` is optional; `--caddy-tls staging|internal` is for tests.
+- **`hub admin --qr <command>`** prints a QR code of the link that `setup-link` or `reset-access` printed, for a
+  phone's camera.
+- **`FH_APP_CONNECT=on|off`** (default `on`; blank is `on`): `off` is for a demo server only
   ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
-- **Web mocks:** `self_delete` on the mock account and `DELETE /api/me`, so the mock build shows the row; the smoke
-  test deletes a member's account and shows the last owner's refusal.
+  - With `off`, the discovery document has no `app_connect`, no `app_attest` and no `app.scheme`.
+  - `POST /api/me/app-connect` and `POST /api/auth/app-connect/token` answer `404`, and `/connect-app` says that no
+    app is set up.
+  - The iPhone app then redeems a pasted one-time device link itself, with its own key. Device links, operator links
+    and the app's sessions are unchanged.
+- **The web demo build:** `npm --prefix web run build:demo` builds the web app on its mock API under `/demo/`, with a
+  sample family and a demo banner, for a static site.
 
-### Changed
+### For module authors
 
-- **"Connect in ChatGPT" on phones and tablets** (gatekeeper v0.10.0-rc.3's UI): the button no longer opens
-  chatgpt.com, which the ChatGPT app intercepts and where it cannot add connectors. It opens a sheet with three steps
-  (on a computer, open chatgpt.com; Plugins, "+", "Add custom MCP server" and paste the address; approve with the
-  passkey) and the service's address to copy; the footnote under the buttons says so (`connect.hint.phone`). Computers
-  and "Connect in Claude" are unchanged. The hub's own footnote for a member whose family has not set the service up
-  still wins on phones too: it says nothing about the buttons.
-- **The official app works out of the box.** `FH_APP_SCHEME` defaults to `familyhub` and `FH_APP_NAME` to
-  `Family Hub AI`, so the App Store app connects to a hub nobody configured for it (`/connect-app`, the discovery
-  document's `app.scheme`, the page's app meta tags). Empty is the default too (compose passes an unset setting as
-  empty); `off` sets none, and `FH_APP_SCHEME=off` turns the app off. `FH_APP_STORE_URL` still defaults to none and
-  also takes `off`. A hub whose `.env` sets the values keeps them; one that left `FH_APP_SCHEME` empty to keep the app
-  out needs `FH_APP_SCHEME=off` now ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
-- **A person's one-time links go with them** (gatekeeper v0.10.0-rc.2): when a person deletes their own account or
-  an owner removes them, their device links and app-connect grants, the recovery links made for them and the recovery
-  links they made for someone else are deleted in the same transaction. Before, they stayed (unusable) until the
-  family was deleted. Member and owner invites the person made stay and keep working.
+- Nothing to change. A module with `person_delete` hears a person who deleted their own account as it hears one an
+  owner removed (reason `removed`).
+
+### API
+
+- `DELETE /api/me` (session, CSRF header, step-up, `{"confirm": "<their own name>"}`) deletes the caller's account.
+  `GET /api/account` says whether they may (`self_delete`: `allowed`, `last_owner`, `superadmin`), and the refusals are
+  `409` before any passkey is asked for. It goes through the same `People().Delete` as an owner's removal.
+  `DELETE /api/me` is a remedy of the write limits: only the person's own budget counts, so the rest of the family
+  cannot hold it back.
 
 ### Fixed
 
-- `deploy/compose.yml` passes `FH_PUSH_RELAY` and `FH_APP_BUNDLES` to the hub. Before, a value in `.env` never
-  reached it, so `FH_PUSH_RELAY=off` did not turn pushes off. Unset still means the defaults.
+- `deploy/compose.yml` passes `FH_PUSH_RELAY` and `FH_APP_BUNDLES` to the hub: before, `FH_PUSH_RELAY=off` in `.env`
+  did not turn pushes off.
 - The integration and e2e test helpers remove their containers with `-v`, so a run no longer leaves MongoDB's
   anonymous volumes behind.
 
@@ -618,7 +655,11 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
+[1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
+[1.12.0]: https://github.com/devXpro/family-hub/compare/v1.11.0...v1.12.0
+[1.11.0]: https://github.com/devXpro/family-hub/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/devXpro/family-hub/compare/v1.9.1...v1.10.0
 [1.8.0]: https://github.com/devXpro/family-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0

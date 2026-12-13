@@ -114,6 +114,11 @@ describe('accessValue', () => {
     expect(accessValue(t, access, members)).toBe(words)
   })
 
+  it('draws a stored name with nothing visible as "Unnamed"', () => {
+    const blank = [...members, person('p_blank', '​⁠', 'member')]
+    expect(accessValue(t, { mode: 'selected', people: ['p_blank', 'p_bob'] }, blank)).toBe('You, Bob, Unnamed')
+  })
+
   it('says the count in the language of the person, with the number in it', async () => {
     await i18n.changeLanguage('ru')
     try {

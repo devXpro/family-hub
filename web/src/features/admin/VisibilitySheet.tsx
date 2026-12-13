@@ -8,6 +8,7 @@ import {
   seg,
   Sheet,
   SheetFooter,
+  shownName,
   SkeletonRows,
   spring,
   SwitchRow,
@@ -78,7 +79,7 @@ function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: ()
                 <CheckList<string>
                   multiple
                   label={t('module.visibility.families')}
-                  options={accounts.data.map((a) => ({ value: a.id, label: a.name }))}
+                  options={accounts.data.map((a) => ({ value: a.id, label: shownName(a.name, t) }))}
                   selected={chosen}
                   onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
                 />
