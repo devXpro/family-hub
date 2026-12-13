@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
+  Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
+  shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
+  <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
+
 ## [1.14.0] - 2026-12-13
 
 Gatekeeper v0.10.0 (go.mod and the web's UI package at its commit, b557235). The iPhone app ships as 1.0.0, its first

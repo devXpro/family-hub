@@ -59,6 +59,7 @@ struct ServiceView: View {
                     await hub.refreshBadges()
                 })
                 #if DEBUG
+                if ServicesDebug.opensConnect(id) { connectOpen = true }
                 await ServicesDebug.stage(model: model, id: id, connector: connector, openSetup: { setupOpen = true },
                                           openAccess: { accessOpen = true })
                 #endif

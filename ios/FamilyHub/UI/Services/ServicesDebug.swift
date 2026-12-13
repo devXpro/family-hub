@@ -4,6 +4,8 @@ import Foundation
 /// app's own (`App/DebugLaunch.swift`):
 ///
 /// - `-servicesOpen <module id>`: pushes that service's page (C2);
+/// - `-servicesConnect <module id>`: the same page with its "Connect to an assistant" section open (the address, the
+///   Connect buttons and the connections);
 /// - `-servicesScreen <module id>`: pushes that module's screen (what "Open" and a notification for an unpinned tab do), over the
 ///   service's page when `-servicesOpen` names it too;
 /// - `-servicesSheet setup|browser-key|chatgpt|access`: on that page, opens the setup sheet (C3), the browser-key step,
@@ -13,7 +15,8 @@ enum ServicesDebug {
     static var path: [ServicesRoute] {
         #if DEBUG
         let defaults = UserDefaults.standard
-        let service = defaults.string(forKey: "servicesOpen").map { [ServicesRoute.service($0)] } ?? []
+        let service = (defaults.string(forKey: "servicesOpen") ?? defaults.string(forKey: "servicesConnect"))
+            .map { [ServicesRoute.service($0)] } ?? []
         return service + (defaults.string(forKey: "servicesScreen").map { [.screen($0)] } ?? [])
         #else
         []
@@ -21,6 +24,11 @@ enum ServicesDebug {
     }
 
     #if DEBUG
+    /// `-servicesConnect` names this service: its page starts with the connect section open.
+    static func opensConnect(_ id: String) -> Bool {
+        UserDefaults.standard.string(forKey: "servicesConnect") == id
+    }
+
     /// Opens the sheet `-servicesSheet` names on the page `-servicesOpen` pushed, once the services are read.
     @MainActor
     static func stage(model: ServicesModel, id: String, connector: AssistantConnector?, openSetup: () -> Void,

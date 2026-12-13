@@ -19,6 +19,14 @@ final class DemoUITests: XCTestCase {
         try? app.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "\(name).png"))
     }
 
+    /// The Services list is alphabetical and longer than the screen: swipes up until the card's name is on screen.
+    @discardableResult
+    private func scrollToCard(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let card = app.staticTexts[name]
+        for _ in 0..<6 where !card.exists || !card.isHittable { app.swipeUp() }
+        return card
+    }
+
     private func enterDemo(_ extra: [String] = []) -> XCUIApplication {
         let (app, _) = UITestLaunch.app(["-fakeHub", "signed-out", "-fakeFresh", "YES"] + extra)
         let start = app.buttons["Try the demo"]
@@ -43,8 +51,9 @@ final class DemoUITests: XCTestCase {
         openTab(app, "Diary")
         XCTAssertTrue(app.staticTexts["Parent meeting"].waitForExistence(timeout: 10))
         openTab(app, "Services")
-        XCTAssertTrue(app.staticTexts["School Diary"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Photo Album"].exists)
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10), "the demo family's services")
+        XCTAssertTrue(scrollToCard(app, "Photo Album").exists)
+        XCTAssertTrue(scrollToCard(app, "School Diary").exists)
         openTab(app, "Family")
         XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: 10), "the people of the family")
         openTab(app, "Admin")
@@ -52,10 +61,27 @@ final class DemoUITests: XCTestCase {
                       "the hub's modules")
     }
 
+    /// The launch arguments the store screenshots use: an unpinned module's tab, and a service's connect section.
+    func testUnpinnedTabsAndTheConnectSectionOpenFromLaunchArguments() throws {
+        for (module, text) in [("bank", "$1,284.50"), ("chats", "Grandma"), ("kindergarten", "Breakfast"),
+                               ("car", "Insurance renews in 12 days"), ("pets", "Vet visit"), ("weather", "Partly cloudy"),
+                               ("shopping", "Milk")] {
+            let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", module, "-demoBadge", "hidden"])
+            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 20), "\(module): its tab shows \(text)")
+            XCTAssertEqual(app.tabBars.buttons.count, 5, "the bar still holds only Reminders, Diary, Services, Family, Admin")
+            app.terminate()
+        }
+        let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", "services", "-servicesConnect", "pets",
+                                          "-demoBadge", "hidden"])
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Connect in ChatGPT")).firstMatch
+            .waitForExistence(timeout: 20), "the connect section is open")
+    }
+
     func testChatGPTShowsItsSheetAndClaudeExplainsItself() throws {
         let app = enterDemo()
         openTab(app, "Services")
-        let card = app.staticTexts["School Diary"]
+        XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 15))
+        let card = scrollToCard(app, "School Diary")
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
         // The connect section is collapsed: open it, then tap an assistant.

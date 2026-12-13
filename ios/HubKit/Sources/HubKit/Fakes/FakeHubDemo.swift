@@ -18,6 +18,8 @@ struct FakeCatalog: Sendable {
         var marked: String
         var deleted: String
         var unavailable: String
+        /// The toast of a "Done" action (the demo's shopping list).
+        var done: String = "Done"
     }
 
     /// Repo → the manifest its root holds.
@@ -34,6 +36,8 @@ struct FakeCatalog: Sendable {
     var forms: [String: [String: ModuleForm]]
     var tabEmpty: TabEmpty
     var words: Words
+    /// The modules whose tab is pinned to the bar at first; nil: every module with a tab.
+    var pinnedByDefault: Set<String>? = nil
     /// The manifest of a repo the catalogue does not know.
     var generic: @Sendable (String) -> Manifest
     /// A module's tab as it starts, at the hub's time.
@@ -132,13 +136,13 @@ extension FakeData {
         ],
         personDelete: true)
 
+    /// Known to the catalogue and allowlisted but not deployed: what "Add a module" can install in the demo.
     static let demoRecipes = Manifest(
-        id: "recipes", name: "Recipes", description: "Meal ideas and shopping lists from the family's favourite recipes.",
+        id: "recipes", name: "Recipes", description: "Meal ideas and weekly menus from the family's favourite recipes.",
         version: "0.4.1",
         tools: [
             ManifestTool(name: "recipes_search", title: "Search recipes", access: "read"),
-            ManifestTool(name: "shopping_list", title: "Shopping list", access: "read"),
-            ManifestTool(name: "shopping_add", title: "Add to the shopping list", access: "write"),
+            ManifestTool(name: "recipe_save", title: "Save a recipe", access: "write"),
         ],
         storage: Manifest.Storage(volume: true))
 
@@ -160,6 +164,64 @@ extension FakeData {
         ],
         storage: Manifest.Storage(volume: true, database: "mongo"))
 
+    static let demoBank = Manifest(
+        id: "bank", name: "Bank", description: "The family card's balance and the latest payments, read from the bank.",
+        version: "1.2.0",
+        tools: [
+            ManifestTool(name: "balance", title: "Card balance", access: "read"),
+            ManifestTool(name: "payments", title: "Latest payments", access: "read"),
+        ],
+        storage: Manifest.Storage(volume: false), egress: ["api.bank.example.com"],
+        setup: [
+            ManifestSetupField(key: "login", label: en("Bank login"), type: .text, required: true),
+            ManifestSetupField(key: "password", label: en("Bank password"), type: .secret, required: true),
+        ])
+
+    static let demoChats = Manifest(
+        id: "chats", name: "Chats", description: "New messages from family and group chats, and replies you approve.",
+        version: "0.7.0",
+        tools: [
+            ManifestTool(name: "chats_unread", title: "Unread chats", access: "read"),
+            ManifestTool(name: "messages_read", title: "Read a chat", access: "read"),
+            ManifestTool(name: "message_send", title: "Send a message", access: "write"),
+        ],
+        storage: Manifest.Storage(volume: true), egress: ["chat.example.com"])
+
+    static let demoKindergarten = Manifest(
+        id: "kindergarten", name: "Kindergarten",
+        description: "The menu, notes from the teacher, fees and absences, read from the kindergarten's portal.",
+        version: "1.1.0",
+        tools: [
+            ManifestTool(name: "menu", title: "Today's menu", access: "read"),
+            ManifestTool(name: "messages", title: "Notes from the teacher", access: "read"),
+            ManifestTool(name: "payments", title: "Fees", access: "read"),
+            ManifestTool(name: "absence_report", title: "Report an absence", access: "write"),
+        ],
+        storage: Manifest.Storage(volume: false, database: "mongo"), egress: ["portal.kindergarten.example.com"],
+        setup: [
+            ManifestSetupField(key: "login", label: en("Portal login"), type: .text, required: true),
+            ManifestSetupField(key: "password", label: en("Portal password"), type: .secret, required: true),
+        ])
+
+    static let demoCar = Manifest(
+        id: "car", name: "Car", description: "Insurance, services and parking for the family car.",
+        version: "0.5.0",
+        tools: [
+            ManifestTool(name: "car_status", title: "Insurance, service and parking", access: "read"),
+            ManifestTool(name: "parking_extend", title: "Extend the parking", access: "write"),
+        ],
+        storage: Manifest.Storage(volume: false, database: "mongo"), egress: ["parking.example.com"])
+
+    static let demoShopping = Manifest(
+        id: "shopping", name: "Shopping list", description: "One shopping list for the whole family: add, tick off, done.",
+        version: "1.0.0",
+        tools: [
+            ManifestTool(name: "list_items", title: "The shopping list", access: "read"),
+            ManifestTool(name: "item_add", title: "Add an item", access: "write"),
+            ManifestTool(name: "item_done", title: "Mark an item done", access: "write"),
+        ],
+        storage: Manifest.Storage(volume: false, database: "mongo"))
+
     static let demoKnown: [String: Manifest] = [
         "github.com/example/reminders-module": demoReminders,
         "github.com/example/school-diary-module": demoSchool,
@@ -168,6 +230,11 @@ extension FakeData {
         "github.com/example/recipes-module": demoRecipes,
         "github.com/example/weather-module": demoWeather,
         "github.com/example/pets-module": demoPets,
+        "github.com/example/bank-module": demoBank,
+        "github.com/example/chats-module": demoChats,
+        "github.com/example/kindergarten-module": demoKindergarten,
+        "github.com/example/car-module": demoCar,
+        "github.com/example/shopping-list-module": demoShopping,
     ]
 
     static let demoReleases: [String: [(tag: String, commit: String)]] = [
@@ -177,6 +244,14 @@ extension FakeData {
         ],
         "github.com/example/photo-album-module": [("v0.9.2", commitOf("photos-0.9.2")), ("v0.9.1", commitOf("photos-0.9.1"))],
         "github.com/example/weather-module": [("v1.0.3", commitOf("weather-1.0.3")), ("v1.0.2", commitOf("weather-1.0.2"))],
+        "github.com/example/bank-module": [("v1.2.0", commitOf("bank-1.2.0")), ("v1.1.0", commitOf("bank-1.1.0"))],
+        "github.com/example/chats-module": [("v0.7.0", commitOf("chats-0.7.0")), ("v0.6.0", commitOf("chats-0.6.0"))],
+        "github.com/example/kindergarten-module": [
+            ("v1.1.0", commitOf("kindergarten-1.1.0")), ("v1.0.0", commitOf("kindergarten-1.0.0")),
+        ],
+        "github.com/example/car-module": [("v0.5.0", commitOf("car-0.5.0")), ("v0.4.0", commitOf("car-0.4.0"))],
+        "github.com/example/pets-module": [("v0.2.0", commitOf("pets-0.2.0")), ("v0.1.0", commitOf("pets-0.1.0"))],
+        "github.com/example/shopping-list-module": [("v1.0.0", commitOf("shopping-1.0.0"))],
     ]
 
     /// What an unknown repo "contains" in the demo: one read tool, one secret.
@@ -189,41 +264,178 @@ extension FakeData {
 
     // MARK: Tabs
 
+    /// Every service with a tab. Only Reminders and the diary are pinned to the bar (`FakeCatalog.pinnedByDefault`); the
+    /// others open from the Services tab.
     static let demoTabs: [String: ModuleTab] = [
         "reminders": ModuleTab(title: ["en": "Reminders"], icon: "bell"),
         "school": ModuleTab(title: ["en": "Diary"], icon: "school"),
+        "bank": ModuleTab(title: ["en": "Bank"], icon: "wallet"),
+        "chats": ModuleTab(title: ["en": "Chats"], icon: "message"),
+        "kindergarten": ModuleTab(title: ["en": "Kindergarten"], icon: "fork"),
+        "car": ModuleTab(title: ["en": "Car"], icon: "car"),
+        "pets": ModuleTab(title: ["en": "Pets"], icon: "pawprint"),
+        "weather": ModuleTab(title: ["en": "Weather"], icon: "bolt"),
+        "shopping": ModuleTab(title: ["en": "Shopping list"], icon: "cart"),
     ]
 
-    /// The reminders tab is the tasks sample (`FakeHub.demoTasks`); the diary's rows are these.
-    static func demoTabSections(_ module: String) -> [TabSection] {
+    static let demoPinned: Set<String> = ["reminders", "school"]
+
+    /// The reminders tab is the tasks sample (`FakeHub.demoTasks`); the other tabs' rows are these, at `now` where a
+    /// row names a day or a clock time.
+    static func demoTabSections(_ module: String, now: Date) -> [TabSection] {
         let delete = TabAction(id: "delete", title: "Delete", style: .destructive, confirm: "Delete this message?")
-        guard module == "school" else { return [] }
-        return [
-            TabSection(id: "today", title: "Today", rows: [
-                TabRow(id: "l1", title: "Maths", subtitle: "Room 12", detail: "8:00", emoji: "📐"),
-                TabRow(id: "l2", title: "Physics", subtitle: "Instead of History", detail: "8:55", emoji: "🔭",
-                       badge: TabBadge(text: "Changed", tone: .warning)),
-                TabRow(id: "l3", title: "English", subtitle: "Room 4", detail: "9:50", emoji: "🇬🇧"),
-            ]),
-            TabSection(id: "grades", title: "New grades", footer: "Grades from the last week.", rows: [
-                TabRow(id: "g1", title: "Maths", subtitle: "Unit test", badge: TabBadge(text: "5", tone: .success)),
-                TabRow(id: "g2", title: "Physics", subtitle: "Lab report", badge: TabBadge(text: "3", tone: .danger)),
-                TabRow(id: "g3", title: "History", subtitle: "Oral answer", badge: TabBadge(text: "4", tone: .accent)),
-            ]),
-            TabSection(id: "messages", title: "Messages", rows: [
-                TabRow(id: "m1", title: "Parent meeting", subtitle: "Class teacher", detail: "yesterday", emoji: "✉️",
-                       badge: TabBadge(text: "New", tone: .accent),
-                       actions: [TabAction(id: "read", title: "Mark as read"), delete]),
-                TabRow(id: "m2", title: "Museum trip", subtitle: "Open in the diary", detail: "Mon", emoji: "🏛️",
-                       url: "https://school.example.com/messages/42", actions: [delete]),
-            ]),
-        ]
+        let read = TabAction(id: "read", title: "Mark as read")
+        let calendar = Calendar.current
+        func format(_ pattern: String, _ date: Date) -> String {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = calendar.timeZone
+            f.dateFormat = pattern
+            return f.string(from: date)
+        }
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now) ?? now }
+        /// "Thu 10:30": the weekday `offset` days on, at a clock time.
+        func visit(_ offset: Int, _ hour: Int, _ minute: Int) -> String {
+            let d = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day(offset)) ?? now
+            return format("EEE HH:mm", d)
+        }
+        switch module {
+        case "school":
+            return [
+                TabSection(id: "today", title: "Today", rows: [
+                    TabRow(id: "l1", title: "Maths", subtitle: "Room 12", detail: "8:00", emoji: "📐"),
+                    TabRow(id: "l2", title: "Physics", subtitle: "Instead of History", detail: "8:55", emoji: "🔭",
+                           badge: TabBadge(text: "Changed", tone: .warning)),
+                    TabRow(id: "l3", title: "English", subtitle: "Room 4", detail: "9:50", emoji: "🇬🇧"),
+                ]),
+                TabSection(id: "grades", title: "New grades", footer: "Grades from the last week.", rows: [
+                    TabRow(id: "g1", title: "Maths", subtitle: "Unit test", badge: TabBadge(text: "5", tone: .success)),
+                    TabRow(id: "g2", title: "Physics", subtitle: "Lab report", badge: TabBadge(text: "3", tone: .danger)),
+                    TabRow(id: "g3", title: "History", subtitle: "Oral answer", badge: TabBadge(text: "4", tone: .accent)),
+                ]),
+                TabSection(id: "messages", title: "Messages", rows: [
+                    TabRow(id: "m1", title: "Parent meeting", subtitle: "Class teacher", detail: "yesterday", emoji: "✉️",
+                           badge: TabBadge(text: "New", tone: .accent), actions: [read, delete]),
+                    TabRow(id: "m2", title: "Museum trip", subtitle: "Open in the diary", detail: "Mon", emoji: "🏛️",
+                           url: "https://school.example.com/messages/42", actions: [delete]),
+                ]),
+            ]
+        case "bank":
+            return [
+                TabSection(id: "balance", title: "Family card", rows: [
+                    TabRow(id: "b1", title: "$1,284.50", subtitle: "Available balance", emoji: "💳"),
+                ]),
+                TabSection(id: "payments", title: "Latest payments", rows: [
+                    TabRow(id: "p1", title: "Green Market", subtitle: "Groceries", detail: "-$62.18", emoji: "🛒"),
+                    TabRow(id: "p2", title: "Starlight Cinema", subtitle: "Two tickets", detail: "-$24.00", emoji: "🎬"),
+                    TabRow(id: "p3", title: "School lunches", subtitle: "December", detail: "-$48.00", emoji: "🍎"),
+                    TabRow(id: "p4", title: "Salary", subtitle: "Incoming transfer", detail: "+$3,200.00", emoji: "💼",
+                           badge: TabBadge(text: "Received", tone: .success)),
+                ]),
+            ]
+        case "chats":
+            let new = TabBadge(text: "New", tone: .accent)
+            return [
+                TabSection(id: "new", title: "New messages", rows: [
+                    TabRow(id: "c1", title: "Grandma", subtitle: "Cake on Saturday?",
+                           detail: "12 min", emoji: "👵", badge: new, actions: [read]),
+                    TabRow(id: "c2", title: "Class 3B parents", subtitle: "Sports kit Thursday",
+                           detail: "1 h", emoji: "🎒", badge: new, actions: [read]),
+                    TabRow(id: "c3", title: "Sam", subtitle: "Need anything?",
+                           detail: "2 h", emoji: "🧔", badge: new, actions: [read]),
+                    TabRow(id: "c4", title: "Dana", subtitle: "Trip photos!", detail: "Yesterday",
+                           emoji: "📸", badge: new, actions: [read]),
+                ]),
+            ]
+        case "kindergarten":
+            return [
+                TabSection(id: "menu", title: "Today's menu", rows: [
+                    TabRow(id: "k1", title: "Breakfast", subtitle: "Oatmeal with apple and cinnamon", detail: "8:30",
+                           emoji: "🥣"),
+                    TabRow(id: "k2", title: "Lunch", subtitle: "Chicken soup and rice",
+                           detail: "11:45", emoji: "🍲"),
+                    TabRow(id: "k3", title: "Snack", subtitle: "Banana and yoghurt", detail: "14:15", emoji: "🍌"),
+                ]),
+                TabSection(id: "teacher", title: "From the teacher", rows: [
+                    TabRow(id: "n1", title: "Rain boots tomorrow", subtitle: "Park after lunch",
+                           detail: "Ms. Green", emoji: "📝", badge: TabBadge(text: "New", tone: .accent), actions: [read]),
+                ]),
+                TabSection(id: "absences", title: "Absences", rows: [
+                    TabRow(id: "a1", title: "Riley", subtitle: "Sick day, reported by Alice", detail: format("EEE", day(-1)),
+                           emoji: "🤒", badge: TabBadge(text: "Reported", tone: .success)),
+                ]),
+            ]
+        case "car":
+            let until = now.addingTimeInterval(2 * 3600 + 15 * 60)
+            return [
+                TabSection(id: "soon", title: "Coming up", rows: [
+                    TabRow(id: "v1", title: "Insurance renews in 12 days", subtitle: "Policy ends \(format("d MMM", day(12)))",
+                           detail: "12 days", emoji: "🛡️", badge: TabBadge(text: "Soon", tone: .warning)),
+                    TabRow(id: "v2", title: "Next service", subtitle: "Oil change and inspection",
+                           detail: format("d MMM", day(34)), emoji: "🔧"),
+                ]),
+                TabSection(id: "parking", title: "Parking", rows: [
+                    TabRow(id: "v3", title: "Paid until \(format("HH:mm", until))", subtitle: "Main Street garage, level 2",
+                           detail: "in 2 h", emoji: "🅿️", badge: TabBadge(text: "Active", tone: .success)),
+                ]),
+            ]
+        case "pets":
+            return [
+                TabSection(id: "max", title: "Max, dog", rows: [
+                    TabRow(id: "x1", title: "Vet visit", subtitle: "Dr. Brown's clinic", detail: visit(3, 10, 30), emoji: "🩺"),
+                    TabRow(id: "x2", title: "Rabies vaccination due", subtitle: "Due in 9 days", emoji: "💉",
+                           badge: TabBadge(text: "Due soon", tone: .warning)),
+                    TabRow(id: "x3", title: "Feeding", subtitle: "Morning and evening", detail: "7:30 / 18:00", emoji: "🍖"),
+                ]),
+                TabSection(id: "luna", title: "Luna, cat", rows: [
+                    TabRow(id: "x4", title: "Flea treatment", subtitle: "Last given 3 weeks ago", emoji: "🐾"),
+                    TabRow(id: "x5", title: "Feeding", subtitle: "Morning and evening", detail: "7:00 / 17:30", emoji: "🐟"),
+                ]),
+            ]
+        case "weather":
+            func forecast(_ id: String, _ offset: Int, _ emoji: String, _ sky: String, _ range: String) -> TabRow {
+                TabRow(id: id, title: format("EEEE", day(offset)), subtitle: sky, detail: range, emoji: emoji)
+            }
+            return [
+                TabSection(id: "today", title: "Today", rows: [
+                    TabRow(id: "w1", title: "Partly cloudy", subtitle: "Feels like 3°, light wind", detail: "5°", emoji: "⛅"),
+                ]),
+                TabSection(id: "days", title: "Next days", rows: [
+                    forecast("w2", 1, "🌧️", "Light rain", "4° / 8°"),
+                    forecast("w3", 2, "☁️", "Cloudy", "3° / 7°"),
+                    forecast("w4", 3, "☀️", "Sunny", "1° / 6°"),
+                    forecast("w5", 4, "🌨️", "Light snow", "-1° / 3°"),
+                ]),
+            ]
+        case "shopping":
+            let done = TabAction(id: "done", title: "Done")
+            return [
+                TabSection(id: "list", title: "To buy", footer: "Swipe a row to mark it done.", rows: [
+                    TabRow(id: "s1", title: "Milk", subtitle: "2 litres, added by Sam", emoji: "🥛", actions: [done]),
+                    TabRow(id: "s2", title: "Bread", subtitle: "Whole grain", emoji: "🍞", actions: [done]),
+                    TabRow(id: "s3", title: "Apples", subtitle: "1 kg", emoji: "🍎", actions: [done]),
+                    TabRow(id: "s4", title: "Dishwasher tablets", subtitle: "Added by Alice", emoji: "🧼", actions: [done]),
+                    TabRow(id: "s5", title: "Candles for Riley's party", subtitle: "Pack of 12", emoji: "🕯️",
+                           actions: [done]),
+                ]),
+            ]
+        default:
+            return []
+        }
     }
 
     static let demoNotify: [String: [NotifyKind]] = [
         "reminders": [.alert, .call],
         "school": [.alert],
         "photos": [.alert],
+        "notes": [.alert],
+        "bank": [.alert],
+        "chats": [.alert],
+        "kindergarten": [.alert],
+        "car": [.alert, .call],
+        "pets": [.alert],
+        "weather": [.alert],
+        "shopping": [.alert],
     ]
 
     static let demoTabEmpty = TabEmpty(title: "All caught up", text: "Nothing new right now.")
@@ -236,7 +448,8 @@ extension FakeCatalog {
         docActions: FakeData.docActions, forms: FakeData.forms, tabEmpty: FakeData.demoTabEmpty,
         words: Words(gone: "This is gone: reload the tab.", marked: "Marked as read", deleted: "Deleted",
                      unavailable: "This action is not in the demo."),
-        generic: { FakeData.demoGenericManifest($0) }, tabSections: { id, _ in FakeData.demoTabSections(id) })
+        pinnedByDefault: FakeData.demoPinned,
+        generic: { FakeData.demoGenericManifest($0) }, tabSections: { id, now in FakeData.demoTabSections(id, now: now) })
 }
 
 // MARK: The seed
@@ -330,9 +543,27 @@ extension FakeData {
                 .init(id: "notes", repo: "github.com/example/notebook-module", path: "", commit: commitOf("notes-0.3.0"),
                       state: .running, deployedAt: ago(10 * D), visibility: Visibility(all: false, accounts: [fam]),
                       manifest: demoNotes),
-                .init(id: "recipes", repo: "github.com/example/recipes-module", path: "",
-                      commit: commitOf("recipes-0.4.1"), state: .stopped, deployedAt: ago(15 * D),
-                      visibility: Visibility(all: false), manifest: demoRecipes),
+                .init(id: "bank", repo: "github.com/example/bank-module", path: "",
+                      commit: commitOf("bank-1.2.0"), prevCommit: commitOf("bank-1.1.0"), tag: "v1.2.0", prevTag: "v1.1.0", state: .running, deployedAt: ago(6 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoBank),
+                .init(id: "chats", repo: "github.com/example/chats-module", path: "",
+                      commit: commitOf("chats-0.7.0"), prevCommit: commitOf("chats-0.6.0"), tag: "v0.7.0", prevTag: "v0.6.0", state: .running, deployedAt: ago(4 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoChats),
+                .init(id: "kindergarten", repo: "github.com/example/kindergarten-module", path: "",
+                      commit: commitOf("kindergarten-1.1.0"), prevCommit: commitOf("kindergarten-1.0.0"), tag: "v1.1.0", prevTag: "v1.0.0", state: .running, deployedAt: ago(9 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoKindergarten),
+                .init(id: "car", repo: "github.com/example/car-module", path: "",
+                      commit: commitOf("car-0.5.0"), prevCommit: commitOf("car-0.4.0"), tag: "v0.5.0", prevTag: "v0.4.0", state: .running, deployedAt: ago(7 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoCar),
+                .init(id: "pets", repo: "github.com/example/pets-module", path: "",
+                      commit: commitOf("pets-0.2.0"), prevCommit: commitOf("pets-0.1.0"), tag: "v0.2.0", prevTag: "v0.1.0", state: .running, deployedAt: ago(11 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoPets),
+                .init(id: "weather", repo: "github.com/example/weather-module", path: "",
+                      commit: commitOf("weather-1.0.3"), prevCommit: commitOf("weather-1.0.2"), tag: "v1.0.3", prevTag: "v1.0.2", state: .running, deployedAt: ago(13 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoWeather),
+                .init(id: "shopping", repo: "github.com/example/shopping-list-module", path: "",
+                      commit: commitOf("shopping-1.0.0"), tag: "v1.0.0", state: .running, deployedAt: ago(3 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoShopping),
             ],
             switches: [
                 .init(account: fam, module: "reminders", enabled: true, set: [:], healthy: true),
@@ -340,6 +571,14 @@ extension FakeData {
                 .init(account: fam, module: "photos", enabled: true, set: ["login": true, "password": true], healthy: true,
                       access: .selected(["per_sam"])),
                 .init(account: fam, module: "notes", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "bank", enabled: true, set: ["login": true, "password": true], healthy: true),
+                .init(account: fam, module: "chats", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "kindergarten", enabled: true, set: ["login": true, "password": true],
+                      healthy: true),
+                .init(account: fam, module: "car", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "pets", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "weather", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "shopping", enabled: true, set: [:], healthy: true),
                 .init(account: hill, module: "reminders", enabled: true, set: [:], healthy: true),
                 .init(account: hill, module: "school", enabled: true, set: ["login": true, "password": true], healthy: true),
             ],
@@ -396,6 +635,11 @@ extension FakeData {
                 "github.com/example/recipes-module@main",
                 "github.com/example/weather-module@main,stable",
                 "github.com/example/pets-module@main",
+                "github.com/example/bank-module@main,stable",
+                "github.com/example/chats-module@main",
+                "github.com/example/kindergarten-module@main,stable",
+                "github.com/example/car-module@main",
+                "github.com/example/shopping-list-module@main",
             ],
             alerts: [],
             telegram: ("", ""),
@@ -444,4 +688,9 @@ extension FakeData {
         if let i = s.sessions.firstIndex(where: { $0.id == s.sessionID }) { s.sessions[i].person = viewer }
         return s
     }
+}
+
+extension FakeHub {
+    /// The icons this hub's scenario serves: the demo's own, or the web mocks'.
+    var iconTable: [String: (hash: String, png: String)] { db.scenario.usesDemoData ? FakeData.demoIcons : FakeData.icons }
 }

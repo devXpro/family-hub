@@ -487,7 +487,8 @@ extension FakeHub: PushPublicAPI {
 
     /// Whether the viewer's bar holds the module's tab.
     func isPinned(_ v: MPerson, _ module: String) -> Bool {
-        db.push.pins["\(v.id) \(module)"] ?? (conditions.tabPins == .startsOn)
+        db.push.pins["\(v.id) \(module)"]
+            ?? (conditions.tabPins == .startsOn && (catalog.pinnedByDefault?.contains(module) ?? true))
     }
 
     /// The modules the viewer sees among the family's services that declare a tab, switched on for the family.
@@ -578,6 +579,9 @@ extension FakeHub: PushPublicAPI {
         case "delete":
             sections[si].rows.remove(at: ri)
             toast = catalog.words.deleted
+        case "done":
+            sections[si].rows.remove(at: ri)
+            toast = catalog.words.done
         case "log_in":
             // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
             guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {

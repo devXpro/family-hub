@@ -1165,7 +1165,8 @@ public actor FakeHub: HubAPI {
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
         var out: [String: String] = [:]
-        for m in mods { if let icon = FakeData.icons[m.id] { out[m.id] = icon.hash } }
+        let icons = iconTable
+        for m in mods { if let icon = icons[m.id] { out[m.id] = icon.hash } }
         return out
     }
 
@@ -1173,7 +1174,7 @@ public actor FakeHub: HubAPI {
         try await gate()
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
-        guard mods.contains(where: { $0.id == id }), let icon = FakeData.icons[id], let data = Data(base64Encoded: icon.png)
+        guard mods.contains(where: { $0.id == id }), let icon = iconTable[id], let data = Data(base64Encoded: icon.png)
         else { throw fail(404, "not_found", "no such icon") }
         return data
     }
