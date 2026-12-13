@@ -296,10 +296,11 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   place of the app's screens (`RootView` on the demo's model, `DemoRoot`). The demo therefore holds none of the real
   saved hubs, sessions, keys or snapshots, and cannot reach them. Its saved hub lives in the defaults suite
   `familyhub.demo`, emptied when the demo starts and when it ends.
-- **The family** (English only, whatever the app's language): "Our Family", with Alice (the viewer: owner and
-  superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. It runs eleven services, all
-  deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a rounded square in one iOS
-  system colour, `FakeHubDemoIcons.swift`; made by a script, not by hand) and notification kinds:
+- **The family** (written in English, shown in the app's language: see **Its language**): "Our Family", with Alice
+  (the viewer: owner and superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. It runs
+  eleven services, all deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a
+  rounded square in one iOS system colour, `FakeHubDemoIcons.swift`; made by a script, not by hand) and notification
+  kinds:
   - Reminders (a tab: people chips, row pages, the "+" form, the people and pages sample; alerts and calls), School Diary
     (a tab: lessons, grades, messages, a note form, a portal-login form), Photo Album (access for selected people) and
     Notebook (a personal two-step setup: any code and any password work);
@@ -310,8 +311,16 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
     "Done" action).
 
   Only Reminders and the diary are pinned to the tab bar; the other tabs open from Services. The allowlist also holds
-  Recipes (known, not deployed: «Add a module» can install it), and School Diary has an update to install. Times are
-  relative to the clock. Names are Alice, Sam, Bella, Riley, Dana (pets Max and Luna); addresses are `example.com`.
+  Recipes and School Portal (known, not deployed: «Add a module» can install them), and School Diary has an update to
+  install. Times are relative to the clock. Names are Alice, Sam, Bella, Riley, Dana (pets Max and Luna); addresses are
+  `example.com`.
+- **Its language.** The demo's words are written in English in HubKit and go through `FakeHub.demoTranslate`, which
+  `AppModel.enterDemo()` sets before it makes the demo's hub: the table `DemoContent` (`Resources/DemoContent.xcstrings`,
+  keyed by the English text; a word without a translation stays English). The dates the demo writes into its rows
+  (weekdays, months) follow `FakeHub.demoLocale`, the app's language. Unset (the tests), both leave the English as it
+  is. A language is added by filling its translations in `DemoContent.xcstrings` (keep each `%@` and the names);
+  `LocalizationTests.pendingTables` lets the table lack languages until all 13 are in. Names, devices, "Family Hub",
+  example addresses and commits are never translated.
 - **Nothing leaves the device.** No network, no push or device registration with a real service, no Keychain key, no App
   Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
   Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
@@ -749,6 +758,9 @@ zh-Hant.
   round (`scripts/l10n/`). All 14 are required to be complete: a new string needs all of them before it passes.
 - `Resources/Watch.xcstrings` holds the watch app's words; it is compiled into the watch app only, and checked with
   the app's tables.
+- `Resources/DemoContent.xcstrings` holds the demo family's words, keyed by their English (see [The demo](#the-demo)).
+  It is English only until it is translated, so `LocalizationTests.pendingTables` lets it lack languages for now;
+  `scripts/l10n/` covers it like any other table.
 - `LocalizationTests` fails on a missing (where required), unfinished or stale translation, on plural forms that do
   not match a language's CLDR categories, and on placeholders that differ from the source.
 - To add a string: write it where it is shown (`Text("…", comment: "…")`, `String(localized: "…", comment: "…")`),

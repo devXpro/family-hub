@@ -1,0 +1,2814 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "$1,284.50" : {
+      "comment" : "Bank: the card's balance (a large row title). Up to about 14 characters. An amount of money: write it the way your language and market write money; you may change the currency. Keep the five Bank amounts in step.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$1,284.50"
+          }
+        }
+      }
+    },
+    "+$3,200.00" : {
+      "comment" : "Bank: an incoming payment's amount. Up to about 12 characters. An amount of money, received: see \"$1,284.50\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+$3,200.00"
+          }
+        }
+      }
+    },
+    "-$24.00" : {
+      "comment" : "Bank: a payment's amount. Up to about 12 characters. An amount of money, spent: see \"$1,284.50\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "-$24.00"
+          }
+        }
+      }
+    },
+    "-$48.00" : {
+      "comment" : "Bank: a payment's amount. Up to about 12 characters. An amount of money, spent: see \"$1,284.50\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "-$48.00"
+          }
+        }
+      }
+    },
+    "-$62.18" : {
+      "comment" : "Bank: a payment's amount. Up to about 12 characters. An amount of money, spent: see \"$1,284.50\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "-$62.18"
+          }
+        }
+      }
+    },
+    "1 h" : {
+      "comment" : "Chats: when the last message came (an hour ago). Up to about 6 characters. Short, as a messenger writes it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 h"
+          }
+        }
+      }
+    },
+    "1 kg" : {
+      "comment" : "Shopping list: under Apples. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 kg"
+          }
+        }
+      }
+    },
+    "12 days" : {
+      "comment" : "Car: how long until the insurance renews. Up to about 8 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 days"
+          }
+        }
+      }
+    },
+    "12 min" : {
+      "comment" : "Chats: when the last message came (12 minutes ago). Up to about 8 characters. Short, as a messenger writes it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 min"
+          }
+        }
+      }
+    },
+    "2 h" : {
+      "comment" : "Chats: when the last message came (two hours ago). Up to about 6 characters. Short, as a messenger writes it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 h"
+          }
+        }
+      }
+    },
+    "2 litres, added by Sam" : {
+      "comment" : "Shopping list: under Milk. Up to about 28 characters. Keep the names as they are (they match the family list).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 litres, added by Sam"
+          }
+        }
+      }
+    },
+    "A note for the family, with a reminder if you like." : {
+      "comment" : "Diary → Add a note: the form's description. Up to about 70 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note for the family, with a reminder if you like."
+          }
+        }
+      }
+    },
+    "Absences" : {
+      "comment" : "Kindergarten: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absences"
+          }
+        }
+      }
+    },
+    "Active" : {
+      "comment" : "Car: the badge of the paid parking. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active"
+          }
+        }
+      }
+    },
+    "Add" : {
+      "comment" : "Diary → Add a note: the form's button. Up to about 12 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        }
+      }
+    },
+    "Add a note" : {
+      "comment" : "Diary: a header button (opens the New note form). Up to about 14 characters. Sits next to \"Portal login\" in one capsule.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a note"
+          }
+        }
+      }
+    },
+    "Added" : {
+      "comment" : "Reminders: the toast after a new reminder. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added"
+          }
+        }
+      }
+    },
+    "Added by Alice" : {
+      "comment" : "Shopping list: under Dishwasher tablets. Up to about 24 characters. Keep the names as they are (they match the family list).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added by Alice"
+          }
+        }
+      }
+    },
+    "All caught up" : {
+      "comment" : "Any module tab: the title of its empty state (no rows left). Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All caught up"
+          }
+        }
+      }
+    },
+    "Apples" : {
+      "comment" : "Shopping list: an item. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples"
+          }
+        }
+      }
+    },
+    "Available balance" : {
+      "comment" : "Bank: under the balance. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available balance"
+          }
+        }
+      }
+    },
+    "Banana and yoghurt" : {
+      "comment" : "Kindergarten: what the snack is. Up to about 34 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Banana and yoghurt"
+          }
+        }
+      }
+    },
+    "Bank" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bank"
+          }
+        }
+      }
+    },
+    "Bank login" : {
+      "comment" : "Bank → Set up: a field's label. Up to about 18 characters. Pairs with \"Bank password\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bank login"
+          }
+        }
+      }
+    },
+    "Bank password" : {
+      "comment" : "Bank → Set up: a field's label. Up to about 18 characters. Pairs with \"Bank login\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bank password"
+          }
+        }
+      }
+    },
+    "Book the tickets for the school trip" : {
+      "comment" : "Reminders: a reminder's title. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Book the tickets for the school trip"
+          }
+        }
+      }
+    },
+    "Bread" : {
+      "comment" : "Shopping list: an item. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bread"
+          }
+        }
+      }
+    },
+    "Breakfast" : {
+      "comment" : "Kindergarten: a meal of today's menu. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Breakfast"
+          }
+        }
+      }
+    },
+    "Cake on Saturday?" : {
+      "comment" : "Chats: Grandma's last message. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cake on Saturday?"
+          }
+        }
+      }
+    },
+    "Call" : {
+      "comment" : "Reminders → + or Edit: an option of How to remind (the phone rings). Up to about 12 characters. Same idea as the badge \"call\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call"
+          }
+        }
+      }
+    },
+    "Candles for Riley's party" : {
+      "comment" : "Shopping list: an item. Up to about 30 characters. Keep the names as they are (they match the family list). Riley is a child of the family.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Candles for Riley's party"
+          }
+        }
+      }
+    },
+    "Car" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Car"
+          }
+        }
+      }
+    },
+    "Changed" : {
+      "comment" : "Diary: the badge of a lesson that was changed. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed"
+          }
+        }
+      }
+    },
+    "Chats" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats"
+          }
+        }
+      }
+    },
+    "Check Bella's homework" : {
+      "comment" : "Reminders: a reminder's title (the list and its page's large title). Up to about 36 characters. Keep the names as they are (they match the family list). Bella is the family's daughter.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Bella's homework"
+          }
+        }
+      }
+    },
+    "Chicken soup and rice" : {
+      "comment" : "Kindergarten: what lunch is. Up to about 34 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chicken soup and rice"
+          }
+        }
+      }
+    },
+    "Chocolate, for twelve guests." : {
+      "comment" : "Reminders → a reminder's page: its text. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chocolate, for twelve guests."
+          }
+        }
+      }
+    },
+    "Class 3B parents" : {
+      "comment" : "Chats: a group chat's name (the parents of class 3B). Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Class 3B parents"
+          }
+        }
+      }
+    },
+    "Class teacher" : {
+      "comment" : "Diary: who sent the message. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Class teacher"
+          }
+        }
+      }
+    },
+    "Cloudy" : {
+      "comment" : "Weather: a day's sky (the next days). Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudy"
+          }
+        }
+      }
+    },
+    "Code from the email" : {
+      "comment" : "Notebook → Connect: the second step's field label. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code from the email"
+          }
+        }
+      }
+    },
+    "Coming up" : {
+      "comment" : "Car: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coming up"
+          }
+        }
+      }
+    },
+    "December" : {
+      "comment" : "Bank: the month the school lunches were for. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "December"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "comment" : "Diary, Reminders: a row's swipe action (a message, a reminder, a note). Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        }
+      }
+    },
+    "Delete task" : {
+      "comment" : "Reminders → a reminder's page: the red button. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete task"
+          }
+        }
+      }
+    },
+    "Delete the note?" : {
+      "comment" : "Diary: the question before a note is deleted. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the note?"
+          }
+        }
+      }
+    },
+    "Delete this message?" : {
+      "comment" : "Diary: the question before a message is deleted. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this message?"
+          }
+        }
+      }
+    },
+    "Delete this task?" : {
+      "comment" : "Reminders: the question before a reminder is deleted. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this task?"
+          }
+        }
+      }
+    },
+    "Deleted" : {
+      "comment" : "Diary, Reminders: the toast after a delete. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted"
+          }
+        }
+      }
+    },
+    "Diary" : {
+      "comment" : "Tab bar: the School Diary's tab; the Diary screen's large title. Up to about 11 characters. The short name of \"School Diary\": one word, it sits in the tab bar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diary"
+          }
+        }
+      }
+    },
+    "Diary login" : {
+      "comment" : "School Diary → Set up: a field's label. Up to about 18 characters. The user name for the school's portal. Pairs with \"Diary password\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diary login"
+          }
+        }
+      }
+    },
+    "Diary password" : {
+      "comment" : "School Diary → Set up: a field's label. Up to about 18 characters. Pairs with \"Diary login\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diary password"
+          }
+        }
+      }
+    },
+    "Dishwasher tablets" : {
+      "comment" : "Shopping list: an item. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dishwasher tablets"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "comment" : "Reminders: the reminder's main button and swipe action; Shopping list: the swipe action; the toast after both. Up to about 10 characters. Marks a task done or an item bought, and confirms it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Dr. Brown's clinic" : {
+      "comment" : "Pets: where the vet visit is. Up to about 26 characters. Keep the surname Brown; adapt the title (Dr.).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dr. Brown's clinic"
+          }
+        }
+      }
+    },
+    "Due in 9 days" : {
+      "comment" : "Pets: when the vaccination is due. Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due in 9 days"
+          }
+        }
+      }
+    },
+    "Due soon" : {
+      "comment" : "Pets: the badge of the vaccination row. Up to about 12 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due soon"
+          }
+        }
+      }
+    },
+    "Edit" : {
+      "comment" : "Reminders → a reminder's page: the top bar button; Diary: a note's action. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        }
+      }
+    },
+    "Email" : {
+      "comment" : "Notebook → Connect: the first step's field label. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email"
+          }
+        }
+      }
+    },
+    "Emoji" : {
+      "comment" : "Reminders → + or Edit: a field's label. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji"
+          }
+        }
+      }
+    },
+    "English" : {
+      "comment" : "Diary: a lesson in today's timetable (the school subject). Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        }
+      }
+    },
+    "Enter the login." : {
+      "comment" : "Diary → Portal login: the error under the login field. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the login."
+          }
+        }
+      }
+    },
+    "Enter the password." : {
+      "comment" : "Diary → Portal login: the error under the password field. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the password."
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "comment" : "Reminders → + or Edit: an option of Repeat. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every day"
+          }
+        }
+      }
+    },
+    "Every month" : {
+      "comment" : "Reminders → + or Edit: an option of Repeat. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month"
+          }
+        }
+      }
+    },
+    "Every week" : {
+      "comment" : "Reminders → + or Edit: an option of Repeat. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every week"
+          }
+        }
+      }
+    },
+    "Family albums and the latest photos." : {
+      "comment" : "Services list and the service's page: the Photo Album's description. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family albums and the latest photos."
+          }
+        }
+      }
+    },
+    "Family card" : {
+      "comment" : "Bank: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family card"
+          }
+        }
+      }
+    },
+    "Family reminders that can ring your phone: one list for everyone, one tap to mark a task done." : {
+      "comment" : "Services list (one line, cut off) and the service's page: the Reminders service's description. Up to about 110 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family reminders that can ring your phone: one list for everyone, one tap to mark a task done."
+          }
+        }
+      }
+    },
+    "Feeding" : {
+      "comment" : "Pets: a row's title (both pets). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feeding"
+          }
+        }
+      }
+    },
+    "Feels like 3°, light wind" : {
+      "comment" : "Weather: under today's sky. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feels like 3°, light wind"
+          }
+        }
+      }
+    },
+    "Flea treatment" : {
+      "comment" : "Pets: a row's title. Up to about 28 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flea treatment"
+          }
+        }
+      }
+    },
+    "For whom" : {
+      "comment" : "Reminders → a reminder's page: the people card's title; the form's people field. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For whom"
+          }
+        }
+      }
+    },
+    "From the teacher" : {
+      "comment" : "Kindergarten: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the teacher"
+          }
+        }
+      }
+    },
+    "Grades from the last week." : {
+      "comment" : "Diary: the note under New grades. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grades from the last week."
+          }
+        }
+      }
+    },
+    "Grades, homework and messages to teachers, from the parents' portal of your child's school." : {
+      "comment" : "Admin → Install a module: the School Portal's description, centred under its name. Up to about 110 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grades, homework and messages to teachers, from the parents' portal of your child's school."
+          }
+        }
+      }
+    },
+    "Grades, the timetable and messages from teachers, read from the school's portal." : {
+      "comment" : "Services list (one line, cut off) and the service's page: the School Diary's description. Up to about 100 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grades, the timetable and messages from teachers, read from the school's portal."
+          }
+        }
+      }
+    },
+    "Grandma" : {
+      "comment" : "Chats: a chat's name (the children's grandmother). Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandma"
+          }
+        }
+      }
+    },
+    "Green Market" : {
+      "comment" : "Bank: a payment's shop. Up to about 22 characters. A made-up grocery shop's name: keep or adapt.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Green Market"
+          }
+        }
+      }
+    },
+    "Groceries" : {
+      "comment" : "Bank: what the payment was for. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groceries"
+          }
+        }
+      }
+    },
+    "Hilltop Family" : {
+      "comment" : "Admin → Families and a module's visibility list: another family on the hub. Up to about 22 characters. A made-up family name, like \"Our Family\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hilltop Family"
+          }
+        }
+      }
+    },
+    "History" : {
+      "comment" : "Diary: a subject in New grades. Up to about 18 characters. Same name as in \"Instead of History\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        }
+      }
+    },
+    "How to remind" : {
+      "comment" : "Reminders → + or Edit: a field's label (call or list only). Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to remind"
+          }
+        }
+      }
+    },
+    "Incoming transfer" : {
+      "comment" : "Bank: what the salary row is. Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incoming transfer"
+          }
+        }
+      }
+    },
+    "Instead of History" : {
+      "comment" : "Diary: today's physics lesson replaces history. Up to about 26 characters. Use the same subject name as \"History\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instead of History"
+          }
+        }
+      }
+    },
+    "Insurance renews in 12 days" : {
+      "comment" : "Car: a row's title. Up to about 30 characters. In step with \"12 days\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insurance renews in 12 days"
+          }
+        }
+      }
+    },
+    "Insurance, services and parking for the family car." : {
+      "comment" : "Services list and the service's page: the Car service's description. Up to about 70 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insurance, services and parking for the family car."
+          }
+        }
+      }
+    },
+    "Kindergarten" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kindergarten"
+          }
+        }
+      }
+    },
+    "Lab report" : {
+      "comment" : "Diary: the kind of a grade. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lab report"
+          }
+        }
+      }
+    },
+    "Last given 3 weeks ago" : {
+      "comment" : "Pets: when the flea treatment was given. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last given 3 weeks ago"
+          }
+        }
+      }
+    },
+    "Later" : {
+      "comment" : "Reminders: the section of the reminders after today. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        }
+      }
+    },
+    "Latest payments" : {
+      "comment" : "Bank: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest payments"
+          }
+        }
+      }
+    },
+    "Light rain" : {
+      "comment" : "Weather: a day's sky (the next days). Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light rain"
+          }
+        }
+      }
+    },
+    "Light snow" : {
+      "comment" : "Weather: a day's sky (the next days). Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light snow"
+          }
+        }
+      }
+    },
+    "List only" : {
+      "comment" : "Reminders → + or Edit: an option of How to remind (no ringing, only on the list). Up to about 12 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List only"
+          }
+        }
+      }
+    },
+    "Login" : {
+      "comment" : "Diary → Portal login: a field's label (the user name). Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login"
+          }
+        }
+      }
+    },
+    "Login saved" : {
+      "comment" : "Diary → Portal login: the toast after saving. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login saved"
+          }
+        }
+      }
+    },
+    "Luna, cat" : {
+      "comment" : "Pets: a section's title: the cat and what it is. Up to about 24 characters. Keep the name Luna.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luna, cat"
+          }
+        }
+      }
+    },
+    "Lunch" : {
+      "comment" : "Kindergarten: a meal of today's menu. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunch"
+          }
+        }
+      }
+    },
+    "Main Street garage, level 2" : {
+      "comment" : "Car: where the car is parked. Up to about 30 characters. A made-up car park: adapt the street name if you like.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main Street garage, level 2"
+          }
+        }
+      }
+    },
+    "Mark as read" : {
+      "comment" : "Diary, Chats, Kindergarten: a row's swipe action. Up to about 14 characters. Pairs with the toast \"Marked as read\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as read"
+          }
+        }
+      }
+    },
+    "Marked as read" : {
+      "comment" : "Diary, Chats, Kindergarten: the toast after \"Mark as read\". Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marked as read"
+          }
+        }
+      }
+    },
+    "Maths" : {
+      "comment" : "Diary: a lesson in today's timetable and a subject in New grades. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maths"
+          }
+        }
+      }
+    },
+    "Max, dog" : {
+      "comment" : "Pets: a section's title: the dog and what it is. Up to about 24 characters. Keep the name Max.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, dog"
+          }
+        }
+      }
+    },
+    "Meal ideas and weekly menus from the family's favourite recipes." : {
+      "comment" : "Admin → Install a module: the Recipes module's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meal ideas and weekly menus from the family's favourite recipes."
+          }
+        }
+      }
+    },
+    "Messages" : {
+      "comment" : "Diary: a section's title (messages from the school). Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages"
+          }
+        }
+      }
+    },
+    "Milk" : {
+      "comment" : "Shopping list: an item. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Milk"
+          }
+        }
+      }
+    },
+    "Mon" : {
+      "comment" : "Diary: when a message came (a weekday, short). Up to about 6 characters. Monday, written short as on a calendar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon"
+          }
+        }
+      }
+    },
+    "Morning and evening" : {
+      "comment" : "Pets: when a pet is fed (both pets). Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morning and evening"
+          }
+        }
+      }
+    },
+    "Ms. Green" : {
+      "comment" : "Kindergarten: who wrote the note (the teacher). Up to about 14 characters. Keep the surname Green; adapt the title (Ms.) to your language.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ms. Green"
+          }
+        }
+      }
+    },
+    "Museum trip" : {
+      "comment" : "Diary: a message's title. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Museum trip"
+          }
+        }
+      }
+    },
+    "Need anything?" : {
+      "comment" : "Chats: Sam's last message. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Need anything?"
+          }
+        }
+      }
+    },
+    "New" : {
+      "comment" : "Diary, Chats, Kindergarten: the badge of an unread row. Up to about 8 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New"
+          }
+        }
+      }
+    },
+    "New grades" : {
+      "comment" : "Diary: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New grades"
+          }
+        }
+      }
+    },
+    "New messages" : {
+      "comment" : "Chats: the section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New messages"
+          }
+        }
+      }
+    },
+    "New messages from family and group chats, and replies you approve." : {
+      "comment" : "Services list and the service's page: the Chats service's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New messages from family and group chats, and replies you approve."
+          }
+        }
+      }
+    },
+    "New note" : {
+      "comment" : "Diary → Add a note: the form's title. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New note"
+          }
+        }
+      }
+    },
+    "New task" : {
+      "comment" : "Reminders: the + button's spoken label (VoiceOver). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New task"
+          }
+        }
+      }
+    },
+    "Next" : {
+      "comment" : "Reminders → a reminder's page: when it rings next (a row's label). Up to about 14 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        }
+      }
+    },
+    "Next days" : {
+      "comment" : "Weather: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next days"
+          }
+        }
+      }
+    },
+    "Next service" : {
+      "comment" : "Car: a row's title (the car's next service at the garage). Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next service"
+          }
+        }
+      }
+    },
+    "No" : {
+      "comment" : "Reminders → a reminder's page: the Repeat value of a reminder that does not repeat; the form's Repeat option. Up to about 14 characters. The answer to \"Repeat\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "comment" : "Diary → Add a note: a field's label. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
+    "Note added" : {
+      "comment" : "Diary: the toast after a new note. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note added"
+          }
+        }
+      }
+    },
+    "Note saved" : {
+      "comment" : "Diary: the toast after a note's edit. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note saved"
+          }
+        }
+      }
+    },
+    "Notebook" : {
+      "comment" : "Services list, the service's page, Notifications and calls, Admin → modules: the service's name. Up to about 18 characters. A personal service: everyone has their own notebook.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notebook"
+          }
+        }
+      }
+    },
+    "Notes" : {
+      "comment" : "Diary: the section of the notes the person added. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        }
+      }
+    },
+    "Nothing new right now." : {
+      "comment" : "Any module tab: the text of its empty state. Up to about 50 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing new right now."
+          }
+        }
+      }
+    },
+    "Oatmeal with apple and cinnamon" : {
+      "comment" : "Kindergarten: what breakfast is. Up to about 34 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oatmeal with apple and cinnamon"
+          }
+        }
+      }
+    },
+    "Oil change and inspection" : {
+      "comment" : "Car: what the next service is. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oil change and inspection"
+          }
+        }
+      }
+    },
+    "One shopping list for the whole family: add, tick off, done." : {
+      "comment" : "Services list and the service's page: the Shopping list's description. Up to about 80 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One shopping list for the whole family: add, tick off, done."
+          }
+        }
+      }
+    },
+    "Only the diary service can read the password." : {
+      "comment" : "Diary → Portal login: the notice above the form's button. Up to about 70 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the diary service can read the password."
+          }
+        }
+      }
+    },
+    "Open in the diary" : {
+      "comment" : "Diary: a message's line, opens the school's site. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in the diary"
+          }
+        }
+      }
+    },
+    "Oral answer" : {
+      "comment" : "Diary: the kind of a grade (answering out loud in class). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oral answer"
+          }
+        }
+      }
+    },
+    "Order the cake for Riley's party" : {
+      "comment" : "Reminders: a reminder's title. Up to about 40 characters. Keep the names as they are (they match the family list).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Order the cake for Riley's party"
+          }
+        }
+      }
+    },
+    "Our Family" : {
+      "comment" : "Family tab: the family's name (large title), the hub switcher, Admin → Families. Up to about 20 characters. The demo family's own name. Keep it in step with \"Hilltop Family\" and \"Riverside Family\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Our Family"
+          }
+        }
+      }
+    },
+    "Pack of 12" : {
+      "comment" : "Shopping list: under the candles. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pack of 12"
+          }
+        }
+      }
+    },
+    "Paid until %@" : {
+      "comment" : "Car: the parking row's title; %@ is a time, like \"14:30\". Up to about 26 characters. Keep %@: the app writes the time there.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paid until %@"
+          }
+        }
+      }
+    },
+    "Parent meeting" : {
+      "comment" : "Diary: a message's title. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parent meeting"
+          }
+        }
+      }
+    },
+    "Park after lunch" : {
+      "comment" : "Kindergarten: the rest of the teacher's note. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Park after lunch"
+          }
+        }
+      }
+    },
+    "Parking" : {
+      "comment" : "Car: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parking"
+          }
+        }
+      }
+    },
+    "Partly cloudy" : {
+      "comment" : "Weather: today's sky (a row's title). Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partly cloudy"
+          }
+        }
+      }
+    },
+    "Password" : {
+      "comment" : "Notebook → Connect: the second step's field label; Diary → Portal login form: a field's label. Up to about 16 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password"
+          }
+        }
+      }
+    },
+    "Pause" : {
+      "comment" : "Reminders → a reminder's page: a button (one of three in a row). Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "comment" : "Reminders: the toast after \"Pause\". Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        }
+      }
+    },
+    "Pets" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pets"
+          }
+        }
+      }
+    },
+    "Photo Album" : {
+      "comment" : "Services list, the service's page, Notifications and calls, Admin → modules: the service's name. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo Album"
+          }
+        }
+      }
+    },
+    "Photo service login" : {
+      "comment" : "Photo Album → Set up: a field's label. Up to about 22 characters. Pairs with \"Photo service password\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo service login"
+          }
+        }
+      }
+    },
+    "Photo service password" : {
+      "comment" : "Photo Album → Set up: a field's label. Up to about 22 characters. Pairs with \"Photo service login\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo service password"
+          }
+        }
+      }
+    },
+    "Physics" : {
+      "comment" : "Diary: a lesson in today's timetable and a subject in New grades. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Physics"
+          }
+        }
+      }
+    },
+    "Pick a time in the future." : {
+      "comment" : "Diary → Add a note: the error under a past reminder time. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a time in the future."
+          }
+        }
+      }
+    },
+    "Pick at least one person." : {
+      "comment" : "Reminders → + or Edit: the error under the people field. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick at least one person."
+          }
+        }
+      }
+    },
+    "Policy ends %@" : {
+      "comment" : "Car: under the insurance row; %@ is a short date, like \"26 Dec\". Up to about 26 characters. Keep %@: the app writes the date there.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Policy ends %@"
+          }
+        }
+      }
+    },
+    "Portal address" : {
+      "comment" : "Diary → Portal login: a field's label (the portal's web address). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portal address"
+          }
+        }
+      }
+    },
+    "Portal login" : {
+      "comment" : "School Portal and Kindergarten setup: a field's label (also on Admin → Install a module, \"Setup for families\"); Diary tab: the header button and the title of its form. Up to about 14 characters. One key for two uses: a field for the portal's user name, and the Diary's button that opens the portal sign-in form. Pick a wording that fits both. Pairs with \"Portal password\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portal login"
+          }
+        }
+      }
+    },
+    "Portal password" : {
+      "comment" : "School Portal and Kindergarten setup: a field's label (also on Admin → Install a module, \"Setup for families\"). Up to about 16 characters. Pairs with \"Portal login\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portal password"
+          }
+        }
+      }
+    },
+    "Private notes: everyone in the family has a notebook of their own." : {
+      "comment" : "Services list and the service's page: the Notebook's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private notes: everyone in the family has a notebook of their own."
+          }
+        }
+      }
+    },
+    "Rabies vaccination due" : {
+      "comment" : "Pets: a row's title. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rabies vaccination due"
+          }
+        }
+      }
+    },
+    "Rain boots tomorrow" : {
+      "comment" : "Kindergarten: the teacher's note (bring rain boots tomorrow). Up to about 28 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rain boots tomorrow"
+          }
+        }
+      }
+    },
+    "Received" : {
+      "comment" : "Bank: the badge of the incoming payment. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Received"
+          }
+        }
+      }
+    },
+    "Recipes" : {
+      "comment" : "Admin → Install a module (deploy:github.com/example/recipes-module@main): the module's name and its Install button. Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recipes"
+          }
+        }
+      }
+    },
+    "Remind at" : {
+      "comment" : "Diary → Add a note: a field's label (a date and time). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remind at"
+          }
+        }
+      }
+    },
+    "Reminders" : {
+      "comment" : "Services list and the service's page: the service's name; also the tab bar, Notifications and calls, Admin → modules. Up to about 11 characters. One word: it is also the first tab of the bar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminders"
+          }
+        }
+      }
+    },
+    "Repeat" : {
+      "comment" : "Reminders → a reminder's page: a row's label; the form's repeat field. Up to about 14 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat"
+          }
+        }
+      }
+    },
+    "Reported" : {
+      "comment" : "Kindergarten: the badge of a reported absence. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reported"
+          }
+        }
+      }
+    },
+    "Resume" : {
+      "comment" : "Reminders → a reminder's page: a button (one of three in a row), on a paused reminder. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        }
+      }
+    },
+    "Resumed" : {
+      "comment" : "Reminders: the toast after \"Resume\". Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumed"
+          }
+        }
+      }
+    },
+    "Riverside Family" : {
+      "comment" : "Admin → Families and a module's visibility list: another family on the hub. Up to about 22 characters. A made-up family name, like \"Our Family\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riverside Family"
+          }
+        }
+      }
+    },
+    "Room 12" : {
+      "comment" : "Diary: where today's maths lesson is. Up to about 16 characters. A classroom number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Room 12"
+          }
+        }
+      }
+    },
+    "Room 4" : {
+      "comment" : "Diary: where today's English lesson is. Up to about 16 characters. A classroom number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Room 4"
+          }
+        }
+      }
+    },
+    "Salary" : {
+      "comment" : "Bank: an incoming payment's title. Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salary"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "comment" : "Reminders → + or Edit: the form's button. Up to about 12 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "comment" : "Reminders: the toast after an edit. Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
+          }
+        }
+      }
+    },
+    "School Diary" : {
+      "comment" : "Services list, the service's page, Notifications and calls, Admin → modules: the service's name. Up to about 18 characters. The diary of the school. Its tab is called \"Diary\": keep the two consistent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "School Diary"
+          }
+        }
+      }
+    },
+    "School Portal" : {
+      "comment" : "Admin → Install a module (deploy:github.com/example/school-portal-module@main): the module's name and the button \"Install “School Portal”\". Up to about 18 characters. A module an AI built from the parents' portal of a child's school. Not the \"School Diary\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "School Portal"
+          }
+        }
+      }
+    },
+    "School lunches" : {
+      "comment" : "Bank: a payment's title. Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "School lunches"
+          }
+        }
+      }
+    },
+    "See whether Bella finished her maths homework and packed her bag for tomorrow. If not, sit down together for 20 minutes." : {
+      "comment" : "Reminders → a reminder's page: its text. Up to about 150 characters. Keep the names as they are (they match the family list).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See whether Bella finished her maths homework and packed her bag for tomorrow. If not, sit down together for 20 minutes."
+          }
+        }
+      }
+    },
+    "Shopping list" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shopping list"
+          }
+        }
+      }
+    },
+    "Sick day, reported by Alice" : {
+      "comment" : "Kindergarten: Riley's absence, reported by Alice. Up to about 30 characters. Keep the names as they are (they match the family list).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sick day, reported by Alice"
+          }
+        }
+      }
+    },
+    "Snack" : {
+      "comment" : "Kindergarten: a meal of today's menu (the afternoon snack). Up to about 18 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snack"
+          }
+        }
+      }
+    },
+    "Snooze" : {
+      "comment" : "Reminders → a reminder's page: a button (one of three in a row). Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snooze"
+          }
+        }
+      }
+    },
+    "Snoozed" : {
+      "comment" : "Reminders: the toast after \"Snooze\". Up to about 30 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snoozed"
+          }
+        }
+      }
+    },
+    "Someone in the list is not in the family." : {
+      "comment" : "Reminders → + or Edit: the error under the people field. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone in the list is not in the family."
+          }
+        }
+      }
+    },
+    "Soon" : {
+      "comment" : "Car: the badge of the insurance row. Up to about 10 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soon"
+          }
+        }
+      }
+    },
+    "Sports kit Thursday" : {
+      "comment" : "Chats: the group's last message (bring the sports kit on Thursday). Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sports kit Thursday"
+          }
+        }
+      }
+    },
+    "Starlight Cinema" : {
+      "comment" : "Bank: a payment's place. Up to about 22 characters. A made-up cinema's name: keep or adapt.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starlight Cinema"
+          }
+        }
+      }
+    },
+    "Status" : {
+      "comment" : "Reminders → a reminder's page: a row's label. Up to about 14 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        }
+      }
+    },
+    "Sunny" : {
+      "comment" : "Weather: a day's sky (the next days). Up to about 22 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunny"
+          }
+        }
+      }
+    },
+    "Swipe a row to mark it done." : {
+      "comment" : "Shopping list: the note under the list. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe a row to mark it done."
+          }
+        }
+      }
+    },
+    "Take out the trash" : {
+      "comment" : "Reminders: a reminder's title. Up to about 36 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take out the trash"
+          }
+        }
+      }
+    },
+    "Task" : {
+      "comment" : "Reminders → + or Edit: the form's title. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task"
+          }
+        }
+      }
+    },
+    "Text" : {
+      "comment" : "Reminders → a reminder's page: the text card's title; the form's text field. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        }
+      }
+    },
+    "That code didn't work. Type another one." : {
+      "comment" : "Notebook → Connect: the error under the code field. Up to about 70 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That code didn't work. Type another one."
+          }
+        }
+      }
+    },
+    "That is not a web address." : {
+      "comment" : "Diary → Portal login: the error under the address field. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is not a web address."
+          }
+        }
+      }
+    },
+    "The diary signs in to the school portal with it." : {
+      "comment" : "Diary → Portal login: the form's description. Up to about 70 characters. \"The diary\" is the School Diary service.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The diary signs in to the school portal with it."
+          }
+        }
+      }
+    },
+    "The family card's balance and the latest payments, read from the bank." : {
+      "comment" : "Services list and the service's page: the Bank service's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The family card's balance and the latest payments, read from the bank."
+          }
+        }
+      }
+    },
+    "The forecast for the family's city, with a short morning summary." : {
+      "comment" : "Services list and the service's page: the Weather service's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The forecast for the family's city, with a short morning summary."
+          }
+        }
+      }
+    },
+    "The form expired. Send it again." : {
+      "comment" : "Diary → Portal login: the error after an expired form. Up to about 50 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The form expired. Send it again."
+          }
+        }
+      }
+    },
+    "The menu, notes from the teacher, fees and absences, read from the kindergarten's portal." : {
+      "comment" : "Services list and the service's page: the Kindergarten service's description. Up to about 100 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The menu, notes from the teacher, fees and absences, read from the kindergarten's portal."
+          }
+        }
+      }
+    },
+    "The notebook emails a sign-in code to this address. In the demo, no email is sent." : {
+      "comment" : "Notebook → Connect: the note above the first step's field. Up to about 120 characters. \"The notebook\" is the Notebook service.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The notebook emails a sign-in code to this address. In the demo, no email is sent."
+          }
+        }
+      }
+    },
+    "This action is not in the demo." : {
+      "comment" : "Any module tab: the error toast of an action the demo does not do. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This action is not in the demo."
+          }
+        }
+      }
+    },
+    "This form is not in the demo." : {
+      "comment" : "Diary: the error of a form the demo does not have. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This form is not in the demo."
+          }
+        }
+      }
+    },
+    "This is gone: reload the tab." : {
+      "comment" : "Any module tab: the error toast when a row is already gone. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is gone: reload the tab."
+          }
+        }
+      }
+    },
+    "This is no longer there: reload the tab." : {
+      "comment" : "Diary: the error when a button's form is gone. Up to about 50 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is no longer there: reload the tab."
+          }
+        }
+      }
+    },
+    "This note is gone." : {
+      "comment" : "Diary: the error when a note is already gone. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This note is gone."
+          }
+        }
+      }
+    },
+    "This task is gone." : {
+      "comment" : "Reminders: the error when a reminder is already gone. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task is gone."
+          }
+        }
+      }
+    },
+    "This task is gone: reload the tab." : {
+      "comment" : "Reminders: the error toast when a reminder is already gone. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task is gone: reload the tab."
+          }
+        }
+      }
+    },
+    "Title" : {
+      "comment" : "Reminders → + or Edit: a field's label. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title"
+          }
+        }
+      }
+    },
+    "To buy" : {
+      "comment" : "Shopping list: the section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To buy"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Diary, Reminders, Weather: a section's title. Up to about 20 characters. The same \"today\" on the three screens.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        }
+      }
+    },
+    "Today's menu" : {
+      "comment" : "Kindergarten: a section's title. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today's menu"
+          }
+        }
+      }
+    },
+    "Trip photos!" : {
+      "comment" : "Chats: Dana's last message. Up to about 26 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trip photos!"
+          }
+        }
+      }
+    },
+    "Two adults and one child. The sale ends on Friday." : {
+      "comment" : "Reminders → a reminder's page: its text. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two adults and one child. The sale ends on Friday."
+          }
+        }
+      }
+    },
+    "Two tickets" : {
+      "comment" : "Bank: what the payment was for. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two tickets"
+          }
+        }
+      }
+    },
+    "Type a password with the code." : {
+      "comment" : "Notebook → Connect: the error under the password field. Up to about 60 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type a password with the code."
+          }
+        }
+      }
+    },
+    "Type any code and any password: this is a demo, nothing is checked." : {
+      "comment" : "Notebook → Connect: the note above the second step's fields. Up to about 110 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type any code and any password: this is a demo, nothing is checked."
+          }
+        }
+      }
+    },
+    "Unit test" : {
+      "comment" : "Diary: the kind of a grade (a written test). Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unit test"
+          }
+        }
+      }
+    },
+    "Vet visit" : {
+      "comment" : "Pets: a row's title. Up to about 28 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vet visit"
+          }
+        }
+      }
+    },
+    "Vet visits, vaccinations and feeding times for the family's pets." : {
+      "comment" : "Services list and the service's page: the Pets service's description. Up to about 90 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vet visits, vaccinations and feeding times for the family's pets."
+          }
+        }
+      }
+    },
+    "Water the plants" : {
+      "comment" : "Reminders: a reminder's title. Up to about 36 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water the plants"
+          }
+        }
+      }
+    },
+    "Weather" : {
+      "comment" : "Services list, the service's page, Notifications, Admin → modules: the service's name; also its screen's title. Up to about 18 characters. Same key for the service and its tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weather"
+          }
+        }
+      }
+    },
+    "When" : {
+      "comment" : "Reminders → a reminder's page: the time card's title; the form's date and time field. Up to about 20 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        }
+      }
+    },
+    "Whole grain" : {
+      "comment" : "Shopping list: under Bread. Up to about 24 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole grain"
+          }
+        }
+      }
+    },
+    "Write the note." : {
+      "comment" : "Diary → Add a note: the error under an empty note. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write the note."
+          }
+        }
+      }
+    },
+    "Write the title." : {
+      "comment" : "Reminders → + or Edit: the error under an empty title. Up to about 40 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write the title."
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "comment" : "Chats: when the last message came. Up to about 10 characters. Capitalised in English; the Diary's \"yesterday\" is another key.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
+    },
+    "You" : {
+      "comment" : "Reminders: the chip of the viewer (Alice) among a reminder's people, on the list, the page and the form. Up to about 8 characters. The viewer, said to them: one short word.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "call" : {
+      "comment" : "Reminders → a reminder's page: the badge of a reminder that rings like a phone call. Up to about 8 characters. Lower case in English (a tag). Same idea as the option \"Call\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "call"
+          }
+        }
+      }
+    },
+    "in 2 h" : {
+      "comment" : "Car: how long the parking lasts. Up to about 8 characters.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in 2 h"
+          }
+        }
+      }
+    },
+    "paused" : {
+      "comment" : "Reminders: the badge of a paused reminder; also its page's Status. Up to about 10 characters. Lower case in English (a tag). Pairs with \"Pause\" and \"Paused\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paused"
+          }
+        }
+      }
+    },
+    "snoozed" : {
+      "comment" : "Reminders: the badge of a snoozed reminder; also its page's Status. Up to about 10 characters. Lower case in English (a tag). Pairs with \"Snooze\" and \"Snoozed\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "snoozed"
+          }
+        }
+      }
+    },
+    "today, %@" : {
+      "comment" : "Reminders → a reminder's page: when it rings, under its title and in Next; %@ is a time, like \"18:30\". Up to about 20 characters. Lower case in English: it follows other words. Keep %@.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today, %@"
+          }
+        }
+      }
+    },
+    "waiting" : {
+      "comment" : "Reminders → a reminder's page: the Status of a reminder that will ring. Up to about 14 characters. Lower case in English, like \"snoozed\" and \"paused\".",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "waiting"
+          }
+        }
+      }
+    },
+    "yesterday" : {
+      "comment" : "Diary: when a message came (a small grey word before its sender). Up to about 10 characters. Lower case in English; the chats' \"Yesterday\" is another key.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yesterday"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

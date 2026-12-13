@@ -111,7 +111,7 @@ extension FakeHub {
         }
         if formID == FakeData.noteForm, !opener.row.isEmpty {
             guard let row = sections.first(where: { $0.id == opener.section })?.rows.first(where: { $0.id == opener.row })
-            else { throw refused("This note is gone.") }
+            else { throw refused(tr("This note is gone.")) }
             form.fields = form.fields.map { f in
                 var f = f
                 if f.key == "text" { f.value = row.title }
@@ -120,7 +120,7 @@ extension FakeHub {
             }
         }
         if formID == FakeData.loginForm {
-            form.notice = "Only the diary service can read the password."
+            form.notice = tr("Only the diary service can read the password.")
             form.fields = form.fields.map { f in
                 var f = f
                 if f.key == "site" { f.value = "https://school.example.org" }
@@ -185,18 +185,18 @@ extension FakeHub {
             return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.")
         case FakeData.loginForm:
             guard (values["site"] ?? "").hasPrefix("https://") else {
-                throw refused("That is not a web address.", field: "site")
+                throw refused(tr("That is not a web address."), field: "site")
             }
-            guard !(values["login"] ?? "").isEmpty else { throw refused("Enter the login.", field: "login") }
+            guard !(values["login"] ?? "").isEmpty else { throw refused(tr("Enter the login."), field: "login") }
             guard let password = values["password"], !password.isEmpty, let sealed = Self.sealedForm(password) else {
-                throw refused("Enter the password.", field: "password")
+                throw refused(tr("Enter the password."), field: "password")
             }
             guard sealed.kid == db.push.formKid else {
-                throw refused("The form expired. Send it again.", field: "password", code: "key_expired")
+                throw refused(tr("The form expired. Send it again."), field: "password", code: "key_expired")
             }
-            return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
+            return TabActionResult(document: tabDocument(v, moduleID), toast: tr("Login saved"))
         default:
-            throw refused("This form is not in the demo.")
+            throw refused(tr("This form is not in the demo."))
         }
     }
 
@@ -227,7 +227,7 @@ extension FakeHub {
                 .first { $0.id == opener.row }?.actions ?? []
         }
         guard actions.contains(where: { $0.id == opener.action && $0.form == formID }) else {
-            throw refused("This is no longer there: reload the tab.")
+            throw refused(tr("This is no longer there: reload the tab."))
         }
         return form
     }
@@ -294,31 +294,31 @@ extension FakeHub {
     private func saveNote(_ v: MPerson, _ moduleID: String, _ values: [String: String], opener: TabActionRequest)
         throws -> TabActionResult {
         let text = (values["text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw refused("Write the note.", field: "text") }
+        guard !text.isEmpty else { throw refused(tr("Write the note."), field: "text") }
         let when = values["when"] ?? ""
         if let date = FormDatetime.parse(when), date < now() {
-            throw refused("Pick a time in the future.", field: "when")
+            throw refused(tr("Pick a time in the future."), field: "when")
         }
         var sections = tabSections(v, moduleID)
-        let actions = [TabAction(id: "edit", title: "Edit", form: FakeData.noteForm),
-                       TabAction(id: "delete", title: "Delete", style: .destructive, confirm: "Delete the note?")]
+        let actions = [TabAction(id: "edit", title: tr("Edit"), form: FakeData.noteForm),
+                       TabAction(id: "delete", title: tr("Delete"), style: .destructive, confirm: tr("Delete the note?"))]
         let toast: String
         if opener.row.isEmpty {
             if !sections.contains(where: { $0.id == "notes" }) {
-                sections.append(TabSection(id: "notes", title: "Notes", rows: []))
+                sections.append(TabSection(id: "notes", title: tr("Notes"), rows: []))
             }
             let si = sections.firstIndex { $0.id == "notes" } ?? sections.count - 1
             let n = sections[si].rows.count + 1
             sections[si].rows.append(TabRow(id: "n\(n)", title: text, subtitle: when.isEmpty ? nil : when,
                                             emoji: "📝", actions: actions))
-            toast = "Note added"
+            toast = tr("Note added")
         } else {
             guard let si = sections.firstIndex(where: { $0.id == opener.section }),
                   let ri = sections[si].rows.firstIndex(where: { $0.id == opener.row })
-            else { throw refused("This note is gone.") }
+            else { throw refused(tr("This note is gone.")) }
             sections[si].rows[ri].title = text
             sections[si].rows[ri].subtitle = when.isEmpty ? nil : when
-            toast = "Note saved"
+            toast = tr("Note saved")
         }
         db.push.tabs["\(v.id) \(moduleID)"] = sections
         return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
@@ -358,32 +358,33 @@ extension FakeData {
     static let pairForm = "pair"
     static let pairAction = TabAction(id: "pair", title: "Pair a Mac", form: pairForm)
 
-    /// The mock modules' own document actions (at most 2).
+    /// The mock modules' own document actions (at most 2). The demo's diary has them too, so their words and their
+    /// forms' go through `tr`.
     static let docActions: [String: [TabAction]] = [
-        "school": [TabAction(id: "add_note", title: "Add a note", form: noteForm),
-                   TabAction(id: "portal_login", title: "Portal login", form: loginForm)],
+        "school": [TabAction(id: "add_note", title: tr("Add a note"), form: noteForm),
+                   TabAction(id: "portal_login", title: tr("Portal login"), form: loginForm)],
     ]
 
     /// The mock modules' forms, as the hub answers them before the module's state.
     static let forms: [String: [String: ModuleForm]] = [
         "school": [
             noteForm: ModuleForm(
-                id: noteForm, title: LocalizedText(["en": "New note"]),
-                description: LocalizedText(["en": "A note for the family, with a reminder if you like."]),
-                submit: LocalizedText(["en": "Add"]),
+                id: noteForm, title: LocalizedText(["en": tr("New note")]),
+                description: LocalizedText(["en": tr("A note for the family, with a reminder if you like.")]),
+                submit: LocalizedText(["en": tr("Add")]),
                 fields: [
-                    FormField(key: "text", label: LocalizedText(["en": "Note"]), type: .text, required: true),
-                    FormField(key: "when", label: LocalizedText(["en": "Remind at"]), type: .datetime),
+                    FormField(key: "text", label: LocalizedText(["en": tr("Note")]), type: .text, required: true),
+                    FormField(key: "when", label: LocalizedText(["en": tr("Remind at")]), type: .datetime),
                 ]),
             loginForm: ModuleForm(
-                id: loginForm, title: LocalizedText(["en": "Portal login"]),
-                description: LocalizedText(["en": "The diary signs in to the school portal with it."]),
+                id: loginForm, title: LocalizedText(["en": tr("Portal login")]),
+                description: LocalizedText(["en": tr("The diary signs in to the school portal with it.")]),
                 fields: [
-                    FormField(key: "site", label: LocalizedText(["en": "Portal address"]), type: .text, required: true,
-                              autocomplete: "url"),
-                    FormField(key: "login", label: LocalizedText(["en": "Login"]), type: .text, required: true,
+                    FormField(key: "site", label: LocalizedText(["en": tr("Portal address")]), type: .text,
+                              required: true, autocomplete: "url"),
+                    FormField(key: "login", label: LocalizedText(["en": tr("Login")]), type: .text, required: true,
                               autocomplete: "username"),
-                    FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
+                    FormField(key: "password", label: LocalizedText(["en": tr("Password")]), type: .sealed,
                               required: true, autocomplete: "current-password"),
                 ]),
             pairForm: ModuleForm(
