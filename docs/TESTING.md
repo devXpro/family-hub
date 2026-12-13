@@ -389,7 +389,7 @@ npx --prefix web playwright install chromium
   themes. `web/tests/forms.spec.ts` also opens a form with a field sealed to the iPhone: the sentence, no input, no POST.
 - **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
-  ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
+  ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect (on an iPhone "Connect in ChatGPT" opens the sheet of steps with the address and navigates nowhere),
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
   in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
