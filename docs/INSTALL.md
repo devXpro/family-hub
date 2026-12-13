@@ -1,5 +1,99 @@
 # Installing Family Hub
 
+## Quick start: one command
+
+**You need:**
+
+- a Linux server you are root on: Ubuntu 22.04 or 24.04, or Debian 12 or 13, amd64 or arm64 (arm64 needs ARMv8.2-A
+  or newer for MongoDB 8: a Raspberry Pi 5 works, a Pi 4 does not);
+- about 4 GB of RAM and 10 GB of free disk for the stack, plus whatever your modules need;
+- a domain name for the hub, e.g. `hub.example.com`. Passkeys and the assistants' connectors are bound to it, so
+  pick it once. For the default mode (Caddy), its A record (and AAAA, if the server has IPv6) points at the server,
+  and ports 80 and 443 reach it from the internet (open them in your cloud provider's firewall too). For Cloudflare
+  Tunnel, the domain's zone is on Cloudflare and no port needs to be open.
+
+**Run, on the server:**
+
+```sh
+curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash
+```
+
+The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To read it first:
+`curl -fsSLo get.sh https://familyhub.devxpro.net/install.sh && less get.sh && sudo bash get.sh`.
+
+**It asks** (on the terminal, even though its input is the download):
+
+1. **The public URL**, `https://hub.example.com`. It checks the form and the DNS: in Caddy mode, whether the name
+   points at this server, and says how to fix it if not.
+2. **The mode:**
+   - **Caddy** (the default, for any VPS): Caddy on ports 80 and 443 with a certificate from Let's Encrypt, which it
+     renews by itself ([Caddy mode](#caddy-mode)). An e-mail for the Let's Encrypt account is optional.
+   - **Cloudflare Tunnel**: no open ports. It runs `hub admin cloudflare connect` and prints the link to authorize,
+     then the Cache Rule to create, with your host filled in ([Cloudflare Tunnel](#cloudflare-tunnel),
+     [Cloudflare rules](#cloudflare-rules)).
+   - **Your own reverse proxy** on the server ([Proxy mode](#proxy-mode)).
+3. **UFW**, in Caddy mode when UFW is active: whether to allow 80/tcp, 443/tcp and 443/udp.
+4. **The official modules**: "Add the official modules to the allowlist? [Y/n]" (below).
+
+**Then it:**
+
+1. checks the server: the system, the architecture, RAM and disk (a warning with the numbers), and ports 80 and 443
+   in Caddy mode;
+2. installs Docker Engine and its Compose plugin from Docker's own apt repository if Docker is missing (the
+   repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2;
+3. downloads the hub's latest release tag `vX.Y.Z` into a fresh temporary folder and checks that it got the commit
+   the repository names for that tag;
+4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
+   `/opt/family-hub`;
+5. builds and starts the stack, waits for the hub, and in Caddy mode for its certificate;
+6. adds the official modules you accepted with `deployer allow add`;
+7. prints the link for the first passkey, and the same link as a QR code for your phone's camera.
+
+Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in, open
+**Admin → Install a module**, and install one; **Family → Services** switches it on and shows the address to connect
+it from ChatGPT or Claude.
+
+**Scripted**, with no questions: the answers as flags and `--yes`, e.g.
+
+```sh
+curl -fsSL https://familyhub.devxpro.net/install.sh |
+  sudo bash -s -- --public-url https://hub.example.com --mode caddy --email ops@example.com --yes
+```
+
+`--mode` is `caddy`, `tunnel` or `proxy` (with `--port`, the hub's loopback port, 8080 by default). `--no-modules`
+skips the official modules, `--modules-url` takes another list, `--no-ufw` leaves UFW alone, `--dir`, `--ref`,
+`--repo` and `--token-file` go to install.sh, and `--force` installs on a system that is not supported (with Docker
+installed beforehand). `bash get.sh --help` lists them all. `--yes` accepts every default: the official modules,
+and the UFW rules.
+
+**Running it again** is safe: it finds the stack in `--dir`, keeps its `.env`, keys, data, public URL and mode, and
+brings it up again. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each mode's section says
+how).
+
+It sends nothing anywhere: the only connections are the downloads above (Docker's apt repository, the hub's GitHub
+repository, the official-modules list) and, in Caddy mode, Caddy's to Let's Encrypt.
+
+### The official modules
+
+The hub's repository names no module. The installer reads a list from
+`https://familyhub.devxpro.net/modules.txt` (published by the project's site from its module catalog; `--modules-url`
+takes another https address), shows the names and asks before it adds anything. A list it cannot read never stops the
+install: it warns and goes on. The format is one allowlist entry per line, with an optional name after `#`:
+
+```
+# lines starting with # are comments
+github.com/example/notes@main            # Notes
+github.com/example/tasks@main,stable     # Tasks
+```
+
+**The allowlist is the trust boundary** ([Which repos the deployer may build](#which-repos-the-deployer-may-build)):
+an allowed repo's code runs on your server with the hub's trust, at any commit its listed refs reach. Adding the
+official list means trusting its publisher, and whoever can push to those repos' listed refs, with that. If you do
+not, answer no (or pass `--no-modules`) and allow repos one by one. `docker compose exec deployer deployer allow
+list` shows the result and `allow remove` takes an entry out.
+
+## The stack
+
 The hub runs as one Docker Compose stack in one folder. Everything it keeps is under that folder, so it moves to
 another server with `tar`. Any Linux host with Docker 28.0.2 or later and the Compose plugin works (install.sh
 refuses an older engine: the firewall relies on a rule Docker added in 28.0.2, see SECURITY.md); no ports need to be
@@ -18,11 +112,13 @@ open when Cloudflare Tunnel is the front door.
   data/tunnel/                   cloudflared config.yml, credentials.json, tunnel.json, 0600
   data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks)
   data/modules/<id>/             each module's /data and its database
+  data/caddy/                    Caddy mode: Caddy's certificates and ACME account (data/), its config/, root 0700
   run/deployer.sock              the deployer's socket, recreated on every start
 ```
 
 The services are `hub` (container `fh-hub`), `mongo` (`fh-mongo`), `deployer` (`fh-deployer`) and `cloudflared`
-(`fh-cloudflared`, left out in proxy mode). The networks are `fh-edge` (hub and cloudflared), `fh-core` (hub and Mongo,
+(`fh-cloudflared`, left out in proxy and Caddy mode), and in Caddy mode `caddy` (`fh-caddy`, on the host's network).
+The networks are `fh-edge` (hub and cloudflared), `fh-core` (hub and Mongo,
 internal) and `fh-deploy` (the deployer's egress for git). The deployer creates `fh-mod-<id>` networks for modules.
 
 The deployer holds the Docker socket, which is root on the host; whoever controls that container controls the server.
@@ -30,7 +126,7 @@ It still runs with `cap_drop: [ALL]` and four capabilities back (`CHOWN`, `DAC_O
 read-only root file system and `no-new-privileges`, as hygiene. The firewall's `NET_ADMIN` lives only in a one-shot
 helper container it starts.
 
-The core services have memory and pids limits (hub 256 MiB, Mongo 2 GiB, deployer 1 GiB, cloudflared 256 MiB). Mongo runs
+The core services have memory and pids limits (hub 256 MiB, Mongo 2 GiB, deployer 1 GiB, cloudflared and Caddy 256 MiB). Mongo runs
 with a read-only root and no capabilities beyond the ones its entrypoint needs to switch to its own user.
 
 ## Networks
@@ -47,7 +143,9 @@ a clash with the host's own networks, before the first start, and keep them from
 refuses to start if they do). Docker keeps a network's address range, so after changing `FH_EDGE_SUBNET` on a running
 stack run `docker compose down` before `up -d`.
 
-## Install
+## Install by hand
+
+This is what the [one command](#quick-start-one-command) does after its checks and questions.
 
 You need the domain first: passkeys and connector URLs bind to the host of the public URL, so pick it once (e.g.
 `https://hub.example.com`).
@@ -84,7 +182,8 @@ token, whose `repo` scope can write to every private repo you can reach. Put it 
 5. prints the next steps.
 
 It is safe to run again: existing `.env`, keys, keyfile and data are kept. `--no-up` stops before `up`. `--src <dir>`
-copies a local checkout instead of cloning.
+copies a local checkout instead of cloning. `--caddy` installs [Caddy mode](#caddy-mode) and `--proxy`
+[proxy mode](#proxy-mode); without either, the front door is Cloudflare Tunnel.
 
 On the first start Mongo creates its root user and the hub's user, then its health check initiates the replica set;
 the hub waits for that and creates its keys in `data/hub/keys/`.
@@ -94,7 +193,7 @@ the hub waits for that and creates its keys in `data/hub/keys/`.
 Run these in the stack folder.
 
 ```sh
-# 1. The tunnel (skip in proxy mode).
+# 1. The tunnel (skip in proxy and Caddy mode).
 docker compose exec hub hub admin cloudflare connect --hostname hub.example.com
 docker compose restart cloudflared
 
@@ -281,6 +380,62 @@ backend hub
 
 To switch an existing stack, edit the `include` list in `compose.yml` (uncomment the proxy line, or comment it) and
 run `docker compose up -d --remove-orphans`.
+
+## Caddy mode
+
+Caddy mode is proxy mode with the stack's own reverse proxy: [Caddy](https://caddyserver.com) on the server's ports
+80 and 443 gets a certificate for the host from Let's Encrypt, renews it well before it expires, redirects plain HTTP
+to HTTPS and serves HTTP/3 on UDP 443. It is the installer's default, and it needs nothing but a VPS whose ports 80
+and 443 the internet reaches.
+
+```sh
+sudo "$d/deploy/install.sh" --public-url https://hub.example.com --caddy [--acme-email ops@example.com]
+```
+
+This includes `src/deploy/compose.proxy.yml` and `src/deploy/compose.caddy.yml`: everything proxy mode does (no
+cloudflared, the hub on `127.0.0.1:${FH_PORT}`, the client address from `X-Forwarded-For`), plus the `caddy` service
+(`fh-caddy`, an image pinned by digest) with `src/deploy/caddy/Caddyfile`. Its certificates and ACME account live in
+`data/caddy/data`, so a backup or a move of the folder keeps them.
+
+- **DNS first.** The host's A record (and AAAA, if the server has IPv6) must point at the server before Caddy can get
+  a certificate: Let's Encrypt connects to port 80 or 443 of every address the name has. Caddy retries by itself;
+  `docker compose logs caddy` says why it fails meanwhile.
+- **The e-mail** (`--acme-email`, `FH_ACME_EMAIL` with `FH_CADDY_TLS=acme-email`) is the ACME account's contact and
+  optional. Let's Encrypt no longer sends expiry warnings; Caddy renews on its own.
+- **The client address.** Caddy runs on the host's network, so it sees every client's own address, IPv4 or IPv6. (On a
+  Docker bridge with published ports, Docker's userland proxy would hand IPv6 clients over from the bridge's gateway,
+  and every IPv6 client would share one address in the rate limits and the audit.) Caddy trusts no proxy in front of
+  it: it sets `X-Forwarded-For` to the client's address and drops what the client sent, and also drops
+  `CF-Connecting-IP` and `X-Real-IP`. The hub believes the header only from `fh-edge`, where Docker's gateway delivers
+  the published loopback port, exactly as in proxy mode (see Networks).
+- **What Caddy adds and leaves alone.** HSTS (a year) on answers that have none (the hub sets it on its pages), no
+  `Server` header, no compression, no buffering (`flush_interval -1`, for the MCP streams) and no cache: this Caddy has
+  no cache module, and the hub sends `Cache-Control: no-store`. Body limits, security headers and timeouts are the
+  hub's own. The admin endpoint is off (on the host's network it would listen on the host's `localhost:2019`), so a
+  change is a restart: `docker compose up -d caddy`.
+- **Caddy's container** runs as root with every capability dropped but `NET_BIND_SERVICE`, a read-only root file
+  system, `no-new-privileges`, 256 MiB and 128 pids.
+- **Tests without a public domain.** `--caddy-tls staging` takes Let's Encrypt's staging CA (real ACME, untrusted
+  certificates) and `--caddy-tls internal` Caddy's own CA (`data/caddy/data/caddy/pki/authorities/local/root.crt`),
+  for a machine the internet cannot reach. Never on a real hub.
+
+**Firewalls.** Caddy listens on the host itself, so the host's firewall decides who reaches it:
+
+- **UFW** must allow `80/tcp` and `443/tcp`, and `443/udp` for HTTP/3. The installer offers to add those rules when
+  UFW is active (`ufw allow 80/tcp`, `ufw allow 443/tcp`, `ufw allow 443/udp`).
+- **firewalld, an nftables ruleset of your own, or the cloud provider's firewall** (security groups and the like,
+  outside the server): open the same ports there yourself.
+- **The hub's own firewall** (the deployer's `FAMILY-HUB` and `FAMILY-HUB-INPUT` chains, docs/SECURITY.md) filters
+  only connections that start in the module, build and stack networks. It never touches connections from the
+  internet to ports 80 and 443, or Caddy's to the hub (from the host to Docker's published loopback port; the hub's
+  answers are replies, which pass).
+- **Docker and UFW:** ports Docker publishes bypass UFW, since Docker writes its own iptables rules. The stack publishes
+  only `127.0.0.1:${FH_PORT}`, which nothing outside the server reaches either way.
+
+To switch an existing stack to Caddy mode, set `FH_CADDY_TLS` and `FH_ACME_EMAIL` in `.env` if the defaults (Let's
+Encrypt, no e-mail) do not suit you, create `data/caddy/data` and `data/caddy/config` (root, 0700), uncomment both lines in the
+`include` list of `compose.yml` and run `docker compose up -d --remove-orphans`. For a stack that used the tunnel,
+also point the host's DNS record at the server instead of the tunnel.
 
 ## Native apps
 
@@ -529,7 +684,8 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`
-(proxy mode), `FH_SOCKET_GID`, `FH_MODULE_POOL` and the two Mongo passwords; compose reads them.
+(proxy and Caddy mode), `FH_SOCKET_GID`, `FH_MODULE_POOL`, the two Mongo passwords and, in Caddy mode, `FH_CADDY_TLS`
+(`acme`, the default, `acme-email`, `staging` or `internal`) and `FH_ACME_EMAIL`; compose reads them.
 
 A wrong value stops the hub at start with a message naming the variable (`docker compose logs hub`).
 
