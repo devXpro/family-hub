@@ -99,7 +99,7 @@ Result: **4+** worldwide. Brazil's "A" pictograms follow the same answers; none 
 |---|---|---|
 | In-App Controls: Parental Controls | No | The app has no tools to restrict a child's access |
 | In-App Controls: Age Assurance | No | No age check |
-| **Unrestricted Web Access** | **No** | Apple's definition: "users can navigate to any webpage within the app or freely browse the web (an embedded browser or browser app)". The app has no web view and no address bar. Sign-in uses the system's authentication sheet (`ASWebAuthenticationSession`), which opens only the page of the hub the person chose, and every other link opens in Safari, outside the app. This holds because the in-app browser (`SFSafariViewController`) is removed before submission (package ID) |
+| **Unrestricted Web Access** | **No** | Apple's definition: "users can navigate to any webpage within the app or freely browse the web (an embedded browser or browser app)". The app has no web view and no address bar. Sign-in uses the system's authentication sheet (`ASWebAuthenticationSession`), which opens only the page of the hub the person chose, and every other link opens in Safari, outside the app. The app has no embedded browser at all: ChatGPT's Connect button opens a sheet of steps, and the browser-key step uses the same system sheet (package IC) |
 | User-Generated Content | No | Definition: "the broad distribution of content created by users". A family's reminders and notes stay inside the family on its own hub; nothing is published to other users |
 | Social Media | No | No feed, no likes, no sharing |
 | Social Media Disabled for Users Under 13 | Not applicable (No) | The app is not a social media app |

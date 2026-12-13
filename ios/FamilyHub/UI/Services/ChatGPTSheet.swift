@@ -106,6 +106,26 @@ struct ChatGPTSheet: View {
 private struct AddressBox: View {
     let model: ChatGPTSheetModel
 
+    private var copyButton: some View {
+        Button { model.copyAddress() } label: {
+            Label { Text(model.copied ? L.copied : L.copy).lineLimit(1) } icon: {
+                Image(systemName: model.copied ? "checkmark" : "doc.on.doc")
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("chatgpt.sheet.copy")
+    }
+
+    private var shareButton: some View {
+        ShareLink(item: model.shareText) {
+            Label { Text(L.Services.chatGPTSheetShare).lineLimit(1) } icon: { Image(systemName: "square.and.arrow.up") }
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("chatgpt.sheet.share")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: model.address.replacingOccurrences(of: "/", with: "/\u{200B}"))
@@ -116,21 +136,10 @@ private struct AddressBox: View {
                 .accessibilityLabel(Text(L.Services.address))
                 .accessibilityValue(Text(verbatim: model.address))
                 .accessibilityIdentifier("chatgpt.sheet.address")
-            AdaptiveButtons(spacing: 12) {
-                Button { model.copyAddress() } label: {
-                    Label { Text(model.copied ? L.copied : L.copy) } icon: {
-                        Image(systemName: model.copied ? "checkmark" : "doc.on.doc")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("chatgpt.sheet.copy")
-                ShareLink(item: model.shareText) {
-                    Label { Text(L.Services.chatGPTSheetShare) } icon: { Image(systemName: "square.and.arrow.up") }
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("chatgpt.sheet.share")
+            // Side by side when both fit on one line (a long translation of Copy would be cut), else one under the other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { copyButton; shareButton }
+                VStack(spacing: 12) { copyButton; shareButton }
             }
         }
         .padding(14)
