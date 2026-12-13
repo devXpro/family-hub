@@ -52,7 +52,7 @@ final class DemoUITests: XCTestCase {
                       "the hub's modules")
     }
 
-    func testServiceButtonsExplainThemselves() throws {
+    func testChatGPTShowsItsSheetAndClaudeExplainsItself() throws {
         let app = enterDemo()
         openTab(app, "Services")
         let card = app.staticTexts["School Diary"]
@@ -61,10 +61,19 @@ final class DemoUITests: XCTestCase {
         // The connect section is collapsed: open it, then tap an assistant.
         let summary = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Connected")).firstMatch
         if summary.waitForExistence(timeout: 5) { summary.tap() }
+
+        let chatGPT = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Connect in ChatGPT")).firstMatch
+        XCTAssertTrue(chatGPT.waitForExistence(timeout: 5))
+        chatGPT.tap()
+        XCTAssertTrue(app.staticTexts["chatgpt.step.1"].waitForExistence(timeout: 10), "ChatGPT: the sheet, with the demo's address")
+        XCTAssertTrue((app.staticTexts["chatgpt.sheet.address"].value as? String)?.contains("/mcp/") == true)
+        app.buttons["chatgpt.sheet.done"].tap()
+        XCTAssertTrue(app.staticTexts["chatgpt.step.1"].waitForNonExistence(timeout: 5))
+
         let claude = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude")).firstMatch
         XCTAssertTrue(claude.waitForExistence(timeout: 5))
         claude.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The demo can't connect"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The demo can't connect Claude"))
             .firstMatch.waitForExistence(timeout: 5), "one sentence instead of opening Claude")
         XCTAssertEqual(app.state, .runningForeground)
     }

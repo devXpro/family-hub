@@ -35,9 +35,9 @@ extension L {
                   comment: "Menu item of the Demo badge: ends the demo and goes back to the welcome screen.")
         }
 
-        static var cantAssistant: LocalizedStringResource {
-            .init("demo.cant.assistant", defaultValue: "The demo can't connect ChatGPT or Claude. With your own hub, this button opens them.", table: "Demo",
-                  comment: "A short note in a capsule when someone taps «Connect in ChatGPT» or «Connect in Claude» in the demo. ChatGPT and Claude are product names: keep them.")
+        static var cantClaude: LocalizedStringResource {
+            .init("demo.cant.claude", defaultValue: "The demo can't connect Claude. With your own hub, this button opens Claude.", table: "Demo",
+                  comment: "A short note in a capsule when someone taps «Connect in Claude» in the demo. Claude is a product name: keep it.")
         }
 
         static var cantNotify: LocalizedStringResource {

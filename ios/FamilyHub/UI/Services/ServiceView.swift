@@ -101,6 +101,9 @@ struct ServiceView: View {
         .sheet(item: pendingBinding) { _ in
             if let connector { BrowserKeySheet(connector: connector) }
         }
+        .sheet(item: chatGPTBinding, onDismiss: { Task { await connector?.chatGPTSheetClosed() } }) { sheet in
+            ChatGPTSheet(model: sheet)
+        }
         .errorAlert(connectorError)
     }
 
@@ -246,6 +249,10 @@ struct ServiceView: View {
 
     private var pendingBinding: Binding<AssistantConnector.Pending?> {
         Binding(get: { connector?.pending }, set: { connector?.pending = $0 })
+    }
+
+    private var chatGPTBinding: Binding<ChatGPTSheetModel?> {
+        Binding(get: { connector?.chatGPTSheet }, set: { connector?.chatGPTSheet = $0 })
     }
 
     private var connectorError: Binding<(any Error)?> {

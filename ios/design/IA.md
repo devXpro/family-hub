@@ -32,7 +32,7 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
 - **Form:** `tab root`, `pushed` (a page pushed on the tab's stack, «‹ Back» with the parent's title), `sheet` (a
   focused task; its own navigation bar with Cancel/Done), `full screen` (outside the tabs), `dialog` (a confirmation
   dialog attached to the tapped control), `alert` (errors and events the person did not start), `in-app browser`
-  (SFSafariViewController or WKWebView: spike S0 decides; this file says "in-app browser").
+  (an early idea, dropped: the app has no embedded browser; see §1.6).
 - **Calls:** method and path as the hub answers them, `/api` included. `{id}` is a path segment. The calls new in
   gatekeeper v0.5.0 are as the gatekeeper's `docs/NATIVE.md` gives them; **N "<section>"** points to the section of
   NATIVE.md with the full JSON and rules.
@@ -153,17 +153,21 @@ Discovery does carry three switches of the gatekeeper (`gatekeeper.*` of `GET /.
 
 ### 1.6 Where the assistants open (ChatGPT, Claude)
 
-«Подключить в ChatGPT» / «Подключить в Claude» copy the service's address first (`connect.copied` for ChatGPT), then
-open the assistant's page.
+The app has no embedded browser (no SFSafariViewController, no WKWebView).
 
-- **ChatGPT** opens `https://chatgpt.com/plugins` in the in-app browser (SFSafariViewController): the ChatGPT app grabs
-  chatgpt.com links but cannot add custom connectors, so the page has to stay in the browser.
-- **Claude** hands Claude's add-connector link (`claudeConnectorLink(name, mcp_url)`, the address filled in) to the
-  system. iOS opens the Claude app (the link is its universal link) on its "Add custom connector" dialog, already signed
-  in; without the app it opens in Safari. When the app becomes active again after the hand-off, the service's
-  connections are read once, so a connection made in Claude shows without pull-to-refresh.
-- The browser-key step (C4) still runs in the in-app browser before the Claude hand-off: a passkey added there lives in
-  the iCloud Keychain and serves Claude's sign-in too.
+- **«Подключить в ChatGPT»** opens a sheet and no link. ChatGPT adds custom connectors only on its website, and a link
+  to chatgpt.com would open the ChatGPT app, which cannot. The sheet has the title, one lead sentence, three numbered
+  steps (on a computer open chatgpt.com, add a custom MCP server and paste the address, approve with the passkey), the
+  address in a monospaced, selectable box with Copy and Share, and Done; the same words as the web's
+  `connect.chatgpt.sheet.*`. Nothing is copied by the tap that opens it. The demo shows it with its sample address.
+- **«Подключить в Claude»** copies the address silently and hands Claude's add-connector link
+  (`claudeConnectorLink(name, mcp_url)`, the address filled in) to the system. iOS opens the Claude app (the link is its
+  universal link) on its "Add custom connector" dialog, already signed in; without the app it opens in Safari. When the
+  app becomes active again after the hand-off, the service's connections are read once, so a connection made in Claude
+  shows without pull-to-refresh.
+- The browser-key step (C4) runs first where it applies, in the system's authentication sheet
+  (`ASWebAuthenticationSession`): a passkey added there lives in the iCloud Keychain and serves the assistants' sign-in
+  too. When the sheet closes (Cancel, or «Open in the app» on the /join done screen), the connect section opens.
 
 ### 1.7 Several hubs
 
@@ -492,7 +496,7 @@ Errors of the ceremony map as the web's `ceremonyError`: the person cancelled �
 | Page | When the app meets it | What it does |
 |---|---|---|
 | `/setup#t=` (a setup link) | the scanner reads one; the parser never accepts it (N: "web only; never handled by an app") | O2's note: `ios.link.setup.text`, «Открыть в Safari» (`ios.link.open_safari`) hands the URL to Safari unchanged; afterwards the new superadmin connects the app with a device link (F7 on the web) |
-| `/consent?txn=` | never in the app's own navigation: it opens inside the in-app browser as part of an assistant's connector flow (C4), and the AASA does not claim it | nothing; the page runs in the browser |
+| `/consent?txn=` | never in the app's own navigation: it opens in the person's browser (on a computer) as part of an assistant's connector flow (C4), and the AASA does not claim it | nothing; the page runs in the browser |
 
 ### O10 «Доступ восстановлен: кем и когда»
 
@@ -600,8 +604,8 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
   there with a passkey the browser can use (Claude's own app or Safari signs in with the iCloud Keychain's). Open question Q1 (§11): a person whose only key is the app's own has none.
   The recommended answer, if the owner picks it: before the first connection on a hub that is not built in, C2 offers
   «Подготовить браузер» once; it issues a device link (`POST /api/me/device-links`, step-up) and opens its `url` in the
-  same in-app browser, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then
-  on `/consent` signs in with that passkey, in the in-app browser, in Safari and on the person's Mac.
+  the system's authentication sheet, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then
+  on `/consent` signs in with that passkey, in Safari and on the person's Mac.
 
 ## 5. Семья
 
@@ -1224,7 +1228,7 @@ Every route of `DESIGN.md` §2.2 and every route the web's router has (`gatekeep
 | `/login?next=` | yes | yes | anyone | O7 (full screen); `next` = return to the same screen | §3 O7, G5 |
 | `/setup#t=` | yes | yes | the first superadmin | **web only**: Safari | §3 O9 |
 | `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2: the same path for every one-time link) | O3 → the hub's page in the sheet (app connect) or O4 / O5 / O6, reached by the QR scanner or a paste (O2b, O1a) | §3 |
-| `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs inside the in-app browser of C4 | §3 O9, §4 C4 |
+| `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs in the assistant's own browser page (C4) | §3 O9, §4 C4 |
 | `/` | yes | yes (→ `/connect`) | everyone | C1 | §4 |
 | `/connect` | yes | yes | everyone | C1 | §4 C1 |
 | `/connect#<id>` (a hash, not a route) | no | yes (opens one card) | everyone | C2 of that service | §4 C1 |
@@ -1388,8 +1392,8 @@ Open:
   (without app connect) may have only the app's own key, which Safari and
   SFSafariViewController cannot use, so they cannot finish connecting ChatGPT or Claude (on the phone or on a
   computer). Options:
-  - **recommended:** a one-time browser passkey through a device link opened in the in-app browser (C4's
-    «Подготовить браузер»: `POST /api/me/device-links` with step-up, then the link's `url` in the in-app browser,
+  - **recommended:** a one-time browser passkey through a device link opened in the system's authentication sheet (C4's
+    «Подготовить браузер»: `POST /api/me/device-links` with step-up, then the link's `url` in that sheet,
     where `/join` saves a Passwords passkey for the same person). It needs nothing new on the hub, works whichever
     browser S0 picks, and the passkey then also serves Safari and the person's Mac;
   - make the app a passkey provider (a Credential Provider Extension, as password managers are), so Safari and nearby

@@ -131,7 +131,7 @@ Services stack, `ServicesRoute.screen`) and, on a hub with pins, the «Show in t
 Services (`opensScreen`), else its service page (`opensService`); a link in it still shows its host first. The page's
 address, the ChatGPT/Claude buttons and the connections are one section, collapsed by default, whose header says «Connected:
 Claude» or «Not connected» (`ConnectSummary`) and which opens by itself while the browser-key step is pending or when the
-person comes back from an assistant (`AssistantConnector.returns`).
+person comes back from an assistant (`AssistantConnector.returns`: Claude's hand-off ended, or ChatGPT's sheet closed).
 
 **Who can use it.** On a hub that has per-person access, the owner's account carries `access` on each module
 (`ModuleAccess`: `all`, or `selected` with the people's ids, never the owner's; a member's modules have none, and an
@@ -215,6 +215,40 @@ Before the sheet opens on a hub that is not saved on this iPhone, the person con
 `/join` link shows the hub's name and address first (`LinkFlow`'s `confirmHub` phase); `familyhub://open?hub=X&kind=connect`
 opens O1a with X prominent and asks the same; a typed address is its own confirmation (O7 then shows the hub before
 «Войти через сайт хаба»). A hub already saved skips the step.
+
+**Connecting an assistant (C4).** The app has no embedded browser: no `SFSafariViewController`, no `WKWebView` (the
+sign-in sheet above is the system's `ASWebAuthenticationSession`, and every other link opens in Safari or the app that
+claims it). A service page's connect section holds the address and two buttons (`AssistantConnector`,
+`UI/Services/AssistantConnect.swift`):
+
+- **Connect in Claude** hands Claude's add-connector link to the system (`URLOpener`): the Claude app opens on its "Add
+  custom connector" dialog with the address filled in, or Safari without the app. When the app is active again, the
+  service's connections are read once.
+- **Connect in ChatGPT** opens `ChatGPTSheet` and no link at all. ChatGPT adds custom connectors only on its website, and
+  a link to chatgpt.com would open the ChatGPT app, which cannot. The sheet (the web's `connect.chatgpt.sheet.*`, same
+  words in 14 languages) has the title, one lead sentence, three numbered steps, the service's address in a monospaced,
+  selectable box under step 2 with Copy ("Copied" feedback, `UIPasteboard`) and Share (`ShareLink`, the address as
+  plain text), and Done. "chatgpt.com" is plain text; the sheet has no links. Nothing is copied by the tap that opens it.
+  When it closes, the connect section opens and the connections are read (and once more when the app is next active: the
+  person adds the connector on a computer, then comes back). The step-2 wording (ChatGPT's own menu names, kept in
+  English) lives in one string, `connect.chatgpt.sheet.step2` in `Services.xcstrings` (and in the gatekeeper's
+  `ui/src/i18n/*.json` for the web), so a rename on ChatGPT's side is one edit.
+- **The browser-key step** (`BrowserKeyStep`) comes first when the person holds only the app's own key on a hub that
+  offers device links, because ChatGPT and Claude sign in to the hub in a browser, which needs a passkey it can use.
+  «Add a key for the browser» issues a device link (Face ID step-up) and opens it in the system's authentication sheet
+  (`WebSheet`, `ASWebAuthenticationSession`, not ephemeral: the passkey lands in the person's Passwords and the sign-in is
+  shared with Safari; iOS asks once to allow the sign-in). The sheet ends on Cancel (`WebSheetError.closed`) or when the
+  /join page's done screen sends the person back with «Open in the app» (`familyhub://open?hub=…`, which carries nothing
+  the app uses): both are the same to the app, which reads the passkeys again and goes on if the browser now has one, and
+  withdraws an unused link otherwise. A sheet that could not be shown is an error, and the link is withdrawn too.
+- **The demo** shows ChatGPT's sheet with the demo's sample address (nothing leaves the device) and explains Claude's
+  button in a sentence.
+
+DEBUG: `-servicesOpen <module> -servicesSheet chatgpt|browser-key` stages the sheet; `-fakeAppKeyOnly YES` leaves Alice
+with only the app's key (the browser-key step first; the fake sheet saves a passkey and ends). Tests:
+`AssistantConnectTests` (the model, with fakes: the sheet, Copy and Share, the key step through `FakeWebSheet`, that ChatGPT
+never calls a URL opener), `ChatGPTSheetUITests` (the sheet and its steps, Copy, Done, close, the key step first) and
+`DemoUITests`.
 
 A token link enters the app only from the app's own scanner or the system paste control (after
 `familyhub://open?hub=X`, only a link of X; also a link typed into O1a); the pasted clipboard item is cleared once the
