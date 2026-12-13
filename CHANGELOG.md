@@ -30,6 +30,13 @@ Gatekeeper v0.10.0-rc.1 (go.mod and the web's UI package at its commit, d086e11)
   also takes `off`. A hub whose `.env` sets the values keeps them; one that left `FH_APP_SCHEME` empty to keep the app
   out needs `FH_APP_SCHEME=off` now ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
 
+### Fixed
+
+- `deploy/compose.yml` passes `FH_PUSH_RELAY` and `FH_APP_BUNDLES` to the hub. Before, a value in `.env` never
+  reached it, so `FH_PUSH_RELAY=off` did not turn pushes off. Unset still means the defaults.
+- The integration and e2e test helpers remove their containers with `-v`, so a run no longer leaves MongoDB's
+  anonymous volumes behind.
+
 ## [1.13.0] - 2026-12-12
 
 Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.9.0.

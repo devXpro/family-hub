@@ -92,7 +92,7 @@ func setup(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("docker run mongo: %w: %s", err, out)
 	}
-	defer func() { _ = exec.Command("docker", "rm", "-f", name).Run() }() //nolint:gosec // test helper
+	defer func() { _ = exec.Command("docker", "rm", "-f", "-v", name).Run() }() //nolint:gosec // test helper
 	addr, err := dockerPort(name, "27017/tcp")
 	if err != nil {
 		return 0, err
@@ -296,7 +296,7 @@ func runHello(t *testing.T, jwks, issuer string) string {
 			logs, _ := exec.Command("docker", "logs", name).CombinedOutput() //nolint:gosec // test helper
 			t.Logf("hello logs:\n%s", logs)
 		}
-		_ = exec.Command("docker", "rm", "-f", name).Run() //nolint:gosec // test helper
+		_ = exec.Command("docker", "rm", "-f", "-v", name).Run() //nolint:gosec // test helper
 	})
 	addr, err := dockerPort(name, "8080/tcp")
 	require.NoError(t, err)

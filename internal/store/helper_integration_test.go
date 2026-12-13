@@ -47,7 +47,7 @@ func run(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("docker run: %w: %s", err, out)
 	}
-	defer func() { _ = exec.Command("docker", "rm", "-f", name).Run() }() //nolint:gosec // test helper
+	defer func() { _ = exec.Command("docker", "rm", "-f", "-v", name).Run() }() //nolint:gosec // test helper
 
 	out, err = exec.Command("docker", "port", name, "27017/tcp").Output() //nolint:gosec // test helper
 	if err != nil {

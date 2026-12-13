@@ -494,7 +494,7 @@ func hostListener(t *testing.T, n string) string {
 			fmt.Sprintf("printf 'HTTP/1.0 200 OK\\r\\nContent-Length: %d\\r\\n\\r\\n%s' > /r; nc -lk -s 127.0.0.1 -p %s -e cat /r",
 				len(body), body, port))
 		require.NoError(t, err, out)
-		t.Cleanup(func() { _, _ = dockerCLI("rm", "-f", name) })
+		t.Cleanup(func() { _, _ = dockerCLI("rm", "-f", "-v", name) })
 		for range 10 {
 			out, err = dockerCLI("run", "--rm", "--label", testLabel+"="+n, "--network", "host", testAlpine,
 				"wget", "-qO-", "-T", "2", "http://127.0.0.1:"+port+"/")

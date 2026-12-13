@@ -58,6 +58,10 @@ services:
       # App Attest at the app's connect: empty is the official app (docs/INSTALL.md, "App Attest").
       FH_APP_ATTEST_APP_IDS: ${FH_APP_ATTEST_APP_IDS:-}
       FH_APP_ATTEST_DEVELOPMENT: ${FH_APP_ATTEST_DEVELOPMENT:-off}
+      # Pushes and calls (docs/PUSH.md, "Configuration"): unset passes "", which the hub reads as the default relay and
+      # the official app's bundles; FH_PUSH_RELAY=off turns pushes off.
+      FH_PUSH_RELAY: ${FH_PUSH_RELAY:-}
+      FH_APP_BUNDLES: ${FH_APP_BUNDLES:-}
       FH_TUNNEL_DIR: /etc/cloudflared
       FH_TUNNEL_SERVICE: http://fh-hub:8080
     volumes:
