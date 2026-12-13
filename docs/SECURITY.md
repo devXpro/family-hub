@@ -1419,6 +1419,12 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   client sent first. A hop that is not an IP address is dropped (the request counts as the proxy); a request from the
   proxy without the header is logged once. A proxy that passes the client's header through without adding its own
   hop still lets the client choose: INSTALL.md shows configs that set it. Tunnel and remote modes are unchanged.
+- **Caddy mode** (`compose.caddy.yml` over `compose.proxy.yml`) is proxy mode with the stack's own Caddy on the host's
+  network: it trusts no proxy in front of it, so it sets `X-Forwarded-For` to the TCP peer and drops the client's
+  value, `CF-Connecting-IP` and `X-Real-IP`; the hub's side is proxy mode's. The host network (not a bridge with
+  published ports) keeps IPv6 clients' own addresses: Docker's userland proxy would hand them over from the bridge's
+  gateway, one shared address for the rate limits. Caddy's admin endpoint is off (it would listen on the host's
+  loopback).
 - No global COOP or CSP here: `internal/web` sets page headers (COOP `same-origin` except on `/consent`). Its CSP has
   `worker-src 'none'`: the SPA registers no worker, so injected script could not register one. Only the mock preview of
   `web/` (development) allows its own origin, for MSW. Every answer of the hub, JSON errors and refusals included,
@@ -1530,7 +1536,8 @@ the first line, the rule the second. A manual dashboard step.
 
 ### The stack (`deploy/`)
 
-- No published ports in tunnel mode; proxy mode publishes `127.0.0.1:${FH_PORT}` only. `fh-core` (hub and Mongo) is
+- No published ports in tunnel mode; proxy and Caddy mode publish `127.0.0.1:${FH_PORT}` only (Caddy listens on the
+  host itself). `fh-core` (hub and Mongo) is
   `internal: true`; modules never join `fh-edge` or `fh-core`; the deployer sits on `fh-deploy` (git egress) with no
   listener. The three OAuth switches are passed to the hub from `.env`.
 - hub: uid 10001, read-only root, tmpfs `/tmp` (noexec, nosuid), `cap_drop: ALL`, `no-new-privileges`, distroless
@@ -1557,6 +1564,17 @@ the first line, the rule the second. A manual dashboard step.
   Images are pinned by tag and digest; build contexts exclude `.git`, `node_modules`, `run`, and env files and `data`
   directories at any depth. The web build runs `npm ci --ignore-scripts`.
   The hub and deployer Dockerfiles carry no BuildKit cache mounts.
+- Caddy mode: `fh-caddy` (image pinned by digest) runs as root with `cap_drop: ALL` plus `NET_BIND_SERVICE`, a
+  read-only root, `no-new-privileges`, 256 MiB and 128 pids; `data/caddy` (certificates, ACME account) is root 0700.
+  The Caddyfile reads `FH_PUBLIC_URL` and `FH_ACME_EMAIL` as tokens, so install.sh accepts only a bare
+  `https://<host>` and a plain address for them.
+- `get.sh` (the one-command installer) runs install.sh with its answers. It downloads over https only: Docker's apt
+  key, accepted only with Docker's published fingerprint; the release tag, whose commit must equal the one
+  `git ls-remote` names for it (and src/ must be at that commit before anything starts); the official-modules list,
+  whose lines must be exact allowlist entries with refs and whose names are cut to printable ASCII before they reach
+  the terminal. It never pipes a remote script, prints no secret (only the setup link, to the terminal) and sends no
+  telemetry. Adding the official list is the operator's choice ([Y/n], `--no-modules`): it trusts the list's
+  publisher with the allowlist.
 - Moving or backing up the folder copies every secret: the archive is made under `umask 077` (root's alone), every
   copy that leaves the host is encrypted, the move keeps it in `/root` on both servers and deletes it there, and
   `tar --numeric-owner` keeps the owners (INSTALL.md). The install clone goes into a new `mktemp -d` folder.

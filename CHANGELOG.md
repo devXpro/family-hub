@@ -8,6 +8,20 @@ Gatekeeper v0.10.0-rc.3 (go.mod and the web's UI package at its commit, 056aaa1)
 
 ### Added
 
+- **One-command install:** `curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash` runs `deploy/get.sh`
+  (the site serves it from a release tag). On Ubuntu 22.04/24.04 or Debian 12/13 (amd64, arm64) it checks the
+  server, installs Docker Engine from Docker's apt repository with its key's fingerprint checked, downloads the latest
+  release and checks its commit, asks for the public URL, the mode and the official modules (or takes flags and
+  `--yes`), runs `install.sh`, opens 80/443 in an active UFW with consent, brings the stack up, waits for the hub and
+  prints the setup link with a QR code. A second run keeps the stack. The official modules come from a list at
+  `--modules-url` (default `https://familyhub.devxpro.net/modules.txt`), so this repo still names no module; an
+  unreachable list only warns ([docs/INSTALL.md](docs/INSTALL.md#quick-start-one-command)).
+- **Caddy mode** (`install.sh --caddy`, the installer's default): `deploy/compose.caddy.yml` runs Caddy (pinned by
+  digest) on the host's network with automatic HTTPS from Let's Encrypt in front of proxy mode's loopback port, so
+  the hub sees IPv4 and IPv6 clients' own addresses; `--acme-email` is optional, `--caddy-tls staging|internal` is
+  for tests ([docs/INSTALL.md](docs/INSTALL.md#caddy-mode)).
+- **`hub admin --qr <command>`** prints a QR code of the link the command printed (`setup-link`, `reset-access`),
+  for a phone's camera (`rsc.io/qr`).
 - **Delete my account** (MCP Gatekeeper's `people.Options.SelfDelete`, now on): a person deletes their own account
   with `DELETE /api/me` (session, CSRF header, step-up, `{"confirm": "<their own name>"}`), from the web's new row on
   /account or from the app. A member always may; an owner while another active owner remains; the last owner deletes

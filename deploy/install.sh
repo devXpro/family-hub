@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Installs the Family Hub stack into one folder (docs/INSTALL.md):
 #
-#   <dir>/compose.yml   includes src/deploy/compose.yml (and compose.proxy.yml in proxy mode)
+#   <dir>/compose.yml   includes src/deploy/compose.yml (and compose.proxy.yml in proxy mode, both it and
+#                       compose.caddy.yml in Caddy mode)
 #   <dir>/.env          settings and the Mongo passwords (0600)
 #   <dir>/src/          this repo at its latest release tag vX.Y.Z (or --ref), cloned with the GitHub token if any
-#   <dir>/data/         all state: hub keys, Mongo, tunnel, deployer, modules
+#   <dir>/data/         all state: hub keys, Mongo, tunnel, deployer, modules, Caddy's certificates
 #   <dir>/run/          the deployer's socket
 #
 # Run it as root on the server. It is safe to run again: existing secrets, keys and data are kept.
 #
 #   sudo ./install.sh --public-url https://hub.example.com --token-file /root/fh-github-token
 #   sudo ./install.sh --public-url https://hub.example.com --proxy --port 8080   (own reverse proxy)
+#   sudo ./install.sh --public-url https://hub.example.com --caddy               (Caddy with Let's Encrypt)
+#
+# deploy/get.sh is the one-command installer around it: preflight, Docker, the questions, then this script.
 set -euo pipefail
 
 usage() {
@@ -23,9 +27,14 @@ usage: install.sh --public-url https://<host> [options]
   --token-file <path>  optional GitHub token for private repos (or FH_GITHUB_TOKEN): fine-grained, Contents read-only
   --src <path>         copy this local checkout into src/ instead of cloning
   --proxy              own reverse proxy instead of Cloudflare Tunnel: publish 127.0.0.1:<port>
-  --port <n>           the loopback port in proxy mode (default 8080)
+  --caddy              Caddy mode: proxy mode plus Caddy on ports 80 and 443 with automatic HTTPS
+  --acme-email <addr>  Caddy mode: the e-mail of the ACME account (optional)
+  --caddy-tls <how>    Caddy mode: acme (Let's Encrypt, the default), staging (Let's Encrypt's staging CA) or
+                       internal (Caddy's own CA); the last two only for tests
+  --port <n>           the loopback port in proxy and Caddy mode (default 8080)
   --no-up              prepare everything, but do not run docker compose up
   --no-chown           do not change owners (development only; the stack expects them on a server)
+  --no-next            do not print the next steps (get.sh does them itself)
 EOF
 }
 
@@ -41,8 +50,12 @@ TOKEN_FILE=""
 SRC=""
 PUBLIC_URL=""
 PROXY=0
+CADDY=0
+ACME_EMAIL=""
+CADDY_TLS=acme
 PORT=8080
 UP=1
+NEXT=1
 CHOWN=1
 
 # The ids the images run as: the hub (and cloudflared) as 10001, mongod as 999.
@@ -59,9 +72,13 @@ while [ $# -gt 0 ]; do
 	--src) SRC=${2:?--src needs a path}; shift 2 ;;
 	--public-url) PUBLIC_URL=${2:?--public-url needs a URL}; shift 2 ;;
 	--proxy) PROXY=1; shift ;;
+	--caddy) CADDY=1; PROXY=1; shift ;;
+	--acme-email) ACME_EMAIL=${2:?--acme-email needs an address}; shift 2 ;;
+	--caddy-tls) CADDY_TLS=${2:?--caddy-tls needs acme, staging or internal}; shift 2 ;;
 	--port) PORT=${2:?--port needs a number}; shift 2 ;;
 	--no-up) UP=0; shift ;;
 	--no-chown) CHOWN=0; shift ;;
+	--no-next) NEXT=0; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; exit 2 ;;
 	esac
@@ -69,6 +86,18 @@ done
 
 [[ $PUBLIC_URL =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || die "--public-url must be https://<host>, lower case, no path"
 [[ $PORT =~ ^[0-9]+$ ]] || die "--port must be a number"
+if [ "$CADDY" = 1 ]; then
+	# Caddy's certificate is for port 443, and the values reach the Caddyfile as tokens: nothing but a plain address.
+	[[ $PUBLIC_URL =~ ^https://[a-z0-9.-]+$ ]] || die "Caddy mode serves port 443: --public-url must be https://<host> without a port"
+	[[ $CADDY_TLS =~ ^(acme|staging|internal)$ ]] || die "--caddy-tls must be acme, staging or internal"
+	if [ -n "$ACME_EMAIL" ]; then
+		[[ $ACME_EMAIL =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "--acme-email is not an e-mail address"
+		[ "$CADDY_TLS" = acme ] || die "--acme-email goes with --caddy-tls acme only"
+		CADDY_TLS=acme-email
+	fi
+elif [ -n "$ACME_EMAIL" ] || [ "$CADDY_TLS" != acme ]; then
+	die "--acme-email and --caddy-tls belong to Caddy mode (--caddy)"
+fi
 [[ $DIR = /* ]] || die "--dir must be an absolute path"
 if [ "$CHOWN" = 1 ] && [ "$(id -u)" -ne 0 ]; then
 	die "run as root (sudo): the data folders must belong to the containers' users"
@@ -201,6 +230,10 @@ own "$MONGO_UID:$MONGO_UID" 0700 "$DIR/data/mongo" "$DIR/data/mongo-key"
 own 0:0 0700 "$DIR/data/deployer"
 own 0:0 0755 "$DIR/data" "$DIR/data/modules"
 own "0:$HUB_GID" 0750 "$DIR/run" # the hub reaches the deployer's socket through its group
+if [ "$CADDY" = 1 ]; then
+	mkdir -p "$DIR/data/caddy/data" "$DIR/data/caddy/config"
+	own 0:0 0700 "$DIR/data/caddy" "$DIR/data/caddy/data" "$DIR/data/caddy/config" # Caddy runs as root
+fi
 
 if [ -n "$TOKEN" ]; then
 	printf '%s\n' "$TOKEN" >"$DIR/data/deployer/github-token"
@@ -228,6 +261,14 @@ FH_SOCKET_GID=$HUB_GID
 FH_MONGO_ROOT_PASSWORD=$(random_hex 24)
 FH_MONGO_HUB_PASSWORD=$HUB_PW
 EOF
+	if [ "$CADDY" = 1 ]; then
+		cat >>"$DIR/.env" <<EOF
+# Caddy mode: acme (Let's Encrypt), acme-email (the same, with FH_ACME_EMAIL as the account's contact), staging or
+# internal (tests only). src/deploy/caddy/Caddyfile.
+FH_CADDY_TLS=$CADDY_TLS
+FH_ACME_EMAIL=$ACME_EMAIL
+EOF
+	fi
 	chmod 0600 "$DIR/.env"
 	echo "wrote .env with new Mongo passwords"
 fi
@@ -238,9 +279,13 @@ printf 'mongodb://hub:%s@mongo:27017/familyhub?replicaSet=rs0&authSource=familyh
 	owned_file "$HUB_UID:$HUB_GID" "$DIR/data/hub" mongo.uri 0600
 
 # --- compose.yml ---
-PROXY_LINE="      # - src/deploy/compose.proxy.yml   # proxy mode"
+PROXY_LINE="      # - src/deploy/compose.proxy.yml   # proxy mode (and Caddy mode, with the next line)"
+CADDY_LINE="      # - src/deploy/compose.caddy.yml   # Caddy mode"
 if [ "$PROXY" = 1 ]; then
 	PROXY_LINE="      - src/deploy/compose.proxy.yml"
+fi
+if [ "$CADDY" = 1 ]; then
+	CADDY_LINE="      - src/deploy/compose.caddy.yml"
 fi
 if [ ! -f "$DIR/compose.yml" ]; then
 	cat >"$DIR/compose.yml" <<EOF
@@ -251,6 +296,7 @@ include:
   - path:
       - src/deploy/compose.yml
 $PROXY_LINE
+$CADDY_LINE
     env_file: .env
 EOF
 	chmod 0644 "$DIR/compose.yml"
@@ -262,6 +308,9 @@ HOST=${HOST%%:*}
 if [ "$UP" = 1 ]; then
 	docker compose --project-directory "$DIR" -f "$DIR/compose.yml" up -d --build
 fi
+if [ "$NEXT" = 0 ]; then
+	exit 0
+fi
 
 cat <<EOF
 
@@ -270,7 +319,10 @@ EOF
 if [ "$UP" = 0 ]; then
 	echo "  0. docker compose up -d --build"
 fi
-if [ "$PROXY" = 1 ]; then
+if [ "$CADDY" = 1 ]; then
+	echo "  1. Caddy gets the certificate of $HOST by itself once its DNS record points at this server and ports"
+	echo "     80 and 443 are open (docker compose logs caddy)."
+elif [ "$PROXY" = 1 ]; then
 	echo "  1. Point your reverse proxy for $HOST at 127.0.0.1:$PORT (it must set X-Forwarded-For)."
 else
 	echo "  1. docker compose exec hub hub admin cloudflare connect --hostname $HOST"

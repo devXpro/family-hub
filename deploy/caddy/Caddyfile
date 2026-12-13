@@ -1,0 +1,58 @@
+# The front door of Caddy mode (docs/INSTALL.md, "Caddy mode"): HTTPS for the hub's host with a certificate Caddy
+# gets and renews by itself, forwarded to the hub on 127.0.0.1:${FH_PORT}. compose.caddy.yml runs it on the host's
+# network, so it sees the client's own address (IPv4 and IPv6) and UFW's rules for 80 and 443 apply to it.
+#
+# Settings come from .env through the container's environment:
+#   FH_PUBLIC_URL   the site, https://<host> (no port: the certificate is for 443)
+#   FH_PORT         the hub's loopback port (8080)
+#   FH_CADDY_TLS    acme (Let's Encrypt, the default), acme-email (the same with FH_ACME_EMAIL as the account's
+#                   contact), staging (Let's Encrypt's staging CA: untrusted certificates, for tests) or internal
+#                   (Caddy's own CA: for a test machine without a public domain)
+#   FH_ACME_EMAIL   only with acme-email
+#
+# Caddy is the only edge: it replaces any X-Forwarded-For a client sends with the client's address (it trusts no
+# proxy in front of it), and the hub believes the header only from fh-edge, where Docker's gateway delivers the
+# published loopback port. Nothing is cached (this Caddy has no cache module; the hub sends no-store) or compressed,
+# and answers are not buffered, so the MCP streams (server-sent events) flow at once.
+{
+	# No admin endpoint: on the host's network it would listen on the host's localhost:2019. A change of the
+	# settings is a restart (docker compose up -d caddy).
+	admin off
+	persist_config off
+	# The container cannot add Caddy's own CA to anyone's trust store, and must not try.
+	skip_install_trust
+}
+
+(tls-acme) {
+}
+
+(tls-acme-email) {
+	tls {$FH_ACME_EMAIL}
+}
+
+(tls-staging) {
+	tls {
+		ca https://acme-staging-v02.api.letsencrypt.org/directory
+	}
+}
+
+(tls-internal) {
+	tls internal
+}
+
+{$FH_PUBLIC_URL} {
+	import tls-{$FH_CADDY_TLS:acme}
+
+	header {
+		# The hub sets HSTS on its pages; this adds it to every other answer too, unless the hub set one.
+		?Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:{$FH_PORT:8080} {
+		# Only X-Forwarded-For names the client in this mode (FH_CLIENT_IP=x-forwarded-for).
+		header_up -CF-Connecting-IP
+		header_up -X-Real-IP
+		flush_interval -1
+	}
+}

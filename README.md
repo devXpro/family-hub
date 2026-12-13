@@ -24,19 +24,31 @@ working module in [examples/hello](examples/hello).
   firewall. The hub talks to it over a unix socket with signed requests.
 - **Module kit** (`pkg/contract`, `pkg/conformance`, `cmd/hubctl`, `examples/hello`): the contract types, a verifier,
   a conformance suite and a checker for module authors.
-- **Stack** (`deploy/`): one folder, one `docker compose`: hub, MongoDB, the deployer and a Cloudflare Tunnel (or a
-  local port for your own reverse proxy), set up by `deploy/install.sh`.
+- **Stack** (`deploy/`): one folder, one `docker compose`: hub, MongoDB, the deployer and a front door (Caddy with
+  Let's Encrypt, a Cloudflare Tunnel, or a local port for your own reverse proxy), set up by `deploy/install.sh`, which
+  the one-command installer `deploy/get.sh` runs.
 
 ## Requirements
 
-- A Linux host with Docker 28.0.2 or later and the Compose plugin.
-- A domain: either on Cloudflare (the stack runs a Cloudflare Tunnel, so no ports need to be open), or behind a reverse
+- A Linux host with Docker 28.0.2 or later and the Compose plugin (the installer adds them on Ubuntu 22.04/24.04 and
+  Debian 12/13), about 4 GB of RAM.
+- A domain: pointed at the server with ports 80 and 443 open (Caddy gets the certificate), on Cloudflare (the stack
+  runs a Cloudflare Tunnel, so no ports need to be open), or behind a reverse
   proxy of your own that terminates TLS.
 
 ## Install
 
-Follow [docs/INSTALL.md](docs/INSTALL.md): it covers the installer, the first passkey, the repository allowlist,
-Cloudflare rules, proxy mode, upgrades, moving to another server and backups.
+On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server with a domain name pointed at it, one command installs the hub
+(Docker included), asks a few questions and prints the link for your first passkey:
+
+```sh
+curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash
+```
+
+The address serves [deploy/get.sh](deploy/get.sh) of the latest release. The front door is Caddy with Let's Encrypt (the default),
+Cloudflare Tunnel, or your own reverse proxy, and optionally the official modules on the allowlist.
+[docs/INSTALL.md](docs/INSTALL.md) explains what it does and covers the manual install, the first passkey, the
+repository allowlist, Cloudflare rules, proxy and Caddy mode, upgrades, moving to another server and backups.
 
 ## Writing a module
 

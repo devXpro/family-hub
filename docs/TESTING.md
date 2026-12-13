@@ -293,18 +293,74 @@ stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
 export FH_MONGO_ROOT_PASSWORD=root-example FH_MONGO_HUB_PASSWORD=hub-example   # the example file leaves them empty
 docker compose -f deploy/compose.yml --env-file deploy/.env.example config --quiet
 docker compose -f deploy/compose.yml --env-file deploy/.env.example -f deploy/compose.proxy.yml config --services
+docker compose -f deploy/compose.yml --env-file deploy/.env.example -f deploy/compose.proxy.yml \
+  -f deploy/compose.caddy.yml config --services
 docker compose -f deploy/compose.yml --env-file deploy/.env.example build hub deployer
-shellcheck deploy/install.sh deploy/firewall/fh-firewall.sh
+shellcheck deploy/get.sh deploy/install.sh deploy/firewall/fh-firewall.sh
 ```
 
 Without the two passwords `config` stops on purpose (they are required; a `.env` copied from the example does not
-start). The proxy variant lists `deployer mongo hub`. An install dry run:
+start). The proxy variant lists `deployer mongo hub`, the Caddy variant `caddy deployer mongo hub`. An install dry
+run (add `--caddy` for Caddy mode: the include then names both override files):
 
 ```sh
 d=$(mktemp -d)
 deploy/install.sh --dir "$d/stack" --src . --public-url https://hub.example.com --no-up --no-chown
 docker compose --project-directory "$d/stack" -f "$d/stack/compose.yml" config | grep source:   # all under $d/stack
 ```
+
+The Caddyfile, in the image `compose.caddy.yml` pins, for each way of getting the certificate (`acme`, `acme-email`,
+`staging`, `internal`); each prints `Valid configuration`:
+
+```sh
+image=$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' deploy/compose.caddy.yml)
+for tls in acme acme-email staging internal; do
+  docker run --rm --network none -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    -e FH_PUBLIC_URL=https://hub.example.com -e FH_CADDY_TLS=$tls -e FH_ACME_EMAIL=ops@example.com \
+    "$image" caddy validate --config /etc/caddy/Caddyfile 2>&1 | grep -c 'Valid configuration'
+done
+```
+
+### The installer (`deploy/get.sh`)
+
+`go test ./deploy/` (part of `make test`) sources the script in bash, which then runs no `main`, and checks its pure
+functions: the public URL check, the mode answers and the mode of an existing stack, yes/no answers, the
+official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap), the
+DNS comparison and the Docker version check. It needs bash (3.2 or later) and nothing else.
+
+The whole installer runs only on a disposable machine, never on a real server: see "The installer in a VM" below.
+
+### The installer in a VM
+
+`deploy/get.sh` end to end runs only on a disposable machine. With [Lima](https://lima-vm.io) on a Mac: an Ubuntu
+24.04 VM with 2 CPUs and 4 GiB, no mount but one read-only folder, no ports forwarded to the Mac, and Caddy mode with
+Caddy's internal CA (a VM has no public domain). The branch goes in as a Git bundle, so nothing is pushed:
+
+```sh
+mkdir -p /tmp/fh-vm && git bundle create /tmp/fh-vm/hub.bundle "$(git branch --show-current)" && cp deploy/get.sh /tmp/fh-vm/
+limactl create --name=fh-vm --cpus=2 --memory=4 --disk=30 --mount-none --tty=false \
+  --set '.mounts=[{"location":"/tmp/fh-vm","writable":false}]' \
+  --set '.portForwards=[{"guestPortRange":[1,65535],"guestIP":"0.0.0.0","ignore":true},{"guestPortRange":[1,65535],"guestIP":"127.0.0.1","ignore":true},{"guestPortRange":[1,65535],"guestIPMustBeZero":false,"ignore":true}]' \
+  template://ubuntu-24.04
+limactl start fh-vm --tty=false
+limactl shell --workdir / fh-vm -- sudo bash -c '
+  git clone --quiet --bare /tmp/fh-vm/hub.bundle /root/hub.git
+  echo "$(hostname -I | cut -d" " -f1) hub.example.test" >>/etc/hosts      # stands in for the A record
+  cat /tmp/fh-vm/get.sh | bash -s -- --public-url https://hub.example.test --tls internal \
+    --repo file:///root/hub.git --ref <the branch> --no-modules --yes'
+```
+
+It installs Docker from Docker's repository, clones the branch from the bundle (the download and commit check of a
+real install, over `file://`), runs install.sh, builds and starts the stack (several minutes on 2 CPUs), checks
+`https://hub.example.test/healthz` through Caddy with Caddy's root certificate and prints the setup link and its QR
+code. Run the same command again: it must find the stack, keep `.env`, keys and data, and print "The hub has its
+superadmin already" only once a passkey exists (otherwise a new setup link). `limactl delete --force fh-vm` when done.
+
+What a VM cannot show: a certificate from Let's Encrypt (that needs a public DNS name and ports 80 and 443 reachable
+from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), the Cloudflare Tunnel
+flow (a Cloudflare account), and the published official-modules list. For the list, serve a file over https inside
+the VM (`openssl s_server -WWW` with a self-signed certificate, added to `CURL_CA_BUNDLE` for get.sh) and pass
+`--modules-url`.
 
 ## Module kit
 
