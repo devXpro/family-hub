@@ -24,3 +24,7 @@ xcuserdata/
 *.provisionprofile
 *.key
 *.pem
+
+# The App Store metadata rebuilt from store/source/ (store/README.md).
+/store/metadata/
+/store/__pycache__/

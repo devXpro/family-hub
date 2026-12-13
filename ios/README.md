@@ -24,7 +24,7 @@ next.
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
 | `signing/` | `AppStore.xcconfig` and `ExportOptions.plist`. No secrets |
-| `store/` | The App Store listing per language and the review notes (not yet) |
+| `store/` | The App Store listing per language (`source/<lang>/`), the review notes, the proposed App Store Connect answers, the screenshot plan and `check.py` ([store/README.md](store/README.md)) |
 | `design/` | Design documents and `icon/` (the icon's source artwork in `icon/source/`) |
 
 ## The app's code
