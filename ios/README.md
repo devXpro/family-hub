@@ -657,6 +657,38 @@ The bottom of the Family tab has an "About" group: Privacy Policy and Support (`
 addresses are written; they open in Safari through `SystemURLOpener`, never an in-app browser) and the version with the
 build, read from the bundle.
 
+## Delete my account
+
+App Review's guideline 5.1.1(v): a person can delete their account from inside the app. The Family tab has a «Delete
+my account» row in its own section after Sign out, only while `GET /api/account` carries `self_delete` (HubKit's
+`Account.selfDelete`: `allowed`, `last_owner` or `superadmin`; absent means the hub does not offer it, and a word the
+app does not know counts as absent). Its sheet is `UI/Family/LeaveView.swift` (`LeaveModel`, `LeaveSheet`; IA §5 F14):
+
+- `allowed`: what goes (passkeys, sign-ins on every device, ChatGPT and Claude connections) and what stays (the family
+  and its data); the person types their own name (`GET /api/me`'s `person.name`, trimmed, case sensitive); the step-up
+  runs through `hub.call(stepUp:)`; then `DELETE /api/me {"confirm": <name>}` (HubKit `deleteMe(confirm:)`, 204).
+- `last_owner`: an explanation, and for an owner «Delete everything» (the sheet closes and the family's deletion page,
+  F12, is pushed). `superadmin`: an explanation; the operator manages that account on the server.
+- A `409 last_owner` or `409 superadmin` in answer to the DELETE (another owner left meanwhile) switches the open sheet
+  to the explanation and reads the account again. The hub answers it before any step-up. Face ID cancelled changes
+  nothing: the sheet and what was typed stay.
+- After `204`, `AppModel.personLeft()` forgets the hub as `accountDeleted()` does (session, the app's own key, the
+  snapshot cache, the push registration, the saved hub; other saved hubs are untouched) and shows the farewell
+  (`FarewellView`, the words `leave.done.*`); «Close» goes to the next saved hub, else the welcome. In the demo it is a
+  fake deletion on the in-memory hub, then the demo ends (the demo's fake hub always says `allowed`).
+- FakeHub: `Conditions.selfDelete` (off = an older hub: no field, the route is 404) and `selfDeleteRefusal` (a 409 whatever
+  the account said), and the scenarios `leave-member` (Bella), `leave-owner` (Sam, with Alice another owner),
+  `leave-last-owner` (Morgan) and `leave-superadmin` (Alice) on the demo's English data. Launch arguments (DEBUG):
+  `-fakeStepUp ask|cancel` (the hub asks for a step-up; `cancel` also cancels Face ID), `-fakeSelfDelete off`,
+  `-fakeSelfDeleteRace YES`, `-familyScreen leave|leave-typed`.
+- Its words are the web's (`leave.*`, `error.last_owner`, `error.superadmin`, `stepup.action.leave`,
+  `audit.action.account.member.leave` of the gatekeeper's `ui/src/i18n/*.json`), in `Family.xcstrings` and
+  `Localizable.xcstrings`; the family's name carries its language's quotes inside the translation.
+- Tests: `FamilyHubTests/Family/LeaveTests.swift`, `FamilyHubUITests/LeaveUITests.swift`, HubKit's
+  `Models/SelfDeleteTests.swift`.
+
+The admin module page's links (the repository, «What's new») open in Safari through `SystemURLOpener`, like About's.
+
 ## Languages
 
 The app comes in 14 languages: en, ru, uk, de, pl, es, fr, it, pt-BR, nl, tr, ar (right to left), zh-Hans and

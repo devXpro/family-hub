@@ -35,6 +35,10 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
     /// 422 from a module form: the module refused it; `HubError.refusal` is its sentence, `refusalField` the field it
     /// names and `refusalCode` its code (`key_expired`: read the form again for a new key).
     case formRefused
+    /// 409 from `DELETE /api/me`: the person is the family's last active owner (delete the family instead).
+    case lastOwner
+    /// 409 from `DELETE /api/me`: the person is the hub's superadmin (the operator manages that account).
+    case superadmin
     /// 409 from the device API: this hub sends no pushes (its `push` is off).
     case pushOff
     /// 409 from `PUT /api/me/devices/{device}`: the device id belongs to another person (make a new entry).
@@ -68,6 +72,8 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case "invalid_permission": self = .invalidPermission
         case "not_found": self = .notFound
         case "conflict": self = .conflict
+        case "last_owner": self = .lastOwner
+        case "superadmin": self = .superadmin
         case "invalid": self = .invalid
         case "attestation_invalid": self = .attestationInvalid
         case "rate_limited": self = .rateLimited
@@ -96,6 +102,8 @@ public enum HubErrorCode: Sendable, Hashable, CustomStringConvertible {
         case .invalidPermission: "invalid_permission"
         case .notFound: "not_found"
         case .conflict: "conflict"
+        case .lastOwner: "last_owner"
+        case .superadmin: "superadmin"
         case .invalid: "invalid"
         case .attestationInvalid: "attestation_invalid"
         case .rateLimited: "rate_limited"

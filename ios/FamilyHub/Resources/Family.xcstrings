@@ -2701,6 +2701,96 @@
         }
       }
     },
+    "audit.action.account.member.leave" : {
+      "comment" : "The log's words for the event \"account.member.leave\". Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غادر العائلة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Familie verlassen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Left the family"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salió de la familia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A quitté la famille"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha lasciato la famiglia"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gezin verlaten"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba opuściła rodzinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saiu da família"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Человек покинул семью"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aileden ayrıldı"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Людина залишила сім’ю"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出家庭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已離開家庭"
+          }
+        }
+      }
+    },
     "audit.action.account.member.remove" : {
       "comment" : "The log's words for the event \"account.member.remove\". Short.",
       "extractionState" : "extracted_with_value",
@@ -12781,6 +12871,906 @@
         }
       }
     },
+    "leave.button" : {
+      "comment" : "The destructive button that deletes the person's own account. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف حسابي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Konto löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete my account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar mi cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer mon compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina il mio account"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder mijn account"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń moje konto"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar minha conta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить мой аккаунт"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabımı Sil"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видалити мій обліковий запис"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除我的账户"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除我的帳號"
+          }
+        }
+      }
+    },
+    "leave.done.text" : {
+      "comment" : "Text of the farewell screen after the person deleted their own account.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تسجيل خروجك، وستستمر العائلة من دونك. شكرًا لكونك معنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist abgemeldet, und die Familie macht ohne dich weiter. Danke, dass du dabei warst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're signed out, and the family carries on without you. Thank you for being with us."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha cerrado tu sesión y la familia sigue sin ti. Gracias por haber estado con nosotros."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session est fermée, et la famille continue sans vous. Merci d’avoir été avec nous."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua sessione è terminata e la famiglia va avanti senza di te. Grazie per il tempo passato insieme."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bent uitgelogd en het gezin gaat zonder jou verder. Bedankt dat je erbij was."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wylogowano Cię, a rodzina działa dalej bez Ciebie. Dziękujemy za wspólny czas."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua sessão foi encerrada, e a família continua sem você. Obrigado por ter estado conosco."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы вышли, а семья продолжит без вас. Спасибо, что были с нами."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturumunuz kapatıldı ve aile sizsiz devam ediyor. Bizimle olduğunuz için teşekkürler."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви вийшли, а сім’я житиме далі без вас. Дякуємо, що були з нами."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已退出登录，家庭会继续存在。感谢你一路相伴。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已登出，家庭會繼續存在。感謝你一路相伴。"
+          }
+        }
+      }
+    },
+    "leave.done.title" : {
+      "comment" : "Title of the farewell screen after the person deleted their own account.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم حذف حسابك"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Konto ist gelöscht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your account is deleted"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu cuenta se ha eliminado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte est supprimé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo account è stato eliminato"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je account is verwijderd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje konto zostało usunięte"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua conta foi apagada"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш аккаунт удалён"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabınız silindi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш обліковий запис видалено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的账户已删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的帳號已刪除"
+          }
+        }
+      }
+    },
+    "leave.footer" : {
+      "comment" : "Footer under the delete-my-account row. Placeholder: the family's name (quoted by the translation).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يزيلك من عائلة «⁨%@⁩». تبقى العائلة وبياناتها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt dich aus der Familie „%@“. Die Familie und ihre Daten bleiben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Removes you from the “%@” family. The family and its data stay."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te quita de la familia «%@». La familia y sus datos se mantienen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous retire de la famille « %@ ». La famille et ses données restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ti rimuove dalla famiglia «%@». La famiglia e i suoi dati restano."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haalt je uit het gezin ‘%@’. Het gezin en de gegevens blijven."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuwa Cię z rodziny „%@”. Rodzina i jej dane zostają."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove você da família “%@”. A família e os dados dela continuam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы уйдёте из семьи «%@». Семья и её данные останутся."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sizi “%@” ailesinden çıkarır. Aile ve verileri kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви підете із сім’ї «%@». Сім’я та її дані залишаться."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将你从“%@”家庭中移除。家庭及其数据会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將你從「%@」家庭中移除。家庭及其資料會保留。"
+          }
+        }
+      }
+    },
+    "leave.headline" : {
+      "comment" : "Title of the warning in the delete-my-account sheet. Placeholder: the family's name (quoted by the translation).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ستغادر عائلة «⁨%@⁩»"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du verlässt die Familie „%@“"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll leave the “%@” family"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldrás de la familia «%@»"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous allez quitter la famille « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lascerai la famiglia «%@»"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je verlaat het gezin ‘%@’"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opuścisz rodzinę „%@”"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você vai sair da família “%@”"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы уйдёте из семьи «%@»"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” ailesinden ayrılacaksınız"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви підете із сім’ї «%@»"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你将离开“%@”家庭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你將離開「%@」家庭"
+          }
+        }
+      }
+    },
+    "leave.last_owner" : {
+      "comment" : "Explanation shown instead of the delete-my-account form to the family's last owner. Placeholder: the family's name (quoted by the translation). The button \"Delete everything\" is the delete-family button.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنت آخر مالك لعائلة «⁨%@⁩»، ولا يمكن أن تبقى العائلة بلا مالك. لتغادر، احذف العائلة كلها عبر «حذف كل شيء»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist der letzte Eigentümer der Familie „%@“, und ohne Eigentümer kann eine Familie nicht bleiben. Um zu gehen, lösche die ganze Familie mit „Alles löschen“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're the last owner of the “%@” family, and a family can't stay without an owner. To leave, delete the whole family with “Delete everything”."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eres el último propietario de la familia «%@» y una familia no puede quedarse sin propietario. Para salir, elimina toda la familia con «Eliminar todo»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes le dernier propriétaire de la famille « %@ », et une famille ne peut pas rester sans propriétaire. Pour partir, supprimez toute la famille avec « Tout supprimer »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sei l’ultimo proprietario della famiglia «%@» e una famiglia non può restare senza proprietario. Per andartene, elimina l’intera famiglia con «Elimina tutto»."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bent de laatste eigenaar van het gezin ‘%@’ en een gezin kan niet zonder eigenaar. Om te vertrekken, verwijder je het hele gezin met ‘Verwijder alles’."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jesteś ostatnim właścicielem rodziny „%@”, a rodzina nie może zostać bez właściciela. Aby odejść, usuń całą rodzinę przyciskiem „Usuń wszystko”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você é o último proprietário da família “%@”, e uma família não pode ficar sem proprietário. Para sair, apague a família inteira com “Apagar tudo”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы последний владелец семьи «%@», а без владельца семья остаться не может. Чтобы уйти, удалите всю семью через «Удалить всё»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” ailesinin son sahibisiniz ve bir aile sahipsiz kalamaz. Ayrılmak için “Her Şeyi Sil” ile ailenin tamamını silin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви останній власник сім’ї «%@», а без власника сім’я залишитися не може. Щоб піти, видаліть усю сім’ю через «Видалити все»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你是“%@”家庭的最后一位所有者，而家庭不能没有所有者。若要离开，请通过“删除所有内容”删除整个家庭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你是「%@」家庭的最後一位擁有者，而家庭不能沒有擁有者。若要離開，請透過「刪除所有內容」刪除整個家庭。"
+          }
+        }
+      }
+    },
+    "leave.row" : {
+      "comment" : "Row in Family, after Sign out: opens the sheet that deletes the person's own account. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف حسابي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Konto löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete my account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar mi cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer mon compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina il mio account"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder mijn account"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń moje konto"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar minha conta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить мой аккаунт"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabımı Sil"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видалити мій обліковий запис"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除我的账户"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除我的帳號"
+          }
+        }
+      }
+    },
+    "leave.superadmin" : {
+      "comment" : "Explanation shown instead of the delete-my-account form to the hub's administrator: the operator manages the account on the server.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنت تدير هذا المركز. تتم إدارة وصولك على الخادم، لذا لا يمكن حذف حسابك من هنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du betreibst diesen Hub. Dein Zugriff wird auf dem Server verwaltet, darum kann dein Konto hier nicht gelöscht werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You run this hub. Your access is managed on the server, so your account can't be deleted here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Administras este hub. Tu acceso se gestiona en el servidor, así que tu cuenta no se puede eliminar aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous gérez ce hub. Votre accès est géré sur le serveur, votre compte ne peut donc pas être supprimé ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestisci questo hub. Il tuo accesso è gestito sul server, quindi il tuo account non può essere eliminato da qui."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jij beheert deze hub. Je toegang wordt op de server beheerd, dus je account kan hier niet worden verwijderd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zarządzasz tym hubem. Twoim dostępem zarządza się na serwerze, więc nie można tu usunąć Twojego konta."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você administra este hub. Seu acesso é gerenciado no servidor, por isso sua conta não pode ser apagada aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы администратор хаба. Вашим доступом управляют на сервере, поэтому удалить аккаунт отсюда нельзя."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hub'ı siz yönetiyorsunuz. Erişiminiz sunucuda yönetildiği için hesabınız buradan silinemez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви адміністратор хаба. Вашим доступом керують на сервері, тому видалити обліковий запис звідси не можна."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你负责管理此中枢。你的访问权限在服务器上管理，因此无法在此删除你的账户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你負責管理此中樞。你的取用權限在伺服器上管理，因此無法在此刪除你的帳號。"
+          }
+        }
+      }
+    },
+    "leave.text" : {
+      "comment" : "Text of the warning in the delete-my-account sheet: what goes (passkeys, sign-ins, connections) and what stays.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ستُحذف مفاتيح المرور الخاصة بك وعمليات تسجيل الدخول على كل الأجهزة واتصالاتك بـ ChatGPT وClaude. تبقى العائلة وبياناتها. للعودة، ستحتاج إلى دعوة جديدة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Passkeys, deine Anmeldungen auf allen Geräten und deine Verbindungen zu ChatGPT und Claude werden gelöscht. Die Familie und ihre Daten bleiben. Um zurückzukommen, brauchst du eine neue Einladung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your passkeys, your sign-ins on every device and your ChatGPT and Claude connections are deleted. The family and its data stay. To come back, you'll need a new invite."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminan tus llaves de acceso, tus sesiones en todos los dispositivos y tus conexiones con ChatGPT y Claude. La familia y sus datos se mantienen. Para volver, necesitarás una nueva invitación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos clés d’accès, vos connexions sur tous les appareils et vos connexions à ChatGPT et Claude sont supprimées. La famille et ses données restent. Pour revenir, il vous faudra une nouvelle invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vengono eliminate le tue passkey, i tuoi accessi su tutti i dispositivi e le tue connessioni a ChatGPT e Claude. La famiglia e i suoi dati restano. Per tornare ti servirà un nuovo invito."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je passkeys, je inlogsessies op alle apparaten en je verbindingen met ChatGPT en Claude worden verwijderd. Het gezin en de gegevens blijven. Om terug te komen, heb je een nieuwe uitnodiging nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostaną usunięte Twoje klucze, logowania na wszystkich urządzeniach oraz połączenia z ChatGPT i Claude. Rodzina i jej dane zostają. Aby wrócić, potrzebne będzie nowe zaproszenie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suas chaves‑senha, seus logins em todos os dispositivos e suas conexões com o ChatGPT e o Claude são apagados. A família e os dados dela continuam. Para voltar, você vai precisar de um novo convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалятся ваши ключи входа, входы на всех устройствах и подключения к ChatGPT и Claude. Семья и её данные останутся. Чтобы вернуться, понадобится новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçiş anahtarlarınız, tüm aygıtlardaki oturumlarınız ve ChatGPT ile Claude bağlantılarınız silinir. Aile ve verileri kalır. Geri dönmek için yeni bir davet gerekir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Буде видалено ваші ключі допуску, входи на всіх пристроях і підключення до ChatGPT і Claude. Сім’я та її дані залишаться. Щоб повернутися, знадобиться нове запрошення."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的通行密钥、你在所有设备上的登录以及你的 ChatGPT 和 Claude 连接都将被删除。家庭及其数据会保留。若要回来，你需要新的邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的通行密鑰、你在所有裝置上的登入，以及你的 ChatGPT 與 Claude 連線都會被刪除。家庭及其資料會保留。若要回來，你需要新的邀請。"
+          }
+        }
+      }
+    },
+    "leave.type" : {
+      "comment" : "Label of the field where the person types their own name. Placeholder: the person's name.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتب اسمك: %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib deinen Namen ein: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Type your name: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe tu nombre: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez votre nom : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrivi il tuo nome: %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typ je naam: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz swoje imię: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digite seu nome: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите своё имя: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adınızı yazın: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введіть своє ім’я: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入你的名字：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入你的名字：%@"
+          }
+        }
+      }
+    },
     "link.expired" : {
       "comment" : "Under a one-time link's QR code: it no longer works.",
       "extractionState" : "extracted_with_value",
@@ -18447,6 +19437,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "撤銷邀請"
+          }
+        }
+      }
+    },
+    "stepup.action.leave" : {
+      "comment" : "An action in lowercase, in the Face ID reason: delete your account.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف حسابك"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dein Konto zu löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "delete your account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eliminar tu cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "supprimer votre compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eliminare il tuo account"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "je account te verwijderen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "usunąć swoje konto"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "apagar sua conta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить свой аккаунт"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hesabınızı silmek"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "видалити свій обліковий запис"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除你的账户"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除你的帳號"
           }
         }
       }

@@ -360,6 +360,11 @@ public actor HubClient: HubAPI {
         forgetSession()
     }
 
+    public func deleteMe(confirm: String) async throws {
+        try await perform("DELETE", "/api/me", body: ["confirm": confirm])
+        forgetSession()
+    }
+
     public func createInvite(_ request: InviteRequest) async throws -> CreatedLink {
         try await call(CreatedLink.self, "POST", "/api/account/invites", body: request)
     }

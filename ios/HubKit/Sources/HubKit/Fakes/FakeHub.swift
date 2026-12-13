@@ -44,12 +44,20 @@ public actor FakeHub: HubAPI {
         /// The hub serves rows' own pages and validates the new form field types (hub 1.13): discovery says
         /// `tab_pages` and `form_fields`. Off, it is an older hub.
         public var tabPages = true
+        /// The hub offers self-deletion (gatekeeper v0.10): `GET /api/account` says `self_delete` and `DELETE /api/me`
+        /// works. Off, it is an older hub: no field, and the route answers 404.
+        public var selfDelete = true
+        /// `DELETE /api/me` answers this refusal whatever the account said (another owner left in the meantime).
+        public var selfDeleteRefusal: SelfDelete?
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
-                    tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true) {
+                    tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
+                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil) {
+            self.selfDelete = selfDelete
+            self.selfDeleteRefusal = selfDeleteRefusal
             self.tabPages = tabPages
             self.tabPins = tabPins
             self.confirm = confirm
@@ -769,7 +777,43 @@ public actor FakeHub: HubAPI {
                 return m
             }
         return Account(id: v.account, name: a?.name ?? "", members: members, invites: invites, modules: modules,
-                       leaving: leaving(v))
+                       leaving: leaving(v), selfDelete: conditions.selfDelete ? selfDeleteState(v) : nil)
+    }
+
+    /// What the hub says about the viewer deleting themselves (gatekeeper `people.Service.Leave`): the superadmin
+    /// never; an owner while another owner of the account remains; a member always. The demo shows the whole flow,
+    /// whatever the rules.
+    private func selfDeleteState(_ v: MPerson) -> SelfDelete {
+        if db.scenario == .demo { return .allowed }
+        if v.superadmin { return .superadmin }
+        if v.role == .owner, !db.people.contains(where: { $0.account == v.account && $0.id != v.id && $0.role == .owner }) {
+            return .lastOwner
+        }
+        return .allowed
+    }
+
+    public func deleteMe(confirm: String) async throws {
+        try await gate()
+        guard conditions.selfDelete else { throw fail(404, "not_found", "not found") }
+        // The order of the hub: the session, the refusals, the step-up, the body.
+        var v = try viewer()
+        if let refusal = conditions.selfDeleteRefusal {
+            throw fail(409, refusal.rawValue, "refused")
+        }
+        switch selfDeleteState(v) {
+        case .allowed: break
+        case .lastOwner: throw fail(409, "last_owner", "you are the last owner of the account: delete the account instead")
+        case .superadmin: throw fail(409, "superadmin", "the superadmin cannot delete their own account here")
+        }
+        v = try viewer(stepUp: true)
+        guard confirm == v.name else { throw fail(400, "invalid", "confirm must equal your name") }
+        audit("account.member.leave", account: v.account, target: v.name, detail: ["role": v.role.rawValue])
+        db.people.removeAll { $0.id == v.id }
+        db.grants.removeAll { $0.person == v.id }
+        db.passkeys.removeAll { $0.person == v.id }
+        db.sessions.removeAll { $0.person == v.id }
+        db.personal.removeAll { $0.person == v.id }
+        forgetSession()
     }
 
     public func deleteAccount(confirm: String) async throws {

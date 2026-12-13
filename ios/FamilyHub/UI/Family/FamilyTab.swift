@@ -38,6 +38,7 @@ struct FamilyRoot: View {
     @State private var inviting: Bool
     @State private var person: Member?
     @State private var revoking: InviteRow?
+    @State private var leaving = false
     @State private var error: (any Error)?
     @State private var debugNotice: [NoticeConnection]?
     @AppStorage(AppearanceSetting.key) private var appearance = AppearanceSetting.system.rawValue
@@ -47,6 +48,7 @@ struct FamilyRoot: View {
         _family = State(initialValue: FamilyModel(hub: hub))
         _path = State(initialValue: FamilyDebug.path)
         _inviting = State(initialValue: FamilyDebug.sheet == .invite)
+        _leaving = State(initialValue: FamilyDebug.has("leave") || FamilyDebug.has("leave-typed"))
     }
 
     var body: some View {
@@ -111,7 +113,22 @@ struct FamilyRoot: View {
                     Section {
                         SignOutRow()
                     }
-                    .id(hub.isOwner ? "signout" : "bottom")
+                    .id(hub.isOwner || selfDelete != nil ? "signout" : "bottom")
+                    // «Delete my account», only while the hub offers it (`self_delete` on the account).
+                    if let selfDelete {
+                        Section {
+                            Button { leaving = true } label: {
+                                TileRow(symbol: "person.crop.circle.badge.minus", color: .red, title: L.Family.leaveRow,
+                                        titleColor: .dangerText)
+                            }
+                            .accessibilityIdentifier("leave.row")
+                        } footer: {
+                            if selfDelete == .allowed {
+                                Text(L.Family.leaveFooter(family.title))
+                            }
+                        }
+                        .id(hub.isOwner ? "leave" : "bottom")
+                    }
                     if hub.isOwner {
                         Section {
                             NavigationLink(value: FamilyRoute.delete) {
@@ -165,6 +182,10 @@ struct FamilyRoot: View {
             InviteSheet(hub: hub) { Task { await family.load() } }
                 .closesOnLink($inviting)
         }
+        .sheet(isPresented: $leaving) {
+            LeaveSheet(hub: hub, family: family) { path.append(.delete) }
+                .closesOnLink($leaving)
+        }
         .sheet(item: $person) { member in
             PersonSheet(hub: hub, family: family, member: member)
         }
@@ -192,6 +213,9 @@ struct FamilyRoot: View {
         }
         #endif
     }
+
+    /// The hub's word on the person deleting their own account; nil while it does not offer it.
+    private var selfDelete: SelfDelete? { family.account?.selfDelete }
 
     // MARK: About
 

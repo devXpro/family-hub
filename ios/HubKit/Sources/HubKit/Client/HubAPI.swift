@@ -81,6 +81,9 @@ public protocol HubAPI: Sendable {
     func account() async throws -> Account
     /// `DELETE /api/account` (owner, step-up): deletes everything; `confirm` is the account's name.
     func deleteAccount(confirm: String) async throws
+    /// `DELETE /api/me` (step-up): the person deletes their own account; `confirm` is their own name. The family and its
+    /// data stay. `409 last_owner` and `409 superadmin` are the refusals (before any step-up).
+    func deleteMe(confirm: String) async throws
     /// `POST /api/account/invites` (owner, step-up).
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink
     /// `DELETE /api/account/invites/{id}` (owner).

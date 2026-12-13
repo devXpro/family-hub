@@ -202,6 +202,7 @@ ONBOARDING (no hub, or a link opened)                          full screen
 ├─ Язык и оформление: Язык [Русский] (F9) · Оформление [Как в системе] (F10)
 ├─ Журнал семьи / Мой журнал                                   → F11 → entry (sheet)
 ├─ Выйти
+├─ Delete my account (when `self_delete` is on the account)    → F14 (sheet) → F13 Farewell (full screen)
 └─ Удалить всё (O)                                             → F12 → F13 Farewell (full screen)
 
 УПРАВЛЕНИЕ (A1, SA)                                            tab root
@@ -624,6 +625,7 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
 | Язык и оформление | Оформление | `paintpalette.fill` purple tile, value → F10 | | `appearance.title`, `appearance.{dark,light,system}` | everyone |
 | (log) | Журнал семьи / Мой журнал | `clock.arrow.circlepath` teal tile → F11 | | `audit.account.title` (`O`), `audit.mine.title` (`M`) | everyone |
 | | Выйти | red centred row → `POST /api/auth/logout`, forget the session and the caches → O7 for this hub | `POST /api/auth/logout` | `account.logout` | everyone |
+| | Delete my account | own section after «Выйти»: `person.crop.circle.badge.minus` red tile, red title → F14 (sheet); footer (only for `allowed`) | `GET /api/account` (`self_delete`: absent = no row) | `leave.row`, `leave.footer` | everyone, while the hub offers it |
 | | Удалить всё | `trash.fill` red tile, red title → F12; footer | | `account.delete`, `account.delete.footer` | `O` |
 
 Revoke an invite: dialog `account.invite.revoke.confirm` / `account.invite.revoke.text` / `account.invite.revoke` →
@@ -800,10 +802,29 @@ link, recovery, session end) get `audit.action.*` keys from G2.
 | «Удалить всё» | destructive filled button, on only when the name matches → step-up → `DELETE /api/account {confirm}` → F13 | `DELETE /api/account` | `delete.button`, `delete.footnote`, `stepup.action.delete_all` |
 | A service fails | `502 upstream` naming the module: a card with its words, the button becomes «Повторить» | | `delete.upstream`, `delete.not_deployed`, `common.retry` |
 
+### F14 Delete my account
+
+- **Web:** `LeaveSheet` on `/account` (gatekeeper v0.10). **Who:** everyone, while `GET /api/account` carries `self_delete`
+  (the hub's word for the viewer: `allowed`, `last_owner`, `superadmin`; absent means the hub does not offer it: no
+  row). **Form:** sheet over F1.
+
+| State | Native | Calls | Copy keys |
+|---|---|---|---|
+| `allowed` | warning card (what goes: passkeys, sign-ins on every device, ChatGPT and Claude connections; what stays: the family and its data), a field for the person's own name, destructive filled button on only when it matches (trimmed, case sensitive) → step-up (`hub.call(stepUp:)`) → `DELETE /api/me {confirm}` → F13 in its own words | `DELETE /api/me` | `leave.headline`, `leave.text`, `leave.type`, `leave.button`, `delete.footnote`, `stepup.action.leave` |
+| `last_owner` | the explanation, «Удалить всё» (an owner) → the sheet closes and F12 is pushed, «Закрыть» | | `leave.last_owner`, `delete.button` |
+| `superadmin` | the explanation (the operator manages it on the server), «Закрыть» | | `leave.superadmin` |
+| a 409 in answer | `409 last_owner` / `409 superadmin` (they come before any step-up) switch the open sheet to the right explanation; the account is read again | | `error.last_owner`, `error.superadmin` |
+| Face ID cancelled | nothing: the sheet and what was typed stay | | |
+
+After `204` the app forgets the hub as after F12 (its session and app key, the snapshot cache, the push registration,
+the saved hub); other saved hubs are untouched. In the demo it is a fake deletion on the in-memory hub, then the demo
+ends.
+
 ### F13 Farewell
 
 - **Web:** `/account/deleted` (`Farewell.tsx`), outside the shell. **Form:** full screen.
-- `heart.slash` glyph, `delete.done.title`, `delete.done.text`, tinted «Закрыть» (`common.close`).
+- `heart.slash` glyph, `delete.done.title`, `delete.done.text`, tinted «Закрыть» (`common.close`). After F14 the words
+  are `leave.done.title` and `leave.done.text`.
 - The app forgets every cached answer, removes the hub from its list, and deletes its own key for that hub from the
   iCloud Keychain (it opens nothing any more). «Закрыть» → the next saved hub's O7, else O1.
 
@@ -1030,6 +1051,8 @@ Order when several apply: G2 → G3 → G4/G4b/G4c → G5 → the screen's own s
 | `conflict` | 409 | the hub's message says what: a passkey already registered (`onboarding.passkey.exists`, `passkeys.exists`), the last passkey, five device links pending (`device.link.too_many`) | O4–O6, F5, F6, F7 | `error.conflict` and those |
 | `invalid` | 400 | for a ceremony: start it again from `begin`; otherwise the message names the field | O4–O7, F5, forms | `onboarding.passkey.failed`, `login.failed`, `error.invalid` |
 | `rate_limited` | 429 | wait `Retry-After` seconds (the button stays off, 60 s without the header) | O3, O7, step-ups, ceremonies | `error.rate_limited` |
+| `last_owner` | 409 | `DELETE /api/me` by the family's last active owner: the sheet explains and offers «Удалить всё» | F14 | `error.last_owner`, `leave.last_owner` |
+| `superadmin` | 409 | `DELETE /api/me` by the hub's superadmin: the sheet explains | F14 | `error.superadmin`, `leave.superadmin` |
 | `upstream` | 502 | a module failed; the body may name `module` and `reason` (F12's `delete.upstream`, `delete.not_deployed`) | C2, C3, F12, A5–A10 | `error.upstream` |
 | `internal` | 500 | "something went wrong" | everywhere | `error.internal` |
 | not JSON, or no answer | any | the hub is unreachable (a proxy's error page counts): G3 | everywhere | `offline.*` |
@@ -1285,6 +1308,7 @@ Every call the web makes, and the native screens that make it.
 | `POST /api/me/sessions/revoke` (answers a new token) | F8 |
 | `GET /api/account` | C1, C2, F1, F3, F12, badges |
 | `DELETE /api/account` | F12 |
+| `DELETE /api/me` | F14 |
 | `POST /api/account/invites` | F2 |
 | `DELETE /api/account/invites/{id}` | F1 |
 | `DELETE /api/account/members/{id}` | F3 |

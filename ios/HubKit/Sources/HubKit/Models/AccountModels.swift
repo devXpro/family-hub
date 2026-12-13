@@ -112,6 +112,17 @@ public struct InviteRequest: Sendable, Hashable, Codable {
     }
 }
 
+/// What the account says about the viewer deleting their own account (`self_delete` of `GET /api/account`, NATIVE.md
+/// "Deleting your own account"). The field is absent while the hub does not offer the feature.
+public enum SelfDelete: String, Sendable, Hashable, Codable {
+    /// The viewer may delete themselves now.
+    case allowed
+    /// The viewer is the family's last active owner: only deleting the family is left.
+    case lastOwner = "last_owner"
+    /// The viewer is the hub's superadmin: the operator manages that account on the server.
+    case superadmin
+}
+
 /// `GET /api/account`: the gatekeeper's account with the hub's modules.
 public struct Account: Sendable, Hashable, Codable, Identifiable {
     public var id: String
@@ -122,13 +133,18 @@ public struct Account: Sendable, Hashable, Codable, Identifiable {
     public var modules: [AccountModule]
     /// Person-scoped modules switched off or hidden while the viewer is still signed in to them.
     public var leaving: [LeavingModule]
+    /// Whether the viewer may delete their own account; nil when the hub does not offer it (or says a word this app
+    /// does not know).
+    public var selfDelete: SelfDelete?
 
     enum CodingKeys: String, CodingKey {
         case id, name, members, invites, modules, leaving
+        case selfDelete = "self_delete"
     }
 
     public init(id: String, name: String, members: [Member], invites: [InviteRow], modules: [AccountModule],
-                leaving: [LeavingModule]) {
+                leaving: [LeavingModule], selfDelete: SelfDelete? = nil) {
+        self.selfDelete = selfDelete
         self.id = id
         self.name = name
         self.members = members
@@ -145,6 +161,8 @@ public struct Account: Sendable, Hashable, Codable, Identifiable {
         invites = try c.decodeList([InviteRow].self, forKey: .invites)
         modules = try c.decodeList([AccountModule].self, forKey: .modules)
         leaving = try c.decodeList([LeavingModule].self, forKey: .leaving)
+        // An unknown word is "not offered", never a failed read.
+        selfDelete = (try? c.decodeIfPresent(String.self, forKey: .selfDelete)).flatMap(SelfDelete.init(rawValue:))
     }
 }
 

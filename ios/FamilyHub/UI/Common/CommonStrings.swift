@@ -121,6 +121,12 @@ extension L {
         case .invalidPermission:
             .init("error.invalid_permission", defaultValue: "That is no longer offered — reload the page.",
                   comment: "Error text: a permission that no longer exists was chosen.")
+        case .lastOwner:
+            .init("error.last_owner", defaultValue: "You're the family's last owner. Delete the family instead.",
+                  comment: "Error text: the last owner of a family can't delete their own account; the family must be deleted instead.")
+        case .superadmin:
+            .init("error.superadmin", defaultValue: "The hub administrator's account can't be deleted here.",
+                  comment: "Error text: the hub's administrator can't delete their own account here.")
         case .moduleOff:
             .init("error.module_off", defaultValue: "This service is switched off: you can't sign in to it now.",
                   comment: "Error text: the family switched the service off.")

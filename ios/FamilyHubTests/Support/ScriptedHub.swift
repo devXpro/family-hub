@@ -263,6 +263,12 @@ actor ScriptedHub: HubAPI {
         return try await base.deleteAccount(confirm: confirm)
     }
 
+    func deleteMe(confirm: String) async throws {
+        intercept("deleteMe")
+        try check("deleteMe")
+        return try await base.deleteMe(confirm: confirm)
+    }
+
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink {
         intercept("createInvite")
         try check("createInvite")

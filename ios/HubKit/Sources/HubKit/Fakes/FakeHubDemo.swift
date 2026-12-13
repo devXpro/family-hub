@@ -50,7 +50,7 @@ struct FakeCatalog: Sendable {
 
 extension FakeHub {
     /// The catalogue of this hub's scenario.
-    var catalog: FakeCatalog { db.scenario == .demo ? .demo : .mock }
+    var catalog: FakeCatalog { db.scenario.usesDemoData ? .demo : .mock }
 
     /// The demo hub's address.
     public static let demoOrigin = HubOrigin("https://hub.example.com")!
@@ -410,9 +410,38 @@ extension FakeData {
 extension FakeHub {
     /// The family of the tasks sample, the viewer first: id, name, whether it is the viewer.
     var taskPeople: [(id: String, name: String, me: Bool)] {
-        db.scenario == .demo
+        db.scenario.usesDemoData
             ? [("alice", "You", true), ("sam", "Sam", false), ("bella", "Bella", false), ("riley", "Riley", false),
                ("dana", "Dana", false)]
             : Self.samplePeople
+    }
+}
+
+extension FakeHub.Scenario {
+    /// The scenario runs on the demo's English data.
+    var usesDemoData: Bool { self == .demo || leaveViewer != nil }
+
+    /// The viewer of a "delete my account" scenario (the demo's people), nil for any other scenario.
+    var leaveViewer: String? {
+        switch self {
+        case .leaveMember: "per_bella"
+        case .leaveOwner: "per_sam"
+        case .leaveLastOwner: "per_morgan"
+        case .leaveSuperadmin: "per_alice"
+        default: nil
+        }
+    }
+}
+
+extension FakeData {
+    /// The demo's English data seen by `viewer`, with the real rules of self-deletion (the demo itself always offers
+    /// it): the viewer takes over the app session.
+    static func leaveSeed(_ scenario: FakeHub.Scenario, viewer: String, now: Date) -> FakeHub.State {
+        var s = demoSeed(now: now)
+        s.scenario = scenario
+        s.viewer = viewer
+        s.lastPerson = viewer
+        if let i = s.sessions.firstIndex(where: { $0.id == s.sessionID }) { s.sessions[i].person = viewer }
+        return s
     }
 }
