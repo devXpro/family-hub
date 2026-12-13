@@ -55,15 +55,27 @@ function demoPage(): Plugin {
 // basename, and the demo lives under /demo/, so the one call is rewritten while the package is compiled into the demo
 // build (and only there). The "next" address the shell keeps for a sign-in drops the prefix for the same reason.
 function demoRouter(): Plugin {
+  // A replacement that finds nothing would build a demo whose router has no basename, without a word: it throws instead.
+  const swap = (code: string, id: string, from: string, to: string) => {
+    if (!code.includes(from)) throw new Error(`demoRouter: "${from}" is not in ${id}; the gatekeeper UI package changed, update the demo build in vite.config.ts`)
+    return code.replace(from, to)
+  }
+  const done = new Set<string>()
   return {
     name: 'family-hub-demo-router',
     enforce: 'pre',
+    // Both files must have been rewritten: a moved file is as silent as a changed string.
+    buildEnd() {
+      if (done.size !== 2) throw new Error('demoRouter: GatekeeperApp.tsx and AppShell.tsx of the gatekeeper UI package were not both rewritten; update the demo build in vite.config.ts')
+    },
     transform(code, id) {
       if (id.endsWith('/app/GatekeeperApp.tsx')) {
-        return code.replace('createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }))', "createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }), { basename: '/demo' })")
+        done.add('app')
+        return swap(code, id, 'createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }))', "createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }), { basename: '/demo' })")
       }
       if (id.endsWith('/features/shell/AppShell.tsx')) {
-        return code.replace('window.location.pathname + window.location.search', "window.location.pathname.replace(/^\\/demo(?=\\/|$)/, '') + window.location.search")
+        done.add('shell')
+        return swap(code, id, 'window.location.pathname + window.location.search', "window.location.pathname.replace(/^\\/demo(?=\\/|$)/, '') + window.location.search")
       }
       return undefined
     },

@@ -368,7 +368,7 @@ test('the A3 list: emoji column, two-line titles, people chips, no "…" on a ro
   await expect(later.getByText('3 people')).toBeVisible()
   await expect(later.getByRole('link', { name: /Tomorrow is the trip/ }).getByTestId('people-chips')).not.toContainText('Dana')
   // A long title ends in an ellipsis after two lines.
-  const long = page.getByRole('region', { name: 'Soon' }).getByText(/Check the garage reply/)
+  const long = page.getByRole('region', { name: 'Soon' }).getByText(/Compare both quotes for the kitchen worktop/)
   const lines = await long.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
   expect(lines).toBeLessThanOrEqual(2)
   // No "…" on a row with a page; the one without a page has it.
