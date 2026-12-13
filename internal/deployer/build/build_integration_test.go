@@ -81,7 +81,7 @@ func runMain(m *testing.M) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	for _, name := range made {
-		_, _ = c.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = c.VolumeRemove(ctx, name+"-state", client.VolumeRemoveOptions{Force: true})
 		_, _ = c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
 	}
