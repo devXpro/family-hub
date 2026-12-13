@@ -289,6 +289,15 @@ xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab reminders -f
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesOpen school -demoBadge hidden
 ```
 
+- **Release.** A Release build has none of the DEBUG arguments (`-fakeHub`, `-demo`, `-demoBadge` are not in its binary).
+  `ReleaseDemoUITests` drives a Release app on a simulator: build with `xcodebuild build -configuration Release -destination
+  "platform=iOS Simulator,id=<udid>" -derivedDataPath build/DerivedRelease CODE_SIGNING_ALLOWED=NO`, copy the Debug
+  `.xctestrun` (from `build-for-testing`), set its `UITargetAppPath` and the app in `DependentProductPaths` to the Release
+  `FamilyHub.app`, and run `TEST_RUNNER_FH_RELEASE_APP=1 xcodebuild test-without-building -xctestrun <file> -destination ...
+  -only-testing:FamilyHubUITests/ReleaseDemoUITests`. It launches with `-fakeHub default -demo YES`, expects the real
+  welcome, enters the demo, visits every tab and a row's page, and leaves. `TEST_RUNNER_FH_SHOTS_DIR=<folder>` and
+  `TEST_RUNNER_FH_SHOTS_SUFFIX=light|dark` (with `xcrun simctl ui <udid> appearance light|dark`) save a screenshot of each
+  step. (The unit tests do not build in Release: they use DEBUG-only test doubles.)
 - **Tests.** `FamilyHubTests/Demo/DemoTests.swift` (the model, the separation from the real hubs, leaving) and
   `FamilyHubUITests/DemoUITests.swift` (enter, every tab and its badge, a row's page, a form, an explained button,
   leave: the welcome shows and no hub was added). HubKit: `FakeHubDemoTests`.
