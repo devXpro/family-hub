@@ -32,7 +32,7 @@ export function configureFromUrl() {
   if (saved && (!scenario || scenario === saved.scenario)) {
     db = { ...saved, slow }
   } else {
-    db = seed(scenario ?? 'default', slow)
+    db = seed(scenario ?? (import.meta.env.VITE_FH_DEMO ? 'demo' : 'default'), slow)
   }
   save()
 }
