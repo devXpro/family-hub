@@ -149,6 +149,9 @@ to some addresses, never lock one out.
   the same links again. Socket only; the token never reaches a log or the audit. A token holder joins as that person,
   and the person on a demo is the superadmin, so the link gives the superadmin's full role: a demo server must hold
   nothing else (no real family, no real module data).
+- **App connect off** (`FH_APP_CONNECT=off`, on by default, for a demo server only): the hub then has neither app connect
+  nor App Attest (which guards its exchange), so the app signs in only by a device link it redeems itself; nothing else
+  in the sign-in changes, and the link, the person's key and the session header are as before.
 - The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
   `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
   on the data dir refuses to start); a path that is not a socket is never removed. Whoever can use the socket is the

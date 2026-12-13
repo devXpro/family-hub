@@ -256,6 +256,33 @@ func TestAdminSocketOverride(t *testing.T) {
 	assert.Equal(t, "/tmp/a.sock", p)
 }
 
+func TestAppConnect(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.False(t, c.AppConnect().Off, "app connect is on by default")
+	assert.Equal(t, "familyhub", c.AppLinks().Scheme)
+
+	// Compose passes an unset setting as "": blank is on too.
+	for _, v := range []string{"", " ", "on", " on "} {
+		c, err = Load(with("FH_APP_CONNECT", v))
+		require.NoError(t, err, v)
+		assert.False(t, c.AppConnect().Off, v)
+		assert.Equal(t, "familyhub", c.AppLinks().Scheme, v)
+	}
+
+	// Off: no app connect, and no scheme, so /connect-app says that no app is set up. The rest of the links stay.
+	c, err = Load(with("FH_APP_CONNECT", "off", "FH_APP_STORE_URL", "https://apps.apple.com/app/id1234567890"))
+	require.NoError(t, err)
+	assert.True(t, c.AppConnect().Off)
+	assert.Equal(t, core.AppLinks{AppStoreURL: "https://apps.apple.com/app/id1234567890", Name: "Family Hub AI"},
+		c.AppLinks())
+
+	for _, bad := range []string{"1", "true", "ON", "Off", "no"} {
+		_, err := Load(with("FH_APP_CONNECT", bad))
+		require.ErrorContains(t, err, "FH_APP_CONNECT must be on or off", bad)
+	}
+}
+
 func TestPush(t *testing.T) {
 	c, err := Load(base())
 	require.NoError(t, err)

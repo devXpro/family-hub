@@ -55,6 +55,7 @@ services:
       FH_APP_STORE_URL: ${FH_APP_STORE_URL:-}
       FH_APP_NAME: ${FH_APP_NAME:-}
       FH_OPERATOR_LINKS: ${FH_OPERATOR_LINKS:-off} # on only for a demo server
+      FH_APP_CONNECT: ${FH_APP_CONNECT:-on} # off only for a demo server (docs/INSTALL.md, "The iPhone app")
       # App Attest at the app's connect: empty is the official app (docs/INSTALL.md, "App Attest").
       FH_APP_ATTEST_APP_IDS: ${FH_APP_ATTEST_APP_IDS:-}
       FH_APP_ATTEST_DEVELOPMENT: ${FH_APP_ATTEST_DEVELOPMENT:-off}

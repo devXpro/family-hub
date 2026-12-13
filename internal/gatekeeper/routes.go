@@ -31,6 +31,10 @@ var (
 		"POST /api/auth/app-connect/token",
 	}
 
+	// appConnectRoutes are the two of AuthRoutes that exist only with app connect: a hub with FH_APP_CONNECT=off mounts
+	// the rest.
+	appConnectRoutes = []string{"POST /api/me/app-connect", "POST /api/auth/app-connect/token"}
+
 	// OAuthRoutes are oauth's: the metadata, registration, authorize, token and revoke for the assistants, and the
 	// consent API for the SPA.
 	OAuthRoutes = []string{

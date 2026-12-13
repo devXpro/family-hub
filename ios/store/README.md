@@ -43,7 +43,8 @@ URL in every language until the site has localized pages (then the loop can pick
 
 - Limits (App Store Connect Help, [platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)):
   name 30 characters, subtitle 30, promotional text 170, description 4000, keywords 100 bytes (UTF-8, so Arabic and
-  Chinese count by bytes), review notes 4000 bytes.
+  Chinese count by bytes), review notes 4000 bytes (`check.py` counts them with the placeholders filled in: a 40-character
+  hub address and 5 one-time links).
 - No trademarks in the name, the subtitle or the keywords (guideline 2.3.7: "don't try to pack any of your metadata
   with trademarked terms, popular app names ... or other irrelevant phrases"; [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)):
   no ChatGPT, Claude, OpenAI, Anthropic, Apple Watch, iPhone, Telegram. `check.py` holds the list.

@@ -45,6 +45,13 @@ FORBIDDEN_SUBSTRINGS = ["/Users/", "job" + "by", "Co-Authored"]
 # The docs (*.md) may also link Apple's own pages, and one news source, as sources.
 DOC_HOSTS = {"developer.apple.com", "www.apple.com", "appstoreconnect.apple.com", "appleinsider.com"}
 PLACEHOLDERS_ALLOWED = {"{{DEMO_HUB_URL}}", "{{REVIEW_LINKS}}"}
+# What the placeholders become in App Store Connect, at their longest: a hub address of 40 characters, and 5 one-time
+# links (that address, "/join#t=" and a 43-character token), one per line.
+_HUB_URL = "https://" + "h" * 32
+PLACEHOLDER_FILLED = {
+    "{{DEMO_HUB_URL}}": _HUB_URL,
+    "{{REVIEW_LINKS}}": "\n".join([_HUB_URL + "/join#t=" + "t" * 43] * 5),
+}
 
 CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
@@ -187,8 +194,13 @@ def check_hygiene(root, errors):
             for ph in re.findall(r"\{\{[^}]*\}\}", text):
                 if ph not in PLACEHOLDERS_ALLOWED:
                     errors.append(f"{rel}: unknown placeholder {ph}")
-            if len(text.encode("utf-8")) > REVIEW_NOTES_MAX_BYTES:
-                errors.append(f"{rel}: is {len(text.encode('utf-8'))} bytes, the limit is {REVIEW_NOTES_MAX_BYTES}")
+            # The limit is on what App Store Connect holds, with the placeholders filled in.
+            filled = text
+            for ph, value in PLACEHOLDER_FILLED.items():
+                filled = filled.replace(ph, value)
+            if len(filled.encode("utf-8")) > REVIEW_NOTES_MAX_BYTES:
+                errors.append(f"{rel}: is {len(filled.encode('utf-8'))} bytes with the placeholders filled in, "
+                              f"the limit is {REVIEW_NOTES_MAX_BYTES}")
 
 
 def main():

@@ -19,6 +19,7 @@ package gatekeeper
 
 import (
 	"context"
+	"slices"
 
 	"go.uber.org/fx"
 	"go.uber.org/zap"
@@ -59,7 +60,7 @@ const adminCLI = "hub admin"
 // Module provides the gatekeeper's services and routes to the hub: *adminsock.Registry, *auth.Auth and its part of the
 // discovery document (*auth.Discovery), core.Sessions, *oauth.Server and core.TokenValidator, *gkpeople.Service, and
 // their routes (group "routes"). It serves the admin socket while the app runs. It needs core.Site, config.AdminSock, core.Store,
-// core.ModuleRegistry, *admin.Handler, *people.Eraser and a *zap.Logger; a core.Clock is optional.
+// core.ModuleRegistry, *admin.Handler, *people.Eraser and a *zap.Logger; a core.Clock and config.AppConnect are optional.
 var Module = fx.Module("gatekeeper",
 	fx.Provide(
 		adminsock.NewRegistry,
@@ -95,6 +96,8 @@ type authParams struct {
 	Admin     *adminsock.Registry
 	Log       *zap.Logger
 	Clock     core.Clock `optional:"true"`
+	// Connect is FH_APP_CONNECT; absent (a graph that does not supply it) is on.
+	Connect config.AppConnect `optional:"true"`
 }
 
 // Apps are the hub's native apps of the account API (MCP Gatekeeper's docs/NATIVE.md): their passkeys are named by
@@ -105,16 +108,21 @@ var Apps = []auth.App{
 
 // newAuth is sign-in with the hub's brand; it adds setup-link and reset-access (and issue-link with
 // FH_OPERATOR_LINKS=on) to the admin socket and sweeps expired sessions while the app runs. reset-access has no part
-// of the hub's. Native apps sign in with the session header and add devices with device links (docs/NATIVE.md).
+// of the hub's. Native apps sign in with the session header and add devices with device links (docs/NATIVE.md). With
+// FH_APP_CONNECT=off there is no app connect, and so no App Attest, which guards its exchange: discovery then says
+// neither, and the iPhone app redeems a device link itself.
 func newAuth(p authParams) (*auth.Auth, error) {
 	cfg, err := parseAuthConfig(nil)
 	if err != nil {
 		return nil, err
 	}
+	if p.Connect.Off {
+		cfg.appAttest = nil
+	}
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
-		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: true, Apps: Apps, OperatorLinks: cfg.operatorLinks,
+		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: !p.Connect.Off, Apps: Apps, OperatorLinks: cfg.operatorLinks,
 		AppAttest: cfg.appAttest,
 	})
 	if err != nil {
@@ -195,7 +203,21 @@ func (i inviter) IssueInviteIn(ctx context.Context, st gkstore.Store, kind core.
 	return gkpeople.IssuedInvite(inv), err
 }
 
-func authRoutes(a *auth.Auth) (core.RouteRegistrar, error) { return httpx.Mount(a, AuthRoutes...) }
+type authRoutesParams struct {
+	fx.In
+
+	Auth    *auth.Auth
+	Connect config.AppConnect `optional:"true"`
+}
+
+// authRoutes mounts AuthRoutes, less the app connect routes the auth does not have when FH_APP_CONNECT is off.
+func authRoutes(p authRoutesParams) (core.RouteRegistrar, error) {
+	routes := AuthRoutes
+	if p.Connect.Off {
+		routes = slices.DeleteFunc(slices.Clone(routes), func(r string) bool { return slices.Contains(appConnectRoutes, r) })
+	}
+	return httpx.Mount(p.Auth, routes...)
+}
 
 func oauthRoutes(s *oauth.Server) (core.RouteRegistrar, error) { return httpx.Mount(s, OAuthRoutes...) }
 

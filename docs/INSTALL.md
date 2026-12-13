@@ -405,6 +405,22 @@ app reviewers the same links again. It prints the link to you only. Leave it `of
 holds a token becomes that person: on a demo that is the superadmin, with the superadmin's full role, so **a demo server
 must hold nothing else** (no real family, no real module data).
 
+**For a demo server only, too:** `FH_APP_CONNECT=off` (default `on`) takes app connect away. A review device can have no
+iCloud Keychain, and a passkey made on the hub's web page in the system sheet is then not a safe bet. With `off`:
+
+- `/.well-known/family-hub` has no `app_connect` and no `app_attest` (App Attest guards the app connect's exchange, so
+  it goes too), and `app` has no `scheme`. The routes `POST /api/me/app-connect` and `POST /api/auth/app-connect/token`
+  are not there (`404`), and `/connect-app` says that no app is set up, as with `FH_APP_SCHEME=off`. "Open in the app"
+  of the web pages goes with the scheme.
+- The iPhone app takes the path it had before app connect: **the reviewer pastes a one-time device link** (the
+  `FH_OPERATOR_LINKS` links above) into the app, on its first screen or after "I already have an account". The app
+  redeems the link itself: it makes its own key for the hub, kept behind Face ID or the passcode, and gets a session
+  with the `Authorization: Session` header. There is no web passkey and no password.
+- Device links, operator links, recovery links and the app's sessions work as before.
+
+Leave it `on` on a real hub: with `on` the app signs in through the hub's page, and its attestation proves it is the
+genuine app.
+
 ## Upgrades
 
 ```sh
@@ -527,6 +543,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios` or `watchos`, each at most once |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
+| `FH_APP_CONNECT` | `on` | `on` or `off`: `off` leaves app connect out of the discovery document and the routes, so the iPhone app signs in by a pasted device link (see The iPhone app). For a demo server only; empty is `on` |
 
 `FH_EDGE_SUBNET` is not a hub variable: it is read by `compose.yml` only (see Networks). `.env` also holds `FH_PORT`
 (proxy mode), `FH_SOCKET_GID`, `FH_MODULE_POOL` and the two Mongo passwords; compose reads them.
