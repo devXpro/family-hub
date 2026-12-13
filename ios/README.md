@@ -585,6 +585,25 @@ build; its entitlements are those of pushes only (below). `AppInfoTests` checks 
 whose entitlements hold `com.apple.developer.associated-domains`. The bundle id in the developer portal keeps whatever
 capabilities it has: changing them invalidates every profile, and an unused capability does no harm.
 
+## Privacy manifests
+
+Each of the four bundles carries its own `PrivacyInfo.xcprivacy` in its root (the file sits in the target's folder; the
+watch extension's is listed in `project.yml` by name). None tracks (`NSPrivacyTracking` false, no domains, no empty
+arrays). The required-reason APIs were audited on a Release build of each binary: the app declares UserDefaults
+(`CA92.1`, its own defaults: no App Group is shared), file timestamps (`C617.1`, the snapshot store's
+`contentModificationDate` on files in its own container) and active keyboards (`54BD.1`, the emoji field's input mode);
+the watch app declares UserDefaults and file timestamps; both Notification Service Extensions declare file timestamps
+only (HubKit's snapshot code is linked into them, though they never run it). The app and the watch app also declare
+the collected data type Device ID (the APNs token kept by the push relay): not linked to identity, not tracking,
+purpose App Functionality; the extensions collect nothing. Everything else goes to the hub the person chose. Re-audit
+(`nm -u` on a Release build) when a target gains code that touches one of these APIs.
+
+## About
+
+The bottom of the Family tab has an "About" group: Privacy Policy and Support (`AboutLink`, the only place the
+addresses are written; they open in Safari through `SystemURLOpener`, never an in-app browser) and the version with the
+build, read from the bundle.
+
 ## Languages
 
 The app comes in 14 languages: en, ru, uk, de, pl, es, fr, it, pt-BR, nl, tr, ar (right to left), zh-Hans and
