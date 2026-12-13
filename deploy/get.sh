@@ -530,13 +530,18 @@ wizard() {
 }
 
 ufw_active() {
-	command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'
+	local s
+	command -v ufw >/dev/null || return 1
+	s=$(ufw status 2>/dev/null) || return 1
+	grep -q '^Status: active' <<<"$s"
 }
 
 ask_firewall() {
+	local rules
 	[ "$MODE" = caddy ] || return 0
 	if ufw_active; then
-		if ufw status | grep -Eq '^80/tcp +ALLOW +Anywhere' && ufw status | grep -Eq '^443/tcp +ALLOW +Anywhere'; then
+		rules=$(ufw status 2>/dev/null || true)
+		if grep -Eq '^80/tcp +ALLOW +Anywhere' <<<"$rules" && grep -Eq '^443/tcp +ALLOW +Anywhere' <<<"$rules"; then
 			say "UFW allows 80/tcp and 443/tcp already."
 		elif [ "$UFW" = 0 ]; then
 			warn "UFW is active and --no-ufw was given: allow 80/tcp, 443/tcp and 443/udp yourself, or Caddy is unreachable"
@@ -723,12 +728,27 @@ start_stack() {
 	dc up -d --build --remove-orphans
 }
 
-# wait_hub waits until the hub answers on its admin socket with its database up.
+# hub_status prints `hub admin status`, nothing when the hub does not answer. Callers grep a variable, never a pipe:
+# grep -q would close the pipe early, and with pipefail the writer's SIGPIPE would fail the test.
+hub_status() {
+	dc exec -T hub hub admin status 2>/dev/null </dev/null || true
+}
+
+# hub_http: in proxy and Caddy mode, does the hub answer /healthz on its loopback port? (Always yes in tunnel mode,
+# which publishes no port.)
+hub_http() {
+	local port
+	[ "$MODE" != tunnel ] || return 0
+	port=$(sed -n 's/^FH_PORT=//p' "$DIR/.env" | tail -n 1)
+	[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:${port:-8080}/healthz" || true)" = 200 ]
+}
+
+# wait_hub waits until the hub answers on its admin socket with its database up, and on its port.
 wait_hub() {
 	local i out
 	step "Waiting for the hub"
 	for i in $(seq 1 100); do
-		if out=$(dc exec -T hub hub admin status 2>/dev/null) && printf '%s\n' "$out" | grep -q '^database  *ok'; then
+		if out=$(dc exec -T hub hub admin status 2>/dev/null) && grep -q '^database  *ok' <<<"$out" && hub_http; then
 			say "the hub is up"
 			return 0
 		fi
@@ -741,6 +761,7 @@ wait_hub() {
 # check_https asks Caddy for the hub's /healthz over HTTPS on this server, with the certificate Caddy got.
 check_https() {
 	local host i code tls_args=()
+	local rules
 	[ "$MODE" = caddy ] || return 0
 	host=$(url_host "$PUBLIC_URL")
 	case "$(sed -n 's/^FH_CADDY_TLS=//p' "$DIR/.env" | tail -n 1)" in
@@ -765,7 +786,7 @@ connect_tunnel() {
 	local host
 	[ "$MODE" = tunnel ] || return 0
 	host=$(url_host "$PUBLIC_URL")
-	if dc exec -T hub hub admin status 2>/dev/null | grep -q "^tunnel  *$host via"; then
+	if grep -q "^tunnel  *$host via" <<<"$(hub_status)"; then
 		say "The Cloudflare Tunnel of $host is connected."
 	else
 		step "Cloudflare Tunnel: open the link below in a browser signed in to Cloudflare and authorize the zone"
@@ -805,9 +826,15 @@ add_modules() {
 
 setup_link() {
 	local rc=0
-	if ! dc exec -T hub hub admin status 2>/dev/null | grep -q '^superadmin  *none yet'; then
+	local status
+	status=$(hub_status)
+	if grep -q '^superadmin  *set' <<<"$status"; then
 		say ""
 		say "The hub has its superadmin already: sign in at $PUBLIC_URL with your passkey."
+		return 0
+	fi
+	if ! grep -q '^superadmin  *none yet' <<<"$status"; then
+		warn "cannot read the hub's status; for the setup link run, from $DIR: docker compose exec hub hub admin setup-link"
 		return 0
 	fi
 	step "The link for your first passkey"
