@@ -6,8 +6,8 @@ import Foundation
 /// - `-servicesOpen <module id>`: pushes that service's page (C2);
 /// - `-servicesScreen <module id>`: pushes that module's screen (what "Open" and a notification for an unpinned tab do), over the
 ///   service's page when `-servicesOpen` names it too;
-/// - `-servicesSheet setup|browser-key|access`: on that page, opens the setup sheet (C3), the browser-key step or the
-///   owner's "Who can use it" sheet.
+/// - `-servicesSheet setup|browser-key|chatgpt|access`: on that page, opens the setup sheet (C3), the browser-key step,
+///   ChatGPT's sheet or the owner's "Who can use it" sheet.
 enum ServicesDebug {
     /// The tab's stack at launch.
     static var path: [ServicesRoute] {
@@ -38,9 +38,9 @@ enum ServicesDebug {
         case "access":
             openAccess()
         case "browser-key":
-            if let url = AssistantConnector.url(.claude, for: card) {
-                connector?.pending = AssistantConnector.Pending(assistant: .claude, url: url)
-            }
+            connector?.pending = AssistantConnector.Pending(assistant: .claude, card: card)
+        case "chatgpt":
+            connector?.showChatGPT(card)
         default:
             break
         }

@@ -23,6 +23,8 @@ import UserNotifications
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
 /// - `-fakeStepUp ask|cancel`: the fake hub asks for a step-up before a sensitive action (it is fresh by default);
 ///   `cancel` also makes the Face ID step answer "cancelled".
+/// - `-fakeAppKeyOnly YES`: Alice holds only this app's own key on the fake hub (no browser passkey), so «Connect in
+///   ChatGPT / Claude» first offers the browser-key step; its sheet saves a passkey and ends at once (`FakeWebSheet`).
 /// - `-fakeSelfDelete off`: an older hub: no «Delete my account».
 /// - `-fakeSelfDeleteRace YES`: «Delete my account» is refused with `409 last_owner` although the account said `allowed`.
 /// - `-fakeFresh YES`: the saved hubs of the last `-fakeHub` launch are not kept: the app starts as on its first launch
@@ -165,6 +167,7 @@ enum DebugLaunch {
         // `-fakeHub` launch starts from the snapshot as the real app does.
         var env = AppEnvironment.fake(hubs: hubs, ceremony: FakeCeremony(failure: stepUp == "cancel" ? .cancelled : nil),
                                       knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
+                                      webSheet: arg("fakeAppKeyOnly") == "YES" ? FakeWebSheet(hubs: hubs, behavior: .savesPasskey) : nil,
                                       pushSystem: system, snapshots: fakeSnapshots,
                                       keepsSavedHubs: arg("fakeLink") == nil && arg("fakeFresh") != "YES")
         switch push {
@@ -205,6 +208,11 @@ enum DebugLaunch {
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
         if arg("fakePeople") == "YES" { await hub.offerPeoplePages() }
+        if arg("fakeAppKeyOnly") == "YES" {
+            // Alice keeps only the app's own key.
+            try? await hub.deletePasskey(id: "pk_iphone")
+            try? await hub.deletePasskey(id: "pk_mac")
+        }
         if savedLogins { await hub.offerSavedLogins() }
         if pairing { await hub.offerPairing() }
         // A lying hub (SR3 H1): the code field prefilled with a stranger's code, with or without `pins: receiver`, and

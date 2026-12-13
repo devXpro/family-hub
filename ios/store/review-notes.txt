@@ -4,7 +4,7 @@ Family Hub AI is the iPhone and Apple Watch client of Family Hub, an open-source
 - Launch the app. On the first screen tap "Try the demo".
 - Everything now runs on a built-in sample family ("Our Family") on the iPhone. Nothing leaves the device.
 - Visit the tabs: Reminders, Diary, Services, Family and Admin. In Reminders, open a row, or tap "+" to add one.
-- The demo cannot connect ChatGPT or Claude, send a test notification or ring a test call (it says so). Use the demo hub below for those.
+- The demo cannot connect Claude or send test alerts or calls (it says so); "Connect in ChatGPT" shows its steps. Use the demo hub for those.
 - To leave: tap the "Demo" badge at the top left, then "Leave the demo".
 
 2. DEMO HUB (the real sign-in, notifications and calls)

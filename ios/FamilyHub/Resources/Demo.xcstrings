@@ -361,92 +361,92 @@
         }
       }
     },
-    "demo.cant.assistant" : {
-      "comment" : "A short note in a capsule when someone taps «Connect in ChatGPT» or «Connect in Claude» in the demo. ChatGPT and Claude are product names: keep them.",
+    "demo.cant.claude" : {
+      "comment" : "A short note in a capsule when someone taps «Connect in Claude» in the demo. Claude is a product name: keep it.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن ربط ChatGPT أو Claude في العرض التجريبي. مع مركزك الخاص يفتحهما هذا الزر."
+            "value" : "لا يمكن ربط Claude في العرض التجريبي. مع مركزك الخاص يفتحه هذا الزر."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In der Demo lassen sich ChatGPT und Claude nicht verbinden. Mit deinem eigenen Hub öffnet dieser Button sie."
+            "value" : "In der Demo lässt sich Claude nicht verbinden. Mit deinem eigenen Hub öffnet dieser Button Claude."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The demo can't connect ChatGPT or Claude. With your own hub, this button opens them."
+            "value" : "The demo can't connect Claude. With your own hub, this button opens Claude."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En la demo no se puede conectar ChatGPT ni Claude. Con tu propio hub, este botón los abre."
+            "value" : "En la demo no se puede conectar Claude. Con tu propio hub, este botón abre Claude."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La démo ne peut pas connecter ChatGPT ni Claude. Avec votre propre hub, ce bouton les ouvre."
+            "value" : "La démo ne peut pas connecter Claude. Avec votre propre hub, ce bouton ouvre Claude."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nella demo non si possono collegare ChatGPT o Claude. Con il tuo hub, questo pulsante li apre."
+            "value" : "Nella demo non si può collegare Claude. Con il tuo hub, questo pulsante apre Claude."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In de demo kun je ChatGPT of Claude niet koppelen. Met je eigen hub opent deze knop ze."
+            "value" : "In de demo kun je Claude niet koppelen. Met je eigen hub opent deze knop Claude."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "W wersji demo nie można połączyć ChatGPT ani Claude. Z własnym hubem ten przycisk je otworzy."
+            "value" : "W wersji demo nie można połączyć Claude. Z własnym hubem ten przycisk otworzy Claude."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na demo não dá para conectar o ChatGPT nem o Claude. Com o seu próprio hub, este botão os abre."
+            "value" : "Na demo não dá para conectar o Claude. Com o seu próprio hub, este botão abre o Claude."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В демо нельзя подключить ChatGPT или Claude. С вашим хабом эта кнопка откроет их."
+            "value" : "В демо нельзя подключить Claude. С вашим хабом эта кнопка откроет Claude."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demoda ChatGPT veya Claude bağlanamaz. Kendi hub’ınızla bu düğme onları açar."
+            "value" : "Demoda Claude bağlanamaz. Kendi hub’ınızla bu düğme Claude’u açar."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "У демо не можна підключити ChatGPT чи Claude. З вашим хабом ця кнопка відкриє їх."
+            "value" : "У демо не можна підключити Claude. З вашим хабом ця кнопка відкриє Claude."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "演示中无法连接 ChatGPT 或 Claude。使用你自己的中枢时，此按钮会打开它们。"
+            "value" : "演示中无法连接 Claude。使用你自己的中枢时，此按钮会打开 Claude。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "示範中無法連接 ChatGPT 或 Claude。使用你自己的中樞時，此按鈕會開啟它們。"
+            "value" : "示範中無法連接 Claude。使用你自己的中樞時，此按鈕會開啟 Claude。"
           }
         }
       }
