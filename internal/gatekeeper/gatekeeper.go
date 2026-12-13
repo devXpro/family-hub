@@ -170,12 +170,13 @@ type peopleParams struct {
 }
 
 // newPeople is the account and superadmin API of accounts, members, invites, connections and the audit, with the
-// hub's modules in it.
+// hub's modules in it. People may delete their own account (DELETE /api/me): it goes through the store's
+// People().Delete, so the hub's cascade and the erase from the modules follow as for a member an owner removes.
 func newPeople(p peopleParams) (*gkpeople.Service, error) {
 	return gkpeople.New(gkpeople.Options{
 		Site: p.Site, Brand: Brand, Sessions: p.Sessions, Store: p.Store, Inviter: Inviter(p.Auth), Revoker: p.OAuth,
 		Recovery: Recovery(p.Auth), NormalizeName: auth.NormalizeName, Eraser: p.Eraser, Fields: p.Admin,
-		Summaries: p.Admin, Log: slogzap.New(p.Log.Named("people")), Clock: p.Clock,
+		Summaries: p.Admin, SelfDelete: true, Log: slogzap.New(p.Log.Named("people")), Clock: p.Clock,
 	})
 }
 
