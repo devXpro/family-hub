@@ -37,7 +37,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 			return l
 		}),
 		fx.Supply(cfg, log, cfg.Site(), cfg.Store, cfg.Identity(), cfg.AdminSock(), cfg.Deployer(), cfg.HTTP(),
-			cfg.NativeApps(), cfg.AppLinks(), cfg.Notify()),
+			cfg.NativeApps(), cfg.AppLinks(), cfg.AppConnect(), cfg.Notify()),
 		fx.Provide(settingsKey, relayKey),
 		store.Module,
 		fx.Decorate(stampAudit),

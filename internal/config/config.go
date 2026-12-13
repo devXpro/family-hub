@@ -77,6 +77,11 @@ type Config struct {
 	AppStoreURL string `env:"APP_STORE_URL"`
 	// AppName is the app's name in the web's "paste the link into <name>" hint, 1 to 40 characters without / : @ < >.
 	AppName string `env:"APP_NAME"`
+	// AppConnectMode is on (the default; blank is on too) or off: off is for a demo server only. The hub then does not
+	// announce app connect in its discovery document and has no app connect routes, so the iPhone app takes its
+	// older path (a one-time link redeemed by the app itself, with its own key); /connect-app says that no app is set
+	// up, as with FH_APP_SCHEME=off. Device links, operator links and the app's sessions are unaffected.
+	AppConnectMode string `env:"APP_CONNECT" envDefault:"on"`
 
 	// PushRelay is the push relay's origin (no path), or "off" (docs/PUSH.md, "Configuration"); AppBundles are the
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
@@ -105,6 +110,8 @@ type Config struct {
 	appLinks core.AppLinks
 	// push is PushRelay and AppBundles checked.
 	push notify.Config
+	// appConnectOff is AppConnectMode == off.
+	appConnectOff bool
 }
 
 // Load reads Config from environ, or from the process environment when environ is nil, and checks it.
@@ -184,6 +191,15 @@ func (c *Config) check() error {
 	}
 	if c.appLinks.Name, err = core.CheckAppName(appSetting(c.AppName, core.OfficialAppName)); err != nil {
 		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
+	}
+	switch strings.TrimSpace(c.AppConnectMode) {
+	case "", "on":
+	case "off":
+		// The page has no app to hand a code to: /connect-app says so, and the web offers no "Open in the app".
+		c.appConnectOff = true
+		c.appLinks.Scheme = ""
+	default:
+		return fmt.Errorf("%sAPP_CONNECT must be on or off, got %q", Prefix, c.AppConnectMode)
 	}
 	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
 		return err
@@ -285,6 +301,14 @@ func (c Config) NativeApps() core.NativeApps { return c.apps }
 
 // AppLinks are the iPhone app's links: the official app's scheme and name by default.
 func (c Config) AppLinks() core.AppLinks { return c.appLinks }
+
+// AppConnect says whether the hub offers app connect (FH_APP_CONNECT): the zero value is on.
+type AppConnect struct {
+	Off bool
+}
+
+// AppConnect is FH_APP_CONNECT, which the gatekeeper's auth takes.
+func (c Config) AppConnect() AppConnect { return AppConnect{Off: c.appConnectOff} }
 
 // Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
 func (c Config) Notify() notify.Config { return c.push }

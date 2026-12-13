@@ -18,6 +18,12 @@ Gatekeeper v0.10.0-rc.3 (go.mod and the web's UI package at its commit, 056aaa1)
   and the modules with `person_delete` are asked to erase them with the reason of a removal (`removed`). The family's
   log gets `account.member.leave`. `DELETE /api/me` is a remedy of the write limits: only the person's own budget
   counts, so the rest of the family cannot hold it back ([docs/SECURITY.md](docs/SECURITY.md#a-person-leaves)).
+- **`FH_APP_CONNECT=on|off`** (default `on`; blank is `on`; for a demo server only): `off` takes app connect away. The
+  discovery document then has no `app_connect`, no `app_attest` (App Attest needs app connect) and no `app.scheme`;
+  `POST /api/me/app-connect` and `POST /api/auth/app-connect/token` answer `404`; `/connect-app` says that no app is set
+  up. The iPhone app then takes its older path and redeems a pasted one-time device link itself, with its own key.
+  Device links, operator links and the app's sessions are unchanged. `deploy/compose.yml` passes it
+  ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
 - **Web mocks:** `self_delete` on the mock account and `DELETE /api/me`, so the mock build shows the row; the smoke
   test deletes a member's account and shows the last owner's refusal.
 

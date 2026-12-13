@@ -13,6 +13,13 @@ import (
 	"github.com/descope/virtualwebauthn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+
+	"github.com/devXpro/mcp-gatekeeper/adminsock"
+
+	"github.com/devXpro/family-hub/internal/admin/admintest"
+	"github.com/devXpro/family-hub/internal/config"
+	"github.com/devXpro/family-hub/internal/core"
 )
 
 // appUserAgent is the iPhone app's User-Agent (MCP Gatekeeper's docs/NATIVE.md, "Kind and label").
@@ -292,4 +299,100 @@ func TestEndToEndAppAttest(t *testing.T) {
 	}
 
 	assert.NotContains(t, h.allLogs(), approved.Code)
+}
+
+// TestEndToEndAppConnectOff: a demo hub (FH_APP_CONNECT=off, FH_OPERATOR_LINKS=on) announces no app connect and no App
+// Attest, has no app connect routes and says on /connect-app that no app is set up; the iPhone app then redeems an
+// operator's device link itself, with its own key and the session header (the native path), and never gets a cookie.
+func TestEndToEndAppConnectOff(t *testing.T) {
+	t.Setenv("FH_OPERATOR_LINKS", "on")
+	dep := admintest.NewDeployer()
+	h := startHubWith(t, map[string]string{"FH_APP_CONNECT": "off"},
+		fx.Decorate(func(core.Deployer) core.Deployer { return dep }), func(*hub, config.Config) {})
+
+	// Discovery: the native features are on, app connect and App Attest are not there, nor is the app's scheme.
+	alice := h.browser()
+	var doc struct {
+		Gatekeeper map[string]json.RawMessage `json:"gatekeeper"`
+		App        json.RawMessage            `json:"app"`
+	}
+	alice.json(http.MethodGet, "/.well-known/family-hub", nil, http.StatusOK, &doc)
+	assert.NotContains(t, doc.Gatekeeper, "app_connect")
+	assert.NotContains(t, doc.Gatekeeper, "app_attest")
+	assert.JSONEq(t, "true", string(doc.Gatekeeper["native_sessions"]))
+	assert.JSONEq(t, "true", string(doc.Gatekeeper["device_links"]))
+	assert.JSONEq(t, "null", string(doc.App))
+
+	// /connect-app: the page carries no app scheme (it says that no app is set up), and the routes behind it are gone.
+	code, _, body := alice.do(http.MethodGet, "/connect-app", nil)
+	require.Equal(t, http.StatusOK, code, "the SPA is built (make web) before the e2e tests")
+	assert.NotContains(t, string(body), `<meta name="fh-app-scheme"`)
+	verifier, challenge := pkce()
+	h.secret(verifier)
+	code, _, raw := alice.do(http.MethodPost, "/api/me/app-connect", map[string]string{"challenge": challenge})
+	assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, code, "%s", raw)
+	phone := h.appClient()
+	code, raw = phone.do(http.MethodPost, "/api/auth/app-connect/token", map[string]string{"code": challenge, "verifier": verifier})
+	assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, code, "%s", raw)
+
+	// The superadmin, made on the web as always.
+	link := h.adminRun("setup-link")
+	i := strings.Index(link, h.url+"/setup#t=")
+	require.GreaterOrEqual(t, i, 0, link)
+	setup := strings.Fields(link[i+len(h.url+"/setup#t="):])[0]
+	h.secret(setup)
+	admin := alice.register(h.device(), setup, "Alice", "Example Family")
+
+	// The operator hands out a device link with a token of their own (the nightly reset re-issues the same one).
+	token, _ := pkce()
+	h.secret(token)
+	var out bytes.Buffer
+	require.NoError(t, adminsock.NewClient(h.sock).Run(t.Context(), "issue-link",
+		[]string{"device", string(admin.Person.ID)}, []byte(token+"\n"), &out))
+	assert.Contains(t, out.String(), h.url+"/join#t="+token)
+
+	// The app's native path: the link's kind, then the app's own key (a new device here) and the session header.
+	code, raw = phone.do(http.MethodPost, "/api/auth/token", map[string]string{"token": token})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"device"`)
+	code, raw = phone.do(http.MethodPost, "/api/auth/register/begin", map[string]string{"token": token})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var begun struct {
+		Options json.RawMessage `json:"options"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &begun))
+	d := h.device()
+	opts, err := virtualwebauthn.ParseAttestationOptions(string(begun.Options))
+	require.NoError(t, err)
+	d.auth.Options.UserHandle = []byte(opts.UserID)
+	cred := virtualwebauthn.CreateAttestationResponse(d.rp, d.auth, d.cred, *opts)
+	code, raw = phone.do(http.MethodPost, "/api/auth/register/finish",
+		map[string]any{"credential": json.RawMessage(cred), "session_transport": "header"})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var signed struct {
+		Person struct {
+			Name string `json:"name"`
+		} `json:"person"`
+		Session struct {
+			Token string `json:"token"`
+			Kind  string `json:"kind"`
+		} `json:"session"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &signed))
+	require.Len(t, signed.Session.Token, 43)
+	assert.Equal(t, "app", signed.Session.Kind)
+	assert.Equal(t, "Alice", signed.Person.Name)
+	phone.token = signed.Session.Token
+	h.secret(phone.token)
+	code, raw = phone.do(http.MethodGet, "/api/me", nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"name":"Alice"`)
+
+	// A link works once.
+	other := h.appClient()
+	code, raw = other.do(http.MethodPost, "/api/auth/token", map[string]string{"token": token})
+	assert.Equal(t, http.StatusNotFound, code, "%s", raw)
+
+	assert.NotContains(t, h.allLogs(), token)
+	assert.NotContains(t, h.allLogs(), signed.Session.Token)
 }
