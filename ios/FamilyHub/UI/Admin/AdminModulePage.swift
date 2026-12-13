@@ -1,23 +1,8 @@
 import HubKit
-import SafariServices
 import SwiftUI
 
-// A6: one module for the superadmin, with A7 (who can use it), A8 (secrets) and A9 (remove it).
-
-/// A page of the web in the in-app browser (a stand-in for the one package A2 builds; the coordinator swaps it).
-struct SafariSheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
-
-/// A web address as a sheet item.
-struct WebPage: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
+// A6: one module for the superadmin, with A7 (who can use it), A8 (secrets) and A9 (remove it). Its web pages (the
+// repository, "What's new") open in Safari through `SystemURLOpener`, never in an in-app browser.
 
 struct ModuleView: View {
     @Environment(ActiveHub.self) private var hub
@@ -30,7 +15,6 @@ struct ModuleView: View {
     @State private var editingSecrets = false
     @State private var editingVisibility = false
     @State private var job: JobRun?
-    @State private var web: WebPage?
     @State private var error: (any Error)?
     @State private var checking = false
 
@@ -104,7 +88,6 @@ struct ModuleView: View {
         .sheet(item: $job) { run in
             JobSheet(run: run, moduleName: module.name) { nav.popToRoot() }
         }
-        .sheet(item: $web) { page in SafariSheet(url: page.url).ignoresSafeArea() }
     }
 
     // MARK: Parts
@@ -164,7 +147,7 @@ struct ModuleView: View {
     private func sourceSection(_ module: AdminModule) -> some View {
         Section {
             if let url = RepoInput.githubURL(module.repo) {
-                Button { web = WebPage(url: url) } label: {
+                Button { Task { await SystemURLOpener().open(url) } } label: {
                     LabeledContent {
                         Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.secondary)
                     } label: {
@@ -243,7 +226,7 @@ struct ModuleView: View {
         }
     }
 
-    /// The update row: «Обновить: v1.0.0 → v1.1.0» with «Что нового», or that the latest version runs with «Проверить
+    /// The update row: «Обновить: v1.0.0 → v1.1.0» with "What's new", or that the latest version runs with «Проверить
     /// снова», or the plain «Обновить» while the deployer is asked and when it cannot tell.
     @ViewBuilder private func updateRows(_ module: AdminModule) -> some View {
         switch UpdateLook(store.releases[module.id]) {
@@ -255,7 +238,7 @@ struct ModuleView: View {
                 }
             }
             if let url {
-                Button { web = WebPage(url: url) } label: {
+                Button { Task { await SystemURLOpener().open(url) } } label: {
                     HStack(spacing: 12) {
                         Color.clear.frame(width: 30, height: 1)
                         Text(L.Admin.moduleUpdateNews)

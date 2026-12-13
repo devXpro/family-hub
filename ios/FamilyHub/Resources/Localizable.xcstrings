@@ -1621,6 +1621,96 @@
         }
       }
     },
+    "error.last_owner" : {
+      "comment" : "Error text: the last owner of a family can't delete their own account; the family must be deleted instead.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنت آخر مالك للعائلة. احذف العائلة بدلًا من ذلك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist der letzte Eigentümer der Familie. Lösche stattdessen die Familie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're the family's last owner. Delete the family instead."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eres el último propietario de la familia. Elimina la familia en su lugar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes le dernier propriétaire de la famille. Supprimez plutôt la famille."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sei l’ultimo proprietario della famiglia. Elimina invece la famiglia."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bent de laatste eigenaar van het gezin. Verwijder in plaats daarvan het gezin."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jesteś ostatnim właścicielem rodziny. Zamiast tego usuń rodzinę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você é o último proprietário da família. Em vez disso, apague a família."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы последний владелец семьи. Вместо этого удалите семью."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ailenin son sahibisiniz. Bunun yerine aileyi silin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви останній власник сім’ї. Натомість видаліть сім’ю."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你是家庭的最后一位所有者。请改为删除家庭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你是家庭的最後一位擁有者。請改為刪除家庭。"
+          }
+        }
+      }
+    },
     "error.module_off" : {
       "comment" : "Error text: the family switched the service off.",
       "extractionState" : "extracted_with_value",
@@ -2247,6 +2337,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請確認是你本人。"
+          }
+        }
+      }
+    },
+    "error.superadmin" : {
+      "comment" : "Error text: the hub's administrator can't delete their own account here.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن حذف حساب مسؤول المركز من هنا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Konto des Hub-Administrators kann hier nicht gelöscht werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The hub administrator's account can't be deleted here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cuenta del administrador del hub no se puede eliminar aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte de l’administrateur du hub ne peut pas être supprimé ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’account dell’amministratore dell’hub non può essere eliminato da qui."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het account van de hubbeheerder kan hier niet worden verwijderd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konta administratora huba nie można usunąć w tym miejscu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conta do administrador do hub não pode ser apagada aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аккаунт администратора хаба отсюда не удалить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hub yöneticisinin hesabı buradan silinemez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обліковий запис адміністратора хаба звідси не видалити."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在此删除中枢管理员的账户。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法在此刪除中樞管理員的帳號。"
           }
         }
       }

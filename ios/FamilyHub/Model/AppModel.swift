@@ -57,6 +57,8 @@ final class AppModel {
     var toast: Toast?
     /// F13: the active hub's family was deleted; the farewell fills the screen until «Закрыть».
     var showsFarewell = false
+    /// The farewell is for the person's own account (their self-deletion), not for the whole family.
+    private(set) var farewellIsPerson = false
     /// Grows when a link arrives: open sheets close (`closesOnLink`).
     private(set) var linkEpoch = 0
     /// The work the last link started (checking it, switching hubs); tests wait for it.
@@ -226,6 +228,16 @@ final class AppModel {
     /// The active hub's family was deleted (F12): its session, address and the app's own key for it are forgotten now,
     /// and the farewell (F13) shows over everything.
     func accountDeleted() async {
+        await forgetActiveHub(person: false)
+    }
+
+    /// The person deleted their own account on the active hub («Delete my account»): the same forgetting as for a
+    /// deleted family (the hub already removed their keys, sessions and devices), and the farewell in its own words.
+    func personLeft() async {
+        await forgetActiveHub(person: true)
+    }
+
+    private func forgetActiveHub(person: Bool) async {
         // The demo's family went on the fake hub: nothing is left of it but the welcome.
         if isDemo {
             leavesDemo?()
@@ -239,6 +251,7 @@ final class AppModel {
         env.savedHubs.remove(hub.origin)
         reloadHubs()
         active = nil
+        farewellIsPerson = person
         showsFarewell = true
     }
 

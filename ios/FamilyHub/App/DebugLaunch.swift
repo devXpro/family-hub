@@ -21,6 +21,10 @@ import UserNotifications
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
+/// - `-fakeStepUp ask|cancel`: the fake hub asks for a step-up before a sensitive action (it is fresh by default);
+///   `cancel` also makes the Face ID step answer "cancelled".
+/// - `-fakeSelfDelete off`: an older hub: no «Delete my account».
+/// - `-fakeSelfDeleteRace YES`: «Delete my account» is refused with `409 last_owner` although the account said `allowed`.
 /// - `-fakeFresh YES`: the saved hubs of the last `-fakeHub` launch are not kept: the app starts as on its first launch
 ///   (with `-fakeHub signed-out`, the welcome screen).
 /// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы» (this iPhone holds its key).
@@ -146,9 +150,12 @@ enum DebugLaunch {
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
         guard let origin else { return nil }
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
-        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: true,
-                        origin: origin,
-                        latency: latency)]
+        // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
+        let stepUp = arg("fakeStepUp")
+        hubs = [FakeHub(scenario: scenario,
+                        conditions: .init(tabPins: tabPins, confirm: hubConfirms, selfDelete: arg("fakeSelfDelete") != "off",
+                                          selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil),
+                        stepUpFresh: stepUp == nil, origin: origin, latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
         }
@@ -157,7 +164,8 @@ enum DebugLaunch {
                                     usesSystemPermission: push == "demo")
         // The saved hubs and the snapshots outlive a launch (not with a link, which starts with no hub), so a second
         // `-fakeHub` launch starts from the snapshot as the real app does.
-        var env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
+        var env = AppEnvironment.fake(hubs: hubs, ceremony: FakeCeremony(failure: stepUp == "cancel" ? .cancelled : nil),
+                                      knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
                                       pushSystem: system, snapshots: fakeSnapshots,
                                       keepsSavedHubs: arg("fakeLink") == nil && arg("fakeFresh") != "YES")
         switch push {

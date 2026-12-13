@@ -18,7 +18,7 @@ struct SnapshotKeysTests {
         "me", "members", "mode", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
         "ownSetups", "owners", "page", "passkeys", "path", "patterns", "pending_recovery", "people", "person", "personID", "pinned", "platform",
         "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
-        "scheme", "secrets", "sections", "serviceDetails", "session_scheme", "sessions", "setup_errors",
+        "scheme", "secrets", "sections", "self_delete", "serviceDetails", "session_scheme", "sessions", "setup_errors",
         "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pages", "tab_pins", "tabs", "text",
         "title", "tone", "version", "visibility", "watch_alerts", "you",
     ]
