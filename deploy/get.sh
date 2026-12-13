@@ -233,6 +233,7 @@ ask() {
 confirm() {
 	local rc
 	if [ "$INTERACTIVE" = 0 ]; then
+		if [ "$2" = y ]; then say "$1 yes (the default)"; else say "$1 no (the default)"; fi
 		[ "$2" = y ]
 		return
 	fi
@@ -679,6 +680,10 @@ dc() { docker compose --project-directory "$DIR" -f "$DIR/compose.yml" "$@"; }
 run_install() {
 	local had_src=0 args=(--dir "$DIR" --public-url "$PUBLIC_URL" --no-up)
 	[ -e "$DIR/src" ] && had_src=1
+	# This script prints the next steps itself (and does most of them); an older install.sh has no --no-next.
+	if grep -q -- '--no-next)' "$HUB/deploy/install.sh"; then
+		args+=(--no-next)
+	fi
 	case "$MODE" in
 	caddy)
 		args+=(--caddy --port "$PORT" --caddy-tls "$TLS")

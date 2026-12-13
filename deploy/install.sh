@@ -34,6 +34,7 @@ usage: install.sh --public-url https://<host> [options]
   --port <n>           the loopback port in proxy and Caddy mode (default 8080)
   --no-up              prepare everything, but do not run docker compose up
   --no-chown           do not change owners (development only; the stack expects them on a server)
+  --no-next            do not print the next steps (get.sh does them itself)
 EOF
 }
 
@@ -54,6 +55,7 @@ ACME_EMAIL=""
 CADDY_TLS=acme
 PORT=8080
 UP=1
+NEXT=1
 CHOWN=1
 
 # The ids the images run as: the hub (and cloudflared) as 10001, mongod as 999.
@@ -76,6 +78,7 @@ while [ $# -gt 0 ]; do
 	--port) PORT=${2:?--port needs a number}; shift 2 ;;
 	--no-up) UP=0; shift ;;
 	--no-chown) CHOWN=0; shift ;;
+	--no-next) NEXT=0; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; exit 2 ;;
 	esac
@@ -304,6 +307,9 @@ HOST=${PUBLIC_URL#https://}
 HOST=${HOST%%:*}
 if [ "$UP" = 1 ]; then
 	docker compose --project-directory "$DIR" -f "$DIR/compose.yml" up -d --build
+fi
+if [ "$NEXT" = 0 ]; then
+	exit 0
 fi
 
 cat <<EOF
