@@ -74,11 +74,14 @@ import UserNotifications
 ///   `username` hint) and a text alias, like a password vault's "Add a login" form (field-rendering checks).
 /// - `-demo YES`: the app starts straight in the demo (the welcome screen's «Try the demo»), on an empty fake
 ///   environment, so leaving it shows the welcome and no real hub is read. It composes with the arguments that open a
-///   screen of a tab: `-screen hub`, `-servicesOpen <module>`, `-servicesScreen <module>`, `-fakeTabPage
-///   <module>:<section>:<row>` (the demo's modules are `reminders` and `school`), `-fakeTabPageEdit YES`,
+///   screen of a tab: `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its
+///   "Connect to an assistant" section open), `-servicesScreen <module>`, `-fakeTabPage <module>:<section>:<row>`
+///   (the demo family runs `reminders`, `school`, `photos`, `notes`, `bank`, `chats`, `kindergarten`, `car`, `pets`,
+///   `weather` and `shopping`; only the first two have a tab in the bar), `-fakeTabPageEdit YES`,
 ///   `-fakeTabForm <module>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`.
-/// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up (`reminders` or
-///   `school` for the module tabs).
+/// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up. A module id opens
+///   that module: its tab in the bar (`reminders`, `school`), else its screen in Services (`bank`, `chats`,
+///   `kindergarten`, `car`, `pets`, `weather`, `shopping`: tabs that are not pinned), as «Open» does.
 /// - `-demoBadge hidden`: the demo runs without its «Demo» badge (store screenshots).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
@@ -200,7 +203,7 @@ enum DebugLaunch {
         case "services": demo.tab = .services
         case "family": demo.tab = .family
         case "admin": demo.tab = .admin
-        default: demo.tab = .module(name)
+        default: demo.openModule(name)
         }
     }
 

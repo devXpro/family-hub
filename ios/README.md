@@ -297,12 +297,21 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   saved hubs, sessions, keys or snapshots, and cannot reach them. Its saved hub lives in the defaults suite
   `familyhub.demo`, emptied when the demo starts and when it ends.
 - **The family** (English only, whatever the app's language): "Our Family", with Alice (the viewer: owner and
-  superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. Modules: Reminders (a tab: people
-  chips, row pages, the "+" form, the people and pages sample), School Diary (a tab: lessons, grades, messages, a note
-  form, a portal-login form), Photo Album (access for selected people), Notebook (a personal two-step setup: any code and
-  any password work) and Recipes (stopped). The allowlist holds installable ones (Weather, Pets), and School Diary has an
-  update to install. Times are relative to the clock. Names are Alice, Sam, Bella, Riley, Dana; addresses are
-  `example.com`.
+  superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. It runs eleven services, all
+  deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a rounded square in one iOS
+  system colour, `FakeHubDemoIcons.swift`; made by a script, not by hand) and notification kinds:
+  - Reminders (a tab: people chips, row pages, the "+" form, the people and pages sample; alerts and calls), School Diary
+    (a tab: lessons, grades, messages, a note form, a portal-login form), Photo Album (access for selected people) and
+    Notebook (a personal two-step setup: any code and any password work);
+  - Bank (the family card's balance, `$1,284.50`, and the latest payments), Chats (four new messages from a grandparent,
+    a class parents' group, Sam and Dana), Kindergarten (today's menu, a note from the teacher, an absence), Car
+    (insurance renews in 12 days, the next service, the parking; alerts and calls), Pets (Max the dog and Luna the cat: a
+    vet visit, a vaccination due, feeding times), Weather (today and four days) and Shopping list (five items with a
+    "Done" action).
+
+  Only Reminders and the diary are pinned to the tab bar; the other tabs open from Services. The allowlist also holds
+  Recipes (known, not deployed: «Add a module» can install it), and School Diary has an update to install. Times are
+  relative to the clock. Names are Alice, Sam, Bella, Riley, Dana (pets Max and Luna); addresses are `example.com`.
 - **Nothing leaves the device.** No network, no push or device registration with a real service, no Keychain key, no App
   Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
   Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
@@ -312,15 +321,20 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   Services, Family and Admin roots). It opens a menu: "Sample data. Nothing leaves this iPhone." and «Leave the demo»,
   which drops the demo and shows the welcome again.
 - **DEBUG launch arguments** (ignored by Release): `-demo YES` starts straight in the demo (on an empty fake environment,
-  so leaving shows the welcome and nothing real is read); `-demoTab services|family|admin|reminders|school` selects a
-  tab once the demo is up; `-demoBadge hidden` hides the badge (store screenshots). To open a deeper screen, add the
-  existing arguments, which work in the demo: `-screen hub`, `-servicesOpen <module>`, `-servicesScreen <module>`,
+  so leaving shows the welcome and nothing real is read); `-demoTab services|family|admin|<module id>` selects a tab
+  once the demo is up (a module id opens that module: its tab in the bar for `reminders` and `school`, else its screen in
+  Services, as «Open» does: `bank`, `chats`, `kindergarten`, `car`, `pets`, `weather`, `shopping`); `-demoBadge hidden`
+  hides the badge (store screenshots). To open a deeper screen, add the existing arguments, which work in the demo:
+  `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its «Connect to an
+  assistant» section open), `-servicesScreen <module>`,
   `-fakeTabPage reminders:today:t1`, `-fakeTabPageEdit YES`, `-fakeTabForm <module>:<action>`, `-appearance light|dark`,
   `-AppleLanguages "(ru)"`. For example:
 
 ```sh
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab reminders -fakeTabPage reminders:today:t1 -appearance dark
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesOpen school -demoBadge hidden
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab bank -demoBadge hidden          # an unpinned tab
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesConnect pets   # Connect section open
 ```
 
 - **Release.** A Release build has none of the DEBUG arguments (`-fakeHub`, `-demo`, `-demoBadge` are not in its binary).

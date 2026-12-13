@@ -19,6 +19,10 @@ struct FakeHubDemoTests {
         text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
     }
 
+    /// The services the demo family runs, in the order the app lists them.
+    static let services = ["reminders", "school", "photos", "notes", "bank", "chats", "kindergarten", "car", "pets",
+                           "weather", "shopping"]
+
     @Test func aliceOwnsOurFamilyAndIsTheSuperadmin() async throws {
         let hub = Self.hub()
         let me = try await hub.me()
@@ -29,7 +33,7 @@ struct FakeHubDemoTests {
         #expect(account.members.map(\.name) == ["Alice", "Sam", "Bella", "Riley", "Dana"])
         #expect(account.members.map(\.role) == [.owner, .owner, .member, .member, .member])
         #expect(account.invites.map(\.name) == ["Jordan"])
-        #expect(account.modules.map(\.id) == ["reminders", "school", "photos", "notes"])
+        #expect(account.modules.map(\.id) == Self.services)
         let families = try await hub.adminAccounts()
         #expect(families.map(\.name) == ["Our Family", "Hilltop Family", "Riverside Family"])
     }
@@ -47,7 +51,7 @@ struct FakeHubDemoTests {
             try Self.json(try await hub.accountAudit(before: nil, limit: 50)),
             try Self.json(try await hub.adminAudit(before: nil, limit: 50)),
         ]
-        for id in ["reminders", "school"] {
+        for id in Self.services where id != "photos" && id != "notes" {
             let doc = try await hub.tab(moduleID: id, language: "en")
             texts.append(try Self.json(doc))
             texts.append(try Self.json(doc.actions))
@@ -65,7 +69,9 @@ struct FakeHubDemoTests {
     @Test func theRemindersTabHasPeopleChipsAndPagesAndTheDiaryTheOtherTab() async throws {
         let hub = Self.hub()
         let tabs = try await hub.account().modules.compactMap { m in m.tab.map { (m.id, $0.title["en"]) } }
-        #expect(tabs.map(\.0) == ["reminders", "school"] && tabs.map(\.1) == ["Reminders", "Diary"])
+        #expect(tabs.map(\.0) == ["reminders", "school", "bank", "chats", "kindergarten", "car", "pets", "weather", "shopping"])
+        #expect(tabs.map(\.1) == ["Reminders", "Diary", "Bank", "Chats", "Kindergarten", "Car", "Pets", "Weather",
+                                  "Shopping list"])
 
         let reminders = try await hub.tab(moduleID: "reminders", language: "en")
         #expect(reminders.sections.map(\.title) == ["Today", "Later"])
@@ -133,8 +139,86 @@ struct FakeHubDemoTests {
         let release = try await hub.release(moduleID: "school", refresh: false)
         #expect(release.update && release.latest?.tag == "v1.5.0")
         let modules = try await hub.adminModules()
-        #expect(modules.map(\.id) == ["reminders", "school", "photos", "notes", "recipes"])
-        #expect(modules.first { $0.id == "recipes" }?.state == .stopped)
+        #expect(modules.map(\.id) == Self.services)
+        #expect(modules.allSatisfy { $0.state == .running })
+        // Recipes is known and allowlisted, but not deployed: "Add a module" can install it.
+        let recipes = try await hub.plan(PlanRequest(repo: "github.com/example/recipes-module", ref: "main"))
+        #expect(recipes.allowed && recipes.manifest.name == "Recipes" && recipes.problems.isEmpty)
+    }
+
+    @Test func everyServiceIsOnForOurFamilyAndHasItsOwnIcon() async throws {
+        let hub = Self.hub()
+        let cards = try await hub.account().modules
+        #expect(cards.map(\.id) == Self.services && cards.allSatisfy { $0.enabled && $0.healthy })
+        let icons = try await hub.moduleIcons()
+        #expect(Set(icons.keys) == Set(Self.services))
+        #expect(Set(icons.values).count == Self.services.count, "every icon is its own picture")
+        for (id, hash) in icons {
+            let png = try await hub.moduleIcon(id: id, hash: hash)
+            #expect(png.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), "\(id) is a PNG")
+        }
+        let modules = try await hub.adminModules()
+        for m in modules where m.id != "notes" {
+            #expect(m.tag != nil, "\(m.id) has a release tag")
+        }
+        let allowed = try await hub.allowlist()
+        for m in modules { #expect(allowed.patterns.contains { $0.hasPrefix(m.repo) }, "\(m.id) is allowlisted") }
+    }
+
+    @Test func onlyRemindersAndTheDiaryAreOnTheBarAtFirst() async throws {
+        let hub = Self.hub()
+        let pins = try await hub.tabPins()
+        #expect(pins.filter(\.pinned).map(\.id) == ["reminders", "school"])
+        #expect(pins.map(\.id).count == 9)
+    }
+
+    @Test func eachNewServiceHasATabWithBelievableRows() async throws {
+        let hub = Self.hub()
+        func rows(_ id: String) async throws -> (titles: [String], doc: TabDocument) {
+            let doc = try await hub.tab(moduleID: id, language: "en")
+            return (doc.sections.flatMap(\.rows).map(\.title), doc)
+        }
+        let bank = try await rows("bank")
+        #expect(bank.titles.first == "$1,284.50" && bank.doc.sections.map(\.title) == ["Family card", "Latest payments"])
+        let chats = try await rows("chats")
+        #expect(chats.titles == ["Grandma", "Class 3B parents", "Sam", "Dana"])
+        #expect(chats.doc.sections.flatMap(\.rows).allSatisfy { $0.badge?.text == "New" })
+        let kindergarten = try await rows("kindergarten")
+        #expect(kindergarten.doc.sections.map(\.title) == ["Today's menu", "From the teacher", "Absences"])
+        #expect(Array(kindergarten.titles.prefix(3)) == ["Breakfast", "Lunch", "Snack"])
+        let car = try await rows("car")
+        #expect(car.titles.first == "Insurance renews in 12 days")
+        #expect(car.doc.sections.flatMap(\.rows).first?.badge?.tone == .warning)
+        let pets = try await rows("pets")
+        #expect(pets.doc.sections.map(\.title) == ["Max, dog", "Luna, cat"])
+        #expect(pets.titles.contains("Vet visit") && pets.titles.contains("Rabies vaccination due"))
+        let vet = try #require(pets.doc.sections.flatMap(\.rows).first { $0.title == "Vet visit" })
+        // 14 December 2026 is a Monday: three days on is a Thursday, at 10:30.
+        #expect(vet.detail?.hasSuffix("10:30") == true)
+        let weather = try await rows("weather")
+        #expect(weather.doc.sections.map(\.title) == ["Today", "Next days"] && weather.titles.count == 5)
+        let shopping = try await rows("shopping")
+        #expect(shopping.titles.count == 5)
+        for text in [bank, chats, kindergarten, car, pets, weather, shopping].map({ try? Self.json($0.doc) }) {
+            #expect(!Self.hasCyrillic(text ?? ""))
+        }
+    }
+
+    @Test func aShoppingItemIsDoneAndLeavesTheList() async throws {
+        let hub = Self.hub()
+        let done = try await hub.tabAction(moduleID: "shopping", language: "en",
+                                           TabActionRequest(section: "list", row: "s1", action: "done"))
+        #expect(done.toast == "Done")
+        let titles = try #require(done.document).sections.flatMap(\.rows).map(\.title)
+        #expect(titles.count == 4 && !titles.contains("Milk"))
+    }
+
+    @Test func theNewServicesAreOnTheNotificationsScreen() async throws {
+        let hub = Self.hub()
+        let modules = try await hub.notifySettings().modules
+        #expect(modules.map(\.id) == Self.services)
+        #expect(modules.first { $0.id == "car" }?.declares(.call) == true)
+        #expect(modules.first { $0.id == "bank" }?.declares(.call) == false)
     }
 
     @Test func aPersonalNotebookIsNotConnectedForAliceYet() async throws {
