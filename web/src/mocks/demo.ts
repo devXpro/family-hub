@@ -7,8 +7,16 @@ import { ago, ahead, commitOf, NOTES, type MockState } from './data'
 const H = 3_600_000
 const D = 24 * H
 
-/** ids and words of the shared seed that name nobody in particular, replaced all over the state. */
+/**
+ * ids and words of the shared seed replaced all over the state: names that point at nobody in particular, and the words
+ * of the module with a tab, whose pages are reminders (its nav entry and questions say so too).
+ */
 const RENAMED: [string, string][] = [
+  ['Home chores', 'Reminders'],
+  ['Who does what around the house this week.', 'Reminders for the family, with calls.'],
+  ['Hand over the chores?', 'Hand over the reminders?'],
+  ['Obowiązki', 'Przypomnienia'],
+  ['Chores', 'Reminders'],
   ['acc_kowalscy', 'acc_browns'],
   ['acc_nowak', 'acc_greens'],
   ['per_marek', 'per_riley'],

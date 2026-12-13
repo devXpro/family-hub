@@ -18,4 +18,11 @@ describe('the demo scenario', () => {
   it('carries no stray names or ids', () => {
     expect(/Bob|kowalscy|nowak|marek|per_ola|per_kuba/i.test(JSON.stringify(s))).toBe(false)
   })
+
+  it('names the module with a tab like its pages: Reminders, not chores', () => {
+    const m = s.modules.find((x) => x.id === 'chores')
+    expect(m?.manifest.name).toBe('Reminders')
+    expect(m?.manifest.tab?.title).toEqual({ en: 'Reminders', pl: 'Przypomnienia' })
+    expect(s.confirms?.every((c) => c.module_name === 'Reminders')).toBe(true)
+  })
 })
