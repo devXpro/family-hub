@@ -95,7 +95,7 @@ Each class has its own buckets, so spending one never locks another. IPv6 counts
 | `auth/token`, `auth/register/begin`, `auth/register/finish` | 20 a minute per client address; **no shared total** |
 | `auth/login/begin`, `auth/login/finish` | per address: 30 begins and 10 failed finishes a minute |
 | `auth/stepup/*`; `me/passkeys/begin`, `me/passkeys/finish` | per session, each class its own: 30 begins and 10 failed finishes a minute |
-| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, removing a passkey, signing out other devices, acknowledging the recovery notice, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
+| every write (not GET) of `/api/account*`, `/api/admin/*`, `/api/me` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, removing a passkey, signing out other devices, acknowledging the recovery notice, deleting your own account, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
 
 A failed finish is one whose passkey or ceremony did not verify; successes cost nothing. While a key's failures are
 spent its begins and finishes answer 429 with `Retry-After`. The write limits are far above what a person does by
@@ -104,10 +104,11 @@ They run after the CSRF checks, so a request refused there costs nothing, and a 
 401 or 403 (role or step-up) gets its tokens back; they answer 429 `rate_limited` with `Retry-After`. The remedies
 (`DELETE /api/account/members/:id`, `DELETE /api/account/connections/:id`, `POST /api/me/sessions/revoke`,
 `DELETE /api/me/sessions/:id`, `DELETE /api/me/device-links/:id`, `DELETE /api/me/passkeys/:id`,
-`DELETE /api/me/recovery-notice`, the `DELETE`s of
+`DELETE /api/me/recovery-notice`, `DELETE /api/me`, the `DELETE`s of
 `/api/account/members/:id/recovery` and `/api/admin/owners/:id/recovery`,
 `POST /api/admin/modules/:id/stop` and `/rollback`) skip the account's buckets, so the rest of a family using them
-up cannot keep the owner from removing a member or revoking access.
+up cannot keep the owner from removing a member or revoking access, nor a person from deleting their own account
+(only their own buckets count: one write a second, at worst one in 87 s after a thousand of their own in a day).
 Their buckets live in memory; a restart refills them. At most 1000 public pending ceremonies (the oldest is
 replaced) and 1000 of sessions (then 429). The bucket map is capped at 4096 keys; pruning can only hand fresh buckets
 to some addresses, never lock one out.
@@ -804,6 +805,26 @@ so no message of one kind reads as another.
 - **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens; the hub's
   `People().Delete` queues a `person_erases` row (reason `removed`) in that same transaction, so a removal is never
   lost and never queued without happening.
+- **Deleted their own account** (`DELETE /api/me`, MCP Gatekeeper v0.10.0's `people.Options.SelfDelete`; the
+  gatekeeper's docs/NATIVE.md, "Deleting your own account"): the web's "Delete my account" on /account and the app's.
+  - Who: a member always; an owner while another active owner of the account remains; the last active owner never
+    (they delete the whole family instead, "Delete everything" above); the superadmin never (the operator manages that
+    person on the server). `GET /api/account` tells the viewer which (`self_delete`: `allowed`, `last_owner`,
+    `superadmin`), and the refusals are `409` `last_owner` or `superadmin` before any passkey is asked for.
+  - How: a session (the browser's cookie or the app's `Authorization: Session`), the CSRF header, a fresh step-up and
+    `{"confirm": "<their own name>"}`; only the viewer goes, the route takes no id. `204`; a browser's session cookie
+    is cleared. The transaction locks the other owners first, so two co-owners leaving at once leave one owner.
+  - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
+    every session (the app's too), their grants with their tokens and codes (every assistant is cut off), and the
+    hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
+    place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
+    modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
+    apart; their open notifications end `refused`/`person` at its first round.
+  - What stays: the account and everyone else; the family's log, with `account.member.leave` (actor and target the
+    person, their name stamped before the delete, detail `role`, the address) and then `person.erase`, for its 400
+    days; their ended notifications until the store forgets them (7 days after the hub took them); the data of
+    modules without `person_delete` until the account goes; and the invite records of the device and recovery links
+    made for them, which nothing can redeem any more (the person is gone) and which go with the account.
 - **Disabled or past `access_until`**: the gatekeeper refuses their session, tokens and refreshes at once
   (`Person.Active`); `people.PersonEraser.Sweep` (every minute) queues a row (reason `inactive`). Access given back
   drops the row, so a later end erases again; data erased in between stays erased.
@@ -1435,6 +1456,9 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     limit; it is no `/api/me` route, so the hub's write limit does not count it). It answers a device link token valid
     10 minutes, which the app redeems like any device link. Every refusal is one `404`, and a wrong verifier does not
     use the code up.
+  - `/connect-app` is offered for the scheme of `FH_APP_SCHEME`, which is the official app's `familyhub` unless the
+    operator sets another or `off` (docs/INSTALL.md, "The iPhone app"); `off` leaves a page that says the hub has no
+    app. The two routes above do not depend on it.
   - **The PKCE callback.** The page hands the code back through `<FH_APP_SCHEME>://connect?code=…&state=…` (or
     `error=cancelled`). The code is worthless without the verifier, which never leaves the app, so a code read from the
     callback URL, a log or a screen recording gets nothing; the app checks `state`. The callback is a custom scheme and
