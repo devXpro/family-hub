@@ -3,6 +3,7 @@
 //	hub serve              run the hub: settings from the FH_* environment (docs/INSTALL.md)
 //	hub admin <command>    run an admin command inside the running hub, over data/hub/admin.sock
 //	hub admin help         list the admin commands
+//	hub admin --qr <cmd>   the same, then a QR code of the link it printed (setup-link, reset-access)
 //
 // On a server: `docker compose exec hub hub admin setup-link`.
 package main
@@ -31,6 +32,7 @@ import (
 const usage = `usage:
   hub serve
   hub admin <command> [args]   (hub admin help lists them)
+  hub admin --qr <command>     the same, then a QR code of the link it printed
 `
 
 // startTimeout covers Mongo coming up; stopTimeout stays inside compose's stop_grace_period of the hub (30 s).
@@ -63,7 +65,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return gatekeeper.CLI(path).Run(ctx, args[1:], stdin, stdout, stderr)
+		cli, rest := gatekeeper.CLI(path), args[1:]
+		if len(rest) > 1 && rest[0] == qrFlag {
+			return runAdminQR(stdout, func(w io.Writer) int { return cli.Run(ctx, rest[1:], stdin, w, stderr) })
+		}
+		return cli.Run(ctx, rest, stdin, stdout, stderr)
 	case "help", "-h", "--help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return adminsock.ExitOK
