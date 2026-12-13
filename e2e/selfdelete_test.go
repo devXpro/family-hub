@@ -111,10 +111,10 @@ func (h *hub) joinToken(url string) string {
 // Bob has everything a person can leave behind: a browser session and the app's, an iPhone and an Apple Watch
 // registered for notifications with a switch of his own, a call ringing on them, hello's tab pinned, his place in the
 // list of people picked for hello, an assistant connected to hello, a device link he made and a recovery link his
-// owner made for him. After DELETE /api/me every session of his is dead, his tokens too, his links cannot be
-// redeemed, he is off hello's list, the call ends refused/person, ring (which declares person_delete) is asked to
-// forget him with the hub's erase reason "removed", and the only documents of the hub's database that still name him
-// are the family's log, the ended notification (until its TTL) and the dead links (until the account goes). A
+// owner made for him. After DELETE /api/me every session of his is dead, his tokens too, his links are gone and
+// cannot be redeemed, he is off hello's list, the call ends refused/person, ring (which declares person_delete) is
+// asked to forget him with the hub's erase reason "removed", and the only documents of the hub's database that still
+// name him are the family's log and the ended notification (until its TTL). A
 // co-owner leaves the same way from the browser, whose cookie is cleared; the last owner and the superadmin are
 // refused.
 func TestEndToEndSelfDelete(t *testing.T) {
@@ -317,8 +317,8 @@ func TestEndToEndSelfDelete(t *testing.T) {
 		assert.True(t, left, "the family's log says he left")
 		assert.True(t, erased)
 
-		// The only documents that still name him: the family's log, the ended call (dropped by its TTL index at
-		// forget_at) and the links, which nothing can redeem any more and which go with the account.
+		// The only documents that still name him: the family's log and the ended call (dropped by its TTL index at
+		// forget_at). His links went with him (the gatekeeper's PersonStore.Delete, v0.10.0-rc.2).
 		after := h.docsNaming(string(bob.id))
 		for col, docs := range after {
 			t.Logf("%s: %d document(s) still name him", col, len(docs))
@@ -329,14 +329,12 @@ func TestEndToEndSelfDelete(t *testing.T) {
 					assert.Equal(t, "done", d["state"], "an ended notification")
 					assert.NotNil(t, d["forget_at"], "with its TTL")
 				}
-			case "invites":
-				for _, d := range docs {
-					assert.Contains(t, []any{"device", "recovery"}, d["kind"], "a link for him")
-				}
 			default:
 				assert.Failf(t, "a record of Bob survived", "%s: %v", col, docs)
 			}
 		}
+		assert.Empty(t, after["invites"], "his device link and the recovery link made for him went with him")
+		assert.Len(t, after["notify_items"], 1, "the one ended call")
 	})
 
 	// 4. A co-owner leaves from the browser while Alice remains: 204 and the session cookie cleared.

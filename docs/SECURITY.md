@@ -802,7 +802,9 @@ so no message of one kind reads as another.
 
 ### A person leaves
 
-- **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens; the hub's
+- **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens, and their
+  one-time links (since v0.10.0-rc.2: device links and app-connect grants, recovery links made for them and recovery
+  links they made for someone else; member and owner invites they made stay and keep working); the hub's
   `People().Delete` queues a `person_erases` row (reason `removed`) in that same transaction, so a removal is never
   lost and never queued without happening.
 - **Deleted their own account** (`DELETE /api/me`, MCP Gatekeeper v0.10.0's `people.Options.SelfDelete`; the
@@ -815,7 +817,8 @@ so no message of one kind reads as another.
     `{"confirm": "<their own name>"}`; only the viewer goes, the route takes no id. `204`; a browser's session cookie
     is cleared. The transaction locks the other owners first, so two co-owners leaving at once leave one owner.
   - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
-    every session (the app's too), their grants with their tokens and codes (every assistant is cut off), and the
+    every session (the app's too), their grants with their tokens and codes (every assistant is cut off), their
+    one-time links (device links, app-connect grants, recovery links for them or made by them), and the
     hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
     place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
     modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
@@ -823,8 +826,8 @@ so no message of one kind reads as another.
   - What stays: the account and everyone else; the family's log, with `account.member.leave` (actor and target the
     person, their name stamped before the delete, detail `role`, the address) and then `person.erase`, for its 400
     days; their ended notifications until the store forgets them (7 days after the hub took them); the data of
-    modules without `person_delete` until the account goes; and the invite records of the device and recovery links
-    made for them, which nothing can redeem any more (the person is gone) and which go with the account.
+    modules without `person_delete` until the account goes; and the member and owner invites they made, which keep
+    working until they are used or expire.
 - **Disabled or past `access_until`**: the gatekeeper refuses their session, tokens and refreshes at once
   (`Person.Active`); `people.PersonEraser.Sweep` (every minute) queues a row (reason `inactive`). Access given back
   drops the row, so a later end erases again; data erased in between stays erased.

@@ -25,8 +25,11 @@ import (
 //   - ListGrantsByAccount and FindGrant see active grants only; revoking twice is a no-op.
 //   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, person
 //     setups, tab pins, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
-//     alerts; People.Delete to passkeys, sessions, grants, tokens, person setups, tab pins and the person's place in
-//     module access lists, and queues the person's erase (reason removed). Audit entries stay.
+//     alerts; People.Delete to passkeys, sessions, grants, tokens, person setups, tab pins, the person's place in
+//     module access lists and the person-bound one-time links (every invite whose PersonID is them: device links,
+//     app-connect grants and recovery links for them; and every invite they created that names a person: recovery links
+//     for someone else), and queues the person's erase (reason removed). Member and owner invites they created stay.
+//     Audit entries stay.
 //   - An empty access list reads back as nil (mongostore omits it).
 //   - Audit ids are 24 hex characters that grow; a malformed before is an error.
 //   - Tx runs fn under the store lock, with a context that marks the transaction, and restores everything when fn
@@ -330,6 +333,10 @@ func (d *data) deletePerson(id core.PersonID) {
 	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.person == id })
 	maps.DeleteFunc(d.passkeys, func(_ string, pk core.Passkey) bool { return pk.PersonID == id })
 	maps.DeleteFunc(d.sessions, func(_ string, s core.Session) bool { return s.PersonID == id })
+	// The person-bound one-time links, as the gatekeeper's stores delete them (v0.10.0-rc.2).
+	maps.DeleteFunc(d.invites, func(_ string, inv core.Invite) bool {
+		return inv.PersonID == id || inv.CreatedBy == id && inv.PersonID != ""
+	})
 	for gid, g := range d.grants {
 		if g.PersonID == id {
 			d.deleteGrant(gid)
