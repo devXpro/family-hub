@@ -76,6 +76,26 @@ extension L {
               comment: "Section header in Family: language and appearance. Short.")
         }
 
+        static var about: LocalizedStringResource {
+            .init("ios.about.title", defaultValue: "About", table: "Family",
+              comment: "Section header at the bottom of Family: the app's privacy policy, support and version. Short.")
+        }
+
+        static var aboutPrivacy: LocalizedStringResource {
+            .init("ios.about.privacy", defaultValue: "Privacy Policy", table: "Family",
+              comment: "Row in About: opens the app's privacy policy page in Safari. Short.")
+        }
+
+        static var aboutSupport: LocalizedStringResource {
+            .init("ios.about.support", defaultValue: "Support", table: "Family",
+              comment: "Row in About: opens the app's support page in Safari. Short.")
+        }
+
+        static var aboutVersion: LocalizedStringResource {
+            .init("ios.about.version", defaultValue: "Version", table: "Family",
+              comment: "Row in About: the app's version number shown on its right. Short.")
+        }
+
         static var language: LocalizedStringResource {
             .init("language.title", defaultValue: "Language", table: "Family",
               comment: "Row: the app's language. Short.")

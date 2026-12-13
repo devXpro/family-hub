@@ -209,6 +209,8 @@ targets:
     type: app-extension
     platform: watchOS
     sources:
+      # The manifest lands in the extension's bundle root (its folder holds no other source).
+      - path: FamilyHubWatchNotifications/PrivacyInfo.xcprivacy
       - path: FamilyHubNotifications/NotificationService.swift
       - path: FamilyHub/Push/AlertContent.swift
       - path: Shared/PushConfig.swift

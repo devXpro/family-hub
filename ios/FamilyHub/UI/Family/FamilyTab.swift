@@ -107,6 +107,7 @@ struct FamilyRoot: View {
                                     title: hub.isOwner ? L.Family.auditFamilyTitle : L.Family.auditMineTitle)
                         }
                     }
+                    aboutSection.id("about")
                     Section {
                         SignOutRow()
                     }
@@ -123,9 +124,9 @@ struct FamilyRoot: View {
                     }
                 }
                 .task(id: family.account?.id) {
-                    if FamilyDebug.has("f1-bottom"), family.account != nil {
+                    if FamilyDebug.has("f1-bottom") || FamilyDebug.has("f1-about"), family.account != nil {
                         try? await Task.sleep(for: .milliseconds(600))
-                        proxy.scrollTo("bottom", anchor: .bottom)
+                        proxy.scrollTo(FamilyDebug.has("f1-about") ? "about" : "bottom", anchor: .bottom)
                     }
                 }
             }
@@ -189,6 +190,38 @@ struct FamilyRoot: View {
             await appModel.accountDeleted()
         }
         #endif
+    }
+
+    // MARK: About
+
+    /// Privacy Policy and Support open in Safari (`SystemURLOpener`, never an in-app browser); the version is read from
+    /// the bundle.
+    private var aboutSection: some View {
+        Section {
+            ForEach(AboutLink.allCases) { link in
+                Button {
+                    Task { await SystemURLOpener().open(link.url) }
+                } label: {
+                    HStack {
+                        TileRow(symbol: link == .privacyPolicy ? "hand.raised.fill" : "questionmark.bubble.fill",
+                                color: Color(tile: link == .privacyPolicy ? .blue : .teal),
+                                title: link == .privacyPolicy ? L.Family.aboutPrivacy : L.Family.aboutSupport)
+                        Image(systemName: "arrow.up.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .flipsForRightToLeftLayoutDirection(true)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("about.\(link.rawValue)")
+            }
+            TileRow(symbol: "info.circle.fill", title: L.Family.aboutVersion, value: AboutLink.versionText())
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("about.version")
+        } header: {
+            Text(L.Family.about)
+        }
     }
 
     // MARK: The people
