@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -195,7 +195,9 @@ fixture repos with annotated tags.
 
 `TestEndToEndAppLinks` starts the hub with the iPhone app's settings and checks, over TLS, the
 apple-app-site-association (`200`, JSON, no redirect), the app-link meta tags in the built page, and the whole discovery
-document with the gatekeeper's part.
+document with the gatekeeper's part. `TestEndToEndAppLinksByDefault` starts one with no app settings (the official app's
+scheme and name in the page and the scheme in the discovery document, no association file, no App Store banner) and one
+with `FH_APP_SCHEME=off` and `FH_APP_NAME=off` (no app meta tags, `"app": null`).
 
 `TestEndToEndNativeSession` is the iPhone app against the real hub: it registers the first passkey with
 `"session_transport": "header"`, then uses only `Authorization: Session <token>` (no cookies) on the gatekeeper's routes
@@ -256,6 +258,18 @@ owner has reopened the module to the whole family stays ringing and answerable a
 before access existed. No token, code, capability
 or secret reaches a log line. A confirmation of a person left out (404, `refused`/`no_access`) is covered by the notify
 package's tests, not here.
+
+`TestEndToEndSelfDelete` is "Delete my account" through the real hub on MongoDB. Bob, a member, holds everything a
+person can leave behind: a browser session and the app's, an iPhone and an Apple Watch registered with ring (the fixture
+of the notifications, with `person_delete`) and a switch of his own, a call of ring ringing on them, hello's tab pinned,
+his place in hello's list of selected people, an assistant connected to hello, a device link and a recovery link. The
+superadmin is refused (`409 superadmin`), Bob without a fresh passkey gets `403 step_up_required` and with a wrong name
+`400`; then the app deletes his account (`204`, no cookie). Every session, token and link of his is dead, he is off the
+list, the family's data in hello stays, ring is asked to forget him, his call ends `refused`/`person`, the family's log
+holds `account.member.leave` (role `member`) and `person.erase` (reason `removed`), and a scan of every collection finds
+his id only in the audit, the ended notification (its TTL) and the two dead links. A co-owner (made one in the
+database: the hub offers no co-owners) leaves from the browser, whose cookie is cleared; the last owner of another
+family is refused (`409 last_owner`) with and without a fresh passkey. No secret reaches a log line.
 
 `TestEndToEndDeviceForms` sends a form whose password is sealed to the device through the real hub, to a fixture
 module served in the test process. Bob signs up in the app (Alice, in the browser, invited him) and registers his
@@ -323,7 +337,7 @@ body, target, scope, audience, an expired token and a forged signature.
 
 Everything runs against the mock API in `web/src/mocks` (MSW): every endpoint the app uses, with sessions, the CSRF
 header, owner and superadmin marks, step-up, one-time invites, consent transactions and deployer jobs that move step by
-step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out`, `not-set-up`, `fresh`, `trouble`,
+step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner` (Carlos, the only owner of another family), `signed-out`, `not-set-up`, `fresh`, `trouble`,
 `delete-fails`, `delete-kept`, and `personal` / `personal-member` (the owner or a member, with a module whose setup is
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
@@ -380,7 +394,8 @@ npx --prefix web playwright install chromium
   in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
   bare card through the gatekeeper UI's `Resource.listed`),
-  resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
+  resetting a family's setup, "delete everything", "Delete my account" (a member types their name and confirms with the
+  passkey and is gone while the family stays; the last owner is told why not and pointed to "Delete everything"), where you are signed in (this browser, the app's session signed out
   after a step-up, "Sign out other devices"), device links (step-up, QR code, withdrawing, the limit of five),
   recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
   shown once, listing the person's connections with "Disconnect all"; the read-only banner of a pending link), app connect (`/connect-app#c=…&s=…` with a fixed PKCE pair: the consent, the passkey, the navigation to

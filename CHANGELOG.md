@@ -4,6 +4,32 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+Gatekeeper v0.10.0-rc.1 (go.mod and the web's UI package at its commit, d086e11).
+
+### Added
+
+- **Delete my account** (MCP Gatekeeper's `people.Options.SelfDelete`, now on): a person deletes their own account
+  with `DELETE /api/me` (session, CSRF header, step-up, `{"confirm": "<their own name>"}`), from the web's new row on
+  /account or from the app. A member always may; an owner while another active owner remains; the last owner deletes
+  the whole family instead, and the superadmin never. `GET /api/account` says which (`self_delete`: `allowed`,
+  `last_owner`, `superadmin`), and the refusals are `409` before any passkey is asked for. It goes through the same
+  `People().Delete` as an owner's removal: the person's passkeys, sessions (the app's too), connections, tab pins,
+  personal setups, notification devices and switches and their place in every module's list of selected people go,
+  and the modules with `person_delete` are asked to erase them with the reason of a removal (`removed`). The family's
+  log gets `account.member.leave`. `DELETE /api/me` is a remedy of the write limits: only the person's own budget
+  counts, so the rest of the family cannot hold it back ([docs/SECURITY.md](docs/SECURITY.md#a-person-leaves)).
+- **Web mocks:** `self_delete` on the mock account and `DELETE /api/me`, so the mock build shows the row; the smoke
+  test deletes a member's account and shows the last owner's refusal.
+
+### Changed
+
+- **The official app works out of the box.** `FH_APP_SCHEME` defaults to `familyhub` and `FH_APP_NAME` to
+  `Family Hub AI`, so the App Store app connects to a hub nobody configured for it (`/connect-app`, the discovery
+  document's `app.scheme`, the page's app meta tags). Empty is the default too (compose passes an unset setting as
+  empty); `off` sets none, and `FH_APP_SCHEME=off` turns the app off. `FH_APP_STORE_URL` still defaults to none and
+  also takes `off`. A hub whose `.env` sets the values keeps them; one that left `FH_APP_SCHEME` empty to keep the app
+  out needs `FH_APP_SCHEME=off` now ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
+
 ## [1.13.0] - 2026-12-12
 
 Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.9.0.

@@ -48,9 +48,10 @@ var (
 	}
 
 	// PeopleRoutes are people's: the account, its invites, members, connections and audit, and the superadmin's
-	// accounts and system audit, and the recovery links of members and owners. The module routes of /api/account and
-	// /api/admin are internal/admin's.
+	// accounts and system audit, the recovery links of members and owners, and deleting your own account. The module
+	// routes of /api/account and /api/admin are internal/admin's.
 	PeopleRoutes = []string{
+		"DELETE /api/me",
 		"GET /api/account",
 		"DELETE /api/account",
 		"POST /api/account/invites",

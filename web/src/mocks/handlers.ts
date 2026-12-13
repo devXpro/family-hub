@@ -3,7 +3,7 @@
 // marks, step-up, invites that expire and are used once, one-time consent transactions, and deployer jobs that
 // move step by step.
 
-import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, Session } from '@devxpro/mcp-gatekeeper-ui'
+import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, SelfDelete, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
@@ -220,6 +220,14 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
   }
 }
 
+/** selfDeleteOf is GET /api/account "self_delete" (people.Options.SelfDelete): the superadmin never leaves, the last
+ * owner of the account deletes the family instead, anyone else may delete their own account now. */
+function selfDeleteOf(v: MPerson): SelfDelete {
+  if (v.superadmin) return 'superadmin'
+  const otherOwner = db.people.some((p) => p.account === v.account && p.id !== v.id && p.role === 'owner')
+  return v.role === 'owner' && !otherOwner ? 'last_owner' : 'allowed'
+}
+
 function account(accountId: string): FHAccount {
   const a = db.accounts.find((x) => x.id === accountId)
   const v = viewer()
@@ -246,6 +254,7 @@ function account(accountId: string): FHAccount {
       .filter((m) => v?.role === 'owner' || (switchOf(accountId, m.id).enabled && mayUse(accountId, m.id, v?.id)))
       .map((m) => ({ ...accountModule(accountId, m.id), ...(v?.role === 'owner' ? { access: accessOf(accountId, m.id) } : {}) })),
     leaving: v ? leavingOf(v) : [],
+    ...(v ? { self_delete: selfDeleteOf(v) } : {}),
   }
 }
 
@@ -508,6 +517,39 @@ export const handlers = [
     const v = viewer()
     if (!v) return fail(401, 'no_session', 'no session')
     return HttpResponse.json(me(v))
+  }),
+
+  // "Delete my account" (people.Options.SelfDelete): the refusals come before the step-up, the name confirms, and the
+  // person goes with everything of theirs, as in a removal; the family stays.
+  http.delete('/api/me', async ({ request }) => {
+    await delay(ms(400))
+    const g = guard(request)
+    if (g) return g
+    const v = viewer() as MPerson
+    const state = selfDeleteOf(v)
+    if (state === 'last_owner') return fail(409, 'last_owner', 'you are the last owner of the account: delete the account instead')
+    if (state === 'superadmin') return fail(409, 'superadmin', 'the superadmin cannot delete their own account here: the operator manages it on the server')
+    const s = guard(request, { stepUp: true })
+    if (s) return s
+    const { confirm } = await body<{ confirm?: unknown }>(request)
+    if (confirm !== v.name) return fail(400, 'invalid', 'confirm must equal your name')
+    db.people = db.people.filter((x) => x !== v)
+    db.grants = db.grants.filter((x) => x.person !== v.id)
+    db.passkeys = db.passkeys.filter((x) => x.person !== v.id)
+    db.sessions = (db.sessions ?? []).filter((x) => x.person !== v.id)
+    db.invites = db.invites.filter((x) => x.person !== v.id)
+    db.personal = (db.personal ?? []).filter((x) => x.person !== v.id)
+    for (const sw of db.switches) {
+      if (sw.access?.mode === 'selected') sw.access = { mode: 'selected', people: (sw.access.people ?? []).filter((id) => id !== v.id) }
+    }
+    // The pins and the devices of the mock are the viewer's.
+    if (db.pins) db.pins = {}
+    if (db.notify) db.notify = { ...db.notify, devices: [], switches: {} }
+    audit('account.member.leave', { account: v.account, target: v.name, detail: { role: v.role } })
+    db.session = null
+    db.stepUpUntil = 0
+    save()
+    return noContent()
   }),
 
   http.post('/api/auth/token', async ({ request }) => {

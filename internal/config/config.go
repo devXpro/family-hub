@@ -67,9 +67,11 @@ type Config struct {
 	// native app can register, and the app API refuses every token.
 	NativeAppList string `env:"NATIVE_APPS"`
 
-	// The iPhone app's links (core.AppLinks), each optional. AppleAppIDs are the comma-separated
-	// <TEAMID>.<bundle id> of /.well-known/apple-app-site-association (empty: that path is 404); AppScheme is the
-	// app's custom URI scheme, e.g. familyhub; AppStoreURL is its https://apps.apple.com/…/id<number> page.
+	// The iPhone app's links (core.AppLinks). AppleAppIDs are the comma-separated <TEAMID>.<bundle id> of
+	// /.well-known/apple-app-site-association (empty: that path is 404); AppScheme is the app's custom URI scheme;
+	// AppStoreURL is its https://apps.apple.com/…/id<number> page. AppScheme, AppStoreURL and AppName are the official
+	// app's when unset or blank (core.OfficialAppScheme, none, core.OfficialAppName) and none when core.AppLinkOff, so
+	// the official app connects to a hub nobody configured for it, and FH_APP_SCHEME=off turns it off.
 	AppleAppIDs string `env:"APPLE_APP_IDS"`
 	AppScheme   string `env:"APP_SCHEME"`
 	AppStoreURL string `env:"APP_STORE_URL"`
@@ -174,13 +176,13 @@ func (c *Config) check() error {
 	if c.appLinks.AppleAppIDs, err = core.ParseAppleAppIDs(c.AppleAppIDs); err != nil {
 		return fmt.Errorf("%sAPPLE_APP_IDS %w", Prefix, err)
 	}
-	if c.appLinks.Scheme, err = core.CheckAppScheme(c.AppScheme); err != nil {
+	if c.appLinks.Scheme, err = core.CheckAppScheme(appSetting(c.AppScheme, core.OfficialAppScheme)); err != nil {
 		return fmt.Errorf("%sAPP_SCHEME %w", Prefix, err)
 	}
-	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(c.AppStoreURL); err != nil {
+	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(appSetting(c.AppStoreURL, "")); err != nil {
 		return fmt.Errorf("%sAPP_STORE_URL %w", Prefix, err)
 	}
-	if c.appLinks.Name, err = core.CheckAppName(c.AppName); err != nil {
+	if c.appLinks.Name, err = core.CheckAppName(appSetting(c.AppName, core.OfficialAppName)); err != nil {
 		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
 	}
 	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
@@ -190,6 +192,19 @@ func (c *Config) check() error {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)
 	}
 	return nil
+}
+
+// appSetting is an app-link setting as written: unset or blank is def (the official app's value), core.AppLinkOff is
+// none (""), anything else is checked by the caller. Compose passes an unset setting as "", so unset and blank must
+// mean the same.
+func appSetting(s, def string) string {
+	switch s = strings.TrimSpace(s); s {
+	case "":
+		return def
+	case core.AppLinkOff:
+		return ""
+	}
+	return s
 }
 
 // parsePrefixes reads a comma-separated list of CIDRs and bare addresses (a /32 or /128). Blank is an empty list.
@@ -268,7 +283,7 @@ func (c Config) Level() zapcore.Level { return c.level }
 // NativeApps are the native apps FH_NATIVE_APPS declares, none by default.
 func (c Config) NativeApps() core.NativeApps { return c.apps }
 
-// AppLinks are the iPhone app's links, none by default.
+// AppLinks are the iPhone app's links: the official app's scheme and name by default.
 func (c Config) AppLinks() core.AppLinks { return c.appLinks }
 
 // Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.

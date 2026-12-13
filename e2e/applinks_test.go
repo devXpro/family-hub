@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -71,4 +72,40 @@ func TestEndToEndAppLinks(t *testing.T) {
 		"form_fields": ["textarea", "emoji", "choice", "people"],
 		"confirm": true
 	}`, string(body))
+}
+
+// TestEndToEndAppLinksByDefault: a hub with no app settings at all serves the official app: its scheme and name in
+// the page and the scheme in the discovery document, so the App Store app connects to it; no association file and no
+// App Store banner. FH_APP_SCHEME=off and FH_APP_NAME=off turn it off.
+func TestEndToEndAppLinksByDefault(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+		meta string
+		app  string
+	}{
+		{"unset", nil, `<meta name="fh-app-scheme" content="familyhub" />` +
+			`<meta name="fh-app-name" content="Family Hub AI" /></head>`, `{"scheme":"familyhub","app_store_url":null}`},
+		{"off", map[string]string{"FH_APP_SCHEME": "off", "FH_APP_NAME": "off"}, "", `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dep := admintest.NewDeployer()
+			h := startHubWith(t, tt.env, fx.Decorate(func(core.Deployer) core.Deployer { return dep }),
+				func(*hub, config.Config) {})
+			b := h.browser()
+			code, _, body := b.do(http.MethodGet, "/.well-known/apple-app-site-association", nil)
+			assert.Equal(t, http.StatusNotFound, code, "%s", body)
+			code, _, body = b.do(http.MethodGet, "/join", nil)
+			require.Equal(t, http.StatusOK, code, "the SPA is built (make web) before the e2e tests")
+			assert.NotContains(t, string(body), "apple-itunes-app")
+			if tt.meta != "" {
+				assert.Contains(t, string(body), tt.meta)
+			} else {
+				assert.NotContains(t, string(body), `<meta name="fh-app-`)
+			}
+			var doc map[string]json.RawMessage
+			b.json(http.MethodGet, "/.well-known/family-hub", nil, http.StatusOK, &doc)
+			assert.JSONEq(t, tt.app, string(doc["app"]))
+		})
+	}
 }

@@ -48,7 +48,8 @@ services:
       FH_OAUTH_TXN_BINDING: ${FH_OAUTH_TXN_BINDING:-on}
       FH_OAUTH_CONNECTOR_CALLBACK: ${FH_OAUTH_CONNECTOR_CALLBACK:-refuse}
       FH_NATIVE_APPS: ${FH_NATIVE_APPS:-} # none by default (docs/INSTALL.md, "Native apps")
-      # The iPhone app's links, none by default (docs/INSTALL.md, "The iPhone app").
+      # The iPhone app's links (docs/INSTALL.md, "The iPhone app"). Unset passes "", which the hub reads as the
+      # official app's scheme and name (no App Store page yet); "off" sets none, and FH_APP_SCHEME=off turns the app off.
       FH_APPLE_APP_IDS: ${FH_APPLE_APP_IDS:-}
       FH_APP_SCHEME: ${FH_APP_SCHEME:-}
       FH_APP_STORE_URL: ${FH_APP_STORE_URL:-}

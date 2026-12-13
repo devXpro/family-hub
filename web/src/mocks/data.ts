@@ -11,6 +11,7 @@ import type { MPages } from './pages'
 export const SCENARIOS = [
   'default',
   'member',
+  'last-owner',
   'signed-out',
   'not-set-up',
   'fresh',
@@ -566,6 +567,10 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     case 'member':
       s.session = 'per_bob'
+      break
+    case 'last-owner':
+      // Carlos, the only owner of The Browns and not the superadmin: he may delete the family, not leave it.
+      s.session = 'per_marek'
       break
     case 'signed-out':
       s.session = null
