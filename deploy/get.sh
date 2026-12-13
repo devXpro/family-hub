@@ -536,7 +536,9 @@ ufw_active() {
 ask_firewall() {
 	[ "$MODE" = caddy ] || return 0
 	if ufw_active; then
-		if [ "$UFW" = 0 ]; then
+		if ufw status | grep -Eq '^80/tcp +ALLOW +Anywhere' && ufw status | grep -Eq '^443/tcp +ALLOW +Anywhere'; then
+			say "UFW allows 80/tcp and 443/tcp already."
+		elif [ "$UFW" = 0 ]; then
 			warn "UFW is active and --no-ufw was given: allow 80/tcp, 443/tcp and 443/udp yourself, or Caddy is unreachable"
 		elif confirm "UFW is active. Allow 80/tcp, 443/tcp and 443/udp (HTTP/3) for Caddy?" y; then
 			OPEN_UFW=1
