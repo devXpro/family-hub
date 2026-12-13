@@ -343,7 +343,7 @@ extension FakeData {
                            detail: "1 h", emoji: "🎒", badge: new, actions: [read]),
                     TabRow(id: "c3", title: "Sam", subtitle: "Need anything?",
                            detail: "2 h", emoji: "🧔", badge: new, actions: [read]),
-                    TabRow(id: "c4", title: "Dana", subtitle: "Photos from the trip!", detail: "Yesterday",
+                    TabRow(id: "c4", title: "Dana", subtitle: "Trip photos!", detail: "Yesterday",
                            emoji: "📸", badge: new, actions: [read]),
                 ]),
             ]
