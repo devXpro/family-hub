@@ -153,9 +153,8 @@ enum DebugLaunch {
         // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
         let stepUp = arg("fakeStepUp")
         hubs = [FakeHub(scenario: scenario,
-                        conditions: .init(tabPins: tabPins, confirm: hubConfirms, selfDelete: arg("fakeSelfDelete") != "off",
-                                          selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil),
-                        stepUpFresh: stepUp == nil, origin: origin, latency: latency)]
+                        conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: stepUp == nil,
+                        origin: origin, latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
         }
@@ -375,7 +374,9 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                   selfDelete: arg("fakeSelfDelete") != "off",
+                                   selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
@@ -408,7 +409,9 @@ enum DebugLaunch {
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                   selfDelete: arg("fakeSelfDelete") != "off",
+                                   selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

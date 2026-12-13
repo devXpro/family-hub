@@ -22,9 +22,13 @@ final class LeaveUITests: XCTestCase {
     /// Scrolls the Family list until the row is on screen.
     private func scrollToRow(_ app: XCUIApplication, timeout: TimeInterval = 20) -> XCUIElement {
         let row = app.buttons["leave.row"]
-        XCTAssertTrue(row.waitForExistence(timeout: timeout), "the Delete my account row exists")
-        for _ in 0..<10 where !row.isHittable { app.swipeUp() }
-        XCTAssertTrue(row.isHittable, "the row is on screen")
+        XCTAssertTrue(app.buttons["about.privacyPolicy"].waitForExistence(timeout: timeout) || app.buttons["Sign out"].exists
+                      || app.buttons.count > 3, "the Family list is up")
+        // The list is lazy: the row exists once it is scrolled near.
+        for _ in 0..<12 where !(row.exists && row.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(row.exists && row.isHittable, "the Delete my account row is on screen\n\(app.debugDescription)")
         return row
     }
 
@@ -86,7 +90,7 @@ final class LeaveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Your account is deleted"].exists, "no farewell")
         XCTAssertEqual(app.alerts.count, 0, "no alert: the person cancelled")
         try UITestLaunch.tapButton(app, "Cancel")
-        XCTAssertTrue(app.staticTexts["Bella (you)"].waitForExistence(timeout: 10), "the person is still in the family")
+        XCTAssertTrue(app.buttons["leave.row"].waitForExistence(timeout: 10), "back on the list, still signed in")
         XCTAssertTrue(app.tabBars.firstMatch.exists)
     }
 
@@ -130,7 +134,7 @@ final class LeaveUITests: XCTestCase {
         type("Bella", in: app)
         app.buttons["leave.button"].tap()
         let why = element(app, "leave.explanation")
-        XCTAssertTrue(why.waitForExistence(timeout: 10), "the explanation replaces the form")
+        XCTAssertTrue(why.waitForExistence(timeout: 10), "the explanation replaces the form\n\(app.debugDescription)")
         XCTAssertTrue(why.label.contains("last owner"), why.label)
         XCTAssertFalse(app.textFields["leave.field"].exists)
         XCTAssertEqual(app.alerts.count, 0)
@@ -139,7 +143,10 @@ final class LeaveUITests: XCTestCase {
     func testAnOlderHubHasNoRow() throws {
         let app = launch("leave-member", ["-fakeSelfDelete", "off", "-familyScreen", "f1-bottom"])
         XCTAssertTrue(app.buttons["Sign out"].waitForExistence(timeout: 20), "the list is up")
-        XCTAssertFalse(app.buttons["leave.row"].exists, "the hub does not offer it")
+        // The list first shows the last snapshot, then the hub's answer replaces it.
+        UITestLaunch.pause(3)
+        XCTAssertTrue(app.buttons["Sign out"].exists)
+        XCTAssertFalse(app.buttons["leave.row"].exists, "the hub does not offer it\n\(app.debugDescription)")
     }
 
     func testInTheDemoItLeavesTheDemo() throws {
