@@ -5,6 +5,7 @@ import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
 import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
+import { applyDemo } from './demo'
 import type { MPages } from './pages'
 
 export const SCENARIOS = [
@@ -28,6 +29,7 @@ export const SCENARIOS = [
   'tabs-forms',
   'tabs-pages',
   'confirms',
+  'demo',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -642,7 +644,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     case 'tabs-old-hub':
     case 'tabs-forms':
     case 'tabs-pages':
-    case 'confirms': {
+    case 'confirms':
+    case 'demo': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
         id: 'chores',
@@ -657,7 +660,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.allowlist.push('github.com/example/chores-module@main')
       s.switches.push({ account: 'acc_family', module: 'chores', enabled: true, set: {}, healthy: true })
       s.modules = s.modules.map((m) => (m.id === 'photos' ? { ...m, manifest: { ...PHOTOS, notify: ['alert'] } } : m))
-      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }), ...(scenario === 'tabs-pages' && { pages: { done: [], gone: [], snoozed: [], edits: {}, added: [], seq: 0 } }) }
+      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }), ...((scenario === 'tabs-pages' || scenario === 'demo') && { pages: { done: [], gone: [], snoozed: [], edits: {}, added: [], seq: 0 } }) }
       s.notify = {
         push: true,
         devices: [
@@ -679,7 +682,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       // The tab is pinned, except in "tabs-unpinned" (a pin never set is off); "tabs-old-hub" has no pins at all.
       if (scenario !== 'tabs-old-hub') s.pins = scenario === 'tabs-unpinned' ? {} : { chores: true }
       if (scenario === 'tabs-member') s.session = 'per_bob'
-      if (scenario === 'confirms') {
+      if (scenario === 'confirms' || scenario === 'demo') {
         // Three questions of the chores module for Alice (the viewer): one the web may approve, one that needs the phone, one
         // that names a receiver; and one of Bob's, which she never sees.
         const open = (id: string, over: Partial<MConfirm>): MConfirm => ({
@@ -713,5 +716,5 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     }
   }
-  return s
+  return scenario === 'demo' ? applyDemo(s) : s
 }

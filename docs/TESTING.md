@@ -400,6 +400,19 @@ npx --prefix web playwright install chromium
   passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`. Set `localStorage['fh.lang']`
   to `ar` for right to left.
 
+### The public web demo
+
+`npm --prefix web run build:demo` (`vite build --mode demo`) builds the mock app as a static site for `/demo/` into
+`web/.demo-dist` (gitignored): base path `/demo/`, the MSW service worker served from and scoped to `/demo/`, the
+scenario `demo` (Alice signed in as the owner; a module tab with row pages and forms, a personal setup, open
+confirmations, every admin page; neutral names), the passkey prompt and step-up faked, `noindex`, no manifest, no
+request to another origin, and a banner on every page ("Demo: nothing here is real, and nothing is saved") in all 14
+languages (`web/src/i18n/demo/<code>.json`, kept out of the hub's own strings). `npm --prefix web run preview:demo`
+serves it at `http://localhost:4173/demo/`. The default build (`vite build`) and the mock build are unchanged: the demo's
+code, strings and data are behind `import.meta.env.VITE_FH_DEMO`, which only the demo mode sets, so they are not in the
+hub's bundle (check: `grep -rl 'demo.banner\|Our family' internal/web/dist` finds nothing). Host it with a fallback to
+`/demo/index.html` for unknown paths below `/demo/`, so a reload on a deep link works.
+
 `internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
 sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.
 

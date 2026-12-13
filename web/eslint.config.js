@@ -5,7 +5,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['node_modules', '.mock-dist', 'test-results', 'playwright-report', 'public'] },
+  { ignores: ['node_modules', '.mock-dist', '.demo-dist','test-results', 'playwright-report', 'public'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.strict, ...tseslint.configs.stylistic],

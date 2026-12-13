@@ -31,24 +31,58 @@ function keepGitkeep(): Plugin {
 // them before the first paint, so the bundle and the pre-paint script cannot disagree. Outside a production build the
 // list of all of them follows, for the dev override (localStorage fh.languages = all).
 function languageMeta(mode: string): Plugin {
+  // The demo offers all of them, whatever the production list is.
+  const offered = mode === 'demo' ? ALL_LANGUAGES : ENABLED_LANGUAGES
   return {
     name: 'family-hub-language-meta',
     transformIndexHtml() {
       const tag = (name: string, list: readonly string[]) => ({ tag: 'meta', attrs: { name, content: list.join(',') }, injectTo: 'head-prepend' as const })
-      return [tag('fh-languages', ENABLED_LANGUAGES), ...(mode === 'production' ? [] : [tag('fh-languages-dev', ALL_LANGUAGES)])]
+      return [tag('fh-languages', offered), ...(mode === 'production' ? [] : [tag('fh-languages-dev', ALL_LANGUAGES)])]
+    },
+  }
+}
+
+// demoPage turns the mock page into the public demo's: it asks search engines to stay away, and drops the manifest (the
+// demo is not an app to install; its scope would be the whole site).
+function demoPage(): Plugin {
+  return {
+    name: 'family-hub-demo-page',
+    transformIndexHtml: (html) => html.replace(/\s*<link rel="manifest"[^>]*>/, ''),
+  }
+}
+
+// demoRouter gives the demo its place on the site. The gatekeeper's UI package creates its browser router without a
+// basename, and the demo lives under /demo/, so the one call is rewritten while the package is compiled into the demo
+// build (and only there). The "next" address the shell keeps for a sign-in drops the prefix for the same reason.
+function demoRouter(): Plugin {
+  return {
+    name: 'family-hub-demo-router',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.endsWith('/app/GatekeeperApp.tsx')) {
+        return code.replace('createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }))', "createBrowserRouter(gatekeeperRoutes({ routes, publicRoutes, indexRoute }), { basename: '/demo' })")
+      }
+      if (id.endsWith('/features/shell/AppShell.tsx')) {
+        return code.replace('window.location.pathname + window.location.search', "window.location.pathname.replace(/^\\/demo(?=\\/|$)/, '') + window.location.search")
+      }
+      return undefined
     },
   }
 }
 
 export default defineConfig(({ mode }) => {
-  const mock = mode === 'mock'
+  // The demo build is the mock build on a path: same mock API in the page, a demo data set (scenario "demo"), a banner,
+  // base /demo/. The gatekeeper's UI package fakes the passkey prompt only when MODE is "mock", so the demo says so.
+  const demo = mode === 'demo'
+  const mock = mode === 'mock' || demo
   return {
-    // The SPA lives at the root of the hub; Vite's SPA fallback serves index.html for its routes.
-    base: '/',
+    // The SPA lives at the root of the hub; Vite's SPA fallback serves index.html for its routes. The demo lives at /demo/.
+    base: demo ? '/demo/' : '/',
+    ...(demo && { define: { 'import.meta.env.MODE': '"mock"', 'import.meta.env.VITE_FH_DEMO': '"1"' } }),
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    plugins: [react(), tailwindcss(), languageMeta(mode), mock && msw({ mode: 'worker-only' }), !mock && keepGitkeep()],
+    plugins: [react(), tailwindcss(), languageMeta(mode), mock && msw({ mode: 'worker-only' }), demo && demoPage(), demo && demoRouter(), !mock && keepGitkeep()],
     build: {
-      outDir: mock ? '.mock-dist' : outDir,
+      outDir: demo ? '.demo-dist' : mock ? '.mock-dist' : outDir,
       emptyOutDir: true,
       assetsInlineLimit: 0,
       sourcemap: false,
