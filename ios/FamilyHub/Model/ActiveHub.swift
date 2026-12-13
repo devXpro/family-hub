@@ -332,6 +332,11 @@ final class ActiveHub: Identifiable {
     /// Signs out (F1 «Выйти»): this iPhone's devices deleted there, `POST /api/auth/logout`, the session forgotten
     /// whatever the hub says, then O7.
     func signOut() async {
+        // The demo has no session of its own to end: signing out leaves it.
+        if let model, model.isDemo {
+            model.leavesDemo?()
+            return
+        }
         await model?.push.forget(origin, api: api)
         try? await api?.logout()
         await endSession(expired: false)

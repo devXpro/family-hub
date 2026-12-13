@@ -18,6 +18,8 @@ struct Toast: Equatable, Identifiable {
     /// What the iPhone feels when it appears: success by default, a warning for a revoke or a removal, nothing for a
     /// copy (which taps lightly by itself).
     let haptic: SensoryFeedback?
+    /// How long it stays.
+    var seconds: Double = 2
 }
 
 /// The app's state: the saved hubs, the active one, the onboarding flows and links, the capsule.
@@ -61,6 +63,13 @@ final class AppModel {
     private(set) var linkTask: Task<Void, Never>?
     /// Pushes and calls: the permission, this iPhone's registration on every hub, the calls, the taps.
     let push: PushCenter
+    /// The demo that runs in place of this model's screens, nil when none (Model/Demo.swift). Set by `enterDemo` and
+    /// `leaveDemo` only.
+    var demo: AppModel?
+    /// Set on a demo's own model: how it leaves the demo (the model that started it clears it).
+    var leavesDemo: (@MainActor () -> Void)?
+    /// This is the demo's model: its hub is a FakeHub in memory, and nothing it does leaves the device.
+    var isDemo: Bool { leavesDemo != nil }
 
     init(env: AppEnvironment) {
         self.env = env
@@ -80,8 +89,8 @@ final class AppModel {
     // MARK: The capsule
 
     func showToast(_ text: LocalizedStringResource, symbol: String = "checkmark.circle.fill",
-                   haptic: SensoryFeedback? = .success) {
-        toast = Toast(text: String(localized: text), symbol: symbol, haptic: haptic)
+                   haptic: SensoryFeedback? = .success, seconds: Double = 2) {
+        toast = Toast(text: String(localized: text), symbol: symbol, haptic: haptic, seconds: seconds)
     }
 
     // MARK: Hubs
@@ -196,6 +205,11 @@ final class AppModel {
     /// Removes a hub from this iPhone (S3): signs out there (errors ignored), forgets its session and address. The
     /// app key stays in the iCloud Keychain. Removing the active hub switches to the next one, else O1.
     func remove(_ hub: SavedHub) async {
+        // The demo's only hub is the demo: removing it ends the demo.
+        if isDemo {
+            leavesDemo?()
+            return
+        }
         await signOut(of: hub)
         env.savedHubs.remove(hub.origin)
         reloadHubs()
@@ -212,6 +226,11 @@ final class AppModel {
     /// The active hub's family was deleted (F12): its session, address and the app's own key for it are forgotten now,
     /// and the farewell (F13) shows over everything.
     func accountDeleted() async {
+        // The demo's family went on the fake hub: nothing is left of it but the welcome.
+        if isDemo {
+            leavesDemo?()
+            return
+        }
         guard let hub = active else { return }
         await push.forget(hub.origin, api: nil)
         await hub.wipeSnapshot()
@@ -270,6 +289,10 @@ final class AppModel {
 
     /// «Добавить хаб» (S1): O1 in a sheet.
     func addHub() {
+        if isDemo {
+            explainDemo(L.Demo.cantAddHub)
+            return
+        }
         onboarding = Onboarding(model: self)
     }
 
@@ -299,6 +322,7 @@ final class AppModel {
     /// A token link enters the app only from the app's own scanner or through the system paste control: an `https`
     /// link handed to the app is refused (the app has no universal links).
     func open(url: URL) {
+        guard demo == nil, !isDemo else { return }
         guard let link = try? HubLink(url: url, appScheme: env.appScheme), case .open = link else { return }
         open(link, pastedChangeCount: nil)
     }

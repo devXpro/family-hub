@@ -84,6 +84,7 @@ private struct AdminTabStack: View {
         NavigationStack(path: $nav.path) {
             AdminHome()
                 .navigationTitle(Text(L.tabAdmin))
+                .toolbar { DemoBadgeItem() }
                 .navigationDestination(for: AdminRoute.self) { route in
                     switch route {
                     case .module(let id): ModuleView(id: id)

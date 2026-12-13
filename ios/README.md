@@ -32,7 +32,7 @@ next.
 | Folder | What lives there |
 |---|---|
 | `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
-| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live), `FakeEnvironment` (the fakes; `AppEnvironment.fake` is Debug only) and `Demo` (the demo's environment and model) |
 | `Confirm/` | Confirmations ([Confirmations](#confirmations)): `ConfirmCenter` (the sheet, the banner's list, the device keys, the trusted receivers), `ConfirmSheetModel` and `ConfirmSheet`, `ConfirmViews` (the banner, the settings section, «Trusted receivers»); its words are the `Confirm` table |
 | `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `WatchBridge` (the watch's registration, the iPhone's side), `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` (shared with the extension); the call core and `PushRegistrar` are in `Shared/` |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
@@ -41,6 +41,7 @@ next.
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
 | `UI/ModuleTabs/` | The module tabs: `ModuleTabItem` (the bar's entries from `GET /api/account`), `TabScreen` (the document mapped to what is drawn), `ModuleTabModel` (reads and actions), `ModuleTabRoot` (the screen); its words are the `ModuleTabs` table |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+| `UI/Demo/` | The demo's screens: `AppRoot`, the «Demo» badge, its words (table `Demo`); see [The demo](#the-demo) |
 
 ### Module tabs
 
@@ -235,7 +236,7 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
 `-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
 `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
-`-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
+`-fakeKnown YES`, `-fakeFresh YES` (the last launch's saved hubs are not kept), `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
 `-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakePeople YES` / `-fakeTabPage <module>:<section>:<row>` / `-fakeTabPageEdit YES` (the people-and-pages sample, see "Module tabs"), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
@@ -248,6 +249,49 @@ touch the Keychain.
 
 The unit tests build their own models on FakeHub (`FamilyHubTests/Support/AppTestSupport.swift`; `ScriptedHub`
 scripts a failure of any call).
+
+### The demo
+
+«Try the demo» on the welcome screen (O1, under the real ways in, only when the app has no hub) opens the whole app on a
+sample family, in Release too, so anyone who finds the app without a hub, and App Review, can see every feature
+(`Model/Demo.swift`, `UI/Demo/`, table `Demo`).
+
+- **What runs.** A second `AppModel` on `AppEnvironment.demo(hub:)`: a `FakeHub` of `FakeHub.Scenario.demo` (HubKit
+  `FakeHubDemo.swift`), the fake connector, push system, call system, public notify API and ceremonies, the manual
+  network monitor, no snapshots. The app's own model only holds it (`AppModel.demo`); `AppRoot` draws the demo's model in
+  place of the app's screens (`RootView` on the demo's model, `DemoRoot`). The demo therefore holds none of the real
+  saved hubs, sessions, keys or snapshots, and cannot reach them. Its saved hub lives in the defaults suite
+  `familyhub.demo`, emptied when the demo starts and when it ends.
+- **The family** (English only, whatever the app's language): "Our Family", with Alice (the viewer: owner and
+  superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. Modules: Reminders (a tab: people
+  chips, row pages, the "+" form, the people and pages sample), School Diary (a tab: lessons, grades, messages, a note
+  form, a portal-login form), Photo Album (access for selected people), Notebook (a personal two-step setup: any code and
+  any password work) and Recipes (stopped). The allowlist holds installable ones (Weather, Pets), and School Diary has an
+  update to install. Times are relative to the clock. Names are Alice, Sam, Bella, Riley, Dana; addresses are
+  `example.com`.
+- **Nothing leaves the device.** No network, no push or device registration with a real service, no Keychain key, no App
+  Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
+  Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
+  capsule). Signing out, removing the hub and deleting the family leave the demo. A link handed to the app while the demo
+  runs is dropped. Confirmations (device keys) are not offered: the demo hub does not say `confirm`.
+- **The badge.** «Demo» in the top bar (leading) of the first screen of every tab (`DemoBadgeItem`, in the module tabs,
+  Services, Family and Admin roots). It opens a menu: "Sample data. Nothing leaves this iPhone." and «Leave the demo»,
+  which drops the demo and shows the welcome again.
+- **DEBUG launch arguments** (ignored by Release): `-demo YES` starts straight in the demo (on an empty fake environment,
+  so leaving shows the welcome and nothing real is read); `-demoTab services|family|admin|reminders|school` selects a
+  tab once the demo is up; `-demoBadge hidden` hides the badge (store screenshots). To open a deeper screen, add the
+  existing arguments, which work in the demo: `-screen hub`, `-servicesOpen <module>`, `-servicesScreen <module>`,
+  `-fakeTabPage reminders:today:t1`, `-fakeTabPageEdit YES`, `-fakeTabForm <module>:<action>`, `-appearance light|dark`,
+  `-AppleLanguages "(ru)"`. For example:
+
+```sh
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab reminders -fakeTabPage reminders:today:t1 -appearance dark
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesOpen school -demoBadge hidden
+```
+
+- **Tests.** `FamilyHubTests/Demo/DemoTests.swift` (the model, the separation from the real hubs, leaving) and
+  `FamilyHubUITests/DemoUITests.swift` (enter, every tab and its badge, a row's page, a form, an explained button,
+  leave: the welcome shows and no hub was added). HubKit: `FakeHubDemoTests`.
 
 ### Connection states, refreshing and accessibility
 
