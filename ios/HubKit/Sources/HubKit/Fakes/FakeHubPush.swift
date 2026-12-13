@@ -109,6 +109,8 @@ extension FakeHub: PushPublicAPI {
         var formPosts: [FakeFormPost] = []
         /// The people-and-pages sample's tasks (`offerPeoplePages`); nil: the school diary is the plain sample.
         var tasks: [FakeHub.MTask]?
+        /// The module whose tab the tasks fill: the school diary, unless a scenario says another.
+        var tasksModule = "school"
         /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
         var hostilePairing: String?
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
@@ -124,7 +126,7 @@ extension FakeHub: PushPublicAPI {
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
-            if scenario == .default {
+            if scenario == .default || scenario == .demo {
                 // Alice turned the photo album's alerts off. Her old iPhone has no alert token and does not ring, so
                 // it takes no pushes: every push the fake sends goes to devices the app itself registered.
                 s.switches = [MNotifySwitch(person: "per_alice", module: "photos", alert: false)]
@@ -379,7 +381,7 @@ extension FakeHub: PushPublicAPI {
     /// `confirm` on, the module that asks for confirmations also has their switch.
     private func notifyModules(for v: MPerson) -> [NotifyModule] {
         visible(to: v.account).filter { db.switches[switchIndex(v.account, $0.id)].enabled }.compactMap { m in
-            guard var kinds = FakeData.notify[m.id] else { return nil }
+            guard var kinds = catalog.notify[m.id] else { return nil }
             if conditions.confirm, m.id == FakeData.confirmModule { kinds.append(.confirm) }
             let s = db.push.switches.first { $0.person == v.id && $0.module == m.id }
             return NotifyModule(id: m.id, name: m.manifest.name, kinds: kinds, alert: s?.alert ?? true,
@@ -490,7 +492,7 @@ extension FakeHub: PushPublicAPI {
 
     /// The modules the viewer sees among the family's services that declare a tab, switched on for the family.
     private func pinnable(_ v: MPerson) -> [MModule] {
-        visible(to: v.account).filter { FakeData.tabs[$0.id] != nil && db.switches[switchIndex(v.account, $0.id)].enabled }
+        visible(to: v.account).filter { catalog.tabs[$0.id] != nil && db.switches[switchIndex(v.account, $0.id)].enabled }
     }
 
     public func tabPins() async throws -> [TabPin] {
@@ -511,7 +513,7 @@ extension FakeHub: PushPublicAPI {
 
     /// The module whose tab the viewer may open; otherwise the hub's answer: 404, 403 `module_off`, 502 `upstream`.
     func tabModule(_ v: MPerson, _ id: String) throws -> MModule {
-        guard let m = visible(to: v.account).first(where: { $0.id == id }), FakeData.tabs[id] != nil else {
+        guard let m = visible(to: v.account).first(where: { $0.id == id }), catalog.tabs[id] != nil else {
             throw fail(404, "not_found", "no such tab")
         }
         let s = db.switches[switchIndex(v.account, id)]
@@ -523,23 +525,23 @@ extension FakeHub: PushPublicAPI {
     }
 
     func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
-        if id == "school", db.push.tasks != nil { return taskSections() }
+        if id == db.push.tasksModule, db.push.tasks != nil { return taskSections() }
         let key = "\(v.id) \(id)"
         if let kept = db.push.tabs[key] { return kept }
-        let sections = FakeData.tabSections(id)
+        let sections = catalog.tabSections(id, now())
         db.push.tabs[key] = sections
         return sections
     }
 
     func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
-        TabDocument(sections: tabSections(v, id), empty: FakeData.tabEmpty, refreshAfter: 300,
+        TabDocument(sections: tabSections(v, id), empty: catalog.tabEmpty, refreshAfter: 300,
                     actions: docActions(id))
     }
 
     /// The module's document actions.
     func docActions(_ module: String) -> [TabAction] {
-        if module == "school", db.push.tasks != nil { return [FakeData.addTaskAction] }
-        return db.push.docActions[module] ?? FakeData.docActions[module] ?? []
+        if module == db.push.tasksModule, db.push.tasks != nil { return [FakeData.addTaskAction] }
+        return db.push.docActions[module] ?? catalog.docActions[module] ?? []
     }
 
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
@@ -562,20 +564,20 @@ extension FakeHub: PushPublicAPI {
         if request.section.isEmpty && request.row.isEmpty {
             return try documentAction(v, moduleID, request.action)
         }
-        if moduleID == "school", let result = try taskAction(v, moduleID, request) { return result }
+        if moduleID == db.push.tasksModule, let result = try taskAction(v, moduleID, request) { return result }
         guard let si = sections.firstIndex(where: { $0.id == request.section }),
               let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }),
               sections[si].rows[ri].actions.contains(where: { $0.id == request.action })
-        else { throw refuse("Этого уже нет: обновите вкладку.") }
+        else { throw refuse(catalog.words.gone) }
         let toast: String
         switch request.action {
         case "read":
             sections[si].rows[ri].badge = nil
             sections[si].rows[ri].actions.removeAll { $0.id == "read" }
-            toast = "Отмечено прочитанным"
+            toast = catalog.words.marked
         case "delete":
             sections[si].rows.remove(at: ri)
-            toast = "Удалено"
+            toast = catalog.words.deleted
         case "log_in":
             // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
             guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {
@@ -583,7 +585,7 @@ extension FakeHub: PushPublicAPI {
             }
             toast = "Approve it on your iPhone"
         default:
-            throw refuse("Это действие в демо недоступно.")
+            throw refuse(catalog.words.unavailable)
         }
         db.push.tabs["\(v.id) \(moduleID)"] = sections
         return TabActionResult(document: tabDocument(v, moduleID), toast: toast)

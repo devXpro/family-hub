@@ -74,7 +74,7 @@ extension FakeHub {
 
     func taskRows(_ section: String) -> [TabRow] {
         (db.push.tasks ?? []).filter { $0.later == (section == "later") }.map { task in
-            let people = Self.samplePeople.filter { task.people.contains($0.id) }
+            let people = taskPeople.filter { task.people.contains($0.id) }
                 .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
             var actions = [TabAction(id: "done", title: "Done")]
             if task.page { actions.append(TabAction(id: "delete", title: "Delete", style: .destructive,
@@ -112,10 +112,10 @@ extension FakeHub {
         try await gate()
         let v = try viewer()
         _ = try tabModule(v, moduleID)
-        guard moduleID == "school", let task = db.push.tasks?.first(where: { $0.id == row && $0.page }),
+        guard moduleID == db.push.tasksModule, let task = db.push.tasks?.first(where: { $0.id == row && $0.page }),
               taskRows(task.later ? "later" : "today").contains(where: { $0.id == row })
         else { throw fail(404, "gone", "This task is gone.") }
-        let people = Self.samplePeople.filter { task.people.contains($0.id) }
+        let people = taskPeople.filter { task.people.contains($0.id) }
             .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
         let status = task.paused ? "paused" : task.snoozed ? "snoozed" : "waiting"
         let repeatLabel = FakeData.taskRepeats.first { $0.id == task.repeatRule }?.label ?? "No"
@@ -173,10 +173,10 @@ extension FakeHub {
             case "text": f.value = task.text
             case "when": f.value = task.when
             case "people":
-                f.options = Self.samplePeople.map {
+                f.options = taskPeople.map {
                     FormOption(id: $0.id, label: $0.name, initial: $0.name == "You" ? "A" : nil, me: $0.me)
                 }
-                f.value = Self.samplePeople.map(\.id).filter { task.people.contains($0) }.joined(separator: ",")
+                f.value = taskPeople.map(\.id).filter { task.people.contains($0) }.joined(separator: ",")
             case "alert": f.value = task.alert
             case "repeat": f.value = task.repeatRule
             default: break
@@ -217,7 +217,7 @@ extension FakeHub {
         let title = (values["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw refused("Write the title.", field: "title") }
         let ids = (values["people"] ?? "").split(separator: ",").map(String.init)
-        guard ids.allSatisfy({ id in Self.samplePeople.contains { $0.id == id } }) else {
+        guard ids.allSatisfy({ id in taskPeople.contains { $0.id == id } }) else {
             throw refused("Someone in the list is not in the family.", field: "people")
         }
         guard !ids.isEmpty else { throw refused("Pick at least one person.", field: "people") }

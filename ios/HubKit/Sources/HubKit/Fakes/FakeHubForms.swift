@@ -207,7 +207,7 @@ extension FakeHub {
     private func declaredForm(_ v: MPerson, _ moduleID: String, _ formID: String, opener: TabActionRequest) throws
         -> ModuleForm {
         _ = try tabModule(v, moduleID)
-        guard var form = FakeData.forms[moduleID]?[formID] ?? (formID == FakeData.taskForm && moduleID == "school"
+        guard var form = catalog.forms[moduleID]?[formID] ?? (formID == FakeData.taskForm && moduleID == db.push.tasksModule
             ? FakeData.taskFormDefinition : nil) else { throw fail(404, "not_found", "no such form") }
         for extra in db.push.extraFormFields["\(moduleID) \(formID)"] ?? [] {
             if let i = form.fields.firstIndex(where: { $0.key == extra.key }) {
@@ -220,7 +220,7 @@ extension FakeHub {
         let actions: [TabAction]
         if opener.section.isEmpty {
             actions = docActions(moduleID)
-        } else if db.push.tasks != nil, moduleID == "school" {
+        } else if db.push.tasks != nil, moduleID == db.push.tasksModule {
             actions = taskOpenerActions(opener)
         } else {
             actions = tabSections(v, moduleID).first { $0.id == opener.section }?.rows

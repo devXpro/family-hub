@@ -179,7 +179,7 @@ struct ToastOverlay: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .task(id: toast.id) {
                         UIAccessibility.post(notification: .announcement, argument: toast.text)
-                        try? await Task.sleep(for: .seconds(2))
+                        try? await Task.sleep(for: .seconds(toast.seconds))
                         if model.toast?.id == toast.id { model.toast = nil }
                     }
             }

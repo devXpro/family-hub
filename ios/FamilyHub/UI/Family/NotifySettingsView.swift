@@ -237,6 +237,11 @@ struct NotifySettingsView: View {
     }
 
     private func test(_ kind: NotifyKind, on device: PushDevice? = nil) async {
+        // The demo has no push service behind it: nothing would arrive.
+        if appModel.isDemo {
+            appModel.explainDemo(L.Demo.cantNotify)
+            return
+        }
         do {
             try await model.test(kind, on: device)
             appModel.showToast(kind == .call ? L.Push.testCallSent : L.Push.testAlertSent,

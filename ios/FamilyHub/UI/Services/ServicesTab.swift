@@ -33,6 +33,7 @@ private struct ServicesRoot: View {
         NavigationStack(path: $path) {
             ServicesList(model: model)
                 .navigationTitle(Text(L.Services.title))
+                .toolbar { DemoBadgeItem() }
                 .navigationDestination(for: ServicesRoute.self) { route in
                     switch route {
                     case .service(let id): ServiceView(id: id, model: model, home: { path = [] })

@@ -1,9 +1,10 @@
-#if DEBUG
 import Foundation
 import HubKit
 import UserNotifications
 
-/// Hubs in memory (FakeHub), for previews, tests and the `-fakeHub` launch. A hub it does not hold does not answer.
+/// Hubs in memory (FakeHub), for previews, tests, the `-fakeHub` launch and the demo. A hub it does not hold does not
+/// answer. This file is compiled into Release too, for the demo (ios/README.md, "The demo"): only `AppEnvironment.fake`,
+/// which the DEBUG launch arguments use, is DEBUG only.
 struct FakeConnector: HubConnector {
     let hubs: [HubOrigin: FakeHub]
 
@@ -27,6 +28,7 @@ struct FakeConnector: HubConnector {
     }
 }
 
+#if DEBUG
 extension AppEnvironment {
     /// An environment of fake hubs: saved hubs in their own defaults suite (emptied first), every ceremony answered by
     /// `ceremony` (a `FakeCeremony` unless a test passes the app authenticator's), nothing touching the Keychain.
@@ -64,6 +66,7 @@ extension AppEnvironment {
             snapshots: snapshots)
     }
 }
+#endif
 
 /// The system's side of pushes on fake hubs: made-up tokens once started, the permission as set (or the real one,
 /// for the `-fakeHub` launch on a simulator), and the calls the coordinator reported.
@@ -284,4 +287,3 @@ extension AppModel {
         replaceActive(with: ActiveHub(saved: first, model: self))
     }
 }
-#endif

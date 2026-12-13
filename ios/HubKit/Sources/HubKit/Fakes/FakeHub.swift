@@ -720,7 +720,7 @@ public actor FakeHub: HubAPI {
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
                              setupErrors: man?.setupErrors ?? [:],
                              // A tab is for the people who see the module among the family's services: on only.
-                             tab: s.enabled ? FakeData.tabs[module] : nil)
+                             tab: s.enabled ? catalog.tabs[module] : nil)
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {
@@ -1254,7 +1254,7 @@ public actor FakeHub: HubAPI {
         try viewer(superadmin: true)
         applyFinishedJobs()
         guard let m = db.modules.first(where: { $0.id == moduleID }) else { throw fail(404, "not_found", "no such module") }
-        let tags = FakeData.releases[m.repo] ?? []
+        let tags = catalog.releases[m.repo] ?? []
         let installed = ReleaseRef(commit: m.commit, tag: m.tag ?? tags.first { $0.commit == m.commit }?.tag,
                                    version: m.manifest.version)
         if db.scenario == .trouble {
@@ -1298,9 +1298,9 @@ public actor FakeHub: HubAPI {
                                                    http: .init(port: 0, health: "", mcp: "")),
                                 problems: [Problem(code: "allowlist", message: "\(repo) is not in the allowlist", fatal: true)])
         }
-        let manifest = FakeData.known[repo] ?? FakeData.genericManifest(repo)
+        let manifest = catalog.known[repo] ?? catalog.generic(repo)
         var problems: [Problem] = []
-        if FakeData.known[repo] == nil {
+        if catalog.known[repo] == nil {
             problems.append(Problem(code: "egress.host", message: "egress api.example.com: the module reaches the internet",
                                     fatal: false))
         }
@@ -1312,7 +1312,7 @@ public actor FakeHub: HubAPI {
             problems.append(Problem(code: "manifest.tools", message: "tools: at least one tool is required", fatal: true))
         }
         if Self.isReleaseTag(ref) {
-            guard let rel = (FakeData.releases[repo] ?? []).first(where: { $0.tag == ref }) else {
+            guard let rel = (catalog.releases[repo] ?? []).first(where: { $0.tag == ref }) else {
                 return PlanResponse(allowed: true, commit: "", manifest: manifest,
                                     problems: [Problem(code: "source.ref", message: "ref not found: \(repo) has no tag \(ref)",
                                                        fatal: true)])
@@ -1446,7 +1446,7 @@ public actor FakeHub: HubAPI {
         if let cur = db.modules.first(where: { $0.id == moduleID }), cur.commit == request.commit, cur.path.isEmpty {
             throw fail(409, "conflict", "conflict: already installed: \(cur.id) runs commit \(request.commit.prefix(12))")
         }
-        var manifest = FakeData.known[request.repo] ?? FakeData.genericManifest(request.repo)
+        var manifest = catalog.known[request.repo] ?? catalog.generic(request.repo)
         if let tag = request.tag { manifest.version = String(tag.dropFirst()) }
         return startJob(moduleID, "deploy", .deploy(repo: request.repo, path: "", commit: request.commit, tag: request.tag,
                                                     manifest: manifest),

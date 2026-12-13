@@ -23,7 +23,7 @@ struct FamilyHubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            AppRoot()
                 .environment(model)
                 .preferredColorScheme(DebugLaunch.appearance ?? AppearanceSetting(rawValue: appearance)?.scheme)
                 .task {
@@ -31,6 +31,10 @@ struct FamilyHubApp: App {
                     #if DEBUG
                     if DebugLaunch.isFake {
                         await DebugLaunch.stage(model)
+                        return
+                    }
+                    if DebugLaunch.opensDemo {
+                        await DebugLaunch.stageDemo(model)
                         return
                     }
                     #endif

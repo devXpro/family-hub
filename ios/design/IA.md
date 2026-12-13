@@ -281,6 +281,7 @@ A link opened while the app runs is handled at once:
 | «Сканировать QR» | filled button → O2 | `ios.scan.title` |
 | «Вставить» | the system paste control (`PasteButton`, its own label, no paste prompt), for a link copied on a hub's page → O3 with the pasted link; a wrong paste says `ios.paste.not_link` | (system label), `ios.paste.not_link` |
 | «У меня уже есть вход» | plain button → O1a (the typed address) | `ios.welcome.signin` |
+| «Try the demo» | accent plain button under the real ways in, only on the root welcome (not in «Добавить хаб»): opens the app on a sample family (FakeHub in memory, nothing leaves the device); a «Demo» badge in the top bar of every tab offers «Leave the demo», which returns here | `demo.start`, `demo.badge`, `demo.leave` (table `Demo`) |
 | «Ваши хабы» | a section, only when the iCloud Keychain holds app-held keys: one row per hub (name, address) → O7 for it | `ios.welcome.found` |
 | Footnote | "a link someone sent you? Just tap it" | `ios.welcome.footnote` |
 

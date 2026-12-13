@@ -131,6 +131,7 @@ struct FamilyRoot: View {
                 }
             }
             .navigationTitle(Text(verbatim: family.title))
+            .toolbar { DemoBadgeItem() }
             .refreshable { await family.load() }
             .confirmationDialog(Text(L.Family.inviteRevokeConfirm(revoking?.name ?? "")), isPresented: revokingShown,
                                 titleVisibility: .visible, presenting: revoking) { invite in

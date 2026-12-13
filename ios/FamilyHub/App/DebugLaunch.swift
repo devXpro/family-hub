@@ -21,6 +21,8 @@ import UserNotifications
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
+/// - `-fakeFresh YES`: the saved hubs of the last `-fakeHub` launch are not kept: the app starts as on its first launch
+///   (with `-fakeHub signed-out`, the welcome screen).
 /// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы» (this iPhone holds its key).
 /// - `-fakeAddress <text>` with `-screen address`: O1a's field holds the text; `-fakeAddressGo YES` presses «Продолжить».
 /// - `-screen scan|address|signin|family|hub|admin`: opens the scanner, O1a, O7 of the fake hub, a tab, or S1.
@@ -64,6 +66,14 @@ import UserNotifications
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
 /// - `-fakeSealedLogin YES`: the school module's "Portal login" form has a login sealed to the module (with the
 ///   `username` hint) and a text alias, like a password vault's "Add a login" form (field-rendering checks).
+/// - `-demo YES`: the app starts straight in the demo (the welcome screen's «Try the demo»), on an empty fake
+///   environment, so leaving it shows the welcome and no real hub is read. It composes with the arguments that open a
+///   screen of a tab: `-screen hub`, `-servicesOpen <module>`, `-servicesScreen <module>`, `-fakeTabPage
+///   <module>:<section>:<row>` (the demo's modules are `reminders` and `school`), `-fakeTabPageEdit YES`,
+///   `-fakeTabForm <module>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`.
+/// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up (`reminders` or
+///   `school` for the module tabs).
+/// - `-demoBadge hidden`: the demo runs without its «Demo» badge (store screenshots).
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -120,11 +130,17 @@ enum DebugLaunch {
     /// The fake hub says `confirm` (takes device keys): for confirmations, and for forms sealed to the device.
     private static var hubConfirms: Bool { confirms || savedLogins }
 
+    /// `-demo`: the app starts in the demo.
+    static var opensDemo: Bool { arg("demo") != nil }
+
     /// The fake hubs of this launch, made once.
     @MainActor private static var hubs: [FakeHub] = []
 
     /// The model on fake hubs, or nil without `-fakeHub`.
     @MainActor static func makeModel() -> AppModel? {
+        // The demo's own launch: an empty fake environment behind it, so nothing real is read, and leaving the demo
+        // shows the welcome.
+        if arg("fakeHub") == nil, opensDemo { return AppModel(env: .fake(hubs: [])) }
         guard let name = arg("fakeHub") else { return nil }
         let scenario = FakeHub.Scenario(rawValue: name) ?? .default
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
@@ -143,7 +159,7 @@ enum DebugLaunch {
         // `-fakeHub` launch starts from the snapshot as the real app does.
         var env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
                                       pushSystem: system, snapshots: fakeSnapshots,
-                                      keepsSavedHubs: arg("fakeLink") == nil)
+                                      keepsSavedHubs: arg("fakeLink") == nil && arg("fakeFresh") != "YES")
         switch push {
         case "prompt": break
         case "notnow": env.push.defaults.set(PushCenter.Decision.notNow.rawValue, forKey: PushCenter.decisionKey)
@@ -162,6 +178,19 @@ enum DebugLaunch {
         return SnapshotStore.defaultDirectory().map {
             SnapshotStore(directory: $0.deletingLastPathComponent().appendingPathComponent("snapshots-fake", isDirectory: true),
                           salt: salt)
+        }
+    }
+
+    /// `-demo`: enters the demo and selects the tab `-demoTab` names, once the demo's tabs are known.
+    @MainActor static func stageDemo(_ model: AppModel) async {
+        await model.enterDemo()
+        guard let demo = model.demo, let name = arg("demoTab") else { return }
+        for _ in 0..<200 where demo.active?.moduleTabs == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        switch name {
+        case "services": demo.tab = .services
+        case "family": demo.tab = .family
+        case "admin": demo.tab = .admin
+        default: demo.tab = .module(name)
         }
     }
 

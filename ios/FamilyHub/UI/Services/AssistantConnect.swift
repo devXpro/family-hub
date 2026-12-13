@@ -173,6 +173,11 @@ final class AssistantConnector {
     /// then opens the assistant's page, after the browser-key step when this hub needs it.
     func connect(_ assistant: AssistantKind, card: ServiceCard) async {
         guard !checking, let url = Self.url(assistant, for: card) else { return }
+        // The demo's services are not real: nothing is copied and no assistant opens.
+        if let app, app.isDemo {
+            app.explainDemo(L.Demo.cantAssistant)
+            return
+        }
         copy(card.mcpURL)
         if assistant == .chatGPT { app?.showToast(L.Services.copiedFor(assistant.name), symbol: "doc.on.doc.fill", haptic: nil) }
         checking = true

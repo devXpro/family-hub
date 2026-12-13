@@ -29,6 +29,7 @@ private struct ModuleTabStack: View {
             ModuleTabScreen(model: model, item: item)
                 .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
                 .navigationBarTitleDisplayMode(.large)
+                .toolbar { DemoBadgeItem() }
         }
         .onChange(of: item.label) { _, label in model.label = label }
         #if DEBUG
