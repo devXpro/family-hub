@@ -313,34 +313,39 @@ connections, with the app's id and how many clients, connections and accounts it
 
 The iPhone app ("Family Hub AI") is another way into the same hub: it signs in with a passkey like the web, and works
 with any hub. "Native apps" above is something else (OAuth clients of the modules' app API) and needs nothing here.
-Four optional settings in `.env` link the hub's web pages to the app; leave them empty and nothing changes.
+**The official app works out of the box:** with nothing in `.env`, the hub serves its scheme and name. Four settings
+link the hub's web pages to an app; each one empty (or unset) takes the official app's value, and `off` sets none.
 
 **Connecting the app needs no domain built into the app and no `FH_APPLE_APP_IDS`.** The app opens the hub's own page
 `/connect-app` in a system browser sheet, the person signs in there with their passkey and agrees, and the sheet hands a
 one-time code back to the app through `<FH_APP_SCHEME>://connect?…` (OAuth for native apps with PKCE; see
-docs/SECURITY.md, "App connect"). So **`FH_APP_SCHEME` is what it needs**: without it `/connect-app` says that this hub
-has no app set up, and the official app cannot connect to such a hub at all (the older connection paths are off). The other
-three settings only add buttons and hints to the web pages.
+docs/SECURITY.md, "App connect"). So **`FH_APP_SCHEME` is what it needs**, and it is the official app's `familyhub`
+unless you set it. With `FH_APP_SCHEME=off`, `/connect-app` says that this hub has no app set up, and the app cannot
+connect to it at all (the older connection paths are off): that is how you keep the app away from a hub. The other three
+settings only add buttons and hints to the web pages.
 
 ```sh
-FH_APP_SCHEME=familyhub
-FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890
-FH_APP_NAME=Family Hub AI
+FH_APP_SCHEME=familyhub        # the default (empty is the same); off turns the app off
+FH_APP_STORE_URL=https://apps.apple.com/app/id1234567890      # none by default; off is none too
+FH_APP_NAME=Family Hub AI      # the default (empty is the same); off: "the app"
 FH_APPLE_APP_IDS=ABCDE12345.com.example.familyhub     # only for an app with this hub's domain built in, see below
 ```
 
 - `FH_APP_SCHEME`: the app's custom URI scheme, without `://` (lower case: a letter, then letters, digits, `+`, `-`
-  or `.`; not `http`, `https`, `javascript` and the like). It turns on `/connect-app`, and on an iPhone or iPad the
+  or `.`; not `http`, `https`, `javascript` and the like), `familyhub` by default, or `off`. It turns on `/connect-app`
+  (and the discovery document's `app.scheme`, which the app reads), and on an iPhone or iPad the
   done screen of a join page offers "Open in the app" (a tap only opens `<scheme>://open?hub=<this hub>&kind=connect`:
   the hub's address, no token, nothing copied, because any app may claim a scheme). On a computer the passkeys page's
   "Connect the app" shows a QR code of the same link for the phone's camera; on an iPhone it opens the app. The
   hub's first join screen, the device-link sheet and a recovery link offer nothing about the app.
 - `FH_APP_STORE_URL`: the app's App Store page, `https://apps.apple.com/…/id<number>` (a country and a name in the
-  path are fine). With it, the done screen of a join page on an iPhone or iPad offers "Get the app", and Safari on an
+  path are fine), or empty or `off` for none, the default. With it, the done screen of a join page on an iPhone or iPad
+  offers "Get the app", and Safari on an
   iPhone shows Apple's Smart App Banner for that app (`<meta name="apple-itunes-app" content="app-id=<number>">`) on
   every page of the hub.
-- `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`. The
-  `/connect-app` consent uses it ("Connect Family Hub AI to your account?"); without it the consent says "the app".
+- `FH_APP_NAME`: the app's name as the person sees it under its icon, 1 to 40 characters, none of `/ : @ < >`;
+  `Family Hub AI` by default. The `/connect-app` consent uses it ("Connect Family Hub AI to your account?"); with `off`
+  the consent says "the app". If you build an app of your own, set its scheme and its name.
 - `FH_APPLE_APP_IDS` (optional, **only for an app you build yourself** with this hub's domain in its Associated
   Domains, `applinks:<host>` and `webcredentials:<host>`): the app ids, `<TEAMID>.<bundle id>` separated by `,`, that the
   hub names in `https://<host>/.well-known/apple-app-site-association`. The published app has no associated domains and
@@ -513,9 +518,9 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_OAUTH_TXN_BINDING` | `on` | `on`: a consent transaction is bound to the browser that started it (the `__Host-fh_txn` cookie), so an authorize link sent to someone else's browser cannot be approved there. `off` drops the binding (only if an assistant window that loses the cookie cannot connect) |
 | `FH_OAUTH_CONNECTOR_CALLBACK` | `refuse` | `refuse` or `allow`: whether ChatGPT's per-connector callback `/connector/oauth/<id>` is accepted. It applies to every client, the ones registered before included, at registration, in client metadata documents and on every authorize request. ChatGPT's and Claude's connectors use `/connector_platform_oauth_redirect` and `/api/mcp/auth_callback`, so `refuse` keeps them working. `allow` is an opt-in only for a ChatGPT connector that offers nothing else, and it reopens a known risk: a client anybody registers may name the callback of someone else's connector, so an approval can end up with a connector the person never chose |
 | `FH_NATIVE_APPS` | empty | the native apps the hub accepts, `;`-separated `<id>:<name>[:<ports>[:<schemes>]]` (see Native apps); empty declares none |
-| `FH_APP_SCHEME` | empty | the iPhone app's custom URI scheme without `://`, e.g. `familyhub`, for "Open in the app" (see The iPhone app) |
-| `FH_APP_STORE_URL` | empty | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner |
-| `FH_APP_NAME` | empty | the iPhone app's name as the person sees it, used by the `/connect-app` consent ("Connect Family Hub AI to your account?"): 1 to 40 characters, none of `/ : @ < >` |
+| `FH_APP_SCHEME` | `familyhub` | the iPhone app's custom URI scheme without `://`, for `/connect-app` and "Open in the app" (see The iPhone app). Empty is the default, the official app's; `off` turns the app off |
+| `FH_APP_STORE_URL` | none | the iPhone app's `https://apps.apple.com/…/id<number>` page, for "Get the app" and the Smart App Banner; empty or `off` is none |
+| `FH_APP_NAME` | `Family Hub AI` | the iPhone app's name as the person sees it, used by the `/connect-app` consent ("Connect Family Hub AI to your account?"): 1 to 40 characters, none of `/ : @ < >`. Empty is the default; `off`: "the app" |
 | `FH_APPLE_APP_IDS` | empty | `,`-separated `<TEAMID>.<bundle id>` for `/.well-known/apple-app-site-association`; only for an app built with this hub's domain; empty: that path is 404 |
 | `FH_APP_ATTEST_APP_IDS` | `V79UBK43S9.com.devxpro.familyhub` | the iPhone apps the app connect accepts, proven by Apple's App Attest: `,`-separated `<TEAMID>.<bundle id>`, or `none` to switch the check off. The default is the official app (see App Attest) |
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |

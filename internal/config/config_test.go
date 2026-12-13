@@ -69,9 +69,26 @@ func TestNativeApps(t *testing.T) {
 }
 
 func TestAppLinks(t *testing.T) {
+	official := core.AppLinks{Scheme: "familyhub", Name: "Family Hub AI"}
 	c, err := Load(base())
 	require.NoError(t, err)
-	assert.Equal(t, core.AppLinks{}, c.AppLinks(), "no app links by default")
+	assert.Equal(t, official, c.AppLinks(), "the official app by default")
+
+	// Compose passes an unset setting as "": blank is the default too.
+	c, err = Load(with("FH_APP_SCHEME", "", "FH_APP_STORE_URL", " ", "FH_APP_NAME", ""))
+	require.NoError(t, err)
+	assert.Equal(t, official, c.AppLinks(), "blank is the default")
+
+	// off sets none: the app is off.
+	c, err = Load(with("FH_APP_SCHEME", "off", "FH_APP_STORE_URL", "off", "FH_APP_NAME", " off "))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{}, c.AppLinks(), "off sets none")
+	c, err = Load(with("FH_APP_SCHEME", "off"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{Name: "Family Hub AI"}, c.AppLinks(), "the scheme off alone")
+	c, err = Load(with("FH_APP_NAME", "off"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{Scheme: "familyhub"}, c.AppLinks(), "the name off alone")
 
 	c, err = Load(with(
 		"FH_APPLE_APP_IDS", "ABCDE12345.com.example.familyhub, Z9Y8X7W6V5.com.example.familyhub",
@@ -87,12 +104,14 @@ func TestAppLinks(t *testing.T) {
 		Name:        "Family Hub AI",
 	}, c.AppLinks())
 
-	// Each is optional on its own.
-	c, err = Load(with("FH_APP_SCHEME", "familyhub"))
+	// An app of the operator's own.
+	c, err = Load(with("FH_APP_SCHEME", "com.example.hub", "FH_APP_NAME", "Example Hub"))
 	require.NoError(t, err)
-	assert.Equal(t, core.AppLinks{Scheme: "familyhub"}, c.AppLinks())
+	assert.Equal(t, core.AppLinks{Scheme: "com.example.hub", Name: "Example Hub"}, c.AppLinks())
 
 	for _, tt := range []struct{ key, value, want string }{
+		{"FH_APP_SCHEME", "OFF", `FH_APP_SCHEME "OFF" is not a URI scheme`},
+		{"FH_APP_SCHEME", "off://", `FH_APP_SCHEME "off://" is not a URI scheme`},
 		{"FH_APPLE_APP_IDS", "com.example.familyhub", `FH_APPLE_APP_IDS has "com.example.familyhub", which is not <TEAMID>.<bundle id>`},
 		{"FH_APP_SCHEME", "familyhub://", `FH_APP_SCHEME "familyhub://" is not a URI scheme`},
 		{"FH_APP_SCHEME", "https", `FH_APP_SCHEME "https" is a scheme the browser or the system handles itself`},
