@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Gatekeeper v0.10.0-rc.1 (go.mod and the web's UI package at its commit, d086e11).
+Gatekeeper v0.10.0-rc.2 (go.mod and the web's UI package at its commit, e873e78).
 
 ### Added
 
@@ -29,6 +29,10 @@ Gatekeeper v0.10.0-rc.1 (go.mod and the web's UI package at its commit, d086e11)
   empty); `off` sets none, and `FH_APP_SCHEME=off` turns the app off. `FH_APP_STORE_URL` still defaults to none and
   also takes `off`. A hub whose `.env` sets the values keeps them; one that left `FH_APP_SCHEME` empty to keep the app
   out needs `FH_APP_SCHEME=off` now ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
+- **A person's one-time links go with them** (gatekeeper v0.10.0-rc.2): when a person deletes their own account or
+  an owner removes them, their device links and app-connect grants, the recovery links made for them and the recovery
+  links they made for someone else are deleted in the same transaction. Before, they stayed (unusable) until the
+  family was deleted. Member and owner invites the person made stay and keep working.
 
 ### Fixed
 

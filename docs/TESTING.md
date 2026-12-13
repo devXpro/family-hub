@@ -267,7 +267,7 @@ superadmin is refused (`409 superadmin`), Bob without a fresh passkey gets `403 
 `400`; then the app deletes his account (`204`, no cookie). Every session, token and link of his is dead, he is off the
 list, the family's data in hello stays, ring is asked to forget him, his call ends `refused`/`person`, the family's log
 holds `account.member.leave` (role `member`) and `person.erase` (reason `removed`), and a scan of every collection finds
-his id only in the audit, the ended notification (its TTL) and the two dead links. A co-owner (made one in the
+his id only in the audit and the ended notification (its TTL): no `invites` document, his links went with him. A co-owner (made one in the
 database: the hub offers no co-owners) leaves from the browser, whose cookie is cleared; the last owner of another
 family is refused (`409 last_owner`) with and without a fresh passkey. No secret reaches a log line.
 
