@@ -802,6 +802,41 @@ test('app links: a desktop is offered no app on the join page, and the passkeys 
   await fresh.close()
 })
 
+test('connect on a phone: "Connect in ChatGPT" opens the three steps with the address and goes nowhere', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
+  const csp = await guardCSP(page)
+  const navigations = await appNavigations(page)
+  const popups: Page[] = []
+  context.on('page', (p) => popups.push(p))
+  await open(page, '/connect')
+  const school = await openCard(page, 'School diary')
+  await openBlock(school)
+  const address = (await school.locator('code').textContent()) ?? ''
+  expect(address).toMatch(/\/mcp\/school$/)
+  await expect(school.getByRole('link', { name: 'Connect in ChatGPT' })).toHaveCount(0)
+  await expect(school.getByText(/ChatGPT adds connectors only on its website: the button shows you how/)).toBeVisible()
+  // Claude stays its install link on a phone.
+  await expect(school.getByRole('link', { name: 'Connect in Claude' })).toHaveAttribute('href', /connectorUrl=/)
+  const before = page.url()
+
+  await school.getByRole('button', { name: 'Connect in ChatGPT' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Connect in ChatGPT' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('listitem')).toHaveCount(3)
+  await expect(sheet.getByText('On a computer, open chatgpt.com in a browser and sign in.')).toBeVisible()
+  await expect(sheet.getByLabel('Connection address')).toHaveText(address)
+  await expect(sheet.getByRole('link')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toBeHidden()
+
+  expect(page.url()).toBe(before)
+  expect(popups).toHaveLength(0)
+  expect(navigations.filter((u) => u.includes('chatgpt.com'))).toEqual([])
+  await csp.expectClean()
+  await context.close()
+})
+
 test('app links: the passkeys page of an iPhone opens the app, and the device-link sheet has no app buttons', async ({ browser }) => {
   const context = await onIPhone(browser)
   const page = await context.newPage()

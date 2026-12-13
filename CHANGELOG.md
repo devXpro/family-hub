@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Gatekeeper v0.10.0-rc.2 (go.mod and the web's UI package at its commit, e873e78).
+Gatekeeper v0.10.0-rc.3 (go.mod and the web's UI package at its commit, 056aaa1).
 
 ### Added
 
@@ -23,6 +23,12 @@ Gatekeeper v0.10.0-rc.2 (go.mod and the web's UI package at its commit, e873e78)
 
 ### Changed
 
+- **"Connect in ChatGPT" on phones and tablets** (gatekeeper v0.10.0-rc.3's UI): the button no longer opens
+  chatgpt.com, which the ChatGPT app intercepts and where it cannot add connectors. It opens a sheet with three steps
+  (on a computer, open chatgpt.com; Plugins, "+", "Add custom MCP server" and paste the address; approve with the
+  passkey) and the service's address to copy; the footnote under the buttons says so (`connect.hint.phone`). Computers
+  and "Connect in Claude" are unchanged. The hub's own footnote for a member whose family has not set the service up
+  still wins on phones too: it says nothing about the buttons.
 - **The official app works out of the box.** `FH_APP_SCHEME` defaults to `familyhub` and `FH_APP_NAME` to
   `Family Hub AI`, so the App Store app connects to a hub nobody configured for it (`/connect-app`, the discovery
   document's `app.scheme`, the page's app meta tags). Empty is the default too (compose passes an unset setting as
