@@ -75,7 +75,7 @@ do are marked. Apple's pages were read on 2026-12-13.
 | Availability | **Every territory except China mainland**; France per the export answer below | CallKit apps are not approved for China mainland (MIIT; Apple's rejection notice was reported in 2018 and the rule is not on Apple's current guideline page, so the coordinator watches for an ASC warning). China mainland also needs an ICP filing number for most apps | [Apple's note on China](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information), [AppleInsider, 2018](https://appleinsider.com/articles/18/05/21/callkit-iphone-apps-pulled-from-chinese-app-store-amid-new-government-crackdown) |
 | Release | **Manually release this version** after approval | The hub must be live and the owner says go | Plan |
 | App Privacy | **Data collected: Identifiers, Device ID only.** Purpose: App Functionality. Linked to the user: No. Used for tracking: No. Every other type: Not collected. Privacy Choices URL: none. **The owner publishes it in the ASC web UI (the API cannot)** | See "App Privacy" below | [App privacy details](https://developer.apple.com/app-store/app-privacy-details/) |
-| Export compliance | **Owner's decision pending**: option A or option B below | See "Export compliance" below | [Overview of export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance) |
+| Export compliance | **Decided**: standard algorithms in addition to the OS's, no documentation outside France: `ITSAppUsesNonExemptEncryption = NO`, availability without France | See "Export compliance" below | [Overview of export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance) |
 | EU Digital Services Act, trader status | The same as the owner's other apps; the coordinator checks what they say | A trader must show an address and contact details in the EU; it is the owner's own legal status, not a product fact. Do not write it in this repo | [App and compliance information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information) |
 | Accessibility Nutrition Labels | Optional (see below); claim only what is checked | Apple says the labels are voluntary now and can become required later | [Overview of accessibility nutrition labels](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels) |
 | Copyright | Set in ASC by the coordinator | The owner's name is not written in this repo | [Platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information) |
@@ -149,7 +149,7 @@ of a user-chosen server.
   developer's collection).
 - The ASC answers must stay equal to the manifests and the privacy policy (`familyhub.devxpro.net/privacy/`).
 
-### Export compliance (owner's decision pending)
+### Export compliance (decided)
 
 The app's cryptography is Apple's frameworks (CryptoKit AES-GCM and SHA-256, Security, TLS) plus its own RSA-OAEP
 padding (RFC 8017) on Apple's raw RSA primitive for the sealed notifications and fields. Apple's overview says an
@@ -162,7 +162,25 @@ applications" (exempt: banking and medical).
 | ASC answer | Encryption is only what the OS provides: no documentation | Uses standard encryption algorithms in addition to the OS's |
 | France | No declaration; France stays available | The French declaration (ANSSI) is needed for France: launch without France, file, then add France to the availability |
 | Cost | None; but the app does ship its own OAEP padding, so "OS only" is the weaker reading and the owner carries the risk of a wrong exemption (Apple: "you are liable for misinterpreting export rules or claiming an exemption incorrectly") | A different `ITSAppUsesNonExemptEncryption` value in `project.yml` (and in `scripts/testflight.sh`, whose `.ipa` check requires `NO` today), the ASC questions at the first upload, and the declaration work for France. A US self-classification report may follow; the owner decides |
-| Status | Owner's decision pending | Owner's decision pending |
+| Status | Not taken | **Chosen by the owner (2026-12-13)**, as the decision below |
+
+**Decision (2026-12-14).** The owner chose the honest reading: the app uses standard algorithms in addition to the
+OS's. In Apple's terms (read 2026-12-14) that needs no documentation outside France:
+
+- `ITSAppUsesNonExemptEncryption`: "Set the value to NO if your app ... only uses forms of encryption that are exempt
+  from export compliance documentation requirements. Otherwise, set it to YES" ([Complying with encryption export
+  regulations](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)).
+- App Store Connect takes documentation only for proprietary algorithms, or for standard algorithms on the French
+  store. Its API refuses an encryption declaration in any other case: "Cannot create appEncryptionDeclarations unless
+  either containsProprietaryCryptography is True or containsThirdPartyCryptography and availableOnFrenchStore are both
+  True".
+
+So `ITSAppUsesNonExemptEncryption = NO` stays (and `scripts/testflight.sh` keeps checking it), the availability leaves
+out France (with China mainland), and the owner files the US year-end self-classification report if it applies to him
+("If your app uses exempt forms of encryption, you might alternatively be required to submit a year-end
+self-classification report to the U.S. government", the same page). France later: the French declaration, then an
+encryption declaration with `--available-on-french-store=true` and its document, then `ITSAppUsesNonExemptEncryption =
+YES` with the code Apple gives in `ITSEncryptionExportComplianceCode`.
 
 ### Accessibility Nutrition Labels (optional)
 
@@ -198,7 +216,7 @@ it is not done before submission.
 
 ## Decisions that are still open
 
-1. Export compliance: option A or B (owner).
+1. Export compliance: decided (above); France waits for its declaration.
 2. Age rating "Messaging and Chat": No (proposed) or the conservative Yes (coordinator).
 3. Secondary category: Lifestyle (proposed); anything else is the owner's taste.
 4. Which accessibility labels to claim, and whether the owner does a VoiceOver pass before submission.
