@@ -2,8 +2,9 @@ import Foundation
 import HubKit
 import SwiftUI
 
-// The demo: «Try the demo» on the welcome screen runs the whole app on a FakeHub with an English family
-// (`FakeHub.Scenario.demo`), in Release too, so anyone without a hub (and App Review) can see every feature.
+// The demo: «Try the demo» on the welcome screen runs the whole app on a FakeHub with a made-up family
+// (`FakeHub.Scenario.demo`, written in English and shown in the app's language), in Release too, so anyone without a
+// hub (and App Review) can see every feature.
 //
 // It is a second `AppModel` on an environment that lives in memory (`AppEnvironment.demo`), and the app's own model only
 // holds it (`AppModel.demo`): `AppRoot` draws the demo's model in place of the app's screens, so nothing the demo does
@@ -53,6 +54,11 @@ extension AppModel {
     /// «Try the demo»: makes the demo's model on a new fake hub and shows it in place of this model's screens.
     func enterDemo() async {
         guard demo == nil, !isDemo else { return }
+        // The demo's family speaks the app's language: its English words are the keys of DemoContent.xcstrings (a word
+        // that has no translation stays English), its dates are written in the app's language. Set before the hub is
+        // made, which builds the demo's data.
+        FakeHub.demoTranslate = { Bundle.main.localizedString(forKey: $0, value: $0, table: "DemoContent") }
+        FakeHub.demoLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
         let hub = FakeHub(scenario: .demo, stepUpFresh: true, origin: FakeHub.demoOrigin)
         let model = AppModel(env: .demo(hub: hub))
         model.leavesDemo = { [weak self] in self?.leaveDemo() }

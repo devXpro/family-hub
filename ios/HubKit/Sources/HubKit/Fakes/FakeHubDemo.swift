@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // FakeHub's demo scenario (`Scenario.demo`): the English family the app's "Try the demo" runs on, and the module
 // catalogue behind it. Everything is made up: neutral names (Alice, Sam, Bella, Riley, Dana), `example.com` addresses,
@@ -6,7 +7,10 @@ import Foundation
 //
 // The catalogue (`FakeCatalog`) is what FakeHub looks up per module: manifests of the repositories, release tags, tabs,
 // notify kinds, the document's own actions, forms and the module's words. The mock scenarios use `FakeCatalog.mock`
-// (the web mocks' Russian and English samples, unchanged); `demo` uses `FakeCatalog.demo` (English only).
+// (the web mocks' Russian and English samples, unchanged); `demo` uses `FakeCatalog.demo` (English).
+//
+// The demo's words are written in English and go through `FakeData.tr`, so the app can show them in its own language
+// (`FakeHub.demoTranslate`, `FakeHub.demoLocale`); left unset, they stay the English written here.
 //
 // Not real: the same as FakeHub, and the demo is not a second implementation: it is the same hub with other data.
 
@@ -60,17 +64,62 @@ extension FakeHub {
     public static let demoOrigin = HubOrigin("https://hub.example.com")!
 
     /// The demo's viewer: the id, the name and the family's name of the saved hub the app makes for it.
-    public static let demoViewer = (id: "per_alice", name: "Alice", family: "Our Family")
+    public static let demoViewer = (id: "per_alice", name: "Alice", family: FakeData.tr("Our Family"))
+
+    /// The demo's words in the app's language: an English text of the demo in (the key of the app's `DemoContent`
+    /// table), its translation out. Unset, every word stays English, as the tests read them. The app sets it, with
+    /// `demoLocale`, before it makes the demo's hub: the demo's fixed data (manifests, tabs, words) is built once, on
+    /// first use, and the app's language never changes while it runs.
+    public static var demoTranslate: @Sendable (String) -> String {
+        get { demoLanguage.withLock { $0.translate } }
+        set { demoLanguage.withLock { $0.translate = newValue } }
+    }
+
+    /// The language of the dates the demo writes into its rows (weekdays, months). Unset, `en_US_POSIX`.
+    public static var demoLocale: Locale {
+        get { demoLanguage.withLock { $0.locale } }
+        set { demoLanguage.withLock { $0.locale = newValue } }
+    }
+
+    private static let demoLanguage = Mutex<(translate: @Sendable (String) -> String, locale: Locale)>(
+        ({ $0 }, Locale(identifier: "en_US_POSIX")))
+
+    /// `FakeData.tr`, for the hub's own answers.
+    nonisolated func tr(_ english: String) -> String { FakeData.tr(english) }
 }
 
 extension FakeData {
-    private static func en(_ text: String) -> LocalizedText { LocalizedText(["en": text]) }
+    /// One of the demo's words in the app's language (`FakeHub.demoTranslate`): the English text in, its translation
+    /// out.
+    static func tr(_ english: String) -> String { FakeHub.demoTranslate(english) }
+
+    /// `tr` of an English text with one `%@`, filled with `argument` (a date or a time).
+    static func tr(_ english: String, _ argument: String) -> String { String(format: tr(english), argument) }
+
+    /// A formatter of the dates the demo writes into its rows, in `FakeHub.demoLocale`: an English locale keeps
+    /// `pattern` as it is, so the English rows stay as they were; another language writes the same fields its own
+    /// way, capitalised where a sentence would start.
+    static func demoDateFormatter(_ pattern: String) -> DateFormatter {
+        let locale = FakeHub.demoLocale
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = Calendar.current.timeZone
+        if locale.language.languageCode == .english {
+            f.dateFormat = pattern
+        } else {
+            f.setLocalizedDateFormatFromTemplate(pattern.filter(\.isLetter))
+            f.formattingContext = .beginningOfSentence
+        }
+        return f
+    }
+
+    private static func en(_ text: String) -> LocalizedText { LocalizedText(["en": tr(text)]) }
 
     // MARK: Modules
 
     static let demoReminders = Manifest(
-        id: "reminders", name: "Reminders",
-        description: "Family reminders that can ring your phone: one list for everyone, one tap to mark a task done.",
+        id: "reminders", name: tr("Reminders"),
+        description: tr("Family reminders that can ring your phone: one list for everyone, one tap to mark a task done."),
         version: "2.2.0",
         tools: [
             ManifestTool(name: "reminders_list", title: "List reminders", access: "read"),
@@ -81,8 +130,8 @@ extension FakeData {
         storage: Manifest.Storage(volume: false, database: "mongo"))
 
     static let demoSchool = Manifest(
-        id: "school", name: "School Diary",
-        description: "Grades, the timetable and messages from teachers, read from the school's portal.",
+        id: "school", name: tr("School Diary"),
+        description: tr("Grades, the timetable and messages from teachers, read from the school's portal."),
         version: "1.4.0",
         tools: [
             ManifestTool(name: "grades", title: "Grades", access: "read"),
@@ -99,7 +148,7 @@ extension FakeData {
         ])
 
     static let demoPhotos = Manifest(
-        id: "photos", name: "Photo Album", description: "Family albums and the latest photos.", version: "0.9.2",
+        id: "photos", name: tr("Photo Album"), description: tr("Family albums and the latest photos."), version: "0.9.2",
         tools: [
             ManifestTool(name: "albums", title: "Albums", access: "read"),
             ManifestTool(name: "recent", title: "Latest photos", access: "read"),
@@ -113,7 +162,8 @@ extension FakeData {
 
     /// A personal setup in two steps: an email address, then the emailed code and a sealed password.
     static let demoNotes = Manifest(
-        id: "notes", name: "Notebook", description: "Private notes: everyone in the family has a notebook of their own.",
+        id: "notes", name: tr("Notebook"),
+        description: tr("Private notes: everyone in the family has a notebook of their own."),
         version: "0.3.0",
         tools: [
             ManifestTool(name: "note_search", title: "Search notes", access: "read"),
@@ -136,9 +186,31 @@ extension FakeData {
         ],
         personDelete: true)
 
+    /// Known to the catalogue and allowlisted but not deployed: the module an AI wrote from the parents' portal of a
+    /// child's school (the gallery's "build it in one prompt" screen).
+    static let demoSchoolPortal = Manifest(
+        id: "school-portal", name: tr("School Portal"),
+        description: tr("Grades, homework and messages to teachers, from the parents' portal of your child's school."),
+        version: "1.0.0",
+        tools: [
+            ManifestTool(name: "grades", title: "Grades", access: "read"),
+            ManifestTool(name: "homework", title: "Homework", access: "read"),
+            ManifestTool(name: "timetable", title: "Timetable", access: "read"),
+            ManifestTool(name: "messages_list", title: "Messages from teachers", access: "read"),
+            ManifestTool(name: "message_send", title: "Write to a teacher", access: "write"),
+            ManifestTool(name: "message_reply", title: "Reply to a teacher", access: "write"),
+        ],
+        processes: ["sync": Manifest.Process(command: ["node", "sync.js"])],
+        storage: Manifest.Storage(volume: true), egress: ["portal.example.com"],
+        setup: [
+            ManifestSetupField(key: "login", label: en("Portal login"), type: .text, required: true),
+            ManifestSetupField(key: "password", label: en("Portal password"), type: .secret, required: true),
+        ])
+
     /// Known to the catalogue and allowlisted but not deployed: what "Add a module" can install in the demo.
     static let demoRecipes = Manifest(
-        id: "recipes", name: "Recipes", description: "Meal ideas and weekly menus from the family's favourite recipes.",
+        id: "recipes", name: tr("Recipes"),
+        description: tr("Meal ideas and weekly menus from the family's favourite recipes."),
         version: "0.4.1",
         tools: [
             ManifestTool(name: "recipes_search", title: "Search recipes", access: "read"),
@@ -147,7 +219,8 @@ extension FakeData {
         storage: Manifest.Storage(volume: true))
 
     static let demoWeather = Manifest(
-        id: "weather", name: "Weather", description: "The forecast for the family's city, with a short morning summary.",
+        id: "weather", name: tr("Weather"),
+        description: tr("The forecast for the family's city, with a short morning summary."),
         version: "1.0.3",
         tools: [
             ManifestTool(name: "forecast", title: "Forecast for the next days", access: "read"),
@@ -156,7 +229,7 @@ extension FakeData {
         storage: Manifest.Storage(volume: false), egress: ["api.example.com"])
 
     static let demoPets = Manifest(
-        id: "pets", name: "Pets", description: "Vet visits, vaccinations and feeding times for the family's pets.",
+        id: "pets", name: tr("Pets"), description: tr("Vet visits, vaccinations and feeding times for the family's pets."),
         version: "0.2.0",
         tools: [
             ManifestTool(name: "pets_list", title: "List pets", access: "read"),
@@ -165,7 +238,8 @@ extension FakeData {
         storage: Manifest.Storage(volume: true, database: "mongo"))
 
     static let demoBank = Manifest(
-        id: "bank", name: "Bank", description: "The family card's balance and the latest payments, read from the bank.",
+        id: "bank", name: tr("Bank"),
+        description: tr("The family card's balance and the latest payments, read from the bank."),
         version: "1.2.0",
         tools: [
             ManifestTool(name: "balance", title: "Card balance", access: "read"),
@@ -178,7 +252,8 @@ extension FakeData {
         ])
 
     static let demoChats = Manifest(
-        id: "chats", name: "Chats", description: "New messages from family and group chats, and replies you approve.",
+        id: "chats", name: tr("Chats"),
+        description: tr("New messages from family and group chats, and replies you approve."),
         version: "0.7.0",
         tools: [
             ManifestTool(name: "chats_unread", title: "Unread chats", access: "read"),
@@ -188,8 +263,8 @@ extension FakeData {
         storage: Manifest.Storage(volume: true), egress: ["chat.example.com"])
 
     static let demoKindergarten = Manifest(
-        id: "kindergarten", name: "Kindergarten",
-        description: "The menu, notes from the teacher, fees and absences, read from the kindergarten's portal.",
+        id: "kindergarten", name: tr("Kindergarten"),
+        description: tr("The menu, notes from the teacher, fees and absences, read from the kindergarten's portal."),
         version: "1.1.0",
         tools: [
             ManifestTool(name: "menu", title: "Today's menu", access: "read"),
@@ -204,7 +279,7 @@ extension FakeData {
         ])
 
     static let demoCar = Manifest(
-        id: "car", name: "Car", description: "Insurance, services and parking for the family car.",
+        id: "car", name: tr("Car"), description: tr("Insurance, services and parking for the family car."),
         version: "0.5.0",
         tools: [
             ManifestTool(name: "car_status", title: "Insurance, service and parking", access: "read"),
@@ -213,7 +288,8 @@ extension FakeData {
         storage: Manifest.Storage(volume: false, database: "mongo"), egress: ["parking.example.com"])
 
     static let demoShopping = Manifest(
-        id: "shopping", name: "Shopping list", description: "One shopping list for the whole family: add, tick off, done.",
+        id: "shopping", name: tr("Shopping list"),
+        description: tr("One shopping list for the whole family: add, tick off, done."),
         version: "1.0.0",
         tools: [
             ManifestTool(name: "list_items", title: "The shopping list", access: "read"),
@@ -228,6 +304,7 @@ extension FakeData {
         "github.com/example/photo-album-module": demoPhotos,
         "github.com/example/notebook-module": demoNotes,
         "github.com/example/recipes-module": demoRecipes,
+        "github.com/example/school-portal-module": demoSchoolPortal,
         "github.com/example/weather-module": demoWeather,
         "github.com/example/pets-module": demoPets,
         "github.com/example/bank-module": demoBank,
@@ -267,15 +344,15 @@ extension FakeData {
     /// Every service with a tab. Only Reminders and the diary are pinned to the bar (`FakeCatalog.pinnedByDefault`); the
     /// others open from the Services tab.
     static let demoTabs: [String: ModuleTab] = [
-        "reminders": ModuleTab(title: ["en": "Reminders"], icon: "bell"),
-        "school": ModuleTab(title: ["en": "Diary"], icon: "school"),
-        "bank": ModuleTab(title: ["en": "Bank"], icon: "wallet"),
-        "chats": ModuleTab(title: ["en": "Chats"], icon: "message"),
-        "kindergarten": ModuleTab(title: ["en": "Kindergarten"], icon: "fork"),
-        "car": ModuleTab(title: ["en": "Car"], icon: "car"),
-        "pets": ModuleTab(title: ["en": "Pets"], icon: "pawprint"),
-        "weather": ModuleTab(title: ["en": "Weather"], icon: "bolt"),
-        "shopping": ModuleTab(title: ["en": "Shopping list"], icon: "cart"),
+        "reminders": ModuleTab(title: ["en": tr("Reminders")], icon: "bell"),
+        "school": ModuleTab(title: ["en": tr("Diary")], icon: "school"),
+        "bank": ModuleTab(title: ["en": tr("Bank")], icon: "wallet"),
+        "chats": ModuleTab(title: ["en": tr("Chats")], icon: "message"),
+        "kindergarten": ModuleTab(title: ["en": tr("Kindergarten")], icon: "fork"),
+        "car": ModuleTab(title: ["en": tr("Car")], icon: "car"),
+        "pets": ModuleTab(title: ["en": tr("Pets")], icon: "pawprint"),
+        "weather": ModuleTab(title: ["en": tr("Weather")], icon: "bolt"),
+        "shopping": ModuleTab(title: ["en": tr("Shopping list")], icon: "cart"),
     ]
 
     static let demoPinned: Set<String> = ["reminders", "school"]
@@ -283,16 +360,10 @@ extension FakeData {
     /// The reminders tab is the tasks sample (`FakeHub.demoTasks`); the other tabs' rows are these, at `now` where a
     /// row names a day or a clock time.
     static func demoTabSections(_ module: String, now: Date) -> [TabSection] {
-        let delete = TabAction(id: "delete", title: "Delete", style: .destructive, confirm: "Delete this message?")
-        let read = TabAction(id: "read", title: "Mark as read")
+        let delete = TabAction(id: "delete", title: tr("Delete"), style: .destructive, confirm: tr("Delete this message?"))
+        let read = TabAction(id: "read", title: tr("Mark as read"))
         let calendar = Calendar.current
-        func format(_ pattern: String, _ date: Date) -> String {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.timeZone = calendar.timeZone
-            f.dateFormat = pattern
-            return f.string(from: date)
-        }
+        func format(_ pattern: String, _ date: Date) -> String { demoDateFormatter(pattern).string(from: date) }
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now) ?? now }
         /// "Thu 10:30": the weekday `offset` days on, at a clock time.
         func visit(_ offset: Int, _ hour: Int, _ minute: Int) -> String {
@@ -302,105 +373,118 @@ extension FakeData {
         switch module {
         case "school":
             return [
-                TabSection(id: "today", title: "Today", rows: [
-                    TabRow(id: "l1", title: "Maths", subtitle: "Room 12", detail: "8:00", emoji: "📐"),
-                    TabRow(id: "l2", title: "Physics", subtitle: "Instead of History", detail: "8:55", emoji: "🔭",
-                           badge: TabBadge(text: "Changed", tone: .warning)),
-                    TabRow(id: "l3", title: "English", subtitle: "Room 4", detail: "9:50", emoji: "🇬🇧"),
+                TabSection(id: "today", title: tr("Today"), rows: [
+                    TabRow(id: "l1", title: tr("Maths"), subtitle: tr("Room 12"), detail: "8:00", emoji: "📐"),
+                    TabRow(id: "l2", title: tr("Physics"), subtitle: tr("Instead of History"), detail: "8:55", emoji: "🔭",
+                           badge: TabBadge(text: tr("Changed"), tone: .warning)),
+                    TabRow(id: "l3", title: tr("English"), subtitle: tr("Room 4"), detail: "9:50", emoji: "🇬🇧"),
                 ]),
-                TabSection(id: "grades", title: "New grades", footer: "Grades from the last week.", rows: [
-                    TabRow(id: "g1", title: "Maths", subtitle: "Unit test", badge: TabBadge(text: "5", tone: .success)),
-                    TabRow(id: "g2", title: "Physics", subtitle: "Lab report", badge: TabBadge(text: "3", tone: .danger)),
-                    TabRow(id: "g3", title: "History", subtitle: "Oral answer", badge: TabBadge(text: "4", tone: .accent)),
+                TabSection(id: "grades", title: tr("New grades"), footer: tr("Grades from the last week."), rows: [
+                    TabRow(id: "g1", title: tr("Maths"), subtitle: tr("Unit test"), badge: TabBadge(text: tr("5"), tone: .success)),
+                    TabRow(id: "g2", title: tr("Physics"), subtitle: tr("Lab report"),
+                           badge: TabBadge(text: tr("3"), tone: .danger)),
+                    TabRow(id: "g3", title: tr("History"), subtitle: tr("Oral answer"),
+                           badge: TabBadge(text: tr("4"), tone: .accent)),
                 ]),
-                TabSection(id: "messages", title: "Messages", rows: [
-                    TabRow(id: "m1", title: "Parent meeting", subtitle: "Class teacher", detail: "yesterday", emoji: "✉️",
-                           badge: TabBadge(text: "New", tone: .accent), actions: [read, delete]),
-                    TabRow(id: "m2", title: "Museum trip", subtitle: "Open in the diary", detail: "Mon", emoji: "🏛️",
-                           url: "https://school.example.com/messages/42", actions: [delete]),
+                TabSection(id: "messages", title: tr("Messages"), rows: [
+                    TabRow(id: "m1", title: tr("Parent meeting"), subtitle: tr("Class teacher"), detail: tr("yesterday"),
+                           emoji: "✉️", badge: TabBadge(text: tr("New"), tone: .accent), actions: [read, delete]),
+                    TabRow(id: "m2", title: tr("Museum trip"), subtitle: tr("Open in the diary"), detail: tr("Mon"),
+                           emoji: "🏛️", url: "https://school.example.com/messages/42", actions: [delete]),
                 ]),
             ]
         case "bank":
             return [
-                TabSection(id: "balance", title: "Family card", rows: [
-                    TabRow(id: "b1", title: "$1,284.50", subtitle: "Available balance", emoji: "💳"),
+                TabSection(id: "balance", title: tr("Family card"), rows: [
+                    TabRow(id: "b1", title: tr("$1,284.50"), subtitle: tr("Available balance"), emoji: "💳"),
                 ]),
-                TabSection(id: "payments", title: "Latest payments", rows: [
-                    TabRow(id: "p1", title: "Green Market", subtitle: "Groceries", detail: "-$62.18", emoji: "🛒"),
-                    TabRow(id: "p2", title: "Starlight Cinema", subtitle: "Two tickets", detail: "-$24.00", emoji: "🎬"),
-                    TabRow(id: "p3", title: "School lunches", subtitle: "December", detail: "-$48.00", emoji: "🍎"),
-                    TabRow(id: "p4", title: "Salary", subtitle: "Incoming transfer", detail: "+$3,200.00", emoji: "💼",
-                           badge: TabBadge(text: "Received", tone: .success)),
+                TabSection(id: "payments", title: tr("Latest payments"), rows: [
+                    TabRow(id: "p1", title: tr("Green Market"), subtitle: tr("Groceries"), detail: tr("-$62.18"),
+                           emoji: "🛒"),
+                    TabRow(id: "p2", title: tr("Starlight Cinema"), subtitle: tr("Two tickets"), detail: tr("-$24.00"),
+                           emoji: "🎬"),
+                    TabRow(id: "p3", title: tr("School lunches"), subtitle: tr("December"), detail: tr("-$48.00"),
+                           emoji: "🍎"),
+                    TabRow(id: "p4", title: tr("Salary"), subtitle: tr("Incoming transfer"), detail: tr("+$3,200.00"),
+                           emoji: "💼", badge: TabBadge(text: tr("Received"), tone: .success)),
                 ]),
             ]
         case "chats":
-            let new = TabBadge(text: "New", tone: .accent)
+            let new = TabBadge(text: tr("New"), tone: .accent)
             return [
-                TabSection(id: "new", title: "New messages", rows: [
-                    TabRow(id: "c1", title: "Grandma", subtitle: "Cake on Saturday?",
-                           detail: "12 min", emoji: "👵", badge: new, actions: [read]),
-                    TabRow(id: "c2", title: "Class 3B parents", subtitle: "Sports kit Thursday",
-                           detail: "1 h", emoji: "🎒", badge: new, actions: [read]),
-                    TabRow(id: "c3", title: "Sam", subtitle: "Need anything?",
-                           detail: "2 h", emoji: "🧔", badge: new, actions: [read]),
-                    TabRow(id: "c4", title: "Dana", subtitle: "Trip photos!", detail: "Yesterday",
+                TabSection(id: "new", title: tr("New messages"), rows: [
+                    TabRow(id: "c1", title: tr("Grandma"), subtitle: tr("Cake on Saturday?"),
+                           detail: tr("12 min"), emoji: "👵", badge: new, actions: [read]),
+                    TabRow(id: "c2", title: tr("Class 3B parents"), subtitle: tr("Sports kit Thursday"),
+                           detail: tr("1 h"), emoji: "🎒", badge: new, actions: [read]),
+                    TabRow(id: "c3", title: "Sam", subtitle: tr("Need anything?"),
+                           detail: tr("2 h"), emoji: "🧔", badge: new, actions: [read]),
+                    TabRow(id: "c4", title: "Dana", subtitle: tr("Trip photos!"), detail: tr("Yesterday"),
                            emoji: "📸", badge: new, actions: [read]),
                 ]),
             ]
         case "kindergarten":
             return [
-                TabSection(id: "menu", title: "Today's menu", rows: [
-                    TabRow(id: "k1", title: "Breakfast", subtitle: "Oatmeal with apple and cinnamon", detail: "8:30",
-                           emoji: "🥣"),
-                    TabRow(id: "k2", title: "Lunch", subtitle: "Chicken soup and rice",
+                TabSection(id: "menu", title: tr("Today's menu"), rows: [
+                    TabRow(id: "k1", title: tr("Breakfast"), subtitle: tr("Oatmeal with apple and cinnamon"),
+                           detail: "8:30", emoji: "🥣"),
+                    TabRow(id: "k2", title: tr("Lunch"), subtitle: tr("Chicken soup and rice"),
                            detail: "11:45", emoji: "🍲"),
-                    TabRow(id: "k3", title: "Snack", subtitle: "Banana and yoghurt", detail: "14:15", emoji: "🍌"),
+                    TabRow(id: "k3", title: tr("Snack"), subtitle: tr("Banana and yoghurt"), detail: "14:15", emoji: "🍌"),
                 ]),
-                TabSection(id: "teacher", title: "From the teacher", rows: [
-                    TabRow(id: "n1", title: "Rain boots tomorrow", subtitle: "Park after lunch",
-                           detail: "Ms. Green", emoji: "📝", badge: TabBadge(text: "New", tone: .accent), actions: [read]),
+                TabSection(id: "teacher", title: tr("From the teacher"), rows: [
+                    TabRow(id: "n1", title: tr("Rain boots tomorrow"), subtitle: tr("Park after lunch"),
+                           detail: tr("Ms. Green"), emoji: "📝", badge: TabBadge(text: tr("New"), tone: .accent),
+                           actions: [read]),
                 ]),
-                TabSection(id: "absences", title: "Absences", rows: [
-                    TabRow(id: "a1", title: "Riley", subtitle: "Sick day, reported by Alice", detail: format("EEE", day(-1)),
-                           emoji: "🤒", badge: TabBadge(text: "Reported", tone: .success)),
+                TabSection(id: "absences", title: tr("Absences"), rows: [
+                    TabRow(id: "a1", title: "Riley", subtitle: tr("Sick day, reported by Alice"),
+                           detail: format("EEE", day(-1)), emoji: "🤒",
+                           badge: TabBadge(text: tr("Reported"), tone: .success)),
                 ]),
             ]
         case "car":
             let until = now.addingTimeInterval(2 * 3600 + 15 * 60)
             return [
-                TabSection(id: "soon", title: "Coming up", rows: [
-                    TabRow(id: "v1", title: "Insurance renews in 12 days", subtitle: "Policy ends \(format("d MMM", day(12)))",
-                           detail: "12 days", emoji: "🛡️", badge: TabBadge(text: "Soon", tone: .warning)),
-                    TabRow(id: "v2", title: "Next service", subtitle: "Oil change and inspection",
+                TabSection(id: "soon", title: tr("Coming up"), rows: [
+                    TabRow(id: "v1", title: tr("Insurance renews in 12 days"),
+                           subtitle: tr("Policy ends %@", format("d MMM", day(12))),
+                           detail: tr("12 days"), emoji: "🛡️", badge: TabBadge(text: tr("Soon"), tone: .warning)),
+                    TabRow(id: "v2", title: tr("Next service"), subtitle: tr("Oil change and inspection"),
                            detail: format("d MMM", day(34)), emoji: "🔧"),
                 ]),
-                TabSection(id: "parking", title: "Parking", rows: [
-                    TabRow(id: "v3", title: "Paid until \(format("HH:mm", until))", subtitle: "Main Street garage, level 2",
-                           detail: "in 2 h", emoji: "🅿️", badge: TabBadge(text: "Active", tone: .success)),
+                TabSection(id: "parking", title: tr("Parking"), rows: [
+                    TabRow(id: "v3", title: tr("Paid until %@", format("HH:mm", until)),
+                           subtitle: tr("Main Street garage, level 2"),
+                           detail: tr("in 2 h"), emoji: "🅿️", badge: TabBadge(text: tr("Active"), tone: .success)),
                 ]),
             ]
         case "pets":
             return [
-                TabSection(id: "max", title: "Max, dog", rows: [
-                    TabRow(id: "x1", title: "Vet visit", subtitle: "Dr. Brown's clinic", detail: visit(3, 10, 30), emoji: "🩺"),
-                    TabRow(id: "x2", title: "Rabies vaccination due", subtitle: "Due in 9 days", emoji: "💉",
-                           badge: TabBadge(text: "Due soon", tone: .warning)),
-                    TabRow(id: "x3", title: "Feeding", subtitle: "Morning and evening", detail: "7:30 / 18:00", emoji: "🍖"),
+                TabSection(id: "max", title: tr("Max, dog"), rows: [
+                    TabRow(id: "x1", title: tr("Vet visit"), subtitle: tr("Dr. Brown's clinic"), detail: visit(3, 10, 30),
+                           emoji: "🩺"),
+                    TabRow(id: "x2", title: tr("Rabies vaccination due"), subtitle: tr("Due in 9 days"), emoji: "💉",
+                           badge: TabBadge(text: tr("Due soon"), tone: .warning)),
+                    TabRow(id: "x3", title: tr("Feeding"), subtitle: tr("Morning and evening"), detail: "7:30 / 18:00",
+                           emoji: "🍖"),
                 ]),
-                TabSection(id: "luna", title: "Luna, cat", rows: [
-                    TabRow(id: "x4", title: "Flea treatment", subtitle: "Last given 3 weeks ago", emoji: "🐾"),
-                    TabRow(id: "x5", title: "Feeding", subtitle: "Morning and evening", detail: "7:00 / 17:30", emoji: "🐟"),
+                TabSection(id: "luna", title: tr("Luna, cat"), rows: [
+                    TabRow(id: "x4", title: tr("Flea treatment"), subtitle: tr("Last given 3 weeks ago"), emoji: "🐾"),
+                    TabRow(id: "x5", title: tr("Feeding"), subtitle: tr("Morning and evening"), detail: "7:00 / 17:30",
+                           emoji: "🐟"),
                 ]),
             ]
         case "weather":
             func forecast(_ id: String, _ offset: Int, _ emoji: String, _ sky: String, _ range: String) -> TabRow {
-                TabRow(id: id, title: format("EEEE", day(offset)), subtitle: sky, detail: range, emoji: emoji)
+                TabRow(id: id, title: format("EEEE", day(offset)), subtitle: tr(sky), detail: range, emoji: emoji)
             }
             return [
-                TabSection(id: "today", title: "Today", rows: [
-                    TabRow(id: "w1", title: "Partly cloudy", subtitle: "Feels like 3°, light wind", detail: "5°", emoji: "⛅"),
+                TabSection(id: "today", title: tr("Today"), rows: [
+                    TabRow(id: "w1", title: tr("Partly cloudy"), subtitle: tr("Feels like 3°, light wind"), detail: "5°",
+                           emoji: "⛅"),
                 ]),
-                TabSection(id: "days", title: "Next days", rows: [
+                TabSection(id: "days", title: tr("Next days"), rows: [
                     forecast("w2", 1, "🌧️", "Light rain", "4° / 8°"),
                     forecast("w3", 2, "☁️", "Cloudy", "3° / 7°"),
                     forecast("w4", 3, "☀️", "Sunny", "1° / 6°"),
@@ -408,14 +492,15 @@ extension FakeData {
                 ]),
             ]
         case "shopping":
-            let done = TabAction(id: "done", title: "Done")
+            let done = TabAction(id: "done", title: tr("Done"))
             return [
-                TabSection(id: "list", title: "To buy", footer: "Swipe a row to mark it done.", rows: [
-                    TabRow(id: "s1", title: "Milk", subtitle: "2 litres, added by Sam", emoji: "🥛", actions: [done]),
-                    TabRow(id: "s2", title: "Bread", subtitle: "Whole grain", emoji: "🍞", actions: [done]),
-                    TabRow(id: "s3", title: "Apples", subtitle: "1 kg", emoji: "🍎", actions: [done]),
-                    TabRow(id: "s4", title: "Dishwasher tablets", subtitle: "Added by Alice", emoji: "🧼", actions: [done]),
-                    TabRow(id: "s5", title: "Candles for Riley's party", subtitle: "Pack of 12", emoji: "🕯️",
+                TabSection(id: "list", title: tr("To buy"), footer: tr("Swipe a row to mark it done."), rows: [
+                    TabRow(id: "s1", title: tr("Milk"), subtitle: tr("2 litres, added by Sam"), emoji: "🥛", actions: [done]),
+                    TabRow(id: "s2", title: tr("Bread"), subtitle: tr("Whole grain"), emoji: "🍞", actions: [done]),
+                    TabRow(id: "s3", title: tr("Apples"), subtitle: tr("1 kg"), emoji: "🍎", actions: [done]),
+                    TabRow(id: "s4", title: tr("Dishwasher tablets"), subtitle: tr("Added by Alice"), emoji: "🧼",
+                           actions: [done]),
+                    TabRow(id: "s5", title: tr("Candles for Riley's party"), subtitle: tr("Pack of 12"), emoji: "🕯️",
                            actions: [done]),
                 ]),
             ]
@@ -438,16 +523,17 @@ extension FakeData {
         "shopping": [.alert],
     ]
 
-    static let demoTabEmpty = TabEmpty(title: "All caught up", text: "Nothing new right now.")
+    static let demoTabEmpty = TabEmpty(title: tr("All caught up"), text: tr("Nothing new right now."))
 }
 
 extension FakeCatalog {
-    /// The demo family's modules, in English.
+    /// The demo family's modules, in English (`FakeData.tr`).
     static let demo = FakeCatalog(
         known: FakeData.demoKnown, releases: FakeData.demoReleases, tabs: FakeData.demoTabs, notify: FakeData.demoNotify,
         docActions: FakeData.docActions, forms: FakeData.forms, tabEmpty: FakeData.demoTabEmpty,
-        words: Words(gone: "This is gone: reload the tab.", marked: "Marked as read", deleted: "Deleted",
-                     unavailable: "This action is not in the demo."),
+        words: Words(gone: FakeData.tr("This is gone: reload the tab."), marked: FakeData.tr("Marked as read"),
+                     deleted: FakeData.tr("Deleted"), unavailable: FakeData.tr("This action is not in the demo."),
+                     done: FakeData.tr("Done")),
         pinnedByDefault: FakeData.demoPinned,
         generic: { FakeData.demoGenericManifest($0) }, tabSections: { id, now in FakeData.demoTabSections(id, now: now) })
 }
@@ -462,10 +548,7 @@ extension FakeData {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.timeZone = calendar.timeZone
         stamp.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxxxx"
-        let label = DateFormatter()
-        label.locale = Locale(identifier: "en_US_POSIX")
-        label.timeZone = calendar.timeZone
-        label.dateFormat = "EEE, d MMM"
+        let label = demoDateFormatter("EEE, d MMM")
         func at(day: Int, _ hour: Int, _ minute: Int) -> Date {
             let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: day, to: now) ?? now)
             return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: start) ?? start
@@ -479,17 +562,17 @@ extension FakeData {
                                  repeatRule: repeats, snoozed: snoozed, page: page)
         }
         return [
-            task("t1", "👧", "Check Bella's homework",
-                 text: "See whether Bella finished her maths homework and packed her bag for tomorrow. If not, sit down together for 20 minutes.",
+            task("t1", "👧", tr("Check Bella's homework"),
+                 text: tr("See whether Bella finished her maths homework and packed her bag for tomorrow. If not, sit down together for 20 minutes."),
                  18, 30, people: ["alice", "bella"], alert: "call"),
-            task("t2", "🗑️", "Take out the trash", 19, 0, people: ["alice"], alert: "none", repeats: "weekly",
+            task("t2", "🗑️", tr("Take out the trash"), 19, 0, people: ["alice"], alert: "none", repeats: "weekly",
                  snoozed: true),
-            task("t3", "🪴", "Water the plants", 20, 30, people: [], alert: "none", page: false),
-            task("t4", "🎟️", "Book the tickets for the school trip",
-                 text: "Two adults and one child. The sale ends on Friday.", day: 3, 19, 0, people: ["sam", "dana"],
+            task("t3", "🪴", tr("Water the plants"), 20, 30, people: [], alert: "none", page: false),
+            task("t4", "🎟️", tr("Book the tickets for the school trip"),
+                 text: tr("Two adults and one child. The sale ends on Friday."), day: 3, 19, 0, people: ["sam", "dana"],
                  alert: "call"),
-            task("t5", "🎂", "Order the cake for Riley's party", text: "Chocolate, for twelve guests.", day: 8, 10, 0,
-                 people: ["alice", "sam", "bella", "dana"], alert: "none"),
+            task("t5", "🎂", tr("Order the cake for Riley's party"), text: tr("Chocolate, for twelve guests."), day: 8,
+                 10, 0, people: ["alice", "sam", "bella", "dana"], alert: "none"),
         ]
     }
 
@@ -509,9 +592,9 @@ extension FakeData {
             lastPerson: "per_alice",
             stepUpUntil: .distantPast,
             accounts: [
-                .init(id: fam, name: "Our Family", createdAt: ago(40 * D)),
-                .init(id: hill, name: "Hilltop Family", createdAt: ago(12 * D)),
-                .init(id: river, name: "Riverside Family", createdAt: ago(2 * H)),
+                .init(id: fam, name: tr("Our Family"), createdAt: ago(40 * D)),
+                .init(id: hill, name: tr("Hilltop Family"), createdAt: ago(12 * D)),
+                .init(id: river, name: tr("Riverside Family"), createdAt: ago(2 * H)),
             ],
             people: [
                 .init(id: "per_alice", account: fam, name: "Alice", role: .owner, superadmin: true, joinedAt: ago(40 * D)),
@@ -633,6 +716,7 @@ extension FakeData {
                 "github.com/example/photo-album-module@main,stable",
                 "github.com/example/notebook-module@main",
                 "github.com/example/recipes-module@main",
+                "github.com/example/school-portal-module@main",
                 "github.com/example/weather-module@main,stable",
                 "github.com/example/pets-module@main",
                 "github.com/example/bank-module@main,stable",
@@ -655,7 +739,7 @@ extension FakeHub {
     /// The family of the tasks sample, the viewer first: id, name, whether it is the viewer.
     var taskPeople: [(id: String, name: String, me: Bool)] {
         db.scenario.usesDemoData
-            ? [("alice", "You", true), ("sam", "Sam", false), ("bella", "Bella", false), ("riley", "Riley", false),
+            ? [("alice", tr("You"), true), ("sam", "Sam", false), ("bella", "Bella", false), ("riley", "Riley", false),
                ("dana", "Dana", false)]
             : Self.samplePeople
     }

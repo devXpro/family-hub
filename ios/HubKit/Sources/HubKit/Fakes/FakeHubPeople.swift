@@ -8,6 +8,8 @@ import Foundation
 //
 // Not real: the module (a task is kept in memory for the family), and the checks of a hub that does not know the new
 // field types (the fake always does).
+//
+// The demo's reminders are this module (FakeHubDemo.swift), so its words go through `FakeData.tr`.
 
 /// A form's values as the fake hub received them, for the UI tests' record (`FakeFormPost`).
 extension FakeFormPost {
@@ -76,9 +78,9 @@ extension FakeHub {
         (db.push.tasks ?? []).filter { $0.later == (section == "later") }.map { task in
             let people = taskPeople.filter { task.people.contains($0.id) }
                 .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
-            var actions = [TabAction(id: "done", title: "Done")]
-            if task.page { actions.append(TabAction(id: "delete", title: "Delete", style: .destructive,
-                                                    confirm: "Delete this task?")) }
+            var actions = [TabAction(id: "done", title: tr("Done"))]
+            if task.page { actions.append(TabAction(id: "delete", title: tr("Delete"), style: .destructive,
+                                                    confirm: tr("Delete this task?"))) }
             return TabRow(id: task.id, title: task.title, subtitle: task.day.map { "· \($0)" }, detail: task.time,
                           emoji: task.emoji, badge: taskBadge(task, call: false), actions: actions, people: people,
                           page: task.page)
@@ -86,26 +88,26 @@ extension FakeHub {
     }
 
     private func taskBadge(_ task: MTask, call: Bool) -> TabBadge? {
-        if task.paused { return TabBadge(text: "paused") }
-        if task.snoozed { return TabBadge(text: "snoozed", tone: .warning) }
-        return call && task.alert == "call" ? TabBadge(text: "call", tone: .accent) : nil
+        if task.paused { return TabBadge(text: tr("paused")) }
+        if task.snoozed { return TabBadge(text: tr("snoozed"), tone: .warning) }
+        return call && task.alert == "call" ? TabBadge(text: tr("call"), tone: .accent) : nil
     }
 
     func taskSections() -> [TabSection] {
-        [TabSection(id: "today", title: "Today", rows: taskRows("today")),
-         TabSection(id: "later", title: "Later", rows: taskRows("later"))].filter { !$0.rows.isEmpty }
+        [TabSection(id: "today", title: tr("Today"), rows: taskRows("today")),
+         TabSection(id: "later", title: tr("Later"), rows: taskRows("later"))].filter { !$0.rows.isEmpty }
     }
 
     func taskActions(_ task: MTask) -> [TabAction] {
-        [TabAction(id: "done", title: "Done"), TabAction(id: "snooze", title: "Snooze"),
-         task.paused ? TabAction(id: "resume", title: "Resume") : TabAction(id: "pause", title: "Pause"),
-         TabAction(id: "delete", title: "Delete task", style: .destructive, confirm: "Delete this task?")]
+        [TabAction(id: "done", title: tr("Done")), TabAction(id: "snooze", title: tr("Snooze")),
+         task.paused ? TabAction(id: "resume", title: tr("Resume")) : TabAction(id: "pause", title: tr("Pause")),
+         TabAction(id: "delete", title: tr("Delete task"), style: .destructive, confirm: tr("Delete this task?"))]
     }
 
     /// The actions an opener (a row's action or the page's "Edit") may name.
     func taskOpenerActions(_ opener: TabActionRequest) -> [TabAction] {
         guard let task = db.push.tasks?.first(where: { $0.id == opener.row }) else { return [] }
-        return taskActions(task) + [TabAction(id: "edit", title: "Edit", form: FakeData.taskForm)]
+        return taskActions(task) + [TabAction(id: "edit", title: tr("Edit"), form: FakeData.taskForm)]
     }
 
     public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
@@ -114,23 +116,24 @@ extension FakeHub {
         _ = try tabModule(v, moduleID)
         guard moduleID == db.push.tasksModule, let task = db.push.tasks?.first(where: { $0.id == row && $0.page }),
               taskRows(task.later ? "later" : "today").contains(where: { $0.id == row })
-        else { throw fail(404, "gone", "This task is gone.") }
+        else { throw fail(404, "gone", tr("This task is gone.")) }
         let people = taskPeople.filter { task.people.contains($0.id) }
             .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
-        let status = task.paused ? "paused" : task.snoozed ? "snoozed" : "waiting"
-        let repeatLabel = FakeData.taskRepeats.first { $0.id == task.repeatRule }?.label ?? "No"
+        let status = tr(task.paused ? "paused" : task.snoozed ? "snoozed" : "waiting")
+        let repeatLabel = FakeData.taskRepeats.first { $0.id == task.repeatRule }?.label ?? tr("No")
+        let next = task.day ?? FakeData.tr("today, %@", task.time)
         var blocks: [TabBlock] = []
-        if !people.isEmpty { blocks.append(TabBlock(type: "people", title: "For whom", people: people)) }
-        if !task.text.isEmpty { blocks.append(TabBlock(type: "text", title: "Text", text: task.text)) }
-        blocks.append(TabBlock(type: "facts", title: "When", facts: [
-            TabFact(label: "Next", value: task.day ?? "today, \(task.time)"),
-            TabFact(label: "Repeat", value: repeatLabel), TabFact(label: "Status", value: status),
+        if !people.isEmpty { blocks.append(TabBlock(type: "people", title: tr("For whom"), people: people)) }
+        if !task.text.isEmpty { blocks.append(TabBlock(type: "text", title: tr("Text"), text: task.text)) }
+        blocks.append(TabBlock(type: "facts", title: tr("When"), facts: [
+            TabFact(label: tr("Next"), value: next),
+            TabFact(label: tr("Repeat"), value: repeatLabel), TabFact(label: tr("Status"), value: status),
         ]))
-        return TabPage(emoji: task.emoji, title: task.title, subtitle: task.day ?? "today, \(task.time)",
-                       badge: taskBadge(task, call: true) ?? (task.alert == "call" ? TabBadge(text: "call", tone: .accent)
+        return TabPage(emoji: task.emoji, title: task.title, subtitle: next,
+                       badge: taskBadge(task, call: true) ?? (task.alert == "call" ? TabBadge(text: tr("call"), tone: .accent)
                                                                                     : nil),
                        blocks: blocks, actions: taskActions(task),
-                       edit: TabAction(id: "edit", title: "Edit", form: FakeData.taskForm))
+                       edit: TabAction(id: "edit", title: tr("Edit"), form: FakeData.taskForm))
     }
 
     /// A row's action of the sample: the answer, or nil when the sample does not hold it.
@@ -139,15 +142,15 @@ extension FakeHub {
         func refuse(_ message: String) -> HubError { HubError(code: .actionRefused, status: 422, message: message) }
         guard let i = tasks.firstIndex(where: { $0.id == request.row }),
               taskOpenerActions(request).contains(where: { $0.id == request.action })
-        else { throw refuse("This task is gone: reload the tab.") }
+        else { throw refuse(tr("This task is gone: reload the tab.")) }
         let toast: String
         switch request.action {
-        case "done": tasks.remove(at: i); toast = "Done"
-        case "delete": tasks.remove(at: i); toast = "Deleted"
-        case "snooze": tasks[i].snoozed = true; toast = "Snoozed"
-        case "pause": tasks[i].paused = true; toast = "Paused"
-        case "resume": tasks[i].paused = false; toast = "Resumed"
-        default: throw refuse("This action is not in the demo.")
+        case "done": tasks.remove(at: i); toast = tr("Done")
+        case "delete": tasks.remove(at: i); toast = tr("Deleted")
+        case "snooze": tasks[i].snoozed = true; toast = tr("Snoozed")
+        case "pause": tasks[i].paused = true; toast = tr("Paused")
+        case "resume": tasks[i].paused = false; toast = tr("Resumed")
+        default: throw refuse(tr("This action is not in the demo."))
         }
         db.push.tasks = tasks
         return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
@@ -163,7 +166,7 @@ extension FakeHub {
         } else if let found = db.push.tasks?.first(where: { $0.id == opener.row }) {
             task = found
         } else {
-            throw HubError(code: .formRefused, status: 422, message: "This task is gone.")
+            throw HubError(code: .formRefused, status: 422, message: tr("This task is gone."))
         }
         form.fields = form.fields.map { f in
             var f = f
@@ -174,7 +177,7 @@ extension FakeHub {
             case "when": f.value = task.when
             case "people":
                 f.options = taskPeople.map {
-                    FormOption(id: $0.id, label: $0.name, initial: $0.name == "You" ? "A" : nil, me: $0.me)
+                    FormOption(id: $0.id, label: $0.name, initial: $0.me ? "A" : nil, me: $0.me)
                 }
                 f.value = taskPeople.map(\.id).filter { task.people.contains($0) }.joined(separator: ",")
             case "alert": f.value = task.alert
@@ -215,12 +218,12 @@ extension FakeHub {
             HubError(code: .formRefused, status: 422, message: message, details: ["field": .string(field)])
         }
         let title = (values["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { throw refused("Write the title.", field: "title") }
+        guard !title.isEmpty else { throw refused(tr("Write the title."), field: "title") }
         let ids = (values["people"] ?? "").split(separator: ",").map(String.init)
         guard ids.allSatisfy({ id in taskPeople.contains { $0.id == id } }) else {
-            throw refused("Someone in the list is not in the family.", field: "people")
+            throw refused(tr("Someone in the list is not in the family."), field: "people")
         }
-        guard !ids.isEmpty else { throw refused("Pick at least one person.", field: "people") }
+        guard !ids.isEmpty else { throw refused(tr("Pick at least one person."), field: "people") }
         var tasks = db.push.tasks ?? []
         var task = tasks.first { $0.id == opener.row } ?? MTask(id: "t\(tasks.count + 10)", emoji: "", title: "", text: "",
                                                                   when: "", day: nil, people: [], alert: "call",
@@ -238,10 +241,10 @@ extension FakeHub {
         let toast: String
         if let i = tasks.firstIndex(where: { $0.id == task.id }) {
             tasks[i] = task
-            toast = "Saved"
+            toast = tr("Saved")
         } else {
             tasks.append(task)
-            toast = "Added"
+            toast = tr("Added")
         }
         db.push.tasks = tasks
         return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
@@ -250,26 +253,26 @@ extension FakeHub {
 
 extension FakeData {
     static let taskForm = "task"
-    static let addTaskAction = TabAction(id: "add", title: "New task", form: taskForm, icon: "plus")
+    static let addTaskAction = TabAction(id: "add", title: tr("New task"), form: taskForm, icon: "plus")
 
     static let taskRepeats: [(id: String, label: String)] = [
-        ("none", "No"), ("daily", "Every day"), ("weekly", "Every week"), ("monthly", "Every month"),
+        ("none", tr("No")), ("daily", tr("Every day")), ("weekly", tr("Every week")), ("monthly", tr("Every month")),
     ]
 
     /// The sample's form, as the hub answers it before the module's state (the people come with the state).
     static let taskFormDefinition = ModuleForm(
-        id: taskForm, title: LocalizedText(["en": "Task"]), submit: LocalizedText(["en": "Save"]),
+        id: taskForm, title: LocalizedText(["en": tr("Task")]), submit: LocalizedText(["en": tr("Save")]),
         fields: [
-            FormField(key: "emoji", label: LocalizedText(["en": "Emoji"]), type: .emoji),
-            FormField(key: "title", label: LocalizedText(["en": "Title"]), type: .text, required: true),
-            FormField(key: "text", label: LocalizedText(["en": "Text"]), type: .textarea),
-            FormField(key: "when", label: LocalizedText(["en": "When"]), type: .datetime, required: true),
-            FormField(key: "people", label: LocalizedText(["en": "For whom"]), type: .people, required: true),
-            FormField(key: "alert", label: LocalizedText(["en": "How to remind"]), type: .choice, options: [
-                FormOption(id: "call", label: "Call", emoji: "📞"),
-                FormOption(id: "none", label: "List only", emoji: "🔕"),
+            FormField(key: "emoji", label: LocalizedText(["en": tr("Emoji")]), type: .emoji),
+            FormField(key: "title", label: LocalizedText(["en": tr("Title")]), type: .text, required: true),
+            FormField(key: "text", label: LocalizedText(["en": tr("Text")]), type: .textarea),
+            FormField(key: "when", label: LocalizedText(["en": tr("When")]), type: .datetime, required: true),
+            FormField(key: "people", label: LocalizedText(["en": tr("For whom")]), type: .people, required: true),
+            FormField(key: "alert", label: LocalizedText(["en": tr("How to remind")]), type: .choice, options: [
+                FormOption(id: "call", label: tr("Call"), emoji: "📞"),
+                FormOption(id: "none", label: tr("List only"), emoji: "🔕"),
             ]),
-            FormField(key: "repeat", label: LocalizedText(["en": "Repeat"]), type: .choice,
+            FormField(key: "repeat", label: LocalizedText(["en": tr("Repeat")]), type: .choice,
                       options: taskRepeats.map { FormOption(id: $0.id, label: $0.label) }),
         ])
 }
