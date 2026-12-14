@@ -14414,7 +14414,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstellt %1$@ · verwendet %2$@"
+            "value" : "Erstellt am %1$@ · verwendet %2$@"
           }
         },
         "en" : {
@@ -14426,25 +14426,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creada %1$@ · usada %2$@"
+            "value" : "Creada el %1$@ · usada %2$@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créée %1$@ · utilisée %2$@"
+            "value" : "Créée le %1$@ · utilisée %2$@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creata %1$@ · usata %2$@"
+            "value" : "Creata il %1$@ · usata %2$@"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aangemaakt %1$@ · gebruikt %2$@"
+            "value" : "Aangemaakt op %1$@ · gebruikt %2$@"
           }
         },
         "pl" : {
@@ -14456,7 +14456,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Criada %1$@ · usada %2$@"
+            "value" : "Criada em %1$@ · usada %2$@"
           }
         },
         "ru" : {
@@ -14474,19 +14474,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Створено %1$@ · використано %2$@"
+            "value" : "Створено %1$@ · вхід %2$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建于%1$@ · 使用于%2$@"
+            "value" : "创建于%1$@ · %2$@使用"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "建立於%1$@ · 使用於%2$@"
+            "value" : "建立於%1$@ · %2$@使用"
           }
         }
       }

@@ -270,11 +270,15 @@ struct AllowEntry: Equatable, Identifiable {
 /// A name in the language's own quotes, as the web's `quote(name, lang)` does.
 func quoted(_ name: String, locale: Locale = .current) -> String {
     let language = locale.language.languageCode?.identifier ?? "en"
+    let region = locale.region?.identifier ?? ""
     switch language {
-    case "ru", "uk", "es", "it", "pt", "tr": return "«\(name)»"
+    case "ru", "uk", "es", "it", "ar": return "«\(name)»"
+    case "pt" where region != "BR": return "«\(name)»"  // Brazil writes “…”, Portugal «…»
     case "fr": return "«\u{202F}\(name)\u{202F}»"
     case "de": return "„\(name)“"
     case "pl", "nl": return "„\(name)”"
+    case "zh" where locale.language.script?.identifier == "Hant" || ["TW", "HK", "MO"].contains(region):
+        return "「\(name)」"
     default: return "“\(name)”"
     }
 }

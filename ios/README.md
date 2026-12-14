@@ -318,9 +318,8 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   `AppModel.enterDemo()` sets before it makes the demo's hub: the table `DemoContent` (`Resources/DemoContent.xcstrings`,
   keyed by the English text; a word without a translation stays English). The dates the demo writes into its rows
   (weekdays, months) follow `FakeHub.demoLocale`, the app's language. Unset (the tests), both leave the English as it
-  is. A language is added by filling its translations in `DemoContent.xcstrings` (keep each `%@` and the names);
-  `LocalizationTests.pendingTables` lets the table lack languages until all 13 are in. Names, devices, "Family Hub",
-  example addresses and commits are never translated.
+  is. The table is translated into every language of the app like the other tables (`scripts/l10n/`; keep each `%@`
+  and the names). Names, devices, "Family Hub", example addresses and commits are never translated.
 - **Nothing leaves the device.** No network, no push or device registration with a real service, no Keychain key, no App
   Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
   Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
@@ -758,9 +757,8 @@ zh-Hant.
   round (`scripts/l10n/`). All 14 are required to be complete: a new string needs all of them before it passes.
 - `Resources/Watch.xcstrings` holds the watch app's words; it is compiled into the watch app only, and checked with
   the app's tables.
-- `Resources/DemoContent.xcstrings` holds the demo family's words, keyed by their English (see [The demo](#the-demo)).
-  It is English only until it is translated, so `LocalizationTests.pendingTables` lets it lack languages for now;
-  `scripts/l10n/` covers it like any other table.
+- `Resources/DemoContent.xcstrings` holds the demo family's words, keyed by their English (see [The demo](#the-demo)),
+  in all 14 languages like the other tables; `scripts/l10n/` covers it like any other table.
 - `LocalizationTests` fails on a missing (where required), unfinished or stale translation, on plural forms that do
   not match a language's CLDR categories, and on placeholders that differ from the source.
 - To add a string: write it where it is shown (`Text("…", comment: "…")`, `String(localized: "…", comment: "…")`),

@@ -14,11 +14,6 @@ struct LocalizationTests {
 
     static let optionalLanguages: [String] = []
 
-    /// Tables still waiting for their translations: every language is optional there (what a language has must be
-    /// finished). `DemoContent`, the demo family's own words, is English only until its translator fills it; then it
-    /// leaves this list.
-    static let pendingTables: Set<String> = ["DemoContent"]
-
     /// The folder of the source catalogues, in the repository: the app bundle holds only the compiled tables.
     static let resources = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -48,9 +43,8 @@ struct LocalizationTests {
     func everyStringIsTranslated(table: String) throws {
         let strings = try Self.catalogue(table)
         #expect(!strings.isEmpty)
-        let pending = Self.pendingTables.contains(table)
-        let problems = CatalogueCheck.completeness(strings, required: pending ? [] : Self.requiredLanguages,
-                                                   optional: pending ? Self.languages : Self.optionalLanguages)
+        let problems = CatalogueCheck.completeness(strings, required: Self.requiredLanguages,
+                                                   optional: Self.optionalLanguages)
         #expect(problems.isEmpty, "\(problems.count) problems: \(problems.prefix(20))")
     }
 

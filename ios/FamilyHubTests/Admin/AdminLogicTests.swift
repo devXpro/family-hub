@@ -148,6 +148,12 @@ struct AdminLogicTests {
         #expect(quoted("School", locale: Locale(identifier: "en")) == "“School”")
         #expect(quoted("Школа", locale: Locale(identifier: "ru")) == "«Школа»")
         #expect(quoted("Schule", locale: Locale(identifier: "de")) == "„Schule“")
+        #expect(quoted("مدرسة", locale: Locale(identifier: "ar_AE")) == "«مدرسة»")
+        #expect(quoted("Escola", locale: Locale(identifier: "pt_BR")) == "“Escola”")
+        #expect(quoted("Escola", locale: Locale(identifier: "pt_PT")) == "«Escola»")
+        #expect(quoted("学校", locale: Locale(identifier: "zh_CN")) == "“学校”")
+        #expect(quoted("學校", locale: Locale(identifier: "zh_TW")) == "「學校」")
+        #expect(quoted("Okul", locale: Locale(identifier: "tr_TR")) == "“Okul”")
     }
 
     @Test func aSecretNameIsCapitalsDigitsAndUnderscoresButNeverTheHubsOwn() {

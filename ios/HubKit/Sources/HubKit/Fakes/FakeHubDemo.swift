@@ -380,11 +380,11 @@ extension FakeData {
                     TabRow(id: "l3", title: tr("English"), subtitle: tr("Room 4"), detail: "9:50", emoji: "🇬🇧"),
                 ]),
                 TabSection(id: "grades", title: tr("New grades"), footer: tr("Grades from the last week."), rows: [
-                    TabRow(id: "g1", title: tr("Maths"), subtitle: tr("Unit test"), badge: TabBadge(text: "5", tone: .success)),
+                    TabRow(id: "g1", title: tr("Maths"), subtitle: tr("Unit test"), badge: TabBadge(text: tr("5"), tone: .success)),
                     TabRow(id: "g2", title: tr("Physics"), subtitle: tr("Lab report"),
-                           badge: TabBadge(text: "3", tone: .danger)),
+                           badge: TabBadge(text: tr("3"), tone: .danger)),
                     TabRow(id: "g3", title: tr("History"), subtitle: tr("Oral answer"),
-                           badge: TabBadge(text: "4", tone: .accent)),
+                           badge: TabBadge(text: tr("4"), tone: .accent)),
                 ]),
                 TabSection(id: "messages", title: tr("Messages"), rows: [
                     TabRow(id: "m1", title: tr("Parent meeting"), subtitle: tr("Class teacher"), detail: tr("yesterday"),

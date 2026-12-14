@@ -1711,13 +1711,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter dans ChatGPT"
+            "value" : "Connecter à ChatGPT"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti in ChatGPT"
+            "value" : "Connetti a ChatGPT"
           }
         },
         "nl" : {
@@ -2251,13 +2251,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter dans ChatGPT"
+            "value" : "Connecter à ChatGPT"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti in ChatGPT"
+            "value" : "Connetti a ChatGPT"
           }
         },
         "nl" : {
@@ -2341,13 +2341,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter dans Claude"
+            "value" : "Connecter à Claude"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti in Claude"
+            "value" : "Connetti a Claude"
           }
         },
         "nl" : {
