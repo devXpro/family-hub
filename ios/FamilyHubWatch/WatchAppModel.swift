@@ -18,6 +18,14 @@ final class WatchAppModel {
     /// A hub sends its alerts to this watch, and the system does not let them show here.
     private(set) var notificationsOff = false
 
+    /// The hubs the screen shows: the registration's (the demo family's in `-watchDemo` screenshots).
+    var hubs: [WatchRegistration.HubStatus] {
+        #if DEBUG
+        if WatchDemo.on { return WatchDemo.hubs }
+        #endif
+        return registration.hubs
+    }
+
     @ObservationIgnored private let coordinator: CallCoordinator
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var checking = false
@@ -52,6 +60,9 @@ final class WatchAppModel {
         self.registration = registration
         self.defaults = defaults
         lastCall = WatchCalls.lastCall(in: defaults)
+        #if DEBUG
+        if WatchDemo.on { lastCall = WatchDemo.lastCall() }
+        #endif
         coordinator.onOutcome = { [weak self] caller, at, outcome in
             guard let self else { return }
             let call = WatchCalls.LastCall(caller: caller, at: at, outcome: outcome)

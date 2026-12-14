@@ -23,7 +23,7 @@ struct StatusView: View {
     }
 
     @ViewBuilder private var hubs: some View {
-        let hubs = model.registration.hubs
+        let hubs = model.hubs
         Section {
             if hubs.isEmpty {
                 Text(WatchWords.noHubs)

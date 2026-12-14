@@ -649,6 +649,10 @@ is on the iPhone's «Уведомления и звонки», as the hub lists 
   loopback line, on FakeHub, also one acting like v1.8.0 with `Conditions.watchAlerts` off and one that says
   `watch_alerts` but refuses the token, `Conditions.refusesWatchAlertToken`; `WatchAlertContentTests` for the
   extension). The real watch is tested through TestFlight.
+- **Screenshot** (DEBUG builds only, `WatchDemo`): `-watchDemo YES` shows the demo family's hub ("Our Family", calls
+  on) and yesterday's answered call from the reminders instead of the real ones; Release builds ignore it. The watch
+  simulator cannot show the others: CallKit refuses a call there ("a CXXPCCallSource couldn't be created") and
+  notifications need the permission prompt answered by hand.
 
 ## Colours
 
