@@ -168,7 +168,8 @@ func TestCloudflareDisconnect(t *testing.T) {
 	withFakeCF(t, h, f)
 	_, err := h.run(t, "cloudflare disconnect")
 	require.ErrorIs(t, err, core.ErrNotFound, "the admin socket's not_found")
-	assert.Contains(t, err.Error(), "this hub has no Cloudflare Tunnel")
+	assert.Equal(t, "this hub has no Cloudflare Tunnel to disconnect (data/tunnel names none)", err.Error())
+	require.ErrorIs(t, err, cloudflare.ErrNotConnected)
 	assert.Empty(t, f.calls, "cloudflared never ran")
 
 	_, err = h.run(t, "cloudflare connect", "--hostname", "hub.example.com")

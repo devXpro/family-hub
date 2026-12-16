@@ -289,7 +289,7 @@ func (c *cmds) cloudflareDisconnect(ctx context.Context, inv adminsock.Invocatio
 	defer done()
 	rec, err := c.tunnel.Disconnect(ctx, inv.Out)
 	if errors.Is(err, cloudflare.ErrNotConnected) {
-		return fmt.Errorf("%w: this hub has no Cloudflare Tunnel (%w)", core.ErrNotFound, err)
+		return noTunnel{err}
 	}
 	if rec.ID != "" && (err == nil || errors.Is(err, cloudflare.ErrDNSRecordKept)) {
 		c.audit(ctx, core.AuditEntry{Action: "admin.cloudflare.disconnect", Target: rec.Hostname,
@@ -297,6 +297,15 @@ func (c *cmds) cloudflareDisconnect(ctx context.Context, inv adminsock.Invocatio
 	}
 	return err
 }
+
+// noTunnel is a disconnect of a hub without a tunnel: the admin socket's not_found.
+type noTunnel struct{ err error }
+
+func (noTunnel) Error() string {
+	return "this hub has no Cloudflare Tunnel to disconnect (data/tunnel names none)"
+}
+
+func (e noTunnel) Unwrap() []error { return []error{core.ErrNotFound, e.err} }
 
 // latest lets one cloudflare connect or disconnect run at a time, the newest: a new one stops the one that runs and
 // waits for it to end. `docker compose exec` without a terminal leaves a command running in the hub when the operator
