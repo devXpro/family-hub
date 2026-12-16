@@ -238,7 +238,7 @@ function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; b
             disabled={busy}
             onClick={() => onChoose(a)}
             icon={Icon && <Icon aria-hidden className="size-5" strokeWidth={2.2} />}
-            className={cn(GLASS, i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] text-accent-text hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
+            className={cn(GLASS, i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
           >
             {a.title}
           </Button>

@@ -194,8 +194,8 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     })
 
   return (
-    <Page title={sectionDoc ? sectionDoc.title || label : doc.data?.title || label} back={back} largeTitle={false}>
-      {sectionDoc ? (
+    <Page title={section !== undefined ? sectionDoc?.title || label : doc.data?.title || label} back={back} largeTitle={false}>
+      {section !== undefined ? (
         <InlineTitle />
       ) : (
         <>

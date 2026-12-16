@@ -1,10 +1,13 @@
 // The scenario "tabs-pages": the mock "chores" module with the tab redesign: people on rows, rows with their own page,
 // a page with every block type (and one of a type from the future), an edit form with the four new field types and
 // people options sent per opening. English and Polish, like the module's other scenarios. Everything here is made up.
+// "tabs-polish" adds the polish round on top: leads (a monogram, an object symbol, a bare status symbol), sections that
+// preview their first rows, a row whose tap runs its action, pages with a lead and icons, help under form fields, and
+// the hub's colour for every person.
 
 import type { FormDef, FormOpener } from '@/lib/forms'
 import { isOneEmoji } from '@/lib/forms'
-import type { TabAction, TabActionResult, TabDocument, TabPage, TabPerson, TabRow } from '@/lib/tabs'
+import type { TabAction, TabActionResult, TabDocument, TabPage, TabPerson, TabRow, TabSection } from '@/lib/tabs'
 
 /** What the people did on the pages of the mock module: per row, the edits and the state; plus the rows "Add" made. */
 export interface MPages {
@@ -14,6 +17,8 @@ export interface MPages {
   edits: Record<string, TaskEdit>
   added: (TaskEdit & { id: string })[]
   seq: number
+  /** the scenario "tabs-polish": the polish round's rows, sections and pages come first (see polishSections) */
+  polish?: boolean
 }
 
 interface TaskEdit {
@@ -26,10 +31,11 @@ interface TaskEdit {
 
 const w = (lang: string, pl: string, en: string) => (lang === 'pl' ? pl : en)
 
-const ALICE: TabPerson = { id: 'alice', name: 'Alice', me: true }
-const BELLA: TabPerson = { id: 'bella', name: 'Bella' }
-const CARLOS: TabPerson = { id: 'carlos', name: 'Carlos' }
-const DANA: TabPerson = { id: 'dana', name: 'Dana' }
+// The hub gives every person of the family a palette index, in the order they joined: purple, teal, orange, pink.
+const ALICE: TabPerson = { id: 'alice', name: 'Alice', me: true, color: 1 }
+const BELLA: TabPerson = { id: 'bella', name: 'Bella', color: 4 }
+const CARLOS: TabPerson = { id: 'carlos', name: 'Carlos', color: 2 }
+const DANA: TabPerson = { id: 'dana', name: 'Dana', color: 3 }
 const FAMILY = [ALICE, BELLA, CARLOS, DANA]
 
 interface Task {
@@ -109,14 +115,132 @@ export function pagesDocument(p: MPages, lang: string): TabDocument {
   return {
     version: 1,
     title: w(lang, 'Przypomnienia', 'Reminders'),
-    sections: [section('today', w(lang, 'Dzisiaj', 'Today')), section('soon', w(lang, 'Wkrótce', 'Soon')), section('later', w(lang, 'Później', 'Later')), { id: 'ideas', title: w(lang, 'Pomysły', 'Ideas'), rows: ideas }],
+    sections: [
+      ...(p.polish ? polishSections(p, lang) : []),
+      section('today', w(lang, 'Dzisiaj', 'Today')),
+      section('soon', w(lang, 'Wkrótce', 'Soon')),
+      section('later', w(lang, 'Później', 'Later')),
+      { id: 'ideas', title: w(lang, 'Pomysły', 'Ideas'), rows: ideas },
+    ],
     empty: { title: w(lang, 'Brak zadań', 'No tasks'), text: w(lang, 'Odpocznij.', 'Enjoy the rest.') },
     actions: [{ id: 'add', title: w(lang, 'Dodaj', 'Add'), icon: 'plus', form: 'new_task' }],
   }
 }
 
+// ---------------------------------------------------------------- the polish round ("tabs-polish")
+
+/** The logins of the mock: a site, a short name and the key of its monogram's colour (the module's own). */
+const LOGINS = [
+  { id: 'login-shop', title: 'shop.example.com', sub: 'checkout.example.com', key: 'blue' },
+  { id: 'login-mail', title: 'mail.example.org', sub: 'mail.example.org', key: 'purple' },
+  { id: 'login-bank', title: 'bank.example.net', key: 'teal' },
+  { id: 'login-tv', title: 'tv.example.com', sub: 'watch.example.com', key: 'orange' },
+  { id: 'login-wiki', title: 'wiki.example.org', key: 'green' },
+  { id: 'login-forum', title: 'forum.example.net', sub: 'forum.example.net', key: 'brown' },
+  { id: 'login-game', title: 'game.example.com', key: 'indigo' },
+]
+
+const ACTIVITY = [
+  { id: 'act-1', symbol: 'done', tone: 'success', detail: [16, 'min'], what: ['wejście udane', 'signed in'] },
+  { id: 'act-2', symbol: 'skipped', tone: 'neutral', detail: [20, 'min'], what: ['czas minął', 'timed out'] },
+  { id: 'act-3', symbol: 'done', tone: 'success', detail: [33, 'min'], what: ['wejście udane', 'signed in'] },
+  { id: 'act-4', symbol: 'failed', tone: 'danger', detail: [2, 'h'], what: ['odmowa', 'refused'] },
+  { id: 'act-5', symbol: 'attention', tone: 'warning', detail: [5, 'h'], what: ['wymaga uwagi', 'needs a look'] },
+]
+
+const DEVICE = { id: 'device-1', title: 'workstation-alice' }
+
+/** polishSections are the rows of the round: a device and an action row, logins with monograms, and activity with status symbols. */
+function polishSections(p: MPages, lang: string): TabSection[] {
+  const alive = (id: string) => !p.gone.includes(id)
+  const logins: TabRow[] = LOGINS.filter((l) => alive(l.id)).map((l) => ({
+    id: l.id,
+    title: l.title,
+    ...(l.sub && { subtitle: l.sub }),
+    lead: { monogram: l.title[0], key: l.key },
+    page: true,
+  }))
+  const activity: TabRow[] = ACTIVITY.map((a) => ({
+    id: a.id,
+    title: LOGINS[0].title,
+    detail: w(lang, `${a.detail[0]} ${a.detail[1] === 'h' ? 'godz.' : 'min'} temu`, `${a.detail[0]} ${a.detail[1]} ago`),
+    subtitle: `${w(lang, a.what[0], a.what[1])} · ${w(lang, 'Asystent', 'Assistant')}`,
+    lead: { symbol: a.symbol, tone: a.tone },
+  }))
+  return [
+    {
+      id: 'connections',
+      title: w(lang, 'Połączenia', 'Connections'),
+      rows: [
+        { id: DEVICE.id, title: DEVICE.title, lead: { symbol: 'laptop' }, badge: { text: w(lang, 'online', 'online'), tone: 'success' }, page: true },
+        {
+          id: 'connect',
+          title: w(lang, 'Połącz komputer', 'Connect a computer'),
+          subtitle: w(lang, 'Przez niego asystenci wchodzą na strony', 'Through it the assistants sign in to sites'),
+          lead: { symbol: 'link', tone: 'accent' },
+          actions: [{ id: 'connect', title: w(lang, 'Połącz komputer', 'Connect a computer'), icon: 'link', form: 'new_task' }],
+          tap: 'connect',
+        },
+      ],
+    },
+    { id: 'logins', title: w(lang, 'Loginy', 'Logins'), preview: 4, rows: logins },
+    { id: 'activity', title: w(lang, 'Aktywność', 'Activity'), preview: 3, rows: activity },
+  ]
+}
+
+/** polishPage is the page of a polish row: a login (monogram, tinted first button, facts, a destructive card) or the device. */
+function polishPage(p: MPages, lang: string, id: string): TabPage | undefined {
+  const act = (aid: string, pl: string, en: string, extra: Partial<TabAction> = {}): TabAction => ({ id: aid, title: w(lang, pl, en), ...extra })
+  if (id === DEVICE.id) {
+    return {
+      version: 1,
+      lead: { symbol: 'laptop' },
+      title: DEVICE.title,
+      badge: { text: 'online', tone: 'success' },
+      blocks: [
+        {
+          type: 'facts',
+          facts: [
+            { label: w(lang, 'Połączony', 'Connected'), value: w(lang, '12 gru', '12 Dec') },
+            { label: w(lang, 'Działa przez', 'Works through'), value: 'Assistant' },
+            { label: w(lang, 'Ostatnie wejście', 'Last sign-in'), value: w(lang, '16 min temu · shop.example.com', '16 min ago · shop.example.com') },
+          ],
+        },
+      ],
+      actions: [
+        act('reset', 'Zapomnij wybór loginów', 'Forget the login choices', { icon: 'reset' }),
+        act('disconnect', 'Odłącz', 'Disconnect', { style: 'destructive', icon: 'disconnect', confirm: w(lang, 'Odłączyć ten komputer?', 'Disconnect this computer?') }),
+      ],
+    }
+  }
+  const l = LOGINS.find((x) => x.id === id && !p.gone.includes(x.id))
+  if (!l) return undefined
+  return {
+    version: 1,
+    lead: { monogram: l.title[0], key: l.key },
+    title: l.title,
+    ...(l.sub && { subtitle: l.sub }),
+    blocks: [
+      {
+        type: 'facts',
+        facts: [
+          { label: w(lang, 'Ostatnie wejście', 'Last sign-in'), value: w(lang, '16 min temu · Asystent', '16 min ago · Assistant') },
+          { label: w(lang, 'Asystenci wezmą następnym', 'Assistants take it next'), value: w(lang, 'Tak', 'Yes') },
+        ],
+      },
+    ],
+    actions: [
+      act('reveal', 'Pokaż na iPhonie', 'Show on iPhone', { icon: 'faceid' }),
+      act('rename', 'Zmień nazwę', 'Rename', { icon: 'pencil' }),
+      act('delete-login', 'Usuń login', 'Delete login', { style: 'destructive', icon: 'trash', confirm: w(lang, 'Usunąć ten login?', 'Delete this login?') }),
+    ],
+    edit: act('edit', 'Edytuj', 'Edit', { form: 'edit_task' }),
+  }
+}
+
 /** pagesPage is the page of one row, or undefined when the row is gone (the hub answers 404 `gone`). */
 export function pagesPage(p: MPages, lang: string, id: string): TabPage | undefined {
+  if (p.polish && (id === DEVICE.id || LOGINS.some((l) => l.id === id))) return polishPage(p, lang, id)
   const t = tasks(p, lang).find((x) => x.id === id && x.page)
   if (!t) return undefined
   const done = p.done.includes(id)
@@ -154,6 +278,11 @@ export function pagesPage(p: MPages, lang: string, id: string): TabPage | undefi
 /** pagesAction runs an action of a row's page. A row that is gone is refused with the module's sentence. */
 export function pagesAction(p: MPages, lang: string, section: string, row: string, action: string): { result?: TabActionResult; refused?: string } {
   if (section === '' && row === '') return { refused: 'No such action.' }
+  // The polish rows: a delete takes the login away, every other action only says so.
+  if (p.polish && (row === DEVICE.id || LOGINS.some((l) => l.id === row))) {
+    if (action === 'delete-login') p.gone.push(row)
+    return { result: { document: pagesDocument(p, lang), toast: w(lang, 'Zrobione', 'Done') } }
+  }
   if (action === 'done' && row === 'milk' && !p.gone.includes('milk')) {
     p.gone.push('milk')
     return { result: { document: pagesDocument(p, lang), toast: w(lang, 'Zaznaczono', 'Marked done') } }
@@ -186,13 +315,14 @@ const kinds = ['home', 'school', 'trip', 'other'].map((id) => ({ id, label: id[0
 
 /** The people of the family as the people field's options, sent per opening in the request's language ("You" for the viewer). */
 function whoOptions(lang: string) {
-  return FAMILY.map((p) => ({ id: p.id, label: p.me ? w(lang, 'Ty', 'You') : p.name, ...(p.me && { me: true }), initial: p.me ? w(lang, 'T', 'Y') : p.name[0] }))
+  return FAMILY.map((p) => ({ id: p.id, label: p.me ? w(lang, 'Ty', 'You') : p.name, ...(p.me && { me: true }), initial: p.me ? w(lang, 'T', 'Y') : p.name[0], color: p.color }))
 }
 
 /** pagesForm is `new_task` or `edit_task` (prefilled from the row being edited), or undefined for any other id. */
 export function pagesForm(p: MPages, lang: string, id: string, opener: FormOpener): FormDef | undefined {
   const t = tasks(p, lang).find((x) => x.id === opener.row)
-  if (id === 'edit_task' && !t) return undefined
+  const login = p.polish ? LOGINS.find((x) => x.id === opener.row) : undefined
+  if (id === 'edit_task' && !t && !login) return undefined
   if (id !== 'edit_task' && id !== 'new_task') return undefined
   const editing = id === 'edit_task'
   const text = (pl: string, en: string) => ({ pl, en })
@@ -202,8 +332,22 @@ export function pagesForm(p: MPages, lang: string, id: string, opener: FormOpene
     submit: text('Zapisz', 'Save'),
     fields: [
       { key: 'emoji', label: text('Ikona', 'Icon'), type: 'emoji', required: false, ...(editing && t?.emoji && { value: t.emoji }) },
-      { key: 'title', label: text('Tytuł', 'Title'), type: 'text', required: true, ...(editing && t && { value: t.title }) },
-      { key: 'notes', label: text('Tekst', 'Text'), type: 'textarea', required: false, ...(editing && t?.notes && { value: t.notes }) },
+      {
+        key: 'title',
+        label: text('Tytuł', 'Title'),
+        type: 'text',
+        required: true,
+        ...(editing && (t || login) && { value: t?.title ?? login?.title }),
+        ...(p.polish && { help: text('Tak to widać na liście.', 'This is how it reads in the list.') }),
+      },
+      {
+        key: 'notes',
+        label: text('Tekst', 'Text'),
+        type: 'textarea',
+        required: false,
+        ...(editing && t?.notes && { value: t.notes }),
+        ...(p.polish && { help: text('Widoczne tylko dla Ciebie.', 'Only you see this.') }),
+      },
       { key: 'who', label: text('Dla kogo', 'Who for'), type: 'people', required: true, options: whoOptions(lang), value: editing && t ? t.who.join(',') : 'alice' },
       { key: 'alert', label: text('Jak przypomnieć', 'How to remind'), type: 'choice', required: true, options: alerts(lang), value: editing && t ? t.alert : 'call' },
       ...(editing ? [] : [{ key: 'kind', label: text('Rodzaj', 'Kind'), type: 'choice', required: false, options: kinds }]),

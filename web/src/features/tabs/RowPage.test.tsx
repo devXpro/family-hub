@@ -103,10 +103,10 @@ describe('the page of a row', () => {
     screenAt(() => json(PAGE))
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
     const done = screen.getByRole('button', { name: 'Done' })
-    expect(done.className).toContain('text-accent-text')
-    expect(done.className).toContain('var(--accent)_22%')
+    expect(done.className).toContain('text-accent-tinted')
+    expect(done.className).toContain('dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]')
     const snooze = screen.getByRole('button', { name: 'Snooze' })
-    expect(snooze.className).not.toContain('text-accent-text')
+    expect(snooze.className).not.toContain('text-accent-tinted')
     expect(snooze.className).toContain('bg-surface-1')
     // Both are 50 px, full width.
     expect(done.className).toContain('h-[50px]')
@@ -198,5 +198,40 @@ describe('the page of a row', () => {
     expect(await screen.findByText("The service didn't answer. Try later.")).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Check Bella’s homework' })).toBeInTheDocument())
+  })
+
+  it('draws a 64 px header tile from the page’s lead: a monogram, or a symbol; the emoji only without one', async () => {
+    const { container, unmount } = (() => {
+      screenAt(() => json({ ...PAGE, lead: { monogram: 'm', key: 'alice' } }))
+      return { container: document.body, unmount: () => undefined }
+    })()
+    await screen.findByRole('heading', { level: 1, name: 'Check Bella’s homework' })
+    const tile = container.querySelector('[data-lead="monogram"]') as HTMLElement
+    expect(tile).toHaveTextContent('M')
+    expect(tile.className).toContain('size-16')
+    expect(screen.queryByText('👧')).toBeNull()
+    unmount()
+  })
+
+  it('shows a spinner on the button that runs and turns every button off meanwhile; icons sit before the labels', async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => (release = r))
+    screenAt(async (_url, init) => {
+      if (init?.method === 'POST') {
+        await gate
+        return json({ toast: 'Snoozed' })
+      }
+      return json({ ...PAGE, actions: PAGE.actions?.map((a) => (a.id === 'snooze' ? { ...a, icon: 'pause' } : a)) })
+    })
+    const snooze = await screen.findByRole('button', { name: 'Snooze' })
+    expect(snooze.querySelector('svg')).not.toBeNull()
+    await user.click(snooze)
+    await waitFor(() => expect(snooze).toHaveAttribute('aria-busy', 'true'))
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete reminder' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+    release()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled())
   })
 })
