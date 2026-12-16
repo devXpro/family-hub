@@ -36,6 +36,14 @@ const (
 // AdminSocketName is the admin socket's file name inside the data directory.
 const AdminSocketName = "admin.sock"
 
+// The stack's edges (FH_EDGE): a Cloudflare Tunnel (deploy/compose.yml), the operator's own reverse proxy
+// (compose.proxy.yml) or the stack's Caddy (compose.caddy.yml).
+const (
+	EdgeTunnel = "tunnel"
+	EdgeProxy  = "proxy"
+	EdgeCaddy  = "caddy"
+)
+
 // Config is the hub's environment. The env names are shown without the FH_ prefix.
 type Config struct {
 	// PublicURL is the origin the hub is reached at, e.g. https://hub.example.com: the OAuth issuer, the WebAuthn
@@ -95,6 +103,9 @@ type Config struct {
 	TunnelService string `env:"TUNNEL_SERVICE" envDefault:"http://fh-hub:8080"`
 	// Cloudflared is the cloudflared binary `hub admin cloudflare connect` runs.
 	Cloudflared string `env:"CLOUDFLARED" envDefault:"cloudflared"`
+	// Edge is what serves the hub to the internet, as the stack's compose files set it: EdgeTunnel, EdgeProxy or
+	// EdgeCaddy; empty when unknown (outside the stack). Only the words of `hub admin status` depend on it.
+	Edge string `env:"EDGE"`
 
 	// Store is the hub's Mongo: FH_MONGO_URI_FILE (required), FH_MONGO_DATABASE, FH_MONGO_CONNECT_TIMEOUT,
 	// FH_MONGO_OP_TIMEOUT.
@@ -159,6 +170,11 @@ func (c *Config) check() error {
 	case core.ClientIPCloudflare, core.ClientIPForwarded, core.ClientIPRemote:
 	default:
 		return fmt.Errorf("%sCLIENT_IP %q is not one of cf-connecting-ip, x-forwarded-for, remote", Prefix, c.ClientIP)
+	}
+	switch c.Edge {
+	case "", EdgeTunnel, EdgeProxy, EdgeCaddy:
+	default:
+		return fmt.Errorf("%sEDGE %q is not one of tunnel, proxy, caddy", Prefix, c.Edge)
 	}
 	if c.trusted, err = parsePrefixes(c.TrustedProxies); err != nil {
 		return fmt.Errorf("%sTRUSTED_PROXIES %w", Prefix, err)

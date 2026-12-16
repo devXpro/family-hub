@@ -27,6 +27,7 @@ import (
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
 	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/store"
 )
 
 const usage = `usage:
@@ -35,9 +36,10 @@ const usage = `usage:
   hub admin --qr <command>     the same, then a QR code of the link it printed
 `
 
-// startTimeout covers Mongo coming up; stopTimeout stays inside compose's stop_grace_period of the hub (30 s).
+// startTimeout covers the store's wait for Mongo (store.StartWait, after a reboot) and the rest of the start;
+// stopTimeout stays inside compose's stop_grace_period of the hub (30 s).
 const (
-	startTimeout = 60 * time.Second
+	startTimeout = store.StartWait + time.Minute
 	stopTimeout  = 25 * time.Second
 )
 
