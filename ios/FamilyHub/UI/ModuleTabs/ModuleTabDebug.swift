@@ -7,6 +7,9 @@ import Foundation
 ///   `confirm` question, as a swipe would (for example `school:messages:m1:delete`).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens that document action's form, as
 ///   its header button would (for example `school:portal_login`).
+/// - `-fakeTabSection <module>:<section>`: once that module's tab has its document, pushes that section's own page, as
+///   «Show all» would (for example `passwords:logins` in the demo); `-fakeTabSearch <text>` types the text into its
+///   search field.
 /// - `-fakeTabPage <module>:<section>:<row>`: once that module's tab has its document, pushes that row's page (for
 ///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
 enum ModuleTabDebug {
@@ -41,6 +44,23 @@ enum ModuleTabDebug {
             push(RowPageRoute(section: parts[1], row: parts[2]))
         }
     }
+
+    @MainActor
+    static func openSection(_ model: ModuleTabModel, push: (SectionPageRoute) -> Void) async {
+        guard let spec = UserDefaults.standard.string(forKey: "fakeTabSection") else { return }
+        let parts = spec.split(separator: ":").map(String.init)
+        guard parts.count == 2, parts[0] == model.moduleID else { return }
+        for _ in 0..<100 where model.document == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        for _ in 0..<4 {
+            try? await Task.sleep(for: .milliseconds(600))
+            push(SectionPageRoute(section: parts[1]))
+        }
+    }
+
+    /// `-fakeTabSearch`: the text a section page's search field starts with.
+    static var sectionSearch: String { UserDefaults.standard.string(forKey: "fakeTabSearch") ?? "" }
 
     @MainActor
     static func stagePage(_ model: RowPageModel) async {

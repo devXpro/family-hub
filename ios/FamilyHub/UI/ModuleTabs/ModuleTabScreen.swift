@@ -22,6 +22,26 @@ struct TabScreen: Equatable {
         var header: String?
         var footer: String?
         var rows: [Row]
+        /// The first rows the tab shows before «Show all (N)»; 0: every row.
+        var preview = 0
+
+        /// The rows the tab shows: the first `preview` when that saves more than one row, else all of them.
+        var shownRows: [Row] { foldsRows ? Array(rows.prefix(preview)) : rows }
+        /// The tab shows «Show all (N)» under `shownRows`, which opens the section's own page.
+        var foldsRows: Bool { preview > 0 && rows.count > preview + 1 }
+        /// Any row has a lead or an emoji: every row gets the leading column, so the titles align.
+        var hasLeadingColumn: Bool { rows.contains { $0.lead != nil || $0.emoji != nil } }
+
+        /// The rows whose title, subtitle or detail holds `query` (case- and diacritic-insensitive); all for "".
+        func rows(matching query: String) -> [Row] {
+            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty else { return rows }
+            return rows.filter { row in
+                [row.title, row.subtitle, row.detail].compactMap { $0 }.contains {
+                    $0.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }
+            }
+        }
     }
 
     struct Row: Identifiable, Equatable {
@@ -40,12 +60,55 @@ struct TabScreen: Equatable {
         var people: [TabPerson] = []
         /// The row has a page and the hub serves it: a tap opens the page (the page wins over `url`).
         var page = false
+        /// What the leading slot draws in place of the emoji; nil: the emoji, if any.
+        var lead: TabLead.Drawable?
+        /// The action a tap on the row runs (`tap`, one of `actions`); nil with a page or a link.
+        var tap: Action?
+
+        /// What a tap on the row does.
+        enum Routing: Equatable {
+            /// Pushes the row's page.
+            case page
+            /// Shows the link's host, then opens it.
+            case link
+            /// Runs the row's default action (its form, its question, or sends it).
+            case tap(Action)
+            /// Opens the menu of the row's actions, as the «⋯» does.
+            case menu
+            /// Nothing.
+            case none
+        }
+
+        var routing: Routing {
+            if page { return .page }
+            if url != nil { return .link }
+            if let tap { return .tap(tap) }
+            return actions.isEmpty ? .none : .menu
+        }
+
+        /// The row shows the «⋯»: it has actions, no page or link, and more than its tap.
+        var showsMore: Bool {
+            !page && url == nil && !actions.isEmpty && !(actions.count == 1 && tap != nil)
+        }
+
+        /// A call-to-action row: its tap's lead is in the accent, so its title is too (Settings' «Add…» rows).
+        var isCallToAction: Bool {
+            guard tap != nil, case .symbol(_, .accent, _) = lead else { return false }
+            return true
+        }
 
         /// The host the confirmation shows, in ASCII (punycode for an internationalized name).
         var host: String? { url.flatMap(LinkHost.ascii) }
-        /// The actions the trailing swipe shows (destructive ones) and the leading one (the rest), in order.
+        /// The actions the trailing swipe shows (destructive ones), in order.
         var trailingActions: [Action] { actions.filter(\.isDestructive) }
-        var leadingActions: [Action] { actions.filter { !$0.isDestructive } }
+        /// The leading swipe: the first non-destructive action only.
+        var leadingActions: [Action] { actions.first { !$0.isDestructive }.map { [$0] } ?? [] }
+        /// A full leading swipe runs its action when it asks nothing and opens no form.
+        var leadingRunsOnFullSwipe: Bool { leadingActions.first.map { $0.confirm == nil && $0.form == nil } ?? false }
+        /// The menu's actions: the others first, then the destructive ones after a divider.
+        var menuActions: (plain: [Action], destructive: [Action]) {
+            (actions.filter { !$0.isDestructive }, actions.filter(\.isDestructive))
+        }
     }
 
     struct Badge: Equatable {
@@ -100,12 +163,16 @@ struct TabScreen: Equatable {
         actions = document.actions.prefix(TabDocument.maxActions).map(Action.init)
         sections = document.sections.map { section in
             Section(id: section.id, header: section.title, footer: section.footer, rows: section.rows.map { row in
-                Row(id: row.id, section: section.id, emoji: row.emoji, title: row.title, subtitle: row.subtitle,
-                    detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
-                    url: row.httpsURL,
-                    actions: row.actions.map(Action.init), people: Array(row.people.prefix(TabLimits.maxPeople)),
-                    page: pages && row.page)
-            })
+                let actions = row.actions.map(Action.init)
+                let page = pages && row.page
+                let url = row.httpsURL
+                // `tap` names one of the row's actions; never with a page or a link (the hub refuses it, this guards).
+                let tap = (page || url != nil) ? nil : row.tap.flatMap { id in actions.first { $0.id == id } }
+                return Row(id: row.id, section: section.id, emoji: row.emoji, title: row.title, subtitle: row.subtitle,
+                           detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
+                           url: url, actions: actions, people: Array(row.people.prefix(TabLimits.maxPeople)),
+                           page: page, lead: row.lead?.drawable, tap: tap)
+            }, preview: section.preview)
         }
     }
 
