@@ -467,7 +467,7 @@ tab is in anyone's tab bar until the person pins it ("Show in tab bar" on the mo
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.
 
-### Hardening
+### Security
 
 From the review of the stage 1 and 2 changes (SR1). Stage 2 is unreleased, so the contract changes here are not
 additive after a release.
@@ -502,7 +502,7 @@ additive after a release.
 A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts
 once. No `.env` change. The push relay is rebuilt as well (`deploy/pushrelay`).
 
-### Hardening
+### Security
 
 - The hub, the deployer, the push relay and `examples/hello` are built with Go 1.27.5 (was 1.26.11): GO-2026-7052
   (excessive CPU in `httputil.ReverseProxy` and the HTTP/2 server when a response carries many trailers; the hub
@@ -556,7 +556,7 @@ their own relay rebuilds it (`deploy/pushrelay`); a hub on the official relay ne
   a duplicate the extension made quiet stays in the list, with no banner or sound, while the app is open;
   `testflight.sh` refuses App Groups in both extensions and needs both fallback words in the watch app.
 
-### Hardening
+### Security
 
 - PUSH.md "Threats" names the watch's alert token as a new handle: anyone who has seen it can send it the relay-shaped
   push, which can show only the fallback words. The fix is the deferred binding of tokens to hubs.
