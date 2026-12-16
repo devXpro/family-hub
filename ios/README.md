@@ -583,6 +583,35 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
     refused (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
     `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing
     out of a hub forgets its kept codes and its remembered `pins` fields.
+- **The sealed prefill** (docs/CONTRACT.md "Sealed prefill"; SR1 §2.2). An edit form whose read carries `bundle`
+  (the module's stored bundle of the row) is filled after one Face ID, on its first read only (`ModuleFormModel.prefill`):
+  - before Face ID, with the phone's own state only (`SealedPrefill.preflight`): the form takes a prefill (a field
+    sealed to the device, no `pins`), the bundle parses, is sealed to this iPhone's key agreement key (another of the
+    person's iPhones: «saved on another iPhone»; a key no device holds: «can no longer be opened») and is signed by this
+    iPhone's bundle key for this hub, module, account, person and form (else «couldn't be opened»). None of these asks
+    for Face ID;
+  - the Face ID (reason «Open saved data · <the hub's module label>») unlocks only the key agreement key
+    (`DeviceKeyring.openBundle` through a `DeviceBundleOpener`, which has no `sign` and ends at once); a cancel shows
+    «The data wasn't opened» and «Open with Face ID», which retries the first read's bundle only. Keys that are gone are
+    never deleted here;
+  - after it (`SealedPrefill.fill`): every sealed value is for a field sealed to the device, every bound key is a text
+    field, and every text field is byte for byte the text the bundle was sealed with (else «doesn't match this entry»).
+    Then the sealed fields are filled, the footer says «Opened with Face ID», ✓ waits for a change and is off while
+    every sealed field is empty, and every save seals a fresh bundle for the form opened;
+  - a filled value is drawn in clear only when the form draws it in clear and no read on this iPhone ever drew that key
+    masked (a monotonic record per hub, module and key, `KeychainFormSealPinStore.masksService`; no record: masked).
+    Sealed inputs have Writing Tools off;
+  - the card is covered on `.inactive` and while the screen is captured (the confirmation's shown values too); back
+    from the background, it stays covered until a biometrics-only check passes, and a cancel wipes and locks it with
+    «Open with Face ID»; 60 s in the background or the device locking wipe and lock at once; every dismissal wipes
+    (a swipe cannot close a filled sheet); text edits survive;
+  - a later read of a filled form whose schema differs wipes and falls back; the opened values come back only after a
+    module's refusal (422, never on the 400 branch or a re-read);
+  - in a fallback the sealed fields say «No changes» (empty ones keep the stored values), all of them or none;
+  - changing an address in a filled form shows «The login and password will be entered on this site».
+  DEBUG: `-fakePrefill real|mismatch|other|gone|forged|cancel|none` with `-fakeTabConfirm school:logins:k1:edit`,
+  `-fakePrefillLock YES`, `-fakePrefillMasks none`. Tests: `SealedPrefillVectorTests` (the shared vector),
+  `DeviceBundleOpenerTests`, `SealedPrefillAppTests`.
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
