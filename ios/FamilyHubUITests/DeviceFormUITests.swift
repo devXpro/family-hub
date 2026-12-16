@@ -46,10 +46,8 @@ final class DeviceFormUITests: XCTestCase {
         // Back in the form: it reads again and draws the fields.
         let password = app.secureTextFields["field.password"]
         XCTAssertTrue(password.waitForExistence(timeout: 10), "the form is drawn:\n\(app.debugDescription)")
-        let lock = app.descendants(matching: .any)["field.password.device"]
-        XCTAssertTrue(lock.exists, "the lock only a field sealed to this iPhone shows")
-        XCTAssertEqual(lock.label, "Sealed to this iPhone", "what VoiceOver says; no sentence under the field")
-        XCTAssertFalse(app.staticTexts["Sealed to this iPhone: only your iPhone can open it."].exists)
+        // The field sealed to this iPhone sits in a card of its own, whose footer says where it stays.
+        XCTAssertTrue(app.descendants(matching: .any)["form.sealed.footer"].exists, "the sealed card's footer")
         XCTAssertEqual(UITestLaunch.received(log), [], "nothing sent yet")
         let site = app.textFields["field.site"]
         site.tap()
@@ -75,14 +73,9 @@ final class DeviceFormUITests: XCTestCase {
         XCTAssertTrue(UITestLaunch.waitFor(log, ["logins:k1:log_in", "form:add:::save_login"]),
                       "the action is sent: \(UITestLaunch.received(log))")
 
-        // The banner reads the pending list when the app comes back to the front (or within 20 s).
-        XCUIDevice.shared.press(.home)
-        UITestLaunch.pause(1)
-        app.activate()
-        let banner = app.buttons["confirm.banner"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 30), "the banner shows:\n\(app.debugDescription)")
-        banner.tap()
-        XCTAssertTrue(app.staticTexts["Log in to login.example.com?"].waitForExistence(timeout: 10))
+        // The answer names the confirmation it asked for: its sheet opens over the tab at once.
+        XCTAssertTrue(app.staticTexts["Log in to login.example.com?"].waitForExistence(timeout: 15),
+                      "the confirmation opened by the answer:\n\(app.debugDescription)")
         app.buttons["confirm.approve"].tap()
         XCTAssertTrue(app.staticTexts["Trust Mac (Paseo)?"].waitForExistence(timeout: 5))
         app.buttons["confirm.trust"].tap()

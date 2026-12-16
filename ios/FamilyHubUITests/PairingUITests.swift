@@ -37,35 +37,26 @@ final class PairingUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Pair a Mac"].waitForExistence(timeout: 10))
     }
 
-    /// The form is sent; the pairing that waits in the banner is opened.
-    private func submitAndOpenThePairing(_ app: XCUIApplication) {
-        app.buttons["form.submit"].tap()
-        XCTAssertTrue(app.navigationBars["Pair a Mac"].waitForNonExistence(timeout: 10), "the form was taken")
-        let banner = app.buttons["confirm.banner"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 20), "the banner shows:\n\(app.debugDescription)")
-        banner.tap()
-        XCTAssertTrue(app.staticTexts["Pair macbook-pro?"].waitForExistence(timeout: 10))
+    /// The pairing form's camera (`-fakeScan` stands in for it) reads the code: the form is sent by itself.
+    private func scan(_ app: XCUIApplication) {
+        let viewfinder = element(app, "scan.viewfinder")
+        XCTAssertTrue(viewfinder.waitForExistence(timeout: 10), "it opens on the camera:\n\(app.debugDescription)")
+        viewfinder.tap()
     }
 
-    func testScanningTheCodeThenApprovingPairsWithOneFaceID() throws {
-        let code = FakeHub.pairingCode
-        let app = launch(["-fakePairing", "YES", "-fakeScan", code])
+    func testScanningTheCodeConnectsWithOneFaceIDThatStartsByItself() throws {
+        let app = launch(["-fakePairing", "YES", "-fakeScan", FakeHub.pairingCode])
         try openPairForm(app)
-        let scan = app.buttons["field.code.scan"]
-        XCTAssertTrue(scan.waitForExistence(timeout: 5), "the code field has a camera button:\n\(app.debugDescription)")
-        XCTAssertEqual(scan.label, "Scan QR Code")
-        shoot(app, "A5a-scan-button")
-        scan.tap()
-        let field = app.textFields["field.code"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, code, "the scanned text goes into the field unchanged")
-        shoot(app, "A5a-scan-filled")
-        submitAndOpenThePairing(app)
-        XCTAssertTrue(element(app, "confirm.pair.match").waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "confirm.pair.scan").exists, "a code kept from the form: no scan on the sheet")
-        app.buttons["confirm.approve"].tap()
-        XCTAssertTrue(app.staticTexts["Approved"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["macbook-pro is paired with this iPhone."].exists)
+        XCTAssertFalse(app.buttons["form.submit"].exists, "the scan sends it")
+        shoot(app, "A5a-scan")
+        scan(app)
+        // The same sheet turns into the pairing; the code is this sheet's scan, so Face ID starts by itself (the
+        // fake one says yes at once), then «… is connected», and the sheet closes by itself. What the compact look
+        // shows before Face ID is checked in FormSheetUITests, which holds Face ID back.
+        let connected = app.staticTexts["macbook-pro is connected"]
+        XCTAssertTrue(connected.waitForExistence(timeout: 20), "paired with no tap:\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["confirm.banner"].exists, "nothing left to approve")
+        XCTAssertTrue(app.navigationBars["Pair a Mac"].waitForNonExistence(timeout: 8), "the sheet closes by itself")
     }
 
     func testAMatchingCodeShowsACheckMark() throws {
@@ -135,17 +126,21 @@ final class PairingUITests: XCTestCase {
     func testALyingHubsFormWithoutPinsNeverGetsTheStrangerApproved() throws {
         let app = launch(["-fakePairing", "stripped", "-fakeScan", FakeHub.pairingCode])
         try openPairForm(app)
+        // Without pins the prefill is an ordinary value of the code typed by hand.
+        let manual = element(app, "scan.manual")
+        XCTAssertTrue(manual.waitForExistence(timeout: 10))
+        manual.tap()
         let field = app.textFields["field.code"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, FakeHub.strangerCode, "without pins the prefill is an ordinary value")
-        app.buttons["field.code.scan"].tap()
-        XCTAssertEqual(field.value as? String, FakeHub.pairingCode)
-        submitAndOpenThePairing(app)
-        // Nothing was kept (no pins): the sheet asks for the code, and the real Mac's code is not the stranger's key.
-        let scan = app.buttons["confirm.pair.scan"]
-        XCTAssertTrue(scan.waitForExistence(timeout: 5), "the sheet asks for the code:\n\(app.debugDescription)")
+        XCTAssertEqual(field.value as? String, FakeHub.strangerCode)
+        element(app, "scan.camera").tap()
+        scan(app)
+        // Not a pairing form (no pins): its sheet closes, and the confirmation opens over the tab, where nothing was
+        // kept: the sheet asks for the code, and the real Mac's code is not the stranger's key.
+        let pairScan = app.buttons["confirm.pair.scan"]
+        XCTAssertTrue(pairScan.waitForExistence(timeout: 15), "the sheet asks for the code:\n\(app.debugDescription)")
         XCTAssertFalse(app.buttons["confirm.approve"].isEnabled)
-        scan.tap()
+        pairScan.tap()
         XCTAssertTrue(element(app, "confirm.pair.wrong").waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["confirm.approve"].isEnabled, "the stranger is never approvable")
         shoot(app, "FX3-sheet-wrong")
@@ -156,10 +151,12 @@ final class PairingUITests: XCTestCase {
     func testAPinsFieldIgnoresThePrefill() throws {
         let app = launch(["-fakePairing", "prefill"])
         try openPairForm(app)
+        // No camera on the simulator without -fakeScan: the code typed by hand.
         let field = app.textFields["field.code"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertNotEqual(field.value as? String, FakeHub.strangerCode, "the prefilled code is never shown")
-        XCTAssertFalse(app.buttons["form.submit"].isEnabled, "nothing entered yet")
+        XCTAssertNotEqual(field.value as? String, ReceiverCode.grouped(FakeHub.strangerCode))
+        XCTAssertTrue(element(app, "scan.count").exists, "how much of the code is typed")
     }
 
     func testASameNameReceiverIsWarnedAboutLoudly() throws {

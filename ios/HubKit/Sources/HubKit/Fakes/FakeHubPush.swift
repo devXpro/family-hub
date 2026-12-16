@@ -113,6 +113,9 @@ extension FakeHub: PushPublicAPI {
         var tasksModule = "school"
         /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
         var hostilePairing: String?
+        /// The answers of forms and actions that ask a confirmation leave out its id (`withholdConfirmIDs`), as a hub
+        /// or module that predates `confirm` does.
+        var withholdsConfirm = false
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
         var logins: [String: MSavedLogin] = [:]
         /// A counter of the fake module's confirmations.
@@ -571,6 +574,7 @@ extension FakeHub: PushPublicAPI {
               sections[si].rows[ri].actions.contains(where: { $0.id == request.action })
         else { throw refuse(catalog.words.gone) }
         let toast: String
+        var confirm: String?
         switch request.action {
         case "read":
             sections[si].rows[ri].badge = nil
@@ -589,15 +593,16 @@ extension FakeHub: PushPublicAPI {
             toast = catalog.words.unavailable
         case "log_in":
             // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
-            guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {
+            guard let id = askConfirm(savedLogin: request.row, moduleID: moduleID) else {
                 throw refuse("No iPhone can confirm it.")
             }
             toast = "Approve it on your iPhone"
+            confirm = confirmID(id)
         default:
             throw refuse(catalog.words.unavailable)
         }
         db.push.tabs["\(v.id) \(moduleID)"] = sections
-        return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
+        return TabActionResult(document: tabDocument(v, moduleID), toast: toast, confirm: confirm)
     }
 }
 

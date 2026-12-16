@@ -10,6 +10,7 @@ import Foundation
 /// - `-fakeTabSection <module>:<section>`: once that module's tab has its document, pushes that section's own page, as
 ///   «Show all» would (for example `passwords:logins` in the demo); `-fakeTabSearch <text>` types the text into its
 ///   search field.
+/// - `-fakeNoAutoFaceID YES`: a confirmation in a form's sheet never starts Face ID by itself (screenshots of it).
 /// - `-fakeTabPage <module>:<section>:<row>`: once that module's tab has its document, pushes that row's page (for
 ///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
 enum ModuleTabDebug {
@@ -77,11 +78,17 @@ enum ModuleTabDebug {
         guard let spec = UserDefaults.standard.string(forKey: "fakeTabForm") else { return }
         let parts = spec.split(separator: ":").map(String.init)
         guard parts.count == 2, parts[0] == model.moduleID else { return }
-        for _ in 0..<100 where model.document == nil {
+        for _ in 0..<400 where model.document == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // The document of the last launch's snapshot shows first, and may not have the action yet: wait for a read.
+        for _ in 0..<200 where model.screen?.actions.contains(where: { $0.id == parts[1] }) != true {
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard let action = model.screen?.actions.first(where: { $0.id == parts[1] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        // A form sealed to the device needs this iPhone's keys, which `-fakeConfirmKeys` makes once the tabs show.
+        if UserDefaults.standard.string(forKey: "fakeConfirmKeys") == "YES" { try? await Task.sleep(for: .seconds(2)) }
         model.chooseDocument(action)
     }
     #endif

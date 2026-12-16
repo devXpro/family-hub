@@ -304,6 +304,16 @@ final class PushCenter {
         model.openModule(module)
     }
 
+    /// A notification arrived while the app is in front: true when it shows no banner, because it is a confirmation
+    /// already on screen (a form's sheet or the confirmation sheet), or one a form's sheet waits for and opens itself
+    /// (`ConfirmCenter.arrivedInFront`). Only its sealed payload is trusted, as for a tap.
+    func hidesBanner(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
+              let ref = opened.confirm
+        else { return false }
+        return confirms.arrivedInFront(ref)
+    }
+
     /// «Открыть» of the question: the link opens.
     func open(_ link: PendingLink) {
         if linking == link { linking = nil }

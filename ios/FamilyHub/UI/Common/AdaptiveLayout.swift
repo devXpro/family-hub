@@ -81,6 +81,11 @@ extension View {
     /// showing, which shrinks the list) the list scrolls the least it takes to bring that field's row on screen. The
     /// fields are the list's `ForEach` rows, identified by the same keys `focus` holds.
     func scrollsFocusIntoView(_ focus: FocusState<String?>.Binding) -> some View {
+        modifier(ScrollsFocusIntoView(focus: Binding(get: { focus.wrappedValue }, set: { focus.wrappedValue = $0 })))
+    }
+
+    /// `scrollsFocusIntoView` for a form that keeps the focused field's key itself (fields backed by UIKit).
+    func scrollsFocusIntoView(_ focus: Binding<String?>) -> some View {
         modifier(ScrollsFocusIntoView(focus: focus))
     }
 
@@ -135,7 +140,7 @@ extension Color {
 }
 
 private struct ScrollsFocusIntoView: ViewModifier {
-    var focus: FocusState<String?>.Binding
+    var focus: Binding<String?>
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in

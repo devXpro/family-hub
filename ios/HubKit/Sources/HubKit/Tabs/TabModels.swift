@@ -508,8 +508,8 @@ public struct TabActionRequest: Sendable, Hashable, Codable {
 public struct TabActionResult: Sendable, Hashable, Codable {
     public var document: TabDocument?
     public var toast: String?
-    /// The id of the `confirm` outbox item this action just wrote for this person: the app opens that confirmation at
-    /// once (in the form's sheet after a form). Nil from an older hub.
+    /// The hub's id of the confirmation this action or form just asked for (`confirm`): the app opens it in place
+    /// instead of showing the toast. Nil: none (and from a hub that predates it).
     public var confirm: String?
 
     public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil) {

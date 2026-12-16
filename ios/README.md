@@ -122,20 +122,59 @@ form again. DEBUG: `-fakeTabForm school:portal_login` opens that document action
 "Add a note" and "Portal login" forms are the samples; `-fakeSavedLogins YES` makes the second one "Save a login"
 (a password sealed to the device; a saved login's "Log in" asks a confirmation that opens it), `DeviceFormUITests`.
 
-**Scan and pins.** A form's `text` field with `scan: qr` has a camera button in its box (`FieldScanButton`,
+**Scan and pins.** A form's `text` field with `scan: qr` among other fields has a camera button in its row (`FieldScanButton`,
 `UI/Services/FieldScan.swift`): VisionKit's QR scanner in a sheet, whose first code goes into the field unchanged. The
 button shows only where VisionKit can scan and the camera is not restricted (never on the simulator); a denied camera
 is explained in the sheet with «Open Settings». A field with `pins: receiver` carries a receiver's code (its key's
 fingerprint): once the form is taken, the app keeps the code it sent (see [Confirmations](#confirmations), "Pairing").
 DEBUG: `-fakePairing YES` makes the school diary's second header button "Pair a Mac" (a code field with both), whose
 waiting Mac's code is `FakeHub.pairingCode`; `-fakeScan <text>` shows the camera button everywhere and fills the field
-with the text, as a scan would (`PairingUITests`).
+with the text, as a scan would (`PairingUITests`); a form with only that field has the scan layout (below).
 
-**Keyboard-safe sheets.** The setup sheet and a module's form sheet put their submit button under the list, not over
-it (`keyboardSafeBottomBar`: with the keyboard up, a bottom inset left a short list running under the button and
-a long one with its focused field out of sight), and scroll the focused field into view when focus moves and when
-the keyboard changes size (`scrollsFocusIntoView`). `KeyboardSafeFormUITests` checks it on FakeHub with
-`-fakeLongForms YES` (six more text fields on the school module's setup and "Portal login" form).
+**Form sheets (the UX polish, DESIGN.md §8.9).** A module's form and the setup sheet share one anatomy: ✕
+(`Button(role: .close)`) and ✓ (`Button(role: .confirm)`, the module's submit word as its VoiceOver label; while it
+can't be pressed it is drawn by hand in the accent at 32 % with the glyph at 45 %, `SheetConfirmItem`, as SwiftUI
+greys a disabled toolbar button; a spinner while sending, the list disabled, no swipe away). The description is the
+first card's header (two lines). Fields are stacked inside their cards with no box of their own (`FieldRow`: the
+label 15 pt secondary, 2 pt, the input 17 pt; under it the problem and the module's `help` line, which is also the
+VoiceOver hint); a date-time and a choice of more than three are Settings rows, a choice of up to three a segmented
+control under its label. The input is a `UITextField` (`FormTextInput`) with a keyboard memory per field
+(`textInputContextIdentifier` `form.<module>.<form>.<key>`, `setup.<module>.<key>`), the eye that keeps focus, and a
+return key that moves on in the form's order. Prompts: «Обязательно», «Необязательно», «example.com» for an address.
+Fields sealed to this iPhone have a card of their own whose footer says where they stay (`L.Forms.sealedFooter`).
+A refusal at a field focuses it (or scrolls to it), plays the error haptic and is announced. ✕ with changes asks
+«Отменить изменения?»; an edit form (opened for a row, with the module's prefill) keeps ✓ off until something changed.
+The seam of the sealed prefill (wave 2) is `ModuleFormModel.fillDeviceSealed`; `wipeDeviceSealed` runs on every
+dismissal, and `restoringSealed` brings prefilled values back only after a module's refusal (422, never on a re-read).
+The lists scroll the focused field into view (`scrollsFocusIntoView`) and dismiss the keyboard interactively.
+`KeyboardSafeFormUITests`, `FormSheetUITests` and `FormPolishAppTests` check them; `-fakeSavedLogins vault` stages a
+vault's "Add a login".
+
+**The scan layout.** A form whose only field is a required `text` field with `scan: qr` (`ModuleForm.scanLayoutField`)
+opens at 560 pt on a live viewfinder (`QRScannerView`, 300 pt, corner brackets) with no keyboard, under it «Наведите
+камеру на QR-код», the form's description and «Ввести код вручную». A recognised code is sent at once. For a
+receiver's code (`pins: receiver`) a QR that is not 16 base32 characters is ignored with a 1.5 s hint, and the code
+typed by hand is grouped in fours, takes only A–Z and 2–7, has a paste button and is sent at its 16th character. A
+refusal shows the module's sentence over the camera for 2 s. No camera to use (the simulator without `-fakeScan`,
+a denied camera) or VoiceOver on: the sheet opens on the code entry.
+
+**Confirmations opened by an answer** (`TabActionResult.confirm`, the hub's `ntf_…` id; SR1's phone rules R1–R9).
+The phone opens a named confirmation only for the module that answered (passed as `PushConfirmRef.module`), this
+account and person, open with this device's capability, and fresh: not among the module's pending ids read before the
+tap or the submit, and written at most 60 s before it (`ConfirmCenter.passesAnswerRules`). Over the tab, after a
+row's or the document's action, it opens as the standard sheet (never while another is being decided); otherwise the
+toast and the banner say it. In a form's sheet only a pairing form keeps its sheet, and only for a `trust` item with
+no bundle whose key's code is the code this sheet sent (`ConfirmCenter.inPlace`); anything else closes the form's
+sheet first (wiping its sealed values), then the tab's rules apply. Without a named id (an older hub), or with one
+that is not open yet, a pairing form waits up to 10 s for this sheet's own pairing in the pending list, takes nothing
+else and hides no banner, then closes with the toast. The compact look (`ConfirmInPlaceView`) shows the hub's label
+of the module, «Подключить «<name>»?» with the module's title under it, «Совпадает с отсканированным кодом»,
+`pairReceives` and the module's lines; Face ID starts by itself only when every condition of R8 holds
+(`ConfirmSheetModel.startsFaceID`: a pure pairing, this sheet's code from this sheet's camera, at most 10 s since the
+scan with the app in front all along, a new or same-key receiver, no warning, VoiceOver and Switch Control off, once
+per sheet). Paired: «<name> подключён», and the sheet closes after 1.5 s («Готово» with VoiceOver on). Only the id
+shown in place or in the sheet loses its push banner (`PushCenter.hidesBanner`). DEBUG: `-fakePairing noconfirm`
+(answers without the id), `-fakeNoAutoFaceID YES` (screenshots).
 
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
@@ -570,8 +609,8 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   off, the hub sends no push for them, and they still wait in the banner.
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
   fields bound in, to this iPhone's own key agreement key (never to a key it was sent) and signs it with the bundle key
-  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such a field has a small lock
-  beside its label (VoiceOver: "Sealed to this iPhone"), and no text under it. The first time a form shows one, the field is remembered
+  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such fields have a card of
+  their own, whose footer says the data stays on this iPhone (no lock beside a label). The first time a form shows one, the field is remembered
   per hub, module and form (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of
   that form where the field is gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and
   nothing is sent.

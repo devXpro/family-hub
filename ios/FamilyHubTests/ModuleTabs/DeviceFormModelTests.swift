@@ -79,8 +79,8 @@ struct DeviceFormModelTests {
         let form = try await open(s)
         #expect(form.form?.device?.agree == [record.agreeKID])
         #expect(form.deviceGate == .ready && form.isDrawable)
-        #expect(form.fields.map(\.sealsToDevice) == [false, false, true])
-        #expect(form.fields.map(\.autocomplete) == ["url", "username", "current-password"], "AutoFill as for A1b")
+        #expect(form.fields.map(\.sealsToDevice) == [false, false, true, false])
+        #expect(form.fields.map(\.autocomplete) == ["url", "username", "current-password", nil], "AutoFill as for A1b")
         #expect(!form.canSubmit, "the required fields are empty")
         fill(form)
         #expect(form.canSubmit)
@@ -90,7 +90,8 @@ struct DeviceFormModelTests {
         #expect(s.app.model.toast?.text == "Login saved")
         #expect(form.values["password"] == "", "the plaintext left the field")
         let posted = try #require(await s.hub.receivedForms().last)
-        #expect(posted.request.values == ["site": "https://login.example.com", "login": "alice@example.com"],
+        #expect(posted.request.values == ["site": "https://login.example.com", "login": "alice@example.com",
+                                          "alias": ""],
                 "the password never in values")
         let bundle = try #require(posted.request.bundle)
         #expect(bundle.hasPrefix(DeviceBundle.prefix) && DeviceBundle.kid(of: bundle) == record.agreeKID)
@@ -102,7 +103,10 @@ struct DeviceFormModelTests {
         let row = try #require(s.tab.screen?.row(section: "logins", row: "k1"))
         #expect(row.title == "login.example.com" && row.subtitle == "alice@example.com")
         s.tab.choose(try #require(row.actions.first { $0.id == "log_in" }), on: row)
-        #expect(await eventually { s.app.model.toast?.text == "Approve it on your iPhone" })
+        // The answer names the confirmation: its sheet opens over the tab, with no toast.
+        #expect(await eventually { s.app.center.sheet != nil })
+        #expect(s.app.model.toast?.text != "Approve it on your iPhone")
+        s.app.center.close()
         await s.app.center.refreshPending(s.active)
         let pending = try #require(s.app.center.pending.first)
         #expect(pending.title == "Log in to login.example.com?")
@@ -129,7 +133,10 @@ struct DeviceFormModelTests {
         #expect(posted.request.values["site"] == "https://login.example.com")
         let row = try #require(s.tab.screen?.row(section: "logins", row: "k1"))
         s.tab.choose(try #require(row.actions.first { $0.id == "log_in" }), on: row)
-        #expect(await eventually { s.app.model.toast?.text == "Approve it on your iPhone" })
+        // The answer names the confirmation: its sheet opens over the tab, with no toast.
+        #expect(await eventually { s.app.center.sheet != nil })
+        #expect(s.app.model.toast?.text != "Approve it on your iPhone")
+        s.app.center.close()
         await s.app.center.refreshPending(s.active)
         let pending = try #require(s.app.center.pending.first)
         await s.app.center.open(pending, on: s.active, device: s.app.center.entry(for: s.active)?.deviceID)

@@ -60,12 +60,62 @@ final class ModuleFormModel: Identifiable {
     private(set) var loadError: (any Error)?
     /// What is in the fields, by key: a datetime as RFC 3339 (the module's prefill, or what was picked).
     var values: [String: String] = [:]
+    /// What the fields held when the form was first read (the module's prefill): what "changed" is measured against.
+    private(set) var initialValues: [String: String] = [:]
     /// Sealed fields too long to seal, after a submit.
     private(set) var tooLong: Set<String> = []
-    private(set) var problem: Problem?
+    private(set) var problem: Problem? {
+        didSet { if problem != nil { problemCount += 1 } }
+    }
+    /// Grows with each problem shown: the sheet focuses its field, plays the error haptic and says it to VoiceOver.
+    private(set) var problemCount = 0
     private(set) var saving = false
     /// An error of the hub's, for `errorAlert`.
     var error: (any Error)?
+
+    /// What the sheet shows after the module took the form.
+    enum Stage: Equatable {
+        /// The fields.
+        case fields
+        /// The confirmation the module asked for (`confirmation`), in the sheet.
+        case confirming
+        /// A pairing form's wait for the module's confirmation.
+        case waiting
+    }
+
+    private(set) var stage: Stage = .fields
+    /// The confirmation shown in the sheet (`Stage.confirming`).
+    private(set) var confirmation: ConfirmSheetModel?
+    /// The module's answer, once it took the form: the tab takes its document when the sheet closes.
+    private(set) var answer: TabActionResult?
+    /// The wait ended with no confirmation: the sheet closes with the toast.
+    private(set) var waitedOut = false
+    /// The fields sealed to the device that `fillDeviceSealed` filled (the sealed prefill, wave 2): only these come
+    /// back after a refusal; anything the person typed into such a field is gone once sent.
+    private(set) var prefilledSealed: Set<String> = []
+    /// What waited for this module when the form was sent, and when (R4): a confirmation the answer names, or the
+    /// wait finds, must be newer. The tab opens a named one with it when the sheet closes (R7).
+    private(set) var answerContext: ConfirmCenter.AnswerContext?
+    /// The receiver's code this sheet sent (`pins: receiver`), normalised: the only key it shows in place (R5).
+    private(set) var sentCode = ""
+    /// How a scan-layout form is being filled.
+    var scanMode: ScanMode = .camera
+    /// The code went in by this sheet's camera (the confirmation says it matches the scanned code, and only then may
+    /// Face ID start by itself).
+    private(set) var scanned = false
+    /// When the camera read it.
+    private(set) var scannedAt: Date?
+    /// The app left the front since the scan: no Face ID by itself.
+    private(set) var sceneLeftSinceScan = false
+    /// Face ID started by itself once in this sheet (or was cancelled): never again.
+    private(set) var autoFaceIDUsed = false
+    /// Confirmations the wait read and may not take (another device's, another kind): not read again.
+    @ObservationIgnored private var refused: Set<String> = []
+    @ObservationIgnored private var waitTask: Task<Void, Never>?
+    /// The wait's rhythm (tests make it instant).
+    @ObservationIgnored var waitPoll: Duration = .seconds(2)
+    @ObservationIgnored var waitLimit: Duration = .seconds(10)
+    @ObservationIgnored var waitSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     init(moduleID: String, formID: String, opener: TabActionRequest, actionTitle: String, hub: ActiveHub,
          confirms: ConfirmCenter?, language: String = AppLanguage.tag) {
@@ -164,6 +214,9 @@ final class ModuleFormModel: Identifiable {
 
     var notice: String? { form?.notice }
 
+    /// The module's help line of a field in the app's language; nil without one.
+    func help(_ field: FormField) -> String? { Self.text(field.help, language).nilIfEmpty }
+
     /// The label of a field in the app's language, else its key.
     func label(_ field: FormField) -> String {
         let text = Self.text(field.label, language)
@@ -175,8 +228,22 @@ final class ModuleFormModel: Identifiable {
 
     var canSubmit: Bool {
         form != nil && weakened == nil && !pinsDropped && isDrawable && (deviceGate == nil || deviceGate == .ready)
-            && isComplete && !saving
+            && isComplete && !saving && (!isEdit || isDirty)
     }
+
+    /// Something differs from what the form brought (the person typed, picked or cleared it): closing asks first.
+    var isDirty: Bool {
+        guard form != nil else { return false }
+        return Self.differs(values, initialValues)
+    }
+
+    /// The values differ, an absent key counting as "".
+    static func differs(_ a: [String: String], _ b: [String: String]) -> Bool {
+        Set(a.keys).union(b.keys).contains { (a[$0] ?? "") != (b[$0] ?? "") }
+    }
+
+    /// An edit form: opened for a row, with the module's prefill of it. Its ✓ waits until something changed.
+    var isEdit: Bool { !opener.row.isEmpty && initialValues.values.contains { !$0.isEmpty } }
 
     /// A manifest text in the app's language (`pt-BR`, else `pt`, else English, else any).
     static func text(_ text: LocalizedText?, _ language: String) -> String {
@@ -221,6 +288,7 @@ final class ModuleFormModel: Identifiable {
                     default: break
                     }
                 }
+                initialValues = values
             }
             form = fresh
             loadError = nil
@@ -286,6 +354,12 @@ final class ModuleFormModel: Identifiable {
         problem = nil
         saving = true
         defer { saving = false }
+        if let confirms {
+            // What already waits for this module, so that only a newer confirmation is opened for this answer (read
+            // afresh for a pairing form, whose sheet may wait for one).
+            if form.pinsField != nil { await confirms.refreshPending(hub) }
+            answerContext = confirms.answerContext(module: moduleID)
+        }
         // An address typed without a scheme gets `https://` before anything is sealed or bound, so what this iPhone
         // binds and what the module stores are the same text; the field shows what is sent.
         var typed = values
@@ -331,6 +405,7 @@ final class ModuleFormModel: Identifiable {
                 // A receiver's code this iPhone sent: kept, so the module's pairing confirmation is checked against
                 // it (docs/CONTRACT.md "Pairing a receiver").
                 if let pins = form.pinsField, let value = typed[pins.key], let confirms {
+                    sentCode = ReceiverCode.normalized(value)
                     await confirms.keepReceiverCode(value, module: moduleID, on: hub)
                 }
                 return .done(result)
@@ -339,6 +414,7 @@ final class ModuleFormModel: Identifiable {
             } catch let refused as HubError where refused.code == .deviceRequired || refused.status == 400 {
                 // The hub's own sentence: what it would not take (e.g. a key of an iPhone it no longer lists). The
                 // form is read again, as the keys the hub takes may have changed.
+                // Nothing sealed comes back here: the form is read again, and a re-read may change what it binds.
                 problem = Problem(text: refused.message.isEmpty ? String(localized: L.Services.errorGeneric)
                                                                 : refused.message)
                 await load()
@@ -370,6 +446,7 @@ final class ModuleFormModel: Identifiable {
                     }
                 }
                 let field = refusal.refusalField.flatMap { name in fields.contains { $0.key == name } ? name : nil }
+                values = Self.restoringSealed(values, from: typed, keys: prefilledSealed)
                 problem = Problem(field: field, text: refusal.refusal ?? String(localized: L.Services.errorGeneric))
                 return .stays
             } catch let error as HubError where error.status == 403 || error.status == 404 {
@@ -380,6 +457,252 @@ final class ModuleFormModel: Identifiable {
             }
         }
     }
+}
+
+// MARK: - Fields sealed to the device
+
+extension ModuleFormModel {
+    /// The one seam that fills fields sealed to the device (SPEC §1.9, the sealed prefill, wave 2). Today nothing calls
+    /// it with values, and those fields start empty. Only fields of this form sealed to the device take a value; what
+    /// they get counts as the form's own prefill (an edit form's ✓ still waits for a change).
+    func fillDeviceSealed(_ filled: [String: String]) {
+        for field in fields where field.sealsToDevice {
+            guard let value = filled[field.key] else { continue }
+            values[field.key] = value
+            initialValues[field.key] = value
+            prefilledSealed.insert(field.key)
+        }
+    }
+
+    /// Every dismissal of the sheet: the values of fields sealed to the device leave memory.
+    func wipeDeviceSealed() {
+        values = Self.wipingSealed(values, fields: fields)
+        prefilledSealed = []
+    }
+
+    /// `values` with every field sealed to the device emptied.
+    static func wipingSealed(_ values: [String: String], fields: [FormField]) -> [String: String] {
+        var out = values
+        for field in fields where field.sealsToDevice && out[field.key] != nil { out[field.key] = "" }
+        return out
+    }
+
+    /// After a module's refusal: the prefilled fields sealed to the device (`keys`) get back what was sent, so the
+    /// person fixes the field the module named and sends again; any other sealed field stays empty.
+    static func restoringSealed(_ values: [String: String], from sent: [String: String], keys: Set<String>)
+        -> [String: String] {
+        var out = values
+        for key in keys { if let value = sent[key] { out[key] = value } }
+        return out
+    }
+}
+
+// MARK: - The scan layout
+
+extension ModuleFormModel {
+    /// How a scan-layout form is filled: by the camera, or by typing the code.
+    enum ScanMode: Equatable {
+        case camera, code
+    }
+
+    /// The form's only field, when the form has the scan layout (`ModuleForm.scanLayoutField`) and nothing stops it
+    /// from being drawn; nil for any other form.
+    var scanField: FormField? {
+        guard weakened == nil, !pinsDropped, isDrawable, deviceGate == nil || deviceGate == .ready else { return nil }
+        return form?.scanLayoutField
+    }
+
+    /// The camera resumes after a refusal: its sentence has been shown.
+    func clearProblem() { problem = nil }
+
+    /// Where a scan-layout form opens: on the camera, unless there is none to use (no camera that scans, or it is not
+    /// allowed) or VoiceOver is on, which types the code instead.
+    static func startMode(cameraUsable: Bool, voiceOver: Bool) -> ScanMode {
+        cameraUsable && !voiceOver ? .camera : .code
+    }
+
+    /// The characters of a receiver's code: RFC 4648 base32, upper case.
+    static let codeAlphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+    /// A receiver's code has this many characters (its fingerprint without spaces).
+    static let codeLength = 16
+
+    /// What the camera read is a receiver's code: 16 characters of base32 once spaces and dashes are dropped.
+    static func isReceiverCode(_ text: String) -> Bool {
+        let code = ReceiverCode.normalized(text)
+        return code.count == codeLength && code.allSatisfy(codeAlphabet.contains)
+    }
+
+    /// A code being typed, as the field shows it: only A–Z and 2–7 (small letters made capital), at most 16, in groups
+    /// of four.
+    static func typedCode(_ text: String) -> String {
+        let kept = text.uppercased().filter(codeAlphabet.contains).prefix(codeLength)
+        return ReceiverCode.grouped(String(kept))
+    }
+
+    /// How many characters of a code are typed.
+    static func codeCount(_ text: String) -> Int { ReceiverCode.normalized(text).count }
+}
+
+// MARK: - After the answer
+
+extension ModuleFormModel {
+    /// What the sheet does with the module's answer (docs/CONTRACT.md "Confirmations opened by an answer").
+    enum Route: Equatable {
+        /// A pairing form's answer names a confirmation: shown in the sheet when it is this sheet's pairing (R5).
+        case confirm(String)
+        /// A pairing form answered without one: the sheet waits a few seconds for this sheet's pairing (R6).
+        case wait
+        /// Anything else: the sheet closes (its sealed values wiped), the toast shows, and a confirmation the answer
+        /// names opens over the tab when it passes R1–R4 (R7).
+        case close
+    }
+
+    /// The answer's route. Only a pairing form (one with a `pins: receiver` field) ever keeps its sheet, and only
+    /// where this iPhone can confirm.
+    static func route(_ result: TabActionResult, pairing: Bool, confirms: Bool) -> Route {
+        guard confirms, pairing else { return .close }
+        if let id = result.confirm { return .confirm(id) }
+        return .wait
+    }
+
+    /// The module took the form: true when the sheet stays, as this sheet's pairing (or the wait for it).
+    func take(_ result: TabActionResult) async -> Bool {
+        answer = result
+        let pairing = form?.pinsField != nil && !sentCode.isEmpty
+        switch Self.route(result, pairing: pairing, confirms: confirms != nil && hub.document?.confirm == true) {
+        case .confirm(let id):
+            guard let confirms, let context = answerContext else { return false }
+            switch await confirms.inPlace(id, context: context, sentCode: sentCode, on: hub) {
+            case .inPlace(let sheet):
+                show(sheet)
+                return true
+            case .standard:
+                // Not this sheet's pairing: the sheet closes first, then the standard sheet over the tab.
+                return false
+            case .none:
+                // Not open yet (a 404): the wait for this sheet's pairing, then the toast.
+                refused.insert(id)
+                startWaiting()
+                return true
+            }
+        case .wait:
+            startWaiting()
+            return true
+        case .close:
+            return false
+        }
+    }
+
+    private func show(_ sheet: ConfirmSheetModel) {
+        stopWaiting()
+        confirmation = sheet
+        stage = .confirming
+        confirms?.showInPlace(sheet.ref.id)
+    }
+
+    /// Waits up to `waitLimit` for this sheet's pairing (R6): the module's pending list is read every `waitPoll`, and
+    /// only a confirmation that passes R1, R4 and R5 is taken; any other is left alone, its banner too. Without one,
+    /// `waitedOut` closes the sheet with the toast.
+    func startWaiting() {
+        guard let confirms, let context = answerContext else { return }
+        stage = .waiting
+        let module = moduleID
+        waitTask?.cancel()
+        waitTask = Task { [weak self, hub, waitPoll, waitLimit, waitSleep] in
+            var waited = Duration.zero
+            while waited < waitLimit {
+                await waitSleep(waitPoll)
+                waited += waitPoll
+                guard !Task.isCancelled, let self, self.stage == .waiting else { return }
+                await confirms.refreshPending(hub)
+                let fresh = confirms.pending.filter { pending in
+                    pending.module == module && !context.prior.contains(pending.id) && !self.refused.contains(pending.id)
+                        && (pending.createdDate ?? .distantPast) >= context.at.addingTimeInterval(-ConfirmCenter.answerSkew)
+                }
+                for pending in fresh {
+                    switch await confirms.inPlace(pending.id, context: context, sentCode: self.sentCode, on: hub) {
+                    case .inPlace(let sheet):
+                        guard self.stage == .waiting else { return }
+                        self.show(sheet)
+                        return
+                    default:
+                        self.refused.insert(pending.id)
+                    }
+                }
+            }
+            guard !Task.isCancelled, let self, self.stage == .waiting else { return }
+            self.stopWaiting()
+            self.waitedOut = true
+        }
+    }
+
+    /// Stops waiting (a confirmation arrived, or the sheet closed).
+    func stopWaiting() {
+        waitTask?.cancel()
+        waitTask = nil
+    }
+
+    /// The sheet closes (✕, a swipe down, the module's answer): the values of fields sealed to the device are wiped,
+    /// the wait stops, an open confirmation is left undecided (the banner offers it again), and its pushes show again.
+    func closed() {
+        wipeDeviceSealed()
+        stopWaiting()
+        if let confirmation {
+            confirmation.dismissed()
+            confirms?.endInPlace(confirmation.ref.id)
+        }
+    }
+
+    /// The module's answer as the tab takes it when the sheet closes: its document, the toast only when nothing was
+    /// shown in its place, and the confirmation it names only when the sheet did not show it (the tab then applies
+    /// R1–R4 to it, `ModuleTabModel.apply`).
+    func closingAnswer(toast: Bool) -> TabActionResult? {
+        guard var answer else { return nil }
+        if stage != .fields { answer.confirm = nil }
+        if !toast { answer.toast = nil }
+        return answer
+    }
+
+    // MARK: Face ID by itself (R8)
+
+    /// The camera of this sheet read the code (`scanned`), now.
+    func markScanned(at date: Date = Date()) {
+        scanned = true
+        scannedAt = date
+        sceneLeftSinceScan = false
+    }
+
+    /// The code was typed or pasted: no longer the camera's.
+    func markTyped() {
+        scanned = false
+        scannedAt = nil
+    }
+
+    /// The app left the front.
+    func sceneLeft() { sceneLeftSinceScan = true }
+
+    /// The confirmation in the sheet is this sheet's pairing (R5) with no warning: the compact look.
+    var showsCompactPairing: Bool {
+        guard let confirmation, let request = confirmation.request else { return false }
+        return ConfirmCenter.isThisSheetsPairing(request, sentCode: sentCode) && confirmation.trustWarning == nil
+    }
+
+    /// Whether Face ID starts by itself now: every condition of R8, once per sheet.
+    func startsFaceID(now: Date = Date(), sceneActive: Bool, voiceOver: Bool, switchControl: Bool) -> Bool {
+        guard stage == .confirming, let confirmation, let request = confirmation.request else { return false }
+        return ConfirmSheetModel.startsFaceID(ConfirmSheetModel.AutoStart(
+            ready: confirmation.phase == .ready && confirmation.canApprove && confirmation.isApprovable,
+            purePairing: request.trust != nil && request.item.bundle == nil,
+            keyCode: request.trust.flatMap { ReceiverCode.of(identity: $0.identity) },
+            sentCode: sentCode, scanned: scanned,
+            sinceScan: scannedAt.map { now.timeIntervalSince($0) },
+            sceneStayedActive: sceneActive && !sceneLeftSinceScan,
+            status: confirmation.status, warned: confirmation.trustWarning != nil,
+            voiceOver: voiceOver, switchControl: switchControl, used: autoFaceIDUsed))
+    }
+
+    /// Face ID started by itself: never again in this sheet, whatever the person answers.
+    func autoFaceIDStarted() { autoFaceIDUsed = true }
 }
 
 /// The module's codes of a refused form the app acts on.

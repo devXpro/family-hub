@@ -464,5 +464,32 @@ extension L {
                   table: "Confirm",
                   comment: "Explanation under «Forget …?».")
         }
+
+        // MARK: In a form's sheet
+
+        static var pairApprove: LocalizedStringResource {
+            .init("confirm.pair.approve", defaultValue: "Connect", table: "Confirm",
+                  comment: "The main button of a pairing's confirmation, with a Face ID symbol: connects the computer or program the person just scanned to this iPhone (one Face ID). Short.")
+        }
+
+        static func pairQuestion(_ name: String) -> LocalizedStringResource {
+            .init("confirm.pair.question", defaultValue: "Connect “\(name)”?", table: "Confirm",
+                  comment: "The question of a pairing's confirmation in the sheet that scanned its code, in large type over the service's own title: connect this computer or program to this iPhone? Placeholder: its name, e.g. \"macbook-pro\".")
+        }
+
+        static var pairMatchScanned: LocalizedStringResource {
+            .init("confirm.pair.match.scanned", defaultValue: "Matches the scanned code", table: "Confirm",
+                  comment: "On a pairing's confirmation, with a small check mark: the device's key is exactly the QR code the person scanned on this iPhone a moment ago. Short.")
+        }
+
+        static func connected(_ name: String) -> LocalizedStringResource {
+            .init("confirm.done.connected", defaultValue: "\(name) is connected", table: "Confirm",
+                  comment: "After a pairing was approved, under a large check mark, before the sheet closes by itself: the computer is connected now. Placeholder: its name, e.g. \"macbook-pro\". No full stop.")
+        }
+
+        static var done: LocalizedStringResource {
+            .init("confirm.done.button", defaultValue: "Done", table: "Confirm",
+                  comment: "Button under a finished pairing when VoiceOver is on (otherwise the sheet closes by itself). Short.")
+        }
     }
 }
