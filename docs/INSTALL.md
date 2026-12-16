@@ -694,7 +694,7 @@ genuine app.
 
 ```sh
 git -C src fetch --tags
-git -C src tag -l 'v*' --sort=-v:refname | head -n 3   # the newest releases; their notes are on GitHub
+git -C src tag -l 'v*' --sort=-v:refname | grep -v -- - | head -n 3   # the newest releases (no -rc); notes on GitHub
 git -C src checkout vX.Y.Z                            # the release to run
 docker compose up -d --build
 ```
@@ -716,9 +716,10 @@ docker compose up -d --build     # the new deployer puts its own rules in their 
 
 The deployer of those releases drops DNS from Docker's default bridge, where the stack's images build, to a private
 resolver. On a host whose resolver is systemd-resolved with a private upstream (most cloud images outside Azure, a VM,
-a server at home that asks its router) a plain `docker compose up -d --build` hangs at its first download (`go mod
-download`); stop it with Ctrl-C and run the lines above. They let only the build's DNS through, and only until the new
-deployer starts; elsewhere they change nothing. The one-command installer of v1.15.0 and earlier only added the
+a server at home that asks its router) a plain `docker compose up -d --build` stalls at its first downloads (`go mod
+download`) or fails after a few minutes, for example with `npm error Exit handler never called!` from the web build.
+Nothing is broken then: the old stack keeps running, so run the lines above. They let only the build's DNS through,
+and only until the new deployer starts; elsewhere they change nothing. The one-command installer of v1.15.0 and earlier only added the
 official modules to the allowlist: run the one-liner again after the upgrade and it installs them (it asks first,
 unless a run of it was told yes already).
 

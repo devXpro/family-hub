@@ -114,8 +114,8 @@ v0.10.1.
 ### Upgrade notes
 
 - **From v1.15.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
-  --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would hang the build on the
-  hosts above. The modules stop meanwhile, and the new deployer starts them again.
+  --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would stall or fail the
+  build on the hosts above. The modules stop meanwhile, and the new deployer starts them again.
 
 ## [1.15.0] - 2026-12-16
 
