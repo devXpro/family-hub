@@ -174,8 +174,12 @@ describe('the form sheet', () => {
     expect(when).toHaveAttribute('type', 'datetime-local')
     expect(when).toHaveAttribute('autocomplete', 'off')
     expect(when).toHaveValue('2026-12-12T09:00') // the prefill, in the person's own time zone (Warsaw here)
-    // Only the optional ones carry the badge.
-    expect(screen.getAllByText('optional')).toHaveLength(3)
+    // Required and optional are said in the placeholder, with no pill: a url field shows what one looks like.
+    expect(site).toHaveAttribute('placeholder', 'example.com')
+    expect(password).toHaveAttribute('placeholder', 'Required')
+    expect(field('Login')).toHaveAttribute('placeholder', 'Optional')
+    expect(field('PIN')).toHaveAttribute('placeholder', 'Optional')
+    expect(screen.queryByText('optional')).toBeNull()
   })
 
   it('the submit button says what the form says, else "Save"; it waits for the required fields', async () => {
@@ -522,8 +526,9 @@ describe('the newer field types', () => {
     expect(title).toHaveValue('Trip')
     // Side by side: the same row of the layout holds both.
     expect(tile.closest('.flex.items-center')).toBe(title.closest('.flex.items-center'))
-    // The title field's own label is hidden visually, not removed.
-    expect(title.closest('div.flex.flex-col')?.querySelector('.sr-only')).not.toBeNull()
+    // The title field has no label of its own beside the tile: its name is the input's, and its placeholder.
+    expect(title).toHaveAccessibleName('Title')
+    expect(title).toHaveAttribute('placeholder', 'Title')
     const notes = field('Text')
     expect(notes.tagName).toBe('TEXTAREA')
     expect(notes).toHaveValue('Line one\nLine two')

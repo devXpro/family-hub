@@ -84,7 +84,8 @@ describe('the page of a row', () => {
     expect(calls(fetch)).toEqual(['GET /api/account/modules/chores/tab/page?lang=en&section=today&row=homework'])
     expect(screen.getByText('👧')).toBeInTheDocument()
     expect(screen.getByText('call').className).toContain('bg-accent-tint')
-    expect(screen.getByText('today, 21:15', { selector: 'span' })).toBeInTheDocument()
+    expect(screen.getByText('call').className).toContain('rounded-full')
+    expect(screen.getByText('today, 21:15', { selector: 'p' })).toBeInTheDocument()
     const headers = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headers).toEqual(['Text', 'Who', 'When'])
     // The text keeps its line break and is plain text.
@@ -98,15 +99,22 @@ describe('the page of a row', () => {
     expect(screen.queryByText('never shown')).toBeNull()
   })
 
-  it('has "Edit" at the top right, the first action filled, the others tinted, a destructive one as red text', async () => {
+  it('has "Edit" at the top right, the first action tinted, the others neutral, a destructive one as its own red card row', async () => {
     screenAt(() => json(PAGE))
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
     const done = screen.getByRole('button', { name: 'Done' })
-    expect(done.className).toContain('bg-accent-fill')
-    expect(screen.getByRole('button', { name: 'Snooze' }).className).not.toContain('bg-accent-fill')
+    expect(done.className).toContain('text-accent-text')
+    expect(done.className).toContain('var(--accent)_22%')
+    const snooze = screen.getByRole('button', { name: 'Snooze' })
+    expect(snooze.className).not.toContain('text-accent-text')
+    expect(snooze.className).toContain('bg-surface-1')
+    // Both are 50 px, full width.
+    expect(done.className).toContain('h-[50px]')
+    expect(snooze.className).toContain('w-full')
     const del = screen.getByRole('button', { name: 'Delete reminder' })
     expect(del.className).toContain('text-danger-text')
-    expect(del.className).not.toContain('bg-')
+    expect(del.className).toContain('h-[52px]')
+    expect(del.parentElement?.className).toContain('bg-surface-1')
   })
 
   it('runs an action, reads the page again and shows the new state', async () => {
@@ -121,7 +129,7 @@ describe('the page of a row', () => {
     })
     await user.click(await screen.findByRole('button', { name: 'Snooze' }))
     expect(await screen.findAllByText('Snoozed')).not.toHaveLength(0)
-    expect(await screen.findByText('tomorrow', { selector: 'span' })).toBeInTheDocument()
+    expect(await screen.findByText('tomorrow', { selector: 'p' })).toBeInTheDocument()
     const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
     expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en')
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: 'today', row: 'homework', action: 'snooze' })

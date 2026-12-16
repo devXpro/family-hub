@@ -6,20 +6,24 @@ import type { TabPerson } from '@/lib/tabs'
 
 // People of a row, a page or a form (docs/CONTRACT.md "Tabs"): a circle in the person's colour with their initial,
 // chips of a circle and a name, and the stacked circles with a count for three and more. Every name is a React text
-// node, drawn as "Unnamed" when it has nothing visible (shownName); a person's colour comes from their id only
-// (lib/people.ts), so it is the same everywhere.
+// node, drawn as "Unnamed" when it has nothing visible (shownName); a person's colour is the hub's `color` (else it
+// comes from the id, lib/people.ts), so it is the same everywhere. The circle is the palette's `light` colour in light
+// mode and the muted `dark_solid` in dark mode, with a white initial.
+
+/** The fill of a pill on a card: #2C2C2E in dark mode, the grouped-list fill (tertiarySystemGroupedBackground) in light mode. */
+const PILL = 'bg-[#f2f2f7] dark:bg-[#2c2c2e]'
 
 /** PersonCircle is the person's colour circle with the white initial; `size` is its diameter in px. */
-export function PersonCircle({ person, size = 20, dimmed, ring, className }: { person: Pick<TabPerson, 'id' | 'name' | 'initial'>; size?: number; dimmed?: boolean; ring?: boolean; className?: string }) {
+export function PersonCircle({ person, size = 20, dimmed, ring, className }: { person: Pick<TabPerson, 'id' | 'name' | 'initial' | 'color'>; size?: number; dimmed?: boolean; ring?: boolean; className?: string }) {
   return (
     <span
       aria-hidden
       data-person-circle={person.id}
-      style={{ ...personColorVars(person.id), width: size, height: size, fontSize: Math.round(size * 0.55) }}
+      style={{ ...personColorVars(person), width: size, height: size, fontSize: Math.round(size * 0.55) }}
       className={cn(
-        'inline-grid shrink-0 place-items-center rounded-full bg-[var(--person-light)] leading-none font-bold text-white dark:bg-[var(--person-dark)]',
+        'inline-grid shrink-0 place-items-center rounded-full bg-[var(--person-light)] leading-none font-bold text-white dark:bg-[var(--person-dark-solid)]',
         dimmed && 'opacity-45',
-        ring && 'ring-2 ring-surface-1',
+        ring && 'ring-2 ring-[#f2f2f7] dark:ring-[#2c2c2e]',
         className,
       )}
     >
@@ -37,7 +41,7 @@ export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1.5" data-testid="people-chips">
         {list.map((p) => (
-          <span key={p.id} className="inline-flex items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label">
+          <span key={p.id} className={cn('inline-flex h-6 items-center gap-[5px] rounded-xl py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label', PILL)}>
             <PersonCircle person={p} />
             {shownName(p.name, t)}
           </span>
@@ -47,7 +51,7 @@ export function PeopleChips({ people }: { people: readonly TabPerson[] }) {
   }
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-[5px] rounded-xl bg-surface-2 py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label"
+      className={cn('inline-flex h-6 shrink-0 items-center gap-[5px] rounded-xl py-0.5 ps-0.5 pe-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-label', PILL)}
       data-testid="people-chips"
       title={list.map((p) => shownName(p.name, t)).join(', ')}
     >
@@ -82,7 +86,7 @@ export function PersonToggle({
   selected,
   onToggle,
 }: {
-  person: Pick<TabPerson, 'id' | 'name' | 'initial'>
+  person: Pick<TabPerson, 'id' | 'name' | 'initial' | 'color'>
   selected: boolean
   onToggle: () => void
 }) {

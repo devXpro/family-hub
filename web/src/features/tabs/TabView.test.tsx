@@ -18,12 +18,13 @@ beforeAll(async () => {
 function view(doc: TabDocument, pageTo?: TabViewProps['pageTo']) {
   const onOpenUrl = vi.fn()
   const onActions = vi.fn()
+  const onTap = vi.fn()
   const { container } = render(
     <MemoryRouter>
-      <TabView doc={doc} onOpenUrl={onOpenUrl} onActions={onActions} pageTo={pageTo} />
+      <TabView doc={doc} onOpenUrl={onOpenUrl} onActions={onActions} onTap={onTap} pageTo={pageTo} sectionTo={(s) => `/tab/x/section/${s}`} />
     </MemoryRouter>,
   )
-  return { container, onOpenUrl, onActions }
+  return { container, onOpenUrl, onActions, onTap }
 }
 
 describe('the document renderer', () => {
@@ -156,9 +157,11 @@ describe('the A3 row', () => {
       sections: [{ id: 's', rows: [{ id: 'r', emoji: '🔧', title: 'Check the reply', detail: '09:00', subtitle: 'Mon, 14 Dec', badge: { text: 'snoozed', tone: 'warning' }, people: [ALICE] }] }],
     })
     const row = screen.getByText('Check the reply').closest('.fh-row') as HTMLElement
-    expect(row.textContent).toBe('🔧Check the reply09:00· Mon, 14 Decsnoozed' + 'AAlice')
-    expect(within(row).getByText('09:00').className).toContain('font-semibold')
-    expect(within(row).getByText('snoozed').className).toContain('rounded-md')
+    expect(row.textContent).toBe('🔧Check the reply09:00 · Mon, 14 Decsnoozed' + 'AAlice')
+    // The detail is medium and tabular in the secondary colour; the badge is a full capsule.
+    expect(within(row).getByText('09:00').className).toContain('font-medium')
+    expect(within(row).getByText('09:00').className).toContain('tabular-nums')
+    expect(within(row).getByText('snoozed').className).toContain('rounded-full')
   })
 
   it('clamps a long title to two lines', () => {
@@ -175,11 +178,12 @@ describe('the A3 row', () => {
       ],
     })
     const rows = container.querySelectorAll<HTMLElement>('.fh-row')
-    expect(rows[0].className).toContain('--row-inset:56px')
-    expect(rows[1].className).toContain('--row-inset:56px')
-    expect(rows[1].querySelector('.w-7')).not.toBeNull()
-    expect(rows[2].className).toContain('--row-inset:16px')
-    expect(rows[2].querySelector('.w-7')).toBeNull()
+    // 20 px padding + the 42 px emoji tile + 12 px; a section with nothing leading starts at the padding.
+    expect(rows[0].className).toContain('--row-inset:74px')
+    expect(rows[1].className).toContain('--row-inset:74px')
+    expect(rows[1].querySelector('.w-\\[42px\\]')).not.toBeNull()
+    expect(rows[2].className).toContain('--row-inset:20px')
+    expect(rows[2].querySelector('.w-\\[42px\\]')).toBeNull()
   })
 
   it('draws one or two people as named chips with their colour, three and more as stacked circles and a count', () => {
@@ -247,6 +251,6 @@ describe('the A3 row', () => {
 
   it('the quiet "…" is there for a row with actions and no page', () => {
     view({ version: 1, sections: [{ id: 'sec', rows: [{ id: 'r', title: 'Milk', actions: [{ id: 'a', title: 'Done' }] }] }] })
-    expect(screen.getByRole('button', { name: 'Actions for Milk' }).className).toContain('text-label-3')
+    expect(screen.getByRole('button', { name: 'Actions for Milk' }).className).toContain('text-label-2')
   })
 })

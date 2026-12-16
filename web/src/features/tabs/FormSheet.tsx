@@ -1,6 +1,5 @@
 import {
   api,
-  Badge,
   Button,
   ErrorState,
   errorText,
@@ -14,11 +13,11 @@ import {
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, Info } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DeviceOnly, FieldInput, UpdateNeeded } from '@/components/ui/field-input'
+import { DeviceOnly, UpdateNeeded } from '@/components/ui/field-input'
 import { ModalSheet, SheetPrimary } from '@/components/ui/modal-sheet'
-import { ChoiceField, EmojiField, PeopleField, TextareaField } from '@/components/ui/form-fields'
+import { ChoiceField, EmojiField, FormCard, HeaderRow, PeopleField, TextareaField, TextRow } from '@/components/ui/form-fields'
 import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
 import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
@@ -107,6 +106,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   const [pending, setPending] = useState(false)
   const [problem, setProblem] = useState<Problem>()
   const [tooLong, setTooLong] = useState<string[]>([])
+  const formRef = useRef<HTMLFormElement>(null)
   const nameOf = (f: FormField) => label(f.label, lang) || f.key
 
   // Not for the web: a field of a newer contract, or one sealed to the person's iPhone. Nothing is drawn or sent.
@@ -116,6 +116,17 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
 
   const header = emojiTitleHeader(fields)
   const ready = fields.every((f) => !f.required || values[f.key]?.trim())
+
+  /** focusField moves the keyboard to a field (by its key) once its error is on screen; the error itself is announced (role="alert"). */
+  const focusField = (key: string | undefined) => {
+    if (!key) return
+    requestAnimationFrame(() => {
+      const row = Array.from(formRef.current?.querySelectorAll<HTMLElement>('[data-field]') ?? []).find((el) => el.dataset.field === key)
+      const target = row?.querySelector<HTMLElement>('input, textarea, select, button')
+      target?.focus()
+      row?.scrollIntoView?.({ block: 'center' })
+    })
+  }
 
   /** values is what is sent: the typed ones, a datetime as RFC 3339, a sealed one sealed to `key` (never plaintext). */
   const prepare = async (typed: Record<string, string>, key: FormDef['key']) => {
@@ -137,7 +148,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   const submit = async () => {
     const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(values[f.key] ?? '') > MAX_SEALED_BYTES).map((f) => f.key)
     setTooLong(long)
-    if (long.length > 0) return
+    if (long.length > 0) return focusField(long[0])
     setProblem(undefined)
     setPending(true)
     // A sealed value's plaintext leaves the form here, whatever happens next. It lives on in this call only, so that a
@@ -165,6 +176,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
         // The module's own sentence, at the field it names (if it is one of this form's), else above the fields.
         const field = typeof err.details.field === 'string' && fields.some((f) => f.key === err.details.field) ? err.details.field : undefined
         setProblem({ field, text: err.message })
+        focusField(field)
       } else {
         toast(errorText(err, t), 'warning')
         // The module may be gone, or switched off, meanwhile.
@@ -181,6 +193,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   const description = form.description && label(form.description, lang)
   return (
     <form
+      ref={formRef}
       id="module-form"
       noValidate
       onSubmit={(e) => {
@@ -188,7 +201,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
         void submit()
       }}
     >
-      {description && <p className="mb-5 px-1 type-subheadline text-label-2">{description}</p>}
+      {description && <p className="mb-3 px-5 type-subheadline text-label-2">{description}</p>}
       {form.notice && (
         <div className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
           <Info aria-hidden className="mt-0.5 size-5 shrink-0 text-label-2" />
@@ -201,47 +214,46 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
           <p className="type-subheadline">{problem.text}</p>
         </div>
       )}
-      <div className="flex flex-col gap-5">
+      <FormCard>
         {fields.map((f, i) => {
-          // An emoji field followed by a text field: the tile and the title side by side at the top.
+          // An emoji field followed by a text field: the tile and the title side by side in the card's first row.
           if (header && i === 0) return null
           const common = {
             label: nameOf(f),
-            badge: !f.required ? <Badge>{t('common.optional')}</Badge> : undefined,
+            help: f.help ? label(f.help, lang) || undefined : undefined,
             error: problem?.field === f.key ? problem.text : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined,
           }
           const set = (value: string) => setValues((v) => ({ ...v, [f.key]: value }))
           const value = values[f.key] ?? ''
           const first = i === (header ? 1 : 0)
-          if (f.type === 'textarea') return <TextareaField key={f.key} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
-          if (f.type === 'emoji') return <EmojiField key={f.key} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
-          if (f.type === 'choice') return <ChoiceField key={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
-          if (f.type === 'people') return <PeopleField key={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
+          if (f.type === 'textarea') return <TextareaField key={f.key} fieldKey={f.key} required={f.required} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
+          if (f.type === 'emoji') return <EmojiField key={f.key} fieldKey={f.key} {...common} value={value} onChange={set} autoFocusOnOpen={first} />
+          if (f.type === 'choice') return <ChoiceField key={f.key} fieldKey={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
+          if (f.type === 'people') return <PeopleField key={f.key} fieldKey={f.key} {...common} value={value} onChange={set} options={fieldOptions(f)} />
           const input = (
-            <FieldInput
+            <TextRow
               key={f.key}
               field={f}
-              label={common.label}
-              hideLabel={header && i === 1}
-              badge={header && i === 1 ? undefined : common.badge}
+              {...common}
+              inline={header && i === 1}
+              placeholder={header && i === 1 ? common.label : undefined}
+              hint={f.type === 'sealed' ? t('setup.sealed.hint') : undefined}
               value={value}
               onChange={set}
-              error={common.error}
-              hint={f.type === 'sealed' ? t('setup.sealed.hint') : undefined}
               autoFocusOnOpen={first}
-              className={header && i === 1 ? 'h-[60px]! rounded-2xl text-[19px]! font-semibold' : undefined}
+              className={header && i === 1 ? 'h-[28px]! text-[19px]! font-semibold' : undefined}
             />
           )
           if (!header || i !== 1) return input
           const emoji = fields[0]
           return (
-            <div key={f.key} className="flex items-center gap-3.5">
-              <EmojiField label={nameOf(emoji)} hideLabel value={values[emoji.key] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [emoji.key]: v }))} />
+            <HeaderRow key={f.key}>
+              <EmojiField fieldKey={emoji.key} label={nameOf(emoji)} hideLabel value={values[emoji.key] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [emoji.key]: v }))} />
               <div className="min-w-0 flex-1">{input}</div>
-            </div>
+            </HeaderRow>
           )
         })}
-      </div>
+      </FormCard>
       <SheetPrimary>
         <Button type="submit" form="module-form" variant="filled" size="sm" loading={pending} disabled={!ready}>
           {(form.submit && label(form.submit, lang)) || t('common.save')}

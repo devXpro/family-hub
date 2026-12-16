@@ -6,7 +6,7 @@ import * as lucide from 'lucide-react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { badgeClass, canPin, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
+import { badgeClass, canPin, isStatusIcon, STATUS_ICONS, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
 import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
@@ -32,7 +32,38 @@ describe('the icon map', () => {
   }
 
   it('has every name of the contract', () => {
-    expect(Object.keys(TAB_ICONS).sort()).toEqual(Object.keys(file.icons).sort())
+    // The snippet may be older than this app (a name added to the contract draws here first), never newer.
+    expect(Object.keys(TAB_ICONS)).toEqual(expect.arrayContaining(Object.keys(file.icons)))
+  })
+
+  it('has the names of the polish round, with the status ones marked', () => {
+    const lucideOf = (name: string) => TAB_ICONS[name]
+    const expected: Record<string, string> = {
+      done: 'CircleCheck',
+      failed: 'CircleX',
+      skipped: 'CircleMinus',
+      attention: 'TriangleAlert',
+      waiting: 'Hourglass',
+      laptop: 'Laptop',
+      server: 'Server',
+      link: 'Link',
+      key: 'KeyRound',
+      faceid: 'ScanFace',
+      pencil: 'Pencil',
+      trash: 'Trash2',
+      eye: 'Eye',
+      checkmark: 'Check',
+      pause: 'Pause',
+      play: 'Play',
+      pin: 'Pin',
+      qrcode: 'ScanQrCode',
+      reset: 'RotateCcw',
+      disconnect: 'CircleX',
+    }
+    for (const [name, icon] of Object.entries(expected)) expect(lucideOf(name), name).toBe((lucide as unknown as Record<string, unknown>)[icon])
+    expect(STATUS_ICONS).toEqual(['done', 'failed', 'skipped', 'attention', 'waiting'])
+    expect(isStatusIcon('done')).toBe(true)
+    expect(isStatusIcon('laptop')).toBe(false)
   })
 
   it('draws the new "plus" as lucide Plus', () => {
