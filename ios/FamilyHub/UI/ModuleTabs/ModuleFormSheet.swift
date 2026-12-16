@@ -131,25 +131,62 @@ struct ModuleFormSheet: View {
 }
 
 /// ✓ of a form's top bar: the system's confirm button (an icon; the module's submit word is its VoiceOver label),
-/// dimmed until the form can be sent, a spinner while it is.
-struct FormSubmitButton: View {
+/// visibly dimmed until the form can be sent, a spinner while it is.
+struct FormSubmitItem: ToolbarContent {
     let form: ModuleFormModel
     let action: () -> Void
 
-    var body: some View {
-        if form.saving {
-            ProgressView()
-                .accessibilityLabel(Text(verbatim: label))
-                .accessibilityIdentifier("form.saving")
+    var body: some ToolbarContent {
+        SheetConfirmItem(enabled: form.canSubmit, busy: form.saving,
+                         label: form.submitTitle ?? String(localized: L.Services.save), id: "form.submit",
+                         action: action)
+    }
+}
+
+/// The ✓ of a sheet's top bar (a module's form, the setup sheet): the system's confirm button on the accent; while it
+/// can't be pressed, the accent at 32 % under the glyph at 45 % (the system's disabled look is a grey circle, which
+/// reads as a second ✕); a spinner in its place while the sheet sends.
+struct SheetConfirmItem: ToolbarContent {
+    let enabled: Bool
+    let busy: Bool
+    /// Its VoiceOver label: the module's submit word, «Save», «Next».
+    let label: String
+    let id: String
+    let action: () -> Void
+
+    var body: some ToolbarContent {
+        if busy {
+            ToolbarItem(placement: .confirmationAction) {
+                ProgressView()
+                    .accessibilityLabel(Text(verbatim: label))
+                    .accessibilityIdentifier("\(id).busy")
+            }
+        } else if enabled {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(role: .confirm, action: action)
+                    .accessibilityLabel(Text(verbatim: label))
+                    .accessibilityIdentifier(id)
+            }
         } else {
-            Button(role: .confirm, action: action)
-                .disabled(!form.canSubmit)
-                .accessibilityLabel(Text(verbatim: label))
-                .accessibilityIdentifier("form.submit")
+            ToolbarItem(placement: .confirmationAction) {
+                // Drawn by hand, as SwiftUI greys a disabled toolbar button whatever its tint; VoiceOver still gets a
+                // dimmed button.
+                Image(systemName: "checkmark")
+                    .resizable()
+                    .fontWeight(.semibold)
+                    .scaledToFit()
+                    .frame(width: 19, height: 19)
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.tint(Color.accentColor.opacity(0.32)), in: .circle)
+                    .accessibilityRepresentation {
+                        Button(action: {}) { Text(verbatim: label) }.disabled(true)
+                    }
+                    .accessibilityIdentifier(id)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
     }
-
-    private var label: String { form.submitTitle ?? String(localized: L.Services.save) }
 }
 
 /// The form's fields. A run of plain fields shares one card, a run of fields sealed to this iPhone has a card of its
@@ -230,9 +267,7 @@ private struct ModuleFormFields: View {
         .sensoryFeedback(.error, trigger: form.problemCount)
         .errorAlert($form.error)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                FormSubmitButton(form: form) { Task { await submit() } }
-            }
+            FormSubmitItem(form: form) { Task { await submit() } }
         }
         .onAppear { focus = firstEmptyTextKey }
     }

@@ -71,6 +71,7 @@ private struct ScanCameraView: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .padding(.top, 20)
+                    .padding(.horizontal, 24)
                     .accessibilityAddTraits(.isHeader)
                 if let description = form.formDescription {
                     Text(verbatim: description)
@@ -79,6 +80,7 @@ private struct ScanCameraView: View {
                         .multilineTextAlignment(.center)
                         .readableLineLimit(2)
                         .padding(.top, 6)
+                        .padding(.horizontal, 24)
                 }
                 Button { form.scanMode = .code } label: {
                     Label { Text(L.Forms.scanManual) } icon: { Image(systemName: "keyboard") }
@@ -88,6 +90,7 @@ private struct ScanCameraView: View {
                 }
                 .buttonStyle(.borderless)
                 .padding(.top, 8)
+                .padding(.horizontal, 24)
                 .accessibilityIdentifier("scan.manual")
             }
             .padding(.top, 4)
@@ -351,9 +354,7 @@ private struct ScanCodeView: View {
     /// A code that is not a receiver's has no length to end on: it is sent with ✓.
     @ToolbarContentBuilder private var submitItem: some ToolbarContent {
         if !pins {
-            ToolbarItem(placement: .confirmationAction) {
-                FormSubmitButton(form: form) { Task { await send() } }
-            }
+            FormSubmitItem(form: form) { Task { await send() } }
         }
     }
 

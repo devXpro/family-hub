@@ -65,9 +65,12 @@ import UserNotifications
 ///   `FakeHub.strangerCode` (`stripped`: without `pins: receiver` too), and any code sent pairs the stranger's key.
 /// - `-fakeScan <text>`: a form field's camera button shows everywhere (the simulator too) and puts this text into the
 ///   field, as a scan would.
+/// - `-fakePairing noconfirm`: as `YES`, but the answers name no confirmation (`TabActionResult.confirm`), as an older
+///   hub's: the form's sheet waits for the module's confirmation instead.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
-///   asks a confirmation that opens it (it waits in the pending banner).
+///   asks a confirmation that opens it (its answer names it, so its sheet opens at once). `vault`: the same form as a
+///   password vault's "Add a login" (the login sealed to the device too, a hint field, help lines).
 /// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
 /// - `-fakeSealedLogin YES`: the school module's "Portal login" form has a login sealed to the module (with the
@@ -131,10 +134,11 @@ enum DebugLaunch {
 
     /// `-fakePairing YES|prefill|stripped`: the school diary offers "Pair a Mac" (`prefill` and `stripped`: as a
     /// lying hub serves it, see `stage`).
-    private static var pairing: Bool { ["YES", "prefill", "stripped"].contains(arg("fakePairing") ?? "") }
+    private static var pairing: Bool { ["YES", "prefill", "stripped", "noconfirm"].contains(arg("fakePairing") ?? "") }
 
-    /// `-fakeSavedLogins YES`: the school diary offers "Save a login", a form sealed to the device.
-    private static var savedLogins: Bool { arg("fakeSavedLogins") == "YES" }
+    /// `-fakeSavedLogins YES|vault`: the school diary offers "Save a login", a form sealed to the device (`vault`: as
+    /// a password vault's "Add a login", the login sealed to the device too and a hint after the short name).
+    private static var savedLogins: Bool { ["YES", "vault"].contains(arg("fakeSavedLogins") ?? "") }
 
     /// The fake hub says `confirm` (takes device keys): for confirmations, and for forms sealed to the device.
     private static var hubConfirms: Bool { confirms || savedLogins }
@@ -217,7 +221,10 @@ enum DebugLaunch {
             try? await hub.deletePasskey(id: "pk_mac")
         }
         if savedLogins { await hub.offerSavedLogins() }
+        if arg("fakeSavedLogins") == "vault" { await addVaultLogin(hub) }
         if pairing { await hub.offerPairing() }
+        // `-fakePairing noconfirm`: the answers name no confirmation, as an older hub's (the form's sheet waits).
+        if arg("fakePairing") == "noconfirm" { await hub.withholdConfirmIDs() }
         // A lying hub (SR3 H1): the code field prefilled with a stranger's code, with or without `pins: receiver`, and
         // whatever code is sent, the stranger's key is what the iPhone is asked to pin.
         if arg("fakePairing") == "prefill" || arg("fakePairing") == "stripped" {
@@ -407,6 +414,31 @@ enum DebugLaunch {
             await hub.addFormField(FormField(key: "extra\(n)", label: label, type: .text), module: "school",
                                    form: "portal_login")
         }
+    }
+
+    /// `-fakeSavedLogins vault`: "Save a login" as a password vault's "Add a login": the login sealed to the device
+    /// with the `username` hint, and a hint field after the short name (both with help lines).
+    @MainActor private static func addVaultLogin(_ hub: FakeHub) async {
+        await hub.addFormField(FormField(key: "login", label: LocalizedText(["en": "Username", "ru": "Имя пользователя"]),
+                                         type: .sealed, required: true, autocomplete: "username",
+                                         seal: FieldRule.deviceSeal),
+                               module: "school", form: "add")
+        await hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password", "ru": "Пароль"]),
+                                         type: .sealed, required: true, autocomplete: "current-password",
+                                         seal: FieldRule.deviceSeal),
+                               module: "school", form: "add")
+        await hub.addFormField(FormField(key: "site", label: LocalizedText(["en": "Site", "ru": "Сайт"]), type: .text,
+                                         required: true, autocomplete: "url"),
+                               module: "school", form: "add")
+        await hub.addFormField(FormField(key: "alias", label: LocalizedText(["en": "Short name", "ru": "Короткое имя"]),
+                                         type: .text,
+                                         help: LocalizedText(["en": "What assistants call this login. Empty: the site's name.",
+                                                              "ru": "Так ассистенты называют этот логин. Если пусто — имя сайта."])),
+                               module: "school", form: "add")
+        await hub.addFormField(FormField(key: "hint", label: LocalizedText(["en": "Hint", "ru": "Подсказка"]), type: .text,
+                                         help: LocalizedText(["en": "Only you see it when approving, e.g. \"work\".",
+                                                              "ru": "Видна только вам при подтверждении, например «рабочий»."])),
+                               module: "school", form: "add")
     }
 
     /// `-fakeSealedLogin`: the "Portal login" form's login becomes a sealed field with the `username` hint, and an alias

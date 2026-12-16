@@ -31,7 +31,6 @@ struct ConfirmInPlaceView: View {
                 ConfirmContent(model: model, close: close)
             }
         }
-        .accessibilityIdentifier("confirm.inplace")
         // The values never stay up behind the app switcher or another app.
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.hideShown() }
@@ -41,6 +40,9 @@ struct ConfirmInPlaceView: View {
 
     /// Face ID once, by itself, when every condition holds; the button stays for the person after a cancel.
     private func startFaceID() async {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "fakeNoAutoFaceID") == "YES" { return }
+        #endif
         guard !autoStarted,
               model.startsFaceID(ownSubmit: true, sceneActive: scenePhase == .active, voiceOver: voiceOver)
         else { return }

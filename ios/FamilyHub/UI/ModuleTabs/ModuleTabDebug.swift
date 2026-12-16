@@ -7,6 +7,7 @@ import Foundation
 ///   `confirm` question, as a swipe would (for example `school:messages:m1:delete`).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens that document action's form, as
 ///   its header button would (for example `school:portal_login`).
+/// - `-fakeNoAutoFaceID YES`: a confirmation in a form's sheet never starts Face ID by itself (screenshots of it).
 /// - `-fakeTabPage <module>:<section>:<row>`: once that module's tab has its document, pushes that row's page (for
 ///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
 enum ModuleTabDebug {
@@ -57,11 +58,13 @@ enum ModuleTabDebug {
         guard let spec = UserDefaults.standard.string(forKey: "fakeTabForm") else { return }
         let parts = spec.split(separator: ":").map(String.init)
         guard parts.count == 2, parts[0] == model.moduleID else { return }
-        for _ in 0..<100 where model.document == nil {
+        for _ in 0..<400 where model.document == nil {
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard let action = model.screen?.actions.first(where: { $0.id == parts[1] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        // A form sealed to the device needs this iPhone's keys, which `-fakeConfirmKeys` makes once the tabs show.
+        if UserDefaults.standard.string(forKey: "fakeConfirmKeys") == "YES" { try? await Task.sleep(for: .seconds(2)) }
         model.chooseDocument(action)
     }
     #endif

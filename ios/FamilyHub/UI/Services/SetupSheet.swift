@@ -89,16 +89,9 @@ private struct SetupFormView: View {
                 fieldsList
                     .toolbar {
                         // ✓: «Save», or «Next» on a step that is not the last (its VoiceOver label).
-                        ToolbarItem(placement: .confirmationAction) {
-                            if form.saving {
-                                ProgressView().accessibilityIdentifier("setup.saving")
-                            } else {
-                                Button(role: .confirm) { Task { await submit() } }
-                                    .disabled(!form.canSubmit)
-                                    .accessibilityLabel(Text((form.at?.isLast ?? true) ? L.Services.save : L.next))
-                                    .accessibilityIdentifier("setup.submit")
-                            }
-                        }
+                        SheetConfirmItem(enabled: form.canSubmit, busy: form.saving,
+                                         label: String(localized: (form.at?.isLast ?? true) ? L.Services.save : L.next),
+                                         id: "setup.submit") { Task { await submit() } }
                     }
             }
         }
