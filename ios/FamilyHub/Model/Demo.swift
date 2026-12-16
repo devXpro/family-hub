@@ -52,18 +52,31 @@ extension AppEnvironment {
 
 extension AppModel {
     /// «Try the demo»: makes the demo's model on a new fake hub and shows it in place of this model's screens.
-    func enterDemo() async {
-        guard demo == nil, !isDemo else { return }
+    /// `confirms` (DEBUG screenshots only, `DebugLaunch.stageDemo`): the demo's hub takes device keys and sends
+    /// confirmations, so its forms sealed to the iPhone and its pairing run. Returns the demo's hub.
+    @discardableResult
+    func enterDemo(confirms: Bool = false) async -> FakeHub? {
+        guard demo == nil, !isDemo else { return nil }
         // The demo's family speaks the app's language: its English words are the keys of DemoContent.xcstrings (a word
         // that has no translation stays English), its dates are written in the app's language. Set before the hub is
         // made, which builds the demo's data.
         FakeHub.demoTranslate = { Bundle.main.localizedString(forKey: $0, value: $0, table: "DemoContent") }
         FakeHub.demoLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
-        let hub = FakeHub(scenario: .demo, stepUpFresh: true, origin: FakeHub.demoOrigin)
-        let model = AppModel(env: .demo(hub: hub))
+        let hub = FakeHub(scenario: .demo, conditions: FakeHub.Conditions(confirm: confirms), stepUpFresh: true,
+                          origin: FakeHub.demoOrigin)
+        var env = AppEnvironment.demo(hub: hub)
+        #if DEBUG
+        // Software keys behind a Face ID that always says yes, as the fake launch's: nothing in the Keychain.
+        if confirms {
+            env.push.keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),
+                                             provider: SoftwareDeviceKeyProvider(verifier: ApprovingVerifier()))
+        }
+        #endif
+        let model = AppModel(env: env)
         model.leavesDemo = { [weak self] in self?.leaveDemo() }
         demo = model
         await model.start()
+        return hub
     }
 
     /// «Leave the demo»: the demo's model goes with everything it held, and the welcome shows again.

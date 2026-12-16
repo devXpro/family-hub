@@ -1,46 +1,64 @@
 {
-  "comment": "contract.PeoplePalette (pkg/contract/people.go): the colours of the people on a row, light and dark hex, in order. A person's colour is palette[fnv1a32(utf8 bytes of id) % 8]; the vectors give each id's hash and index. A test of pkg/contract checks this file against the Go values.",
+  "comment": "contract.PeoplePalette (pkg/contract/people.go): the colours of the people on a row, light, dark and dark_solid hex, in order. People circles use light in the light appearance and dark_solid in the dark one, with a white initial; monograms use light and dark, tinted. A person's colour is palette[color] when the hub sets color (the family's order: the person at position i gets family_order[i % 8]), else palette[fnv1a32(utf8 bytes of id) % 8]; the vectors give each id's hash and index. A test of pkg/contract checks this file against the Go values.",
   "palette": [
     {
       "name": "blue",
       "light": "#007AFF",
-      "dark": "#0A84FF"
+      "dark": "#0A84FF",
+      "dark_solid": "#2F6FC4"
     },
     {
       "name": "purple",
       "light": "#AF52DE",
-      "dark": "#BF5AF2"
+      "dark": "#BF5AF2",
+      "dark_solid": "#7F57AD"
     },
     {
       "name": "orange",
       "light": "#FF9500",
-      "dark": "#FF9F0A"
+      "dark": "#FF9F0A",
+      "dark_solid": "#C7862E"
     },
     {
       "name": "pink",
       "light": "#FF2D55",
-      "dark": "#FF375F"
+      "dark": "#FF375F",
+      "dark_solid": "#C24E68"
     },
     {
       "name": "teal",
       "light": "#30B0C7",
-      "dark": "#40C8E0"
+      "dark": "#40C8E0",
+      "dark_solid": "#2A8698"
     },
     {
       "name": "green",
       "light": "#34C759",
-      "dark": "#30D158"
+      "dark": "#30D158",
+      "dark_solid": "#3E9E5C"
     },
     {
       "name": "indigo",
       "light": "#5856D6",
-      "dark": "#5E5CE6"
+      "dark": "#5E5CE6",
+      "dark_solid": "#5B5AB8"
     },
     {
       "name": "brown",
       "light": "#A2845E",
-      "dark": "#AC8E68"
+      "dark": "#AC8E68",
+      "dark_solid": "#8C7458"
     }
+  ],
+  "family_order": [
+    1,
+    4,
+    2,
+    3,
+    5,
+    0,
+    6,
+    7
   ],
   "vectors": [
     {

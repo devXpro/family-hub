@@ -13,7 +13,7 @@ struct ConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            content
+            ConfirmContent(model: model, close: close)
                 .navigationTitle(Text(L.Confirm.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -32,8 +32,16 @@ struct ConfirmSheet: View {
             if phase != .active { model.hideShown() }
         }
     }
+}
 
-    @ViewBuilder private var content: some View {
+/// What a confirmation shows by its phase: the request, the trust step, the shown values, the outcome or a problem.
+/// The confirmation sheet draws it, and so does a form's sheet that turned into a confirmation it cannot draw in its
+/// compact look (`ConfirmInPlaceView`).
+struct ConfirmContent: View {
+    let model: ConfirmSheetModel
+    let close: () -> Void
+
+    var body: some View {
         switch model.phase {
         case .loading:
             ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -516,8 +524,28 @@ private struct TrustedList: View {
 private struct ShownView: View {
     let model: ConfirmSheetModel
     let until: Date
+    /// The screen is being recorded or mirrored: the values are covered while it is (SR1 P-L3), a capture already
+    /// running when they appear included (SR2 L-2).
+    @State private var captured = ScreenCapture.isCaptured
 
     var body: some View {
+        shown
+            .overlay {
+                if captured {
+                    ContentUnavailableView {
+                        Label { Text(L.Forms.sealedCovered) } icon: { Image(systemName: "eye.slash") }
+                    }
+                    .background(Color(.systemGroupedBackground))
+                    .accessibilityIdentifier("confirm.shown.covered")
+                }
+            }
+            .onAppear { captured = captured || ScreenCapture.isCaptured }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
+                captured = (note.object as? UIScreen)?.isCaptured ?? false
+            }
+    }
+
+    private var shown: some View {
         List {
             Section {
                 ForEach(model.shown) { item in

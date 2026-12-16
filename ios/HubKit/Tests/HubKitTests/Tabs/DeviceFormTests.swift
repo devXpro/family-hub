@@ -51,6 +51,42 @@ struct DeviceFormTests {
         #expect(form.bundleParts(["site": "https://login.example.com"]).values.isEmpty)
     }
 
+    /// SR2 H-1: a lying hub adds a text field under the password's key. The form is not drawn and takes no prefill,
+    /// and even so its bundle never binds that key as text.
+    @Test(arguments: [
+        // The field sealed to the device first, then a text field of the same key; and the other way round.
+        #"{"key":"password","label":{"en":"Again"},"type":"text","autocomplete":"new-password"}"#,
+        #"{"key":"password","label":{"en":"Again"},"type":"text"}"#,
+    ], [true, false])
+    func aKeyTwoFieldsShareIsNeverDrawnNorPrefilledNorBound(extra: String, after: Bool) throws {
+        let device = #"{"key":"password","label":{"en":"Password"},"type":"sealed","seal":"device"}"#
+        let fields = [#"{"key":"site","label":{"en":"Site"},"type":"text"}"#] + (after ? [device, extra] : [extra, device])
+        let json = #"{"id":"edit","title":{"en":"Edit"},"fields":["# + fields.joined(separator: ",") + "]}"
+        let form = try HubJSON.decoder().decode(ModuleForm.self, from: Data(json.utf8))
+        #expect(!form.hasValidKeys && !form.isDrawable, "Update the app")
+        #expect(!SealedPrefill.takesPrefill(form))
+        let parts = form.bundleParts(["site": "https://login.example.com", "password": "hunter2"])
+        #expect(parts.values == ["password": "hunter2"])
+        #expect(parts.bound == ["site": "https://login.example.com"], "a device-sealed key is never bound as text")
+    }
+
+    @Test(arguments: ["h\u{ED}nt", "Hint", "1st", "_x", "", String(repeating: "a", count: 33), "a-b", "caf\u{E9}"])
+    func aKeyNotOfTheKeyFormIsNeverDrawn(key: String) {
+        let form = ModuleForm(id: "edit", title: LocalizedText(["en": "Edit"]), fields: [
+            FormField(key: key, label: LocalizedText(["en": "X"]), type: .text),
+            FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed, seal: "device"),
+        ])
+        #expect(!form.isDrawable && !SealedPrefill.takesPrefill(form))
+        #expect(!FieldRule.isDrawable([SetupField(key: key, label: LocalizedText(plain: "X"), type: .text,
+                                                  required: false, set: false)]), "a setup step too")
+    }
+
+    @Test func canonicallyEquivalentKeysAreRefusedAsTheyAreNotASCII() {
+        // Swift's == says "café" (NFC) and "cafe\u{301}" (NFD) are equal; Go's bytes do not. ASCII keys only.
+        #expect(!FieldRule.validKeys(["caf\u{E9}", "cafe\u{301}"]))
+        #expect(!FieldRule.validKeys(["a", "a"]) && FieldRule.validKeys(["a", "b_2", String(repeating: "z", count: 32)]))
+    }
+
     @Test func theRequestCarriesTheBundleAndNeverTheDeviceField() throws {
         let r = FormRequest(values: ["site": "https://login.example.com", "login": "alice@example.com"],
                             opener: .document("add"), bundle: "dsealed.v2.k.c.s")

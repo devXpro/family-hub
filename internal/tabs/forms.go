@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -58,6 +59,8 @@ type formFieldJSON struct {
 	// opening ones (contract.FormState.Options) when it sent any for the field, else the manifest's static ones.
 	Options []contract.FormOption `json:"options,omitempty"`
 	Value   string                `json:"value,omitempty"`
+	// Help is the manifest's help line under the input (contract.SetupField.Help), language code -> text.
+	Help map[string]string `json:"help,omitempty"`
 }
 
 // formJSON is GET .../forms/{form}: the manifest's form, every text as a language map, merged with the module's
@@ -71,6 +74,9 @@ type formJSON struct {
 	Key         *contract.SealKey `json:"key,omitempty"`
 	Notice      string            `json:"notice,omitempty"`
 	Device      *formDeviceJSON   `json:"device,omitempty"`
+	// Bundle is the module's stored bundle offered for the sealed prefill (contract.FormState.Bundle), to the app's
+	// session only and only when prefillBundle takes it.
+	Bundle *contract.FormBundle `json:"bundle,omitempty"`
 }
 
 // formDeviceJSON is what the app needs to fill a form with fields sealed to the device (docs/CONTRACT.md, "Sealed to
@@ -102,7 +108,8 @@ type formBody struct {
 
 // getForm is GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>: the form for
 // the viewer, opened by that action (section and row empty for an action of the document). It shares the tab's read
-// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device; 422
+// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device, and the
+// module's offered "bundle" for the app's session when prefillBundle takes it (never a browser's); 422
 // form_refused when the module will not open it now.
 func (h *Handler) getForm(c *gin.Context) {
 	m, man, ok := h.tabModule(c)
@@ -132,6 +139,7 @@ func (h *Handler) getForm(c *gin.Context) {
 	}
 	out := formJSON{ID: id, Title: form.Title, Description: form.Description, Submit: form.Submit,
 		Fields: make([]formFieldJSON, 0, len(form.Fields)), Key: st.Key, Notice: st.Notice}
+	colors := h.colorsOf(c.Request.Context(), viewer(c).Account.ID)
 	for _, f := range form.Fields {
 		value := st.Values[f.Key]
 		if f.Pins != "" && value != "" {
@@ -139,9 +147,13 @@ func (h *Handler) getForm(c *gin.Context) {
 			value = ""
 			h.warnPinsPrefill(m, id, f.Key)
 		}
+		options := fieldOptions(f, st.Options[f.Key], langOf(c.Query("lang")))
+		if f.Type == contract.FieldPeople {
+			colors.options(options)
+		}
 		out.Fields = append(out.Fields, formFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins,
-			Options: fieldOptions(f, st.Options[f.Key], langOf(c.Query("lang"))), Value: value})
+			Seal: f.Seal, Autocomplete: f.Autocomplete, Scan: f.Scan, Pins: f.Pins, Options: options, Value: value,
+			Help: f.Help})
 	}
 	if sealsToDevice(form) && fromApp(c) {
 		v := viewer(c)
@@ -153,7 +165,34 @@ func (h *Handler) getForm(c *gin.Context) {
 		}
 		out.Device = &formDeviceJSON{Agree: kids}
 	}
+	if fromApp(c) {
+		out.Bundle = h.prefillBundle(m, id, man, form, out.Fields, st.Bundle)
+	}
 	c.JSON(http.StatusOK, out)
+}
+
+// prefillBundle is the bundle a module offered with a form's state (docs/CONTRACT.md, "Sealed prefill") as the hub
+// passes it to the app's session: kept when confirm.PrefillProblem finds nothing wrong with its shape, against the
+// values as the hub passes them on (a dropped pins prefill included), else dropped and logged once per module, form
+// and rule, never with its content. The caller passes it to the app's session only; a browser never gets one.
+func (h *Handler) prefillBundle(m core.ModuleID, id string, man contract.Manifest, form contract.Form,
+	fields []formFieldJSON, b *contract.FormBundle) *contract.FormBundle {
+	if b == nil {
+		return nil
+	}
+	values := make(map[string]string, len(fields))
+	for _, f := range fields {
+		values[f.Key] = f.Value
+	}
+	rule := confirm.PrefillProblem(man.Forms, form, values, *b)
+	if rule == "" {
+		return b
+	}
+	if _, seen := h.pinsWarned.LoadOrStore(string(m)+"/"+id+"/bundle:"+rule, struct{}{}); !seen {
+		h.log.Warn("tabs: a module offered a bundle the hub does not pass on (docs/CONTRACT.md, \"Sealed prefill\")",
+			zap.String("module", string(m)), zap.String("form", id), zap.String("rule", rule))
+	}
+	return nil
 }
 
 // fieldOptions are the options to show for field f: the module's per-opening options when it sent any, else f's static
@@ -212,9 +251,10 @@ func (h *Handler) agreeKIDs(ctx context.Context, a core.AccountID, p core.Person
 // field's "" or sealed (so a plaintext never leaves the hub), a datetime field's "" or a date-time
 // contract.ParseDatetime takes, the ids those of an action, and the bundle as checkBundle says. A form with fields
 // sealed to the device takes nothing but the app's session (403 device_required), and never a value of such a field
-// in values. 200 {document?, toast?}; 422 form_refused with the module's sentence. CSRF and the write limit run
-// before, as for every write under /api/account.
+// in values. 200 {document?, toast?, confirm?} (confirm as for a tab action, passConfirm); 422 form_refused with the
+// module's sentence. CSRF and the write limit run before, as for every write under /api/account.
 func (h *Handler) postForm(c *gin.Context) {
+	started := time.Now() // an answer may name only a confirmation taken from now on (passConfirm)
 	m, man, ok := h.tabModule(c)
 	if !ok {
 		return
@@ -263,6 +303,9 @@ func (h *Handler) postForm(c *gin.Context) {
 		h.failCall(c, m, err)
 		return
 	}
+	v := viewer(c)
+	h.colorsOf(c.Request.Context(), v.Account.ID).document(res.Document)
+	h.passConfirm(c, m, v, started, &res)
 	c.JSON(http.StatusOK, res)
 }
 

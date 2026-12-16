@@ -522,6 +522,14 @@ module switched off for the family changes nothing here: its open confirmations 
    The app lists them per module with "Forget"; a forgotten receiver is asked about again.
 5. Retry an answer on 408, 429, 5xx and network errors as a call's (1 s, doubling, `Retry-After` up to 60 s) until
    `expires_at` plus 15 s; show a 409's state. Deliveries come at least once: act on each `id` once.
+6. **A confirmation named by an answer.** A tab action's or form's answer may carry `confirm`, the hub's id of a
+   confirmation (CONTRACT.md "A confirmation in place"); the hub passes it to the app's session only, for an item of
+   that module and person it took after the request started. The app fetches it as from its banner and opens it only
+   under R1–R9 there: the answering module's, the session's person, with this device's `cap`, fresh against what was
+   pending before the tap; in the form's own sheet only a pairing that matches the code this sheet sent; Face ID by
+   itself only under R8; no banner suppressed but the one shown. The compact look inside a form's sheet names the
+   module by its name alone, without « · id» (R1 and R5 guarantee that the item belongs to the module whose own tab
+   opened the sheet); the standard sheet, opened from a push or over another tab, keeps the full label.
 
 **Forms sealed to the device.** The app alone fills a module form with fields that have `seal: device`. For one
 submission it seals every such field that has a value, and every text field of the submission, as one bundle
@@ -534,6 +542,25 @@ one whose `kid` is not the `agree` key of one of the person's devices, and one w
 binds (`confirm.BundleHolds`); it cannot verify the signature. The form the app reads names those key ids
 (`"device": {"agree": […]}`, DESIGN.md §8.9): when its own `agree` key's id is not there (no keys put yet, or put
 on a hub with push off), the app asks the person to set the phone up before anything is typed.
+
+**The sealed prefill** (CONTRACT.md "Sealed prefill"). A form's read may carry, for the app's session only,
+`"bundle": {"form", "value"}`: a bundle the module stores for the row being edited. The app opens it only on the first
+read of a sheet the person opened, for a form whose field keys are unique and of the key form (`^[a-z][a-z0-9_]{0,31}$`;
+a form that breaks this is not drawn at all), with a `type: sealed`, `seal: device` field and no `pins` field; before
+Face ID it
+checks that the key id is its own agree key (another of the person's iPhones, or a gone key, falls back without Face
+ID) and that the signature verifies with its own bundle key over the binding, with `bundle.form` as the form; then one
+Face ID unlocks the agree key alone for this one opening (no signing key; the context is invalidated after), with the
+app's reason naming the hub's label of the module. It fills the device-sealed fields only when every sealed value is
+for a `type: sealed`, `seal: device` field of the form opened, every bound key is one of its text fields, and every
+text field's prefill equals the bound text byte for byte (`confirm.Prefill`, `docs/snippets/prefill-vector.json`). It
+decides masking itself (a field ever drawn masked stays masked, trust on first use), covers the values at once when
+inactive, in the background or captured (a capture already running included), holds the cover after the background
+until a biometrics-only check passes, and wipes them on a device lock it sees, after 60 s in the background while it
+runs, on the return after 60 s or after an unlock the system told it about (`protectedDataDidBecomeAvailable`; a quick
+lock and unlock it is not told about falls to the biometric gate), and on every dismissal of the sheet (CONTRACT.md,
+"Lifetime"); a failed
+or cancelled Face ID never deletes the device keys. A save in the prefilled mode seals a fresh bundle, as above.
 
 ## The relay
 

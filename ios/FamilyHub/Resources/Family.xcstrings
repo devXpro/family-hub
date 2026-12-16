@@ -12518,7 +12518,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُختار لغة التطبيق من إعدادات iPhone."
+            "value" : "تُختار لغة التطبيق من إعدادات iPhone."
           }
         },
         "de" : {
@@ -12530,13 +12530,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The app's language is chosen in the iPhone's Settings."
+            "value" : "The app's language is chosen in the iPhone's Settings."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El idioma de la app se elige en Ajustes del iPhone."
+            "value" : "El idioma de la app se elige en Ajustes del iPhone."
           }
         },
         "fr" : {
@@ -12554,25 +12554,25 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De taal van de app kies je in de Instellingen van de iPhone."
+            "value" : "De taal van de app kies je in de Instellingen van de iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Język aplikacji wybiera się w Ustawieniach iPhone’a."
+            "value" : "Język aplikacji wybiera się w Ustawieniach iPhone’a."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O idioma do app é escolhido nos Ajustes do iPhone."
+            "value" : "O idioma do app é escolhido nos Ajustes do iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Язык приложения выбирается в Настройках iPhone."
+            "value" : "Язык приложения выбирается в Настройках iPhone."
           }
         },
         "tr" : {
@@ -12584,19 +12584,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Мову застосунку вибирають у Налаштуваннях iPhone."
+            "value" : "Мову застосунку вибирають у Налаштуваннях iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 的语言在 iPhone 的“设置”中选择。"
+            "value" : "App 的语言在 iPhone 的“设置”中选择。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 的語言在 iPhone 的「設定」中選擇。"
+            "value" : "App 的語言在 iPhone 的「設定」中選擇。"
           }
         }
       }
@@ -12752,7 +12752,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот ключ пропадёт на всех ваших iPhone. Здесь вход сохранится до конца сеанса; снова подключить их поможет ссылка для входа."
+            "value" : "Этот ключ пропадёт на всех ваших iPhone. Здесь вход сохранится до конца сеанса; снова подключить их поможет ссылка для входа."
           }
         },
         "tr" : {

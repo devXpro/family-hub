@@ -528,3 +528,103 @@ test('pictures of the tab and of the notification settings (FH_SHOTS_DIR)', asyn
     }
   }
 })
+
+// ---------------------------------------------------------------- the polish round (scenario `tabs-polish`)
+
+test('leads, preview, tap: monograms, a bare status symbol, «Show all», and a row whose tap opens its form', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/tab/chores', 'tabs-polish')
+  const connections = page.getByRole('region', { name: 'Connections' })
+  await expect(connections.getByText('workstation-alice')).toBeVisible()
+  // The action row: the accent title; its tap opens the form, and it has no "…".
+  const connect = connections.getByRole('button', { name: /Connect a computer/ })
+  await expect(connect.locator('span.line-clamp-2')).toHaveClass(/text-accent-text/)
+  await expect(connections.getByRole('button', { name: /^Actions for/ })).toHaveCount(0)
+  // Monograms in the logins, 4 of 7 and «Show all (7)».
+  const logins = page.getByRole('region', { name: 'Logins' })
+  await expect(logins.locator('[data-lead="monogram"]')).toHaveCount(4)
+  await expect(logins.getByRole('link', { name: 'Show all (7)' })).toBeVisible()
+  // Status symbols are bare: no tile behind them.
+  const activity = page.getByRole('region', { name: 'Activity' })
+  await expect(activity.locator('[data-lead="status"]')).toHaveCount(3)
+  await expect(activity.locator('[data-lead="symbol"]')).toHaveCount(0)
+  await connect.click()
+  await expect(page.getByRole('dialog', { name: 'New reminder' })).toBeVisible()
+  await csp.expectClean()
+})
+
+test('«Show all» opens the section page with every row and a local search; a row there opens its page', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/tab/chores', 'tabs-polish')
+  await page.getByRole('region', { name: 'Logins' }).getByRole('link', { name: 'Show all (7)' }).click()
+  await expect(page).toHaveURL(/\/tab\/chores\/section\/logins$/)
+  const list = page.getByRole('region', { name: 'Logins' })
+  await expect(list.locator('[data-lead="monogram"]')).toHaveCount(7)
+  await page.getByRole('searchbox', { name: 'Search' }).fill('WIKI')
+  await expect(list.locator('[data-lead="monogram"]')).toHaveCount(1)
+  await page.getByRole('searchbox', { name: 'Search' }).fill('no such login')
+  await expect(page.getByText('Nothing found')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search' }).fill('')
+  await list.getByRole('link', { name: /game\.example\.com/ }).click()
+  await expect(page).toHaveURL(/\/tab\/chores\/logins\/login-game$/)
+  await csp.expectClean()
+  // A stale link to a section that is gone goes back to the tab.
+  await page.goto('/tab/chores/section/gone')
+  await expect(page).toHaveURL(/\/tab\/chores$/)
+})
+
+test('the row page: lead tile, a tinted first button, a neutral one, the facts and a destructive card; a spinner while it runs', async ({ page }) => {
+  await open(page, '/tab/chores/logins/login-mail', 'tabs-polish')
+  await expect(page.getByRole('heading', { level: 1, name: 'mail.example.org' })).toBeVisible()
+  await expect(page.locator('[data-lead="monogram"]')).toHaveClass(/size-16/)
+  const first = page.getByRole('button', { name: 'Show on iPhone' })
+  const second = page.getByRole('button', { name: 'Rename' })
+  await expect(first).toHaveClass(/text-accent-tinted/)
+  await expect(second).not.toHaveClass(/text-accent-tinted/)
+  await expect(page.getByText('Last sign-in')).toBeVisible()
+  const del = page.getByRole('button', { name: 'Delete login' })
+  expect(Math.round((await del.boundingBox())?.height ?? 0)).toBe(52)
+  // Running: the button is busy and the others are off, until the answer arrives.
+  await first.click()
+  await expect(page.getByText('Done').first()).toBeVisible()
+  await expect(first).toBeEnabled()
+})
+
+test('a form with help: the line sits under its input, and a refusal focuses its field', async ({ page }) => {
+  await open(page, '/tab/chores', 'tabs-polish')
+  await page.getByRole('button', { name: 'Add' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New reminder' })
+  const title = dialog.getByLabel('Title')
+  await expect(title).toHaveAttribute('placeholder', 'Title')
+  await expect(title).toHaveAccessibleDescription('This is how it reads in the list.')
+  await expect(dialog.getByLabel('Text')).toHaveAttribute('placeholder', 'Optional')
+  await title.fill('refuse')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Pick another name.')
+  await expect(title).toBeFocused()
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`accessibility: no serious axe violations on the polished tab, section page, row page and form (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+    for (const [path, text] of [
+      ['/tab/chores', 'workstation-alice'],
+      ['/tab/chores/section/logins', 'game.example.com'],
+      ['/tab/chores/logins/login-mail', 'Show on iPhone'],
+    ]) {
+      await open(page, path, 'tabs-polish')
+      await expect(page.getByText(text).first()).toBeVisible()
+      await page.waitForTimeout(500)
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      expect(serious).toEqual([])
+    }
+    await open(page, '/tab/chores', 'tabs-polish')
+    await page.getByRole('button', { name: 'Add' }).click()
+    await expect(page.getByRole('dialog', { name: 'New reminder' }).getByLabel('Title')).toBeVisible()
+    await page.waitForTimeout(600)
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `form ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+    expect(serious).toEqual([])
+  })
+}

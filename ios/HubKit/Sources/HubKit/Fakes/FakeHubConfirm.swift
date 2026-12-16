@@ -167,8 +167,12 @@ extension FakeHub {
         let t0 = now()
         let expires = t0.addingTimeInterval(lifetime)
         let rcv = "rcv_pair_\(n)"
-        let item = ConfirmItem(id: "\(moduleID):pair:\(rcv)", account: p.account, person: pid, title: "Pair \(name)?",
-                               lines: ["Code: \(ReceiverCode.grouped(code))", "For: Paseo"],
+        // The demo's words are a vault's, in the app's language (`FakeData.tr`); the mock's stay as its tests read them.
+        let demo = db.scenario.usesDemoData
+        let item = ConfirmItem(id: "\(moduleID):pair:\(rcv)", account: p.account, person: pid,
+                               title: demo ? FakeData.tr("Connect %@?", name) : "Pair \(name)?",
+                               lines: demo ? [FakeData.tr("For: %@", "Paseo")]
+                                   : ["Code: \(ReceiverCode.grouped(code))", "For: Paseo"],
                                code: String(code.prefix(4)), requires: ConfirmRequires.device,
                                createdAt: Self.rfc3339(t0), expiresAt: Self.rfc3339(expires),
                                trust: ConfirmTrust(id: rcv, name: name, identity: identity))

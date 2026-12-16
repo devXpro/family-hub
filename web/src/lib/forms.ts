@@ -35,12 +35,16 @@ export interface FormOption {
   initial?: string
   /** people fields: the viewer */
   me?: boolean
+  /** people fields: the palette index (0-7) the hub gave the person; absent: the colour comes from the id */
+  color?: number
 }
 
 /** One field of a form, as GET /api/account/modules/{id}/forms/{form} sends it. */
 export interface FormField {
   key: string
   label: Label
+  /** one line under the input, per language (the hub sends it as it is); also its description for assistive tech */
+  help?: Label
   /** a SetupFieldType, or a newer one (see fieldKnown) */
   type: string
   required?: boolean
@@ -112,6 +116,29 @@ export function formVerdict(fields: readonly { type: string; seal?: string }[] |
 
 /** formReady: every field of the form is one this app draws; false = say why in the sheet and send nothing. */
 export const formReady = (fields: readonly { type: string; seal?: string }[] | null | undefined): boolean => formVerdict(fields) === 'ready'
+
+/**
+ * inputAttrs are the attributes of the input of a module field, for the setup sheet and for a form's rows alike: its
+ * type, whether it hides what is typed, and what the browser and password managers are told.
+ */
+export function inputAttrs(field: { type: string; autocomplete?: string }) {
+  const sealed = field.type === 'sealed'
+  const token = field.autocomplete
+  return {
+    type: field.type === 'datetime' ? 'datetime-local' : undefined,
+    secret: field.type === 'secret' || sealed,
+    // Without a token the browser is told to keep out; a secret asks for a new password, never the hub's own.
+    autoComplete: token ?? (field.type === 'secret' ? 'new-password' : 'off'),
+    // Password managers keep away from a sealed field that names no token: they would fill in the hub's own sign-in,
+    // or save the value under the hub's address. A module that names one asked for the help.
+    'data-1p-ignore': (sealed && !token) || undefined,
+    'data-lpignore': sealed && !token ? 'true' : undefined,
+    'data-bwignore': (sealed && !token) || undefined,
+    autoCapitalize: 'none',
+    autoCorrect: 'off',
+    spellCheck: false,
+  } as const
+}
 
 // ---------------------------------------------------------------- datetime
 

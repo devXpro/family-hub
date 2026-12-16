@@ -776,8 +776,14 @@ public actor FakeHub: HubAPI {
                 m.tab = tab
                 return m
             }
+        // The family's colours, as the hub gives them: by joining, the creator first, ties broken by id.
+        let order = db.people.filter { $0.account == v.account }.sorted { ($0.joinedAt, $0.id) < ($1.joinedAt, $1.id) }
+        let colors = Dictionary(uniqueKeysWithValues: order.enumerated().map { i, p in
+            (p.id, PeoplePalette.familyOrder[i % PeoplePalette.familyOrder.count])
+        })
         return Account(id: v.account, name: a?.name ?? "", members: members, invites: invites, modules: modules,
-                       leaving: leaving(v), selfDelete: conditions.selfDelete ? selfDeleteState(v) : nil)
+                       leaving: leaving(v), selfDelete: conditions.selfDelete ? selfDeleteState(v) : nil,
+                       peopleColors: colors)
     }
 
     /// What the hub says about the viewer deleting themselves (gatekeeper `people.Service.Leave`): the superadmin

@@ -158,3 +158,22 @@ extension L.Tabs {
               comment: "Grey placeholder inside an empty login, e-mail or password field of a form: the person can type it or pick a saved one with the keyboard's Passwords suggestion. Short.")
     }
 }
+
+// MARK: Previews, section pages and row menus (the hub UX polish)
+
+extension L.Tabs {
+    static func showAll(_ count: Int) -> LocalizedStringResource {
+        .init("ios.tabs.section.show.all", defaultValue: "Show all (\(count))", table: "ModuleTabs",
+              comment: "The last row of a section of a module's screen that shows only its first rows: it opens the section's own page with all of them. The placeholder is the number of all the rows; keep it and the brackets. Short.")
+    }
+
+    static var sectionNoMatches: LocalizedStringResource {
+        .init("ios.tabs.section.search.none", defaultValue: "Nothing found", table: "ModuleTabs",
+              comment: "A section's own page of a module's screen, searched: no row has the words typed in the search field. Short.")
+    }
+
+    static var rowMenuHint: LocalizedStringResource {
+        .init("ios.tabs.row.menu.hint", defaultValue: "Shows its actions", table: "ModuleTabs",
+              comment: "VoiceOver hint of a list row of a module's screen whose tap opens a menu of what can be done with it. Short.")
+    }
+}

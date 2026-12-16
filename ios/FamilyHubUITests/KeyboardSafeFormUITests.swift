@@ -92,16 +92,8 @@ final class KeyboardSafeFormUITests: XCTestCase {
         XCTAssertTrue(field.isHittable, "the focused field is not covered")
         let list = app.collectionViews["\(shot).list"]
         XCTAssertTrue(list.exists)
-        // A module's form has Save in its top bar; the setup sheet's button is pinned under the list.
-        if submit == "setup.submit" {
-            XCTAssertLessThanOrEqual(list.frame.maxY, submitButton.frame.minY + 0.5, "the list ends above the button")
-        } else {
-            XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 0.5, "the field is above the keyboard")
-        }
-        if submit == "setup.submit" {
-            XCTAssertLessThanOrEqual(field.frame.maxY, list.frame.maxY + 0.5,
-                                     "the focused field is inside the list's visible part: \(field.frame) vs \(list.frame)")
-        }
+        // A module's form and the setup sheet both have ✓ in their top bar.
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 0.5, "the field is above the keyboard")
         XCTAssertLessThanOrEqual(submitButton.frame.maxY, keyboard.frame.minY + 0.5,
                                  "the submit button stays above the keyboard")
         XCTAssertTrue(submitButton.exists && submitButton.isHittable, "the submit button is reachable")
@@ -111,7 +103,9 @@ final class KeyboardSafeFormUITests: XCTestCase {
         field.typeText("x")
         UITestLaunch.pause(1)
         XCTAssertEqual(field.frame, settled.0, "the field does not move")
-        XCTAssertEqual(submitButton.frame, settled.1, "the button does not move")
+        // ✓ turns from dimmed to on once something is typed: its centre stays where it was.
+        XCTAssertEqual(submitButton.frame.midX, settled.1.midX, accuracy: 0.5, "the button does not move")
+        XCTAssertEqual(submitButton.frame.midY, settled.1.midY, accuracy: 0.5, "the button does not move")
         XCTAssertEqual(app.state, .runningForeground)
     }
 

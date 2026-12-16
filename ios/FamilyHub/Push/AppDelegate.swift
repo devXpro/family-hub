@@ -43,6 +43,10 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Send
 
     @MainActor private static var pendingTap: UserInfoBox?
 
+    /// Whether a notification shown in front gets no banner at all (`PushCenter.hidesBanner`: its confirmation is on
+    /// screen already).
+    @MainActor static var hidesBanner: (@MainActor (_ userInfo: [AnyHashable: Any]) -> Bool)?
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         #if DEBUG
@@ -51,7 +55,12 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, Send
         Logger(subsystem: PushConfig.appBundle, category: "notifications")
             .notice("presented: \(content.title, privacy: .public) | \(content.subtitle, privacy: .public) | \(content.body, privacy: .public) | thread \(content.threadIdentifier, privacy: .public)")
         #endif
-        completionHandler(ForegroundPresentation.options(for: notification.request.content))
+        let options = ForegroundPresentation.options(for: notification.request.content)
+        let box = UserInfoBox(userInfo: notification.request.content.userInfo)
+        nonisolated(unsafe) let done = completionHandler // called once, on the main actor
+        Task { @MainActor in
+            done(Self.hidesBanner?(box.userInfo) == true ? [] : options)
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

@@ -174,8 +174,12 @@ describe('the form sheet', () => {
     expect(when).toHaveAttribute('type', 'datetime-local')
     expect(when).toHaveAttribute('autocomplete', 'off')
     expect(when).toHaveValue('2026-12-12T09:00') // the prefill, in the person's own time zone (Warsaw here)
-    // Only the optional ones carry the badge.
-    expect(screen.getAllByText('optional')).toHaveLength(3)
+    // Required and optional are said in the placeholder, with no pill: a url field shows what one looks like.
+    expect(site).toHaveAttribute('placeholder', 'example.com')
+    expect(password).toHaveAttribute('placeholder', 'Required')
+    expect(field('Login')).toHaveAttribute('placeholder', 'Optional')
+    expect(field('PIN')).toHaveAttribute('placeholder', 'Optional')
+    expect(screen.queryByText('optional')).toBeNull()
   })
 
   it('the submit button says what the form says, else "Save"; it waits for the required fields', async () => {
@@ -522,8 +526,9 @@ describe('the newer field types', () => {
     expect(title).toHaveValue('Trip')
     // Side by side: the same row of the layout holds both.
     expect(tile.closest('.flex.items-center')).toBe(title.closest('.flex.items-center'))
-    // The title field's own label is hidden visually, not removed.
-    expect(title.closest('div.flex.flex-col')?.querySelector('.sr-only')).not.toBeNull()
+    // The title field has no label of its own beside the tile: its name is the input's, and its placeholder.
+    expect(title).toHaveAccessibleName('Title')
+    expect(title).toHaveAttribute('placeholder', 'Title')
     const notes = field('Text')
     expect(notes.tagName).toBe('TEXTAREA')
     expect(notes).toHaveValue('Line one\nLine two')
@@ -626,3 +631,69 @@ describe('the sheet’s header', () => {
   })
 })
 
+
+describe('help, errors and the card', () => {
+  const withHelp = (): FormDef =>
+    formDef(k1.key, {
+      fields: [
+        { key: 'site', label: { en: 'Site' }, type: 'text', required: true, autocomplete: 'url', help: { en: 'The address, without https.' } },
+        { key: 'name', label: { en: 'Short name' }, type: 'text', required: false, help: { en: 'What assistants call it.', pl: 'Tak to nazywają.' } },
+        {
+          key: 'who',
+          label: { en: 'Who' },
+          type: 'people',
+          required: false,
+          options: [
+            { id: 'alice', label: 'Alice', color: 1 },
+            { id: 'bella', label: 'Bella' },
+          ],
+        },
+      ],
+    })
+
+  it('draws the field’s help under its input and gives it to assistive tech as the description', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const name = await screen.findByLabelText('Short name')
+    expect(screen.getByText('What assistants call it.')).toBeInTheDocument()
+    expect(name).toHaveAccessibleDescription('What assistants call it.')
+    expect(field('Site')).toHaveAccessibleDescription('The address, without https.')
+  })
+
+  it('draws the rows of one card, the label above the input with no box of its own', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const site = await screen.findByLabelText('Site')
+    expect(site.className).toContain('bg-transparent')
+    const row = site.closest('[data-field="site"]') as HTMLElement
+    expect(row.className).toContain('min-h-16')
+    // Both rows share the card.
+    expect(row.parentElement).toBe((field('Short name').closest('[data-field]') as HTMLElement).parentElement)
+    expect(row.parentElement?.className).toContain('rounded-lg')
+  })
+
+  it('takes the hub’s colour for a person of a people field', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const who = await screen.findByRole('group', { name: 'Who' })
+    const circles = who.querySelectorAll<HTMLElement>('[data-person-circle]')
+    expect(circles[0].style.getPropertyValue('--person-light')).toBe('#AF52DE')
+    expect(circles[0].style.getPropertyValue('--person-dark-solid')).toBe('#7F57AD')
+  })
+
+  it('a refusal at a field announces it, with its icon, and moves the keyboard to that field', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(withHelp()), post: () => json({ error: 'form_refused', message: 'That is not a web address.', field: 'site' }, 422) })
+    sheet()
+    await user.type(await screen.findByLabelText('Site'), 'nope')
+    await user.click(field('Short name'))
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That is not a web address.')
+    expect(alert.querySelector('svg')).not.toBeNull()
+    await waitFor(() => expect(field('Site')).toHaveFocus())
+    expect(field('Site')).toHaveAccessibleDescription('That is not a web address.')
+    // The error replaces the help.
+    expect(screen.queryByText('The address, without https.')).toBeNull()
+  })
+})

@@ -548,7 +548,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone. ولذلك يحتاج المركز إلى تشغيل الإشعارات وإلى إصدار أحدث. اسأل من يدير المركز."
+            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone. ولذلك يحتاج المركز إلى تشغيل الإشعارات وإلى إصدار أحدث. اسأل من يدير المركز."
           }
         },
         "de" : {
@@ -590,7 +590,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone. Do tego hub potrzebuje włączonych powiadomień i nowszej wersji. Zapytaj osobę, która zarządza hubem."
+            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone. Do tego hub potrzebuje włączonych powiadomień i nowszej wersji. Zapytaj osobę, która zarządza hubem."
           }
         },
         "pt-BR" : {
@@ -602,7 +602,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эта форма хранит пароль, который откроет только этот iPhone. Для этого хабу нужны включённые уведомления и более новая версия. Спросите того, кто управляет хабом."
+            "value" : "Эта форма хранит пароль, который откроет только этот iPhone. Для этого хабу нужны включённые уведомления и более новая версия. Спросите того, кто управляет хабом."
           }
         },
         "tr" : {
@@ -614,7 +614,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone. Для цього хабу потрібні ввімкнені сповіщення й новіша версія. Запитайте того, хто керує хабом."
+            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone. Для цього хабу потрібні ввімкнені сповіщення й новіша версія. Запитайте того, хто керує хабом."
           }
         },
         "zh-Hans" : {
@@ -890,13 +890,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表单保存的密码只有这部 iPhone 在通过面容 ID 后才能打开。请在“通知与来电”中开启“在这部 iPhone 上确认”，然后回到这里。"
+            "value" : "此表单保存的密码只有这部 iPhone 在通过面容 ID 后才能打开。请在“通知与来电”中开启“在这部 iPhone 上确认”，然后回到这里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表單儲存的密碼只有這部 iPhone 在通過 Face ID 後才能打開。請在「通知與來電」中開啟「在這部 iPhone 上確認」，然後回到這裡。"
+            "value" : "此表單儲存的密碼只有這部 iPhone 在通過 Face ID 後才能打開。請在「通知與來電」中開啟「在這部 iPhone 上確認」，然後回到這裡。"
           }
         }
       }
@@ -908,61 +908,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فعّل التأكيدات على هذا الـ iPhone أولاً"
+            "value" : "فعّل التأكيدات على هذا الـ iPhone أولاً"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schalte zuerst Bestätigungen auf diesem iPhone ein"
+            "value" : "Schalte zuerst Bestätigungen auf diesem iPhone ein"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on Confirmations on this iPhone first"
+            "value" : "Turn on Confirmations on this iPhone first"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa primero las confirmaciones en este iPhone"
+            "value" : "Activa primero las confirmaciones en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activez d'abord les confirmations sur cet iPhone"
+            "value" : "Activez d'abord les confirmations sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attiva prima le conferme su questo iPhone"
+            "value" : "Attiva prima le conferme su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zet eerst bevestigingen aan op deze iPhone"
+            "value" : "Zet eerst bevestigingen aan op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Najpierw włącz potwierdzenia na tym iPhonie"
+            "value" : "Najpierw włącz potwierdzenia na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ative primeiro as confirmações neste iPhone"
+            "value" : "Ative primeiro as confirmações neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сначала включите подтверждения на этом iPhone"
+            "value" : "Сначала включите подтверждения на этом iPhone"
           }
         },
         "tr" : {
@@ -974,19 +974,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спершу ввімкніть підтвердження на цьому iPhone"
+            "value" : "Спершу ввімкніть підтвердження на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先在这部 iPhone 上开启确认"
+            "value" : "请先在这部 iPhone 上开启确认"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請先在這部 iPhone 上開啟確認"
+            "value" : "請先在這部 iPhone 上開啟確認"
           }
         }
       }
@@ -1268,61 +1268,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مُشفّر لهذا الـ iPhone"
+            "value" : "مُشفّر لهذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für dieses iPhone versiegelt"
+            "value" : "Für dieses iPhone versiegelt"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sealed to this iPhone"
+            "value" : "Sealed to this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sellado para este iPhone"
+            "value" : "Sellado para este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scellé pour cet iPhone"
+            "value" : "Scellé pour cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sigillato per questo iPhone"
+            "value" : "Sigillato per questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verzegeld voor deze iPhone"
+            "value" : "Verzegeld voor deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zapieczętowane dla tego iPhone'a"
+            "value" : "Zapieczętowane dla tego iPhone'a"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selado para este iPhone"
+            "value" : "Selado para este iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для этого iPhone"
+            "value" : "Запечатано для этого iPhone"
           }
         },
         "tr" : {
@@ -1334,19 +1334,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для цього iPhone"
+            "value" : "Запечатано для цього iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已为这部 iPhone 加密"
+            "value" : "已为这部 iPhone 加密"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已為這部 iPhone 加密"
+            "value" : "已為這部 iPhone 加密"
           }
         }
       }
@@ -2251,6 +2251,96 @@
         }
       }
     },
+    "ios.tabs.row.menu.hint" : {
+      "comment" : "VoiceOver hint of a list row of a module's screen whose tap opens a menu of what can be done with it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعرض الإجراءات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt die Aktionen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Shows its actions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra sus acciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche ses actions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra le azioni"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont de acties"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje działania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra as ações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает действия"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eylemlerini gösterir"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показує дії"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示其操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示其操作"
+          }
+        }
+      }
+    },
     "ios.tabs.row.more" : {
       "comment" : "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.",
       "extractionState" : "extracted_with_value",
@@ -2427,6 +2517,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟詳情"
+          }
+        }
+      }
+    },
+    "ios.tabs.section.search.none" : {
+      "comment" : "A section's own page of a module's screen, searched: no row has the words typed in the search field. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُعثر على شيء"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing found"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró nada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun risultato"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niets gevonden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie znaleziono"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada encontrado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не найдено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey bulunamadı"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не знайдено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到任何内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到任何內容"
+          }
+        }
+      }
+    },
+    "ios.tabs.section.show.all" : {
+      "comment" : "The last row of a section of a module's screen that shows only its first rows: it opens the section's own page with all of them. The placeholder is the number of all the rows; keep it and the brackets. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض الكل (%lld)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle zeigen (%lld)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Show all (%lld)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar todo (%lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout afficher (%lld)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra tutti (%lld)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles tonen (%lld)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż wszystkie (%lld)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar tudo (%lld)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать все (%lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü göster (%lld)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати всі (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部（%lld）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示全部（%lld）"
           }
         }
       }

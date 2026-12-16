@@ -215,11 +215,13 @@ final class ModuleTabModel {
         guard !isActing else { return }
         isActing = true
         defer { isActing = false }
+        // What waited before the tap: a confirmation the answer names must be newer (R4).
+        let context = confirmContext()
         do {
             let result = try await hub.call { [moduleID, language] in
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
-            await apply(result)
+            await apply(result, context: context)
         } catch is CancellationError {
         } catch let error as HubError where error.code == .actionRefused {
             self.error = error
@@ -230,8 +232,11 @@ final class ModuleTabModel {
     }
 
     /// The module's answer to an action or a form: its document replaces the old one (without one, the tab is read
-    /// again), and its toast is shown in the app's capsule.
-    func apply(_ result: TabActionResult) async {
+    /// again), and its toast is shown in the app's capsule. An answer that names a confirmation the action just asked
+    /// for (`confirm`) opens its sheet over the tab instead of the toast, when it passes the phone's rules (R1–R4,
+    /// `ConfirmCenter.openAnswered`) against `context`, what waited before the tap; without a context, or for one
+    /// that does not pass, the toast shows and the banner offers it.
+    func apply(_ result: TabActionResult, context: ConfirmCenter.AnswerContext? = nil) async {
         if let fresh = result.document {
             keep(fresh)
             loadError = nil
@@ -239,8 +244,15 @@ final class ModuleTabModel {
         } else {
             await load(force: true)
         }
+        if let id = result.confirm, let context, hub.document?.confirm == true, let confirms = app?.push.confirms,
+           await confirms.openAnswered(id, context: context, on: hub) {
+            return
+        }
         if let toast = result.toast { app?.showToast(verbatim: toast) }
     }
+
+    /// What waits for this module before a tap (a row's page's action uses it too).
+    func confirmContext() -> ConfirmCenter.AnswerContext? { app?.push.confirms.answerContext(module: moduleID) }
 
     // MARK: Forms
 
@@ -260,8 +272,9 @@ final class ModuleTabModel {
     func finish(_ outcome: ModuleFormModel.Outcome) async {
         switch outcome {
         case .done(let result):
+            let context = openForm?.answerContext
             openForm = nil
-            await apply(result)
+            await apply(result, context: context)
         case .gone(let error):
             openForm = nil
             self.error = error

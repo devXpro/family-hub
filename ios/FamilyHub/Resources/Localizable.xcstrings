@@ -4238,85 +4238,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المراكز على هذا الـ iPhone"
+            "value" : "المراكز على هذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hubs auf diesem iPhone"
+            "value" : "Hubs auf diesem iPhone"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Hubs on this iPhone"
+            "value" : "Hubs on this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hubs en este iPhone"
+            "value" : "Hubs en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hubs sur cet iPhone"
+            "value" : "Hubs sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hub su questo iPhone"
+            "value" : "Hub su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hubs op deze iPhone"
+            "value" : "Hubs op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Huby na tym iPhonie"
+            "value" : "Huby na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hubs neste iPhone"
+            "value" : "Hubs neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хабы на этом iPhone"
+            "value" : "Хабы на этом iPhone"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone’daki hub’lar"
+            "value" : "Bu iPhone’daki hub’lar"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хаби на цьому iPhone"
+            "value" : "Хаби на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 iPhone 上的中枢"
+            "value" : "此 iPhone 上的中枢"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此 iPhone 上的中樞"
+            "value" : "此 iPhone 上的中樞"
           }
         }
       }
@@ -4784,19 +4784,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ von diesem iPhone entfernen?"
+            "value" : "%@ von diesem iPhone entfernen?"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Remove %@ from this iPhone?"
+            "value" : "Remove %@ from this iPhone?"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Quitar %@ de este iPhone?"
+            "value" : "¿Quitar %@ de este iPhone?"
           }
         },
         "fr" : {
@@ -4808,31 +4808,31 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovere %@ da questo iPhone?"
+            "value" : "Rimuovere %@ da questo iPhone?"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ van deze iPhone verwijderen?"
+            "value" : "%@ van deze iPhone verwijderen?"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usunąć %@ z tego iPhone’a?"
+            "value" : "Usunąć %@ z tego iPhone’a?"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover %@ deste iPhone?"
+            "value" : "Remover %@ deste iPhone?"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Убрать %@ с этого iPhone?"
+            "value" : "Убрать %@ с этого iPhone?"
           }
         },
         "tr" : {
@@ -4844,7 +4844,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вилучити %@ з цього iPhone?"
+            "value" : "Вилучити %@ з цього iPhone?"
           }
         },
         "zh-Hans" : {
@@ -4886,19 +4886,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se cerrará tu sesión en este iPhone. Tu cuenta en el hub se conserva; un enlace de dispositivo te devuelve el acceso."
+            "value" : "Se cerrará tu sesión en este iPhone. Tu cuenta en el hub se conserva; un enlace de dispositivo te devuelve el acceso."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre session sera fermée sur cet iPhone. Votre compte sur le hub est conservé ; un lien d’appareil vous redonne l’accès."
+            "value" : "Votre session sera fermée sur cet iPhone. Votre compte sur le hub est conservé ; un lien d’appareil vous redonne l’accès."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verrà chiusa la tua sessione su questo iPhone. Il tuo account sull’hub resta; un link del dispositivo ti restituisce l’accesso."
+            "value" : "Verrà chiusa la tua sessione su questo iPhone. Il tuo account sull’hub resta; un link del dispositivo ti restituisce l’accesso."
           }
         },
         "nl" : {
@@ -4910,19 +4910,19 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nastąpi wylogowanie z niego na tym iPhonie. Twoje konto w hubie pozostanie; link do urządzenia przywróci dostęp."
+            "value" : "Nastąpi wylogowanie z niego na tym iPhonie. Twoje konto w hubie pozostanie; link do urządzenia przywróci dostęp."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você será desconectado dele neste iPhone. Sua conta no hub continua; um link de dispositivo traz o acesso de volta."
+            "value" : "Você será desconectado dele neste iPhone. Sua conta no hub continua; um link de dispositivo traz o acesso de volta."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вы выйдете из него на этом iPhone. Ваш аккаунт в хабе останется; вернуть его поможет ссылка для входа."
+            "value" : "Вы выйдете из него на этом iPhone. Ваш аккаунт в хабе останется; вернуть его поможет ссылка для входа."
           }
         },
         "tr" : {
@@ -4934,7 +4934,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ви вийдете з нього на цьому iPhone. Ваш обліковий запис у хабі залишиться; посилання для пристрою поверне його."
+            "value" : "Ви вийдете з нього на цьому iPhone. Ваш обліковий запис у хабі залишиться; посилання для пристрою поверне його."
           }
         },
         "zh-Hans" : {
@@ -6308,61 +6308,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هل تريد المتابعة بهذا الرابط؟ سيتم أولًا تسجيل خروجك من هذا المركز على هذا الـ iPhone."
+            "value" : "هل تريد المتابعة بهذا الرابط؟ سيتم أولًا تسجيل خروجك من هذا المركز على هذا الـ iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit diesem Link fortfahren? Du wirst zuerst von diesem Hub auf diesem iPhone abgemeldet."
+            "value" : "Mit diesem Link fortfahren? Du wirst zuerst von diesem Hub auf diesem iPhone abgemeldet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Continue with this link? You'll be signed out of this hub on this iPhone first."
+            "value" : "Continue with this link? You'll be signed out of this hub on this iPhone first."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Continuar con este enlace? Antes se cerrará tu sesión en este hub en este iPhone."
+            "value" : "¿Continuar con este enlace? Antes se cerrará tu sesión en este hub en este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuer avec ce lien ? Votre session sur ce hub sera d’abord fermée sur cet iPhone."
+            "value" : "Continuer avec ce lien ? Votre session sur ce hub sera d’abord fermée sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuare con questo link? Prima uscirai da questo hub su questo iPhone."
+            "value" : "Continuare con questo link? Prima uscirai da questo hub su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Doorgaan met deze link? Je wordt eerst uitgelogd bij deze hub op deze iPhone."
+            "value" : "Doorgaan met deze link? Je wordt eerst uitgelogd bij deze hub op deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kontynuować z tym linkiem? Najpierw nastąpi wylogowanie z tego huba na tym iPhonie."
+            "value" : "Kontynuować z tym linkiem? Najpierw nastąpi wylogowanie z tego huba na tym iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuar com este link? Antes, você será desconectado deste hub neste iPhone."
+            "value" : "Continuar com este link? Antes, você será desconectado deste hub neste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Продолжить с этой ссылкой? Сначала вы выйдете из этого хаба на этом iPhone."
+            "value" : "Продолжить с этой ссылкой? Сначала вы выйдете из этого хаба на этом iPhone."
           }
         },
         "tr" : {
@@ -6374,19 +6374,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Продовжити з цим посиланням? Спершу ви вийдете з цього хаба на цьому iPhone."
+            "value" : "Продовжити з цим посиланням? Спершу ви вийдете з цього хаба на цьому iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要使用此链接继续吗？你将先在这部 iPhone 上退出此中枢的登录。"
+            "value" : "要使用此链接继续吗？你将先在这部 iPhone 上退出此中枢的登录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要使用此連結繼續嗎？你將先在這部 iPhone 上登出此中樞。"
+            "value" : "要使用此連結繼續嗎？你將先在這部 iPhone 上登出此中樞。"
           }
         }
       }
@@ -7538,7 +7538,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Parola yok. Geçiş anahtarını bu uygulama iCloud Anahtar Zinciri’nde tutar, böylece Apple Kimliğinizle her iPhone’da bulunur."
+            "value" : "Parola yok. Geçiş anahtarını bu uygulama iCloud Anahtar Zinciri’nde tutar, böylece Apple Kimliğinizle her iPhone’da bulunur."
           }
         },
         "uk" : {
@@ -7550,13 +7550,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有密码。通行密钥由此 App 保存在 iCloud 钥匙串中，因此使用你的 Apple ID 的每部 iPhone 上都有。"
+            "value" : "没有密码。通行密钥由此 App 保存在 iCloud 钥匙串中，因此使用你的 Apple ID 的每部 iPhone 上都有。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有密碼。通行密鑰由此 App 保存在 iCloud 鑰匙圈中，因此使用你的 Apple ID 的每部 iPhone 上都有。"
+            "value" : "沒有密碼。通行密鑰由此 App 保存在 iCloud 鑰匙圈中，因此使用你的 Apple ID 的每部 iPhone 上都有。"
           }
         }
       }

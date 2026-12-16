@@ -338,6 +338,18 @@ describe('a stepped, personal setup', () => {
   })
 })
 
+describe('help under a setup field', () => {
+  it('draws the field’s help under its input, as its description', async () => {
+    const state = diaryState(false)
+    state.fields = (state.fields ?? []).map((f) => (f.key === 'login' ? { ...f, help: { en: 'The name you use on the portal.' } } : f))
+    hub('diary', { get: () => json(state) })
+    sheet(diary, 'owner')
+    const login = await screen.findByLabelText('Login')
+    expect(screen.getByText('The name you use on the portal.')).toBeInTheDocument()
+    expect(login).toHaveAccessibleDescription('The name you use on the portal.')
+  })
+})
+
 describe('a setup without steps (every module of before)', () => {
   it('is the form it was: every field, plain secrets, the family’s flag', async () => {
     const user = userEvent.setup()

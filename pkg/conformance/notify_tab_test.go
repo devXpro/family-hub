@@ -372,3 +372,27 @@ func TestRunConfirmOutbox(t *testing.T) {
 		assert.Equal(t, []string{"outbox: get"}, failed(r), "%s: %s", name, r.String())
 	}
 }
+
+// TestRunWarnsOfDocumentActionsWithoutIcons: a document action without an icon is a warning, never a failure.
+func TestRunWarnsOfDocumentActionsWithoutIcons(t *testing.T) {
+	doc := `{"version":1,"sections":[],"actions":[{"id":"add","title":"Add"},{"id":"more","title":"More"}]}`
+	r := runWith(t, notifyTabModule(notifyTabFaults{tabBody: doc}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Empty(t, failed(r))
+	assert.Contains(t, r.String(), `WARN tab: document action icons: the document action(s) "add", "more" have no icon`)
+	assert.Contains(t, r.String(), ", 1 warnings\n")
+	var warn Check
+	for _, c := range r.Checks {
+		if c.Warn {
+			warn = c
+		}
+	}
+	assert.Equal(t, "tab: document action icons", warn.Name)
+	assert.True(t, warn.OK)
+
+	r = runWith(t, notifyTabModule(notifyTabFaults{tabBody: `{"version":1,"sections":[],"actions":[{"id":"add",` +
+		`"title":"Add","icon":"plus"}]}`}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.NotContains(t, r.String(), "WARN")
+	assert.NotContains(t, r.String(), "warnings")
+}

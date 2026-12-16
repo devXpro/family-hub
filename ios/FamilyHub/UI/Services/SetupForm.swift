@@ -102,8 +102,20 @@ final class SetupForm {
     }
 
     /// Every field of this step is one the app draws (docs/CONTRACT.md "What a client does not know, it does not
-    /// draw"): otherwise the sheet says "Update the app" and nothing is sent.
-    var isDrawable: Bool { FieldRule.isDrawable(fields) }
+    /// draw"), and the keys of every step are unique and of the key form (SR2 H-1): otherwise the sheet says "Update
+    /// the app" and nothing is sent.
+    var isDrawable: Bool { FieldRule.isDrawable(fields) && FieldRule.validKeys((state?.fields ?? []).map(\.key)) }
+
+    /// Something is typed: closing asks first.
+    var isDirty: Bool { values.values.contains { !$0.isEmpty } }
+
+    /// ✓ can be pressed: the step is drawn, something is typed, and every required field it does not keep yet has a
+    /// value.
+    var canSubmit: Bool {
+        guard state != nil, !saving, isDrawable else { return false }
+        let filled = { (f: SetupField) in !(self.values[f.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return fields.contains(where: filled) && fields.allSatisfy { !$0.required || $0.set || filled($0) }
+    }
 
     /// The configured setup offers the reset («Выйти» for a personal one); halfway through a stepped one, «Начать заново».
     var offersReset: Bool { state?.configured == true }
@@ -113,6 +125,12 @@ final class SetupForm {
     static func label(_ field: SetupField, language: String = ServicesFormat.language) -> String {
         let text = field.label.text(language)
         return text.isEmpty ? field.key : text
+    }
+
+    /// The module's help line of a field in the app's language; nil without one.
+    static func help(_ field: SetupField, language: String = ServicesFormat.language) -> String? {
+        let text = field.help?.text(language) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     /// The step's note: the freshest copy (the setup state's), else the manifest's.
@@ -258,7 +276,7 @@ final class SetupForm {
         case .signOut: L.Services.stepUpSignOut(name)
         case .startOver: L.Services.stepUpStartOver(name)
         }
-        let values = Dictionary(uniqueKeysWithValues: state.fields.map { ($0.key, "") })
+        let values = Dictionary(state.fields.map { ($0.key, "") }, uniquingKeysWith: { first, _ in first })
         do {
             let next = try await hub.call(stepUp: action) { try await $0.putSetup(moduleID: card.id, values: values) }
             apply(next)

@@ -2,11 +2,13 @@ import HubKit
 import Observation
 import SwiftUI
 
-// A row's own page (the tab redesign's screen 2): a pushed screen opened by a tap on a row that has `page`. It reads
-// `GET …/tab/page` for the row, draws the header (a 64 pt emoji tile, the title, a badge and a subtitle), the page's
-// blocks (text, facts, people) as titled cards, and the actions as buttons (the first filled, the destructive ones as
-// red text). An action posts as a row's action does; its answer refreshes the list behind, and the page is read again,
-// or the screen goes back when the row is gone (404).
+// A row's own page (the tab redesign's screen 2, the polish's SPEC §2.2): a pushed screen opened by a tap on a row that
+// has `page`, zooming from the row's tile. It reads `GET …/tab/page` for the row, draws the header (a 64 pt tile with
+// the lead or the emoji, the title in large bold, the subtitle, a badge), the actions as 50 pt glass buttons (the first
+// tinted with the accent when it is a plain action, the others neutral), the page's blocks (facts, text, people) as cards, and each destructive
+// action as a card row of its own at the bottom. An action posts as a row's action does; while it runs its button
+// spins and every button waits; its answer refreshes the list behind, and the page is read again, or the screen goes
+// back when the row is gone (404).
 
 /// Where a pushed page is: the row's section and id.
 struct RowPageRoute: Hashable {
@@ -33,7 +35,8 @@ final class RowPageModel {
     var confirming: TabScreen.Action?
     /// The form "Edit" or an action opened.
     var openForm: ModuleFormModel?
-    private var isActing = false
+    /// The action being sent: its button spins, and every button waits.
+    private(set) var running: String?
 
     init(route: RowPageRoute, list: ModuleTabModel, language: String = AppLanguage.tag) {
         self.route = route
@@ -88,15 +91,16 @@ final class RowPageModel {
     }
 
     private func perform(_ id: String) async {
-        guard !isActing else { return }
-        isActing = true
-        defer { isActing = false }
+        guard running == nil else { return }
+        running = id
+        defer { running = nil }
         let request = TabActionRequest(section: route.section, row: route.row, action: id)
+        let context = list.confirmContext()
         do {
             let result = try await hub.call { [moduleID, language] in
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
-            await list.apply(result)
+            await list.apply(result, context: context)
             await load()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .actionRefused {
@@ -111,8 +115,9 @@ final class RowPageModel {
     func finish(_ outcome: ModuleFormModel.Outcome) async {
         switch outcome {
         case .done(let result):
+            let context = openForm?.answerContext
             openForm = nil
-            await list.apply(result)
+            await list.apply(result, context: context)
             await load()
         case .gone(let error):
             openForm = nil
@@ -147,6 +152,7 @@ struct RowPageView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await model.load() }
         .toolbar {
             if let edit = model.page?.edit, edit.form != nil {
                 ToolbarItem(placement: .primaryAction) {
@@ -178,23 +184,40 @@ struct RowPageView: View {
     }
 }
 
-/// The page's header, its blocks and its buttons.
+/// The page's header, its buttons, its blocks and its destructive actions.
 private struct RowPageContent: View {
     let page: TabPage
     let model: RowPageModel
     @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 24
 
     private var blocks: [TabBlock] { Array(page.blocks.prefix(TabLimits.maxBlocks)).filter(\.isDrawable) }
+    private var plain: [TabAction] { page.actions.filter { $0.style != .destructive } }
+    private var destructive: [TabAction] { page.actions.filter { $0.style == .destructive } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    BlockCard(block: block)
+                if !plain.isEmpty {
+                    VStack(spacing: 10) {
+                        ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
+                            PageButton(action: action, tinted: index == 0 && page.tintsFirstAction, model: model)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
                 }
-                RowPageActions(actions: page.actions, model: model)
+                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                    BlockCard(block: block)
+                        .padding(.top, block.title == nil ? 20 : 27)
+                }
+                ForEach(destructive) { action in
+                    PageDangerRow(action: action, model: model)
+                        .padding(.top, 32)
+                }
             }
+            .padding(.top, 18)
             .padding(.bottom, 32)
         }
         .accessibilityIdentifier("page.scroll")
@@ -202,42 +225,53 @@ private struct RowPageContent: View {
 
     private var header: some View {
         AdaptiveHStack(alignment: .center, spacing: 16) {
-            if let emoji = page.emoji {
-                Text(verbatim: emoji)
-                    .font(.system(size: 32 * tileScale.tileFactor))
-                    .frame(width: 64 * tileScale.tileFactor, height: 64 * tileScale.tileFactor)
-                    .background(Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 4) {
+            tile
+            VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: page.title)
-                    .font(.title3.weight(.semibold))
+                    .font(.system(size: titleSize, weight: .bold))
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("page.title")
-                if page.badge != nil || page.subtitle != nil {
-                    HStack(spacing: 6) {
-                        if let badge = page.badge {
-                            TabBadgeView(badge: TabScreen.Badge(text: badge.text, tone: badge.tone))
-                        }
-                        if let subtitle = page.subtitle {
-                            Text(verbatim: subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                if let subtitle = page.subtitle {
+                    Text(verbatim: subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.label2)
+                        .padding(.top, 3)
+                }
+                if let badge = page.badge {
+                    TabBadgeView(badge: TabScreen.Badge(text: badge.text, tone: badge.tone))
+                        .padding(.top, 6)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The 64 pt tile: the lead, else the emoji on the list's neutral tile; none without either.
+    @ViewBuilder private var tile: some View {
+        let side = 64 * tileScale.tileFactor
+        if let lead = page.lead?.drawable {
+            LeadTile(lead: lead, rowID: model.route.row, side: side, onCard: false)
+                .accessibilityHidden(true)
+        } else if let emoji = page.emoji {
+            Text(verbatim: emoji)
+                .font(.system(size: 38 * tileScale.tileFactor))
+                .frame(width: side, height: side)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 16 * tileScale.tileFactor, style: .continuous)
+                    ZStack {
+                        shape.fill(Color(.secondarySystemGroupedBackground))
+                        shape.fill(Color(.tertiarySystemFill))
+                    }
+                }
+                .accessibilityHidden(true)
+        }
     }
 }
 
-/// One titled card of a page.
+/// One card of a page, under its header when it has one (the list's section header look).
 private struct BlockCard: View {
     let block: TabBlock
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -246,19 +280,16 @@ private struct BlockCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title = block.title {
                 Text(verbatim: title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 20)
-                    .padding(.bottom, 7)
+                    .font(.headline)
+                    .foregroundStyle(Color.label2)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 9)
                     .accessibilityAddTraits(.isHeader)
-            } else {
-                Spacer().frame(height: 12)
             }
             card
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-                .padding(.horizontal, 16)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+                .padding(.horizontal, 20)
         }
     }
 
@@ -269,21 +300,37 @@ private struct BlockCard: View {
                 .font(.body)
                 .lineSpacing(3)
                 .textSelection(.enabled)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 15)
         case .facts:
             VStack(spacing: 0) {
                 ForEach(Array(block.facts.enumerated()), id: \.offset) { index, fact in
-                    if index > 0 { Divider().padding(.leading, 16) }
-                    AdaptiveHStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(verbatim: fact.label)
-                        if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                        Text(verbatim: fact.value)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    if index > 0 { Divider().padding(.horizontal, 20) }
+                    // On one line when both fit, else the value under the label (never a word broken in two).
+                    ViewThatFits(in: .horizontal) {
+                        if !typeSize.isAccessibilitySize {
+                            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                Text(verbatim: fact.label)
+                                    .foregroundStyle(Color(.label))
+                                    .fixedSize()
+                                Spacer(minLength: 12)
+                                Text(verbatim: fact.value)
+                                    .foregroundStyle(Color.label2)
+                                    .fixedSize()
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: fact.label)
+                                .foregroundStyle(Color(.label))
+                            Text(verbatim: fact.value)
+                                .foregroundStyle(Color.label2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .font(.body)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 15)
+                    .frame(minHeight: 52)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -291,7 +338,8 @@ private struct BlockCard: View {
             FlowLayout(spacing: 8) {
                 ForEach(block.people.prefix(TabLimits.maxPeople)) { person in LargePersonChip(person: person) }
             }
-            .padding(12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
         case nil:
             EmptyView()
@@ -299,71 +347,75 @@ private struct BlockCard: View {
     }
 }
 
-/// The page's buttons: the first filled, the other plain ones beside it (under it from the accessibility sizes on), the
-/// destructive ones as red text.
-private struct RowPageActions: View {
-    let actions: [TabAction]
+/// A page's button: 50 pt of glass, full width, the icon before the title. The first is tinted with the accent (an
+/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, it
+/// spins and every button waits.
+private struct PageButton: View {
+    let action: TabAction
+    let tinted: Bool
     let model: RowPageModel
-    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var plain: [TabAction] { actions.filter { $0.style != .destructive } }
-    private var destructive: [TabAction] { actions.filter { $0.style == .destructive } }
+    private var screen: TabScreen.Action { TabScreen.Action(action) }
 
     var body: some View {
-        VStack(spacing: 14) {
-            if !plain.isEmpty {
-                if typeSize.isAccessibilitySize {
-                    VStack(spacing: 8) { buttons(lines: nil) }
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { buttons(lines: 1) }
-                        VStack(spacing: 8) { buttons(lines: nil) }
-                    }
+        Button { model.choose(action) } label: {
+            HStack(spacing: 8) {
+                if model.running == action.id {
+                    ProgressView().tint(tinted ? Color.accentColor : Color(.label))
+                } else if let symbol = screen.symbol {
+                    Image(systemName: symbol)
                 }
-            }
-            ForEach(destructive) { action in
-                Button(role: .destructive) { model.choose(action) } label: {
-                    Text(verbatim: action.title)
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Color.dangerText)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("pageAction.\(action.id)")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-    }
-
-    private func buttons(lines: Int?) -> some View {
-        ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
-            Button { model.choose(action) } label: {
                 Text(verbatim: action.title)
-                    .lineLimit(lines)
                     .multilineTextAlignment(.center)
             }
-            .buttonStyle(PageButtonStyle(filled: index == 0))
-            .accessibilityIdentifier("pageAction.\(action.id)")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(tinted ? Color.accentColor : Color(.label))
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 16)
+            .contentShape(.capsule)
+            .glassEffect(tinted ? .regular.tint(Color.accentColor.opacity(0.22)).interactive() : .regular.interactive(),
+                         in: .capsule)
         }
+        .buttonStyle(.plain)
+        .disabled(model.running != nil)
+        .accessibilityIdentifier("pageAction.\(action.id)")
     }
 }
 
-/// A page's button: a filled accent one, or the card colour with accent words.
-private struct PageButtonStyle: ButtonStyle {
-    let filled: Bool
+/// A destructive action of a page: a card row of its own, 52 pt, its title centred in red.
+private struct PageDangerRow: View {
+    let action: TabAction
+    let model: RowPageModel
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(filled ? Color.white : Color.accentColor)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.horizontal, 8)
-            .background(filled ? Color("AccentFill") : Color(.secondarySystemGroupedBackground),
-                        in: .rect(cornerRadius: 12, style: .continuous))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(.rect)
+    var body: some View {
+        Button(role: .destructive) { model.choose(action) } label: {
+            ZStack {
+                if model.running == action.id {
+                    ProgressView()
+                } else {
+                    Text(verbatim: action.title)
+                        .font(.body)
+                        .foregroundStyle(Color(.systemRed))
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 20)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+            .contentShape(.rect(cornerRadius: 26))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.running != nil)
+        .padding(.horizontal, 20)
+        .accessibilityIdentifier("pageAction.\(action.id)")
+    }
+}
+
+extension TabPage {
+    /// SPEC §2.2: the first button is tinted only when the page's first action is a plain one, not destructive and
+    /// with no `confirm` question; when it is a careful one, every button is neutral (a reset never looks primary).
+    var tintsFirstAction: Bool {
+        guard let first = actions.first else { return false }
+        return first.style != .destructive && first.confirm == nil
     }
 }

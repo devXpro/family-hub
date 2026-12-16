@@ -69,6 +69,20 @@ public struct ConfirmRequest: Sendable, Hashable {
     /// How the app names the module wherever a confirmation shows: `Vault · vault`.
     public var moduleLabel: String { Self.moduleLabel(moduleName, module: module) }
 
+    /// The module's name alone, without « · id»: for the pairing's compact view in the sheet of the module's own form,
+    /// where the item always belongs to the module whose tab the person opened it from (docs/PUSH.md, C-M2). An empty
+    /// name, or the id itself, gives the id.
+    public var moduleDisplayName: String { Self.moduleDisplayName(moduleName, module: module) }
+
+    public static func moduleDisplayName(_ name: String?, module: String) -> String {
+        var name = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = " · " + module
+        if !module.isEmpty, name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return name.isEmpty ? module : name
+    }
+
     /// The hub's name of a module followed by its id (docs/PUSH.md, "Confirmations"): a module picks its own name, even
     /// another module's, never its id. A hub that names it so already (`… · id`) is taken as it is; a name that is
     /// empty or the id itself gives the id alone.

@@ -22,16 +22,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useParams } from 'react-router'
+import { EmojiTile, LeadTile } from '@/components/ui/lead'
 import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { badgeClass, knownBlocks, moduleScreenPath, tabLabel, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
+import { badgeClass, knownBlocks, leadOf, menuActions, moduleScreenPath, tabIcon, tabLabel, tintsFirstAction, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { FormSheet, type OpenForm } from './FormSheet'
 
-// A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row, the module's
-// blocks (text, facts, people; one of a type this app does not know is skipped), its actions and "Edit". Every string
+// A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row (a 64 px tile, the
+// title, the subtitle and the badge), its buttons (the first action tinted when it is a plain one, the others neutral, every one with its
+// icon), the module's blocks (text, facts, people; one of a type this app does not know is skipped), the destructive
+// actions as their own card and "Edit". Every string
 // is a React text node. After an action the page and the list are read again; once the module says the row is gone
 // (404), the person is taken back to the list.
 
@@ -61,6 +64,8 @@ function RowPageScreen() {
   const [asking, setAsking] = useState<{ action: TabAction }>()
   const [form, setForm] = useState<OpenForm>()
   const [busy, setBusy] = useState(false)
+  // The action that is running: its button shows the spinner, and every button is off meanwhile.
+  const [running, setRunning] = useState<string>()
   const label = m?.tab ? tabLabel(m.tab, lang) : ''
   const back = { to: base, label: label || t('tab.connect') }
 
@@ -91,6 +96,7 @@ function RowPageScreen() {
 
   const run = async (action: TabAction) => {
     setBusy(true)
+    setRunning(action.id)
     try {
       const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang } })
       if (res?.document) qc.setQueryData(docKey, res.document)
@@ -103,6 +109,7 @@ function RowPageScreen() {
       if (isApiError(e) && (e.status === 403 || e.status === 404)) await reload()
     } finally {
       setBusy(false)
+      setRunning(undefined)
     }
   }
 
@@ -129,7 +136,7 @@ function RowPageScreen() {
       largeTitle={false}
       trailing={
         edit && (
-          <button type="button" disabled={busy} onClick={() => choose(edit)} className="h-11 rounded-md px-2 text-accent-text type-body hover:opacity-75 disabled:opacity-40">
+          <button type="button" disabled={busy} onClick={() => choose(edit)} className="h-11 rounded-full bg-surface-1 px-4 text-label type-body hover:opacity-75 disabled:opacity-40">
             {edit.title || t('tabpage.edit')}
           </button>
         )
@@ -146,13 +153,14 @@ function RowPageScreen() {
         )
       ) : (
         <div aria-busy={busy}>
-          <PageHeader page={p} />
+          <PageHeader page={p} rowId={row} />
+          <Actions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} />
           {knownBlocks(p.blocks).map((b, i) => (
-            <Section key={i} id={`page-block-${i}`} header={b.title && <SectionTitle>{b.title}</SectionTitle>} label={b.title ? undefined : t('tabpage.section')}>
+            <Section key={i} id={`page-block-${i}`} className="mt-6" header={b.title && <SectionTitle>{b.title}</SectionTitle>} label={b.title ? undefined : t('tabpage.section')}>
               <Block block={b} />
             </Section>
           ))}
-          <Actions actions={p.actions ?? []} busy={busy} onChoose={choose} />
+          <DestructiveActions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} />
         </div>
       )}
       <FormSheet open={form} onClose={() => setForm(undefined)} onDone={(res) => void formDone(res)} onGone={() => void reload()} />
@@ -172,24 +180,19 @@ function RowPageScreen() {
   )
 }
 
-function PageHeader({ page }: { page: TabPage }) {
+function PageHeader({ page, rowId }: { page: TabPage; rowId: string }) {
   const ref = usePageTitleRef()
+  const lead = leadOf(page)
   return (
-    <div className="flex items-center gap-4 pt-1 pb-2">
-      {page.emoji && (
-        <div aria-hidden className="grid size-16 shrink-0 place-items-center rounded-2xl bg-surface-2 text-[32px] leading-none">
-          {page.emoji}
-        </div>
-      )}
+    <div className="flex items-center gap-4 pt-1 pb-6">
+      {lead ? <LeadTile lead={lead} fallbackKey={rowId} size="page" /> : page.emoji ? <EmojiTile emoji={page.emoji} size="page" /> : null}
       <div className="min-w-0 flex-1">
-        <h1 ref={ref as RefObject<HTMLHeadingElement>} className="text-[22px] leading-[27px] font-semibold text-balance [overflow-wrap:anywhere]">
+        <h1 ref={ref as RefObject<HTMLHeadingElement>} className="text-[24px] leading-[29px] font-bold text-balance [overflow-wrap:anywhere]">
           {page.title}
         </h1>
-        {(page.badge || page.subtitle) && (
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 type-subheadline text-label-2">
-            {page.badge && <span className={cn('rounded-md px-2 py-0.5 text-[12px] leading-4 font-semibold', badgeClass(page.badge.tone))}>{page.badge.text}</span>}
-            {page.subtitle && <span>{page.subtitle}</span>}
-          </div>
+        {page.subtitle && <p className="mt-[3px] type-subheadline text-label-2">{page.subtitle}</p>}
+        {page.badge && (
+          <span className={cn('mt-1.5 inline-block rounded-full px-2 text-[12px] leading-[18px] font-semibold', badgeClass(page.badge.tone))}>{page.badge.text}</span>
         )}
       </div>
     </div>
@@ -197,12 +200,12 @@ function PageHeader({ page }: { page: TabPage }) {
 }
 
 function Block({ block }: { block: TabBlock }) {
-  if (block.type === 'text') return <div className="px-4 py-[13px] type-body leading-6 break-words whitespace-pre-wrap select-text">{block.text}</div>
+  if (block.type === 'text') return <div className="px-5 py-[13px] type-body leading-6 break-words whitespace-pre-wrap select-text">{block.text}</div>
   if (block.type === 'facts') {
     return (
       <dl>
         {(block.facts ?? []).map((f, i) => (
-          <div key={i} className="fh-row flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-3 type-body">
+          <div key={i} className="fh-row flex min-h-[52px] flex-wrap items-center justify-between gap-x-4 px-5 py-2.5 type-body">
             <dt>{f.label}</dt>
             <dd className="ms-auto text-end text-label-2 tabular-nums">{f.value}</dd>
           </div>
@@ -213,35 +216,53 @@ function Block({ block }: { block: TabBlock }) {
   return <PeopleBlock people={block.people ?? []} />
 }
 
-/** The page's buttons: the first filled, the rest tinted in a row, a destructive one as red text under them. */
-function Actions({ actions, busy, onChoose }: { actions: TabAction[]; busy: boolean; onChoose: (a: TabAction) => void }) {
-  const normal = actions.filter((a) => a.style !== 'destructive')
-  const destructive = actions.filter((a) => a.style === 'destructive')
-  if (actions.length === 0) return null
+const GLASS = 'h-[50px] w-full gap-2 rounded-full text-[17px]'
+
+/**
+ * The page's buttons, stacked and full width: the first action tinted (the accent at about 22%, an accent label and
+ * glyph) when it is a plain one (`tintsFirstAction`), the others neutral with a label-coloured label; each with its icon before the label. While one runs, its
+ * button shows the spinner and every button is off.
+ */
+function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; busy: boolean; running: string | undefined; onChoose: (a: TabAction) => void }) {
+  const { normal } = menuActions(actions)
+  if (normal.length === 0) return null
+  const tinted = tintsFirstAction(actions)
   return (
-    <div className="mt-4">
-      {normal.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {normal.map((a, i) => (
-            <Button
-              key={a.id}
-              variant={i === 0 ? 'filled' : 'plain'}
-              disabled={busy}
-              onClick={() => onChoose(a)}
-              className={cn('h-11 min-w-[7rem] flex-1 rounded-xl text-[15px]', i > 0 && 'bg-surface-1')}
-            >
-              {a.title}
-            </Button>
-          ))}
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      {normal.map((a, i) => {
+        const Icon = a.icon ? tabIcon(a.icon) : undefined
+        return (
+          <Button
+            key={a.id}
+            variant="plain"
+            loading={running === a.id}
+            disabled={busy}
+            onClick={() => onChoose(a)}
+            icon={Icon && <Icon aria-hidden className="size-5" strokeWidth={2.2} />}
+            className={cn(GLASS, tinted && i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
+          >
+            {a.title}
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The destructive actions: their own card at the bottom, one 52 px row each, centred red text. */
+function DestructiveActions({ actions, busy, running, onChoose }: { actions: TabAction[]; busy: boolean; running: string | undefined; onChoose: (a: TabAction) => void }) {
+  const { destructive } = menuActions(actions)
+  if (destructive.length === 0) return null
+  return (
+    <div className="mt-8 overflow-hidden rounded-lg bg-surface-1 [--row-pressed:var(--surface-3)]">
       {destructive.map((a) => (
         <button
           key={a.id}
           type="button"
           disabled={busy}
+          aria-busy={running === a.id || undefined}
           onClick={() => onChoose(a)}
-          className="mt-2 block h-11 w-full rounded-xl text-center text-[16px] font-medium text-danger-text hover:opacity-75 disabled:opacity-40"
+          className="fh-row flex h-[52px] w-full items-center justify-center gap-2 text-center type-body text-danger-text transition-colors duration-75 hover:bg-[color-mix(in_srgb,var(--row-pressed)_45%,transparent)] active:bg-[var(--row-pressed)] disabled:opacity-40"
         >
           {a.title}
         </button>

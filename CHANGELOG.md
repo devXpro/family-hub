@@ -4,8 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-16
+
 The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
-v0.10.1-rc.1 (its final release tag replaces it before this ships).
+v0.10.1.
 
 ### Added
 
@@ -114,6 +116,54 @@ v0.10.1-rc.1 (its final release tag replaces it before this ships).
 - **From v1.14.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
   --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would hang the build on the
   hosts above. The modules stop meanwhile, and the new deployer starts them again.
+
+## [1.15.0] - 2026-12-16
+
+The visual polish of module tabs, rows, pages and forms, on the web and in the iPhone app 1.0.1. Additive for
+modules: every contract addition is optional, and a module that uses one needs this hub, since the hub parses
+strictly. The iPhone app 1.0.0 from the App Store keeps working and ignores what it does not know.
+
+### Upgrade notes
+
+- **Order:** the hub first, then TestFlight/App Store 1.0.1 on the phones, then each module's Update. Reminders 2.4.0
+  can follow the hub at once; the vault 1.2.0 should wait until 1.0.1 is installed (1.0.0 shows no help line on
+  the vault's edit form, and a password-only edit there replaces the login whole).
+- **Hub only:** `docker compose up -d --build --no-deps hub`; no data migration and no new collection.
+
+### Hardening
+
+- **Hardening of forms.** The hub and the iPhone app 1.0.1 refuse a form whose fields repeat a key or use a key outside
+  `a-z0-9_`: the app draws "Update the app" and never fills it, and the hub drops a prefill of such a form
+  (`confirm.PrefillProblem`). The Go reference of the phone's checks (`confirm.Prefill`) carries 37 shared vectors.
+- The cover that hides a sealed value cannot lift before Face ID passes, and an edit is
+  all-or-none: a half-filled login is never sent alone (app 1.0.1).
+
+### Added
+
+- Contract (all optional and additive; a module that uses one needs a hub that knows it, since the hub parses
+  strictly): a row's and a page's `lead` (a `TabIcons` symbol in a tone, or a 1–2 letter monogram), a section's
+  `preview` ("Show all (N)" and the section page), a row's `tap` (its default action), `help` lines on form and setup
+  fields, a result's `confirm` (the confirmation an action or a submission just wrote, opened in place by the iPhone
+  app), and twenty new `TabIcons` (five status symbols marked `status: true`, fifteen objects and verbs). The people
+  palette gains `dark_solid` and the family order.
+- Hub: sets each person's `color` (the family's order, by when they joined) on tab people and people options, and
+  `GET /api/account` carries `people_colors`; passes a result's `confirm`, to the app's session only, as the hub's id
+  of that confirmation once it holds it open, taken after the request started (up to 3 s), else drops it; passes
+  fields' `help` on.
+- The sealed prefill: a form's state may offer `bundle` (`{form, value}`), a stored bundle the person's own iPhone
+  opens after one Face ID to fill the form's fields sealed to the device, next to exactly the text it binds. The hub
+  checks its shape (`confirm.PrefillProblem`) and passes it to the app's session only, else drops and logs it once;
+  `confirm.Prefill` is the Go reference of the phone's checks, with `docs/snippets/prefill-vector.json`. CONTRACT.md
+  "Sealed prefill" and "A confirmation in place" (R1–R9) are normative for the phone.
+- `hubctl module check` and the deployer's conformance suite warn (never fail) of a document action without an icon,
+  and fail a form state whose bundle the hub would drop.
+
+### Changed
+
+- iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
+  Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
+  shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
+  <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
 
 ## [1.14.0] - 2026-12-13
 

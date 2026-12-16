@@ -60,7 +60,7 @@ struct FamilyRoot: View {
                     }
                     Section {
                         if let me = hub.me {
-                            PersonRow(me: me)
+                            PersonRow(me: me, colorIndex: family.account?.peopleColors?[me.person.id])
                         }
                         NavigationLink(value: FamilyRoute.hub) {
                             HubRow(name: hub.document?.name ?? hub.saved.name, origin: hub.origin)
@@ -289,7 +289,7 @@ struct FamilyRoot: View {
     @ViewBuilder
     private func memberRow(_ member: Member) -> some View {
         let content = AdaptiveHStack(spacing: 12) {
-            AvatarView(id: member.id, name: member.name)
+            AvatarView(id: member.id, name: member.name, colorIndex: family.account?.peopleColors?[member.id])
             VStack(alignment: .leading, spacing: 2) {
                 (member.you ? Text(L.Family.memberYou(member.name)) : Text(verbatim: member.name))
                     .foregroundStyle(.primary)
@@ -379,10 +379,11 @@ private extension String {
 /// The signed-in person: initials, name, role.
 struct PersonRow: View {
     let me: Me
+    var colorIndex: Int?
 
     var body: some View {
         AdaptiveHStack(spacing: 12) {
-            AvatarView(id: me.person.id, name: me.person.name, size: 44)
+            AvatarView(id: me.person.id, name: me.person.name, size: 44, colorIndex: colorIndex)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: me.person.name).font(.headline)
                 Text(role).font(.subheadline).foregroundStyle(.secondary)

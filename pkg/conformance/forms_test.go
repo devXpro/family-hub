@@ -2,6 +2,10 @@ package conformance
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 )
 
 // formFaults break one rule of the forms each.
@@ -28,7 +33,7 @@ type formFaults struct {
 	seenTarget *[]string // records the request targets of the forms
 }
 
-const formsTabJSON = `{"version":1,"actions":[{"id":"add","title":"Add","form":"new_note"}],
+const formsTabJSON = `{"version":1,"actions":[{"id":"add","title":"Add","form":"new_note","icon":"plus"}],
 "sections":[{"id":"s","rows":[{"id":"r:1","title":"A note","actions":[{"id":"edit","title":"Edit","form":"site_login"}]}]}]}`
 
 func formsManifest() contract.Manifest {
@@ -217,4 +222,47 @@ func TestRunCatchesForms(t *testing.T) {
 		r = runWith(t, formsModule(formFaults{body: `{"values":{"text":""}}`}), m)
 		assert.NotContains(t, failed(r), "form: get new_note", r.String())
 	})
+}
+
+// TestRunCatchesBadBundles: a form state that offers a bundle the hub would drop (docs/CONTRACT.md, "Sealed prefill")
+// fails its form check; one the hub passes on does not.
+func TestRunCatchesBadBundles(t *testing.T) {
+	m := formsManifest()
+	login := m.Forms["site_login"]
+	login.Fields = []contract.SetupField{login.Fields[0], {Key: "password", Label: map[string]string{"en": "Password"},
+		Type: contract.FieldSealed, Seal: contract.SealDevice}}
+	m.Forms["site_login"] = login
+	agree, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	bundleKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	good, err := confirm.SealBundle(bundleKey, agree.PublicKey().Bytes(), confirm.Bundle{V: confirm.BundleVersion,
+		Values: map[string]string{"password": "x"}}, "https://hub.example.test", "school", "acc_1", "per_1", "site_login")
+	require.NoError(t, err)
+	state := func(form, value string) string {
+		raw, err := json.Marshal(contract.FormState{Bundle: &contract.FormBundle{Form: form, Value: value}})
+		require.NoError(t, err)
+		return string(raw)
+	}
+	tests := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"a good bundle, offered with a form without a field sealed to the device too", state("site_login", good),
+			[]string{"form: get new_note"}},
+		{"a bundle of a form the manifest does not declare", state("ghost", good),
+			[]string{"form: get new_note", "form: get site_login"}},
+		{"a bundle of a form without a field sealed to the device", state("new_note", good),
+			[]string{"form: get new_note", "form: get site_login"}},
+		{"no bundle string", state("site_login", good[:strings.LastIndex(good, ".")]),
+			[]string{"form: get new_note", "form: get site_login"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, formsModule(formFaults{body: tt.body}), m)
+			assert.Equal(t, tt.want, failed(r), r.String())
+			assert.NotContains(t, r.String(), good[:40], "a detail never quotes the bundle")
+		})
+	}
 }
