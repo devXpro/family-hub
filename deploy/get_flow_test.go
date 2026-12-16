@@ -24,9 +24,12 @@ func sh(t *testing.T, code string) (stdout, stderr string, exit int) {
 	t.Helper()
 	script, err := filepath.Abs("get.sh")
 	require.NoError(t, err)
+	// The terminal: each question takes the next of $answers ("" is Enter); EOF is the end of the input, which pause
+	// reports and ask reads as Enter.
 	prelude := `WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 answers=(); asked=0
-ask() { printf 'ASKED: %s\n' "$1"; ANSWER=${answers[$asked]:-}; asked=$((asked + 1)); }
+ask() { printf 'ASKED: %s\n' "$1"; ANSWER=${answers[$asked]:-}; asked=$((asked + 1)); [ "$ANSWER" != EOF ] || ANSWER=""; }
+pause() { printf 'ASKED: %s\n' "$1"; ANSWER=${answers[$asked]:-}; asked=$((asked + 1)); [ "$ANSWER" != EOF ]; }
 sleep() { :; }
 `
 	cmd := exec.CommandContext(t.Context(), "bash", "-c", `source "$1"; eval "$2"`, "get-test", script, prelude+code) //nolint:gosec // test helper: runs this repo's script
@@ -187,6 +190,12 @@ func TestConnectTunnelExpiredLink(t *testing.T) {
 		"Tunnel of hub.example.com is not connected")
 	assert.Contains(t, out, "So there is no setup link yet.")
 	assert.Contains(t, out, "\n  curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash\n")
+
+	// The end of the input at "press Enter" stops the wait instead of asking for one link after another.
+	out, _, _ = sh(t, tunnelStub+`INTERACTIVE=1; outcomes=(expired expired ok); answers=(EOF); connect_tunnel; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Equal(t, 1, strings.Count(out, "CONNECT "))
+	assert.Contains(t, out, "DOWN=[the Cloudflare Tunnel of hub.example.com is not connected: Cloudflare was not "+
+		"authorized while the link worked]")
 }
 
 func TestConnectTunnelDNSRecord(t *testing.T) {
@@ -218,33 +227,98 @@ func TestConnectTunnelDNSRecord(t *testing.T) {
 		"tunnel: network down]")
 }
 
+// A re-run whose tunnel is set up: nothing to do while cloudflared runs; a stopped cloudflared is started and waited
+// for.
 func TestConnectTunnelConnected(t *testing.T) {
-	out, _, code := sh(t, `MODE=tunnel; PUBLIC_URL=https://hub.example.com
-dc() { echo "tunnel         hub.example.com via family-hub-hub-example-com (6ff42ae2-765d-4adf-8112-31c55c1551ef)"; }
-connect_tunnel; echo "DOWN=[$EDGE_DOWN]"`)
+	const connected = `MODE=tunnel; PUBLIC_URL=https://hub.example.com
+dc() {
+	case "$*" in
+	"exec -T hub hub admin status") echo "tunnel         hub.example.com via family-hub-hub-example-com (6ff42ae2-765d-4adf-8112-31c55c1551ef)" ;;
+	"ps --status running -q cloudflared") [ "$running" = 0 ] || echo 0123456789ab ;;
+	*) echo "unexpected dc $*" >&2; return 1 ;;
+	esac
+}
+wait_connector() { echo CONNECTOR; }
+`
+	out, errOut, code := sh(t, connected+`running=1; connect_tunnel; echo "DOWN=[$EDGE_DOWN]"`)
 	assert.Equal(t, 0, code)
-	assert.Equal(t, "The Cloudflare Tunnel of hub.example.com is connected.\nDOWN=[]\n", out)
+	assert.Empty(t, errOut)
+	assert.Equal(t, "The Cloudflare Tunnel of hub.example.com is set up.\nDOWN=[]\n", out)
+	out, _, _ = sh(t, connected+`running=0; connect_tunnel`)
+	assert.Equal(t, "The Cloudflare Tunnel of hub.example.com is set up.\nCONNECTOR\n", out)
+}
+
+// wait_connector restarts cloudflared and waits for its registration; a connector that does not register, or does not
+// start, leaves the hub unreachable (exit 1), not installed.
+func TestWaitConnector(t *testing.T) {
+	const stub = `DIR=/opt/family-hub
+dc() {
+	case "$1" in
+	restart) echo "RESTART ${*:2}"; [ "$restart" = ok ] ;;
+	logs) [ "$registered" = 0 ] || echo 'INF Registered tunnel connection connIndex=0 event=0 protocol=quic' ;;
+	esac
+}
+`
+	out, _, code := sh(t, stub+`restart=ok; registered=1; wait_connector; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "RESTART cloudflared\ncloudflared is connected to Cloudflare.\nDOWN=[]\n", out)
+
+	out, _, _ = sh(t, stub+`restart=ok; registered=0; wait_connector; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Contains(t, out, "DOWN=[the tunnel is set up, but cloudflared has not connected to Cloudflare within a minute "+
+		"(docker compose -f /opt/family-hub/compose.yml logs cloudflared says why)]")
+
+	out, _, code = sh(t, stub+`restart=no; wait_connector; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Equal(t, 0, code, "a failed restart does not end the run on the spot")
+	assert.Contains(t, out, "DOWN=[the tunnel is set up, but cloudflared did not start")
+}
+
+// Caddy mode: no certificate in time leaves the hub unreachable (exit 1) with --yes; someone at the terminal checks
+// again.
+func TestCheckHTTPS(t *testing.T) {
+	const stub = `MODE=caddy; PUBLIC_URL=https://hub.example.com; DIR=/opt/family-hub
+echo 0 >"$WORK/checks"
+caddy_https() { local n; n=$(cat "$WORK/checks"); echo $((n + 1)) >"$WORK/checks"; [ "$n" -ge "$after" ]; }
+`
+	out, _, _ := sh(t, stub+`after=0; check_https; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Contains(t, out, "https://hub.example.com answers with a valid certificate\nDOWN=[]\n")
+
+	out, _, _ = sh(t, stub+`after=100; INTERACTIVE=0; check_https; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.NotContains(t, out, "ASKED")
+	assert.Contains(t, out, "DOWN=[https://hub.example.com has no working certificate yet: Caddy keeps trying, but the "+
+		"DNS of hub.example.com must point at this server and ports 80 and 443 must reach it from the internet")
+
+	out, _, _ = sh(t, stub+`after=41; INTERACTIVE=1; check_https; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Contains(t, out, "ASKED: Fix it, then press Enter to check again (Ctrl-C to stop): \n"+
+		"https://hub.example.com answers with a valid certificate\nDOWN=[]\n")
+
+	// The end of the input stops the wait instead of asking again and again.
+	out, _, _ = sh(t, stub+`after=100; INTERACTIVE=1; answers=(EOF); check_https; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Equal(t, 1, strings.Count(out, "ASKED"))
+	assert.Contains(t, out, "DOWN=[https://hub.example.com has no working certificate yet")
 }
 
 func TestProxyDiagnosis(t *testing.T) {
 	cases := []struct {
-		rc, code string
-		want     string
+		rc, code, pport string
+		want            string
 	}{
-		{"0", "200", ""},
-		{"0", "502", "port 443 answers for hub.example.com, but cannot reach the hub (HTTP 502): forward to http://127.0.0.1:8080"},
-		{"0", "404", "but not with the hub (HTTP 404): the server block of hub.example.com is missing (server_name hub.example.com)"},
-		{"7", "000", "nothing listens on port 443 of this server"},
-		{"28", "000", "does not answer in time"},
-		{"60", "000", "the certificate your proxy serves for hub.example.com is not one a browser trusts for it (SSL " +
+		{"0", "200", "443", ""},
+		{"0", "502", "443", "port 443 answers for hub.example.com, but cannot reach the hub (HTTP 502): forward to http://127.0.0.1:8080"},
+		{"0", "404", "443", "but not with the hub (HTTP 404): the server block of hub.example.com is missing (server_name hub.example.com)"},
+		{"7", "000", "443", "nothing listens on port 443 of this server: start your reverse proxy with a server block for " +
+			"hub.example.com (listen 443 ssl)"},
+		{"7", "000", "8443", "nothing listens on port 8443 of this server"},
+		{"0", "502", "8443", "port 8443 answers for hub.example.com"},
+		{"28", "000", "443", "does not answer in time (is your reverse proxy up, a firewall in the way?)"},
+		{"60", "000", "443", "the certificate your proxy serves for hub.example.com is not one a browser trusts for it (SSL " +
 			"certificate problem: self-signed certificate)"},
-		{"35", "000", "the certificate your proxy serves"},
-		{"52", "000", "does not speak HTTPS"},
-		{"6", "000", "https://hub.example.com/healthz cannot be read here: SSL certificate problem"},
+		{"35", "000", "443", "the certificate your proxy serves"},
+		{"52", "000", "443", "does not speak HTTPS"},
+		{"6", "000", "443", "https://hub.example.com/healthz cannot be read here (SSL certificate problem"},
 	}
 	for _, c := range cases {
 		out, _, code := call(t, "", "proxy_diagnosis", c.rc, c.code, "SSL certificate problem: self-signed certificate",
-			"hub.example.com", "8080")
+			"hub.example.com", c.pport, "8080")
 		assert.Equal(t, 0, code, "never fails: the caller reads what it says")
 		if c.want == "" {
 			assert.Empty(t, out)
@@ -252,6 +326,7 @@ func TestProxyDiagnosis(t *testing.T) {
 		}
 		assert.Contains(t, out, c.want, "%s %s", c.rc, c.code)
 		assert.Equal(t, 1, strings.Count(out, "\n"), "one line")
+		assert.False(t, strings.HasSuffix(out, ".\n"), "no full stop: the caller adds one")
 	}
 }
 
@@ -263,8 +338,8 @@ proxy_probe() {
 	local n
 	n=$(cat "$WORK/probes")
 	echo $((n + 1)) >"$WORK/probes"
-	echo "PROBE $1 $2" >&2
-	[ "${results[$n]:-}" = ok ] || echo "nothing listens on port 443 of this server: start your reverse proxy with a server block for $1"
+	echo "PROBE $1 $2 $3" >&2
+	[ "${results[$n]:-}" = ok ] || echo "nothing listens on port $2 of this server: start your reverse proxy with a server block for $1"
 }
 `
 
@@ -272,7 +347,7 @@ func TestCheckProxy(t *testing.T) {
 	// A first install shows the block, and someone at the terminal fixes the proxy and checks again.
 	out, errOut, code := sh(t, proxyStub+`EXISTING=0; INTERACTIVE=1; results=(no ok); check_proxy; echo "DOWN=[$EDGE_DOWN]"`)
 	require.Equal(t, 0, code, errOut)
-	assert.Equal(t, 2, strings.Count(errOut, "PROBE hub.example.com 8081"))
+	assert.Equal(t, 2, strings.Count(errOut, "PROBE hub.example.com 443 8081"))
 	for _, want := range []string{
 		"forwards everything to the hub on 127.0.0.1:8081",
 		"X-Forwarded-For", "X-Forwarded-Proto", "neither buffers nor compresses /mcp/", "up to 1 hour",
@@ -299,6 +374,23 @@ func TestCheckProxy(t *testing.T) {
 	out, _, _ = sh(t, proxyStub+`EXISTING=1; INTERACTIVE=1; results=(ok); check_proxy`)
 	assert.Contains(t, out, "https://hub.example.com answers through your reverse proxy.")
 	assert.NotContains(t, out, "server {")
+
+	// The end of the input stops the wait.
+	out, _, _ = sh(t, proxyStub+`EXISTING=1; INTERACTIVE=1; results=(no no no); answers=(EOF); check_proxy; echo "DOWN=[$EDGE_DOWN]"`)
+	assert.Equal(t, 1, strings.Count(out, "ASKED"))
+	assert.Contains(t, out, "DOWN=[https://hub.example.com does not answer through your reverse proxy")
+
+	// A public URL with a port: the proxy serves that port, and the probe asks it.
+	out, errOut, _ = sh(t, proxyStub+`PUBLIC_URL=https://hub.example.com:8443; EXISTING=0; INTERACTIVE=0; results=(ok); check_proxy`)
+	assert.Contains(t, errOut, "PROBE hub.example.com 8443 8081")
+	for _, want := range []string{
+		"serves https://hub.example.com:8443 and forwards", "for hub.example.com on port 8443",
+		"    listen 8443 ssl;\n    listen [::]:8443 ssl;\n",
+		"hub.example.com:8443 {\n\treverse_proxy 127.0.0.1:8081 {",
+		"https://hub.example.com:8443 answers through your reverse proxy.",
+	} {
+		assert.Contains(t, out, want)
+	}
 }
 
 // moduleStub plays the stack for the official modules: the deployer answers, and each install answers the next
@@ -338,7 +430,7 @@ modules_failed || echo "NONE FAILED"`)
 		"\n[3/3] Photos (github.com/example/photos@v1)\nINSTALL github.com/example/photos@v1\n",
 		"OK=1",
 		"Not every official module was installed:\n" +
-			"  - Tasks: Tasks was not installed: building the image failed: exit status 1\n",
+			"  - Tasks was not installed: building the image failed: exit status 1\n",
 		"The hub works without them. To try again, run the same command again (it installs only what is missing):\n" +
 			"  curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash\n",
 	} {
@@ -367,7 +459,7 @@ func TestNextSteps(t *testing.T) {
 	base := `DIR=/opt/family-hub; PUBLIC_URL=https://hub.example.com; MODE=caddy; `
 	out, _, _ := sh(t, base+`SETUP_STATE=link; MODULES_OK=1; next_steps`)
 	assert.Contains(t, out, "1. Open the setup link above on your phone")
-	assert.Contains(t, out, "2. Family, Services: switch on the services you want")
+	assert.Contains(t, out, "2. Sign in, open Admin and each module: under Access, Who can use it, pick the families")
 	assert.Contains(t, out, "3. Everything at a glance")
 
 	// A re-run: there is a superadmin already, and no link above.

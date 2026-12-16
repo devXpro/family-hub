@@ -329,8 +329,10 @@ official-modules list parser (comments, CRLF, names cut to printable ASCII, refu
 DNS comparison, the Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes
 an install, and the reverse proxy's diagnosis for each way `curl` fails. `get_flow_test.go` runs the flows that talk to
 the stack with `docker compose` and the terminal replaced by shell functions: the tunnel's authorization (an expired
-link with someone at the terminal and with `--yes`, a DNS record replaced or not, another failure), the reverse
-proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run), the official modules' installs
+link with someone at the terminal and with `--yes`, a DNS record replaced or not, another failure, the end of the
+input), cloudflared's registration and a re-run with the tunnel set up, Caddy's certificate (in time, never, checked
+again at the terminal), the reverse proxy's check (the configurations, "press Enter to check again", `--yes`, a
+re-run, a public URL with a port), the official modules' installs
 (each named and counted, a failure collected while the next goes on, the deployer unreachable), the setup link's
 state and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, and Ctrl-C at an edge
 prompt (a real SIGINT: the run ends at once with the command that finishes it). It needs bash (3.2 or later) and
@@ -361,20 +363,34 @@ limactl shell --workdir / fh-vm -- sudo bash -c '
   git clone --quiet --bare /tmp/fh-vm/hub.bundle /root/hub.git
   echo "$(hostname -I | cut -d" " -f1) hub.example.test" >>/etc/hosts      # stands in for the A record
   cat /tmp/fh-vm/get.sh | bash -s -- --public-url https://hub.example.test --tls internal \
-    --repo file:///root/hub.git --ref <the branch> --no-modules --yes'
+    --repo file:///root/hub.git --ref <the branch> --yes'
 ```
 
 It installs Docker from Docker's repository, clones the branch from the bundle (the download and commit check of a
-real install, over `file://`), runs install.sh, builds and starts the stack (several minutes on 2 CPUs), checks
-`https://hub.example.test/healthz` through Caddy with Caddy's root certificate and prints the setup link and its QR
-code. Run the same command again: it must find the stack, keep `.env`, keys and data, and print "The hub has its
-superadmin already" only once a passkey exists (otherwise a new setup link). `limactl delete --force fh-vm` when done.
+real install, over `file://`), runs install.sh, builds and starts the stack (a few minutes on an arm64 VM, much longer
+on an emulated amd64 one), checks `https://hub.example.test/healthz` through Caddy with Caddy's root certificate,
+installs the published official modules one at a time (each must end "is installed and running", and `hub admin
+status` lists each `running`) and prints the setup link and its QR code; the exit status is 0. Then:
+
+- **The same command again** must exit 0, find the stack, keep `.env`, keys and data, leave every container as it was
+  (compare `docker ps` before and after), say "is installed already ... nothing to do" for each module, and print "The
+  hub has its superadmin already" only once a passkey exists (otherwise a new setup link, and the next steps point at
+  it only then).
+- **A failed module:** serve a list with a broken entry over https inside the VM (`openssl s_server -WWW` with a
+  self-signed certificate for a name in `/etc/hosts`; the system's CAs plus that certificate in `CURL_CA_BUNDLE` for
+  get.sh) and pass `--modules-url`, e.g. a list whose first line is `github.com/devXpro/family-hub@no-such-ref`. The run
+  must name that module with the deployer's words, install or keep the others, still print the setup link, end with
+  "Not every official module was installed" and the command to try again, and exit 1, the hub up.
+- **A reboot** (`systemctl reboot`): the hub must not restart (`docker inspect -f '{{.RestartCount}}' fh-hub` stays 0;
+  its log may say "waiting for Mongo"), and every module runs again.
+
+`limactl delete --force fh-vm` when done.
 
 What a VM cannot show: a certificate from Let's Encrypt (that needs a public DNS name and ports 80 and 443 reachable
-from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), the Cloudflare Tunnel
-flow (a Cloudflare account), and the published official-modules list. For the list, serve a file over https inside
-the VM (`openssl s_server -WWW` with a self-signed certificate, added to `CURL_CA_BUNDLE` for get.sh) and pass
-`--modules-url`.
+from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), and the Cloudflare Tunnel
+flow (a Cloudflare account: the expired link and its fresh one, a DNS record replaced, `cloudflare disconnect`).
+Proxy mode needs a proxy on the VM, e.g. nginx with a self-signed certificate: then the installer's check fails on the
+certificate (exit 1 with `--yes`) unless `CURL_CA_BUNDLE` holds it too.
 
 ## Module kit
 

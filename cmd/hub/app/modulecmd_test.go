@@ -118,12 +118,29 @@ func TestModuleInstallIfMissing(t *testing.T) {
 
 	// The commit that runs already is not deployed again.
 	h.dep.SetInfo(deployapi.ModuleInfo{ID: "notes", Repo: "github.com/example/notes", Commit: notesCommit,
-		State: string(core.ModuleRunning)})
+		State: string(core.ModuleRunning), Manifest: contract.Manifest{ID: "notes", Name: "Notes"}})
 	calls := len(h.dep.Calls())
 	out, err = h.run(t, "module install", "example/notes@main")
 	require.NoError(t, err)
-	assert.Contains(t, out, "Notes runs this commit already (running): nothing to install.\n")
+	assert.Contains(t, out, "Notes is installed at this commit already (running, commit 0123456789ab): nothing to do.\n")
 	assert.NotContains(t, strings.Join(h.dep.Calls()[calls:], "\n"), "Deploy")
+
+	// A module that is there but failed does not run: an error that says where to look, with or without the flag.
+	h.dep.SetInfo(deployapi.ModuleInfo{ID: "notes", Repo: "github.com/example/notes", Commit: notesCommit,
+		State: string(core.ModuleFailed), Manifest: contract.Manifest{ID: "notes", Name: "Notes"}})
+	for _, args := range [][]string{{"--if-missing", "github.com/example/notes@main"}, {"github.com/example/notes@main"}} {
+		_, err = h.run(t, "module install", args...)
+		require.Error(t, err, "%q", args)
+		assert.Equal(t, "Notes is installed (commit 0123456789ab) but does not run: its state is failed. Start it in "+
+			"Admin → Notes, or read its log: docker logs fh-mod-notes", err.Error())
+	}
+
+	// A stopped one is left as the superadmin left it.
+	h.dep.SetInfo(deployapi.ModuleInfo{ID: "notes", Repo: "github.com/example/notes", Commit: notesCommit,
+		State: string(core.ModuleStopped), Manifest: contract.Manifest{ID: "notes", Name: "Notes"}})
+	out, err = h.run(t, "module install", "--if-missing", "github.com/example/notes@main")
+	require.NoError(t, err)
+	assert.Equal(t, "Notes is installed already (stopped, commit 0123456789ab): nothing to do.\n", out)
 }
 
 func TestModuleInstallRefusals(t *testing.T) {

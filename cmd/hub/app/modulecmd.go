@@ -121,8 +121,10 @@ func sameRepo(a, b string) bool {
 // moduleInstall is `hub admin module install`: what Admin → Install a module does, from the server. It plans the
 // source (the deployer fetches it and checks the manifest), refuses it when the allowlist does or a check is fatal,
 // deploys the planned commit, reports the job's steps as they end and waits until the module runs. With
-// --if-missing a repo that has a module already is left as it is, whatever its commit: the installer runs again
-// without updating anything. A repo without modules, a stopped install and a failed first install are missing.
+// --if-missing a repo the deployer has a module of is left as it is, whatever its commit, so the installer runs again
+// without updating anything; only a repo without a module (never installed, or a first install that failed or was cut
+// short, which leaves none) is installed. A module that is there but failed is an error either way: installing it
+// again would not start it.
 func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) error {
 	var ifMissing bool
 	fs := flag.NewFlagSet("module install", flag.ContinueOnError)
@@ -147,9 +149,7 @@ func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) erro
 		}
 		for _, info := range infos {
 			if sameRepo(info.Repo, src.repo) {
-				_, _ = fmt.Fprintf(out, "%s is installed already (%s, commit %s): nothing to do.\n",
-					moduleName(info.Manifest.Name, info.ID), info.State, short(info.Commit))
-				return nil
+				return installedAlready(out, info, "is installed already")
 			}
 		}
 	}
@@ -192,8 +192,7 @@ func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) erro
 	running, err := c.dep.Module(ctx, id)
 	switch {
 	case err == nil && running.Commit == plan.Commit:
-		_, _ = fmt.Fprintf(out, "%s runs this commit already (%s): nothing to install.\n", name, running.State)
-		return nil
+		return installedAlready(out, running, "is installed at this commit already")
 	case err == nil:
 		_, _ = fmt.Fprintf(out, "%s runs commit %s: this installs commit %s over it.\n", name, short(running.Commit),
 			short(plan.Commit))
@@ -240,6 +239,18 @@ func moduleName(name, id string) string {
 		return name
 	}
 	return id
+}
+
+// installedAlready ends an install whose module is there: nothing to do, unless the module failed (it does not run,
+// and installing it again would not start it), which is an error that says where to look.
+func installedAlready(out io.Writer, info deployapi.ModuleInfo, what string) error {
+	name := moduleName(info.Manifest.Name, info.ID)
+	if core.ModuleState(info.State) == core.ModuleFailed {
+		return fmt.Errorf("%s is installed (commit %s) but does not run: its state is failed. Start it in Admin → %s, "+
+			"or read its log: docker logs fh-mod-%s", name, short(info.Commit), name, info.ID)
+	}
+	_, _ = fmt.Fprintf(out, "%s %s (%s, commit %s): nothing to do.\n", name, what, info.State, short(info.Commit))
+	return nil
 }
 
 // ownJob returns the deploy job of module id that an earlier `module install` started and that runs still; the zero

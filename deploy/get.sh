@@ -284,32 +284,36 @@ own_tunnel() {
 	[ -f "$2" ] && grep -Fq "\"hostname\": \"$1\"" "$2"
 }
 
-# proxy_diagnosis <curl exit code> <HTTP code> <curl's message> <host> <port> says what is wrong when the reverse
-# proxy on this server does not answer https://<host>/healthz with the hub's 200; it prints nothing when it does.
+# proxy_diagnosis <curl exit code> <HTTP code> <curl's message> <host> <public port> <hub port> says what is wrong
+# when the reverse proxy on this server does not answer https://<host>[:<public port>]/healthz with the hub's 200; it
+# prints nothing when it does. Each message ends without a full stop.
 proxy_diagnosis() {
-	local rc=$1 code=$2 msg=$3 host=$4 port=$5
+	local rc=$1 code=$2 msg=$3 host=$4 pport=$5 port=$6
 	case $rc in
 	0)
 		case $code in
 		200) return 0 ;;
 		502 | 503 | 504)
-			say "port 443 answers for $host, but cannot reach the hub (HTTP $code): forward to" \
+			say "port $pport answers for $host, but cannot reach the hub (HTTP $code): forward to" \
 				"http://127.0.0.1:$port (nginx: proxy_pass http://127.0.0.1:$port;)"
 			;;
 		*)
-			say "port 443 answers for $host, but not with the hub (HTTP $code): the server block of $host is" \
+			say "port $pport answers for $host, but not with the hub (HTTP $code): the server block of $host is" \
 				"missing (server_name $host), or it forwards elsewhere than http://127.0.0.1:$port"
 			;;
 		esac
 		;;
-	7) say "nothing listens on port 443 of this server: start your reverse proxy with a server block for $host" ;;
-	28) say "port 443 of this server does not answer in time: is your reverse proxy up, or a firewall in the way?" ;;
+	7)
+		say "nothing listens on port $pport of this server: start your reverse proxy with a server block for $host" \
+			"(listen $pport ssl)"
+		;;
+	28) say "port $pport of this server does not answer in time (is your reverse proxy up, a firewall in the way?)" ;;
 	35 | 51 | 53 | 54 | 58 | 59 | 60 | 66 | 77 | 80 | 82 | 83 | 90 | 91)
 		say "the certificate your proxy serves for $host is not one a browser trusts for it ($msg): use a" \
 			"certificate issued for $host, e.g. by Let's Encrypt (certbot), and point ssl_certificate at it"
 		;;
-	52 | 56) say "port 443 of this server does not speak HTTPS for $host ($msg)" ;;
-	*) say "https://$host/healthz cannot be read here: $msg" ;;
+	52 | 56) say "port $pport of this server does not speak HTTPS for $host ($msg)" ;;
+	*) say "https://$host/healthz cannot be read here ($msg)" ;;
 	esac
 }
 
@@ -321,6 +325,13 @@ INTERACTIVE=0
 ask() {
 	printf '%s' "$1" >/dev/tty
 	IFS= read -r ANSWER </dev/tty || ANSWER=""
+}
+
+# pause <prompt> waits for Enter at one of the edge's prompts; it fails when the input ends (Ctrl-D, a closed
+# terminal), which stops the wait as Ctrl-C does, instead of asking again and again.
+pause() {
+	printf '%s' "$1" >/dev/tty
+	IFS= read -r ANSWER </dev/tty
 }
 
 # confirm <question> <default y|n>: with --yes (or no terminal) the default, else asked until answered.
@@ -874,28 +885,49 @@ wait_hub() {
 	die "the hub did not come up within 5 minutes: docker compose -f $DIR/compose.yml logs hub mongo"
 }
 
-# check_https asks Caddy for the hub's /healthz over HTTPS on this server, with the certificate Caddy got.
-check_https() {
-	local host i code tls_args=()
-	local rules
-	[ "$MODE" = caddy ] || return 0
-	host=$(url_host "$PUBLIC_URL")
+# caddy_https <host>: does Caddy answer the hub's /healthz over HTTPS on this server, with the certificate it got?
+caddy_https() {
+	local code
+	local -a tls_args=()
 	case "$(sed -n 's/^FH_CADDY_TLS=//p' "$DIR/.env" | tail -n 1)" in
 	internal) tls_args=(--cacert "$DIR/data/caddy/data/caddy/pki/authorities/local/root.crt") ;;
 	staging) tls_args=(--insecure) ;; # the staging CA is untrusted by design: only the answer is checked
 	esac
+	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$1:443:127.0.0.1" \
+		${tls_args[@]+"${tls_args[@]}"} "https://$1/healthz" 2>/dev/null || true)
+	[ "$code" = 200 ]
+}
+
+# check_https (Caddy mode) waits up to two minutes for Caddy's certificate of the host. Caddy keeps trying by itself;
+# someone at the terminal fixes the DNS or the ports and checks again ("press Enter"). With --yes, or when the person
+# stops, EDGE_DOWN says why the hub is not reachable.
+check_https() {
+	local host i
+	[ "$MODE" = caddy ] || return 0
+	host=$(url_host "$PUBLIC_URL")
 	step "Waiting for Caddy's certificate of $host"
 	for i in $(seq 1 40); do
-		code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$host:443:127.0.0.1" \
-			"${tls_args[@]}" "https://$host/healthz" 2>/dev/null || true)
-		if [ "$code" = 200 ]; then
+		if caddy_https "$host"; then
 			say "https://$host answers with a valid certificate"
 			return 0
 		fi
 		sleep 3
 	done
-	warn "https://$host has no working certificate yet. Caddy keeps trying; check that the DNS of $host points here" \
-		"and that ports 80 and 443 are reachable from the internet: docker compose -f $DIR/compose.yml logs caddy"
+	EDGE_DOWN="https://$host has no working certificate yet: Caddy keeps trying, but the DNS of $host must point at this"
+	EDGE_DOWN+=" server and ports 80 and 443 must reach it from the internet (docker compose -f $DIR/compose.yml"
+	EDGE_DOWN+=" logs caddy says why)"
+	trap edge_interrupted INT
+	while [ "$INTERACTIVE" = 1 ]; do
+		say ""
+		say "$EDGE_DOWN."
+		pause "Fix it, then press Enter to check again (Ctrl-C to stop): " || break
+		if caddy_https "$host"; then
+			EDGE_DOWN=""
+			say "https://$host answers with a valid certificate"
+			break
+		fi
+	done
+	trap - INT
 }
 
 # --- the edge: what makes the hub reachable from outside ---
@@ -935,7 +967,10 @@ connect_tunnel() {
 	[ "$MODE" = tunnel ] || return 0
 	host=$(url_host "$PUBLIC_URL")
 	if grep -q "^tunnel  *$host via" <<<"$(hub_status)"; then
-		say "The Cloudflare Tunnel of $host is connected."
+		say "The Cloudflare Tunnel of $host is set up."
+		if [ -z "$(dc ps --status running -q cloudflared 2>/dev/null || true)" ]; then
+			wait_connector
+		fi
 		return 0
 	fi
 	args=(--hostname "$host")
@@ -955,7 +990,7 @@ connect_tunnel() {
 			[ "$INTERACTIVE" = 1 ] || break
 			say ""
 			say "The link expired before Cloudflare was authorized."
-			ask "Press Enter for a new link, Ctrl-C to stop: "
+			pause "Press Enter for a new link, Ctrl-C to stop: " || break
 		elif grep -q 'already has a DNS record' <<<"$err"; then
 			EDGE_DOWN="the Cloudflare Tunnel of $host is not connected: $host has a DNS record of its own, and the"
 			EDGE_DOWN+=" tunnel was not allowed to replace it"
@@ -970,7 +1005,7 @@ connect_tunnel() {
 			EDGE_DOWN="the Cloudflare Tunnel of $host is not connected: ${err:-the connect failed}"
 			[ "$INTERACTIVE" = 1 ] || break
 			say ""
-			ask "Press Enter to try again, Ctrl-C to stop: "
+			pause "Press Enter to try again, Ctrl-C to stop: " || break
 		fi
 	done
 	trap - INT
@@ -991,12 +1026,15 @@ In the dashboard: the zone of $host, Caching, Cache Rules, Create rule; name it 
 EOF
 }
 
-# wait_connector restarts cloudflared on the new tunnel and waits, for a minute at most, until it has registered with
-# Cloudflare's edge.
+# wait_connector (re)starts cloudflared on the tunnel and waits, for a minute at most, until it has registered with
+# Cloudflare's edge ("Registered tunnel connection" in its log); otherwise EDGE_DOWN says so.
 wait_connector() {
 	local i since out
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-	dc restart cloudflared
+	if ! dc restart cloudflared; then
+		EDGE_DOWN="the tunnel is set up, but cloudflared did not start (docker compose -f $DIR/compose.yml logs cloudflared)"
+		return 0
+	fi
 	for i in $(seq 1 30); do
 		out=$(dc logs --no-color --since "$since" cloudflared 2>&1 || true)
 		if grep -q 'Registered tunnel connection' <<<"$out"; then
@@ -1005,26 +1043,45 @@ wait_connector() {
 		fi
 		sleep 2
 	done
-	warn "cloudflared has not connected to Cloudflare within a minute: docker compose -f $DIR/compose.yml logs cloudflared"
+	EDGE_DOWN="the tunnel is set up, but cloudflared has not connected to Cloudflare within a minute (docker compose -f"
+	EDGE_DOWN+=" $DIR/compose.yml logs cloudflared says why)"
 }
 
-# proxy_probe asks the reverse proxy on this server for https://<host>/healthz, as a browser would (the system's
-# certificates, the host's name), and prints what is wrong; nothing when the hub answers.
+# proxy_probe <host> <public port> <hub port> asks the reverse proxy on this server for https://<host>/healthz, as a
+# browser would (the system's certificates, the host's name), and prints what is wrong; nothing when the hub answers.
+# It asks 127.0.0.1 first, then, when nothing listens there, the host's own address (a proxy may listen on that alone).
 proxy_probe() {
-	local host=$1 port=$2 code rc=0 msg
-	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" \
-		"https://$host/healthz" 2>"$WORK/probe.err") || rc=$?
-	msg=$(head -c 300 "$WORK/probe.err" | tr '\n' ' ' | sed 's/^curl: ([0-9]*) //')
-	proxy_diagnosis "$rc" "$code" "$(trim "$msg")" "$host" "$port"
+	local host=$1 pport=$2 port=$3 url code rc=0 code2 rc2=0 msg
+	url="https://$host/healthz"
+	[ "$pport" = 443 ] || url="https://$host:$pport/healthz"
+	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:$pport:127.0.0.1" "$url" \
+		2>"$WORK/probe.err") || rc=$?
+	if [ "$rc" = 7 ]; then
+		code2=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>"$WORK/probe2.err") || rc2=$?
+		case $rc2 in
+		6 | 7) ;; # no answer there either: the first one says it
+		*)
+			rc=$rc2 code=$code2
+			mv "$WORK/probe2.err" "$WORK/probe.err"
+			;;
+		esac
+	fi
+	# curl's first line says it; the rest is a lecture (curl 8: "More details here: ...").
+	msg=$(grep -m 1 . "$WORK/probe.err" | sed 's/^curl: ([0-9]*) //' | cut -c 1-200 || true)
+	proxy_diagnosis "$rc" "$code" "$(trim "$msg")" "$host" "$pport" "$port"
 }
 
-# proxy_guide says what the person's reverse proxy must do, with ready-made nginx and Caddy configurations.
+# proxy_guide <host> <public port> <hub port> says what the person's reverse proxy must do, with ready-made nginx and
+# Caddy configurations.
 proxy_guide() {
-	local host=$1 port=$2
+	local host=$1 pport=$2 port=$3 site=$1 origin=https://$1
+	if [ "$pport" != 443 ]; then
+		site=$host:$pport origin=https://$host:$pport
+	fi
 	cat <<EOF
 
-Your reverse proxy on this server serves https://$host and forwards everything to the hub on 127.0.0.1:$port:
-  - it terminates TLS for $host on port 443, with a certificate issued for $host;
+Your reverse proxy on this server serves $origin and forwards everything to the hub on 127.0.0.1:$port:
+  - it terminates TLS for $host on port $pport, with a certificate issued for $host;
   - it sets X-Forwarded-For to the client's own address, replacing whatever the client sent, and
     X-Forwarded-Proto to https;
   - it neither buffers nor compresses /mcp/ (the assistants' event streams);
@@ -1033,8 +1090,8 @@ Your reverse proxy on this server serves https://$host and forwards everything t
 nginx: a server block of its own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen $pport ssl;
+    listen [::]:$pport ssl;
     server_name $host;
     ssl_certificate     /etc/letsencrypt/live/$host/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/$host/privkey.pem;
@@ -1056,7 +1113,7 @@ server {
 
 Caddy: in its Caddyfile (it gets and renews the certificate of $host by itself, and sets both headers):
 
-$host {
+$site {
 	reverse_proxy 127.0.0.1:$port {
 		flush_interval -1
 	}
@@ -1071,28 +1128,30 @@ EOF
 # or when the person stops, EDGE_DOWN says why the hub is not reachable. A first install shows the proxy's
 # requirements and configurations in any case: the probe cannot see a header or a buffer.
 check_proxy() {
-	local host port why
+	local host pport port why
 	[ "$MODE" = proxy ] || return 0
 	host=$(url_host "$PUBLIC_URL")
+	pport=$(url_port "$PUBLIC_URL")
+	pport=${pport:-443}
 	port=$(hub_port)
-	step "Your reverse proxy: https://$host"
-	why=$(proxy_probe "$host" "$port")
+	step "Your reverse proxy: $PUBLIC_URL"
+	why=$(proxy_probe "$host" "$pport" "$port")
 	if [ -n "$why" ] || [ "$EXISTING" = 0 ]; then
-		proxy_guide "$host" "$port"
+		proxy_guide "$host" "$pport" "$port"
 	fi
 	trap edge_interrupted INT
 	while [ -n "$why" ]; do
-		EDGE_DOWN="https://$host does not answer through your reverse proxy: $why"
+		EDGE_DOWN="$PUBLIC_URL does not answer through your reverse proxy: $why"
 		say ""
-		say "https://$host does not answer through your reverse proxy yet: $why."
+		say "$PUBLIC_URL does not answer through your reverse proxy yet: $why."
 		[ "$INTERACTIVE" = 1 ] || break
-		ask "Set it up as above, then press Enter to check again (Ctrl-C to stop): "
-		why=$(proxy_probe "$host" "$port")
+		pause "Set it up as above, then press Enter to check again (Ctrl-C to stop): " || break
+		why=$(proxy_probe "$host" "$pport" "$port")
 	done
 	trap - INT
 	[ -z "$why" ] || return 0
 	EDGE_DOWN=""
-	say "https://$host answers through your reverse proxy."
+	say "$PUBLIC_URL answers through your reverse proxy."
 }
 
 # --- the official modules ---
@@ -1158,7 +1217,10 @@ install_modules() {
 		[ -z "$err" ] || printf '%s\n' "$err" >&2
 		err=$(sed -n 's/^hub admin module install: //p' <<<"$err" | tail -n 1)
 		[ -n "$err" ] || err=$(grep . "$WORK/module.err" | tail -n 1 || true)
-		FAILED+=("$name: ${err:-the install failed}")
+		case $err in
+		"$name "*) FAILED+=("$err") ;; # the hub's words name the module already
+		*) FAILED+=("$name: ${err:-the install failed}") ;;
+		esac
 	done
 }
 
@@ -1227,11 +1289,13 @@ next_steps() {
 	esac
 	n=$((n + 1))
 	if [ "$MODULES_OK" = 1 ]; then
-		say "  $n. Family, Services: switch on the services you want and connect them from ChatGPT or Claude with the"
-		say "     address shown there. Admin, Install a module adds more; a module that declares secrets said so above."
+		say "  $n. Sign in, open Admin and each module: under Access, Who can use it, pick the families (yours too; a new"
+		say "     module is open to none). Then Family, Services: switch it on and connect it from ChatGPT or Claude"
+		say "     with the address shown there. A module that declares secrets said so above (Admin, the module, Secrets)."
 	else
-		say "  $n. Sign in, open Admin, Install a module: pick an allowed repository and install it. Then Family,"
-		say "     Services: switch it on and connect it from ChatGPT or Claude with the address shown there."
+		say "  $n. Sign in, open Admin, Install a module: pick an allowed repository and install it, and under Access,"
+		say "     Who can use it, pick your family. Then Family, Services: switch it on and connect it from ChatGPT or"
+		say "     Claude with the address shown there."
 	fi
 	n=$((n + 1))
 	say "  $n. Everything at a glance: cd $DIR && docker compose exec hub hub admin status"

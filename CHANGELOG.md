@@ -33,13 +33,20 @@ commit of its `installer-fixes` branch (a pseudo-version: the release tag replac
   terminal the installer offers a fresh one ("Press Enter for a new link, Ctrl-C to stop") and asks before the tunnel
   replaces a DNS record of the host. With `--yes`, on Ctrl-C, or after any other failure, it prints no setup link and
   no "installed", says that the hub is not reachable from outside, gives the command that finishes the install (the
-  same one-liner) and exits with 1. After connecting it waits for cloudflared to register with Cloudflare.
+  same one-liner) and exits with 1. After connecting it waits a minute for cloudflared to register with Cloudflare,
+  and ends the same way when it does not; a re-run starts a cloudflared that is not running.
 - **Installer, proxy mode:** it prints what the reverse proxy must do (the hub's port, `X-Forwarded-For` and
   `X-Forwarded-Proto`, `/mcp/` unbuffered, 1-hour timeouts, 2 MB bodies) with a complete nginx server block and a
-  Caddyfile for the host, checks `https://<host>/healthz` through the proxy on the server and says exactly what to fix
-  (nothing on port 443, a certificate not valid for the host, a 502, a missing server block); at the terminal, "press
-  Enter to check again", with `--yes` the same end as an unreachable tunnel. docs/INSTALL.md's nginx example is a
-  complete `server` block.
+  Caddyfile for the host (and the port of the public URL, when it has one), checks `https://<host>/healthz` through
+  the proxy on the server and says exactly what to fix (nothing on the port, a certificate not valid for the host, a
+  502, a missing server block); at the terminal, "press Enter to check again", with `--yes` the same end as an
+  unreachable tunnel. docs/INSTALL.md's nginx example is a complete `server` block.
+- **Installer, Caddy mode:** no certificate after two minutes is no longer a warning followed by a setup link that
+  cannot open: the run ends like an unreachable tunnel (exit 1, the command that finishes it), or, at the terminal,
+  "press Enter to check again".
+- Installer: the end of the input (Ctrl-D) at a "press Enter" prompt stops the wait, as Ctrl-C does.
+- `hub admin module install`: a module that is there but in the state `failed` is an error (installing it again would
+  not start it), so the installer's run names it and exits with 1.
 - **Installer, re-runs:** the next steps no longer point at a setup link that was not printed, and tunnel mode no
   longer warns about the DNS record of the stack's own tunnel.
 - The hub waits up to three minutes for Mongo at start (after a reboot Docker starts every container at once), instead

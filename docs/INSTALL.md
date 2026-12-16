@@ -52,22 +52,25 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
 4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
    `/opt/family-hub`;
 5. builds and starts the stack and waits for the hub;
-6. makes it reachable: in Caddy mode it waits for the certificate, in tunnel mode it connects the tunnel, in proxy
-   mode it checks your proxy;
+6. makes it reachable: in Caddy mode it waits up to two minutes for the certificate, in tunnel mode it connects the
+   tunnel and waits for cloudflared to register with Cloudflare, in proxy mode it checks your proxy (at the terminal,
+   whatever still fails can be fixed and checked again);
 7. adds the official modules you accepted with `deployer allow add` and installs each with
    `hub admin module install` (what **Admin → Install a module** does), one at a time: every step of the build is
    reported, and each module runs before the next starts;
 8. prints the link for the first passkey, and the same link as a QR code for your phone's camera.
 
-Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in; **Family →
-Services** switches the installed modules on and shows the address to connect each from ChatGPT or Claude. **Admin →
-Install a module** adds more.
+Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in, open
+**Admin**, and for each installed module pick under **Access → Who can use it** the families that may use it, yours
+too: a new module is open to none. **Family → Services** then switches it on and shows the address to connect it from
+ChatGPT or Claude. **Admin → Install a module** adds more.
 
-**It succeeds only when everything did** (exit status 0). When the hub cannot be reached from outside (the tunnel's
-authorization was never given, the proxy does not answer, or you pressed Ctrl-C there) it says so plainly, prints no
-setup link and no "installed", and ends with the command that finishes the job: the same one-liner. When an official
-module does not install, the hub stays up and the installer prints the setup link, then names each failed module with
-its error and exits with 1: running the same command again installs only what is missing.
+**It succeeds only when everything did** (exit status 0). When the hub cannot be reached from outside (Caddy has no
+certificate, the tunnel's authorization was never given or cloudflared does not register, the proxy does not answer,
+or you pressed Ctrl-C there) it says so plainly, prints no setup link and no "installed", and ends with the command
+that finishes the job: the same one-liner. When an official module does not install, the hub stays up and the
+installer prints the setup link, then names each failed module with its error and exits with 1: running the same
+command again installs only what is missing.
 
 **Scripted**, with no questions: the answers as flags and `--yes`, e.g.
 
@@ -260,7 +263,9 @@ its words), then builds and starts the planned commit, and the command prints ea
 image: done (2m14s)", a line a minute while one runs) until the module runs. A failure names the step, shows the end
 of the build log and exits with 1. A commit that runs already is not deployed again, and another commit of an installed
 module is an update. `--if-missing` leaves a repository that has a module already as it is, whatever its version: the
-installer uses it, so its runs install only what is missing. `--timeout` (30 minutes by default) bounds the wait; the
+installer uses it, so its runs install only what is missing. A module that is there but in the state `failed` is an
+error either way (installing it again would not start it): start it in Admin → the module, or read `docker logs
+fh-mod-<id>`. `--timeout` (30 minutes by default) bounds the wait; the
 deployer goes on after it, and the command run again waits for that same job. The module's deploy secrets, if its
 manifest declares any, are set afterwards in Admin → the module → Secrets.
 
@@ -476,7 +481,9 @@ cloudflared, the hub on `127.0.0.1:${FH_PORT}`, the client address from `X-Forwa
 
 - **DNS first.** The host's A record (and AAAA, if the server has IPv6) must point at the server before Caddy can get
   a certificate: Let's Encrypt connects to port 80 or 443 of every address the name has. Caddy retries by itself;
-  `docker compose logs caddy` says why it fails meanwhile.
+  `docker compose logs caddy` says why it fails meanwhile. The one-command installer waits two minutes for the
+  certificate; without one it prints no setup link and exits with 1, and the same command run again finishes (at the
+  terminal you can fix the DNS or the ports and press Enter to check again instead).
 - **The e-mail** (`--acme-email`, `FH_ACME_EMAIL` with `FH_CADDY_TLS=acme-email`) is the ACME account's contact and
   optional. Let's Encrypt no longer sends expiry warnings; Caddy renews on its own.
 - **The client address.** Caddy runs on the host's network, so it sees every client's own address, IPv4 or IPv6. (On a
