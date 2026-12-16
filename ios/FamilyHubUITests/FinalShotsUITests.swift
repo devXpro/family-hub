@@ -118,4 +118,12 @@ final class FinalShotsUITests: XCTestCase {
         XCTAssertTrue(el(app, "sectionPage.logins").waitForExistence(timeout: 30))
         shoot(app, "08-all-logins", pause: 3)
     }
+
+    /// What the public demo says for a form it does not have (the vault's «+» without device keys).
+    func test09DemoRefusal() throws {
+        guard full else { throw XCTSkip("dark default only") }
+        let app = demo(["-fakeTabForm", "passwords:add"])
+        XCTAssertTrue(el(app, "demo.refusal.ok").waitForExistence(timeout: 40))
+        shoot(app, "09-demo-refusal", pause: 2)
+    }
 }
