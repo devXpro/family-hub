@@ -750,16 +750,30 @@ so no message of one kind reads as another.
   checks its shape and passes it to the app's session only; the phone verifies its own signature before Face ID, opens
   it after one Face ID (the agree key only, for one opening), and fills only when every text field the form prefills
   is byte-equal to the text the bundle binds. So neither the hub nor the module can show a stored secret next to a
-  text it was not sealed with, nor have it re-sealed with another site unless the person types that site. Masking is
-  the phone's: a field it ever drew masked stays masked, whatever a later form says, so a form served with a password
-  turned into a plain field shows dots. The opened values are covered when the app goes inactive or the screen is
-  captured, need a biometrics-only check (never the passcode) after the background, and are wiped on device lock,
-  after 60 s, and before the sheet goes. What stays open:
+  text it was not sealed with, nor have it re-sealed with another site unless the person types that site. A form whose
+  field keys are not unique and of the key form is not drawn and takes no prefill, and no other field's value is ever
+  sent under a device-sealed field's key, so a lying hub cannot add a plain field under the password's key to have the
+  opened (or typed) password sent in the clear. Masking is the phone's: a field it ever drew masked stays masked,
+  whatever a later form says, so a form served with a password turned into a plain field shows dots. The opened values
+  are covered at once when the app goes inactive or to the background and while the screen is captured (one already
+  running included); after the background a gate holds the cover until a biometrics-only check passes (never the
+  passcode), and nothing else lifts it meanwhile. They are wiped on a device lock the app sees, after 60 s in the
+  background while it runs, on the return after 60 s or an unlock, and on every dismissal of the sheet. What stays
+  open:
   - a rollback to an older authentic bundle of the same row, and a swap of two rows whose bound text is equal
     (the module avoids the second by offering no bundle where two rows look alike): integrity of the person's own
     data on their own screen, no secret moved to another site;
   - a field the phone draws in the clear (a username), once the person taps into it, is readable by a third-party
-    keyboard with full access, as a typed one is today; secure fields keep custom keyboards out;
+    keyboard with full access, as a typed one is today; secure fields keep custom keyboards out. The same holds for an
+    opened password once the person taps its eye: the field becomes a plain input, so a full-access keyboard (on
+    focus), VoiceOver and the clipboard can then read it. A module's refusal never focuses such a field by itself;
+  - masking is trust on first use: the first reads after an install or a sign-in trust the form, so a hub that lies
+    from the very first read can keep a field "seen, never masked" (drawn in the clear);
+  - the plaintext stays in the memory of a suspended app until it runs again (never on screen: the cover stays), as a
+    suspended process runs no timer;
+  - for a tab or row action (not a form), the list of what waited before the tap is the app's cached one, up to about
+    20 s old. An honest hub's own filter covers that; a lying hub's list is its word anyway, and an older
+    confirmation still opens only as the standard sheet with its code;
   - one edit of a site field carries the stored secrets with it (the phone says so under the field; every later use
     still shows the new site);
   - the wipe is best effort (the platform's strings, an input's undo history).

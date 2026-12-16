@@ -543,16 +543,20 @@ on a hub with push off), the app asks the person to set the phone up before anyt
 
 **The sealed prefill** (CONTRACT.md "Sealed prefill"). A form's read may carry, for the app's session only,
 `"bundle": {"form", "value"}`: a bundle the module stores for the row being edited. The app opens it only on the first
-read of a sheet the person opened, for a form with a `seal: device` field and no `pins` field; before Face ID it
+read of a sheet the person opened, for a form whose field keys are unique and of the key form (`^[a-z][a-z0-9_]{0,31}$`;
+a form that breaks this is not drawn at all), with a `type: sealed`, `seal: device` field and no `pins` field; before
+Face ID it
 checks that the key id is its own agree key (another of the person's iPhones, or a gone key, falls back without Face
 ID) and that the signature verifies with its own bundle key over the binding, with `bundle.form` as the form; then one
 Face ID unlocks the agree key alone for this one opening (no signing key; the context is invalidated after), with the
 app's reason naming the hub's label of the module. It fills the device-sealed fields only when every sealed value is
-for a `seal: device` field of the form opened, every bound key is one of its text fields, and every text field's
-prefill equals the bound text byte for byte (`confirm.Prefill`, `docs/snippets/prefill-vector.json`). It decides
-masking itself (a field ever drawn masked stays masked), covers the values when inactive or captured, asks a
-biometrics-only check after the background, and wipes them on device lock, after 60 s, and before the sheet goes; a
-failed or cancelled Face ID never deletes the device keys. A save in the prefilled mode seals a fresh bundle, as above.
+for a `type: sealed`, `seal: device` field of the form opened, every bound key is one of its text fields, and every
+text field's prefill equals the bound text byte for byte (`confirm.Prefill`, `docs/snippets/prefill-vector.json`). It
+decides masking itself (a field ever drawn masked stays masked, trust on first use), covers the values at once when
+inactive, in the background or captured (a capture already running included), holds the cover after the background
+until a biometrics-only check passes, and wipes them on a device lock it sees, after 60 s in the background while it
+runs, on the return after 60 s or an unlock, and on every dismissal of the sheet (CONTRACT.md, "Lifetime"); a failed
+or cancelled Face ID never deletes the device keys. A save in the prefilled mode seals a fresh bundle, as above.
 
 ## The relay
 
