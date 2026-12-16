@@ -92,7 +92,8 @@ type Handler struct {
 	log   *zap.Logger
 	now   func() time.Time
 	reads *readLimit
-	// pinsWarned holds the module/form/field keys whose prefill of a pins field was logged already.
+	// pinsWarned holds the module/form/field keys whose prefill of a pins field was logged already, and the
+	// module/form/"bundle:"rule keys of the offered bundles it dropped (prefillBundle).
 	pinsWarned sync.Map
 }
 
@@ -240,6 +241,7 @@ const idsMessage = "action must be an id of the form [A-Za-z0-9._:-], 1 to 128 c
 // hub's id of the confirmation the module named, passConfirm), 422 action_refused with the module's own sentence when
 // it refused.
 func (h *Handler) action(c *gin.Context) {
+	started := time.Now() // an answer may name only a confirmation taken from now on (passConfirm)
 	m, _, ok := h.tabModule(c)
 	if !ok {
 		return
@@ -264,7 +266,7 @@ func (h *Handler) action(c *gin.Context) {
 		return
 	}
 	h.colorsOf(c.Request.Context(), v.Account.ID).document(res.Document)
-	h.passConfirm(c.Request.Context(), m, v, &res)
+	h.passConfirm(c, m, v, started, &res)
 	c.JSON(http.StatusOK, res)
 }
 

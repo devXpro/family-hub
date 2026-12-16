@@ -661,7 +661,7 @@ so no message of one kind reads as another.
 | The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
 | The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a bundle the phone accepts (it holds the public agree keys, never the bundle key); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
 | The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
-| The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal or the seconds of `show` | bundles sealed to another device |
+| The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal, the seconds of `show`, or while a form it prefilled is open (best effort) | bundles sealed to another device |
 | The receiver | the envelope sealed to its short-lived key: the approved values, the bound text fields, the context | values of another request, another module or another person |
 | The assistant | the code and what the module tells it | the values: they never pass through it |
 
@@ -735,6 +735,34 @@ so no message of one kind reads as another.
   person entered. The hub sends a trust confirmation only to phones that registered `confirm_features: ["trust"]`, so
   an app too old to pin a receiver never approves one blind; a hub that ignored this would only cause such an app's
   signature to fail (it hashes the item without the trust).
+  With Face ID started by itself (CONTRACT.md "A confirmation in place", R8), a **first** pairing has no tap left after
+  the scan: the scan of the code in that very sheet, the sheet's own sentence with the receiver's name and what pairing
+  grants, and Face ID are the consent. A QR code that a stranger shows ("scan this to re-pair") therefore pairs a
+  stranger's receiver for the person who scans it and passes Face ID; the name shown is the defence.
+- **A confirmation opened by an answer** (CONTRACT.md "A confirmation in place"). A lying hub or module can name any
+  confirmation in an answer, or time one to arrive while a sheet waits. The hub passes `confirm` only to the app's
+  session and only for an item of that module and person it took after the request started; an honest hub then never
+  names an older one (an assistant's pending request). Against a lying hub that is no check, so the phone opens it
+  only under R1–R9: the answering module's own, the session's person, a capability of this device, fresh against what
+  was pending before the tap; inside a form's sheet only the pairing that matches the code this sheet sent; anything
+  else as the standard sheet with its code, or as a banner; no other banner suppressed.
+- **The sealed prefill** (CONTRACT.md "Sealed prefill"). A module offers a stored bundle with an edit form; the hub
+  checks its shape and passes it to the app's session only; the phone verifies its own signature before Face ID, opens
+  it after one Face ID (the agree key only, for one opening), and fills only when every text field the form prefills
+  is byte-equal to the text the bundle binds. So neither the hub nor the module can show a stored secret next to a
+  text it was not sealed with, nor have it re-sealed with another site unless the person types that site. Masking is
+  the phone's: a field it ever drew masked stays masked, whatever a later form says, so a form served with a password
+  turned into a plain field shows dots. The opened values are covered when the app goes inactive or the screen is
+  captured, need a biometrics-only check (never the passcode) after the background, and are wiped on device lock,
+  after 60 s, and before the sheet goes. What stays open:
+  - a rollback to an older authentic bundle of the same row, and a swap of two rows whose bound text is equal
+    (the module avoids the second by offering no bundle where two rows look alike): integrity of the person's own
+    data on their own screen, no secret moved to another site;
+  - a field the phone draws in the clear (a username), once the person taps into it, is readable by a third-party
+    keyboard with full access, as a typed one is today; secure fields keep custom keyboards out;
+  - one edit of a site field carries the stored secrets with it (the phone says so under the field; every later use
+    still shows the new site);
+  - the wipe is best effort (the platform's strings, an input's undo history).
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
@@ -782,7 +810,8 @@ so no message of one kind reads as another.
   as a fresh passkey (section 1).
 - A bundle lives on one phone: lost with it, or with a new Face ID enrolment.
 - The bundle key has no biometry, so that saving a form needs no Face ID: whatever runs as the app on the unlocked
-  phone can sign a bundle. Such a bundle still opens only on that phone, for a confirmation, after Face ID.
+  phone can sign a bundle. Such a bundle still opens only on that phone, after Face ID: for a confirmation, or to
+  prefill a form of that module the person opened (next to exactly the text it binds).
 - Trust on first use protects only as well as the person compares the fingerprint the first time; the same holds for
   a receiver's pin of the phone's signing key: a forged first envelope after pairing is caught only at the next real
   one.
