@@ -49,6 +49,9 @@ struct ModuleFormSheet: View {
             }
         }
         .presentationDetents(detents)
+        // The scan layout's sheet is opaque, as the mockup draws it (a short glass sheet would show the tab through).
+        // Decided once the form is read, so the sheet's content keeps its identity when the detent changes.
+        .modifier(OpaqueShortSheet(on: form.form?.scanLayoutField != nil))
         // Unsaved changes, a submit on its way or a decision being made: no swipe away.
         .interactiveDismissDisabled(form.isDirty && form.stage == .fields || form.saving || deciding)
         .task {
@@ -135,6 +138,19 @@ struct ModuleFormSheet: View {
     }
 }
 
+/// The background of a scan-layout form's sheet: the system's opaque one instead of glass.
+private struct OpaqueShortSheet: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.presentationBackground(Color(.secondarySystemBackground))
+        } else {
+            content
+        }
+    }
+}
+
 /// ✓ of a form's top bar: the system's confirm button (an icon; the module's submit word is its VoiceOver label),
 /// visibly dimmed until the form can be sent, a spinner while it is.
 struct FormSubmitItem: ToolbarContent {
@@ -180,7 +196,7 @@ struct SheetConfirmItem: ToolbarContent {
                     .resizable()
                     .fontWeight(.semibold)
                     .scaledToFit()
-                    .frame(width: 19, height: 19)
+                    .frame(width: 17, height: 17)
                     .foregroundStyle(.white.opacity(0.45))
                     .frame(width: 44, height: 44)
                     .glassEffect(.regular.tint(Color.accentColor.opacity(0.32)), in: .circle)

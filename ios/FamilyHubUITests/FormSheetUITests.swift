@@ -23,7 +23,8 @@ final class FormSheetUITests: XCTestCase {
     private func launch(_ arguments: [String]) -> XCUIApplication {
         guard shots != nil else { return UITestLaunch.app(["-fakeHub", "default", "-fakePush", "allowed"] + arguments).0 }
         let app = XCUIApplication()
-        var args = ["-fakeHub", "default", "-fakePush", "allowed"] + arguments
+        // A fresh fake hub each time: the last launch's snapshot (another test's pins) is not kept.
+        var args = ["-fakeHub", "default", "-fakePush", "allowed", "-fakeFresh", "YES"] + arguments
             + ["-appearance", appearance, "-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         if size == "ax3" { args += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"] }
         app.launchArguments = args
@@ -131,6 +132,7 @@ final class FormSheetUITests: XCTestCase {
     }
 
     func testAPairingAnsweredWithoutItsIDWaitsForTheConfirmation() throws {
+        guard shots == nil else { throw XCTSkip("no screenshot") }
         let app = launch(["-fakePairing", "noconfirm", "-fakeScan", FakeHub.pairingCode, "-fakeNoAutoFaceID", "YES"])
         open(app, "pair", wait: 3)
         let viewfinder = element(app, "scan.viewfinder")
