@@ -45,6 +45,9 @@ const routes: RouteObject[] = [
   lazyPage('tab/:id', { page: 'tab', depth: 0 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleTabPage),
   // The same screen for a module that is not in the tab bar: reached from its service card, under "Services".
   lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage),
+  // A section's own page ("Show all"), under its module's screen; static, so it wins over a row page named "section".
+  lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage),
+  lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage),
   // A row's own page, under its module's screen.
   lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage),
   lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage),

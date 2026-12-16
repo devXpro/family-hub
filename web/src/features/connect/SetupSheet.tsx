@@ -221,7 +221,15 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
                 onChange={(value) => setValues((v) => ({ ...v, [f.key]: value }))}
                 placeholder={f.set ? t('setup.placeholder.set') : undefined}
                 error={missing.includes(f.key) ? t('form.required') : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
-                hint={sealed ? t('setup.sealed.hint') : undefined}
+                hint={
+                  f.help || sealed ? (
+                    <>
+                      {f.help ? label(f.help, lang) : null}
+                      {f.help && sealed ? <br /> : null}
+                      {sealed ? t('setup.sealed.hint') : null}
+                    </>
+                  ) : undefined
+                }
                 autoFocusOnOpen={i === 0}
                 autoFocus={slide !== 0 && i === 0}
               />

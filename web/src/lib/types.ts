@@ -60,6 +60,12 @@ export interface FHAccount extends Account {
   modules: AccountModule[] | null
   /** always sent by the hub */
   leaving?: LeavingModule[] | null
+  /**
+   * person id → palette index (0-7) of the family's people, in the order they joined: what a screen outside a tab
+   * document uses for a member's colour. Absent on a hub that predates it. (The web draws people's circles only in
+   * tab documents, pages and forms, where the hub sets `color` itself.)
+   */
+  people_colors?: Record<string, number>
 }
 
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
@@ -81,6 +87,8 @@ export interface SetupField {
   autocomplete?: string
   /** where a sealed value goes: absent or "module" (the module's key); any other value is a newer contract's */
   seal?: string
+  /** one line under the input, per language (the hub sends it as it is) */
+  help?: Label
 }
 
 /** contract.SealKey: the module's public key for sealed fields, RSA 3072 (e = 65537) as base64 of the DER SPKI. */
