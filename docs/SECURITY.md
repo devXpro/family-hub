@@ -1324,7 +1324,15 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
   169.254/16, 168.63.129.16 (Azure's host agent endpoint) and 100.64/10. Open stay: replies (`--ctdir REPLY`
   only, so a connection a module opened while the firewall was gone ends at once), traffic bridged inside one
   network, DNS to the resolvers Docker forwards to and to 168.63.129.16 (an Azure VM's resolver, which build steps on
-  the default bridge ask directly), and the public internet.
+  the default bridge ask directly), DNS from the default bridge alone to the resolvers its containers get (below), and
+  the public internet.
+- **The default bridge's resolvers**: where the host's resolver is systemd-resolved's stub (127.0.0.53), Docker gives
+  the default bridge the stub's upstream servers, often a private address (a cloud's VPC resolver, 169.254.169.254 on
+  Google Cloud, a router at home), while the deployer's own DNS goes through the stub. A one-shot container on the
+  default bridge (the deployer's image, user 65534, no capabilities, a read-only root, `cat /etc/resolv.conf`) reads
+  them when the firewall is applied first and then at most every 30 minutes, and port 53 to them opens for the default
+  bridge's subnets only. Module, sandbox and build networks keep exactly their rules. A probe that fails keeps what the
+  last one read and is logged once. Before this the firewall dropped that DNS, and a build of the stack's images hung.
 - **It stays applied**: the supervisor re-applies it every 60 s; the helper writes only what is not
   in place and reports `missing`, `changed` or `note`; a rule put in front of a jump is undone; if `iptables -F`
   removed Docker's FORWARD jump the helper hooks `FAMILY-HUB` into FORWARD itself until Docker's returns.
@@ -1388,7 +1396,8 @@ Open:
   touched by `iptables -F`. On a host with the legacy iptables backend a helper write could race with Docker's; a
   rule put in front of Docker's FORWARD jump is not seen; IPv6 neighbours with global addresses and ARP on the
   bridges are not filtered; the default bridge stays open inside itself (Docker's ICC).
-- DNS stays open to whichever resolvers Docker forwards to, even private ones.
+- DNS stays open to whichever resolvers Docker forwards to, even private ones, and from the default bridge to the ones
+  its containers get (systemd-resolved's upstream servers).
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).

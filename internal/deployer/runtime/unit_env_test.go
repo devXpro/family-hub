@@ -52,6 +52,9 @@ func newUnit(t *testing.T, edit ...func(*Config)) *uenv {
 	u.d.addImage("sha256:deployer-image", "0")
 	u.d.output["fh-firewall-"] = "fh-firewall: applied (nft) for 10.231.0.0/16 172.17.0.0/16\n"
 	u.d.exitCode["fh-firewall-"] = 0 // the helper is done as soon as it starts
+	// Docker Desktop's default bridge asks the resolver the deployer's DNS goes to anyway.
+	u.d.output["fh-dns-probe-"] = "nameserver 192.168.65.7\n"
+	u.d.exitCode["fh-dns-probe-"] = 0
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, _, _ := strings.Cut(r.Host, ":")

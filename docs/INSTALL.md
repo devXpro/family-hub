@@ -673,6 +673,23 @@ An upgrade goes from one release tag to a newer one, not to the tip of `main`. A
 (`--ref main`) moves to a release the same way; to stay on the branch, run
 `git -C src pull` instead of the checkout.
 
+**From v1.14.0 or earlier**, run the last line this way, once:
+
+```sh
+docker compose stop deployer     # it stops the modules too; left running, it would undo the rules below in a minute
+net=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Subnet}}')   # Docker's default bridge
+for c in FAMILY-HUB FAMILY-HUB-INPUT; do
+  for p in udp tcp; do sudo iptables -I "$c" -s "$net" -p "$p" --dport 53 -j RETURN; done
+done
+docker compose up -d --build     # the new deployer puts its own rules in their place and starts the modules again
+```
+
+The deployer of those releases drops DNS from Docker's default bridge, where the stack's images build, to a private
+resolver. On a host whose resolver is systemd-resolved with a private upstream (most cloud images outside Azure, a VM,
+a server at home that asks its router) a plain `docker compose up -d --build` hangs at its first download (`go mod
+download`); stop it with Ctrl-C and run the lines above. They let only the build's DNS through, and only until the new
+deployer starts; elsewhere they change nothing.
+
 The hub's data, keys and sessions survive. Pending consent screens (10 minutes) are lost on a restart.
 
 The hub and deployer Dockerfiles use no BuildKit cache mounts, so every upgrade downloads the Go and npm dependencies

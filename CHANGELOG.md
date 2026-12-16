@@ -63,6 +63,18 @@ commit of its `installer-fixes` branch (a pseudo-version: the release tag replac
 - The authorization link's text said cloudflared waits "about four" minutes; it waits about ten (nine measured). It now
   says "several minutes", and the error of an expired link says to run the command again for a fresh one.
 - `hub admin status` said "(none needed in proxy mode)" in Caddy mode.
+- **Upgrades hung on hosts whose resolver is systemd-resolved with a private upstream** (AWS, Google Cloud, a VM, a
+  server at home that asks its router): the deployer's firewall dropped DNS from Docker's default bridge, where the
+  stack's images build, to the resolvers Docker gives it there, so `docker compose up -d --build` hung at `go mod
+  download`. The deployer now reads those resolvers with a one-shot container on the default bridge (when it applies
+  the firewall first, then every 30 minutes) and opens port 53 to them for the default bridge alone (`fh-firewall
+  apply --dns-from CIDR=IP`); module, sandbox and build networks keep their rules.
+
+### Upgrade notes
+
+- **From v1.14.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
+  --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would hang the build on the
+  hosts above. The modules stop meanwhile, and the new deployer starts them again.
 
 ## [1.14.0] - 2026-12-13
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fh-firewall: the family hub's firewall for module and build traffic.
 #
-#   fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...]
+#   fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...] [--dns-from CIDR=IP ...]
 #   fh-firewall remove
 #   fh-firewall show
 #
@@ -16,9 +16,11 @@
 # the interfaces with a source outside its subnet is dropped (a build step has NET_RAW and may forge one), and
 # nothing that comes in on them reaches the host but DNS and, for IPv6, neighbour discovery. Open stay: replies to
 # connections others opened, traffic inside one bridge network (one module's /24), DNS (udp and tcp 53) to the
-# resolvers named with --dns and to 168.63.129.16, which is also an Azure VM's resolver, and the public internet. A
-# connection a source opened is checked packet by packet, so one made while the firewall was gone ends when it is
-# applied again.
+# resolvers named with --dns and to 168.63.129.16, which is also an Azure VM's resolver, DNS from one source to a
+# resolver named for it with --dns-from (the deployer names the ones Docker's default bridge gets, for the build steps
+# that run there, where the host's resolver is systemd-resolved's stub with private upstreams), and the public
+# internet. A connection a source opened is checked packet by packet, so one made while the firewall was gone ends
+# when it is applied again.
 #
 # The rules live in two chains of their own per address family: FAMILY-HUB, the first rule of DOCKER-USER, and
 # FAMILY-HUB-INPUT, the first rule of INPUT. When FORWARD has lost Docker's jump to DOCKER-USER (after iptables -F),
@@ -52,6 +54,7 @@ SOURCES6=()
 IFACES4=()
 IFACES6=()
 DNS=()
+DNSFROM=() # CIDR=IP: DNS from that source to that resolver only
 WROTE=0
 
 die() {
@@ -60,9 +63,22 @@ die() {
 }
 
 usage() {
-  printf 'usage:\n  fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...]\n' >&2
-  printf '  fh-firewall remove\n  fh-firewall show\n' >&2
+  printf 'usage:\n  fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...]' >&2
+  printf ' [--dns-from CIDR=IP ...]\n  fh-firewall remove\n  fh-firewall show\n' >&2
   exit 2
+}
+
+# dns_from SOURCE OPEN... prints the resolvers --dns-from names for SOURCE, one a line, but those in OPEN: the
+# resolvers every source may ask already.
+dns_from() {
+  local s=$1 entry d
+  shift
+  for entry in "${DNSFROM[@]}"; do
+    d=${entry#*=}
+    if [[ ${entry%%=*} == "$s" && " $* " != *" $d "* ]]; then
+      printf '%s\n' "$d"
+    fi
+  done
 }
 
 # fact KIND TEXT reports what apply found: KIND is missing, changed or note.
@@ -129,7 +145,7 @@ rules() {
 fwd_rules() {
   local v=$1 s d p entry
   local -n srcs=SOURCES$v ifaces=IFACES$v
-  local -a private=("${PRIVATE4[@]}") dns=("${DNS[@]}")
+  local -a private=("${PRIVATE4[@]}") dns=("${DNS[@]}") own=()
   if [[ " ${DNS[*]} " != *" $AZURE_DNS "* ]]; then
     dns+=("$AZURE_DNS")
   fi
@@ -152,7 +168,8 @@ fwd_rules() {
     # Bridged, not routed: both ends sit on the same bridge network, which is one module's /24.
     printf -- '-A %s -s %s -m physdev --physdev-is-bridged -j RETURN\n' "$FWD" "$s"
     if [[ $v == 4 ]]; then
-      for d in "${dns[@]}"; do
+      mapfile -t own < <(dns_from "$s" "${dns[@]}")
+      for d in "${dns[@]}" "${own[@]}"; do
         for p in udp tcp; do
           printf -- '-A %s -s %s -d %s/32 -p %s -m %s --dport 53 -j RETURN\n' "$FWD" "$s" "$d" "$p" "$p"
         done
@@ -168,6 +185,7 @@ fwd_rules() {
 in_rules() {
   local v=$1 s d p t entry
   local -n srcs=SOURCES$v ifaces=IFACES$v
+  local -a own=()
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -j RETURN\n' "$IN"
   if [[ $v == 6 ]]; then
     for t in "${NDP[@]}"; do
@@ -176,7 +194,8 @@ in_rules() {
   fi
   for s in "${srcs[@]}"; do
     if [[ $v == 4 ]]; then
-      for d in "${DNS[@]}"; do
+      mapfile -t own < <(dns_from "$s" "${DNS[@]}")
+      for d in "${DNS[@]}" "${own[@]}"; do
         for p in udp tcp; do
           printf -- '-A %s -s %s -d %s/32 -p %s -m %s --dport 53 -j RETURN\n' "$IN" "$s" "$d" "$p" "$p"
         done
@@ -363,6 +382,15 @@ apply() {
         DNS+=("$2")
         shift 2
         ;;
+      --dns-from)
+        (($# >= 2)) || usage
+        entry=$2
+        if [[ $entry != *=* ]] || ! is_cidr4 "${entry%%=*}" || ! is_ipv4 "${entry#*=}"; then
+          die "not CIDR=IP (IPv4): $entry"
+        fi
+        DNSFROM+=("$entry")
+        shift 2
+        ;;
       *) usage ;;
     esac
   done
@@ -392,6 +420,9 @@ apply() {
   if ((${#DNS[@]} > 0)); then
     printf '; DNS open to %s' "${DNS[*]}"
   fi
+  for entry in "${DNSFROM[@]}"; do
+    printf '; DNS from %s open to %s' "${entry%%=*}" "${entry#*=}"
+  done
   printf '\n'
 }
 
@@ -445,4 +476,7 @@ main() {
   esac
 }
 
-main "$@"
+# Sourced by the tests (deploy/firewall_test.go): functions only.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi

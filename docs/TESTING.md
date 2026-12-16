@@ -120,7 +120,8 @@ Packages worth knowing:
   `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
   only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
-  profile and the firewall over an in-memory Docker daemon.
+  profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
+  container, the resolvers opened for the default bridge alone, a probe that fails and is tried again).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -336,7 +337,9 @@ re-run, a public URL with a port), the official modules' installs
 (each named and counted, a failure collected while the next goes on, the deployer unreachable), the setup link's
 state and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, and Ctrl-C at an edge
 prompt (a real SIGINT: the run ends at once with the command that finishes it). It needs bash (3.2 or later) and
-nothing else.
+nothing else. `firewall_test.go` sources `deploy/firewall/fh-firewall.sh` the same way and checks the rules of
+`--dns-from` (DNS for its source alone, never twice, before that source's drops) and the check of its argument; it
+needs bash 4.3 or later and is skipped with macOS's bash 3.2.
 
 `cmd/hub/app`'s tests cover the hub's side of the installer: `module install` against a fake deployer that walks a job
 through its steps (the plan, the allowlist and fatal findings, `--if-missing`, a commit that runs already, a failed
@@ -383,6 +386,11 @@ status` lists each `running`) and prints the setup link and its QR code; the exi
   "Not every official module was installed" and the command to try again, and exit 1, the hub up.
 - **A reboot** (`systemctl reboot`): the hub must not restart (`docker inspect -f '{{.RestartCount}}' fh-hub` stays 0;
   its log may say "waiting for Mongo"), and every module runs again.
+- **A rebuild with the firewall loaded:** Lima's resolver is systemd-resolved's stub with a private upstream
+  (192.168.5.2), the case that hung. With the deployer running, `docker compose build --no-cache hub deployer` (or an
+  upgrade per INSTALL.md to a newer commit) must finish; the deployer's log says "read the resolvers of Docker's
+  default bridge", and `sudo iptables -S FAMILY-HUB` opens port 53 to 192.168.5.2 for `172.17.0.0/16` and not for
+  the module pool. From v1.14.0 the upgrade takes the one-time step in INSTALL.md's "Upgrades".
 
 `limactl delete --force fh-vm` when done.
 
