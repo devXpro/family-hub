@@ -38,7 +38,9 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
      `https://<host>/healthz` through it and says exactly what to fix until the hub answers ("press Enter to check
      again").
 3. **UFW**, in Caddy mode when UFW is active: whether to allow 80/tcp, 443/tcp and 443/udp.
-4. **The official modules**: "Add the official modules to the allowlist? [Y/n]" (below).
+4. **The official modules** (below): it shows each one's repository and what its manifest declares (the hosts it
+   reaches, its notifications, its secrets), then asks "Install these modules (add them to the allowlist, build and
+   start them)? [Y/n]".
 
 **Then it:**
 
@@ -53,11 +55,12 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
    `/opt/family-hub`;
 5. builds and starts the stack and waits for the hub;
 6. makes it reachable: in Caddy mode it waits up to two minutes for the certificate, in tunnel mode it connects the
-   tunnel and waits for cloudflared to register with Cloudflare, in proxy mode it checks your proxy (at the terminal,
-   whatever still fails can be fixed and checked again);
-7. adds the official modules you accepted with `deployer allow add` and installs each with
-   `hub admin module install` (what **Admin → Install a module** does), one at a time: every step of the build is
-   reported, and each module runs before the next starts;
+   tunnel, waits for cloudflared to register with Cloudflare and asks for `https://<host>/healthz` through Cloudflare,
+   in proxy mode it checks your proxy (at the terminal, whatever still fails can be fixed and checked again);
+7. adds the official modules you accepted with `deployer allow add` (a repository allowed already with other refs
+   goes on to the install, whose plan holds the ref to them) and installs each with `hub admin module install` (what
+   **Admin → Install a module** does), one at a time: every step of the build is reported, and each module runs before
+   the next starts; one that declares secrets is built and started, and waits for them;
 8. prints the link for the first passkey, and the same link as a QR code for your phone's camera.
 
 Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in, open
@@ -66,11 +69,13 @@ too: a new module is open to none. **Family → Services** then switches it on a
 ChatGPT or Claude. **Admin → Install a module** adds more.
 
 **It succeeds only when everything did** (exit status 0). When the hub cannot be reached from outside (Caddy has no
-certificate, the tunnel's authorization was never given or cloudflared does not register, the proxy does not answer,
-or you pressed Ctrl-C there) it says so plainly, prints no setup link and no "installed", and ends with the command
-that finishes the job: the same one-liner. When an official module does not install, the hub stays up and the
-installer prints the setup link, then names each failed module with its error and exits with 1: running the same
-command again installs only what is missing.
+certificate, the tunnel's authorization was never given, cloudflared does not register or the hub does not answer
+through it, the proxy does not answer, or you pressed Ctrl-C while it waited) it says so plainly, prints no setup link
+and no "installed", and ends with the command that finishes the job: the same one-liner. When an official module does
+not install, the hub stays up and the installer prints the setup link, then names each failed module with its error
+and exits with 1: running the same command again installs it again. Ctrl-C anywhere after the questions ends the run
+the same way (exit status 1, the command that finishes it); an install of a module that was under way goes on in the
+hub.
 
 **Scripted**, with no questions: the answers as flags and `--yes`, e.g.
 
@@ -81,31 +86,43 @@ curl -fsSL https://familyhub.devxpro.net/install.sh |
 
 `--mode` is `caddy`, `tunnel` or `proxy` (with `--port`, the hub's loopback port, 8080 by default). `--no-modules`
 skips the official modules, `--modules-url` takes another list, `--no-ufw` leaves UFW alone, `--overwrite-dns` lets
-the tunnel replace a DNS record of the host, `--dir`, `--ref`, `--repo` and `--token-file` go to install.sh, and
-`--force` installs on a system that is not supported (with Docker installed beforehand). `bash get.sh --help` lists
-them all. `--yes` accepts every default: the official modules, and the UFW rules. With `--yes` nobody is at the
-terminal: an authorization link that expires, or a proxy that does not answer, ends the run (exit status 1) with the
-command that finishes it.
+the tunnel replace a DNS record of the host, `--proxy-ca` names the CA of a proxy certificate browsers do not trust by
+themselves ([Proxy mode](#proxy-mode)), `--dir`, `--ref`, `--repo` and `--token-file` go to install.sh, and `--force`
+installs on a system that is not supported (with Docker installed beforehand). `bash get.sh --help` lists them all.
+`--yes` accepts every default, and the default is yes: **the official modules are installed** (added to the
+allowlist, built and started, their declarations printed in the output), and the UFW rules are added. Pass
+`--no-modules` with `--yes` to install the hub alone. With `--yes` nobody is at the terminal: an authorization link
+that expires, or a proxy that does not answer, ends the run (exit status 1) with the command that finishes it.
 
 **Running it again** is safe: it finds the stack in `--dir`, keeps its `.env`, keys, data, public URL and mode, and
-brings it up again. It connects a tunnel that is not connected yet, installs the official modules that are missing
-(one that is there stays as it is, at its version: updates are **Admin → the module → Update**), and prints a setup
-link only while there is no superadmin. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each
-mode's section says how).
+brings it up again. It connects a tunnel that is not connected yet, and checks one that is, end to end: when the hub
+does not answer through it, cloudflared is restarted and checked again, and a tunnel that still does not work ends
+the run with 1. It prints a setup link only while there is no superadmin. The official modules: `data/official-modules`
+records each one the installer asked about and what became of it, so a run offers only the modules it has not asked
+about yet, installs again without asking those you accepted that did not install, and leaves the rest alone: one that
+is there stays at its version (updates are **Admin → the module → Update**), and one you removed in Admin is not added
+back. Over a stack whose `src/` predates `hub admin module install` (v1.14.0 or older) it adds them to the allowlist
+only and says to upgrade. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each mode's section says
+how).
 
 It sends nothing anywhere: the only connections are the downloads above (Docker's apt repository, the hub's GitHub
-repository, the official-modules list), the deployer's clones and builds of the modules you install, and, in Caddy
-mode, Caddy's to Let's Encrypt; in tunnel mode, `cloudflared`'s to Cloudflare.
+repository, the official-modules list and each offered module's `hub-module.yaml`, read with a shallow `git clone`
+that fetches that file alone), the deployer's clones and builds of the modules you install, and, in Caddy mode,
+Caddy's to Let's Encrypt; in tunnel mode, `cloudflared`'s to Cloudflare, and the installer's check of
+`https://<host>/healthz` through Cloudflare (resolved with Cloudflare's DNS over HTTPS, `1.1.1.1`, when this server's
+resolver does not know the new name yet).
 
 ### The official modules
 
 The hub's repository names no module. The installer reads a list from
 `https://familyhub.devxpro.net/modules.txt` (published by the project's site from its module catalog; `--modules-url`
-takes another https address), shows the names and asks before it adds anything. A list it cannot read never stops the
+takes another https address), shows the names with what each module's manifest declares (`egress`, which the hub does
+not enforce, `notify` and `secrets`), and asks before it installs anything. A list it cannot read never stops the
 install: it warns and goes on. Each module you accept is added to the allowlist and installed from the first ref of
 its entry, one at a time (on a small server the first build of each takes a few minutes); a module that declares
-deploy secrets says which, and you set them in **Admin → the module → Secrets**. The format is one allowlist entry
-per line, with an optional name after `#`:
+deploy secrets is built and started and says it waits for them: set them in **Admin → the module → Secrets**. Your
+answer is kept in `data/official-modules` (see "Running it again"). The format is one allowlist entry per line, with
+an optional name after `#`:
 
 ```
 # lines starting with # are comments
@@ -140,6 +157,7 @@ open when Cloudflare Tunnel is the front door.
   data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks)
   data/modules/<id>/             each module's /data and its database
   data/caddy/                    Caddy mode: Caddy's certificates and ACME account (data/), its config/, root 0700
+  data/official-modules          the official modules the installer asked about, and what became of each (root, 0600)
   run/deployer.sock              the deployer's socket, recreated on every start
 ```
 
@@ -260,14 +278,17 @@ terminal only:
 checks and audit entry (`module.deploy`, without a person: the operator ran it): the deployer fetches the source and
 checks the manifest (a repo off the allowlist is refused with the `deployer allow add` command, a fatal finding with
 its words), then builds and starts the planned commit, and the command prints each step as it ends ("Building the
-image: done (2m14s)", a line a minute while one runs) until the module runs. A failure names the step, shows the end
-of the build log and exits with 1. A commit that runs already is not deployed again, and another commit of an installed
-module is an update. `--if-missing` leaves a repository that has a module already as it is, whatever its version: the
-installer uses it, so its runs install only what is missing. A module that is there but in the state `failed` is an
-error either way (installing it again would not start it): start it in Admin → the module, or read `docker logs
-fh-mod-<id>`. `--timeout` (30 minutes by default) bounds the wait; the
-deployer goes on after it, and the command run again waits for that same job. The module's deploy secrets, if its
-manifest declares any, are set afterwards in Admin → the module → Secrets.
+image: done (2m14s)", a line a minute while one runs) until the hub shows the module running. Before it builds, it
+prints what the manifest declares (egress, notifications, secrets). A failure names the step, shows the end of the
+build log and exits with 1, and so does a job that ends well while the hub does not show the module running within 30
+seconds (the command names the state it shows). A commit that runs already is not deployed again, and another commit
+of an installed module is an update. `--if-missing` leaves a repository that has a module already as it is, whatever
+its version: the installer uses it. A module that is there but in the state `failed` is an error either way
+(installing it again would not start it): start it in Admin → the module, or read `docker logs fh-mod-<id>`.
+`--timeout` (30 minutes by default) bounds the wait; the deployer goes on after it, and the command run again waits for
+that same job. A first install of a module that declares deploy secrets ends with "is built and started, and waits
+for its secrets": set them in Admin → the module → Secrets. Text from the module's repository or build (its name, a
+check's message, the build log) is printed without control characters.
 
 ## Which repos the deployer may build
 
@@ -333,8 +354,11 @@ token:
 5. It deletes the account certificate (`cert.pem`): it only ever lived in a temporary directory of the hub container.
 
 The host must be the host of `FH_PUBLIC_URL`. Then `docker compose restart cloudflared`; until the config exists the
-cloudflared container exits and Docker retries it, which is expected. A connect that is still waiting for its
-authorization (after a Ctrl-C, `docker compose exec` leaves it running in the hub) is stopped by the next one.
+cloudflared container exits and Docker retries it, which is expected. A connect or disconnect that is still waiting for
+its authorization (after a Ctrl-C, `docker compose exec` leaves it running in the hub) is stopped by the next one; one
+that is past its authorization, creating or deleting the tunnel, is left to finish (seconds) and the next one waits for
+it, so no tunnel is left half made. Only a link that was shown and expired is "the Cloudflare authorization did not
+complete"; a login that fails before it prints the link (no network, no cloudflared) says what failed.
 
 **To remove the tunnel**, run `docker compose exec hub hub admin cloudflare disconnect`. It prints a fresh
 authorization link (pick the zone of the host again), then:
@@ -345,10 +369,12 @@ authorization link (pick the zone of the host again), then:
 2. deletes the tunnel (`cloudflared tunnel delete -f`, also while the stack's cloudflared still runs it);
 3. removes `config.yml`, `credentials.json` and `tunnel.json` from `data/tunnel`, and the certificate.
 
-Then `docker compose stop cloudflared` (or switch the stack to another mode). If Cloudflare refuses to delete the DNS
-record, the tunnel and its files still go and the command says to delete the CNAME in the dashboard (the zone, DNS,
-Records), exiting with 1. If it cannot delete the tunnel (you picked a zone of another Cloudflare account), it keeps the
-files, so you can run it again.
+Then `docker compose stop cloudflared` (or switch the stack to another mode). If you pick a zone that does not hold the
+host, it deletes nothing and says to run it again and pick the host's zone. If Cloudflare refuses to delete the DNS
+record (or cannot tell the zone's name), the tunnel and its files still go and the command says to delete the CNAME in
+the dashboard (the zone, DNS, Records), exiting with 1. If it cannot delete the tunnel (you picked a zone of another
+Cloudflare account), it keeps the files, so you can run it again. The audit log's `admin.cloudflare.disconnect` entry
+lists what was deleted, also when only part of it was (`result: partial`).
 
 ## Cloudflare rules
 
@@ -373,7 +399,8 @@ to cache. After saving, check one answer: `curl -sI https://hub.example.com/.wel
 should show `cf-cache-status: BYPASS` (or `DYNAMIC`) and `cache-control: no-store`, never `HIT`.
 
 **2. WAF skip rule (only if bot protection blocks an assistant).** If ChatGPT or Claude cannot reach the connector and
-the Cloudflare Security Events log shows their requests blocked, add a custom rule with action **Skip** (the
+the Cloudflare Security Events log shows their requests blocked (the installer says so when Cloudflare answers its
+check of `https://<host>/healthz` with a challenge), add a custom rule with action **Skip** (the
 remaining custom rules, Managed Rules and Bot Fight / Super Bot Fight, as the plan allows) for the paths
 `/oauth/*`, `/.well-known/*` and `/mcp/*`. Do not skip `/api/*`: the SPA's login and the app API keep the edge's
 protection. The hub rate-limits and audits behind it either way.
@@ -398,10 +425,13 @@ hub's own limit). Without the header every client shares the proxy's address, an
 
 The one-command installer prints these requirements with the two configurations below, your host and port filled in,
 and then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked
-against the system's). Until the hub answers it says what to fix: nothing listening on port 443, a certificate that
-is not valid for the host, a proxy that answers but cannot reach the hub (502), or a server block that is missing or
-forwards elsewhere. At the terminal you fix it and press Enter to check again; with `--yes` the run ends with the
-command that finishes it.
+against the system's): at `127.0.0.1`, then at each of the server's own addresses, never through the public DNS, which
+might point at another server. Until the hub answers it says what to fix: nothing listening on port 443, a certificate
+that is not valid for the host, a proxy that answers but cannot reach the hub (502), or a server block that is missing
+or forwards elsewhere. At the terminal you fix it and press Enter to check again; with `--yes` the run ends with the
+command that finishes it. A proxy whose certificate browsers do not trust by themselves, on purpose (Cloudflare's
+Origin CA behind Cloudflare's proxy, a CA of your own), passes with `--proxy-ca <that CA's certificate, PEM>`: the
+check then trusts that CA too.
 
 Caddy gets and renews the host's certificate by itself and sets `X-Forwarded-For` and `X-Forwarded-Proto`:
 

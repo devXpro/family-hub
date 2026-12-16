@@ -1586,10 +1586,16 @@ the first line, the rule the second. A manual dashboard step.
 - `get.sh` (the one-command installer) runs install.sh with its answers. It downloads over https only: Docker's apt
   key, accepted only with Docker's published fingerprint; the release tag, whose commit must equal the one
   `git ls-remote` names for it (and src/ must be at that commit before anything starts); the official-modules list,
-  whose lines must be exact allowlist entries with refs and whose names are cut to printable ASCII before they reach
-  the terminal. It never pipes a remote script, prints no secret (only the setup link, to the terminal) and sends no
-  telemetry. Adding the official list is the operator's choice ([Y/n], `--no-modules`): it trusts the list's
-  publisher with the allowlist.
+  whose lines must be exact allowlist entries with refs by the deployer's own rules (no ref git would read as an
+  option or a range) and whose names are cut to printable ASCII before they reach the terminal; each offered module's
+  `hub-module.yaml` alone (a shallow `git clone` with no prompt for credentials), whose declarations are shown with
+  control characters dropped. It never pipes a remote script, prints no secret (only the setup link, to the terminal)
+  and sends no telemetry; what the hub's commands print from a module's repo or build (a name, a check's message, the
+  build log) reaches the terminal without control characters. Installing the official modules is the operator's
+  choice ([Y/n] after their declarations, `--no-modules`; `--yes` means yes): it trusts the list's publisher with the
+  allowlist, and builds and starts the modules. `data/official-modules` keeps the answer, so a re-run never re-adds a
+  module someone removed. The proxy-mode check pins the host to this server's own addresses (`curl --resolve`), so
+  another server's answer through the public DNS cannot pass for the hub's.
 - Moving or backing up the folder copies every secret: the archive is made under `umask 077` (root's alone), every
   copy that leaves the host is encrypted, the move keeps it in `/root` on both servers and deletes it there, and
   `tar --numeric-owner` keeps the owners (INSTALL.md). The install clone goes into a new `mktemp -d` folder.

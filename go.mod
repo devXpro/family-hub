@@ -8,7 +8,7 @@ require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/containerd/errdefs v1.0.0
 	github.com/descope/virtualwebauthn v1.0.5
-	github.com/devXpro/mcp-gatekeeper v0.10.1-0.20261216104327-886db0947fba
+	github.com/devXpro/mcp-gatekeeper v0.10.1-0.20261216113312-020cb7a068cb
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.3.1

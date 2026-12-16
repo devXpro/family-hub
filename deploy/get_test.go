@@ -205,6 +205,129 @@ func TestParseModules(t *testing.T) {
 	assert.Equal(t, "github.com/example/long@main\t"+strings.Repeat("x", 60)+"\n", out)
 }
 
+// valid_entry follows the deployer's own rules (internal/deployer/allow): nothing git would read as an option or a
+// revision expression gets through.
+func TestValidEntry(t *testing.T) {
+	for _, e := range []string{
+		"github.com/example/notes@main",
+		"github.com/example/notes@main,stable",
+		"github.com/Example/Notes.js@v1.2.0",
+		"example.org/team/calendar@release/2026",
+		"git.example.co.uk/a-b/c_d@feature/x-1",
+		"github.com/example/notes@_draft",
+		"github.com/example/notes@0123456789abcdef0123456789abcdef01234567",
+	} {
+		_, _, code := call(t, "", "valid_entry", e)
+		assert.Equal(t, 0, code, e)
+	}
+	for _, e := range []string{
+		"github.com/example/notes",          // no refs
+		"github.com/example/notes@",         //
+		"github.com/example/notes@-main",    // an option to git
+		"github.com/example/notes@main,-v1", //
+		"github.com/example/notes@a..b",     // a range
+		"github.com/example/notes@a//b",     //
+		"github.com/example/notes@main/",    //
+		"github.com/example/notes@v1.",      //
+		"github.com/example/notes@main.lock",
+		"github.com/example/notes@main,",  // an empty ref
+		"github.com/example/notes@,main",  //
+		"github.com/example/notes@a,,b",   //
+		"github.com/example/notes@ma in",  //
+		"github.com/example/notes@main@x", //
+		"github.com/example/..@main",      // a repo of dots
+		"github.com/../notes@main",        //
+		"github.com/-example/notes@main",  // an owner that starts with a dash
+		"github.com/example/-notes@main",  //
+		"github.com/example/.notes@main",  //
+		"-github.com/example/notes@main",  // a host that starts with a dash
+		"github..com/example/notes@main",  //
+		"GitHub.com/example/notes@main",   // a host in capitals
+		"github.com/example/*@main",       // a wildcard
+		"github.com/example/notes/x@main", // a path
+		"https://github.com/example/notes@main",
+	} {
+		_, _, code := call(t, "", "valid_entry", e)
+		assert.NotEqual(t, 0, code, "%q", e)
+	}
+}
+
+// manifest_caps says in one line what a hub-module.yaml declares: egress, notify, secrets, as block or flow lists,
+// with comments, quotes, CRLF and control characters dropped, and nothing of the other keys.
+func TestManifestCaps(t *testing.T) {
+	manifest := strings.Join([]string{
+		"contract: 1",
+		"id: telegram",
+		"name: Telegram # the name",
+		"egress:",
+		"  - api.telegram.org   # the Bot API",
+		`  - "*.telegram.org"`,
+		"notify: [alert, 'call']",
+		"secrets:",
+		"  - TG_API_ID\r",
+		"  - TG_\x1b[31mHASH",
+		"tools:",
+		"  - name: send",
+		"    egress: not-a-top-level-key",
+		"storage:",
+		"  database: postgres",
+	}, "\n")
+	out, _, code := call(t, manifest, "manifest_caps")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "egress: api.telegram.org, *.telegram.org; notifications: alert, call; secrets: TG_API_ID, "+
+		"TG_[31mHASH\n", out)
+
+	out, _, _ = call(t, "id: notes\negress: []\nnotify:\nsecrets: [ ]\n", "manifest_caps")
+	assert.Equal(t, "egress: none declared; no notifications; no secrets\n", out)
+	out, _, _ = call(t, "secrets: KEY\negress: api.example.com\n", "manifest_caps")
+	assert.Equal(t, "egress: api.example.com; no notifications; secrets: KEY\n", out)
+	out, _, _ = call(t, "egress: ["+strings.Repeat("a.example.com,", 40)+"]\n", "manifest_caps")
+	assert.LessOrEqual(t, len(out), 301, "one line of at most 300 characters")
+}
+
+func TestClean(t *testing.T) {
+	out, _, code := call(t, "a\x1b[31mb\x07\tc\nd\r\x7f\x00e\n", "clean")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "a[31mb\tc\nde\n", out)
+}
+
+// --proxy-ca takes a readable PEM certificate, in proxy mode only.
+func TestProxyCAFlag(t *testing.T) {
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "origin-ca.pem")
+	require.NoError(t, os.WriteFile(ca, []byte("-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----\n"), 0o600))
+	notPEM := filepath.Join(dir, "key.txt")
+	require.NoError(t, os.WriteFile(notPEM, []byte("hello\n"), 0o600))
+	script, err := filepath.Abs("get.sh")
+	require.NoError(t, err)
+	run := func(code string) (string, int) {
+		cmd := exec.CommandContext(t.Context(), "bash", "-c", `source "$1"; `+code, "get-test", script) //nolint:gosec // test helper
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return string(out), ee.ExitCode()
+		}
+		require.NoError(t, err)
+		return string(out), 0
+	}
+	out, code := run(`parse_args --proxy-ca origin-ca.pem --yes; echo "CA=$PROXY_CA"`)
+	assert.Equal(t, 0, code, out)
+	assert.Contains(t, out, "CA="+ca, "made absolute")
+	out, code = run(`parse_args --proxy-ca key.txt`)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "--proxy-ca key.txt is not a readable PEM certificate")
+	out, code = run(`parse_args --proxy-ca missing.pem`)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "is not a readable PEM certificate")
+	out, code = run(`parse_args --proxy-ca origin-ca.pem --yes --public-url https://hub.example.com --mode caddy; wizard`)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "--proxy-ca belongs to proxy mode")
+	out, code = run(`parse_args --proxy-ca origin-ca.pem --yes --public-url https://hub.example.com --mode proxy; wizard; echo OK`)
+	assert.Equal(t, 0, code, out)
+	assert.Contains(t, out, "OK")
+}
+
 func TestForeignAddrs(t *testing.T) {
 	out, _, _ := call(t, "", "foreign_addrs", "203.0.113.7 2001:db8::7", "10.0.0.5 203.0.113.7 2001:db8::7")
 	assert.Empty(t, out)

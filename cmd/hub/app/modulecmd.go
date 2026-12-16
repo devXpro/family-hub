@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/devXpro/mcp-gatekeeper/adminsock"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // `hub admin module install` waits for a module's job: a first build can take many minutes on a small server.
@@ -119,13 +121,22 @@ func sameRepo(a, b string) bool {
 // --- module install ---
 
 // moduleInstall is `hub admin module install`: what Admin → Install a module does, from the server. It plans the
-// source (the deployer fetches it and checks the manifest), refuses it when the allowlist does or a check is fatal,
-// deploys the planned commit, reports the job's steps as they end and waits until the module runs. With
-// --if-missing a repo the deployer has a module of is left as it is, whatever its commit, so the installer runs again
-// without updating anything; only a repo without a module (never installed, or a first install that failed or was cut
-// short, which leaves none) is installed. A module that is there but failed is an error either way: installing it
-// again would not start it.
+// source (the deployer fetches it and checks the manifest), shows what the manifest declares, refuses it when the
+// allowlist does or a check is fatal, deploys the planned commit, reports the job's steps as they end and waits until
+// the hub shows the module running. With --if-missing a repo the deployer has a module of is left as it is, whatever
+// its commit, so the installer runs again without updating anything; only a repo without a module (never installed, or
+// a first install that failed or was cut short, which leaves none) is installed. A module that is there but failed is
+// an error either way: installing it again would not start it. Everything it prints comes from a module's repo or its
+// build in part, and goes to root's terminal: control characters are dropped (clean).
 func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) error {
+	inv.Out = cleanWriter{inv.Out}
+	if err := c.install(ctx, inv); err != nil {
+		return cleanError{err}
+	}
+	return nil
+}
+
+func (c *cmds) install(ctx context.Context, inv adminsock.Invocation) error {
 	var ifMissing bool
 	fs := flag.NewFlagSet("module install", flag.ContinueOnError)
 	fs.BoolVar(&ifMissing, "if-missing", false, "")
@@ -188,15 +199,17 @@ func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) erro
 		tag = ", tag " + plan.Tag
 	}
 	_, _ = fmt.Fprintf(out, "%s%s (%s), commit %s%s\n", name, version, id, short(plan.Commit), tag)
+	_, _ = fmt.Fprintf(out, "  It declares: %s\n", declares(m))
 
 	running, err := c.dep.Module(ctx, id)
+	fresh := errors.Is(err, core.ErrNotFound) // no module of that id: none of its secrets is set
 	switch {
 	case err == nil && running.Commit == plan.Commit:
 		return installedAlready(out, running, "is installed at this commit already")
 	case err == nil:
 		_, _ = fmt.Fprintf(out, "%s runs commit %s: this installs commit %s over it.\n", name, short(running.Commit),
 			short(plan.Commit))
-	case !errors.Is(err, core.ErrNotFound):
+	case !fresh:
 		return fmt.Errorf("cannot ask the deployer about %s: %w", id, err)
 	}
 
@@ -225,14 +238,60 @@ func (c *cmds) moduleInstall(ctx context.Context, inv adminsock.Invocation) erro
 		showLog(out, job.LogTail)
 		return fmt.Errorf("%s was not installed: %s", name, failure(job))
 	}
-	c.waitRegistry(ctx, id)
-	_, _ = fmt.Fprintf(out, "%s is installed and running (%s).\n", name, time.Since(start).Round(time.Second))
-	if len(m.Secrets) > 0 {
-		_, _ = fmt.Fprintf(out, "%s declares secrets (%s): set them in Admin → %s → Secrets.\n", name,
-			strings.Join(m.Secrets, ", "), name)
+	took := time.Since(start).Round(time.Second)
+	if state := c.waitRegistry(ctx, id); state != core.ModuleRunning {
+		return fmt.Errorf("%s was built (%s), but the hub does not show it running after %s (its state: %s): look in "+
+			"Admin → %s, or read its log: docker logs fh-mod-%s", name, took, c.registryWait(),
+			cmpOr(string(state), "unknown"), name, id)
 	}
+	if fresh && len(m.Secrets) > 0 {
+		_, _ = fmt.Fprintf(out, "%s is built and started (%s), and waits for its secrets (%s): it works once they are "+
+			"set in Admin → %s → Secrets.\n", name, took, strings.Join(m.Secrets, ", "), name)
+		return nil
+	}
+	_, _ = fmt.Fprintf(out, "%s is installed and running (%s).\n", name, took)
 	return nil
 }
+
+// declares says in one line what a manifest declares it may do, as Admin → Install a module shows it: the hosts it
+// reaches (egress, which the hub does not enforce), the notifications it sends and the secrets it needs.
+func declares(m contract.Manifest) string {
+	list := func(what string, items []string, none string) string {
+		if len(items) == 0 {
+			return none
+		}
+		return what + strings.Join(items, ", ")
+	}
+	return list("egress: ", m.Egress, "egress: none declared") + "; " +
+		list("notifications: ", m.Notify, "no notifications") + "; " + list("secrets: ", m.Secrets, "no secrets")
+}
+
+// clean drops the control characters of s but newline and tab: a manifest's name, a step's detail or a build log
+// must not drive root's terminal.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || !unicode.IsControl(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// cleanWriter writes through clean.
+type cleanWriter struct{ w io.Writer }
+
+func (c cleanWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(c.w, clean(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// cleanError is an error whose message is cleaned; errors.Is still sees what it wraps (the admin socket's codes).
+type cleanError struct{ err error }
+
+func (e cleanError) Error() string { return clean(e.err.Error()) }
+func (e cleanError) Unwrap() error { return e.err }
 
 func moduleName(name, id string) string {
 	if name != "" {
@@ -392,24 +451,37 @@ func showLog(out io.Writer, tail string) {
 }
 
 // waitRegistry waits, for at most registryWait, until the hub's registry shows module id running, so the hub serves
-// it as soon as the command ends. A finished job queues the sync already; this only waits for it.
-func (c *cmds) waitRegistry(ctx context.Context, id core.ModuleID) {
+// it as soon as the command ends. A finished job queues the sync already; this only waits for it. It returns the
+// last state the registry showed, "" when it showed none.
+func (c *cmds) waitRegistry(ctx context.Context, id core.ModuleID) core.ModuleState {
 	every := c.pollEvery
 	if every <= 0 {
 		every = time.Second
 	}
-	deadline := time.Now().Add(registryWait)
+	deadline := time.Now().Add(c.registryWait())
+	var state core.ModuleState
 	for {
-		if m, _, err := c.reg.Get(ctx, id); err == nil && m.State == core.ModuleRunning {
-			return
+		if m, _, err := c.reg.Get(ctx, id); err == nil {
+			state = m.State
+			if state == core.ModuleRunning {
+				return state
+			}
 		}
 		if time.Now().After(deadline) {
-			return
+			return state
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return state
 		case <-time.After(every):
 		}
 	}
+}
+
+// registryWait is how long waitRegistry waits; tests make it short.
+func (c *cmds) registryWait() time.Duration {
+	if c.regWait > 0 {
+		return c.regWait
+	}
+	return registryWait
 }

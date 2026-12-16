@@ -9,7 +9,8 @@
 # takes the answers from flags), runs deploy/install.sh with them, brings the stack up, waits for the hub, makes it
 # reachable (Caddy's certificate, the Cloudflare Tunnel, or a check of the person's own reverse proxy), installs the
 # official modules the person accepted and prints the link for the first passkey. Running it again keeps the stack's
-# data, keys and .env, and installs only what is missing.
+# data, keys and .env, and does only what is missing: it offers only the official modules it never asked about, and
+# installs again only those it was asked to install and could not (data/official-modules).
 #
 # It ends with 0 only when all of that worked. When the hub cannot be reached from outside it says why, prints no
 # setup link and exits 1; when a module failed it names it and exits 1, the hub up. Either way the same command, run
@@ -17,8 +18,9 @@
 #
 # The whole script is functions; main runs on the last line, so a download cut short runs nothing. It reads answers
 # from /dev/tty, since its stdin is the download. It sends nothing anywhere but the downloads it names (Docker's apt
-# repository, the hub's Git repository, the official-modules list and the modules' repositories) and Let's Encrypt,
-# through Caddy.
+# repository, the hub's Git repository, the official-modules list and the modules' repositories, whose manifests it
+# reads before asking) and Let's Encrypt, through Caddy; in tunnel mode it asks for the public URL through Cloudflare,
+# resolving it with Cloudflare's DNS over HTTPS when this server's resolver does not know the name yet.
 set -euo pipefail
 
 readonly DEFAULT_REPO=https://github.com/devXpro/family-hub.git
@@ -45,7 +47,7 @@ usage: get.sh [options]            (as root; interactive when there is a termina
   --email <addr>          Caddy mode: the e-mail of the ACME account (optional)
   --port <n>              proxy and Caddy mode: the hub's loopback port (default 8080)
   --modules-url <url>     the official-modules list (default https://familyhub.devxpro.net/modules.txt)
-  --no-modules            do not offer the official modules
+  --no-modules            do not offer the official modules (with --yes they are installed: allowed, built, started)
   --no-ufw                Caddy mode: never open ports 80 and 443 in an active UFW
   --dir <path>            the stack folder (default /opt/family-hub)
   --ref <tag|branch>      what to install (default: the latest release tag vX.Y.Z)
@@ -54,7 +56,9 @@ usage: get.sh [options]            (as root; interactive when there is a termina
   --token-file <path>     a GitHub token for private module repos (passed to install.sh)
   --tls <how>             Caddy mode, for tests: staging (Let's Encrypt's staging CA) or internal (Caddy's own CA)
   --overwrite-dns         tunnel mode: replace a DNS record the hub's host has already with the tunnel's CNAME
-  --yes                   answer every question with its default; nothing is asked
+  --proxy-ca <file>       proxy mode: the CA certificate (PEM) of your proxy's certificate when browsers do not
+                          trust it by themselves (Cloudflare's Origin CA behind Cloudflare's proxy, an internal CA)
+  --yes                   answer every question with its default (the official modules too); nothing is asked
   --force                 install on an operating system that is not supported
   -h, --help              this text
 EOF
@@ -165,10 +169,23 @@ answer_yes() {
 	esac
 }
 
-# valid_entry accepts one allowlist entry with explicit refs, host/owner/repo@ref[,ref…], and no wildcards. The
-# deployer checks it again (internal/deployer/allow).
+# valid_entry accepts one allowlist entry with explicit refs, host/owner/repo@ref[,ref…], by the deployer's own rules
+# (internal/deployer/allow, which checks it again): no wildcards; a host name of lower-case labels; an owner and a repo
+# that start with a letter or a digit; refs that git reads as plain branch or tag names or commits, starting with a
+# letter, a digit or "_" (never "-", which git would take for an option), without "..", "//", or a trailing "/", "."
+# or ".lock".
 valid_entry() {
-	[[ $1 =~ ^[a-z0-9.-]+\.[a-z]{2,}/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_./-]+(,[A-Za-z0-9_./-]+)*$ ]]
+	local repo=${1%%@*} refs=${1#*@} ref
+	local -a list
+	[[ $1 == *@* ]] || return 1
+	[[ $repo =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+/[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] ||
+		return 1
+	[[ $refs =~ ^[^,]+(,[^,]+)*$ ]] || return 1
+	IFS=, read -r -a list <<<"$refs"
+	for ref in "${list[@]}"; do
+		[[ $ref =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$ ]] || return 1
+		case $ref in *..* | *//* | */ | *. | *.lock) return 1 ;; esac
+	done
 }
 
 # parse_modules reads an official-modules list on stdin, one allowlist entry per line with an optional "# name"
@@ -204,6 +221,48 @@ parse_modules() {
 		printf '%s\t%s\n' "$entry" "${name:0:60}"
 	done
 }
+
+# manifest_caps reads a module's hub-module.yaml on stdin and prints, in one line, what it declares it may do: the
+# hosts it reaches (egress, which the hub does not enforce), the notifications it sends (notify) and the secrets it
+# needs. Only these top-level keys are read, as block lists ("- item") or flow lists ("[a, b]").
+manifest_caps() {
+	LC_ALL=C tr -d '\r' | awk '
+	function add(k, v) {
+		gsub(/^[ \t]+|[ \t]+$/, "", v)
+		gsub(/^["\047]|["\047]$/, "", v)
+		gsub(/[^[:print:]]/, "", v)
+		if (v == "") return
+		seen[k] = seen[k] (seen[k] == "" ? "" : ", ") v
+	}
+	/^[A-Za-z_][A-Za-z0-9_]*:/ {
+		cur = ""
+		k = $0; sub(/:.*/, "", k)
+		v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v)
+		if (k != "egress" && k != "notify" && k != "secrets") next
+		if (v ~ /^\[/) {
+			gsub(/[][]/, "", v)
+			n = split(v, a, ",")
+			for (i = 1; i <= n; i++) add(k, a[i])
+		} else if (v != "") {
+			add(k, v)
+		} else {
+			cur = k
+		}
+		next
+	}
+	/^[ \t]+-[ \t]/ && cur != "" { v = $0; sub(/^[ \t]+-[ \t]+/, "", v); sub(/[ \t]+#.*$/, "", v); add(cur, v); next }
+	/^[^ \t#]/ { cur = "" }
+	END {
+		out = "egress: " (seen["egress"] == "" ? "none declared" : seen["egress"])
+		out = out "; " (seen["notify"] == "" ? "no notifications" : "notifications: " seen["notify"])
+		out = out "; " (seen["secrets"] == "" ? "no secrets" : "secrets: " seen["secrets"])
+		print substr(out, 1, 300)
+	}'
+}
+
+# clean drops the control characters of its input but newline and tab: text from the network (a module's build log,
+# a manifest's name) reaches root's terminal.
+clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
 
 # foreign_addrs prints the addresses of $1 (DNS answers) that are not among $2 (this server's), both
 # space-separated.
@@ -310,11 +369,55 @@ proxy_diagnosis() {
 	28) say "port $pport of this server does not answer in time (is your reverse proxy up, a firewall in the way?)" ;;
 	35 | 51 | 53 | 54 | 58 | 59 | 60 | 66 | 77 | 80 | 82 | 83 | 90 | 91)
 		say "the certificate your proxy serves for $host is not one a browser trusts for it ($msg): use a" \
-			"certificate issued for $host, e.g. by Let's Encrypt (certbot), and point ssl_certificate at it"
+			"certificate issued for $host, e.g. by Let's Encrypt (certbot), and point ssl_certificate at it; for a" \
+			"certificate of another CA on purpose (Cloudflare's Origin CA behind Cloudflare's proxy, an internal CA)," \
+			"run this again with --proxy-ca <that CA's certificate>"
 		;;
 	52 | 56) say "port $pport of this server does not speak HTTPS for $host ($msg)" ;;
 	*) say "https://$host/healthz cannot be read here ($msg)" ;;
 	esac
+}
+
+# --- the official modules' state (data/official-modules) ---
+
+# The official modules this installer has asked about, one line per repo: "<entry><TAB><name><TAB><state>", the
+# state installed, pending (accepted, not installed yet) or declined. A run offers only the list's modules that are
+# not in it, installs the pending ones again without asking, and never touches the others: a module someone removed
+# in Admin is not added back.
+modules_state() { printf '%s\n' "$DIR/data/official-modules"; }
+
+# repo_key prints the repo of an allowlist entry in lower case: the state's key.
+repo_key() { lower "${1%%@*}"; }
+
+# state_of <entry> prints the state recorded for the entry's repo, nothing when there is none.
+state_of() {
+	local f
+	f=$(modules_state)
+	[ -f "$f" ] || return 0
+	awk -F'\t' -v k="$(repo_key "$1")" 'tolower(substr($1, 1, index($1, "@") - 1)) == k {s = $3} END {if (s != "") print s}' "$f"
+}
+
+# set_state <entry> <name> <state> records the state of the entry's repo, in its line's place (root's file, 0600).
+set_state() {
+	local f
+	f=$(modules_state)
+	[ -d "${f%/*}" ] || return 0
+	{ [ ! -f "$f" ] || cat "$f"; } | LINE="$1"$'\t'"$2"$'\t'"$3" awk -F'\t' -v k="$(repo_key "$1")" '
+		tolower(substr($1, 1, index($1, "@") - 1)) == k { if (!done) print ENVIRON["LINE"]; done = 1; next }
+		{ print }
+		END { if (!done) print ENVIRON["LINE"] }' >"$f.new"
+	chmod 600 "$f.new"
+	mv -f "$f.new" "$f"
+}
+
+# module_manifest <entry> prints the hub-module.yaml of the entry's repo at its first ref: a shallow clone that
+# fetches no file but that one. Nothing when it cannot be read (a private repo, a ref that is a commit, no network).
+module_manifest() {
+	local repo=${1%%@*} refs=${1#*@} d
+	d=$(mktemp -d "$WORK/manifest.XXXXXX")
+	GIT_TERMINAL_PROMPT=0 timeout 30 git -c advice.detachedHead=false clone --quiet --depth 1 --filter=blob:none \
+		--no-checkout --branch "${refs%%,*}" "https://$repo.git" "$d" </dev/null >/dev/null 2>&1 || return 0
+	GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$d" show HEAD:hub-module.yaml 2>/dev/null </dev/null | head -c 65536 || true
 }
 
 # --- questions ---
@@ -366,13 +469,16 @@ SRC=""
 TOKEN_FILE=""
 TLS=acme
 OVERWRITE_DNS=0
+PROXY_CA=""
 YES=0
 FORCE=0
 ORIG_ARGS=() # this run's arguments, for the command that finishes an install
 
 EXISTING=0
 EXISTING_MODE=""
-MODULE_LIST="" # "<entry>\t<name>" lines the person agreed to
+MODULE_LIST="" # "<entry>\t<name>" lines to install: the ones the person agreed to, and the pending ones
+DECLINED=""    # "<entry>\t<name>" lines the person said no to
+OLD_HUB=0      # the hub has no `hub admin module install`: the modules were only allowed
 OPEN_UFW=0
 HUB=""          # the checkout install.sh runs from
 COMMIT=""       # the commit verified for REF
@@ -400,6 +506,7 @@ parse_args() {
 		--token-file) TOKEN_FILE=${2:?--token-file needs a path}; shift 2 ;;
 		--tls) TLS=${2:?--tls needs staging or internal}; shift 2 ;;
 		--overwrite-dns) OVERWRITE_DNS=1; shift ;;
+		--proxy-ca) PROXY_CA=${2:?--proxy-ca needs a file}; shift 2 ;;
 		--yes | -y) YES=1; shift ;;
 		--force) FORCE=1; shift ;;
 		-h | --help) usage; exit 0 ;;
@@ -419,6 +526,12 @@ parse_args() {
 	fi
 	if [ -n "$EMAIL" ]; then
 		[[ $EMAIL =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "--email is not an e-mail address"
+	fi
+	if [ -n "$PROXY_CA" ]; then
+		if ! { [ -f "$PROXY_CA" ] && [ -r "$PROXY_CA" ] && grep -q -- '-----BEGIN CERTIFICATE-----' "$PROXY_CA"; }; then
+			die "--proxy-ca $PROXY_CA is not a readable PEM certificate"
+		fi
+		PROXY_CA=$(cd "$(dirname "$PROXY_CA")" && pwd)/$(basename "$PROXY_CA")
 	fi
 	if [ "$YES" = 0 ] && { : </dev/tty; } 2>/dev/null; then
 		INTERACTIVE=1
@@ -643,6 +756,9 @@ wizard() {
 	if [ "$MODE" != tunnel ] && [ "$OVERWRITE_DNS" = 1 ]; then
 		die "--overwrite-dns belongs to tunnel mode"
 	fi
+	if [ "$MODE" != proxy ] && [ -n "$PROXY_CA" ]; then
+		die "--proxy-ca belongs to proxy mode"
+	fi
 	if [ "$MODE" = caddy ] && [ "$EXISTING" = 0 ] && [ -z "$EMAIL" ] && [ "$TLS" = acme ] && [ "$INTERACTIVE" = 1 ]; then
 		say ""
 		say "An e-mail for the Let's Encrypt account is optional (Caddy renews the certificate by itself)."
@@ -683,30 +799,59 @@ ask_firewall() {
 	fi
 }
 
+# ask_modules offers the official modules this installer has not asked about yet (all of them on a first run): it
+# shows each one's repo and what its manifest says it may do, then asks once whether to install them. The ones an
+# earlier run accepted but could not install are installed again without asking (data/official-modules).
 ask_modules() {
-	local list
+	local list entry name f caps manifest pending="" fresh=""
 	[ "$MODULES" = 1 ] || return 0
+	f=$(modules_state)
+	if [ -f "$f" ]; then
+		pending=$(awk -F'\t' '$3 == "pending" {print $1 "\t" $2}' "$f")
+	fi
 	if ! command -v curl >/dev/null; then
-		warn "curl is missing: the official modules are skipped"
+		warn "curl is missing: the official modules list is not read"
+		list=""
+	else
+		step "The official modules list ($MODULES_URL)"
+		if ! list=$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 20 --max-filesize 65536 "$MODULES_URL" 2>&1); then
+			warn "cannot read the official modules list (${list:0:200}); going on without it"
+			list=""
+		elif list=$(printf '%s\n' "$list" | parse_modules) && [ -z "$list" ]; then
+			warn "the official modules list has no entries; going on without it"
+		fi
+	fi
+	while IFS=$'\t' read -r entry name; do
+		if [ -n "$entry" ] && [ -z "$(state_of "$entry")" ]; then
+			fresh+="$entry"$'\t'"$name"$'\n'
+		fi
+	done <<<"$list"
+	fresh=${fresh%$'\n'}
+	if [ -n "$pending" ]; then
+		say "Installing again what an earlier run accepted but could not install:" \
+			"$(cut -f 2 <<<"$pending" | paste -sd, - | sed 's/,/, /g')."
+		MODULE_LIST=$pending
+	fi
+	if [ -z "$fresh" ]; then
+		[ -z "$list" ] || [ -n "$pending" ] || say "Every official module was offered by an earlier run: nothing new to ask."
 		return 0
 	fi
-	step "The official modules list ($MODULES_URL)"
-	if ! list=$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 20 --max-filesize 65536 "$MODULES_URL" 2>&1); then
-		warn "cannot read the official modules list (${list:0:200}); going on without it"
-		return 0
-	fi
-	list=$(printf '%s\n' "$list" | parse_modules)
-	if [ -z "$list" ]; then
-		warn "the official modules list has no entries; going on without it"
-		return 0
-	fi
-	say "The allowlist decides which repositories this hub may build and run, with the hub's trust: adding the"
-	say "official list means trusting its publisher with those repositories (docs/INSTALL.md, \"Which repos\")."
-	printf '%s\n' "$list" | while IFS=$'\t' read -r entry name; do
-		printf '  %-24s %s\n' "$name" "$entry"
-	done
-	if confirm "Add the official modules to the allowlist?" y; then
-		MODULE_LIST=$list
+	say "Installing a module adds its repository to the allowlist, then builds and starts it. Its code runs on this"
+	say "server with the hub's trust: accepting the official list means trusting its publisher with those repositories"
+	say "(docs/INSTALL.md, \"Which repos\"). What each one declares (its egress is not enforced: docs/SECURITY.md):"
+	while IFS=$'\t' read -r entry name; do
+		manifest=$(module_manifest "$entry")
+		if [ -n "$manifest" ]; then
+			caps=$(manifest_caps <<<"$manifest")
+		else
+			caps="(its manifest cannot be read from here; the install shows what it declares)"
+		fi
+		printf '  %-24s %s\n  %-24s %s\n' "$name" "$entry" "" "$caps"
+	done <<<"$fresh"
+	if confirm "Install these modules (add them to the allowlist, build and start them)?" y; then
+		MODULE_LIST=${MODULE_LIST:+$MODULE_LIST$'\n'}$fresh
+	else
+		DECLINED=$fresh
 	fi
 }
 
@@ -906,17 +1051,19 @@ check_https() {
 	[ "$MODE" = caddy ] || return 0
 	host=$(url_host "$PUBLIC_URL")
 	step "Waiting for Caddy's certificate of $host"
+	EDGE_DOWN="https://$host has no working certificate yet: Caddy keeps trying, but the DNS of $host must point at this"
+	EDGE_DOWN+=" server and ports 80 and 443 must reach it from the internet (docker compose -f $DIR/compose.yml"
+	EDGE_DOWN+=" logs caddy says why)"
+	trap edge_interrupted INT
 	for i in $(seq 1 40); do
 		if caddy_https "$host"; then
+			EDGE_DOWN=""
+			trap interrupted INT
 			say "https://$host answers with a valid certificate"
 			return 0
 		fi
 		sleep 3
 	done
-	EDGE_DOWN="https://$host has no working certificate yet: Caddy keeps trying, but the DNS of $host must point at this"
-	EDGE_DOWN+=" server and ports 80 and 443 must reach it from the internet (docker compose -f $DIR/compose.yml"
-	EDGE_DOWN+=" logs caddy says why)"
-	trap edge_interrupted INT
 	while [ "$INTERACTIVE" = 1 ]; do
 		say ""
 		say "$EDGE_DOWN."
@@ -927,7 +1074,7 @@ check_https() {
 			break
 		fi
 	done
-	trap - INT
+	trap interrupted INT
 }
 
 # --- the edge: what makes the hub reachable from outside ---
@@ -957,6 +1104,124 @@ edge_interrupted() {
 	exit 1
 }
 
+# interrupted is the run's Ctrl-C everywhere else once the questions are answered: nothing is lost, and the same
+# command finishes the job.
+interrupted() {
+	trap - INT
+	say ""
+	say "Stopped (Ctrl-C). Nothing is lost: to finish, run the same command again (it keeps everything done so far, and"
+	say "does only what is missing):"
+	say "  $(rerun_command "$EDGE_HINT")"
+	exit 1
+}
+
+# modules_interrupted is the Ctrl-C of the official modules' installs: the hub runs, an install under way goes on in
+# the hub, and the same command installs the rest and prints the setup link.
+modules_interrupted() {
+	trap - INT
+	say ""
+	say "Stopped (Ctrl-C) while the official modules were being installed. The hub runs, and an install that was under"
+	say "way goes on in it. To install the rest and get the setup link, run the same command again:"
+	say "  $(rerun_command)"
+	exit 1
+}
+
+# tunnel_ready <host>: is the stack's tunnel set up for host? Its record names host (tunnel.json, as own_tunnel reads
+# it), and its credentials and cloudflared's config.yml are there. The files decide, not the hub's status, which says
+# nothing when the hub does not answer.
+tunnel_ready() {
+	local d=$DIR/data/tunnel
+	own_tunnel "$1" "$d/tunnel.json" && [ -s "$d/credentials.json" ] && [ -s "$d/config.yml" ]
+}
+
+# tunnel_probe <host> asks for https://<host>/healthz through Cloudflare, as a browser would, and prints what is wrong:
+# nothing when the hub answers, "unresolved" when the name does not resolve, neither with this server's resolver nor
+# with Cloudflare's DNS over HTTPS (no cache of this network sits in front of that one), and "challenged" when
+# Cloudflare answers with a challenge (the zone's bot protection) instead of passing the request on.
+tunnel_probe() {
+	local host=$1 code rc=0 msg
+	: >"$WORK/tunnel.hdr"
+	code=$(curl -sS -o /dev/null -D "$WORK/tunnel.hdr" -w '%{http_code}' --max-time 10 "https://$host/healthz" \
+		2>"$WORK/tunnel.err") || rc=$?
+	if [ "$rc" = 6 ]; then
+		rc=0
+		code=$(curl -sS -o /dev/null -D "$WORK/tunnel.hdr" -w '%{http_code}' --max-time 10 \
+			--doh-url https://1.1.1.1/dns-query "https://$host/healthz" 2>"$WORK/tunnel.err") || rc=$?
+	fi
+	if [ "$rc" = 0 ] && [ "$code" != 200 ] && grep -qi '^cf-mitigated: *challenge' "$WORK/tunnel.hdr"; then
+		say challenged
+		return 0
+	fi
+	case $rc in
+	0)
+		case $code in
+		200) ;;
+		530) say "Cloudflare reaches no cloudflared of the tunnel (HTTP 530)" ;;
+		502 | 503 | 504) say "the tunnel does not reach the hub (HTTP $code)" ;;
+		*) say "HTTP $code instead of the hub's 200" ;;
+		esac
+		;;
+	2 | 4 | 6 | 48) say unresolved ;; # 2, 4, 48: a curl without DNS over HTTPS
+	*)
+		msg=$(grep -m 1 . "$WORK/tunnel.err" | sed 's/^curl: ([0-9]*) //' | cut -c 1-200 | clean || true)
+		say "$(trim "$msg")"
+		;;
+	esac
+}
+
+# check_tunnel <host> <new|rerun> checks that https://<host>/healthz reaches the hub end to end: Cloudflare's edge, the
+# tunnel, cloudflared. On a re-run cloudflared may run without being registered (port 7844 blocked, a restart loop):
+# a failed check restarts it and waits for its registration, as a new connect does, then checks again. EDGE_DOWN says
+# why when it still fails. Right after a new connect a name this server cannot resolve proves nothing (its resolver
+# may remember that the name had no record minutes ago), and neither does a challenge of the zone's bot protection:
+# cloudflared's registration decides then.
+check_tunnel() {
+	local host=$1 why i
+	if [ "$2" = rerun ]; then
+		why=$(tunnel_probe "$host")
+		if [ -z "$why" ]; then
+			say "https://$host answers through the tunnel."
+			return 0
+		fi
+		say "https://$host does not answer through the tunnel (${why/#unresolved/it does not resolve}): restarting cloudflared."
+	fi
+	wait_connector
+	[ -z "$EDGE_DOWN" ] || return 0
+	EDGE_DOWN="https://$host does not answer through the tunnel yet"
+	trap edge_interrupted INT
+	for i in $(seq 1 15); do
+		why=$(tunnel_probe "$host")
+		if [ -z "$why" ] || [ "$why" = unresolved ] || [ "$why" = challenged ]; then
+			break
+		fi
+		sleep 2
+	done
+	trap interrupted INT
+	case $why in
+	'')
+		EDGE_DOWN=""
+		say "https://$host answers through the tunnel."
+		;;
+	challenged)
+		EDGE_DOWN=""
+		say "Cloudflare answers https://$host with a challenge (the zone's bot protection), so the hub was not checked" \
+			"through it; cloudflared is connected. If an assistant cannot connect, add the WAF skip rule" \
+			"(docs/INSTALL.md, \"Cloudflare rules\")."
+		;;
+	unresolved)
+		if [ "$2" = new ]; then
+			EDGE_DOWN=""
+			say "$host does not resolve on this server yet (its resolver may remember that it had no record), so it" \
+				"was not checked from here; cloudflared is connected: open https://$host on your phone."
+		else
+			EDGE_DOWN="$host does not resolve, here nor with Cloudflare's DNS: its CNAME to the tunnel is gone (docker"
+			EDGE_DOWN+=" compose exec hub hub admin cloudflare connect --hostname $host points it at the tunnel again)"
+		fi
+		;;
+	*) EDGE_DOWN="https://$host does not answer through the tunnel: $why" ;;
+	esac
+}
+
 # connect_tunnel (tunnel mode) connects the hub's Cloudflare Tunnel with `hub admin cloudflare connect`, which prints
 # a link to authorize Cloudflare. cloudflared waits for that only several minutes: a link that expires unused gets a
 # fresh one while someone is at the terminal ("press Enter"), and so does a host whose DNS record the person lets the
@@ -966,11 +1231,9 @@ connect_tunnel() {
 	local -a args
 	[ "$MODE" = tunnel ] || return 0
 	host=$(url_host "$PUBLIC_URL")
-	if grep -q "^tunnel  *$host via" <<<"$(hub_status)"; then
+	if tunnel_ready "$host"; then
 		say "The Cloudflare Tunnel of $host is set up."
-		if [ -z "$(dc ps --status running -q cloudflared 2>/dev/null || true)" ]; then
-			wait_connector
-		fi
+		check_tunnel "$host" rerun
 		return 0
 	fi
 	args=(--hostname "$host")
@@ -982,7 +1245,7 @@ connect_tunnel() {
 		rc=0
 		dc exec -T hub hub admin cloudflare connect "${args[@]}" </dev/null 2>"$WORK/connect.err" || rc=$?
 		[ "$rc" != 0 ] || break
-		err=$(grep . "$WORK/connect.err" || true)
+		err=$(grep . "$WORK/connect.err" | clean || true)
 		[ -z "$err" ] || printf '%s\n' "$err" >&2
 		err=$(sed -n 's/^hub admin cloudflare connect: //p' <<<"$err" | tail -n 1)
 		if grep -q 'authorization did not complete' <<<"$err"; then
@@ -1008,10 +1271,10 @@ connect_tunnel() {
 			pause "Press Enter to try again, Ctrl-C to stop: " || break
 		fi
 	done
-	trap - INT
+	trap interrupted INT
 	[ "$rc" = 0 ] || return 0
 	EDGE_DOWN=""
-	wait_connector
+	check_tunnel "$host" new
 	cat <<EOF
 
 Required: a Cloudflare Cache Rule, so the edge never caches the hub's answers (docs/INSTALL.md, "Cloudflare rules").
@@ -1035,39 +1298,55 @@ wait_connector() {
 		EDGE_DOWN="the tunnel is set up, but cloudflared did not start (docker compose -f $DIR/compose.yml logs cloudflared)"
 		return 0
 	fi
+	EDGE_DOWN="the tunnel is set up, but cloudflared has not connected to Cloudflare yet"
+	trap edge_interrupted INT
 	for i in $(seq 1 30); do
 		out=$(dc logs --no-color --since "$since" cloudflared 2>&1 || true)
 		if grep -q 'Registered tunnel connection' <<<"$out"; then
+			trap interrupted INT
+			EDGE_DOWN=""
 			say "cloudflared is connected to Cloudflare."
 			return 0
 		fi
 		sleep 2
 	done
+	trap interrupted INT
 	EDGE_DOWN="the tunnel is set up, but cloudflared has not connected to Cloudflare within a minute (docker compose -f"
 	EDGE_DOWN+=" $DIR/compose.yml logs cloudflared says why)"
 }
 
 # proxy_probe <host> <public port> <hub port> asks the reverse proxy on this server for https://<host>/healthz, as a
-# browser would (the system's certificates, the host's name), and prints what is wrong; nothing when the hub answers.
-# It asks 127.0.0.1 first, then, when nothing listens there, the host's own address (a proxy may listen on that alone).
+# browser would (the system's certificates, and --proxy-ca's; the host's name), and prints what is wrong; nothing when
+# the hub answers. It asks 127.0.0.1 first, then, when nothing listens there, each of this server's own addresses (a
+# proxy may listen on one alone). Never the host's public DNS: that may point at another server, whose answer would
+# say nothing about this one.
 proxy_probe() {
-	local host=$1 pport=$2 port=$3 url code rc=0 code2 rc2=0 msg
+	local host=$1 pport=$2 port=$3 url addr code rc=0 first="" msg
+	local -a ca=()
 	url="https://$host/healthz"
 	[ "$pport" = 443 ] || url="https://$host:$pport/healthz"
-	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:$pport:127.0.0.1" "$url" \
-		2>"$WORK/probe.err") || rc=$?
-	if [ "$rc" = 7 ]; then
-		code2=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>"$WORK/probe2.err") || rc2=$?
-		case $rc2 in
-		6 | 7) ;; # no answer there either: the first one says it
-		*)
-			rc=$rc2 code=$code2
-			mv "$WORK/probe2.err" "$WORK/probe.err"
-			;;
-		esac
+	if [ -n "$PROXY_CA" ]; then
+		cat /etc/ssl/certs/ca-certificates.crt "$PROXY_CA" >"$WORK/proxy-ca.pem" 2>/dev/null ||
+			cp "$PROXY_CA" "$WORK/proxy-ca.pem"
+		ca=(--cacert "$WORK/proxy-ca.pem")
+	fi
+	for addr in 127.0.0.1 $(local_addrs); do
+		[[ $addr != *:* ]] || addr="[$addr]"
+		rc=0
+		code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 ${ca[@]+"${ca[@]}"} \
+			--resolve "$host:$pport:$addr" "$url" 2>"$WORK/probe.err") || rc=$?
+		if [ -z "$first" ]; then
+			first="$rc $code"
+			cp "$WORK/probe.err" "$WORK/probe.first"
+		fi
+		[ "$rc" = 7 ] || break
+	done
+	if [ "$rc" = 7 ]; then # nothing listens anywhere: the first answer says it
+		rc=${first%% *} code=${first#* }
+		mv "$WORK/probe.first" "$WORK/probe.err"
 	fi
 	# curl's first line says it; the rest is a lecture (curl 8: "More details here: ...").
-	msg=$(grep -m 1 . "$WORK/probe.err" | sed 's/^curl: ([0-9]*) //' | cut -c 1-200 || true)
+	msg=$(grep -m 1 . "$WORK/probe.err" | sed 's/^curl: ([0-9]*) //' | cut -c 1-200 | clean || true)
 	proxy_diagnosis "$rc" "$code" "$(trim "$msg")" "$host" "$pport" "$port"
 }
 
@@ -1148,7 +1427,7 @@ check_proxy() {
 		pause "Set it up as above, then press Enter to check again (Ctrl-C to stop): " || break
 		why=$(proxy_probe "$host" "$pport" "$port")
 	done
-	trap - INT
+	trap interrupted INT
 	[ -z "$why" ] || return 0
 	EDGE_DOWN=""
 	say "$PUBLIC_URL answers through your reverse proxy."
@@ -1156,17 +1435,28 @@ check_proxy() {
 
 # --- the official modules ---
 
-# add_modules adds the official modules the person accepted to the allowlist, then installs them.
+# add_modules records the person's answer (data/official-modules), adds the official modules to install to the
+# allowlist, then installs them. A repo the allowlist holds with other refs already (an earlier list, or allowed by
+# hand) goes on to the install, whose plan holds the ref to the allowlist's.
 add_modules() {
 	local entry name out
 	local -a allowed=()
+	while IFS=$'\t' read -r entry name; do
+		[ -z "$entry" ] || set_state "$entry" "$name" declined
+	done <<<"$DECLINED"
 	[ -n "$MODULE_LIST" ] || return 0
 	step "Adding the official modules to the allowlist"
 	while IFS=$'\t' read -r entry name; do
+		[ -n "$entry" ] || continue
+		set_state "$entry" "$name" pending
 		if out=$(dc exec -T deployer deployer allow add "$entry" 2>&1 </dev/null); then
-			say "  $name: ${out:-added}"
+			say "  $name: $(clean <<<"${out:-added}")"
+			allowed+=("$entry"$'\t'"$name")
+		elif grep -q ' is already allowed as ' <<<"$out"; then
+			say "  $name: allowed already, as $(sed -n 's/.* is already allowed as \([^;]*\).*/\1/p' <<<"$out" | head -n 1 | clean)"
 			allowed+=("$entry"$'\t'"$name")
 		else
+			out=$(clean <<<"$out")
 			warn "$name ($entry) was not added: $out"
 			FAILED+=("$name: not added to the allowlist: $out")
 		fi
@@ -1193,14 +1483,26 @@ wait_deployer() {
 # runs. --if-missing leaves a module that is there already as it is, so a run of the installer again installs only
 # what is missing. A module that fails is named with its error in FAILED, and the next one goes on.
 install_modules() {
-	local item entry name src n=0 rc err
+	local item entry name src n=0 rc err help
 	if ! wait_deployer; then
 		for item in "$@"; do
 			FAILED+=("${item#*$'\t'}: not installed, the hub cannot reach the deployer (docker compose logs deployer)")
 		done
 		return 0
 	fi
+	# A stack whose src/ predates `hub admin module install` (this installer does not upgrade src/) gets its modules
+	# allowed only; they stay pending, for a run after the upgrade.
+	help=$(dc exec -T hub hub admin help 2>/dev/null </dev/null || true)
+	if [ -n "$help" ] && ! grep -q 'module install' <<<"$help"; then
+		OLD_HUB=1
+		say ""
+		say "This hub ($(git -C "$DIR/src" describe --tags --always 2>/dev/null || echo 'its version')) predates \`hub" \
+			"admin module install\`: the official modules are on its allowlist, but not installed. Upgrade it" \
+			"(docs/INSTALL.md, \"Upgrades\") and run this again, or install them in Admin, Install a module."
+		return 0
+	fi
 	step "Installing the official modules, one at a time (the first build of each takes a few minutes)"
+	trap modules_interrupted INT
 	for item in "$@"; do
 		n=$((n + 1))
 		entry=${item%%$'\t'*} name=${item#*$'\t'}
@@ -1211,17 +1513,19 @@ install_modules() {
 		dc exec -T hub hub admin module install --if-missing "$src" </dev/null 2>"$WORK/module.err" || rc=$?
 		if [ "$rc" = 0 ]; then
 			MODULES_OK=1
+			set_state "$entry" "$name" installed
 			continue
 		fi
-		err=$(grep . "$WORK/module.err" || true)
+		err=$(grep . "$WORK/module.err" | clean || true)
 		[ -z "$err" ] || printf '%s\n' "$err" >&2
 		err=$(sed -n 's/^hub admin module install: //p' <<<"$err" | tail -n 1)
-		[ -n "$err" ] || err=$(grep . "$WORK/module.err" | tail -n 1 || true)
+		[ -n "$err" ] || err=$(grep . "$WORK/module.err" | clean | tail -n 1 || true)
 		case $err in
 		"$name "*) FAILED+=("$err") ;; # the hub's words name the module already
 		*) FAILED+=("$name: ${err:-the install failed}") ;;
 		esac
 	done
+	trap interrupted INT
 }
 
 # modules_failed names the official modules that did not install and says how to try again; it returns 1 when
@@ -1292,6 +1596,10 @@ next_steps() {
 		say "  $n. Sign in, open Admin and each module: under Access, Who can use it, pick the families (yours too; a new"
 		say "     module is open to none). Then Family, Services: switch it on and connect it from ChatGPT or Claude"
 		say "     with the address shown there. A module that declares secrets said so above (Admin, the module, Secrets)."
+	elif [ "$OLD_HUB" = 1 ]; then
+		say "  $n. The official modules are allowed, not installed: upgrade the hub (docs/INSTALL.md, \"Upgrades\") and"
+		say "     run this installer again, or install each in Admin, Install a module. Under Access, Who can use it,"
+		say "     pick your family; then Family, Services: switch it on and connect it from ChatGPT or Claude."
 	else
 		say "  $n. Sign in, open Admin, Install a module: pick an allowed repository and install it, and under Access,"
 		say "     Who can use it, pick your family. Then Family, Services: switch it on and connect it from ChatGPT or"
@@ -1323,6 +1631,7 @@ main() {
 	wizard
 	ask_firewall
 	ask_modules
+	trap interrupted INT
 	preflight_resources
 	preflight_ports
 	check_dns

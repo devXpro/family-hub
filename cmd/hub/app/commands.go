@@ -95,8 +95,10 @@ type cmds struct {
 
 	tunnelOp latest     // the cloudflare connect or disconnect that runs
 	installs installing // the module installs this hub started, to wait for again
-	// pollEvery is how often `module install` asks for its job; 0 is installPoll.
+	// pollEvery is how often `module install` asks for its job; 0 is installPoll. regWait is how long it waits for
+	// the registry to show the module running; 0 is registryWait.
 	pollEvery time.Duration
+	regWait   time.Duration
 }
 
 func (c *cmds) list() []adminsock.Command {
@@ -265,7 +267,10 @@ func (c *cmds) cloudflareConnect(ctx context.Context, inv adminsock.Invocation) 
 		return fmt.Errorf("%w: --hostname %s is not the host of FH_PUBLIC_URL (%s); passkeys and connector URLs bind "+
 			"to that one, so change FH_PUBLIC_URL first", adminsock.ErrUsage, host, c.cfg.Host())
 	}
-	ctx, done := c.tunnelOp.take(ctx, inv.Out)
+	done, err := c.tunnelOp.take(ctx, inv.Out, c.tunnel.StopLogin)
+	if err != nil {
+		return err
+	}
 	defer done()
 	rec, err := c.tunnel.Connect(ctx, cloudflare.ConnectOptions{Hostname: host, OverwriteDNS: overwrite}, inv.Out)
 	if errors.Is(err, cloudflare.ErrHostname) {
@@ -285,15 +290,32 @@ func (c *cmds) cloudflareDisconnect(ctx context.Context, inv adminsock.Invocatio
 	if err := parseFlags(flag.NewFlagSet("cloudflare disconnect", flag.ContinueOnError), inv.Args); err != nil {
 		return err
 	}
-	ctx, done := c.tunnelOp.take(ctx, inv.Out)
+	done, err := c.tunnelOp.take(ctx, inv.Out, c.tunnel.StopLogin)
+	if err != nil {
+		return err
+	}
 	defer done()
-	rec, err := c.tunnel.Disconnect(ctx, inv.Out)
+	d, err := c.tunnel.Disconnect(ctx, inv.Out)
 	if errors.Is(err, cloudflare.ErrNotConnected) {
 		return noTunnel{err}
 	}
-	if rec.ID != "" && (err == nil || errors.Is(err, cloudflare.ErrDNSRecordKept)) {
-		c.audit(ctx, core.AuditEntry{Action: "admin.cloudflare.disconnect", Target: rec.Hostname,
-			Detail: map[string]string{"tunnel": rec.ID}})
+	// Whatever went is audited, also when the rest failed (the CNAME deleted, then the tunnel not).
+	if d.DNSRecordDeleted || d.TunnelDeleted {
+		var gone []string
+		for _, part := range []struct {
+			name string
+			ok   bool
+		}{{"dns_record", d.DNSRecordDeleted}, {"tunnel", d.TunnelDeleted}, {"files", d.FilesDeleted}} {
+			if part.ok {
+				gone = append(gone, part.name)
+			}
+		}
+		result := "complete"
+		if err != nil {
+			result = "partial"
+		}
+		c.audit(ctx, core.AuditEntry{Action: "admin.cloudflare.disconnect", Target: d.Hostname,
+			Detail: map[string]string{"tunnel": d.ID, "deleted": strings.Join(gone, ","), "result": result}})
 	}
 	return err
 }
@@ -307,40 +329,61 @@ func (noTunnel) Error() string {
 
 func (e noTunnel) Unwrap() []error { return []error{core.ErrNotFound, e.err} }
 
-// latest lets one cloudflare connect or disconnect run at a time, the newest: a new one stops the one that runs and
-// waits for it to end. `docker compose exec` without a terminal leaves a command running in the hub when the operator
-// presses Ctrl-C, so an earlier connect may still wait for an authorization nobody will give (for up to cloudflared's
-// several minutes); the operator's next try must not fail because of it.
+// latest lets one cloudflare connect or disconnect run at a time, the newest. `docker compose exec` without a terminal
+// leaves a command running in the hub when the operator presses Ctrl-C, so an earlier connect may still wait for an
+// authorization nobody will give (for up to cloudflared's several minutes); the operator's next try must neither fail
+// nor wait for that. A new one stops the earlier one's wait for its authorization (Connector.StopLogin), and only that:
+// one past its authorization creates or deletes the tunnel, and is left to finish, which takes seconds, so no tunnel
+// is left half made.
 type latest struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	done   chan struct{}
+	mu   sync.Mutex
+	done chan struct{} // closed when the newest operation has ended; nil when none runs
 }
 
-// take stops the operation that runs, if any (telling out), waits for its end and returns the context of the new
-// one; call done when it ends.
-func (l *latest) take(ctx context.Context, out io.Writer) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(ctx)
+// latestPoll is how often a waiting operation tries StopLogin again: the earlier one may reach its login only now.
+const latestPoll = time.Second
+
+// take waits until the earlier operation, if any, has ended, stopping its wait for an authorization (stop) whenever it
+// waits for one, and tells out what it does. It returns the function to call when the new operation ends, or the
+// context's error.
+func (l *latest) take(ctx context.Context, out io.Writer, stop func() bool) (func(), error) {
 	done := make(chan struct{})
 	l.mu.Lock()
-	prevCancel, prevDone := l.cancel, l.done
-	l.cancel, l.done = cancel, done
+	prev := l.done
+	l.done = done
 	l.mu.Unlock()
-	if prevCancel != nil {
-		_, _ = fmt.Fprintln(out, "Stopping an earlier `cloudflare connect` or `disconnect` that still waits...")
-		prevCancel()
-		select {
-		case <-prevDone:
-		case <-ctx.Done(): // the new one ends first: the tunnel's own lock refuses it, which is right then
-		}
-	}
-	return ctx, func() {
-		cancel()
+	release := func() {
 		close(done)
 		l.mu.Lock()
 		if l.done == done {
-			l.cancel, l.done = nil, nil
+			l.done = nil
 		}
 		l.mu.Unlock()
+	}
+	if prev == nil {
+		return release, nil
+	}
+	waiting := false
+	tick := time.NewTicker(latestPoll)
+	defer tick.Stop()
+	for {
+		if stop() {
+			_, _ = fmt.Fprintln(out, "Stopped an earlier `cloudflare connect` or `disconnect` that waited for its authorization.")
+		} else if !waiting {
+			waiting = true
+			_, _ = fmt.Fprintln(out, "Waiting for an earlier `cloudflare connect` or `disconnect` to end...")
+		}
+		select {
+		case <-prev:
+			return release, nil
+		case <-ctx.Done():
+			// The next one waits for this one, so this one ends only once the earlier one has.
+			go func() {
+				<-prev
+				release()
+			}()
+			return nil, ctx.Err()
+		case <-tick.C:
+		}
 	}
 }

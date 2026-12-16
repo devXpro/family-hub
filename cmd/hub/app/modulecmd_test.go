@@ -61,7 +61,8 @@ const stOK, stRun, stFailed = deployapi.JobSucceeded, deployapi.JobRunning, depl
 func TestModuleInstall(t *testing.T) {
 	h := newHarness(t, running())
 	plan := notesPlan()
-	plan.Manifest.Secrets = []string{"NOTES_KEY"}
+	plan.Manifest.Egress = []string{"api.example.com", "*.example.org"}
+	plan.Manifest.Notify = []string{"alert"}
 	plan.Problems = []deployapi.Problem{{Code: "egress", Message: "it reaches example.com"}}
 	h.dep.PlanAnswer = plan
 	h.dep.setScript(
@@ -78,13 +79,13 @@ func TestModuleInstall(t *testing.T) {
 	for _, want := range []string{
 		"Checking github.com/example/notes@main: the deployer fetches it and reads its manifest...\n",
 		"  warning: it reaches example.com\n",
-		"Notes 1.2.0 (notes), commit 0123456789ab\n",
+		"Notes 1.2.0 (notes), commit 0123456789ab\n" +
+			"  It declares: egress: api.example.com, *.example.org; notifications: alert; no secrets\n",
 		"Installing Notes (job job_1); the first build of a module takes a few minutes.\n",
 		"  Fetching the code: done\n  Checking the module: done\n",
 		"  Building the image: done\n  Checking the image: done\n  Testing in a sandbox: done\n" +
 			"  Starting the new version: done\n",
 		"Notes is installed and running (",
-		"Notes declares secrets (NOTES_KEY): set them in Admin → Notes → Secrets.\n",
 	} {
 		assert.Contains(t, out, want)
 	}
@@ -97,6 +98,85 @@ func TestModuleInstall(t *testing.T) {
 	assert.Equal(t, "notes", entries[0].Target)
 	assert.Equal(t, notesCommit, entries[0].Detail["commit"])
 	assert.Empty(t, entries[0].Actor)
+}
+
+// A module that declares secrets, installed for the first time, has none set yet: it is not "running" for the
+// operator until they are. An update keeps the secrets it had.
+func TestModuleInstallWaitsForSecrets(t *testing.T) {
+	h := newHarness(t, running())
+	plan := notesPlan()
+	plan.Manifest.Secrets = []string{"NOTES_KEY", "NOTES_URL"}
+	h.dep.PlanAnswer = plan
+	h.dep.setScript(deployapi.Job{State: stOK, Steps: steps(stOK, stOK, stOK, stOK, stOK, stOK)})
+	out, err := h.run(t, "module install", "github.com/example/notes@main")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "  It declares: egress: none declared; no notifications; secrets: NOTES_KEY, NOTES_URL\n")
+	assert.Contains(t, out, "Notes is built and started (")
+	assert.Contains(t, out, "), and waits for its secrets (NOTES_KEY, NOTES_URL): it works once they are set in Admin "+
+		"→ Notes → Secrets.\n")
+	assert.NotContains(t, out, "running")
+
+	h.dep.SetInfo(deployapi.ModuleInfo{ID: "notes", Repo: "github.com/example/notes", Commit: olderCommit,
+		State: string(core.ModuleRunning), Manifest: plan.Manifest})
+	h.dep.setScript(deployapi.Job{State: stOK, Steps: steps(stOK, stOK, stOK, stOK, stOK, stOK)})
+	out, err = h.run(t, "module install", "github.com/example/notes@main")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Notes is installed and running (")
+	assert.NotContains(t, out, "waits for its secrets")
+}
+
+// A job that succeeded while the hub never shows the module running is no success: the command says what the hub
+// shows, and fails.
+func TestModuleInstallNotRunning(t *testing.T) {
+	for _, reg := range []fakeRegistry{
+		{mods: []core.Module{{ID: "notes", State: core.ModuleDeploying, Commit: notesCommit}}},
+		{}, // the registry has not synced the module at all
+	} {
+		h := newHarness(t, reg)
+		h.c.regWait = 20 * time.Millisecond
+		h.dep.PlanAnswer = notesPlan()
+		h.dep.setScript(deployapi.Job{State: stOK, Steps: steps(stOK, stOK, stOK, stOK, stOK, stOK)})
+		out, err := h.run(t, "module install", "github.com/example/notes@main")
+		require.Error(t, err)
+		state := "unknown"
+		if len(reg.mods) > 0 {
+			state = "deploying"
+		}
+		assert.Contains(t, err.Error(), "Notes was built (")
+		assert.Contains(t, err.Error(), "), but the hub does not show it running after 20ms (its state: "+state+"): look in "+
+			"Admin → Notes, or read its log: docker logs fh-mod-notes")
+		assert.NotContains(t, out, "is installed and running")
+	}
+}
+
+// What comes from a module's repo or build (its manifest's name, a check's message, a step's detail, the build log)
+// reaches root's terminal without control characters; newline and tab stay, and so do the admin socket's error codes.
+func TestModuleInstallCleansTheTerminal(t *testing.T) {
+	h := newHarness(t, running())
+	plan := notesPlan()
+	plan.Manifest.Name = "No\x1b[2Jtes\a"
+	plan.Manifest.Egress = []string{"api.example.com\x1b]0;owned\x07"}
+	plan.Problems = []deployapi.Problem{{Code: "x", Message: "a\x1b[31mwarning\x7f"}}
+	h.dep.PlanAnswer = plan
+	failed := deployapi.Job{State: stFailed, Steps: steps(stOK, stOK, stFailed),
+		LogTail: "step\t1\x1b[1A\x1b[2K\nbuild \u009b31mfailed\r\n"}
+	failed.Steps[2].Detail = "exit\x1b[0m status 1"
+	h.dep.setScript(failed)
+	out, err := h.run(t, "module install", "github.com/example/notes@main")
+	require.Error(t, err)
+	for _, s := range []string{out, err.Error()} {
+		for _, bad := range []string{"\x1b", "\a", "\x7f", "\r", "\u009b"} {
+			assert.NotContains(t, s, bad)
+		}
+	}
+	assert.Contains(t, out, "No[2Jtes 1.2.0 (notes)")
+	assert.Contains(t, out, "  warning: a[31mwarning\n")
+	assert.Contains(t, out, "egress: api.example.com]0;owned;")
+	assert.Contains(t, out, "    | step\t1[1A[2K\n    | build 31mfailed\n")
+	assert.Equal(t, "No[2Jtes was not installed: building the image failed: exit[0m status 1", err.Error())
+
+	_, err = h.run(t, "module install", "github.com/example/notes@\x1b")
+	require.ErrorIs(t, err, adminsock.ErrUsage, "the code survives the cleaning")
 }
 
 // --if-missing leaves a repo that has a module as it is, whatever its commit: the installer's re-run updates nothing.
