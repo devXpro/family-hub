@@ -1306,11 +1306,16 @@ Integration tests read all of it from inside a running module (`/proc/self/statu
   their own numeric user, read-only root, `cap_drop: ALL`, `no-new-privileges`, 1 GB, 512 PIDs. The administrator's
   password goes only into the database; the module gets its own user (Mongo `hub` with `readWriteAnyDatabase` and
   `dbAdminAnyDatabase`, never users or cluster settings; Postgres role `hub`, `LOGIN CREATEDB`, no superuser).
+  The module starts only once its database accepts connections on the database network (the deployer joins it for
+  that wait and leaves again): a first start initializes the database on a server that listens on no network address,
+  which takes a minute or more on a slow CPU. After 3 minutes, or when the database stops first, the start fails and
+  says so. The sandbox's throwaway database is waited for the same way.
 - **The sandbox.** A new version runs before the swap on an internal network of its own (no egress), with a fresh
   tmpfs `/data`, a throwaway KEK and signer, a throwaway database and the stored values of its declared secrets,
   never the real KEK or database. Only the conformance report reaches the job log. Everything is removed afterwards.
 - **Supervision.** Crashed containers restart with a backoff of 1 s up to 5 minutes; stopped and busy modules are
-  left alone; stop gives each container 30 s, the database last.
+  left alone; stop gives each container 30 s, the database last. A crashed database restarts first: the module's
+  other containers restart only while it accepts connections.
 
 ### The firewall
 

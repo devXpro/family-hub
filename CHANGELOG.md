@@ -101,6 +101,13 @@ v0.10.1-rc.1 (its final release tag replaces it before this ships).
   download`. The deployer now reads those resolvers with a one-shot container on the default bridge (when it applies
   the firewall first, then every 30 minutes) and opens port 53 to them for the default bridge alone (`fh-firewall
   apply --dns-from CIDR=IP`); module, sandbox and build networks keep their rules.
+- **Modules with a managed database failed the deployer's sandbox test on slow machines** (an emulated CPU, a small
+  shared VPS, a Raspberry Pi): the deployer started the database and the module at once, and a module that asks its
+  database once at start (with a 10-second timeout, as the official ones do) exited while Mongo still initialized
+  its users (37 s measured). The deployer now starts the database first and starts the module only once the database
+  accepts connections on its network (at most 3 minutes, then the start fails and says so; a database that stops
+  first is named with its exit code): in the sandbox, at a start, an update and its rollback, and after a reboot. The
+  supervisor restarts a crashed database first, and the module's other containers only while it accepts connections.
 
 ### Upgrade notes
 

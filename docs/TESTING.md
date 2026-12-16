@@ -121,7 +121,10 @@ Packages worth knowing:
   only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
-  container, the resolvers opened for the default bridge alone, a probe that fails and is tried again).
+  container, the resolvers opened for the default bridge alone, a probe that fails and is tried again) and the wait
+  for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
+  start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
+  first).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of

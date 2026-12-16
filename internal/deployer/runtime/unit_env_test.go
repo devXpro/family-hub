@@ -32,15 +32,20 @@ type uenv struct {
 	rt    *Runtime
 	logs  *observer.ObservedLogs // what the Host and the Runtime logged
 
-	mu   sync.Mutex
-	sick map[string]bool // main containers whose health check fails
+	mu       sync.Mutex
+	sick     map[string]bool // main containers whose health check fails
+	notReady map[string]int  // containers that refuse that many more dials (a database that starts); <0: every one
+	notPre   map[string]int  // the same for every container whose name starts with the key (a sandbox's)
+	dials    []string        // the addresses dialed, in order
+	onDial   func(host string)
 }
 
 const selfName = "fh-deployer"
 
 func newUnit(t *testing.T, edit ...func(*Config)) *uenv {
 	t.Helper()
-	u := &uenv{t: t, stack: t.TempDir(), d: newFakeDocker(), sick: map[string]bool{}}
+	u := &uenv{t: t, stack: t.TempDir(), d: newFakeDocker(), sick: map[string]bool{}, notReady: map[string]int{},
+		notPre: map[string]int{}}
 	keys := filepath.Join(u.stack, "data", "hub", "keys")
 	require.NoError(t, os.MkdirAll(keys, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(keys, "identity.jwks"), testJWKS(1), 0o644)) //nolint:gosec // G306: public keys
@@ -70,7 +75,7 @@ func newUnit(t *testing.T, edit ...func(*Config)) *uenv {
 	t.Cleanup(srv.Close)
 	dial := func(ctx context.Context, _, addr string) (net.Conn, error) {
 		host, _, _ := net.SplitHostPort(addr)
-		if !u.shareNetwork(selfName, host) {
+		if !u.shareNetwork(selfName, host) || u.refuse(addr) {
 			return nil, &net.OpError{Op: "dial", Err: errFake}
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
@@ -105,6 +110,62 @@ func (u *uenv) shareNetwork(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// refuse records a dial of addr and tells whether its host refuses it (notReady, notPre).
+func (u *uenv) refuse(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
+	u.mu.Lock()
+	u.dials = append(u.dials, addr)
+	on := u.onDial
+	if _, ok := u.notReady[host]; !ok {
+		for prefix, n := range u.notPre {
+			if strings.HasPrefix(host, prefix) {
+				u.notReady[host] = n
+			}
+		}
+	}
+	left := u.notReady[host]
+	if left > 0 {
+		u.notReady[host] = left - 1
+	}
+	u.mu.Unlock()
+	if on != nil {
+		on(host)
+	}
+	return left != 0
+}
+
+// setNotReady makes container name refuse its next n dials; n < 0: all of them.
+func (u *uenv) setNotReady(name string, n int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.notReady[name] = n
+}
+
+// notReadyPrefix makes every container whose name starts with prefix refuse its first n dials; n < 0: all of them.
+func (u *uenv) notReadyPrefix(prefix string, n int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.notPre[prefix] = n
+}
+
+// dialsTo counts the dials of host.
+func (u *uenv) dialsTo(host string) int {
+	return len(u.dialed(host))
+}
+
+// dialed returns the addresses of host that were dialed.
+func (u *uenv) dialed(host string) []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var out []string
+	for _, d := range u.dials {
+		if h, _, _ := net.SplitHostPort(d); h == host {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func (u *uenv) setSick(name string, sick bool) {
