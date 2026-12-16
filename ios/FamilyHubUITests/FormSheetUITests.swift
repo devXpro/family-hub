@@ -112,6 +112,14 @@ final class FormSheetUITests: XCTestCase {
         let approve = app.buttons["confirm.approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 15), "the confirmation in place:\n\(app.debugDescription)")
         XCTAssertTrue(element(app, "confirm.pair.match").exists, "matches the scanned code")
+        if shots == nil {
+            XCTAssertTrue(app.staticTexts["Connect “\(FakeHub.pairingName)”?"].exists, "the receiver's name")
+        }
+        // Before Face ID: the hub's label of the module, the app's question with the receiver's name, the module's
+        // own title, and what the receiver will get (SR1 C-M2).
+        XCTAssertTrue(element(app, "confirm.module").exists)
+        XCTAssertTrue(element(app, "confirm.question").exists)
+        XCTAssertTrue(element(app, "confirm.pair.receives").exists)
         XCTAssertTrue(app.staticTexts["Pair \(FakeHub.pairingName)?"].exists)
         XCTAssertFalse(app.buttons["confirm.banner"].exists, "no banner: it is on screen in the sheet")
         shoot(app, "confirm-inplace")

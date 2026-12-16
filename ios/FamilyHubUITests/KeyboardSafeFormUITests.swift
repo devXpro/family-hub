@@ -103,7 +103,9 @@ final class KeyboardSafeFormUITests: XCTestCase {
         field.typeText("x")
         UITestLaunch.pause(1)
         XCTAssertEqual(field.frame, settled.0, "the field does not move")
-        XCTAssertEqual(submitButton.frame, settled.1, "the button does not move")
+        // ✓ turns from dimmed to on once something is typed: its centre stays where it was.
+        XCTAssertEqual(submitButton.frame.midX, settled.1.midX, accuracy: 0.5, "the button does not move")
+        XCTAssertEqual(submitButton.frame.midY, settled.1.midY, accuracy: 0.5, "the button does not move")
         XCTAssertEqual(app.state, .runningForeground)
     }
 

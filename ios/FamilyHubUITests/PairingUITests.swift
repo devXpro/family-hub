@@ -50,14 +50,13 @@ final class PairingUITests: XCTestCase {
         XCTAssertFalse(app.buttons["form.submit"].exists, "the scan sends it")
         shoot(app, "A5a-scan")
         scan(app)
-        // The same sheet turns into the pairing; the code is this sheet's scan, so Face ID starts by itself.
-        XCTAssertTrue(element(app, "confirm.question").waitForExistence(timeout: 15),
-                      "the pairing in place:\n\(app.debugDescription)")
-        XCTAssertTrue(element(app, "confirm.pair.receives").exists, "what the receiver will get, before Face ID")
-        XCTAssertTrue(element(app, "confirm.module").exists, "the hub's label of the module")
-        XCTAssertTrue(element(app, "confirm.connected").waitForExistence(timeout: 15), "paired")
-        XCTAssertTrue(app.staticTexts["macbook-pro is connected"].exists)
-        XCTAssertTrue(app.navigationBars["Pair a Mac"].waitForNonExistence(timeout: 5), "the sheet closes by itself")
+        // The same sheet turns into the pairing; the code is this sheet's scan, so Face ID starts by itself (the
+        // fake one says yes at once), then «… is connected», and the sheet closes by itself. What the compact look
+        // shows before Face ID is checked in FormSheetUITests, which holds Face ID back.
+        let connected = app.staticTexts["macbook-pro is connected"]
+        XCTAssertTrue(connected.waitForExistence(timeout: 20), "paired with no tap:\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["confirm.banner"].exists, "nothing left to approve")
+        XCTAssertTrue(app.navigationBars["Pair a Mac"].waitForNonExistence(timeout: 8), "the sheet closes by itself")
     }
 
     func testAMatchingCodeShowsACheckMark() throws {

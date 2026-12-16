@@ -265,14 +265,18 @@ private struct ModuleFormFields: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .scrollsFocusIntoView($focus)
-            .disabled(form.saving)
+            .allowsHitTesting(!form.saving)
             .onChange(of: form.problemCount) { reactToProblem(proxy) }
         }
         .accessibilityIdentifier("form.list")
         .sensoryFeedback(.error, trigger: form.problemCount)
         .errorAlert($form.error)
         .toolbar {
-            FormSubmitItem(form: form) { Task { await submit() } }
+            // The keyboard goes down first: the sheet may close with the answer.
+            FormSubmitItem(form: form) {
+                focus = nil
+                Task { await submit() }
+            }
         }
         .onAppear { focus = firstEmptyTextKey }
     }

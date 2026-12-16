@@ -61,6 +61,10 @@ enum ModuleTabDebug {
         for _ in 0..<400 where model.document == nil {
             try? await Task.sleep(for: .milliseconds(50))
         }
+        // The document of the last launch's snapshot shows first, and may not have the action yet: wait for a read.
+        for _ in 0..<200 where model.screen?.actions.contains(where: { $0.id == parts[1] }) != true {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         guard let action = model.screen?.actions.first(where: { $0.id == parts[1] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
         // A form sealed to the device needs this iPhone's keys, which `-fakeConfirmKeys` makes once the tabs show.

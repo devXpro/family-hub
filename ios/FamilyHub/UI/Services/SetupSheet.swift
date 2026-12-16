@@ -91,7 +91,10 @@ private struct SetupFormView: View {
                         // ✓: «Save», or «Next» on a step that is not the last (its VoiceOver label).
                         SheetConfirmItem(enabled: form.canSubmit, busy: form.saving,
                                          label: String(localized: (form.at?.isLast ?? true) ? L.Services.save : L.next),
-                                         id: "setup.submit") { Task { await submit() } }
+                                         id: "setup.submit") {
+                            focus = nil
+                            Task { await submit() }
+                        }
                     }
             }
         }
@@ -162,7 +165,7 @@ private struct SetupFormView: View {
         .contentMargins(.top, 8, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollsFocusIntoView($focus)
-        .disabled(form.saving)
+        .allowsHitTesting(!form.saving)
         .accessibilityIdentifier("setup.list")
         .onAppear { focus = form.fields.first?.key }
         .onChange(of: form.at?.step.id) { focus = form.fields.first?.key }
