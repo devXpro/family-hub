@@ -524,8 +524,26 @@ private struct TrustedList: View {
 private struct ShownView: View {
     let model: ConfirmSheetModel
     let until: Date
+    /// The screen is being recorded or mirrored: the values are covered while it is (SR1 P-L3).
+    @State private var captured = false
 
     var body: some View {
+        shown
+            .overlay {
+                if captured {
+                    ContentUnavailableView {
+                        Label { Text(L.Forms.sealedCovered) } icon: { Image(systemName: "eye.slash") }
+                    }
+                    .background(Color(.systemGroupedBackground))
+                    .accessibilityIdentifier("confirm.shown.covered")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
+                captured = (note.object as? UIScreen)?.isCaptured ?? false
+            }
+    }
+
+    private var shown: some View {
         List {
             Section {
                 ForEach(model.shown) { item in

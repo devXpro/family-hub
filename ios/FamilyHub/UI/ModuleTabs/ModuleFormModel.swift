@@ -1,6 +1,8 @@
 import Foundation
 import HubKit
+import LocalAuthentication
 import Observation
+import SwiftUI
 
 // A module's form (docs/CONTRACT.md "Forms", DESIGN.md §8.9), opened by an action of its tab: read from the hub with
 // the action that opened it (the module's key, prefill and notice), drawn natively with the setup form's fields, and
@@ -98,6 +100,29 @@ final class ModuleFormModel: Identifiable {
     private(set) var answerContext: ConfirmCenter.AnswerContext?
     /// The receiver's code this sheet sent (`pins: receiver`), normalised: the only key it shows in place (R5).
     private(set) var sentCode = ""
+    /// Where the fields sealed to the device stand (docs/CONTRACT.md "Sealed prefill").
+    private(set) var sealedMode: SealedMode = .plain
+    /// The card of fields sealed to the device is covered (the app is not in front, the screen is captured, or the
+    /// return from the background waits for Face ID).
+    private(set) var cardCovered = false
+    /// Grows with each wipe of the opened values: the sealed rows are made again (their undo stacks go with them).
+    private(set) var wipeCount = 0
+    /// The fields sealed to the device that a filled value is drawn masked in, whatever the form says (SR1 P-H1).
+    private(set) var maskedKeys: Set<String> = []
+    /// The first read's bundle: the only one «Open with Face ID» ever opens.
+    @ObservationIgnored private var offered: FormBundle?
+    /// The module's prefilled text of the first read (what C4 checked the bundle's bound text against).
+    @ObservationIgnored private(set) var moduleText: [String: String] = [:]
+    /// The schema the filled form is frozen to.
+    @ObservationIgnored private var frozenSchema: [String]?
+    /// When the app went to the background with opened values.
+    @ObservationIgnored private var backgroundedAt: Date?
+    @ObservationIgnored private var lockTask: Task<Void, Never>?
+    /// The background rule's biometrics-only check (no passcode); tests replace it.
+    @ObservationIgnored var biometricCheck: @MainActor (String) async -> Bool = { await BiometricGate.check(reason: $0) }
+    /// How long opened values may stay in the background before they are wiped.
+    @ObservationIgnored var backgroundLimit: Duration = .seconds(60)
+    @ObservationIgnored var lockSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// How a scan-layout form is being filled.
     var scanMode: ScanMode = .camera
     /// The code went in by this sheet's camera (the confirmation says it matches the scanned code, and only then may
@@ -224,11 +249,16 @@ final class ModuleFormModel: Identifiable {
     }
 
     /// Every required field has a value: the submit button waits for it.
-    var isComplete: Bool { fields.allSatisfy { !$0.required || Self.filled(values[$0.key] ?? "") } }
+    /// Every required field has a value; in a fallback mode a field sealed to the device may stay empty (the module
+    /// keeps what it stores, which it promised by offering its bundle).
+    var isComplete: Bool {
+        let keeps = keepsSealedWhenEmpty
+        return fields.allSatisfy { !$0.required || Self.filled(values[$0.key] ?? "") || (keeps && $0.sealsToDevice) }
+    }
 
     var canSubmit: Bool {
         form != nil && weakened == nil && !pinsDropped && isDrawable && (deviceGate == nil || deviceGate == .ready)
-            && isComplete && !saving && (!isEdit || isDirty)
+            && isComplete && !saving && (!isEdit || isDirty) && sealedFieldsAllowSubmit
     }
 
     /// Something differs from what the form brought (the person typed, picked or cleared it): closing asks first.
@@ -290,9 +320,15 @@ final class ModuleFormModel: Identifiable {
                 }
                 initialValues = values
             }
+            let first = form == nil
+            // A later read never prefills (A1); in prefilled mode it must keep the form's schema (SR1 P-M4).
+            if !first { checkFrozen(fresh) }
+            if first, fresh.bundle != nil { sealedMode = .opening }
             form = fresh
             loadError = nil
             updateGate()
+            updateMasks(fresh)
+            if first, let bundle = fresh.bundle { await prefill(bundle, form: fresh) }
         } catch is CancellationError {
         } catch {
             if form == nil { loadError = error } else { self.error = error }
@@ -434,6 +470,7 @@ final class ModuleFormModel: Identifiable {
                             self.form = fresh
                             return .stays
                         }
+                        checkFrozen(fresh)
                         self.form = fresh
                         updateGate()
                         key = fresh.key
@@ -456,6 +493,292 @@ final class ModuleFormModel: Identifiable {
                 return .stays
             }
         }
+    }
+}
+
+// MARK: - The sealed prefill (docs/CONTRACT.md "Sealed prefill"; SEALED-PREFILL §2.4–§2.7; SR1 §2.2)
+
+/// Where a form's fields sealed to the device stand.
+enum SealedMode: Equatable, Sendable {
+    /// No bundle offered (or one this form takes none of): the form as before.
+    case plain
+    /// The bundle is being checked and opened (Face ID): the sheet shows its loading state.
+    case opening
+    /// Filled from the bundle: ✓ waits for a change, and every save seals a fresh bundle.
+    case prefilled
+    /// Opened once, then wiped (the background, the device locked, a check that failed): «Open with Face ID».
+    case locked
+    /// The bundle was not opened: the fields stay empty («No changes»), and the reason says why.
+    case fallback(PrefillFallback)
+}
+
+/// Why a bundle was not opened (SEALED-PREFILL §2.6), each with its own line under the sealed card.
+enum PrefillFallback: Equatable, Sendable {
+    /// Face ID was cancelled.
+    case cancel
+    /// Sealed on another of the person's iPhones.
+    case other
+    /// Sealed to a key no device holds now, or this iPhone's keys are gone (never deleted here: SR1 P-L4).
+    case gone
+    /// Its text differs from this record's.
+    case mismatch
+    /// Malformed, forged, foreign, or it did not open.
+    case fail
+
+    init(_ outcome: SealedPrefill.Outcome) {
+        switch outcome {
+        case .other: self = .other
+        case .gone: self = .gone
+        case .mismatch: self = .mismatch
+        default: self = .fail
+        }
+    }
+}
+
+/// The background rule's check (SR1 P-M1): Face ID with the enrolled faces only, never the passcode. A UI gate over
+/// values the app holds; no key is used.
+enum BiometricGate {
+    @MainActor static func check(reason: String) async -> Bool {
+        let context = LAContext()
+        defer { context.invalidate() }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason))
+            ?? false
+    }
+}
+
+extension ModuleFormModel {
+    /// The hub's label of the module (`Name · id`), for the Face ID prompt: never the module's own text.
+    var moduleLabel: String {
+        ConfirmRequest.moduleLabel(hub.snapshot?.account?.modules.first { $0.id == moduleID }?.name, module: moduleID)
+    }
+
+    /// The Face ID prompt of the prefill: «Open saved data · <module label>» (SR1 P-L5).
+    var prefillReason: String { String(localized: L.Forms.prefillReason(moduleLabel)) }
+
+    /// A bundle was offered and not opened: the module keeps what it stores when the sealed fields stay empty.
+    var keepsSealedWhenEmpty: Bool {
+        if case .fallback = sealedMode { return offered != nil }
+        return false
+    }
+
+    /// The fields sealed to the device that have a value.
+    private var filledSealed: [FormField] { fields.filter { $0.sealsToDevice && Self.filled(values[$0.key] ?? "") } }
+
+    /// ✓ and the fields sealed to the device: never while opening or locked; in prefilled mode not while every one is
+    /// empty (no bundle would mean "keep"); in a fallback mode all of them or none (SR1 P-M3: a partial bundle would
+    /// replace the stored one whole).
+    var sealedFieldsAllowSubmit: Bool {
+        let device = fields.filter(\.sealsToDevice)
+        switch sealedMode {
+        case .plain: return true
+        case .opening, .locked: return false
+        case .prefilled: return !filledSealed.isEmpty
+        case .fallback: return filledSealed.isEmpty || filledSealed.count == device.count
+        }
+    }
+
+    /// The prompt of an empty field sealed to the device in a fallback mode: «No changes» while all are empty, then
+    /// «Required» once one has a value. Nil elsewhere (the field's own prompt).
+    func sealedPrompt(_ field: FormField) -> String? {
+        guard field.sealsToDevice, keepsSealedWhenEmpty else { return nil }
+        return String(localized: filledSealed.isEmpty ? L.Forms.prefillUnchanged : L.Forms.required)
+    }
+
+    /// The line under an address the person changed in prefilled mode (SR1 P-L2): the saved login goes with it.
+    func urlChanged(_ field: FormField) -> Bool {
+        guard sealedMode == .prefilled || sealedMode == .locked, field.type == .text, field.autocomplete == "url"
+        else { return false }
+        return !DeviceBundle.sameBytes(values[field.key] ?? "", moduleText[field.key] ?? "")
+    }
+
+    // MARK: Opening
+
+    /// The first read offered `bundle`: A2–A5 without Face ID, then one Face ID that opens it, then C2–C4, then fill.
+    func prefill(_ bundle: FormBundle, form fresh: ModuleForm) async {
+        offered = bundle
+        moduleText = Dictionary(fresh.fields.filter { $0.type == .text }.map { ($0.key, $0.value ?? "") },
+                                uniquingKeysWith: { first, _ in first })
+        // A2, the app's part: the form is drawn as it is, and this iPhone can fill it.
+        guard weakened == nil, !pinsDropped, fresh.isDrawable, deviceGate == .ready, SealedPrefill.takesPrefill(fresh),
+              let binding = prefillBinding, let record = confirms?.record(for: hub)
+        else {
+            offered = nil
+            sealedMode = .plain
+            return
+        }
+        if let outcome = SealedPrefill.preflight(form: fresh, bundle: bundle, own: record.agreeKID,
+                                                 agree: fresh.device?.agree ?? [], bundleKey: record.bundlePublic,
+                                                 binding: binding) {
+            if outcome == .none { offered = nil }
+            sealedMode = outcome == .none ? .plain : .fallback(PrefillFallback(outcome))
+            return
+        }
+        await open(bundle, form: fresh, record: record, binding: binding)
+    }
+
+    /// «Open with Face ID» of a locked card or after a cancelled Face ID: the first read's bundle only, never by
+    /// itself, and only on the form it was offered with.
+    func retryPrefill() async {
+        guard let bundle = offered, let fresh = form, frozenSchema == nil || frozenSchema == SealedPrefill.schema(fresh),
+              sealedMode == .locked || sealedMode == .fallback(.cancel),
+              let binding = prefillBinding, let record = confirms?.record(for: hub),
+              SealedPrefill.preflight(form: fresh, bundle: bundle, own: record.agreeKID, agree: fresh.device?.agree ?? [],
+                                      bundleKey: record.bundlePublic, binding: binding) == nil
+        else { return }
+        await open(bundle, form: fresh, record: record, binding: binding)
+    }
+
+    private var prefillBinding: SealedPrefill.Binding? {
+        guard let me = hub.me else { return nil }
+        return SealedPrefill.Binding(hub: hub.origin.string, module: moduleID, account: me.account.id,
+                                     person: me.person.id)
+    }
+
+    /// One Face ID (an opener with no signing key, ended at once), then C2–C4 against the module's text, then fill.
+    private func open(_ bundle: FormBundle, form fresh: ModuleForm, record: DeviceKeyRecord,
+                      binding: SealedPrefill.Binding) async {
+        guard let confirms else { return }
+        let back = sealedMode
+        sealedMode = .opening
+        do {
+            let opened = try await confirms.parts.keyring.openBundle(
+                bundle.value, record: record, hub: binding.hub, module: binding.module, account: binding.account,
+                person: binding.person, form: bundle.form, reason: prefillReason)
+            switch SealedPrefill.fill(form: fresh, values: moduleText, opened: opened) {
+            case .success(let filled):
+                fillDeviceSealed(filled)
+                frozenSchema = SealedPrefill.schema(fresh)
+                sealedMode = .prefilled
+                AccessibilityNotification.Announcement(String(localized: L.Forms.prefillFilled)).post()
+                #if DEBUG
+                // `-fakePrefillLock YES`: as after the background or a device lock (screenshots of the locked card).
+                if UserDefaults.standard.string(forKey: "fakePrefillLock") == "YES" { lock() }
+                #endif
+            case .failure(let refused):
+                sealedMode = .fallback(PrefillFallback(refused.outcome))
+            }
+        } catch DeviceKeyError.cancelled {
+            sealedMode = back == .locked ? .locked : .fallback(.cancel)
+        } catch DeviceKeyError.invalidated, DeviceKeyError.unavailable {
+            // The keys are not deleted here (SR1 P-L4): a confirmation or Settings resets them.
+            sealedMode = .fallback(.gone)
+        } catch {
+            sealedMode = .fallback(.fail)
+        }
+    }
+
+    /// A later read of a filled form whose schema differs: the opened values are wiped and the form falls back (SR1
+    /// P-M4); it is never filled again from that read.
+    func checkFrozen(_ fresh: ModuleForm) {
+        guard let frozenSchema, frozenSchema != SealedPrefill.schema(fresh) else { return }
+        wipeOpened()
+        self.frozenSchema = nil
+        sealedMode = .fallback(.fail)
+    }
+
+    /// Wipes the opened values, and makes their rows again.
+    private func wipeOpened() {
+        wipeDeviceSealed()
+        for key in fields.filter(\.sealsToDevice).map(\.key) { initialValues[key] = "" }
+        wipeCount += 1
+    }
+
+    // MARK: Masking (SR1 P-H1)
+
+    /// The service of the "drawn masked" record (per hub, module and field key): monotonic, in the Keychain.
+    static let maskedForm = "masked"
+    static let seenForm = "seen"
+
+    /// Every read: which fields sealed to the device a filled value is drawn masked in. A value is drawn in clear only
+    /// when this form draws it in clear and no earlier read on this phone ever drew that key masked; with no record
+    /// (or one that cannot be read), it is masked. Then the record learns this read.
+    func updateMasks(_ fresh: ModuleForm) {
+        let device = fresh.fields.filter(\.sealsToDevice)
+        guard !device.isEmpty else { return }
+        let store = confirms?.parts.formMasks
+        let seen = (try? store?.fields(origin: hub.origin, module: moduleID, form: Self.seenForm)) ?? nil
+        let masked = (try? store?.fields(origin: hub.origin, module: moduleID, form: Self.maskedForm)) ?? nil
+        maskedKeys = Set(device.filter { f in
+            let drawsMasked = Autocomplete.isSecureEntry(type: f.type, autocomplete: f.autocomplete)
+            guard let seen, let masked, seen.contains(f.key) else { return true }
+            return drawsMasked || masked.contains(f.key)
+        }.map(\.key))
+        try? store?.add(origin: hub.origin, module: moduleID, form: Self.seenForm, fields: Set(device.map(\.key)))
+        let drawnMasked = device.filter { Autocomplete.isSecureEntry(type: $0.type, autocomplete: $0.autocomplete) }
+        if !drawnMasked.isEmpty {
+            try? store?.add(origin: hub.origin, module: moduleID, form: Self.maskedForm,
+                            fields: Set(drawnMasked.map(\.key)))
+        }
+    }
+
+    /// A field sealed to the device whose value came from the bundle and is drawn masked whatever the form says.
+    func forcesMask(_ field: FormField) -> Bool {
+        field.sealsToDevice && prefilledSealed.contains(field.key) && maskedKeys.contains(field.key)
+    }
+
+    // MARK: Lifetime (SR1 P-M1, P-L3)
+
+    /// There are opened values to protect.
+    private var holdsOpened: Bool { sealedMode == .prefilled && !prefilledSealed.isEmpty }
+
+    /// The scene changed: covered on `.inactive`; wiped after `backgroundLimit` in the background; back from the
+    /// background, the cover stays until a biometrics-only check passes, and a cancel or a failure wipes and locks.
+    func scene(_ phase: ScenePhase, now: Date = Date()) async {
+        switch phase {
+        case .inactive:
+            if holdsOpened { cardCovered = true }
+        case .background:
+            guard holdsOpened else { return }
+            cardCovered = true
+            backgroundedAt = now
+            lockTask?.cancel()
+            lockTask = Task { [weak self, backgroundLimit, lockSleep] in
+                await lockSleep(backgroundLimit)
+                guard !Task.isCancelled, let self, self.backgroundedAt != nil else { return }
+                self.lock()
+            }
+        case .active:
+            lockTask?.cancel()
+            lockTask = nil
+            guard backgroundedAt != nil else {
+                cardCovered = false
+                return
+            }
+            backgroundedAt = nil
+            guard holdsOpened else {
+                cardCovered = false
+                return
+            }
+            if await biometricCheck(prefillReason) {
+                cardCovered = false
+            } else {
+                lock()
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    /// The device locked (`protectedDataWillBecomeUnavailable`): wiped at once.
+    func protectedDataGone() {
+        guard holdsOpened else { return }
+        lock()
+    }
+
+    /// The opened values are wiped and the card locked, with «Open with Face ID»; text edits stay.
+    func lock() {
+        lockTask?.cancel()
+        lockTask = nil
+        backgroundedAt = nil
+        guard sealedMode == .prefilled else { return }
+        wipeOpened()
+        sealedMode = .locked
+        cardCovered = false
+    }
+
+    /// The screen is being captured (recorded, mirrored): the card is covered while it is.
+    func captured(_ on: Bool) {
+        if on { cardCovered = true } else if backgroundedAt == nil { cardCovered = false }
     }
 }
 

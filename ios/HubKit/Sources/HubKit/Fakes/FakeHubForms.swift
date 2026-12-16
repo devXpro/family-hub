@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // FakeHub's module forms and document actions (docs/CONTRACT.md "Forms", DESIGN.md §8.9): the hub's checks of the form
@@ -25,6 +26,38 @@ extension FakeHub {
         var site: String
         var login: String
         var bundle: String
+        /// The form whose submission the bundle is (`add`, or `edit` once it was saved again).
+        var form = FakeData.deviceForm
+        /// The text fields as sent with the bundle: what the edit form prefills (a vault's `Bound`).
+        var text: [String: String] = [:]
+    }
+
+    /// How the fake module offers a saved login's bundle with its "Edit" form (docs/CONTRACT.md "Sealed prefill").
+    public enum PrefillOffer: String, Sendable, Hashable, CaseIterable {
+        /// The bundle the phone sealed, with the text it was sealed with: the phone fills the form.
+        case real
+        /// The alias prefilled differs from the bound one (a rename that kept the old bundle): F-mismatch.
+        case mismatch
+        /// A bundle another of the person's iPhones sealed: F-other, no Face ID.
+        case other
+        /// A bundle sealed to a key no device holds now: F-gone, no Face ID.
+        case gone
+        /// Sealed to this phone's public key but signed by someone else (forged): F-fail, no Face ID.
+        case forged
+        /// No bundle at all (an older module).
+        case none
+    }
+
+    /// A login the viewer saved earlier through "Save a login" (its bundle sealed by their iPhone): a row of the
+    /// diary's "Logins" with "Log in" and "Edit", as `saveLogin` makes one.
+    public func seedSavedLogin(site: String, text: [String: String], bundle: String) {
+        guard let v = db.viewer.flatMap({ id in db.people.first { $0.id == id } }) else { return }
+        _ = saveLogin(v, "school", site: site, login: "", bundle: bundle, text: text)
+    }
+
+    /// How the "Edit" form of a saved login offers its bundle from now on.
+    public func offerPrefill(_ offer: PrefillOffer) {
+        db.push.prefillOffer = offer
     }
 
     // MARK: Switches for tests
@@ -130,6 +163,10 @@ extension FakeHub {
                 return f
             }
         }
+        if formID == FakeData.editLoginForm {
+            guard let saved = db.push.logins["\(v.id) \(opener.row)"] else { throw refused(tr("This is no longer there: reload the tab.")) }
+            return editLoginForm(form, saved: saved, person: v)
+        }
         if formID == FakeData.loginForm {
             form.notice = tr("Only the diary service can read the password.")
             form.fields = form.fields.map { f in
@@ -176,7 +213,29 @@ extension FakeHub {
             guard let bundle = request.bundle, !bundle.isEmpty else {
                 throw refused("Enter the password.", field: "password")
             }
-            return saveLogin(v, moduleID, site: site, login: values["login"] ?? "", bundle: bundle)
+            return saveLogin(v, moduleID, site: site, login: values["login"] ?? "", bundle: bundle,
+                             text: textValues(form, values))
+        case FakeData.editLoginForm:
+            // Keep-when-empty: without a bundle the stored one stays; with one, it replaces it whole.
+            let key = "\(v.id) \(request.row)"
+            guard var saved = db.push.logins[key] else { throw refused("This is no longer there: reload the tab.") }
+            let site = values["site"] ?? ""
+            guard site.hasPrefix("https://") else { throw refused("That is not a web address.", field: "site") }
+            if values["alias"] == "taken" { throw refused("This name is taken.", field: "alias") }
+            saved.site = site
+            saved.text = textValues(form, values)
+            if let bundle = request.bundle, !bundle.isEmpty {
+                saved.bundle = bundle
+                saved.form = FakeData.editLoginForm
+            }
+            db.push.logins[key] = saved
+            var sections = tabSections(v, moduleID)
+            if let si = sections.firstIndex(where: { $0.id == "logins" }),
+               let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }) {
+                sections[si].rows[ri].title = URL(string: site)?.host() ?? site
+                db.push.tabs["\(v.id) \(moduleID)"] = sections
+            }
+            return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
         case FakeData.taskForm:
             return try saveTask(v, moduleID, values, opener: request.opener)
         case FakeData.noteForm:
@@ -277,8 +336,8 @@ extension FakeHub {
 
     /// "Save a login": the module keeps the bundle as it came (it cannot open it) on a new row of its "Logins", whose
     /// "Log in" asks the person's iPhone to approve.
-    private func saveLogin(_ v: MPerson, _ moduleID: String, site: String, login: String, bundle: String)
-        -> TabActionResult {
+    private func saveLogin(_ v: MPerson, _ moduleID: String, site: String, login: String, bundle: String,
+                           text: [String: String]) -> TabActionResult {
         var sections = tabSections(v, moduleID)
         if !sections.contains(where: { $0.id == "logins" }) {
             sections.append(TabSection(id: "logins", title: "Logins", rows: []))
@@ -287,10 +346,61 @@ extension FakeHub {
         let row = "k\(sections[si].rows.count + 1)"
         let host = URL(string: site)?.host() ?? site
         sections[si].rows.append(TabRow(id: row, title: host, subtitle: login.isEmpty ? nil : login, emoji: "🔑",
-                                        actions: [TabAction(id: "log_in", title: "Log in")]))
+                                        actions: [TabAction(id: "log_in", title: "Log in"),
+                                                  TabAction(id: "edit", title: "Edit", form: FakeData.editLoginForm)]))
         db.push.tabs["\(v.id) \(moduleID)"] = sections
-        db.push.logins["\(v.id) \(row)"] = MSavedLogin(site: site, login: login, bundle: bundle)
+        db.push.logins["\(v.id) \(row)"] = MSavedLogin(site: site, login: login, bundle: bundle, text: text)
         return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
+    }
+
+    /// The non-empty values of `form`'s text fields: what a bundle binds and the module keeps as sent.
+    private func textValues(_ form: ModuleForm, _ values: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for f in form.fields where f.type == .text {
+            if let value = values[f.key], !value.isEmpty { out[f.key] = value }
+        }
+        return out
+    }
+
+    /// A saved login's "Edit" form: the add form's fields, the text prefilled exactly as it was sent, and the bundle
+    /// offered as `db.push.prefillOffer` says.
+    private func editLoginForm(_ base: ModuleForm, saved: MSavedLogin, person v: MPerson) -> ModuleForm {
+        var form = base
+        form.device = FormDevice(agree: agreeKIDs(of: v.id))
+        form.fields = form.fields.map { f in
+            var f = f
+            if f.type == .text { f.value = saved.text[f.key] }
+            return f
+        }
+        let offer = db.push.prefillOffer
+        switch offer {
+        case .none:
+            return form
+        case .real:
+            form.bundle = FormBundle(form: saved.form, value: saved.bundle)
+        case .mismatch:
+            form.bundle = FormBundle(form: saved.form, value: saved.bundle)
+            form.fields = form.fields.map { f in
+                var f = f
+                if f.key == "alias" { f.value = (saved.text["alias"] ?? "") + " (renamed)" }
+                return f
+            }
+        case .other, .gone, .forged:
+            // Another iPhone's keys (made here), or the phone's own public key with a stranger's signature.
+            let agree = P256.KeyAgreement.PrivateKey()
+            let signer = P256.Signing.PrivateKey()
+            let phoneAgree = db.push.devices.first { $0.person == v.id && $0.platform == .ios && $0.keys != nil }?.keys?.agree
+            let to = offer == .forged ? (phoneAgree ?? agree.publicKey.x963Representation)
+                : agree.publicKey.x963Representation
+            let made = DeviceBundle(values: ["password": "another phone's password"], bound: saved.text)
+            if let value = try? made.seal(to: to, hub: origin.string, module: "school", account: v.account,
+                                                  person: v.id, form: saved.form,
+                                                  sign: { try signer.signature(for: $0).rawRepresentation }) {
+                form.bundle = FormBundle(form: saved.form, value: value)
+                if offer == .other { form.device?.agree.append(ConfirmFormat.kid(agree.publicKey.x963Representation)) }
+            }
+        }
+        return form
     }
 
     /// `contract.ValidTabActionRequest`: an action id, and a section and a row both given or both "".
@@ -369,6 +479,8 @@ extension FakeData {
     /// "Save a login": its password is sealed to the person's own iPhone (the form a vault module would have).
     static let deviceForm = "add"
     static let saveLoginAction = TabAction(id: "save_login", title: "Save a login", form: deviceForm)
+    /// "Edit" of a saved login: the add form's fields, offered with the stored bundle (the sealed prefill).
+    static let editLoginForm = "edit"
     /// "Pair a Mac": a code field the camera may fill, whose value pins the receiver being paired.
     static let pairForm = "pair"
     static let pairAction = TabAction(id: "pair", title: "Pair a Mac", form: pairForm)
@@ -421,6 +533,19 @@ extension FakeData {
                               autocomplete: "username"),
                     FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
                               required: true, autocomplete: "current-password", seal: FieldRule.deviceSeal),
+                    FormField(key: "alias", label: LocalizedText(["en": "Short name"]), type: .text,
+                              help: LocalizedText(["en": "What assistants call this login. Empty: the site's name."])),
+                ]),
+            // "Edit" of a saved login: the same fields; the sealed ones may stay empty (the module keeps them).
+            editLoginForm: ModuleForm(
+                id: editLoginForm, title: LocalizedText(["en": "Edit login"]),
+                fields: [
+                    FormField(key: "site", label: LocalizedText(["en": "Site"]), type: .text, required: true,
+                              autocomplete: "url"),
+                    FormField(key: "login", label: LocalizedText(["en": "Login"]), type: .text,
+                              autocomplete: "username"),
+                    FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
+                              autocomplete: "current-password", seal: FieldRule.deviceSeal),
                     FormField(key: "alias", label: LocalizedText(["en": "Short name"]), type: .text,
                               help: LocalizedText(["en": "What assistants call this login. Empty: the site's name."])),
                 ]),
