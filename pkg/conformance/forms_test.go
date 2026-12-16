@@ -28,7 +28,7 @@ type formFaults struct {
 	seenTarget *[]string // records the request targets of the forms
 }
 
-const formsTabJSON = `{"version":1,"actions":[{"id":"add","title":"Add","form":"new_note"}],
+const formsTabJSON = `{"version":1,"actions":[{"id":"add","title":"Add","form":"new_note","icon":"plus"}],
 "sections":[{"id":"s","rows":[{"id":"r:1","title":"A note","actions":[{"id":"edit","title":"Edit","form":"site_login"}]}]}]}`
 
 func formsManifest() contract.Manifest {
