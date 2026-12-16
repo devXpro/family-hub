@@ -575,15 +575,19 @@ struct RowContent: View {
 
     /// The detail (medium, tabular digits), « · » in the tertiary colour, the subtitle.
     private var metaText: Text {
-        var text = Text(verbatim: "")
+        var joined = AttributedString()
         if let detail = row.detail {
-            text = Text(verbatim: detail).fontWeight(.medium).monospacedDigit()
+            var d = AttributedString(detail)
+            d.font = .subheadline.weight(.medium).monospacedDigit()
+            joined.append(d)
         }
         if row.detail != nil, row.subtitle != nil {
-            text = text + Text(verbatim: " · ").foregroundStyle(Color(.tertiaryLabel))
+            var dot = AttributedString(" · ")
+            dot.foregroundColor = Color(.tertiaryLabel)
+            joined.append(dot)
         }
-        if let subtitle = row.subtitle { text = text + Text(verbatim: subtitle) }
-        return text
+        if let subtitle = row.subtitle { joined.append(AttributedString(subtitle)) }
+        return Text(joined)
     }
 
     /// What VoiceOver says: title, detail, subtitle, badge, then "For" and the people's names.
