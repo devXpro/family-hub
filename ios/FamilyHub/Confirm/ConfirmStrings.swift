@@ -472,6 +472,11 @@ extension L {
                   comment: "The main button of a pairing's confirmation, with a Face ID symbol: connects the computer or program the person just scanned to this iPhone (one Face ID). Short.")
         }
 
+        static func pairQuestion(_ name: String) -> LocalizedStringResource {
+            .init("confirm.pair.question", defaultValue: "Connect “\(name)”?", table: "Confirm",
+                  comment: "The question of a pairing's confirmation in the sheet that scanned its code, in large type over the service's own title: connect this computer or program to this iPhone? Placeholder: its name, e.g. \"macbook-pro\".")
+        }
+
         static var pairMatchScanned: LocalizedStringResource {
             .init("confirm.pair.match.scanned", defaultValue: "Matches the scanned code", table: "Confirm",
                   comment: "On a pairing's confirmation, with a small check mark: the device's key is exactly the QR code the person scanned on this iPhone a moment ago. Short.")

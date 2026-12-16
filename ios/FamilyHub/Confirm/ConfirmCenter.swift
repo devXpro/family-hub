@@ -75,80 +75,106 @@ final class ConfirmCenter {
 
     // MARK: Opened by an answer (`TabActionResult.confirm`)
 
-    /// A row's or the document's action answered with a confirmation it just asked for: its sheet opens over the tab
-    /// at once (not waiting for the push). False when it is not open for this iPhone: the toast shows instead.
-    func openAnswered(_ id: String, on hub: ActiveHub) async -> Bool {
-        if let sheet, sheet.isDeciding { return false }
-        let (model, document, _) = await fetchSheet(id: id, module: nil, on: hub, device: entry(for: hub)?.deviceID)
-        guard let document, document.isOpen, document.cap != nil else { return false }
-        sheet = model
-        model.loaded(document)
+    /// What the person did before an answer named a confirmation (docs/CONTRACT.md "Confirmations opened by an
+    /// answer", R4): the module that answers, its open confirmations read before the tap or the submit, and when.
+    struct AnswerContext: Equatable {
+        let module: String
+        let prior: Set<String>
+        let at: Date
+    }
+
+    /// How far before the tap a named confirmation may have been written (`contract.ConfirmClockSkew`).
+    static let answerSkew: TimeInterval = 60
+
+    /// The context of a tap or a submit now, from the pending list as last read (`refreshPending` first for a fresh
+    /// one).
+    func answerContext(module: String) -> AnswerContext {
+        AnswerContext(module: module, prior: Set(pending.filter { $0.module == module }.map(\.id)), at: now())
+    }
+
+    /// R1–R4 on a confirmation's document fetched for an answer: the module that answered (R1), this account and person
+    /// (R2), open and holding this device's capability (R3), and fresh: not open before the tap, and written at most
+    /// a minute before it (R4).
+    static func passesAnswerRules(_ document: ConfirmDocument, id: String, context: AnswerContext, account: String,
+                                  person: String) -> Bool {
+        guard document.isOpen, document.cap?.isEmpty == false, document.id == id,
+              document.module == context.module, let item = document.item,
+              item.account == account, item.person == person,
+              !context.prior.contains(id),
+              let created = item.createdDate,
+              created >= context.at.addingTimeInterval(-answerSkew)
+        else { return false }
         return true
     }
 
-    /// The confirmations open in a form's sheet (§2.5 "Confirmation in place"): their pushes show no banner while
-    /// they are.
-    private(set) var inPlace: Set<String> = []
-
-    /// A form's answer named a confirmation (or one arrived while a pairing form waited): its sheet model for the
-    /// form's sheet, or nil when it is not open for this iPhone (another device's, decided, gone).
-    func inPlaceSheet(id: String, on hub: ActiveHub) async -> ConfirmSheetModel? {
-        let (model, document, _) = await fetchSheet(id: id, module: nil, on: hub, device: entry(for: hub)?.deviceID)
-        guard let document, document.isOpen, document.cap != nil else { return nil }
-        inPlace.insert(id)
+    /// A named confirmation's sheet model, when it passes R1–R4; nil otherwise (or when it does not load).
+    private func answeredSheet(_ id: String, context: AnswerContext, on hub: ActiveHub) async -> ConfirmSheetModel? {
+        guard let me = hub.me, let device = entry(for: hub)?.deviceID else { return nil }
+        let (model, document, _) = await fetchSheet(id: id, module: context.module, on: hub, device: device)
+        guard let document,
+              Self.passesAnswerRules(document, id: id, context: context, account: me.account.id, person: me.person.id)
+        else { return nil }
         model.loaded(document)
+        // `ConfirmRequest.make` checked it against the module too: anything it refused is not opened.
+        guard model.request != nil else { return nil }
         return model
     }
 
-    /// A confirmation's push that arrived while a pairing form waited: its sheet model, read from the public route as
-    /// a tapped push is; nil when it does not load.
-    func inPlaceSheet(_ ref: PushConfirmRef) async -> ConfirmSheetModel? {
-        let model = makeSheet(ref: ref, deny: nil)
-        inPlace.insert(ref.id)
-        await model.load()
-        guard model.request != nil else {
-            inPlace.remove(ref.id)
-            return nil
-        }
-        return model
+    /// R7: a row's or the document's action answered with a confirmation it just asked for: the standard sheet opens
+    /// over the tab at once, never while another is being decided. False when it does not pass R1–R4: the toast and
+    /// the banner say it instead.
+    func openAnswered(_ id: String, context: AnswerContext, on hub: ActiveHub) async -> Bool {
+        if let sheet, sheet.isDeciding { return false }
+        guard let model = await answeredSheet(id, context: context, on: hub) else { return false }
+        if let sheet, sheet.isDeciding { return false }
+        sheet = model
+        return true
     }
+
+    /// Where a confirmation named by a pairing form's answer goes.
+    enum InPlace {
+        /// R5 holds: drawn in the form's sheet.
+        case inPlace(ConfirmSheetModel)
+        /// It passes R1–R4 but is not this sheet's pairing: the sheet closes first, then the standard sheet.
+        case standard
+        /// Not one this iPhone opens (not open yet, another device's, stale, another module's).
+        case none
+    }
+
+    /// R5: what a pairing form's sheet may draw in place: only a `trust` item with no bundle whose key's code is the
+    /// code this sheet sent.
+    static func isThisSheetsPairing(_ request: ConfirmRequest, sentCode: String) -> Bool {
+        guard let trust = request.trust, request.item.bundle == nil, !sentCode.isEmpty,
+              let code = ReceiverCode.of(identity: trust.identity)
+        else { return false }
+        return code == ReceiverCode.normalized(sentCode)
+    }
+
+    /// A confirmation named by a pairing form's answer (or found by its wait): R1–R4, then R5.
+    func inPlace(_ id: String, context: AnswerContext, sentCode: String, on hub: ActiveHub) async -> InPlace {
+        guard let model = await answeredSheet(id, context: context, on: hub), let request = model.request else {
+            return .none
+        }
+        return Self.isThisSheetsPairing(request, sentCode: sentCode) ? .inPlace(model) : .standard
+    }
+
+    /// The one confirmation drawn in a form's sheet now: its push shows no banner (R9).
+    private(set) var shownInPlace: String?
+
+    /// A form's sheet shows this confirmation.
+    func showInPlace(_ id: String) { shownInPlace = id }
 
     /// A form's sheet closed with its confirmation: its pushes show again, and the screens read again.
     func endInPlace(_ id: String) {
-        guard inPlace.remove(id) != nil else { return }
+        guard shownInPlace == id else { return }
+        shownInPlace = nil
         closedCount += 1
     }
 
-    /// A pairing form waiting for its module's next confirmation: the module, its hub and who takes it.
-    private struct Waiter {
-        let origin: HubOrigin
-        let module: String
-        let take: @MainActor (PushConfirmRef) -> Void
-    }
-
-    @ObservationIgnored private var waiter: Waiter?
-
-    /// A form's sheet waits for the module's next confirmation on the hub (nil `module`: it no longer does). A push
-    /// of one that arrives in front goes to `take`, with no banner.
-    func awaitNext(module: String?, on origin: HubOrigin, take: (@MainActor (PushConfirmRef) -> Void)?) {
-        if let module, let take {
-            waiter = Waiter(origin: origin, module: module, take: take)
-        } else if waiter?.origin == origin {
-            waiter = nil
-        }
-    }
-
-    /// A confirmation's push arrived while the app is in front: true when it shows no banner, because its
-    /// confirmation is on screen already (in a form's sheet or the confirmation sheet), or because a form's sheet
-    /// waits for it and takes it.
+    /// A confirmation's push arrived while the app is in front: true when it shows no banner, only because this very
+    /// confirmation is on screen already, in a form's sheet or the confirmation sheet (R9).
     func arrivedInFront(_ ref: PushConfirmRef) -> Bool {
-        if inPlace.contains(ref.id) || sheet?.ref.id == ref.id { return true }
-        if let waiter, waiter.origin == ref.origin, waiter.module == ref.module {
-            self.waiter = nil
-            waiter.take(ref)
-            return true
-        }
-        return false
+        ref.id == shownInPlace || sheet?.ref.id == ref.id
     }
 
     private func makeSheet(ref: PushConfirmRef, deny: (@MainActor () async throws -> Void)?) -> ConfirmSheetModel {

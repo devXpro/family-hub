@@ -92,11 +92,12 @@ final class RowPageModel {
         isActing = true
         defer { isActing = false }
         let request = TabActionRequest(section: route.section, row: route.row, action: id)
+        let context = list.confirmContext()
         do {
             let result = try await hub.call { [moduleID, language] in
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
-            await list.apply(result)
+            await list.apply(result, context: context)
             await load()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .actionRefused {
@@ -111,8 +112,9 @@ final class RowPageModel {
     func finish(_ outcome: ModuleFormModel.Outcome) async {
         switch outcome {
         case .done(let result):
+            let context = openForm?.answerContext
             openForm = nil
-            await list.apply(result)
+            await list.apply(result, context: context)
             await load()
         case .gone(let error):
             openForm = nil

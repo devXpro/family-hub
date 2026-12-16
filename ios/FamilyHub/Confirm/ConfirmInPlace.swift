@@ -1,20 +1,20 @@
 import HubKit
 import SwiftUI
 
-/// A confirmation drawn inside the form's sheet that asked for it (DESIGN.md §8.9, "Confirmation in place"): a pairing
-/// whose key is the code entered here has the compact look (the seal, the module's question, «Matches the scanned
-/// code», the module's lines, the tinted Face ID button and «Deny»), and Face ID starts by itself when it may
-/// (`ConfirmSheetModel.startsFaceID`). Once paired, a check mark and «<name> is connected», and the sheet closes after
-/// 1.5 s (with VoiceOver on, a «Done» button instead). Anything else is the confirmation sheet's own content.
+/// A confirmation drawn inside the pairing form's sheet that asked for it (DESIGN.md §8.9, "Confirmation in place";
+/// only this sheet's pairing ever gets here, `ConfirmCenter.inPlace`, R5). With no warning it has the compact look:
+/// the hub's label of the module, the app's question with the receiver's name («Connect “macbook-pro”?») and the
+/// module's title under it, «Matches the scanned code», what the receiver will get, the module's lines, the tinted Face
+/// ID button and «Deny»; Face ID starts by itself only under every condition of R8 (`ModuleFormModel.startsFaceID`).
+/// Once paired, a check mark and «<name> is connected», and the sheet closes after 1.5 s (with VoiceOver on, a «Done»
+/// button instead). Anything else is the confirmation sheet's own content.
 struct ConfirmInPlaceView: View {
+    let form: ModuleFormModel
     let model: ConfirmSheetModel
-    /// The code went in by the camera.
-    let scanned: Bool
     /// Closes the form's sheet.
     let close: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @State private var autoStarted = false
 
     var body: some View {
         Group {
@@ -22,8 +22,8 @@ struct ConfirmInPlaceView: View {
             case .done(.paired(let name)):
                 ConnectedView(name: name, voiceOver: voiceOver, close: close)
             case .ready, .working:
-                if model.isCompactPairing, let request = model.request {
-                    CompactPairingView(model: model, request: request, scanned: scanned)
+                if form.showsCompactPairing, let request = model.request, let trust = request.trust {
+                    CompactPairingView(model: model, request: request, trust: trust, scanned: form.scanned)
                 } else {
                     ConfirmContent(model: model, close: close)
                 }
@@ -35,24 +35,22 @@ struct ConfirmInPlaceView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.hideShown() }
         }
-        .task(id: scenePhase) { await startFaceID() }
+        .task { await startFaceID() }
     }
 
-    /// Face ID once, by itself, when every condition holds; the button stays for the person after a cancel.
+    /// Face ID once, by itself, when every condition of R8 holds, after the question has been on screen for a moment;
+    /// the button stays for the person after a cancel, and nothing starts again.
     private func startFaceID() async {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "fakeNoAutoFaceID") == "YES" { return }
         #endif
-        guard !autoStarted,
-              model.startsFaceID(ownSubmit: true, sceneActive: scenePhase == .active, voiceOver: voiceOver)
+        // The question, the receiver's name and what it will get are read first.
+        try? await Task.sleep(for: .milliseconds(1200))
+        guard !Task.isCancelled,
+              form.startsFaceID(sceneActive: scenePhase == .active, voiceOver: voiceOver,
+                                switchControl: UIAccessibility.isSwitchControlRunning)
         else { return }
-        autoStarted = true
-        // The sheet finishes turning first, so the system's Face ID sits over a settled screen.
-        try? await Task.sleep(for: .milliseconds(450))
-        guard !Task.isCancelled, scenePhase == .active else {
-            autoStarted = false
-            return
-        }
+        form.autoFaceIDStarted()
         await model.approve()
     }
 }
@@ -61,6 +59,7 @@ struct ConfirmInPlaceView: View {
 private struct CompactPairingView: View {
     let model: ConfirmSheetModel
     let request: ConfirmRequest
+    let trust: ConfirmTrust
     let scanned: Bool
 
     var body: some View {
@@ -71,11 +70,22 @@ private struct CompactPairingView: View {
                         .font(.system(size: 58))
                         .foregroundStyle(.green)
                         .accessibilityHidden(true)
-                    Text(verbatim: request.item.title)
+                    Text(verbatim: request.moduleLabel)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 12)
+                        .accessibilityIdentifier("confirm.module")
+                    Text(L.Confirm.pairQuestion(trust.name))
                         .font(.title2.bold())
                         .multilineTextAlignment(.center)
-                        .padding(.top, 14)
+                        .padding(.top, 4)
                         .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("confirm.question")
+                    Text(verbatim: request.item.title)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 4)
                         .accessibilityIdentifier("confirm.title")
                     Label {
                         Text(scanned ? L.Confirm.pairMatchScanned : L.Confirm.pairMatch)
@@ -90,18 +100,24 @@ private struct CompactPairingView: View {
                     .padding(.top, 10)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("confirm.pair.match")
+                    Text(L.Confirm.pairReceives(trust.name, module: request.moduleLabel))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("confirm.pair.receives")
                     if !request.item.lines.isEmpty {
                         Text(verbatim: request.item.lines.joined(separator: "\n"))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)
-                            .padding(.top, 8)
+                            .padding(.top, 6)
                     }
                     LastMinute(model: model)
                         .padding(.top, 8)
                 }
                 .padding(.horizontal, 28)
-                .padding(.top, 28)
+                .padding(.top, 20)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)

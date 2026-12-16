@@ -78,7 +78,7 @@ final class PeoplePagesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 10), "the form's title")
         let save = app.buttons["form.submit"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
-        XCTAssertTrue(save.isEnabled, "everything required is prefilled")
+        XCTAssertFalse(save.isEnabled, "an edit form's ✓ waits until something changed")
         XCTAssertTrue(element(app, "field.emoji").exists, "the emoji tile")
         XCTAssertEqual(element(app, "field.title").value as? String, "Check Bella's homework", "beside it, the title")
         XCTAssertTrue(app.buttons["Call"].exists || app.buttons["📞 Call"].exists, "the segmented choice")
@@ -89,7 +89,8 @@ final class PeoplePagesUITests: XCTestCase {
         let list = app.buttons["🔕 List only"]
         XCTAssertTrue(list.exists)
         list.tap()
-        save.tap()
+        XCTAssertTrue(app.buttons["form.submit"].isEnabled, "changed: ✓ is on")
+        app.buttons["form.submit"].tap()
         XCTAssertTrue(UITestLaunch.waitFor(log, ["form:task:today:t1:edit"]), "sent once, with its opener")
         let sent = try XCTUnwrap(UITestLaunch.receivedValues(log).first)
         XCTAssertTrue(sent.hasPrefix("task:alert=none;emoji=👧;people=alice,bella,carlos;repeat=none;text=See whether"), sent)

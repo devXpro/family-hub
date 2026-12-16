@@ -232,6 +232,9 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
     /// When it expires, read from `expires_at`; nil when that is not RFC 3339.
     public var expiresDate: Date? { ConfirmItem.parseTime(expiresAt) }
 
+    /// When the module wrote it, read from `created_at`; nil when that is not RFC 3339.
+    public var createdDate: Date? { ConfirmItem.parseTime(createdAt) }
+
     /// RFC 3339 with or without fractional seconds.
     static func parseTime(_ s: String) -> Date? { HubJSON.parseTime(s) }
 }
@@ -388,6 +391,8 @@ public struct PendingConfirm: Sendable, Hashable, Codable, Identifiable {
 
     /// When it expires; nil when `expires_at` is not RFC 3339.
     public var expiresDate: Date? { ConfirmItem.parseTime(expiresAt) }
+    /// When the module wrote it; nil when `created_at` is not RFC 3339.
+    public var createdDate: Date? { ConfirmItem.parseTime(createdAt) }
 }
 
 /// The public parts of the phone's two device keys and their proof, as `PUT /api/me/devices/{device}` carries them

@@ -15,6 +15,7 @@ struct ModuleFormSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var asksDiscard = false
 
     var body: some View {
@@ -23,7 +24,7 @@ struct ModuleFormSheet: View {
                 switch form.stage {
                 case .confirming:
                     if let confirmation = form.confirmation {
-                        ConfirmInPlaceView(model: confirmation, scanned: form.scanned) {
+                        ConfirmInPlaceView(form: form, model: confirmation) {
                             Task { await close(toast: false) }
                         }
                     }
@@ -57,6 +58,7 @@ struct ModuleFormSheet: View {
         .onChange(of: form.waitedOut) { _, out in
             if out { Task { await close(toast: true) } }
         }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { form.sceneLeft() } }
         .onDisappear { form.closed() }
     }
 
@@ -121,6 +123,9 @@ struct ModuleFormSheet: View {
         let outcome = await form.submit()
         if case .done(let result) = outcome {
             if await form.take(result) { return }
+            // The sheet closes before anything else shows (its sealed values wiped); a confirmation the answer names
+            // opens over the tab only if it passes the phone's rules there.
+            form.closed()
             if let answer = form.closingAnswer(toast: true) {
                 await finish(.done(answer))
                 return

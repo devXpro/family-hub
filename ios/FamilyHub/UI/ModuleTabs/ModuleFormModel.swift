@@ -93,12 +93,24 @@ final class ModuleFormModel: Identifiable {
     /// The fields sealed to the device that `fillDeviceSealed` filled (the sealed prefill, wave 2): only these come
     /// back after a refusal; anything the person typed into such a field is gone once sent.
     private(set) var prefilledSealed: Set<String> = []
-    /// The open confirmations of this module before the form was sent: the wait looks for a new one.
-    private var priorPending: Set<String> = []
+    /// What waited for this module when the form was sent, and when (R4): a confirmation the answer names, or the
+    /// wait finds, must be newer. The tab opens a named one with it when the sheet closes (R7).
+    private(set) var answerContext: ConfirmCenter.AnswerContext?
+    /// The receiver's code this sheet sent (`pins: receiver`), normalised: the only key it shows in place (R5).
+    private(set) var sentCode = ""
     /// How a scan-layout form is being filled.
     var scanMode: ScanMode = .camera
-    /// The code went in by the camera (the confirmation then says it matches the scanned code).
-    var scanned = false
+    /// The code went in by this sheet's camera (the confirmation says it matches the scanned code, and only then may
+    /// Face ID start by itself).
+    private(set) var scanned = false
+    /// When the camera read it.
+    private(set) var scannedAt: Date?
+    /// The app left the front since the scan: no Face ID by itself.
+    private(set) var sceneLeftSinceScan = false
+    /// Face ID started by itself once in this sheet (or was cancelled): never again.
+    private(set) var autoFaceIDUsed = false
+    /// Confirmations the wait read and may not take (another device's, another kind): not read again.
+    @ObservationIgnored private var refused: Set<String> = []
     @ObservationIgnored private var waitTask: Task<Void, Never>?
     /// The wait's rhythm (tests make it instant).
     @ObservationIgnored var waitPoll: Duration = .seconds(2)
@@ -343,10 +355,10 @@ final class ModuleFormModel: Identifiable {
         saving = true
         defer { saving = false }
         if let confirms {
-            // What already waits for this module, so that a wait after the answer only takes a new confirmation (read
-            // afresh for a pairing form, which always may wait).
+            // What already waits for this module, so that only a newer confirmation is opened for this answer (read
+            // afresh for a pairing form, whose sheet may wait for one).
             if form.pinsField != nil { await confirms.refreshPending(hub) }
-            priorPending = Set(confirms.pending.filter { $0.module == moduleID }.map(\.id))
+            answerContext = confirms.answerContext(module: moduleID)
         }
         // An address typed without a scheme gets `https://` before anything is sealed or bound, so what this iPhone
         // binds and what the module stores are the same text; the field shows what is sent.
@@ -393,6 +405,7 @@ final class ModuleFormModel: Identifiable {
                 // A receiver's code this iPhone sent: kept, so the module's pairing confirmation is checked against
                 // it (docs/CONTRACT.md "Pairing a receiver").
                 if let pins = form.pinsField, let value = typed[pins.key], let confirms {
+                    sentCode = ReceiverCode.normalized(value)
                     await confirms.keepReceiverCode(value, module: moduleID, on: hub)
                 }
                 return .done(result)
@@ -401,7 +414,7 @@ final class ModuleFormModel: Identifiable {
             } catch let refused as HubError where refused.code == .deviceRequired || refused.status == 400 {
                 // The hub's own sentence: what it would not take (e.g. a key of an iPhone it no longer lists). The
                 // form is read again, as the keys the hub takes may have changed.
-                values = Self.restoringSealed(values, from: typed, keys: prefilledSealed)
+                // Nothing sealed comes back here: the form is read again, and a re-read may change what it binds.
                 problem = Problem(text: refused.message.isEmpty ? String(localized: L.Services.errorGeneric)
                                                                 : refused.message)
                 await load()
@@ -533,35 +546,45 @@ extension ModuleFormModel {
 // MARK: - After the answer
 
 extension ModuleFormModel {
-    /// What the sheet does with the module's answer.
+    /// What the sheet does with the module's answer (docs/CONTRACT.md "Confirmations opened by an answer").
     enum Route: Equatable {
-        /// The answer names a confirmation: the sheet turns into it.
+        /// A pairing form's answer names a confirmation: shown in the sheet when it is this sheet's pairing (R5).
         case confirm(String)
-        /// A pairing form answered without one: the sheet waits a few seconds for the module's next confirmation.
+        /// A pairing form answered without one: the sheet waits a few seconds for this sheet's pairing (R6).
         case wait
-        /// Anything else: the sheet closes and the toast shows.
+        /// Anything else: the sheet closes (its sealed values wiped), the toast shows, and a confirmation the answer
+        /// names opens over the tab when it passes R1–R4 (R7).
         case close
     }
 
-    /// The answer's route. A confirmation is opened only where this iPhone can confirm (`confirms`); a pairing form
-    /// (one with a `pins: receiver` field) waits for one when its answer names none.
+    /// The answer's route. Only a pairing form (one with a `pins: receiver` field) ever keeps its sheet, and only
+    /// where this iPhone can confirm.
     static func route(_ result: TabActionResult, pairing: Bool, confirms: Bool) -> Route {
-        guard confirms else { return .close }
+        guard confirms, pairing else { return .close }
         if let id = result.confirm { return .confirm(id) }
-        return pairing ? .wait : .close
+        return .wait
     }
 
-    /// The module took the form: true when the sheet stays, as the confirmation it asked for (or the wait for it).
+    /// The module took the form: true when the sheet stays, as this sheet's pairing (or the wait for it).
     func take(_ result: TabActionResult) async -> Bool {
         answer = result
-        let pairing = form?.pinsField != nil
+        let pairing = form?.pinsField != nil && !sentCode.isEmpty
         switch Self.route(result, pairing: pairing, confirms: confirms != nil && hub.document?.confirm == true) {
         case .confirm(let id):
-            if await openInPlace(id: id) { return true }
-            // Not one this iPhone can open yet (a 404, say): the module did ask one, so the sheet waits for it to
-            // arrive, then closes with the toast.
-            startWaiting()
-            return true
+            guard let confirms, let context = answerContext else { return false }
+            switch await confirms.inPlace(id, context: context, sentCode: sentCode, on: hub) {
+            case .inPlace(let sheet):
+                show(sheet)
+                return true
+            case .standard:
+                // Not this sheet's pairing: the sheet closes first, then the standard sheet over the tab.
+                return false
+            case .none:
+                // Not open yet (a 404): the wait for this sheet's pairing, then the toast.
+                refused.insert(id)
+                startWaiting()
+                return true
+            }
         case .wait:
             startWaiting()
             return true
@@ -570,33 +593,20 @@ extension ModuleFormModel {
         }
     }
 
-    /// Opens a confirmation of this module in the sheet; false when it is not open for this iPhone.
-    @discardableResult
-    func openInPlace(id: String) async -> Bool {
-        guard let confirms, let sheet = await confirms.inPlaceSheet(id: id, on: hub) else { return false }
-        show(sheet)
-        return true
-    }
-
     private func show(_ sheet: ConfirmSheetModel) {
         stopWaiting()
         confirmation = sheet
         stage = .confirming
+        confirms?.showInPlace(sheet.ref.id)
     }
 
-    /// Waits up to `waitLimit` for the module's next confirmation: a push of it in front, or a new one in the pending
-    /// list (read every `waitPoll`). It opens in the sheet; without one, `waitedOut` closes the sheet with the toast.
+    /// Waits up to `waitLimit` for this sheet's pairing (R6): the module's pending list is read every `waitPoll`, and
+    /// only a confirmation that passes R1, R4 and R5 is taken; any other is left alone, its banner too. Without one,
+    /// `waitedOut` closes the sheet with the toast.
     func startWaiting() {
-        guard let confirms else { return }
+        guard let confirms, let context = answerContext else { return }
         stage = .waiting
         let module = moduleID
-        let prior = priorPending
-        confirms.awaitNext(module: module, on: hub.origin) { [weak self] ref in
-            Task { @MainActor in
-                guard let self, self.stage == .waiting, let sheet = await confirms.inPlaceSheet(ref) else { return }
-                self.show(sheet)
-            }
-        }
         waitTask?.cancel()
         waitTask = Task { [weak self, hub, waitPoll, waitLimit, waitSleep] in
             var waited = Duration.zero
@@ -605,9 +615,19 @@ extension ModuleFormModel {
                 waited += waitPoll
                 guard !Task.isCancelled, let self, self.stage == .waiting else { return }
                 await confirms.refreshPending(hub)
-                if let next = confirms.pending.first(where: { $0.module == module && !prior.contains($0.id) }),
-                   await self.openInPlace(id: next.id) {
-                    return
+                let fresh = confirms.pending.filter { pending in
+                    pending.module == module && !context.prior.contains(pending.id) && !self.refused.contains(pending.id)
+                        && (pending.createdDate ?? .distantPast) >= context.at.addingTimeInterval(-ConfirmCenter.answerSkew)
+                }
+                for pending in fresh {
+                    switch await confirms.inPlace(pending.id, context: context, sentCode: self.sentCode, on: hub) {
+                    case .inPlace(let sheet):
+                        guard self.stage == .waiting else { return }
+                        self.show(sheet)
+                        return
+                    default:
+                        self.refused.insert(pending.id)
+                    }
                 }
             }
             guard !Task.isCancelled, let self, self.stage == .waiting else { return }
@@ -620,7 +640,6 @@ extension ModuleFormModel {
     func stopWaiting() {
         waitTask?.cancel()
         waitTask = nil
-        confirms?.awaitNext(module: nil, on: hub.origin, take: nil)
     }
 
     /// The sheet closes (✕, a swipe down, the module's answer): the values of fields sealed to the device are wiped,
@@ -634,14 +653,56 @@ extension ModuleFormModel {
         }
     }
 
-    /// The module's answer as the tab takes it when the sheet closes: its document, and the toast only when nothing
-    /// was shown in its place.
+    /// The module's answer as the tab takes it when the sheet closes: its document, the toast only when nothing was
+    /// shown in its place, and the confirmation it names only when the sheet did not show it (the tab then applies
+    /// R1–R4 to it, `ModuleTabModel.apply`).
     func closingAnswer(toast: Bool) -> TabActionResult? {
         guard var answer else { return nil }
-        answer.confirm = nil
+        if stage != .fields { answer.confirm = nil }
         if !toast { answer.toast = nil }
         return answer
     }
+
+    // MARK: Face ID by itself (R8)
+
+    /// The camera of this sheet read the code (`scanned`), now.
+    func markScanned(at date: Date = Date()) {
+        scanned = true
+        scannedAt = date
+        sceneLeftSinceScan = false
+    }
+
+    /// The code was typed or pasted: no longer the camera's.
+    func markTyped() {
+        scanned = false
+        scannedAt = nil
+    }
+
+    /// The app left the front.
+    func sceneLeft() { sceneLeftSinceScan = true }
+
+    /// The confirmation in the sheet is this sheet's pairing (R5) with no warning: the compact look.
+    var showsCompactPairing: Bool {
+        guard let confirmation, let request = confirmation.request else { return false }
+        return ConfirmCenter.isThisSheetsPairing(request, sentCode: sentCode) && confirmation.trustWarning == nil
+    }
+
+    /// Whether Face ID starts by itself now: every condition of R8, once per sheet.
+    func startsFaceID(now: Date = Date(), sceneActive: Bool, voiceOver: Bool, switchControl: Bool) -> Bool {
+        guard stage == .confirming, let confirmation, let request = confirmation.request else { return false }
+        return ConfirmSheetModel.startsFaceID(ConfirmSheetModel.AutoStart(
+            ready: confirmation.phase == .ready && confirmation.canApprove && confirmation.isApprovable,
+            purePairing: request.trust != nil && request.item.bundle == nil,
+            keyCode: request.trust.flatMap { ReceiverCode.of(identity: $0.identity) },
+            sentCode: sentCode, scanned: scanned,
+            sinceScan: scannedAt.map { now.timeIntervalSince($0) },
+            sceneStayedActive: sceneActive && !sceneLeftSinceScan,
+            status: confirmation.status, warned: confirmation.trustWarning != nil,
+            voiceOver: voiceOver, switchControl: switchControl, used: autoFaceIDUsed))
+    }
+
+    /// Face ID started by itself: never again in this sheet, whatever the person answers.
+    func autoFaceIDStarted() { autoFaceIDUsed = true }
 }
 
 /// The module's codes of a refused form the app acts on.

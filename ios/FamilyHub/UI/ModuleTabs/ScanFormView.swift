@@ -178,7 +178,7 @@ private struct ScanCameraView: View {
         wrong = false
         recognized += 1
         form.values[field.key] = field.pinsReceiver ? ReceiverCode.normalized(text) : text
-        form.scanned = true
+        form.markScanned()
         checking = text
         Task {
             await submit()
@@ -190,7 +190,7 @@ private struct ScanCameraView: View {
             refusal = nil
             form.clearProblem()
             form.values[field.key] = ""
-            form.scanned = false
+            form.markTyped()
         }
     }
 }
@@ -367,7 +367,7 @@ private struct ScanCodeView: View {
     /// What is typed goes into the form (a receiver's code without its spaces); its 16th character sends it.
     private func typedChanged(_ now: String) {
         form.values[field.key] = pins ? ReceiverCode.normalized(now) : now
-        form.scanned = false
+        form.markTyped()
         if pins, ModuleFormModel.codeCount(now) == ModuleFormModel.codeLength, !form.saving {
             Task { await send() }
         }

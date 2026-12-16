@@ -207,27 +207,44 @@ final class ConfirmSheetModel: Identifiable {
         return String(name[..<dash])
     }
 
-    /// The compact look of a pairing in a form's sheet (`ConfirmInPlaceView`): a pairing whose key is the code the
-    /// person entered here, with no warning about the module's trusted receivers. Anything else draws the full sheet.
-    var isCompactPairing: Bool {
-        guard request?.trust != nil, trustWarning == nil, case .matches = trustCheck else { return false }
-        return true
+    /// What decides whether Face ID starts by itself for a confirmation in a form's sheet (R8, SR1 C-M1).
+    struct AutoStart: Equatable {
+        /// The request waits for the person and can be approved here.
+        var ready: Bool
+        /// A `trust` item with no bundle: approving it only pins a key, no value leaves the phone.
+        var purePairing: Bool
+        /// The code of the key it pins.
+        var keyCode: String?
+        /// The code this sheet sent, normalised.
+        var sentCode: String
+        /// That code came from this sheet's camera.
+        var scanned: Bool
+        /// Seconds since the scan.
+        var sinceScan: TimeInterval?
+        /// The app is in front and never left it since the scan.
+        var sceneStayedActive: Bool
+        var status: ReceiverStatus
+        /// A trust warning stands (the module already has a trusted receiver).
+        var warned: Bool
+        var voiceOver: Bool
+        var switchControl: Bool
+        /// It ran once in this sheet already (or was cancelled).
+        var used: Bool
     }
 
-    /// Face ID starts by itself (§2.5 "Auto Face ID") only when all of these hold: the confirmation came from the
-    /// sheet's own submit, the key is the code entered here, no warning stands, the app is in front, and VoiceOver is
-    /// off. The main button stays as the way back.
-    static func startsFaceID(ownSubmit: Bool, check: TrustCheck?, warning: TrustWarning?, sceneActive: Bool,
-                             voiceOver: Bool) -> Bool {
-        guard ownSubmit, case .matches = check, warning == nil, sceneActive, !voiceOver else { return false }
-        return true
-    }
+    /// How long after the scan Face ID may still start by itself.
+    static let autoStartWindow: TimeInterval = 10
 
-    /// `startsFaceID` for this confirmation, while it waits for the person and can be approved.
-    func startsFaceID(ownSubmit: Bool, sceneActive: Bool, voiceOver: Bool) -> Bool {
-        phase == .ready && canApprove && isApprovable
-            && Self.startsFaceID(ownSubmit: ownSubmit, check: trustCheck, warning: trustWarning,
-                                 sceneActive: sceneActive, voiceOver: voiceOver)
+    /// Face ID starts by itself only when every condition holds; the main button stays for the person otherwise.
+    static func startsFaceID(_ a: AutoStart) -> Bool {
+        guard a.ready, a.purePairing, let key = a.keyCode, !a.sentCode.isEmpty, key == a.sentCode, a.scanned,
+              let since = a.sinceScan, since >= 0, since <= autoStartWindow, a.sceneStayedActive, !a.warned,
+              !a.voiceOver, !a.switchControl, !a.used
+        else { return false }
+        switch a.status {
+        case .new, .pinned: return true
+        default: return false
+        }
     }
 
     /// The time left at `now`, never below zero.
