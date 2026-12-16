@@ -120,7 +120,11 @@ Packages worth knowing:
   `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
   only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
-  profile and the firewall over an in-memory Docker daemon.
+  profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
+  container, the resolvers opened for the default bridge alone, a probe that fails and is tried again) and the wait
+  for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
+  start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
+  first).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -325,8 +329,40 @@ done
 
 `go test ./deploy/` (part of `make test`) sources the script in bash, which then runs no `main`, and checks its pure
 functions: the public URL check, the mode answers and the mode of an existing stack, yes/no answers, the
-official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap), the
-DNS comparison and the Docker version check. It needs bash (3.2 or later) and nothing else.
+official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap) and its
+entry check (the deployer's rules: no ref starting with `-`, no `..`, `//`, trailing `/`, `.` or `.lock`, no owner, repo
+or host starting with a dash or a dot), what a module's `hub-module.yaml` declares (block and flow lists, quotes,
+comments, CRLF, nested keys ignored), the control characters dropped from the hub's words, the DNS comparison, the
+Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes an install, `--proxy-ca`
+(a readable PEM, proxy mode only), and the reverse proxy's diagnosis for each way `curl` fails. `get_flow_test.go` runs
+the flows that talk to the stack with `docker compose`, `curl` and the terminal replaced by shell functions: the
+tunnel's authorization (an expired link with someone at the terminal and with `--yes`, a DNS record replaced or not,
+another failure, the end of the input), cloudflared's registration, whether a tunnel is set up (read from `data/tunnel`,
+never from the hub's status), its end-to-end check through Cloudflare (a re-run whose cloudflared runs but never
+registers, or registers while Cloudflare still answers 530, ends unreachable; a new name this server cannot resolve yet,
+then Cloudflare's DNS over HTTPS), Caddy's certificate (in time, never, checked again at the terminal), the reverse
+proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run, a public URL with a port; the probe
+asks 127.0.0.1 and the server's own addresses but Docker's bridges, IPv6 in brackets, never the public DNS, and adds
+`--proxy-ca`'s CA), the official modules (what each manifest declares before the question, yes, no, `--yes`; each
+install named and counted, a failure collected while the next goes on, the deployer unreachable, a repo allowed already
+with other refs, a hub older than `hub admin module install`; `data/official-modules`: a re-run asks only about new
+modules, installs the pending ones without asking and never one that was installed or declined), the setup link's state
+and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, Ctrl-C at an edge prompt, and
+Ctrl-C outside the prompts (Caddy's first wait, cloudflared's registration, a module's install, the rest of the run): a
+real SIGINT to the process group, as a terminal sends it, and each ends with 1 and the command that finishes it. It
+needs bash (3.2 or later) and nothing else. `firewall_test.go` sources `deploy/firewall/fh-firewall.sh` the same way and
+checks the rules of `--dns-from` (DNS for its source alone, never twice, before that source's drops) and the check of
+its argument; it needs bash 4.3 or later and is skipped with macOS's bash 3.2.
+
+`cmd/hub/app`'s tests cover the hub's side of the installer: `module install` against a fake deployer that walks a job
+through its steps (the plan and what the manifest declares, the allowlist and fatal findings, `--if-missing`, a commit
+that runs already, a failed build with the end of its log, the timeout, a second install that waits for the job of
+the first, a job that succeeds while the hub never shows the module running, a first install that waits for its
+secrets, control characters in the manifest's name, a check's message, a step's detail and the build log),
+`cloudflare connect` and `disconnect` over a fake cloudflared and a fake Cloudflare API (the error words the installer
+reads, a connect left waiting for its authorization that the next one stops, one past its authorization that the next
+one waits for, a disconnect audited with what it deleted, also in part), and the status's tunnel row in each mode's
+words.
 
 The whole installer runs only on a disposable machine, never on a real server: see "The installer in a VM" below.
 
@@ -347,20 +383,43 @@ limactl shell --workdir / fh-vm -- sudo bash -c '
   git clone --quiet --bare /tmp/fh-vm/hub.bundle /root/hub.git
   echo "$(hostname -I | cut -d" " -f1) hub.example.test" >>/etc/hosts      # stands in for the A record
   cat /tmp/fh-vm/get.sh | bash -s -- --public-url https://hub.example.test --tls internal \
-    --repo file:///root/hub.git --ref <the branch> --no-modules --yes'
+    --repo file:///root/hub.git --ref <the branch> --yes'
 ```
 
 It installs Docker from Docker's repository, clones the branch from the bundle (the download and commit check of a
-real install, over `file://`), runs install.sh, builds and starts the stack (several minutes on 2 CPUs), checks
-`https://hub.example.test/healthz` through Caddy with Caddy's root certificate and prints the setup link and its QR
-code. Run the same command again: it must find the stack, keep `.env`, keys and data, and print "The hub has its
-superadmin already" only once a passkey exists (otherwise a new setup link). `limactl delete --force fh-vm` when done.
+real install, over `file://`), runs install.sh, builds and starts the stack (a few minutes on an arm64 VM, much longer
+on an emulated amd64 one), checks `https://hub.example.test/healthz` through Caddy with Caddy's root certificate,
+shows what each published official module declares, installs them one at a time (each must end "is installed and
+running", or "is built and started, and waits for its secrets" for one that declares secrets, and `hub admin status`
+lists each `running`; `data/official-modules` lists each `installed`) and prints the setup link and its QR code; the
+exit status is 0. Then:
+
+- **The same command again** must exit 0, find the stack, keep `.env`, keys and data, leave every container as it was
+  (compare `docker ps` before and after), offer and install no official module (each is in `data/official-modules`;
+  remove one in Admin first: it must not come back), and print "The hub has its superadmin already" only once a
+  passkey exists (otherwise a new setup link, and the next steps point at it only then).
+- **A failed module:** serve a list with a broken entry over https inside the VM (`openssl s_server -WWW` with a
+  self-signed certificate for a name in `/etc/hosts`; the system's CAs plus that certificate in `CURL_CA_BUNDLE` for
+  get.sh) and pass `--modules-url`, e.g. a list whose first line is `github.com/devXpro/family-hub@no-such-ref`. The run
+  must name that module with the deployer's words, install or keep the others, still print the setup link, end with
+  "Not every official module was installed" and the command to try again, and exit 1, the hub up.
+- **A reboot** (`systemctl reboot`): the hub must not restart (`docker inspect -f '{{.RestartCount}}' fh-hub` stays 0;
+  its log may say "waiting for Mongo"), and every module runs again.
+- **Ctrl-C** during the build, Caddy's wait or a module's install must end with 1 and the command that finishes the
+  install; the same command then goes on (a module's install that was under way finishes in the hub meanwhile).
+- **A rebuild with the firewall loaded:** Lima's resolver is systemd-resolved's stub with a private upstream
+  (192.168.5.2), the case that hung. With the deployer running, `docker compose build --no-cache hub deployer` (or an
+  upgrade per INSTALL.md to a newer commit) must finish; the deployer's log says "read the resolvers of Docker's
+  default bridge", and `sudo iptables -S FAMILY-HUB` opens port 53 to 192.168.5.2 for `172.17.0.0/16` and not for
+  the module pool. From v1.14.0 the upgrade takes the one-time step in INSTALL.md's "Upgrades".
+
+`limactl delete --force fh-vm` when done.
 
 What a VM cannot show: a certificate from Let's Encrypt (that needs a public DNS name and ports 80 and 443 reachable
-from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), the Cloudflare Tunnel
-flow (a Cloudflare account), and the published official-modules list. For the list, serve a file over https inside
-the VM (`openssl s_server -WWW` with a self-signed certificate, added to `CURL_CA_BUNDLE` for get.sh) and pass
-`--modules-url`.
+from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), and the Cloudflare Tunnel
+flow (a Cloudflare account: the expired link and its fresh one, a DNS record replaced, `cloudflare disconnect`).
+Proxy mode needs a proxy on the VM, e.g. nginx with a self-signed certificate: then the installer's check fails on the
+certificate (exit 1 with `--yes`) unless `CURL_CA_BUNDLE` holds it too.
 
 ## Module kit
 

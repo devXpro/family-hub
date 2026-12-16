@@ -265,7 +265,10 @@ Environment (names of files and directories, never secrets):
 | `HUB_DATA_DIR` | `/data`, when `storage.volume` is set |
 | `HUB_DB_URL_FILE` | `/run/secrets/HUB_DB_URL`, when `storage.database` is set: a connection URL with credentials |
 
-Extra `processes` run from the same image with the same profile, environment and mounts, without a port.
+Extra `processes` run from the same image with the same profile, environment and mounts, without a port. With
+`storage.database` the deployer starts them and the main container only once the database accepts connections (in
+the sandbox too), so a module may ask its database once at start; reconnecting after a restart of the database is
+still the module's job.
 
 ## Endpoints
 

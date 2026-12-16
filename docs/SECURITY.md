@@ -1353,11 +1353,16 @@ Integration tests read all of it from inside a running module (`/proc/self/statu
   their own numeric user, read-only root, `cap_drop: ALL`, `no-new-privileges`, 1 GB, 512 PIDs. The administrator's
   password goes only into the database; the module gets its own user (Mongo `hub` with `readWriteAnyDatabase` and
   `dbAdminAnyDatabase`, never users or cluster settings; Postgres role `hub`, `LOGIN CREATEDB`, no superuser).
+  The module starts only once its database accepts connections on the database network (the deployer joins it for
+  that wait and leaves again): a first start initializes the database on a server that listens on no network address,
+  which takes a minute or more on a slow CPU. After 3 minutes, or when the database stops first, the start fails and
+  says so. The sandbox's throwaway database is waited for the same way.
 - **The sandbox.** A new version runs before the swap on an internal network of its own (no egress), with a fresh
   tmpfs `/data`, a throwaway KEK and signer, a throwaway database and the stored values of its declared secrets,
   never the real KEK or database. Only the conformance report reaches the job log. Everything is removed afterwards.
 - **Supervision.** Crashed containers restart with a backoff of 1 s up to 5 minutes; stopped and busy modules are
-  left alone; stop gives each container 30 s, the database last.
+  left alone; stop gives each container 30 s, the database last. A crashed database restarts first: the module's
+  other containers restart only while it accepts connections.
 
 ### The firewall
 
@@ -1371,7 +1376,15 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
   169.254/16, 168.63.129.16 (Azure's host agent endpoint) and 100.64/10. Open stay: replies (`--ctdir REPLY`
   only, so a connection a module opened while the firewall was gone ends at once), traffic bridged inside one
   network, DNS to the resolvers Docker forwards to and to 168.63.129.16 (an Azure VM's resolver, which build steps on
-  the default bridge ask directly), and the public internet.
+  the default bridge ask directly), DNS from the default bridge alone to the resolvers its containers get (below), and
+  the public internet.
+- **The default bridge's resolvers**: where the host's resolver is systemd-resolved's stub (127.0.0.53), Docker gives
+  the default bridge the stub's upstream servers, often a private address (a cloud's VPC resolver, 169.254.169.254 on
+  Google Cloud, a router at home), while the deployer's own DNS goes through the stub. A one-shot container on the
+  default bridge (the deployer's image, user 65534, no capabilities, a read-only root, `cat /etc/resolv.conf`) reads
+  them when the firewall is applied first and then at most every 30 minutes, and port 53 to them opens for the default
+  bridge's subnets only. Module, sandbox and build networks keep exactly their rules. A probe that fails keeps what the
+  last one read and is logged once. Before this the firewall dropped that DNS, and a build of the stack's images hung.
 - **It stays applied**: the supervisor re-applies it every 60 s; the helper writes only what is not
   in place and reports `missing`, `changed` or `note`; a rule put in front of a jump is undone; if `iptables -F`
   removed Docker's FORWARD jump the helper hooks `FAMILY-HUB` into FORWARD itself until Docker's returns.
@@ -1435,7 +1448,8 @@ Open:
   touched by `iptables -F`. On a host with the legacy iptables backend a helper write could race with Docker's; a
   rule put in front of Docker's FORWARD jump is not seen; IPv6 neighbours with global addresses and ARP on the
   bridges are not filtered; the default bridge stays open inside itself (Docker's ICC).
-- DNS stays open to whichever resolvers Docker forwards to, even private ones.
+- DNS stays open to whichever resolvers Docker forwards to, even private ones, and from the default bridge to the ones
+  its containers get (systemd-resolved's upstream servers).
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).
@@ -1569,15 +1583,21 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 ### Admin commands
 
 All run over the admin socket (so whoever runs them is the operator). `rotate-identity` publishes before
-signing. `status` prints no secret. `admin.cloudflare.connect` is a system entry.
+signing. `status` prints no secret. `admin.cloudflare.connect` and `admin.cloudflare.disconnect` are system entries.
+`module install` is the superadmin's Admin → Install a module without the passkey (the socket is the operator's
+anyway): the same plan, the same allowlist and checks in the deployer, the same `module.deploy` audit entry with no
+person; it sends no secret (a module's secrets are set in the admin afterwards) and prints only the deployer's job, whose
+log has secret values redacted.
 
 ### Cloudflare Tunnel
 
-Only the cloudflared CLI, no API token. The account certificate (`cert.pem`) exists only in a temporary HOME under the
-hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in `data/tunnel` (0700,
-files 0600). cloudflared gets three environment variables, never the hub's; the host name must match a strict pattern
-and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The login link goes to the
-operator's terminal only. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
+Only the cloudflared CLI, no API token of the operator's. The account certificate (`cert.pem`) exists only in a
+temporary HOME under the hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in
+`data/tunnel` (0700, files 0600). cloudflared gets three environment variables, never the hub's; the host name must
+match a strict pattern and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The
+login link goes to the operator's terminal only. `cloudflare disconnect` reads the token inside a fresh certificate
+once and sends it only to Cloudflare's API, in an `Authorization` header, to delete the host's CNAME to the tunnel;
+it never prints or logs it, and deletes the certificate as connect does. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
 `/api/*`, `/oauth/*`, `/mcp/*` and `/.well-known/*`, with a `curl -I` check; the gateway's `no-store` is
 the first line, the rule the second. A manual dashboard step.
 
@@ -1618,10 +1638,16 @@ the first line, the rule the second. A manual dashboard step.
 - `get.sh` (the one-command installer) runs install.sh with its answers. It downloads over https only: Docker's apt
   key, accepted only with Docker's published fingerprint; the release tag, whose commit must equal the one
   `git ls-remote` names for it (and src/ must be at that commit before anything starts); the official-modules list,
-  whose lines must be exact allowlist entries with refs and whose names are cut to printable ASCII before they reach
-  the terminal. It never pipes a remote script, prints no secret (only the setup link, to the terminal) and sends no
-  telemetry. Adding the official list is the operator's choice ([Y/n], `--no-modules`): it trusts the list's
-  publisher with the allowlist.
+  whose lines must be exact allowlist entries with refs by the deployer's own rules (no ref git would read as an
+  option or a range) and whose names are cut to printable ASCII before they reach the terminal; each offered module's
+  `hub-module.yaml` alone (a shallow `git clone` with no prompt for credentials), whose declarations are shown with
+  control characters dropped. It never pipes a remote script, prints no secret (only the setup link, to the terminal)
+  and sends no telemetry; what the hub's commands print from a module's repo or build (a name, a check's message, the
+  build log) reaches the terminal without control characters. Installing the official modules is the operator's
+  choice ([Y/n] after their declarations, `--no-modules`; `--yes` means yes): it trusts the list's publisher with the
+  allowlist, and builds and starts the modules. `data/official-modules` keeps the answer, so a re-run never re-adds a
+  module someone removed. The proxy-mode check pins the host to this server's own addresses (`curl --resolve`), so
+  another server's answer through the public DNS cannot pass for the hub's.
 - Moving or backing up the folder copies every secret: the archive is made under `umask 077` (root's alone), every
   copy that leaves the host is encrypted, the move keeps it in `/root` on both servers and deletes it there, and
   `tar --numeric-owner` keeps the owners (INSTALL.md). The install clone goes into a new `mktemp -d` folder.

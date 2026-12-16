@@ -34,7 +34,7 @@ func newFx(lc fx.Lifecycle, cfg Config, key *SettingsKey, log *zap.Logger) (*Sto
 		return nil, err
 	}
 	lc.Append(fx.Hook{
-		OnStart: s.Init,
+		OnStart: func(ctx context.Context) error { return s.InitWhenReady(ctx, StartWait, startRetry) },
 		OnStop:  func(context.Context) error { return s.Close() },
 	})
 	return s, nil

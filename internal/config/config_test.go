@@ -183,6 +183,14 @@ func TestLoadOverrides(t *testing.T) {
 	assert.Equal(t, "/srv/hub/admin.sock", c.AdminSock().Path)
 	assert.Equal(t, zapcore.DebugLevel, c.Level())
 	assert.Equal(t, "other", c.Store.Database)
+	assert.Empty(t, c.Edge, "unknown outside the stack")
+
+	// The stack's compose files name the edge.
+	for _, edge := range []string{EdgeTunnel, EdgeProxy, EdgeCaddy} {
+		c, err := Load(with("FH_EDGE", edge))
+		require.NoError(t, err, edge)
+		assert.Equal(t, edge, c.Edge)
+	}
 }
 
 // TestSiteIsValid pins that every site Load accepts passes the gatekeeper's core.Site.Validate, which its
@@ -221,6 +229,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"tunnel dir", with("FH_TUNNEL_DIR", "tunnel"), "FH_TUNNEL_DIR"},
 		{"tunnel service", with("FH_TUNNEL_SERVICE", "https://fh-hub:8080"), "FH_TUNNEL_SERVICE"},
 		{"client ip", with("FH_CLIENT_IP", "cf"), "FH_CLIENT_IP"},
+		{"edge", with("FH_EDGE", "nginx"), "FH_EDGE"},
 		{"log level", with("FH_LOG_LEVEL", "loud"), "FH_LOG_LEVEL"},
 		{"mongo timeout", with("FH_MONGO_OP_TIMEOUT", "soon"), "OpTimeout"},
 	}

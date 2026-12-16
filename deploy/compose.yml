@@ -65,6 +65,7 @@ services:
       FH_APP_BUNDLES: ${FH_APP_BUNDLES:-}
       FH_TUNNEL_DIR: /etc/cloudflared
       FH_TUNNEL_SERVICE: http://fh-hub:8080
+      FH_EDGE: tunnel # what serves the hub, for the words of `hub admin status`: proxy and Caddy mode override it
     volumes:
       - ../../data/hub:/data
       - ../../data/tunnel:/etc/cloudflared

@@ -46,7 +46,7 @@ curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash
 ```
 
 The address serves [deploy/get.sh](deploy/get.sh) of the latest release. The front door is Caddy with Let's Encrypt (the default),
-Cloudflare Tunnel, or your own reverse proxy, and optionally the official modules on the allowlist.
+Cloudflare Tunnel, or your own reverse proxy, and the official modules you accept are allowed, built and started.
 [docs/INSTALL.md](docs/INSTALL.md) explains what it does and covers the manual install, the first passkey, the
 repository allowlist, Cloudflare rules, proxy and Caddy mode, upgrades, moving to another server and backups.
 

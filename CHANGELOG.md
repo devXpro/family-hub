@@ -4,6 +4,119 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-16
+
+The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
+v0.10.1.
+
+### Added
+
+- **`hub admin module install [--if-missing] [--timeout <d>] <repo>@<ref>`**: what Admin → Install a module does,
+  from the server: the deployer's plan (the allowlist and fatal findings refuse it, with the `deployer allow add`
+  command for the first), the deploy of the planned commit (audited as `module.deploy`, a system entry), each step
+  of the job as it ends, a line a minute while one runs, the end of the build log on a failure, and a wait until the
+  module runs (30 minutes by default; the job goes on after it, and the command run again waits for the same job). A
+  commit that runs already is not deployed again; `--if-missing` leaves a repo that has a module as it is. It prints
+  what the manifest declares (egress, notifications, secrets) before it builds; it ends well only once the hub shows
+  the module running (else it names the state the hub shows, exit 1), and a first install of a module that declares
+  secrets ends "is built and started, and waits for its secrets". Text from the module's repo or build (its name, a
+  check's message, the build log) is printed without control characters.
+- **`hub admin cloudflare disconnect`**: deletes the hub's tunnel, its CNAME and the files in `data/tunnel` after a
+  fresh authorization link (gatekeeper `Connector.Disconnect`). Until now a tunnel could only be removed in the
+  dashboard, since the hub deletes its account certificate after connecting.
+- **`FH_EDGE`** (`tunnel`, `proxy` or `caddy`, set by the compose files of each mode): `hub admin status` words the
+  tunnel's row for the stack's mode.
+- Installer: **`--overwrite-dns`** (tunnel mode), **`--proxy-ca <file>`** (proxy mode: the CA of a proxy certificate
+  that browsers do not trust by themselves, e.g. Cloudflare's Origin CA, which the proxy check then trusts too), and a
+  check of the CPU: on amd64 one without AVX, which MongoDB 8 needs, stops the install before anything is installed.
+- Installer: **`data/official-modules`** records each official module the installer asked about and what became of it
+  (installed, pending, declined). A re-run offers only the modules it never asked about, installs again without asking
+  those accepted that did not install, and leaves the others alone: a module someone removed in Admin is not added
+  back.
+
+### Changed
+
+- **Installer: the official modules are installed**, not only allowed. Before asking, it shows each one's repository
+  and what its manifest declares (egress, notifications, secrets; read with a shallow clone of `hub-module.yaml`
+  alone), then asks "Install these modules (add them to the allowlist, build and start them)?". `--yes` answers yes
+  (pass `--no-modules` to install the hub alone). Each accepted module is installed with `hub admin module install
+  --if-missing`, one at a time, with its progress shown and a wait until it runs. A module that fails is named with its
+  error, the hub stays up, the setup link is still printed, and the run exits with 1 and says how to try again.
+- **Installer, tunnel mode:** a Cloudflare authorization link that expires unused is no longer a success. At the
+  terminal the installer offers a fresh one ("Press Enter for a new link, Ctrl-C to stop") and asks before the tunnel
+  replaces a DNS record of the host. With `--yes`, on Ctrl-C, or after any other failure, it prints no setup link and
+  no "installed", says that the hub is not reachable from outside, gives the command that finishes the install (the
+  same one-liner) and exits with 1. After connecting it waits a minute for cloudflared to register with Cloudflare,
+  then asks for `https://<host>/healthz` through Cloudflare (with Cloudflare's DNS over HTTPS when this server's
+  resolver does not know the new name yet; a challenge of the zone's bot protection proves nothing either way), and
+  ends the same way when either fails. Every re-run checks the tunnel
+  the same way: whether it is set up is read from `data/tunnel` (its record, credentials and config), not from the
+  hub's status, and a hub that does not answer through it restarts cloudflared and checks again.
+- **Installer, proxy mode:** it prints what the reverse proxy must do (the hub's port, `X-Forwarded-For` and
+  `X-Forwarded-Proto`, `/mcp/` unbuffered, 1-hour timeouts, 2 MB bodies) with a complete nginx server block and a
+  Caddyfile for the host (and the port of the public URL, when it has one), checks `https://<host>/healthz` through
+  the proxy on the server and says exactly what to fix (nothing on the port, a certificate not valid for the host, a
+  502, a missing server block); at the terminal, "press Enter to check again", with `--yes` the same end as an
+  unreachable tunnel. The check asks 127.0.0.1, then each of the server's own addresses (not Docker's bridges), never
+  the public DNS (which may point at another server). docs/INSTALL.md's nginx example is a complete `server` block.
+- **Installer, Caddy mode:** no certificate after two minutes is no longer a warning followed by a setup link that
+  cannot open: the run ends like an unreachable tunnel (exit 1, the command that finishes it), or, at the terminal,
+  "press Enter to check again".
+- Installer: the end of the input (Ctrl-D) at a "press Enter" prompt stops the wait, as Ctrl-C does. Ctrl-C anywhere
+  after the questions (Caddy's first two minutes, cloudflared's registration, the modules' installs, the build) ends
+  the run with 1 and the command that finishes it, instead of 130 and nothing.
+- `hub admin module install`: a module that is there but in the state `failed` is an error (installing it again would
+  not start it), so the installer's run names it and exits with 1.
+- **Installer, re-runs:** the next steps no longer point at a setup link that was not printed, and tunnel mode no
+  longer warns about the DNS record of the stack's own tunnel.
+- The hub waits up to three minutes for Mongo at start (after a reboot Docker starts every container at once), instead
+  of exiting once and being restarted.
+- `hub admin cloudflare connect` and `disconnect` stop an earlier one that still waits for its authorization (a Ctrl-C
+  leaves it running in the hub, under `docker compose exec`), instead of failing with "another connect is running".
+  One past its authorization, creating or deleting the tunnel, is left to finish and waited for (gatekeeper
+  `Connector.StopLogin`), so no tunnel is left without its credentials or record. Only a link that was shown and expired
+  is "the Cloudflare authorization did not complete"; a login that fails before it prints the link says what failed.
+- `hub admin cloudflare disconnect` deletes nothing when the operator authorizes a zone that does not hold the host
+  (it says to run it again and pick the host's zone), and its audit entry lists what was deleted, also when only part
+  of it was (`deleted`, `result: partial`).
+- iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
+  Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
+  shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
+  <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
+
+### Fixed
+
+- The authorization link's text said cloudflared waits "about four" minutes; it waits about ten (nine measured). It now
+  says "several minutes", and the error of an expired link says to run the command again for a fresh one.
+- `hub admin status` said "(none needed in proxy mode)" in Caddy mode.
+- Installer: a re-run over a stack whose hub predates `hub admin module install` (v1.15.0 or older: the installer
+  keeps `src/`) failed every module, and every run exited with 1. It now adds them to the allowlist only and says to
+  upgrade, or to install them in Admin; they are installed by the first run after the upgrade.
+- Installer: a module whose repository the allowlist holds with other refs ("already allowed as ...") failed; it now
+  goes on to the install, whose plan holds the ref to the allowlist's.
+- Installer: the official-modules list's entries follow the deployer's rules: a ref that starts with `-` or holds
+  `..`, `//` or a trailing `/`, `.` or `.lock`, and an owner, repo or host that starts with a dash or a dot, are
+  refused. The hub's error text is printed without control characters.
+- **Upgrades hung on hosts whose resolver is systemd-resolved with a private upstream** (AWS, Google Cloud, a VM, a
+  server at home that asks its router): the deployer's firewall dropped DNS from Docker's default bridge, where the
+  stack's images build, to the resolvers Docker gives it there, so `docker compose up -d --build` hung at `go mod
+  download`. The deployer now reads those resolvers with a one-shot container on the default bridge (when it applies
+  the firewall first, then every 30 minutes) and opens port 53 to them for the default bridge alone (`fh-firewall
+  apply --dns-from CIDR=IP`); module, sandbox and build networks keep their rules.
+- **Modules with a managed database failed the deployer's sandbox test on slow machines** (an emulated CPU, a small
+  shared VPS, a Raspberry Pi): the deployer started the database and the module at once, and a module that asks its
+  database once at start (with a 10-second timeout, as the official ones do) exited while Mongo still initialized
+  its users (37 s measured). The deployer now starts the database first and starts the module only once the database
+  accepts connections on its network (at most 3 minutes, then the start fails and says so; a database that stops
+  first is named with its exit code): in the sandbox, at a start, an update and its rollback, and after a reboot. The
+  supervisor restarts a crashed database first, and the module's other containers only while it accepts connections.
+
+### Upgrade notes
+
+- **From v1.15.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
+  --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would stall or fail the
+  build on the hosts above. The modules stop meanwhile, and the new deployer starts them again.
+
 ## [1.15.0] - 2026-12-16
 
 The visual polish of module tabs, rows, pages and forms, on the web and in the iPhone app 1.0.1. Additive for
