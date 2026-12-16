@@ -21,6 +21,9 @@ struct SnapshotKeysTests {
         "scheme", "secrets", "sections", "self_delete", "serviceDetails", "session_scheme", "sessions", "setup_errors",
         "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pages", "tab_pins", "tabs", "text",
         "title", "tone", "version", "visibility", "watch_alerts", "you",
+        // The demo's: a deployed module's release tag, and the polished rows (a person's colour and initial, a lead's
+        // symbol or monogram and its colour key, a section's preview, a row's tap).
+        "color", "initial", "lead", "lead.key", "monogram", "preview", "symbol", "tag", "tap",
     ]
 
     /// Keys that must never be on disk.
@@ -33,6 +36,7 @@ struct SnapshotKeysTests {
     /// The scenarios whose union fills every optional the fakes know.
     static let scenarios: [FakeHub.Scenario] = [
         .default, .member, .pendingRecovery, .personal, .personalMember, .trouble, .recoveryLive, .notSetUp,
+        .demo,
     ]
 
     private static let clock = Date(timeIntervalSince1970: 1_796_000_000)
@@ -66,21 +70,23 @@ struct SnapshotKeysTests {
         return s
     }
 
-    /// The keys of an encoded value; the keys of maps (module ids, language tags, error codes) are data, not keys.
-    static func keys(_ value: Any, mapDepth: Int = 0, into set: inout Set<String>) {
+    /// The keys of an encoded value; the keys of maps (module ids, language tags, error codes) are data, not keys. A
+    /// row's or a page's `lead.key` is the colour key of a monogram, not a secret: it is listed as the path `lead.key`,
+    /// so the banned `key` stays banned everywhere else.
+    static func keys(_ value: Any, mapDepth: Int = 0, parent: String? = nil, into set: inout Set<String>) {
         if let object = value as? [String: Any] {
             for (key, child) in object {
                 if mapDepth > 0 {
                     keys(child, mapDepth: mapDepth - 1, into: &set)
                     continue
                 }
-                set.insert(key)
+                set.insert(parent == "lead" && key == "key" ? "lead.key" : key)
                 let maps = ["tabs": 2, "setup_errors": 2, "people_colors": 1, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1]
                 let depth = maps[key] ?? (key == "title" && child is [String: Any] ? 1 : 0)
-                keys(child, mapDepth: depth, into: &set)
+                keys(child, mapDepth: depth, parent: key, into: &set)
             }
         } else if let array = value as? [Any] {
-            for child in array { keys(child, mapDepth: mapDepth, into: &set) }
+            for child in array { keys(child, mapDepth: mapDepth, parent: parent, into: &set) }
         }
     }
 
