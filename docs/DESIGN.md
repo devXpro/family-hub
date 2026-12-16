@@ -467,7 +467,9 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
   the manifest's form merged with the module's state, every text per language as in the manifest:
   `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","seal"?,"autocomplete"?,
-  "options"?,"value"?,"help"?}],"key":{…}?,"notice"?,"device":{"agree":[…]}?}`. `help` is the manifest's help line per
+  "options"?,"value"?,"help"?}],"key":{…}?,"notice"?,"device":{"agree":[…]}?,"bundle":{"form","value"}?}`. `bundle` (the app's session only) is a stored bundle the
+  module offers for the sealed prefill (CONTRACT.md "Sealed prefill"), passed when its shape is right, else dropped.
+  `help` is the manifest's help line per
   language; a people field's `options` carry the hub's `color` (CONTRACT.md "People on a row"). `value` is the module's prefill of a `text` or
   `datetime` field; `seal` is the manifest's, when set; `key` is there while the form has a field sealed to the
   module. `device` comes only to the app's session and only for a form with a field sealed to the device: `agree` is
@@ -580,11 +582,16 @@ dark values.
   `scan: qr` opens on the camera (code entry: grouped 4×4, A–Z and 2–7, submits at 16 characters); camera denied or
   VoiceOver on, it opens on code entry.
 - **A confirmation in place.** When the answer of a form or an action carries `confirm` (the hub's id of an open
-  confirmation, CONTRACT.md "A confirmation in place"), the iPhone app opens it at once, in the form's own sheet or
-  over the tab, and shows no toast; it starts Face ID by itself only for its own sheet's submit when the trust check
-  matches and there is no warning, the scene is active and VoiceOver is off. Without `confirm` the sheet waits up to
-  10 s for the module's next confirmation (a foreground push or the pending list), else closes with the toast. The web
-  ignores `confirm` unless the confirmation is one it can decide.
+  confirmation, passed to the app's session only, CONTRACT.md "A confirmation in place"), the iPhone app opens it at
+  once under R1–R9 and shows no toast: in the form's own sheet only a pairing that matches the code this sheet sent
+  (compact: the hub's label of the module, the app's sentence with the receiver's name, what pairing grants), anything
+  else as the standard sheet after closing the form. Face ID starts by itself only under R8. Without `confirm` the
+  sheet waits up to 10 s only for an item that passes R1, R4 and R5, else closes with the toast. The web never gets
+  `confirm`.
+- **The sealed prefill.** A form read that carries `bundle` (the app's session only, CONTRACT.md "Sealed prefill")
+  opens, after one Face ID, with its device-sealed fields filled, under "Opened with Face ID. Stored only on this
+  iPhone."; masking, the background rule and the fallbacks (an "unchanged" placeholder and one reason line) are the
+  contract's.
 
 #### Tab pins
 

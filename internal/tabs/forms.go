@@ -108,7 +108,8 @@ type formBody struct {
 
 // getForm is GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>: the form for
 // the viewer, opened by that action (section and row empty for an action of the document). It shares the tab's read
-// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device; 422
+// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device, and the
+// module's offered "bundle" for the app's session when prefillBundle takes it (never a browser's); 422
 // form_refused when the module will not open it now.
 func (h *Handler) getForm(c *gin.Context) {
 	m, man, ok := h.tabModule(c)

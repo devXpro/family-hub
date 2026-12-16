@@ -667,6 +667,10 @@ The formats, the checks and Go helpers for every side are in package
 [`confirm`](../pkg/contract/confirm/confirm.go); [`docs/snippets/confirm-vector.json`](snippets/confirm-vector.json)
 has vectors that the package writes and checks (`TestVector`), for other languages and the iPhone app.
 
+A tab action or a form submission may also name the confirmation it just wrote, and the iPhone app then opens it
+right away instead of waiting for the push: the phone's rules for that, R1–R9 with the conditions under which Face ID
+starts by itself, are in [a confirmation in place](#a-confirmation-in-place).
+
 ### The item
 
 `kind: confirm` (`contract.NotifyConfirm`), with the rules of every item (`id`, `acc`, `person`, `created_at`) and:
@@ -876,14 +880,102 @@ a device (`contract.Validate` refuses it, `setup.seal`).
   hub and not a module, can make it re-seal or show values they chose (for example a login to an account of theirs).
 - **A bundle is bound** to the hub, the module, the account, the person, the form and the device key, by the HPKE info
   and by the signature: values of two submissions, two forms, two people or two modules cannot be mixed, and the phone
-  opens it only for a confirmation of that module, account and person, after Face ID. What it does not bind is which
-  record of that form a module stores it under: two authentic bundles of the same person and form can be swapped by
-  whoever stores them, so put what tells them apart into `expect`.
+  opens it only for that module, account and person, after Face ID: for a confirmation, or to prefill a form of that
+  module that the person opened ([sealed prefill](#sealed-prefill)). What it does not bind is which record of that
+  form a module stores it under, nor how fresh it is: two authentic bundles of the same person and form can be swapped
+  by whoever stores them, so put what tells them apart into `expect` (a confirmation) and into the bound text (a
+  prefill, which the phone compares in full).
 
 A bundle lives as long as the phone's key: a new phone, an erased one, the device removed on the hub, or Face ID
 enrolled again (the keys need the current set of enrolled faces) make it unopenable for good, and a confirmation that
 names it ends `no_devices`/`key_gone`; ask the person to fill the form again. A person with two iPhones has each bundle
 on the phone that sealed it.
+
+### Sealed prefill
+
+A module may offer, with the state of a form (`GET /hub/v1/forms/{form}`), the bundle it stores for the row being
+edited, so that the person's iPhone opens it after one Face ID and shows the form with its fields sealed to the device
+already filled: `contract.FormState.bundle`, `{"form": "<the form the bundle was sealed for>", "value": "<the bundle
+string, byte for byte>"}`. No plaintext leaves the phone, and no new key, format or label is involved.
+
+**What you promise by offering it.**
+- The opened form has a field with `seal: device` and **no** `pins` field.
+- The bundle is the one you store for the row the opener (`section`, `row`) names, and `form` is the form it was
+  sealed for (e.g. an `add` form's bundle offered in an `edit` form).
+- Your `values` for **every** `type: text` field of the opened form are **exactly** the text bound in that bundle (an
+  absent or `""` value means "not bound"). Other field types are prefilled as before and are not part of the check.
+- **Keep-when-empty:** a submission of that form without a `bundle` keeps the stored one. A submission with a bundle
+  replaces it whole: you cannot merge into a bundle you cannot open.
+- Offer none when two of your rows could carry bundles with the same bound text (the phone could not tell them apart),
+  and none for a row whose text was changed since its bundle was sealed (the phone would refuse it after a wasted Face
+  ID).
+
+**The hub** checks its shape only (`confirm.PrefillProblem`): the opened form takes a prefill, `form` is a form of your
+manifest with a field sealed to the device, `value` is a bundle string (`confirm.ValidBundle`) with room for the text
+your state prefills (`confirm.BundleHolds`). It passes it to the **app's session only**, next to `device`, as
+`"bundle": {…}`; a browser's session never gets it. A bundle that breaks a rule is dropped, and the hub logs the rule
+once per module and form, never the bundle. `hubctl module check` fails a module whose state offers such a bundle. The
+hub never stores, logs, audits or echoes a bundle.
+
+**The phone** (normative for any client; `confirm.Prefill` is the Go reference, and
+[`docs/snippets/prefill-vector.json`](snippets/prefill-vector.json) its vectors) takes every input of the binding
+from its own state: the hub of its session, the module whose form it called, the account and person of its session,
+its own keys. Only `bundle.form` and `bundle.value` come from the answer.
+
+- **Before Face ID** (no plaintext needed):
+  - **A1.** Only the first read of a form sheet the person opened by a tap; never a re-read (after a refusal, a
+    `key_expired`, a set-up step).
+  - **A2.** The form is drawable and not weakened, has a `seal: device` field and no `pins` field. Otherwise the bundle
+    is ignored and the form is drawn as before (`none`).
+  - **A3.** `bundle.form` is a form id and `bundle.value` parses as a bundle, its 64-byte signature included
+    (else `fail`).
+  - **A4.** The key id is this phone's agree key. Another of the person's iPhones (an id in `device.agree`) is
+    `other`; any other id is `gone`. Neither asks for Face ID.
+  - **A5.** The signature verifies with this phone's **own** bundle key over the full binding (hub, module, account,
+    person, `bundle.form`, key id, ciphertext): a bundle forged from the public agree key, or made for anything else,
+    including a lying `bundle.form`, is `fail`.
+- **Face ID**, once, with the app's own reason that names the hub's label of the module, never module text. It
+  unlocks the agree key only, for exactly one opening (no signing key, nothing kept for later), and the context is
+  invalidated after. A cancel is a fallback; a key that is gone is `gone`, and a form opening never deletes the device
+  keys (that is left to a confirmation or to Settings).
+- **After Face ID:**
+  - **C1.** It opens with the same binding (else `fail`).
+  - **C2.** Every sealed value is for a `seal: device` field of the opened form; a secret never lands in a field sealed
+    elsewhere or sent in the clear (else `fail`).
+  - **C3.** Every bound key is a `type: text` field of the opened form (else `mismatch`).
+  - **C4.** For every `type: text` field of the opened form, the state's value equals the bound text **as bytes**
+    (absent = `""`), never as canonically equivalent text (else `mismatch`).
+  - **C5.** It fills the device-sealed fields and enters the prefilled mode; on save it seals a **fresh** bundle from
+    the fields as they are, exactly as for an add. Every text shown next to an opened secret is then exactly the text
+    that secret was sealed with, and a secret is only re-sealed next to text the person saw.
+- **Fallbacks** are visible: the device-sealed fields are empty with an "unchanged" placeholder and one reason line
+  (another iPhone, a key that is gone, a mismatch, a failure, a cancel). Leaving them all empty sends no bundle (keep).
+  As soon as one of them has a value, all of them are required, because the new bundle replaces the old one whole.
+- **In the prefilled mode** the opened form's schema is frozen (keys, types, `seal`, `autocomplete`, `pins`, the set of
+  text fields): a re-read that differs wipes the opened values and falls back. Opened values are put back only after
+  your refusal (422 `form_refused` that is not `key_expired`) with no re-read, never after a 400 or `device_required`.
+  The submit is disabled while every device-sealed field is empty (an emptied sheet must not silently keep the old
+  values; delete the row instead).
+
+**Masking: the phone decides, never the form.** Whether an opened value is drawn in the clear is the phone's call: it
+keeps, per hub, module and field key, a record of every field it ever drew masked, which only grows. An opened value
+is drawn in the clear only when the current form draws it in the clear **and** no read on this phone ever drew that key
+masked; with no record it is masked. A masked field shows no value to accessibility, offers no writing tools, and hides
+again whenever the sealed card is covered. So a form that a lying hub or module serves with a password field turned
+into a plain one cannot unmask a stored password.
+
+**Lifetime: the background rule.** The opened values live in the sheet only, best effort (the platform's strings and
+an input's undo history cannot be wiped exactly; a wipe re-creates the field). The sealed card is covered when the app
+goes inactive and while the screen is captured. On a return within 60 s from the background, the cover stays until a
+biometrics-only check passes (never the passcode); a cancel or failure wipes the opened values and leaves the card
+locked with an "open with Face ID" row (using only the first read's bundle, never by itself). They are wiped at once
+when the device locks, after 60 s in the background in any case, and before any dismissal of the sheet. Text edits
+survive, and the submit waits while the card is locked. When a text field with `autocomplete: url` differs from its
+opened value, a line under it says the stored login and password will be used on that site.
+
+**Compatibility.** Apps that predate it ignore `bundle` and show the form as before (keep-when-empty makes that safe);
+hubs that predate it drop it. What it cannot detect: a rollback to an older authentic bundle of the same row, and a
+swap of two rows whose bound text is equal.
 
 ### Receivers and the envelope
 
@@ -1126,12 +1218,31 @@ predate taps keep the action in the row's menu.
 
 A tab action, or a [form](#forms) submission, that has just written a [confirmation](#confirmations) to the outbox for
 the same `acc` and `sub` may name it in its answer: `confirm` is that outbox item's `id` (`^[A-Za-z0-9._:-]{1,128}$`,
-`contract.TabRuleID` otherwise). The hub waits up to 3 s for its outbox loop to take the item and choose its devices,
-then passes the **hub's id** of the confirmation (`ntf_…`, the id of `GET /api/me/confirms/{id}` and of its push) in
-its own answer to the apps, `{document?, toast?, confirm?}`; when it does not hold that confirmation open for your
-module and that person by then, it drops `confirm`. The iPhone app then opens the confirmation at once, in the form's
-own sheet or over the tab, instead of showing the toast; the web ignores it unless it is one the web can decide. Keep
-the `toast` for the apps that predate it.
+`contract.TabRuleID` otherwise). For a request from the **app's session** only, the hub waits up to 3 s for its outbox
+loop to take the item and choose its devices, then passes the **hub's id** of the confirmation (`ntf_…`, the id of
+`GET /api/me/confirms/{id}` and of its push) in its own answer, `{document?, toast?, confirm?}`. It passes it only for
+an open confirmation of your module and that person that it took **after the request started** (an answer cannot name
+one that was already waiting, such as an assistant's request); otherwise it drops `confirm`. A browser's session never
+gets one and waits for nothing. The iPhone app then opens the confirmation at once, under the rules below, instead of
+showing the toast. Keep the `toast` for the apps that predate it.
+
+The hub's check is defence in depth: a hub that lies can name anything. So the phone checks every confirmation an
+answer opens (normative for any client):
+
+| # | Rule |
+|---|---|
+| R1 | **Module.** Open it only when the confirmation's `module` is the module whose tab or form answered. |
+| R2 | **Who.** Its item's `acc` and `person` are the session's own. |
+| R3 | **Device.** It is open, and this device holds its capability (`cap`). |
+| R4 | **Fresh.** Its id is not among the module's pending confirmations read before the tap or submit, and its `created_at` is at least the tap minus 60 s (`contract.ConfirmClockSkew`). |
+| R5 | **Inside a form's sheet** only a `trust` item with no `bundle`, on a form that has a `pins: receiver` field, whose key's code equals the code **this** sheet sent. Anything else: close the form's sheet first (wiping its sealed values), then show the standard confirmation sheet (never a compact look), or leave it to the banner. |
+| R6 | **The wait.** An answer without `confirm` may make the sheet wait (up to 10 s) only for an item that passes R1, R4 and R5. It never takes, or hides the banner of, any other confirmation. |
+| R7 | **Over the tab**, after a row's or the document's action: R1–R4, in the standard sheet with its code, never while another sheet is deciding. |
+| R8 | **Face ID by itself** only when all hold: the item is `trust` with no `bundle`; the trust key's code equals the code this sheet sent; that code came from this sheet's camera; at most 10 s since the scan; the app stayed active since; the receiver is new, or pinned with the same key; no trust warning; VoiceOver and Switch Control are off; it has not run in this sheet before, and never after a cancel. Before it starts, the sheet shows the hub's label of the module, the app's own sentence with the receiver's name and what pairing grants. |
+| R9 | **Banners.** Only the id shown in place, or in the sheet, has its banner suppressed. |
+
+For a first pairing under R8 there is no tap left after the scan: the scan, the shown name and Face ID are the
+person's consent.
 
 **Document actions.** `actions` of the document itself, at most 2 (`contract.TabMaxDocActions`), are the buttons of
 the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions, and may carry `icon`, one of the names of `contract.TabIcons`
@@ -1295,7 +1406,7 @@ is not an MCP tool: adding, changing or removing one revokes no connection.
 |---|---|---|---|---|---|---|
 | `text` | a text input | the text | yes | any hint but a password | yes | yes |
 | `secret` | a password input | the text | no | any hint | yes | yes |
-| `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no | any hint | yes | yes |
+| `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no; with `seal: device`, only through a stored bundle ([sealed prefill](#sealed-prefill)) | any hint | yes | yes |
 | `datetime` | a date-time picker in the person's time zone | RFC 3339 with the UTC offset | yes | none | **no** | yes |
 | `textarea` | a multi-line field | the text, line breaks kept | yes | any hint but a password | **no** | yes |
 | `emoji` | a tile; a tap opens the emoji keyboard | one emoji | yes | none | **no** | yes |
@@ -1375,7 +1486,11 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
     field with `pins`** ([scan and pins](#scan-and-pins)): the hub drops the value and logs it, and the conformance
     suite fails the module;
   - `options`: optional options per opening for `choice` and `people` fields, see the [new types](#new-field-types);
-  - `notice`: an optional plain text above the fields, at most 300 characters.
+  - `notice`: an optional plain text above the fields, at most 300 characters;
+  - `bundle`: optionally, for a form with fields sealed to the device, the bundle you store for the row, `{"form",
+    "value"}`, which the person's own iPhone opens to prefill those fields ([sealed prefill](#sealed-prefill)). A bundle
+    is no secret sent back: it is ciphertext only the phone that sealed it can open, and the hub passes it to that
+    person's app session only.
 
   Or refuse to open the form now (the row is gone, the person may not do it) with a refusal, below: the apps show its
   message and do not open the form. The hub checks the answer with `contract.ParseFormState`.
@@ -1537,7 +1652,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
-| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
+| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 
