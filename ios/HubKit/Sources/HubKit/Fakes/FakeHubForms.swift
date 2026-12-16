@@ -161,7 +161,7 @@ extension FakeHub {
         // to it, is not in it.
         if db.scenario.usesDemoData, !conditions.confirm,
            form.sealsToDevice || form.fields.contains(where: { $0.pins != nil }) {
-            throw refused(catalog.words.unavailable)
+            throw refused(catalog.words.unavailable, code: HubError.demoRefusalCode)
         }
         let sections = tabSections(v, moduleID)
         // The module's state: the key while the form has a field sealed to it, the prefill of the row being edited.

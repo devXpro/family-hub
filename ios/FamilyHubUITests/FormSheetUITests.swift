@@ -119,6 +119,7 @@ final class FormSheetUITests: XCTestCase {
         // Before Face ID: the hub's label of the module, the app's question with the receiver's name, the module's
         // own title, and what the receiver will get (SR1 C-M2).
         XCTAssertTrue(element(app, "confirm.module").exists)
+        XCTAssertFalse(element(app, "confirm.module").label.contains("·"), "the module's name alone, no « · id»")
         XCTAssertTrue(element(app, "confirm.question").exists)
         XCTAssertTrue(element(app, "confirm.pair.receives").exists)
         XCTAssertTrue(app.staticTexts["Pair \(FakeHub.pairingName)?"].exists)

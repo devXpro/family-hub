@@ -1538,85 +1538,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لم تُحفظ هذه البيانات على هذا الـ iPhone"
+            "value" : "لم تُحفظ هذه البيانات على هذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Daten wurden nicht auf diesem iPhone gespeichert"
+            "value" : "Diese Daten wurden nicht auf diesem iPhone gespeichert"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This data wasn't saved on this iPhone"
+            "value" : "This data wasn't saved on this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estos datos no se guardaron en este iPhone"
+            "value" : "Estos datos no se guardaron en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces données n'ont pas été enregistrées sur cet iPhone"
+            "value" : "Ces données n'ont pas été enregistrées sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questi dati non sono stati salvati su questo iPhone"
+            "value" : "Questi dati non sono stati salvati su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze gegevens zijn niet op deze iPhone opgeslagen"
+            "value" : "Deze gegevens zijn niet op deze iPhone opgeslagen"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te dane nie zostały zapisane na tym iPhonie"
+            "value" : "Te dane nie zostały zapisane na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estes dados não foram salvos neste iPhone"
+            "value" : "Estes dados não foram salvos neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эти данные сохранены не на этом iPhone"
+            "value" : "Эти данные сохранены не на этом iPhone"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu veriler bu iPhone'da kaydedilmedi"
+            "value" : "Bu veriler bu iPhone'da kaydedilmedi"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ці дані збережено не на цьому iPhone"
+            "value" : "Ці дані збережено не на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些数据不是在这部 iPhone 上保存的"
+            "value" : "这些数据不是在这部 iPhone 上保存的"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些資料不是在這部 iPhone 上儲存的"
+            "value" : "這些資料不是在這部 iPhone 上儲存的"
           }
         }
       }
@@ -1808,61 +1808,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تم إقران «%@» مع هذا الـ iPhone."
+            "value" : "تم إقران «%@» مع هذا الـ iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ ist jetzt mit diesem iPhone gekoppelt."
+            "value" : "„%@“ ist jetzt mit diesem iPhone gekoppelt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ is paired with this iPhone."
+            "value" : "%@ is paired with this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» está enlazado con este iPhone."
+            "value" : "«%@» está enlazado con este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« %@ » est jumelé avec cet iPhone."
+            "value" : "« %@ » est jumelé avec cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» è abbinato a questo iPhone."
+            "value" : "«%@» è abbinato a questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@” is gekoppeld aan deze iPhone."
+            "value" : "„%@” is gekoppeld aan deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@” jest teraz sparowany z tym iPhone’em."
+            "value" : "„%@” jest teraz sparowany z tym iPhone’em."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” está pareado com este iPhone."
+            "value" : "“%@” está pareado com este iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» теперь в паре с этим iPhone."
+            "value" : "«%@» теперь в паре с этим iPhone."
           }
         },
         "tr" : {
@@ -1874,19 +1874,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» тепер у парі з цим iPhone."
+            "value" : "«%@» тепер у парі з цим iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”已与此 iPhone 配对。"
+            "value" : "“%@”已与此 iPhone 配对。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」已與此 iPhone 配對。"
+            "value" : "「%@」已與此 iPhone 配對。"
           }
         }
       }
@@ -2348,61 +2348,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تفعيل التأكيدات على هذا الـ iPhone"
+            "value" : "تفعيل التأكيدات على هذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bestätigungen auf diesem iPhone aktivieren"
+            "value" : "Bestätigungen auf diesem iPhone aktivieren"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on confirmations on this iPhone"
+            "value" : "Turn on confirmations on this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activar confirmaciones en este iPhone"
+            "value" : "Activar confirmaciones en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activer les confirmations sur cet iPhone"
+            "value" : "Activer les confirmations sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attiva le conferme su questo iPhone"
+            "value" : "Attiva le conferme su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bevestigingen aanzetten op deze iPhone"
+            "value" : "Bevestigingen aanzetten op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Włącz potwierdzenia na tym iPhonie"
+            "value" : "Włącz potwierdzenia na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ativar confirmações neste iPhone"
+            "value" : "Ativar confirmações neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включить подтверждения на этом iPhone"
+            "value" : "Включить подтверждения на этом iPhone"
           }
         },
         "tr" : {
@@ -2414,19 +2414,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Увімкнути підтвердження на цьому iPhone"
+            "value" : "Увімкнути підтвердження на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这部 iPhone 上开启确认"
+            "value" : "在这部 iPhone 上开启确认"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這部 iPhone 上開啟確認"
+            "value" : "在這部 iPhone 上開啟確認"
           }
         }
       }
@@ -2618,7 +2618,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تغيّر Face ID، لذا لم تعد مفاتيح التأكيد على هذا الـ iPhone تعمل. فعّل التأكيدات مجددًا من العائلة ← الإشعارات والمكالمات."
+            "value" : "تغيّر Face ID، لذا لم تعد مفاتيح التأكيد على هذا الـ iPhone تعمل. فعّل التأكيدات مجددًا من العائلة ← الإشعارات والمكالمات."
           }
         },
         "de" : {
@@ -2798,7 +2798,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التأكيدات غير مفعّلة على هذا الـ iPhone."
+            "value" : "التأكيدات غير مفعّلة على هذا الـ iPhone."
           }
         },
         "de" : {
@@ -2810,49 +2810,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Confirmations aren't turned on on this iPhone."
+            "value" : "Confirmations aren't turned on on this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las confirmaciones no están activadas en este iPhone."
+            "value" : "Las confirmaciones no están activadas en este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les confirmations ne sont pas activées sur cet iPhone."
+            "value" : "Les confirmations ne sont pas activées sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le conferme non sono attive su questo iPhone."
+            "value" : "Le conferme non sono attive su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bevestigingen staan niet aan op deze iPhone."
+            "value" : "Bevestigingen staan niet aan op deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potwierdzenia nie są włączone na tym iPhonie."
+            "value" : "Potwierdzenia nie są włączone na tym iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As confirmações não estão ativadas neste iPhone."
+            "value" : "As confirmações não estão ativadas neste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подтверждения не включены на этом iPhone."
+            "value" : "Подтверждения не включены на этом iPhone."
           }
         },
         "tr" : {
@@ -2864,19 +2864,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Підтвердження не ввімкнено на цьому iPhone."
+            "value" : "Підтвердження не ввімкнено на цьому iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这部 iPhone 未开启确认。"
+            "value" : "这部 iPhone 未开启确认。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這部 iPhone 未開啟確認。"
+            "value" : "這部 iPhone 未開啟確認。"
           }
         }
       }
@@ -3038,7 +3038,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu isteği yalnızca gönderildiği iPhone onaylayabilir."
+            "value" : "Bu isteği yalnızca gönderildiği iPhone onaylayabilir."
           }
         },
         "uk" : {
@@ -3050,13 +3050,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有收到此请求的那部 iPhone 才能批准它。"
+            "value" : "只有收到此请求的那部 iPhone 才能批准它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有收到此請求的那部 iPhone 才能批准它。"
+            "value" : "只有收到此請求的那部 iPhone 才能批准它。"
           }
         }
       }
@@ -5408,61 +5408,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يمكن للخدمات أن تطلب منك هنا الموافقة على إجراء باستخدام Face ID. لا تغادر مفاتيح ذلك هذا الـ iPhone أبدًا."
+            "value" : "يمكن للخدمات أن تطلب منك هنا الموافقة على إجراء باستخدام Face ID. لا تغادر مفاتيح ذلك هذا الـ iPhone أبدًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dienste können dich hier bitten, eine Aktion mit Face ID zu bestätigen. Die Schlüssel dafür verlassen dieses iPhone nie."
+            "value" : "Dienste können dich hier bitten, eine Aktion mit Face ID zu bestätigen. Die Schlüssel dafür verlassen dieses iPhone nie."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Services can ask you to approve an action here with Face ID. The keys for it never leave this iPhone."
+            "value" : "Services can ask you to approve an action here with Face ID. The keys for it never leave this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los servicios pueden pedirte aquí que apruebes una acción con Face ID. Las claves para ello nunca salen de este iPhone."
+            "value" : "Los servicios pueden pedirte aquí que apruebes una acción con Face ID. Las claves para ello nunca salen de este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les services peuvent vous demander ici d'approuver une action avec Face ID. Les clés pour cela ne quittent jamais cet iPhone."
+            "value" : "Les services peuvent vous demander ici d'approuver une action avec Face ID. Les clés pour cela ne quittent jamais cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I servizi possono chiederti qui di approvare un'azione con Face ID. Le chiavi per farlo non lasciano mai questo iPhone."
+            "value" : "I servizi possono chiederti qui di approvare un'azione con Face ID. Le chiavi per farlo non lasciano mai questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diensten kunnen je hier vragen een actie met Face ID goed te keuren. De sleutels daarvoor verlaten deze iPhone nooit."
+            "value" : "Diensten kunnen je hier vragen een actie met Face ID goed te keuren. De sleutels daarvoor verlaten deze iPhone nooit."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usługi mogą prosić Cię tutaj o zatwierdzenie działania za pomocą Face ID. Klucze do tego nigdy nie opuszczają tego iPhone’a."
+            "value" : "Usługi mogą prosić Cię tutaj o zatwierdzenie działania za pomocą Face ID. Klucze do tego nigdy nie opuszczają tego iPhone’a."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os serviços podem pedir aqui que você aprove uma ação com Face ID. As chaves para isso nunca saem deste iPhone."
+            "value" : "Os serviços podem pedir aqui que você aprove uma ação com Face ID. As chaves para isso nunca saem deste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сервисы смогут просить вас подтвердить действие здесь с Face ID. Ключи для этого никогда не покидают этот iPhone."
+            "value" : "Сервисы смогут просить вас подтвердить действие здесь с Face ID. Ключи для этого никогда не покидают этот iPhone."
           }
         },
         "tr" : {
@@ -5474,7 +5474,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сервіси зможуть просити вас підтвердити дію тут із Face ID. Ключі для цього ніколи не залишають цей iPhone."
+            "value" : "Сервіси зможуть просити вас підтвердити дію тут із Face ID. Ключі для цього ніколи не залишають цей iPhone."
           }
         },
         "zh-Hans" : {
@@ -5498,7 +5498,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعرض صفحة المركز على الويب البصمة نفسها لهذا الـ iPhone. المفتاح الذي لا تعرفه هناك ليس مفتاحك."
+            "value" : "تعرض صفحة المركز على الويب البصمة نفسها لهذا الـ iPhone. المفتاح الذي لا تعرفه هناك ليس مفتاحك."
           }
         },
         "de" : {
@@ -5510,49 +5510,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The hub's web page shows the same fingerprint for this iPhone. A key you don't recognise there isn't yours."
+            "value" : "The hub's web page shows the same fingerprint for this iPhone. A key you don't recognise there isn't yours."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La página web del hub muestra la misma huella para este iPhone. Una clave que no reconozcas allí no es tuya."
+            "value" : "La página web del hub muestra la misma huella para este iPhone. Una clave que no reconozcas allí no es tuya."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La page web du hub affiche la même empreinte pour cet iPhone. Une clé que vous n'y reconnaissez pas n'est pas la vôtre."
+            "value" : "La page web du hub affiche la même empreinte pour cet iPhone. Une clé que vous n'y reconnaissez pas n'est pas la vôtre."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La pagina web dell'hub mostra la stessa impronta per questo iPhone. Una chiave che lì non riconosci non è tua."
+            "value" : "La pagina web dell'hub mostra la stessa impronta per questo iPhone. Una chiave che lì non riconosci non è tua."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De webpagina van de hub toont dezelfde vingerafdruk voor deze iPhone. Een sleutel die je daar niet herkent, is niet van jou."
+            "value" : "De webpagina van de hub toont dezelfde vingerafdruk voor deze iPhone. Een sleutel die je daar niet herkent, is niet van jou."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Strona huba pokazuje ten sam odcisk dla tego iPhone’a. Klucz, którego tam nie rozpoznajesz, nie jest Twój."
+            "value" : "Strona huba pokazuje ten sam odcisk dla tego iPhone’a. Klucz, którego tam nie rozpoznajesz, nie jest Twój."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A página web do hub mostra a mesma impressão digital para este iPhone. Uma chave que você não reconhece lá não é sua."
+            "value" : "A página web do hub mostra a mesma impressão digital para este iPhone. Uma chave que você não reconhece lá não é sua."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Веб-страница хаба показывает тот же отпечаток для этого iPhone. Ключ, который вы там не узнаёте, — не ваш."
+            "value" : "Веб-страница хаба показывает тот же отпечаток для этого iPhone. Ключ, который вы там не узнаёте, — не ваш."
           }
         },
         "tr" : {
@@ -5564,7 +5564,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вебсторінка хаба показує той самий відбиток для цього iPhone. Ключ, якого ви там не впізнаєте, — не ваш."
+            "value" : "Вебсторінка хаба показує той самий відбиток для цього iPhone. Ключ, якого ви там не впізнаєте, — не ваш."
           }
         },
         "zh-Hans" : {
@@ -5678,61 +5678,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فعّل الإشعارات على هذا الـ iPhone أولًا."
+            "value" : "فعّل الإشعارات على هذا الـ iPhone أولًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktiviere zuerst Mitteilungen auf diesem iPhone."
+            "value" : "Aktiviere zuerst Mitteilungen auf diesem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on notifications on this iPhone first."
+            "value" : "Turn on notifications on this iPhone first."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Primero activa las notificaciones en este iPhone."
+            "value" : "Primero activa las notificaciones en este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activez d'abord les notifications sur cet iPhone."
+            "value" : "Activez d'abord les notifications sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prima attiva le notifiche su questo iPhone."
+            "value" : "Prima attiva le notifiche su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zet eerst meldingen aan op deze iPhone."
+            "value" : "Zet eerst meldingen aan op deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Najpierw włącz powiadomienia na tym iPhonie."
+            "value" : "Najpierw włącz powiadomienia na tym iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Primeiro ative as notificações neste iPhone."
+            "value" : "Primeiro ative as notificações neste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сначала включите уведомления на этом iPhone."
+            "value" : "Сначала включите уведомления на этом iPhone."
           }
         },
         "tr" : {
@@ -5744,19 +5744,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спершу ввімкніть сповіщення на цьому iPhone."
+            "value" : "Спершу ввімкніть сповіщення на цьому iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先在这部 iPhone 上开启通知。"
+            "value" : "请先在这部 iPhone 上开启通知。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請先在這部 iPhone 上開啟通知。"
+            "value" : "請先在這部 iPhone 上開啟通知。"
           }
         }
       }
@@ -5768,7 +5768,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لم يقبل المركز مفاتيح هذا الـ iPhone. حاول لاحقًا."
+            "value" : "لم يقبل المركز مفاتيح هذا الـ iPhone. حاول لاحقًا."
           }
         },
         "de" : {
@@ -5780,25 +5780,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The hub didn't take this iPhone's keys. Try again later."
+            "value" : "The hub didn't take this iPhone's keys. Try again later."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El hub no aceptó las claves de este iPhone. Inténtalo más tarde."
+            "value" : "El hub no aceptó las claves de este iPhone. Inténtalo más tarde."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le hub n'a pas accepté les clés de cet iPhone. Réessayez plus tard."
+            "value" : "Le hub n'a pas accepté les clés de cet iPhone. Réessayez plus tard."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'hub non ha accettato le chiavi di questo iPhone. Riprova più tardi."
+            "value" : "L'hub non ha accettato le chiavi di questo iPhone. Riprova più tardi."
           }
         },
         "nl" : {
@@ -5810,19 +5810,19 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hub nie przyjął kluczy tego iPhone’a. Spróbuj później."
+            "value" : "Hub nie przyjął kluczy tego iPhone’a. Spróbuj później."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O hub não aceitou as chaves deste iPhone. Tente mais tarde."
+            "value" : "O hub não aceitou as chaves deste iPhone. Tente mais tarde."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хаб не принял ключи этого iPhone. Попробуйте позже."
+            "value" : "Хаб не принял ключи этого iPhone. Попробуйте позже."
           }
         },
         "tr" : {
@@ -5834,19 +5834,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хаб не прийняв ключі цього iPhone. Спробуйте пізніше."
+            "value" : "Хаб не прийняв ключі цього iPhone. Спробуйте пізніше."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中心未接受这部 iPhone 的密钥。请稍后再试。"
+            "value" : "中心未接受这部 iPhone 的密钥。请稍后再试。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中樞未接受這部 iPhone 的密鑰。請稍後再試。"
+            "value" : "中樞未接受這部 iPhone 的密鑰。請稍後再試。"
           }
         }
       }
@@ -5858,85 +5858,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التأكيد على هذا الـ iPhone"
+            "value" : "التأكيد على هذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem iPhone bestätigen"
+            "value" : "Auf diesem iPhone bestätigen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Confirm on This iPhone"
+            "value" : "Confirm on This iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirmar en este iPhone"
+            "value" : "Confirmar en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirmer sur cet iPhone"
+            "value" : "Confirmer sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conferma su questo iPhone"
+            "value" : "Conferma su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bevestigen op deze iPhone"
+            "value" : "Bevestigen op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potwierdzaj na tym iPhonie"
+            "value" : "Potwierdzaj na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirmar neste iPhone"
+            "value" : "Confirmar neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подтверждать на этом iPhone"
+            "value" : "Подтверждать на этом iPhone"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'da Onayla"
+            "value" : "Bu iPhone'da Onayla"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Підтверджувати на цьому iPhone"
+            "value" : "Підтверджувати на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这部 iPhone 上确认"
+            "value" : "在这部 iPhone 上确认"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這部 iPhone 上確認"
+            "value" : "在這部 iPhone 上確認"
           }
         }
       }
@@ -6218,85 +6218,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هذا الـ iPhone"
+            "value" : "هذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses iPhone"
+            "value" : "Dieses iPhone"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This iPhone"
+            "value" : "This iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este iPhone"
+            "value" : "Este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cet iPhone"
+            "value" : "Cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo iPhone"
+            "value" : "Questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze iPhone"
+            "value" : "Deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ten iPhone"
+            "value" : "Ten iPhone"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este iPhone"
+            "value" : "Este iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот iPhone"
+            "value" : "Этот iPhone"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone"
+            "value" : "Bu iPhone"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Цей iPhone"
+            "value" : "Цей iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这部 iPhone"
+            "value" : "这部 iPhone"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這部 iPhone"
+            "value" : "這部 iPhone"
           }
         }
       }
@@ -6668,7 +6668,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تسجيل مفاتيح التأكيد لهذا الـ iPhone"
+            "value" : "تسجيل مفاتيح التأكيد لهذا الـ iPhone"
           }
         },
         "de" : {
@@ -6686,19 +6686,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "registrar las claves de confirmación de este iPhone"
+            "value" : "registrar las claves de confirmación de este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "enregistrer les clés de confirmation de cet iPhone"
+            "value" : "enregistrer les clés de confirmation de cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "registrare le chiavi di conferma di questo iPhone"
+            "value" : "registrare le chiavi di conferma di questo iPhone"
           }
         },
         "nl" : {
@@ -6710,19 +6710,19 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zarejestrować klucze potwierdzeń tego iPhone'a"
+            "value" : "zarejestrować klucze potwierdzeń tego iPhone'a"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "registrar as chaves de confirmação deste iPhone"
+            "value" : "registrar as chaves de confirmação deste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "зарегистрировать ключи подтверждений этого iPhone"
+            "value" : "зарегистрировать ключи подтверждений этого iPhone"
           }
         },
         "tr" : {
@@ -6734,19 +6734,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "зареєструвати ключі підтверджень цього iPhone"
+            "value" : "зареєструвати ключі підтверджень цього iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "注册这部 iPhone 的确认密钥"
+            "value" : "注册这部 iPhone 的确认密钥"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "註冊這部 iPhone 的確認密鑰"
+            "value" : "註冊這部 iPhone 的確認密鑰"
           }
         }
       }
@@ -7370,13 +7370,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请将此指纹与接收方显示的指纹比对，只有一致时才信任。此后，只要其密钥不变，这部 iPhone 才会向它发送。"
+            "value" : "请将此指纹与接收方显示的指纹比对，只有一致时才信任。此后，只要其密钥不变，这部 iPhone 才会向它发送。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請將此指紋與接收方顯示的指紋比對，只有一致時才信任。之後，只要其密鑰不變，這部 iPhone 才會向它傳送。"
+            "value" : "請將此指紋與接收方顯示的指紋比對，只有一致時才信任。之後，只要其密鑰不變，這部 iPhone 才會向它傳送。"
           }
         }
       }

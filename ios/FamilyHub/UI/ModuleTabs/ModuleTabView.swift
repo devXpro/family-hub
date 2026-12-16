@@ -306,7 +306,7 @@ struct TabRowView: View {
     private var key: String { "\(row.section).\(row.id)" }
 
     private var look: some View {
-        RowContent(row: row, column: column, zoom: row.page ? zoom : nil)
+        WholePointHeight { RowContent(row: row, column: column, zoom: row.page ? zoom : nil) }
             .accessibilityIdentifier("row.\(key)")
     }
 
@@ -464,6 +464,27 @@ struct ShowAllRow: View {
     }
 }
 
+/// Its content, with the height rounded up to a whole point. A row of two text lines has a fractional height, and the
+/// list then puts the next row's top between two pixels: a thin line of the list's own background shows between the
+/// rows' fills, on top of the inset separator. The content's alignment guides (the separator's start) pass through.
+private struct WholePointHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: size.height.rounded(.up))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard let content = subviews.first else { return nil }
+        return bounds.minX + content.dimensions(in: ProposedViewSize(bounds.size))[guide]
+    }
+}
+
 /// The row's look; VoiceOver reads it as one element: title, detail, subtitle, badge and the people.
 struct RowContent: View {
     let row: TabScreen.Row
@@ -478,6 +499,9 @@ struct RowContent: View {
         AdaptiveHStack(alignment: .center, spacing: 12) {
             if let column, row.lead != nil || row.emoji != nil || !typeSize.isAccessibilitySize {
                 tile(column)
+                    // Stacked above the title (accessibility sizes), the tile gets 8 pt more room under the card's top
+                    // edge.
+                    .padding(.top, typeSize.isAccessibilitySize ? 8 : 0)
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: row.title)

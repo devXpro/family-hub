@@ -136,4 +136,21 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists, "no tabs: no hub was added")
         XCTAssertFalse(app.buttons["Demo mode"].exists)
     }
+
+    /// FX-D 6: what the demo cannot do (the vault's «+», which seals to a real iPhone) is a calm, final state: an info
+    /// glyph, what is missing, one line why, and a single «Got it» that closes the sheet. No retry.
+    func testADemoRefusalIsFinalWithASingleButton() throws {
+        let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", "passwords", "-demoPin", "passwords",
+                                         "-demoBadge", "hidden", "-fakeTabForm", "passwords:add"])
+        let ok = app.buttons["demo.refusal.ok"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 30), "the refusal shows")
+        XCTAssertTrue(app.staticTexts["This isn't available in the demo"].exists)
+        XCTAssertTrue(app.staticTexts["Passwords are stored only on a real iPhone connected to a hub."].exists)
+        XCTAssertFalse(app.buttons["Retry"].exists, "no retry")
+        XCTAssertFalse(app.staticTexts["That didn't work"].exists)
+        shoot(app, "demo-refusal")
+        ok.tap()
+        XCTAssertTrue(ok.waitForNonExistence(timeout: 10), "the sheet is closed")
+        XCTAssertTrue(app.tabBars.firstMatch.exists)
+    }
 }

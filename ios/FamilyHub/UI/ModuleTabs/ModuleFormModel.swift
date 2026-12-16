@@ -819,14 +819,28 @@ extension ModuleFormModel {
         case none, needsBiometric, checking
     }
 
-    /// The scene changed. The sheet calls `sceneLeaving` itself for `.inactive` and `.background` (synchronously, so
-    /// the cover is drawn before the system's snapshot), and this for `.active`.
+    /// The scene changed. The sheet calls `sceneLeaving` itself for `.inactive` and `.background` and `sceneEntering`
+    /// for `.active` (both synchronously, in the scene phase's `onChange`: the cover is drawn before the system's
+    /// snapshot, and a late `.active` task can never lift the cover after a newer `.inactive`), then `sceneReturned`
+    /// in a task. This one does both for a caller that has no such order to keep.
     func scene(_ phase: ScenePhase, now: Date = Date()) async {
         if phase == .active {
-            await returned(now: now)
+            sceneEntering()
+            await sceneReturned(now: now)
         } else {
             sceneLeaving(phase, now: now)
         }
+    }
+
+    /// `.active`, at once: the app is in front. Set where the phase changes, never from a task that may run after a
+    /// newer `.inactive` (SR3 N-1).
+    func sceneEntering() { inFront = true }
+
+    /// What `.active` does once the app is in front: the gate's check or the uncovering. A task that runs after a
+    /// newer `.inactive` or `.background` (the app is no longer in front) does nothing; the next `.active` will.
+    func sceneReturned(now: Date = Date()) async {
+        guard inFront else { return }
+        await returned(now: now)
     }
 
     /// `.inactive` or `.background`: the card is covered. In the background the gate is set (also while the bundle is
@@ -857,7 +871,6 @@ extension ModuleFormModel {
     /// process could not do it, SR2 L-3), otherwise the biometrics-only check; a cancel or a failure wipes and locks.
     /// A nested `.active` while the check is up (its own prompt's) starts nothing and uncovers nothing.
     private func returned(now: Date) async {
-        inFront = true
         captureOn = screenCaptured()
         if captureOn { cardCovered = true }
         switch coverGate {

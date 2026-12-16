@@ -50,6 +50,21 @@ extension L {
                   comment: "A short note in a capsule when someone taps a link or «Open the hub's website» in the demo.")
         }
 
+        static var refusalTitle: LocalizedStringResource {
+            .init("demo.refusal.title", defaultValue: "This isn't available in the demo", table: "Demo",
+                  comment: "Shown instead of a form or action the demo does not have: what is missing. Short, a statement.")
+        }
+
+        static var refusalText: LocalizedStringResource {
+            .init("demo.refusal.text", defaultValue: "Passwords are stored only on a real iPhone connected to a hub.", table: "Demo",
+                  comment: "The one line under the title of the demo's refusal: why the demo cannot do it. The demo's module here is the password vault; «hub» is the Family Hub server.")
+        }
+
+        static var refusalOK: LocalizedStringResource {
+            .init("demo.refusal.ok", defaultValue: "Got it", table: "Demo",
+                  comment: "The only button of the demo's refusal: closes it. One or two words, like «Got it».")
+        }
+
         static var cantAddHub: LocalizedStringResource {
             .init("demo.cant.add", defaultValue: "To add your own hub, leave the demo first.", table: "Demo",
                   comment: "A short note in a capsule when someone taps «Add a hub» in the demo.")

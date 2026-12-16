@@ -72,9 +72,10 @@ final class TabPolishUITests: XCTestCase {
         XCTAssertTrue(pair.exists)
         XCTAssertFalse(element(app, "rowActions.connections.pair").exists, "a row whose only action is its tap has no «⋯»")
         pair.tap()
-        XCTAssertTrue(app.staticTexts["This action is not in the demo."].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.staticTexts["This isn't available in the demo"].waitForExistence(timeout: 5),
                       "the tap opened the row's pairing form, which the demo (no device keys) answers in words")
-        app.buttons["form.close"].tap()
+        XCTAssertFalse(app.buttons["Retry"].exists, "a final state: no retry")
+        app.buttons["demo.refusal.ok"].tap()
         XCTAssertTrue(app.buttons["form.close"].waitForNonExistence(timeout: 5), "the sheet closes")
 
         element(app, "row.connections.c1").tap()
@@ -104,5 +105,29 @@ final class TabPolishUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("For You and Bella"), row.label)
         XCTAssertTrue(app.buttons["rowActions.today.t3"].exists, "a row with actions and no page keeps its «⋯»")
         shoot(app, "polish-reminders")
+    }
+
+    /// FX-D 2: a row's height is a whole number of points whatever its variant (one line, two lines, pills, the
+    /// «paused» badge, «⋯», emoji), so that two rows never leave a hairline of the list's background between their
+    /// fills. In Russian, where the demo's titles wrap to two lines.
+    func testEveryRowVariantHasAWholePointHeight() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-demoTab", "reminders", "-demoBadge", "hidden",
+                               "-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
+        app.launch()
+        XCTAssertTrue(element(app, "row.today.t1").waitForExistence(timeout: 30))
+        for id in ["today.t1", "today.t2", "today.t3", "later.t4", "later.t5"] {
+            let row = element(app, "row.\(id)")
+            XCTAssertTrue(row.exists, "row \(id)")
+            let height = row.frame.height
+            XCTAssertEqual(height, height.rounded(), accuracy: 0.01, "row \(id) is \(height) pt tall")
+        }
+        // The vault's rows: a monogram lead, a badge, a single line next to two.
+        app.terminate()
+        let vault = passwords()
+        for id in ["l1", "l2", "l3", "l4"] {
+            let height = element(vault, "row.logins.\(id)").frame.height
+            XCTAssertEqual(height, height.rounded(), accuracy: 0.01, "row logins.\(id) is \(height) pt tall")
+        }
     }
 }

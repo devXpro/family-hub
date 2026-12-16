@@ -738,7 +738,9 @@ so no message of one kind reads as another.
   With Face ID started by itself (CONTRACT.md "A confirmation in place", R8), a **first** pairing has no tap left after
   the scan: the scan of the code in that very sheet, the sheet's own sentence with the receiver's name and what pairing
   grants, and Face ID are the consent. A QR code that a stranger shows ("scan this to re-pair") therefore pairs a
-  stranger's receiver for the person who scans it and passes Face ID; the name shown is the defence.
+  stranger's receiver for the person who scans it and passes Face ID; the name shown is the defence. The compact view
+  shows the module by its name alone (no « · id»), as R1 and R5 make the item that of the module whose own tab opened
+  the sheet; the standard sheet, opened from a push or over another tab, keeps the full label.
 - **A confirmation opened by an answer** (CONTRACT.md "A confirmation in place"). A lying hub or module can name any
   confirmation in an answer, or time one to arrive while a sheet waits. The hub passes `confirm` only to the app's
   session and only for an item of that module and person it took after the request started; an honest hub then never
@@ -758,7 +760,9 @@ so no message of one kind reads as another.
   are covered at once when the app goes inactive or to the background and while the screen is captured (one already
   running included); after the background a gate holds the cover until a biometrics-only check passes (never the
   passcode), and nothing else lifts it meanwhile. They are wiped on a device lock the app sees, after 60 s in the
-  background while it runs, on the return after 60 s or an unlock, and on every dismissal of the sheet. What stays
+  background while it runs, on the return after 60 s or after an unlock the system told the app about
+  (`protectedDataDidBecomeAvailable`; a quick lock and unlock it is not told about falls to the biometric gate, which
+  still holds the cover), and on every dismissal of the sheet. What stays
   open:
   - a rollback to an older authentic bundle of the same row, and a swap of two rows whose bound text is equal
     (the module avoids the second by offering no bundle where two rows look alike): integrity of the person's own

@@ -908,7 +908,8 @@ string, byte for byte>"}`. No plaintext leaves the phone, and no new key, format
   replaces it whole: you cannot merge into a bundle you cannot open. So a **partial** fill (only a new password, say)
   replaces the stored values whole, and the ones left empty are gone. Current apps send the device-sealed fields of an
   edit form all or none; older apps do not, so put a `help` line on the edit form that says it ("leave both empty to
-  keep them; to replace them, fill in both").
+  keep them; to replace them, fill in both"). Only apps that know `help` show it: the first released app predates it
+  and shows no such line.
 - Offer none when two of your rows could carry bundles with the same bound text (the phone could not tell them apart),
   and none for a row whose text was changed since its bundle was sealed (the phone would refuse it after a wasted Face
   ID).
@@ -986,7 +987,9 @@ holds the cover until a biometrics-only check passes (never the passcode); nothi
 the scene's own return during the check nor the end of a capture, and a cancel or failure wipes the opened values and
 leaves the card locked with an "open with Face ID" row (using only the first read's bundle, never by itself). The
 values are wiped when the app sees the device lock, after 60 s in the background while the app still runs, and on the
-return when 60 s or more passed or the device was locked and unlocked meanwhile. A suspended app runs nothing, so until
+return when 60 s or more passed, or when the device was locked and unlocked and the system told the app so
+(`protectedDataDidBecomeAvailable`); a quick lock and unlock the app is not told about falls to the biometric gate
+above, which still holds the cover. A suspended app runs nothing, so until
 then the plaintext stays in its memory (never on screen: the cover stays). Every dismissal of the sheet wipes them (the
 form's own copy of its first values too), before the sheet goes for ✕ and an answer, after its animation when the app
 closes it by itself; a Face ID that ends after the sheet closed fills nothing. Text edits survive, and the submit waits
@@ -996,7 +999,8 @@ says the stored login and password will be used on that site.
 **Compatibility.** Apps that predate it ignore `bundle` and show the form as before, and hubs that predate it drop it.
 Keep-when-empty keeps the stored values while every device-sealed field stays empty, but a **partial fill replaces the
 stored values whole**: an older app has no all-or-none, so on it a password typed alone replaces a stored login with a
-password-only one. Your `help` line is what warns those apps' users. What it cannot detect: a rollback to an older
+password-only one. Your `help` line warns the users of apps that show it; the first released app predates `help`
+and shows none, so nothing warns its users. What it cannot detect: a rollback to an older
 authentic bundle of the same row, and a swap of two rows whose bound text is equal.
 
 ### Receivers and the envelope
@@ -1260,7 +1264,7 @@ answer opens (normative for any client):
 | R5 | **Inside a form's sheet** only a `trust` item with no `bundle`, on a form that has a `pins: receiver` field, whose key's code equals the code **this** sheet sent. Anything else: close the form's sheet first (wiping its sealed values), then show the standard confirmation sheet (never a compact look), or leave it to the banner. |
 | R6 | **The wait.** An answer without `confirm` may make the sheet wait (up to 10 s) only for an item that passes R1, R4 and R5. It never takes, or hides the banner of, any other confirmation. |
 | R7 | **Over the tab**, after a row's or the document's action: R1–R4, in the standard sheet with its code, never while another sheet is deciding. |
-| R8 | **Face ID by itself** only when all hold: the item is `trust` with no `bundle`; the trust key's code equals the code this sheet sent; that code came from this sheet's camera; at most 10 s since the scan; the app stayed active since; the receiver is new, or pinned with the same key; no trust warning; VoiceOver and Switch Control are off; it has not run in this sheet before, and never after a cancel. Before it starts, the sheet shows the hub's label of the module, the app's own sentence with the receiver's name and what pairing grants. |
+| R8 | **Face ID by itself** only when all hold: the item is `trust` with no `bundle`; the trust key's code equals the code this sheet sent; that code came from this sheet's camera; at most 10 s since the scan; the app stayed active since; the receiver is new, or pinned with the same key; no trust warning; VoiceOver and Switch Control are off; it has not run in this sheet before, and never after a cancel. Before it starts, the sheet shows the module (in the form's own sheet its name alone, elsewhere the hub's full label), the app's own sentence with the receiver's name and what pairing grants. |
 | R9 | **Banners.** Only the id shown in place, or in the sheet, has its banner suppressed. |
 
 For a first pairing under R8 there is no tap left after the scan: the scan, the shown name and Face ID are the

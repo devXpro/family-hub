@@ -68,7 +68,9 @@ struct ModuleFormSheet: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                Task { await form.scene(.active) }
+                // In front at once (the task below may run after a newer `.inactive`, and then does nothing).
+                form.sceneEntering()
+                Task { await form.sceneReturned() }
             } else {
                 form.sceneLeft()
                 // At once, not through a Task: the cover is drawn before the system's snapshot.
@@ -89,7 +91,11 @@ struct ModuleFormSheet: View {
     @ViewBuilder private var fields: some View {
         if form.form == nil {
             if let error = form.loadError {
-                ErrorStateView(error: error) { Task { await form.load() } }
+                if (error as? HubError)?.isDemoRefusal == true {
+                    DemoRefusalView { Task { await close(toast: false) } }
+                } else {
+                    ErrorStateView(error: error) { Task { await form.load() } }
+                }
             } else {
                 LoadingRows(count: 2)
             }

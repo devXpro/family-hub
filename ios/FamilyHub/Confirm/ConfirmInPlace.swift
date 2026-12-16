@@ -55,6 +55,20 @@ struct ConfirmInPlaceView: View {
     }
 }
 
+/// What the compact pairing shows beyond the app's own sentence.
+enum CompactPairing {
+    /// The module's title shows only when it says something the app's question («Connect “macbook-pro”?») does not:
+    /// compared without quotes and spaces, ignoring case.
+    static func showsTitle(_ title: String, question: String) -> Bool {
+        let drop = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "«»“”„‟\"'‘’‚‹›"))
+        func plain(_ s: String) -> String {
+            String(String.UnicodeScalarView(s.unicodeScalars.filter { !drop.contains($0) })).lowercased()
+        }
+        let t = plain(title)
+        return !t.isEmpty && t != plain(question)
+    }
+}
+
 /// The compact pairing: centred text over two buttons at the bottom.
 private struct CompactPairingView: View {
     let model: ConfirmSheetModel
@@ -62,15 +76,20 @@ private struct CompactPairingView: View {
     let trust: ConfirmTrust
     let scanned: Bool
 
+    /// The sheet is the module's own (R1/R5), so its name alone says whose it is; the full « · id» label stays on the
+    /// confirmation sheet opened from a push or over another tab.
+    private var moduleName: String { request.moduleDisplayName }
+
     var body: some View {
         VStack(spacing: 0) {
+            GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 58))
                         .foregroundStyle(.green)
                         .accessibilityHidden(true)
-                    Text(verbatim: request.moduleLabel)
+                    Text(verbatim: moduleName)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.top, 12)
@@ -81,12 +100,14 @@ private struct CompactPairingView: View {
                         .padding(.top, 4)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("confirm.question")
-                    Text(verbatim: request.item.title)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 4)
-                        .accessibilityIdentifier("confirm.title")
+                    if CompactPairing.showsTitle(request.item.title, question: String(localized: L.Confirm.pairQuestion(trust.name))) {
+                        Text(verbatim: request.item.title)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("confirm.title")
+                    }
                     Label {
                         Text(scanned ? L.Confirm.pairMatchScanned : L.Confirm.pairMatch)
                             .foregroundStyle(.secondary)
@@ -100,7 +121,7 @@ private struct CompactPairingView: View {
                     .padding(.top, 10)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("confirm.pair.match")
-                    Text(L.Confirm.pairReceives(trust.name, module: request.moduleLabel))
+                    Text(L.Confirm.pairReceives(trust.name, module: moduleName))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -108,19 +129,21 @@ private struct CompactPairingView: View {
                         .accessibilityIdentifier("confirm.pair.receives")
                     if !request.item.lines.isEmpty {
                         Text(verbatim: request.item.lines.joined(separator: "\n"))
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .padding(.top, 6)
+                            .padding(.top, 8)
                     }
                     LastMinute(model: model)
                         .padding(.top, 8)
                 }
                 .padding(.horizontal, 28)
-                .padding(.top, 20)
-                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                // The text block sits in the middle of the room between the toolbar and the buttons.
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+            }
             VStack(spacing: 6) {
                 Button { Task { await model.approve() } } label: {
                     HStack(spacing: 8) {

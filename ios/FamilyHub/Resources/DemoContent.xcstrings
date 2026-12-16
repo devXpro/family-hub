@@ -19448,25 +19448,25 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "عرض على iPhone"
+            "value" : "عرض على iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf dem iPhone zeigen"
+            "value" : "Auf dem iPhone zeigen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show on iPhone"
+            "value" : "Show on iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar en el iPhone"
+            "value" : "Mostrar en el iPhone"
           }
         },
         "fr" : {
@@ -19478,31 +19478,31 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra su iPhone"
+            "value" : "Mostra su iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tonen op iPhone"
+            "value" : "Tonen op iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pokaż na iPhonie"
+            "value" : "Pokaż na iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar no iPhone"
+            "value" : "Mostrar no iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показать на iPhone"
+            "value" : "Показать на iPhone"
           }
         },
         "tr" : {
@@ -19514,19 +19514,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показати на iPhone"
+            "value" : "Показати на iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 iPhone 上显示"
+            "value" : "在 iPhone 上显示"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 iPhone 上顯示"
+            "value" : "在 iPhone 上顯示"
           }
         }
       }

@@ -421,6 +421,33 @@ struct SealedPrefillAppTests {
         #expect(!form.cardCovered && asked == 0)
     }
 
+    /// SR3 N-1: `.active` sets `inFront` at once and finishes in a task; that task, run after a newer `.inactive` or
+    /// `.background`, does nothing, so it can never lift the cover the newer phase set.
+    @Test func aLateActiveAfterANewerInactiveOrBackgroundLiftsNothing() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        var asked = 0
+        form.biometricCheck = { _ in
+            asked += 1
+            return true
+        }
+        form.backgroundLimit = .seconds(3600)
+        form.lockSleep = { try? await Task.sleep(for: $0) }
+        // `.active`, then `.inactive` before the `.active` task runs.
+        form.sceneEntering()
+        form.sceneLeaving(.inactive)
+        await form.sceneReturned()
+        #expect(form.cardCovered, "the stale .active did not uncover the inactive-only cover")
+        // The same with `.background`: the gate holds, and no check starts for the stale one.
+        form.sceneEntering()
+        form.sceneLeaving(.background)
+        await form.sceneReturned()
+        #expect(form.cardCovered && form.coverGate == .needsBiometric && asked == 0)
+        // The next real `.active` still runs the check.
+        await form.scene(.active)
+        #expect(asked == 1 && !form.cardCovered)
+    }
+
     // MARK: SR2 M-2: all or none in an edit form
 
     @Test func aPlainEditFormSendsItsSealedFieldsAllOrNone() async throws {

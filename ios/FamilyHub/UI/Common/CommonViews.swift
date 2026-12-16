@@ -92,6 +92,25 @@ struct ErrorStateView: View {
     }
 }
 
+/// What the public demo says for a form or action it does not have (`HubError.isDemoRefusal`): a calm, final state, an
+/// info glyph, what is missing, one line why, and a single «Got it» that closes the sheet. No retry: it would refuse
+/// again.
+struct DemoRefusalView: View {
+    let close: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(L.Demo.refusalTitle) } icon: { Image(systemName: "info.circle") }
+        } description: {
+            Text(L.Demo.refusalText)
+        } actions: {
+            Button(action: close) { Text(L.Demo.refusalOK) }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("demo.refusal.ok")
+        }
+    }
+}
+
 /// Redacted placeholder rows inside a list or a section, shown only after 150 ms of loading (G1).
 struct PlaceholderRows: View {
     var count = 2

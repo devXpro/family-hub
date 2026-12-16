@@ -728,85 +728,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فُتح باستخدام Face ID. محفوظ على هذا الـ iPhone فقط."
+            "value" : "فُتح باستخدام Face ID. محفوظ على هذا الـ iPhone فقط."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit Face ID geöffnet. Nur auf diesem iPhone gespeichert."
+            "value" : "Mit Face ID geöffnet. Nur auf diesem iPhone gespeichert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Opened with Face ID. Stored only on this iPhone."
+            "value" : "Opened with Face ID. Stored only on this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abierto con Face ID. Guardado solo en este iPhone."
+            "value" : "Abierto con Face ID. Guardado solo en este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvert avec Face ID. Conservé uniquement sur cet iPhone."
+            "value" : "Ouvert avec Face ID. Conservé uniquement sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aperto con Face ID. Conservato solo su questo iPhone."
+            "value" : "Aperto con Face ID. Conservato solo su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geopend met Face ID. Alleen op deze iPhone bewaard."
+            "value" : "Geopend met Face ID. Alleen op deze iPhone bewaard."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwarte przez Face ID. Przechowywane tylko na tym iPhonie."
+            "value" : "Otwarte przez Face ID. Przechowywane tylko na tym iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aberto com o Face ID. Guardado só neste iPhone."
+            "value" : "Aberto com o Face ID. Guardado só neste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыто по Face ID. Хранится только на этом iPhone."
+            "value" : "Открыто по Face ID. Хранится только на этом iPhone."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID ile açıldı. Yalnızca bu iPhone'da saklanır."
+            "value" : "Face ID ile açıldı. Yalnızca bu iPhone'da saklanır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрито за допомогою Face ID. Зберігається лише на цьому iPhone."
+            "value" : "Відкрито за допомогою Face ID. Зберігається лише на цьому iPhone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已通过面容ID打开。仅保存在这部 iPhone 上。"
+            "value" : "已通过面容ID打开。仅保存在这部 iPhone 上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已透過 Face ID 打開。只儲存在這部 iPhone 上。"
+            "value" : "已透過 Face ID 打開。只儲存在這部 iPhone 上。"
           }
         }
       }
@@ -1088,85 +1088,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هذه البيانات محفوظة على iPhone آخر. تبقى الحقول الفارغة دون تغيير."
+            "value" : "هذه البيانات محفوظة على iPhone آخر. تبقى الحقول الفارغة دون تغيير."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Daten sind auf einem anderen iPhone gespeichert. Leere Felder bleiben unverändert."
+            "value" : "Diese Daten sind auf einem anderen iPhone gespeichert. Leere Felder bleiben unverändert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This data is saved on another iPhone. Empty fields stay unchanged."
+            "value" : "This data is saved on another iPhone. Empty fields stay unchanged."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estos datos están guardados en otro iPhone. Los campos vacíos no cambian."
+            "value" : "Estos datos están guardados en otro iPhone. Los campos vacíos no cambian."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces données sont enregistrées sur un autre iPhone. Les champs vides restent inchangés."
+            "value" : "Ces données sont enregistrées sur un autre iPhone. Les champs vides restent inchangés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questi dati sono salvati su un altro iPhone. I campi vuoti restano invariati."
+            "value" : "Questi dati sono salvati su un altro iPhone. I campi vuoti restano invariati."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze gegevens zijn bewaard op een andere iPhone. Lege velden blijven ongewijzigd."
+            "value" : "Deze gegevens zijn bewaard op een andere iPhone. Lege velden blijven ongewijzigd."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te dane są zapisane na innym iPhonie. Puste pola pozostaną bez zmian."
+            "value" : "Te dane są zapisane na innym iPhonie. Puste pola pozostaną bez zmian."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estes dados estão salvos em outro iPhone. Os campos vazios ficam sem alterações."
+            "value" : "Estes dados estão salvos em outro iPhone. Os campos vazios ficam sem alterações."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эти данные сохранены на другом iPhone. Пустые поля останутся без изменений."
+            "value" : "Эти данные сохранены на другом iPhone. Пустые поля останутся без изменений."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu veriler başka bir iPhone'da kayıtlı. Boş alanlar değişmeden kalır."
+            "value" : "Bu veriler başka bir iPhone'da kayıtlı. Boş alanlar değişmeden kalır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ці дані збережено на іншому iPhone. Порожні поля залишаться без змін."
+            "value" : "Ці дані збережено на іншому iPhone. Порожні поля залишаться без змін."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些数据保存在另一部 iPhone 上。空白栏位将保持不变。"
+            "value" : "这些数据保存在另一部 iPhone 上。空白栏位将保持不变。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些資料儲存在另一部 iPhone 上。空白欄位將保持不變。"
+            "value" : "這些資料儲存在另一部 iPhone 上。空白欄位將保持不變。"
           }
         }
       }
@@ -2168,73 +2168,73 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تبقى هذه البيانات على هذا الـ iPhone فقط. يتطلب كل استخدام Face ID."
+            "value" : "تبقى هذه البيانات على هذا الـ iPhone فقط. يتطلب كل استخدام Face ID."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Daten bleiben nur auf diesem iPhone. Jede Nutzung braucht Face ID."
+            "value" : "Diese Daten bleiben nur auf diesem iPhone. Jede Nutzung braucht Face ID."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This stays only on this iPhone. Each use needs Face ID."
+            "value" : "This stays only on this iPhone. Each use needs Face ID."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estos datos se quedan solo en este iPhone. Cada uso requiere Face ID."
+            "value" : "Estos datos se quedan solo en este iPhone. Cada uso requiere Face ID."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces données restent uniquement sur cet iPhone. Chaque utilisation demande Face ID."
+            "value" : "Ces données restent uniquement sur cet iPhone. Chaque utilisation demande Face ID."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questi dati restano solo su questo iPhone. Ogni uso richiede Face ID."
+            "value" : "Questi dati restano solo su questo iPhone. Ogni uso richiede Face ID."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze gegevens blijven alleen op deze iPhone. Voor elk gebruik is Face ID nodig."
+            "value" : "Deze gegevens blijven alleen op deze iPhone. Voor elk gebruik is Face ID nodig."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te dane zostają tylko na tym iPhonie. Każde użycie wymaga Face ID."
+            "value" : "Te dane zostają tylko na tym iPhonie. Każde użycie wymaga Face ID."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estes dados ficam só neste iPhone. Cada uso exige Face ID."
+            "value" : "Estes dados ficam só neste iPhone. Cada uso exige Face ID."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эти данные хранятся только на этом iPhone. Каждое использование — после Face ID."
+            "value" : "Эти данные хранятся только на этом iPhone. Каждое использование — после Face ID."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu veriler yalnızca bu iPhone'da kalır. Her kullanım Face ID gerektirir."
+            "value" : "Bu veriler yalnızca bu iPhone'da kalır. Her kullanım Face ID gerektirir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ці дані зберігаються лише на цьому iPhone. Кожне використання — після Face ID."
+            "value" : "Ці дані зберігаються лише на цьому iPhone. Кожне використання — після Face ID."
           }
         },
         "zh-Hans" : {

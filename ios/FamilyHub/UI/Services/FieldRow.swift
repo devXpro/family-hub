@@ -134,6 +134,9 @@ struct FieldRow: View {
                             .accessibilityLabel(Text(verbatim: field.label))
                             .accessibilityHint(Text(verbatim: field.help ?? ""))
                             .accessibilityIdentifier("field.\(field.key)")
+                            // The accessory's 44 pt are the text's no-go: the button hangs 11 pt into the row's
+                            // margin, so the input gives those 11 pt back and the text never runs under the eye.
+                            .padding(.trailing, hasAccessory ? 11 : 0)
                         accessory
                     }
                     FieldNotes(error: error, help: help, helpSymbol: sealedHint ? "lock.fill" : nil)
@@ -153,6 +156,9 @@ struct FieldRow: View {
     }
 
     private var sealedHint: Bool { field.help == nil && field.type == .sealed && !field.sealedToDevice }
+
+    /// A secure field has the eye, a field that scans the camera (`accessory`).
+    private var hasAccessory: Bool { field.isSecure || (field.scansQR && FieldScan.isOffered) }
 
     /// The trailing accessory, 44 pt wide in the input's line: the eye of a password, or the camera of a field that
     /// scans.

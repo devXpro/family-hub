@@ -527,7 +527,9 @@ module switched off for the family changes nothing here: its open confirmations 
    that module and person it took after the request started. The app fetches it as from its banner and opens it only
    under R1–R9 there: the answering module's, the session's person, with this device's `cap`, fresh against what was
    pending before the tap; in the form's own sheet only a pairing that matches the code this sheet sent; Face ID by
-   itself only under R8; no banner suppressed but the one shown.
+   itself only under R8; no banner suppressed but the one shown. The compact look inside a form's sheet names the
+   module by its name alone, without « · id» (R1 and R5 guarantee that the item belongs to the module whose own tab
+   opened the sheet); the standard sheet, opened from a push or over another tab, keeps the full label.
 
 **Forms sealed to the device.** The app alone fills a module form with fields that have `seal: device`. For one
 submission it seals every such field that has a value, and every text field of the submission, as one bundle
@@ -555,7 +557,9 @@ text field's prefill equals the bound text byte for byte (`confirm.Prefill`, `do
 decides masking itself (a field ever drawn masked stays masked, trust on first use), covers the values at once when
 inactive, in the background or captured (a capture already running included), holds the cover after the background
 until a biometrics-only check passes, and wipes them on a device lock it sees, after 60 s in the background while it
-runs, on the return after 60 s or an unlock, and on every dismissal of the sheet (CONTRACT.md, "Lifetime"); a failed
+runs, on the return after 60 s or after an unlock the system told it about (`protectedDataDidBecomeAvailable`; a quick
+lock and unlock it is not told about falls to the biometric gate), and on every dismissal of the sheet (CONTRACT.md,
+"Lifetime"); a failed
 or cancelled Face ID never deletes the device keys. A save in the prefilled mode seals a fresh bundle, as above.
 
 ## The relay

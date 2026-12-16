@@ -2348,73 +2348,73 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تصل إشعارات خدمات عائلتك إلى جهاز iPhone هذا."
+            "value" : "تصل إشعارات خدمات عائلتك إلى جهاز iPhone هذا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilungen der Dienste deiner Familie erreichen dieses iPhone."
+            "value" : "Mitteilungen der Dienste deiner Familie erreichen dieses iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Notifications from your family's services reach this iPhone."
+            "value" : "Notifications from your family's services reach this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las notificaciones de los servicios de tu familia llegan a este iPhone."
+            "value" : "Las notificaciones de los servicios de tu familia llegan a este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les notifications des services de votre famille arrivent sur cet iPhone."
+            "value" : "Les notifications des services de votre famille arrivent sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le notifiche dei servizi della tua famiglia arrivano su questo iPhone."
+            "value" : "Le notifiche dei servizi della tua famiglia arrivano su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meldingen van de diensten van je gezin bereiken deze iPhone."
+            "value" : "Meldingen van de diensten van je gezin bereiken deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Powiadomienia od usług Twojej rodziny docierają na ten iPhone."
+            "value" : "Powiadomienia od usług Twojej rodziny docierają na ten iPhone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As notificações dos serviços da sua família chegam a este iPhone."
+            "value" : "As notificações dos serviços da sua família chegam a este iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Уведомления от сервисов семьи приходят на этот iPhone."
+            "value" : "Уведомления от сервисов семьи приходят на этот iPhone."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ailenizin hizmetlerinden gelen bildirimler bu iPhone'a ulaşıyor."
+            "value" : "Ailenizin hizmetlerinden gelen bildirimler bu iPhone'a ulaşıyor."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сповіщення від сервісів сім’ї надходять на цей iPhone."
+            "value" : "Сповіщення від сервісів сім’ї надходять на цей iPhone."
           }
         },
         "zh-Hans" : {
@@ -2708,73 +2708,73 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هذه مكالمة تجريبية من Family Hub. تصل المكالمات إلى جهاز iPhone هذا."
+            "value" : "هذه مكالمة تجريبية من Family Hub. تصل المكالمات إلى جهاز iPhone هذا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dies ist ein Testanruf von Family Hub. Anrufe erreichen dieses iPhone."
+            "value" : "Dies ist ein Testanruf von Family Hub. Anrufe erreichen dieses iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This is a test call from Family Hub. Calls reach this iPhone."
+            "value" : "This is a test call from Family Hub. Calls reach this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta es una llamada de prueba de Family Hub. Las llamadas llegan a este iPhone."
+            "value" : "Esta es una llamada de prueba de Family Hub. Las llamadas llegan a este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ceci est un appel test de Family Hub. Les appels arrivent sur cet iPhone."
+            "value" : "Ceci est un appel test de Family Hub. Les appels arrivent sur cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questa è una chiamata di prova di Family Hub. Le chiamate arrivano su questo iPhone."
+            "value" : "Questa è una chiamata di prova di Family Hub. Le chiamate arrivano su questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dit is een testoproep van Family Hub. Oproepen bereiken deze iPhone."
+            "value" : "Dit is een testoproep van Family Hub. Oproepen bereiken deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To jest połączenie testowe z Family Hub. Połączenia docierają do tego iPhone’a."
+            "value" : "To jest połączenie testowe z Family Hub. Połączenia docierają do tego iPhone’a."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta é uma chamada de teste do Family Hub. As chamadas chegam a este iPhone."
+            "value" : "Esta é uma chamada de teste do Family Hub. As chamadas chegam a este iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это тестовый звонок Family Hub. Звонки доходят до этого iPhone."
+            "value" : "Это тестовый звонок Family Hub. Звонки доходят до этого iPhone."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu, Family Hub'dan bir test aramasıdır. Aramalar bu iPhone'a ulaşıyor."
+            "value" : "Bu, Family Hub'dan bir test aramasıdır. Aramalar bu iPhone'a ulaşıyor."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Це тестовий дзвінок Family Hub. Дзвінки доходять до цього iPhone."
+            "value" : "Це тестовий дзвінок Family Hub. Дзвінки доходять до цього iPhone."
           }
         },
         "zh-Hans" : {
@@ -2870,13 +2870,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这部 iPhone 不接收此中枢的通知和来电。"
+            "value" : "这部 iPhone 不接收此中枢的通知和来电。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這部 iPhone 不會接收此中樞的通知和來電。"
+            "value" : "這部 iPhone 不會接收此中樞的通知和來電。"
           }
         }
       }
@@ -2888,85 +2888,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تلقيها على جهاز iPhone هذا"
+            "value" : "تلقيها على جهاز iPhone هذا"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem iPhone erhalten"
+            "value" : "Auf diesem iPhone erhalten"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Get them on this iPhone"
+            "value" : "Get them on this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recibirlas en este iPhone"
+            "value" : "Recibirlas en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les recevoir sur cet iPhone"
+            "value" : "Les recevoir sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ricevile su questo iPhone"
+            "value" : "Ricevile su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ontvang op deze iPhone"
+            "value" : "Ontvang op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otrzymuj na tym iPhonie"
+            "value" : "Otrzymuj na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Receber neste iPhone"
+            "value" : "Receber neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Получать на этом iPhone"
+            "value" : "Получать на этом iPhone"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone'da Al"
+            "value" : "Bu iPhone'da Al"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отримувати на цьому iPhone"
+            "value" : "Отримувати на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这部 iPhone 上接收"
+            "value" : "在这部 iPhone 上接收"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這部 iPhone 上接收"
+            "value" : "在這部 iPhone 上接收"
           }
         }
       }

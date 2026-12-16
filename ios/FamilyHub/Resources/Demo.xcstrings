@@ -728,73 +728,73 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بيانات نموذجية. لا شيء يغادر هذا الـ iPhone."
+            "value" : "بيانات نموذجية. لا شيء يغادر هذا الـ iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beispieldaten. Nichts verlässt dieses iPhone."
+            "value" : "Beispieldaten. Nichts verlässt dieses iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sample data. Nothing leaves this iPhone."
+            "value" : "Sample data. Nothing leaves this iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datos de ejemplo. Nada sale de este iPhone."
+            "value" : "Datos de ejemplo. Nada sale de este iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Données d’exemple. Rien ne quitte cet iPhone."
+            "value" : "Données d’exemple. Rien ne quitte cet iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dati di esempio. Nulla lascia questo iPhone."
+            "value" : "Dati di esempio. Nulla lascia questo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voorbeeldgegevens. Er verlaat niets deze iPhone."
+            "value" : "Voorbeeldgegevens. Er verlaat niets deze iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przykładowe dane. Nic nie opuszcza tego iPhone’a."
+            "value" : "Przykładowe dane. Nic nie opuszcza tego iPhone’a."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dados de exemplo. Nada sai deste iPhone."
+            "value" : "Dados de exemplo. Nada sai deste iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Примерные данные. Ничего не покидает этот iPhone."
+            "value" : "Примерные данные. Ничего не покидает этот iPhone."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Örnek veriler. Hiçbir şey bu iPhone’dan çıkmaz."
+            "value" : "Örnek veriler. Hiçbir şey bu iPhone’dan çıkmaz."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Зразкові дані. Ніщо не залишає цей iPhone."
+            "value" : "Зразкові дані. Ніщо не залишає цей iPhone."
           }
         },
         "zh-Hans" : {
@@ -807,6 +807,276 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "範例資料。任何內容都不會離開這部 iPhone。"
+          }
+        }
+      }
+    },
+    "demo.refusal.ok" : {
+      "comment" : "The only button of the demo's refusal: closes it. One or two words, like «Got it».",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حسنًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verstanden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Got it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compris"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capito"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begrepen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozumiem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendi"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Понятно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anladım"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зрозуміло"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道了"
+          }
+        }
+      }
+    },
+    "demo.refusal.text" : {
+      "comment" : "The one line under the title of the demo's refusal: why the demo cannot do it. The demo's module here is the password vault; «hub» is the Family Hub server.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحفظ كلمات المرور فقط على iPhone حقيقي متصل بمركز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwörter werden nur auf einem echten iPhone gespeichert, das mit einem Hub verbunden ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Passwords are stored only on a real iPhone connected to a hub."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las contraseñas solo se guardan en un iPhone real conectado a un hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mots de passe sont conservés uniquement sur un vrai iPhone relié à un hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le password sono conservate solo su un vero iPhone collegato a un hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachtwoorden worden alleen bewaard op een echte iPhone die met een hub is verbonden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasła są przechowywane tylko na prawdziwym iPhonie połączonym z hubem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As senhas ficam guardadas apenas em um iPhone real conectado a um hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пароли хранятся только на настоящем iPhone, подключённом к хабу."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parolalar yalnızca bir hub’a bağlı gerçek bir iPhone’da saklanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Паролі зберігаються лише на справжньому iPhone, підключеному до хаба."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码只保存在已连接到中枢的真实 iPhone 上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密碼只會儲存在已連接到中樞的真實 iPhone 上。"
+          }
+        }
+      }
+    },
+    "demo.refusal.title" : {
+      "comment" : "Shown instead of a form or action the demo does not have: what is missing. Short, a statement.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا غير متاح في العرض التجريبي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist in der Demo nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This isn't available in the demo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto no está disponible en la demo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponible dans la démo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponibile nella demo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is niet beschikbaar in de demo"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To nie jest dostępne w wersji demo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso não está disponível na demo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В демо это недоступно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, demoda kullanılamaz"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У демо це недоступно"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演示中无法使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "示範中無法使用"
           }
         }
       }

@@ -193,6 +193,13 @@ public struct HubError: Error, Sendable, Hashable, CustomStringConvertible {
         return c
     }
 
+    /// A refusal the public demo gives for what it does not have (`refusalCode` `demo`): the app shows a calm, final
+    /// state with a single «Got it», never a retry.
+    public var isDemoRefusal: Bool { refusalCode == Self.demoRefusalCode }
+
+    /// The `code` of a demo's refusal.
+    public static let demoRefusalCode = "demo"
+
     public var description: String {
         var s = "HubError(\(code.wire)"
         if let status { s += ", \(status)" }
