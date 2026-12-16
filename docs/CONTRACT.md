@@ -1062,7 +1062,8 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
   both `""` (`contract.ValidTabActionRequest` is the shape the hub lets through). The hub checks only the shape of the three ids and does not bind
   them to the document the person was shown, so **authorize every action yourself**: check that the row and the
   action still exist for that person (`acc`, `sub`) and that the person may do it, as you would for a tool call. Then
-  answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
+  answer 200 `contract.TabActionResult` (the document as it is now, an optional short `toast`, and an optional
+  [`confirm`](#a-confirmation-in-place)), or a 4xx with
   `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
 - `GET /hub/v1/tab/page?section=<id>&row=<id>` (scope `tab`, the same identity and `Accept-Language`) answers the
   [page of a row](#row-pages) that says `page: true`.
@@ -1074,15 +1075,63 @@ an optional `title` and `footer` and its `rows`; `empty`, the empty state; `refr
 row has a `title`, and optionally a `subtitle` (a second line), a `detail` (short trailing text, e.g. "in 2 h"), one
 `emoji` before the title, a `badge` (`text` up to 24 characters, `tone` `neutral`, `accent`, `success`, `warning` or
 `danger`), `people` and `page` ([people on a row](#people-on-a-row), [row pages](#row-pages)), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
-(`id`, `title` up to 24 characters, `style` `default` or `destructive`, `confirm`, a question asked first, and
-`form`, below). The document may carry `actions` of its own, below.
+(`id`, `title` up to 24 characters, `style` `default` or `destructive`, `confirm`, a question asked first, `form`,
+below, and `icon`, one of `contract.TabIcons`, which the apps draw in menus, swipes and page buttons). A row may also
+carry a [`lead`](#leads) and a [`tap`](#a-rows-tap), and a section a [`preview`](#previews-and-section-pages). The
+document may carry `actions` of its own, below.
 
-In the list a row draws its `emoji` in a column of its own (when any row of the section has one, so the texts align), its
-`title` over at most two lines, and under it a meta line: the `detail` first (semibold), then the `subtitle` (grey),
-then the `badge`, and the row's `people` at the trailing edge. There is no visible "⋯" on a row: its actions are a swipe
-(iPhone), a context menu or a long press, and the buttons of its page; a row with actions and no page keeps a quiet
-grey "⋯" at the trailing edge so that its actions stay findable. A row with a page shows no chevron, the whole row is
-tappable; a row with a `url` and no page behaves as before.
+In the list a row draws its `emoji` or its `lead` in a column of its own (when any row of the section has one, so the
+texts align), its `title` over at most two lines, and under it a meta line: the `detail` first, then the `subtitle`
+(grey), then the `badge`, and the row's `people` at the trailing edge. There is no visible "⋯" on a row: its actions
+are a swipe (iPhone), a context menu or a long press, and the buttons of its page; a row with actions and no page, no
+`url` and no `tap` that is its only action keeps a quiet grey "⋯" at the trailing edge so that its actions stay
+findable. A row with a page shows no chevron, the whole row is tappable; a row with a `url` and no page behaves as
+before.
+
+### Leads
+
+A row and a page may carry a `lead` (`contract.TabLead`), drawn in the leading slot instead of the `emoji`: exactly one
+of
+
+- `symbol`, a name of `contract.TabIcons`, drawn in its `tone` (one of the badge's tones; empty: neutral). A name
+  marked `status: true` in [`docs/snippets/tab-icons.json`](snippets/tab-icons.json) (`done`, `failed`, `skipped`,
+  `attention`, `waiting`) is drawn bare and filled; any other on a neutral tile;
+- `monogram`, 1–2 letters or digits (each with its combining marks; no space, punctuation or emoji), which the apps
+  upper-case and draw on a tile tinted in `contract.PeoplePalette[PersonColorIndex(key)]` (the palette's `light` /
+  `dark`), where `key` (at most 128 characters) defaults to the row's id.
+
+`tone` `accent` on the lead of a row with a `tap` makes an *action row*: its title is drawn in the accent colour, like
+the "Add…" rows of the system's settings. A row may carry both `emoji` and `lead`: an app that predates leads draws the
+emoji, one that knows them draws the lead and ignores the emoji. A hub that predates leads ignores them too; one that
+knows them refuses a lead with neither or both of `symbol` and `monogram` (`contract.TabRuleLead`), an unknown symbol
+(`TabRuleIcon`), a bad tone (`TabRuleTone`) or a long key (`TabRuleLength`).
+
+### Previews and section pages
+
+A section's `preview`, 0–500 (`contract.TabRulePreview` otherwise), asks the apps to draw only its first `preview`
+rows and then a row "Show all (N)", N being all its rows, when the section has more than `preview + 1` rows; `0`, or a
+section that short, draws every row. "Show all" opens the **section page**: the section's title, a search field that
+filters the rows on the device by title, subtitle and detail, every row with its actions and pages, and the footer.
+It reads the same document, so refreshes and actions apply. On the web it is the route
+`/tab/{module}/section/{section}`. Apps that predate previews draw every row.
+
+### A row's tap
+
+A row's `tap` names one of its own `actions` (`contract.TabRuleTap` otherwise): a tap on the row runs it, its form
+opening or its `confirm` asked first, as from the menu. A row with `tap` has neither `page` nor `url`
+(`TabRuleTap`). The swipe and the context menu stay; a row whose only action is its `tap` shows no "⋯". Apps that
+predate taps keep the action in the row's menu.
+
+### A confirmation in place
+
+A tab action, or a [form](#forms) submission, that has just written a [confirmation](#confirmations) to the outbox for
+the same `acc` and `sub` may name it in its answer: `confirm` is that outbox item's `id` (`^[A-Za-z0-9._:-]{1,128}$`,
+`contract.TabRuleID` otherwise). The hub waits up to 3 s for its outbox loop to take the item and choose its devices,
+then passes the **hub's id** of the confirmation (`ntf_…`, the id of `GET /api/me/confirms/{id}` and of its push) in
+its own answer to the apps, `{document?, toast?, confirm?}`; when it does not hold that confirmation open for your
+module and that person by then, it drops `confirm`. The iPhone app then opens the confirmation at once, in the form's
+own sheet or over the tab, instead of showing the toast; the web ignores it unless it is one the web can decide. Keep
+the `toast` for the apps that predate it.
 
 **Document actions.** `actions` of the document itself, at most 2 (`contract.TabMaxDocActions`), are the buttons of
 the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions, and may carry `icon`, one of the names of `contract.TabIcons`
@@ -1103,11 +1152,21 @@ absent: the first character of `name`, upper-cased) and `me`, the viewer (the ap
 draw up to two people as a chip each (a 20 pt circle in the person's colour with the white initial, then the name), and
 three or more as overlapped circles and a count.
 
-The colour is chosen by the id so that it is the same everywhere: `contract.PersonColor(id)` is
+**Colours.** The hub, never the module, sets each person's `color`, a `contract.PeoplePalette` index, when the person
+is in the viewer's family, so every screen agrees: it orders the family's people by when they joined, ties broken by
+id (so the family's creator, who joined first, comes first), and gives the person at position `i`
+`FamilyColorIndex(i)` = `[1 purple, 4 teal, 2 orange, 3 pink, 5 green, 0 blue, 6 indigo, 7 brown][i % 8]`. Use the
+hub's person id (`sub`) as a person's `id` for this to work. A `color` you send is dropped; a person who is not in the
+family gets none. The hub sets the same `color` on the people options of a form (`contract.FormOption`), and
+`GET /api/account` carries `people_colors`, person id → index, for the family's own screens.
+
+Without `color` the apps choose by the id, so it is the same everywhere: `contract.PersonColor(id)` is
 `contract.PeoplePalette[fnv1a32(UTF-8 bytes of id) % 8]` (FNV-1a 32-bit, offset `0x811c9dc5`, prime `0x01000193`). The
-palette, each entry with its light and dark hex, and test vectors (`alice` → 7, `bella` → 3, `carlos` → 1, `dana` → 3,
-`p_01HZX3` → 0, `Олег` → 4) are written to [`docs/snippets/people-palette.json`](snippets/people-palette.json), which
-the web app's and the iPhone app's tests check.
+palette, each entry with its `light`, `dark` and `dark_solid` hex, the family order, and test vectors (`alice` → 7,
+`bella` → 3, `carlos` → 1, `dana` → 3, `p_01HZX3` → 0, `Олег` → 4) are written to
+[`docs/snippets/people-palette.json`](snippets/people-palette.json), which the web app's and the iPhone app's tests
+check. A person's circle is filled with `light` in the light appearance and `dark_solid` in the dark one, under a white
+initial; a monogram [lead](#leads) is tinted with `light` / `dark`.
 
 ### Row pages
 
@@ -1121,10 +1180,11 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
   route for the apps is `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the tab's
   (session, per-person access, a tab, the switch, the read limit), and passes a `gone` on as its own 404 `gone` (the
   app then goes back and reads the tab again); any other failure is its usual 502 `upstream`.
-- The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title), `subtitle`, `badge`,
-  `blocks` (at most 12, each a titled card, drawn in order), `actions` (at most 4, buttons in a row, the first filled; a
-  destructive one is a red text button under them) and `edit`, an action drawn as "Edit" at the top right that must open
-  a [form](#forms) (`form`, no `confirm`) and whose id differs from the page's actions' ids.
+- The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title) or a
+  [`lead`](#leads) on that tile, `subtitle`, `badge`, `blocks` (at most 12, each a titled card, drawn in order),
+  `actions` (at most 4, full-width buttons, the first tinted; a destructive one is a red row of its own at the bottom)
+  and `edit`, an action drawn as "Edit" at the top right that must open a [form](#forms) (`form`, no `confirm`) and
+  whose id differs from the page's actions' ids.
 - A block (`contract.TabBlock`) has a `type`, an optional `title` and the content of its type: `text` (`text`, 1–4000
   characters, line breaks kept, selectable), `facts` (`facts`, 1–20 of `{label` up to 60, `value` up to 200 characters`}`;
   the value is drawn grey on the right, under the label at accessibility sizes) or `people` (`people`, 1–8, drawn as
@@ -1147,8 +1207,10 @@ is the question). A hub or an app that predates forms shows it as a plain action
 gets a refusal anyway).
 
 The rules, which the hub checks on every answer (`contract.ParseTabDocument`, and `ParseTabActionResult` for the
-answer of an action, whose `toast` is at most 200 characters; then `contract.CheckTabForms` with the manifest's
-forms): `version` 1; at most 20 sections, 500 rows in all, 4 actions per row and 2 of the document; ids
+answer of an action, whose `toast` is at most 200 characters and whose `confirm` is an id; then
+`contract.CheckTabForms` with the manifest's forms): `version` 1; at most 20 sections, 500 rows in all, 4 actions per
+row and 2 of the document; a section's `preview` 0–500; a row's `tap` one of its actions, without `page` or `url`;
+a `lead` as [above](#leads); ids
 `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section, among the actions of a row and
 among those of the document; an action's `form` names a form of the manifest and comes without `confirm`; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
 badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
@@ -1182,7 +1244,21 @@ the list below), never from the module's answers. Tab bars draw symbols in the s
 | `checklist` | checklist | `map` | map | `plus` | plus sign |
 | `clock` | clock | | | | |
 
-`contract.TabIcons` maps each name to its SF Symbol and its lucide icon.
+Actions and leads may also name these (a hub that predates them refuses them, so use them only with a hub that knows
+them); the status symbols are drawn bare as a lead:
+
+| status `icon` | | `icon` | | `icon` | |
+|---|---|---|---|---|---|
+| `done` | filled check circle | `laptop` | laptop | `pause` | pause |
+| `failed` | filled cross circle | `server` | server rack | `play` | play |
+| `skipped` | filled minus circle | `link` | link | `pin` | pin |
+| `attention` | filled warning triangle | `key` | key | `qrcode` | QR code viewfinder |
+| `waiting` | filled hourglass | `faceid` | Face ID | `reset` | counter-clockwise arrow |
+| | | `pencil` | pencil | `disconnect` | cross circle |
+| | | `trash` | bin | `checkmark` | check mark |
+| | | `eye` | eye | | |
+
+`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`.
 
 ## Forms
 
@@ -1276,6 +1352,12 @@ check the module's next trust confirmation against it), at most one `pins` field
 [pairing a receiver](#pairing-a-receiver). A module never prefills a `pins` field. The web app draws such a field as a
 plain text input. A setup field takes neither (`setup.field`).
 
+**Help.** Any field of a form or of the setup may carry `help`, one line of plain text per language (1–120 characters,
+with an `en` entry; no line break, control or format character: `form.field.help`, `setup.help`). The hub passes it
+to the apps as `"help": {…}` on the field, and they draw it under the input in a small grey line, also its
+accessibility hint. Apps that predate it skip it. A hub that predates it refuses a manifest that has it: ship such a
+manifest to a hub that knows it.
+
 **The calls.** Both have scope `form` (`contract.ScopeForm`), `clt` `hub`, and the `acc`, `sub`, `name` and `role` of
 the person who fills the form in, with `Accept-Language` as for the tab; answer within 10 s.
 
@@ -1306,8 +1388,9 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
   (`contract.ValidDatetime`), the values of the [new types](#new-field-types), the bundle as that section says, and the shape of the three ids
   (`contract.ValidTabActionRequest`). It checks nothing else: **check `required`, the values
   and the action yourself**, and authorize it as a tab action: the action must still exist for `acc` and `sub`, open
-  this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now and a `toast`,
-  as for a tab action), or a refusal.
+  this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now, a `toast` and,
+  for a submission that just wrote a confirmation, its [`confirm`](#a-confirmation-in-place), as for a tab action), or
+  a refusal.
 - **A refusal** (`contract.FormRefusal`) is any 4xx but 401 with `{"error":"<code>","message":"<a sentence for the
   person>","field":"<key>"}`: `message` is required and shown (cleaned, cut to 200 characters); `error` is a code
   (`^[a-z][a-z0-9_]{0,63}$`, else dropped); `field`, optional, names the field the apps mark (dropped when the form
@@ -1416,7 +1499,8 @@ go -C /path/to/family-hub run ./cmd/hubctl module check /path/to/module
    deployer's sandbox it publishes the port on `127.0.0.1` and does not block egress; `processes` are not started;
 4. the conformance suite against it.
 
-It prints `PASS`/`FAIL` lines and `RESULT: PASS` or `RESULT: FAIL`, and exits 0 (pass), 1 (the module breaks the
+It prints `PASS`/`FAIL` lines (and `WARN` lines of advice, which never fail it) and `RESULT: PASS` or `RESULT: FAIL`,
+and exits 0 (pass), 1 (the module breaks the
 contract) or 2 (bad arguments, or Docker is not usable). `--keep` leaves the containers for a look; `--timeout`
 bounds the whole run (20 min).
 
@@ -1451,6 +1535,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
+| `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
 | `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
 | `delete: first`, `delete: second` | 204 twice |
@@ -1471,7 +1556,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
-| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.seal`, `.autocomplete` |
+| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.help`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.help`, `.help.<lang>`, `.seal`, `.autocomplete` |
 | `setup.field` | `setup[i]` (a setup field with `scan` or `pins`, which belong to form fields only) |
 | `setup.scope` | `setup_scope` |
 | `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
@@ -1483,6 +1568,6 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `tab.title`, `tab.icon` | `tab.title`, `tab.title.<lang>`, `tab.icon` |
 | `forms` | `forms` (empty, more than 20, or without `tab`) |
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
-| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
+| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

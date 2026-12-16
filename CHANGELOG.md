@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Contract (all optional and additive; a module that uses one needs a hub that knows it, since the hub parses
+  strictly): a row's and a page's `lead` (a `TabIcons` symbol in a tone, or a 1–2 letter monogram), a section's
+  `preview` ("Show all (N)" and the section page), a row's `tap` (its default action), `help` lines on form and setup
+  fields, a result's `confirm` (the confirmation an action or a submission just wrote, opened in place by the iPhone
+  app), and twenty new `TabIcons` (five status symbols marked `status: true`, fifteen objects and verbs). The people
+  palette gains `dark_solid` and the family order.
+- Hub: sets each person's `color` (the family's order, by when they joined) on tab people and people options, and
+  `GET /api/account` carries `people_colors`; passes a result's `confirm` as the hub's id of that confirmation once it
+  holds it open (up to 3 s), else drops it; passes fields' `help` on.
+- `hubctl module check` and the deployer's conformance suite warn (never fail) of a document action without an icon.
+
 ### Changed
 
 - iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,

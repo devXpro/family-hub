@@ -95,6 +95,17 @@ set before the first paint by `public/theme.js`, which sets `lang` and `dir` as 
 Tile palette (white glyph on a squircle): blue, indigo, purple, pink, orange, teal, green, gray — the same in both
 themes. Assistants: ChatGPT a bot on green, Claude sparkles on orange — neutral glyphs, no brand artwork.
 
+**People palette** (`contract.PeoplePalette`, [`docs/snippets/people-palette.json`](snippets/people-palette.json)):
+eight colours, each with `light`, `dark` and `dark_solid`. A person's circle (a row's pill, a page's chip, a people
+option) is filled with `light` in the light theme and the muted `dark_solid` in the dark one, under a white initial; a
+monogram lead is tinted with `light` / `dark`. Which colour a person gets is the hub's `color` (the family's order:
+purple, teal, orange, pink, green, blue, indigo, brown, by when each joined, the creator first; on tab people, people
+options and `GET /api/account`'s `people_colors`), else the hash of their id (CONTRACT.md "People on a row").
+
+| | blue | purple | orange | pink | teal | green | indigo | brown |
+|---|---|---|---|---|---|---|---|---|
+| `dark_solid` | #2F6FC4 | #7F57AD | #C7862E | #C24E68 | #2A8698 | #3E9E5C | #5B5AB8 | #8C7458 |
+
 **Module tiles** (`ModuleTile`, the gatekeeper UI's `ResourceTile` slot) are 30 px in rows (radius `rounded-sm`), 44 px
 in lists (`rounded-md`) and 64 px in headers (`rounded-lg`). A module that ships an `icon.png` (CONTRACT.md "Icon")
 shows it there: the picture fills the tile, the corners are rounded by the hub, and a hairline edge (black 10 % in
@@ -456,7 +467,8 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   the form; `section` and `row` empty for a document action) asks the module (`GET /hub/v1/forms/{form}`) and answers
   the manifest's form merged with the module's state, every text per language as in the manifest:
   `{"id","title":{…},"description":{…}?,"submit":{…}?,"fields":[{"key","label":{…},"type","required","seal"?,"autocomplete"?,
-  "value"?}],"key":{…}?,"notice"?,"device":{"agree":[…]}?}`. `value` is the module's prefill of a `text` or
+  "options"?,"value"?,"help"?}],"key":{…}?,"notice"?,"device":{"agree":[…]}?}`. `help` is the manifest's help line per
+  language; a people field's `options` carry the hub's `color` (CONTRACT.md "People on a row"). `value` is the module's prefill of a `text` or
   `datetime` field; `seal` is the manifest's, when set; `key` is there while the form has a field sealed to the
   module. `device` comes only to the app's session and only for a form with a field sealed to the device: `agree` is
   the key ids (`confirm.KID`) of the agree keys of the person's iPhones, sorted, `[]` for none; the hub takes a bundle
@@ -475,7 +487,8 @@ The page asks `GET /api/account/modules/{id}/tab?lang=<UI language>` and draws t
   `text` fields it binds (`confirm.BundleHolds`),
   and sealed to the agree key of one of the person's iPhones (`notify.Service.HoldsAgreeKey`); then it passes the
   bundle to the module unchanged. It cannot open a bundle: the phone compares the bound values exactly, with the
-  confirmation's `expect`. 200: `{document?, toast?}`, handled like an action's answer; the sheet closes.
+  confirmation's `expect`. 200: `{document?, toast?, confirm?}`, handled like an action's answer; the sheet closes
+  (the iPhone app: or turns into the confirmation `confirm` names, below).
 - Errors: 400 `invalid` (an unknown key, a value above 4 KiB, a sealed field not sealed, a `datetime` that is not RFC
   3339 with an offset, bad ids, a value of a field sealed to the device, a bundle the hub does not take), 403
   `module_off`, 403 `device_required` (a form with a field sealed to the device, from a browser), 404 `not_found` (no
@@ -511,6 +524,67 @@ gone or has no tab is the not-found page, a module switched off for the family (
 and the tab leaves the bar with the account's next load. The tab, its actions and its forms answer a person the owner left
 out of the module 404 `not_found`, as for one that does not exist, switched off or not: their open page is the not-found
 page.
+
+#### The row, the page, the section page and the form sheet
+
+Every element below is generic: any module's document gets it from the contract's fields (CONTRACT.md "Tabs" and
+"Forms"), and nothing in the hub or the apps names a module. The iPhone app follows these numbers (1 pt = 1 CSS px of
+the 440 pt mockups); the web mirrors them with its own tokens. Light mode uses the system's light equivalents of the
+dark values.
+
+- **The row.** System insets (14.5 pt vertical, 20 pt horizontal), at least 52 pt tall; the leading slot is centred on
+  the text, 12 pt before it: an `emoji` on a 42 pt tile (radius 10.5, the emoji at 26 pt, `tertiarySystemFill`) or a
+  `lead` on a 30 pt tile (continuous radius 7.5). A monogram fills the tile with its palette colour (`light` / `dark`)
+  at 16% (light) / 22% (dark) and draws the letters in 15 pt semibold rounded in that colour; an object symbol sits in
+  its tone on the neutral tile (`tertiarySystemFill`; neutral is the secondary label colour, accent the accent); a
+  status symbol is drawn bare and filled, in its tone. A section with any emoji or lead gives every row the leading
+  column. The separator starts where the text starts. Title: 17 regular, at most 2 lines, line height 22. Meta line,
+  10 pt under the title, one line with an ellipsis: the detail 15 medium with tabular digits, " · " in tertiary, the
+  subtitle 15 regular, both in `Label2` (the web's `--label-2`: rgba(60,60,67,0.75) light, the system secondary dark).
+  The badge: 12 semibold, a 17.3 pt capsule, padding 0/7, 6 pt after the text. People: the meta row grows to 24 pt,
+  12 pt under the title, the pills at its trailing end at least 8 pt from the text; a pill is 24 pt tall, padding
+  2/8/2/2, radius 12, filled #2C2C2E on the dark card (`tertiarySystemGroupedBackground` in light), a 20 pt circle in
+  the person's colour (`light` in light mode, `dark_solid` in dark, from the hub's `color`, else the id's) with an
+  11 pt bold white initial, 5 pt, the name 13 medium; 6 pt between pills. Three or more people: the overlapped
+  circles and "N people"; pills that do not fit move to their own line. A row with a `tap` whose lead has
+  tone `accent` draws its title in the accent colour (an action row).
+- **The "⋯".** Only on rows with actions and no `page`, `url` or sole `tap`: `ellipsis` 17 medium in the secondary
+  label colour, centred, a 44 pt target; a tap anywhere on such a row opens the same menu, anchored to the row. Menus
+  and context menus carry each action's `icon`, with a divider before the destructive ones. The leading swipe is the
+  first non-destructive action (icon and title, accent; a full swipe runs it when it has no `confirm` and no `form`);
+  the trailing swipe holds the destructive ones in red.
+- **Header actions** with an icon are 44 pt glass circles with a label-coloured glyph; section headers keep the
+  system's default.
+- **Preview and the section page.** A section with `preview` > 0 and more than `preview + 1` rows draws its first
+  `preview` rows, then a row "Show all (N)" (a `body` label with a grey chevron, the leading slot empty, at least
+  44 pt). It opens the section page: the section's title inline, the back button, a search field on top that filters
+  the rows on the device by title, subtitle and detail, every row with the same look, actions and pages, and the
+  section's footer; it reads the same document, so refreshes and actions apply. On the web it is
+  `/tab/:id/section/:section` (and `/module/:id/section/:section`).
+- **The row page.** A 64 pt header tile (the emoji tile, or the lead: a monogram at 30 pt, a symbol at about 30 pt;
+  radius 16), the title in large bold, a secondary subtitle and the optional badge. The first action is a full-width
+  50 pt tinted-glass button (the accent at about 22% over the glass, accent label and glyph), the others neutral
+  glass with a label-coloured title, each with its icon before the label; while one runs, it shows a spinner and every
+  button is disabled. Facts are a card of label (17 regular) and value (17, secondary); the destructive action is a
+  52 pt card row of its own at the bottom with centred red text. "Edit" is a glass capsule at the top right, back a
+  glass circle; the page refreshes by pulling.
+- **The form sheet.** ✕ closes (asking "Discard changes?" when something changed); ✓ submits, icon only, the form's
+  `submit` word as its accessibility label, accent when enabled, dimmed when not (an edit form keeps it disabled until
+  something changes), a spinner while saving with the list disabled. The description is the first section's header
+  (at most 2 lines). Fields are stacked rows (the label 15 secondary, 2 pt, the input 17), 64 pt, the list's
+  separators; date-time and choices of more than 3 are settings rows, 3 or fewer a segmented control in the row.
+  Placeholders: "Required" / "Optional"; a `url` field "example.com". A field's `help` is a 13 pt tertiary line under
+  its input and its accessibility hint (web: `aria-describedby`). Fields sealed to the device get a card of their own
+  whose footer says the data stays on this iPhone and each use takes Face ID. Errors focus and scroll to the field,
+  with a haptic, an announcement and a danger-coloured label. A form whose only field is a required `text` field with
+  `scan: qr` opens on the camera (code entry: grouped 4×4, A–Z and 2–7, submits at 16 characters); camera denied or
+  VoiceOver on, it opens on code entry.
+- **A confirmation in place.** When the answer of a form or an action carries `confirm` (the hub's id of an open
+  confirmation, CONTRACT.md "A confirmation in place"), the iPhone app opens it at once, in the form's own sheet or
+  over the tab, and shows no toast; it starts Face ID by itself only for its own sheet's submit when the trust check
+  matches and there is no warning, the scene is active and VoiceOver is off. Without `confirm` the sheet waits up to
+  10 s for the module's next confirmation (a foreground push or the pending list), else closes with the toast. The web
+  ignores `confirm` unless the confirmation is one it can decide.
 
 #### Tab pins
 
