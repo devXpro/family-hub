@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/gatekeeper"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -29,14 +31,15 @@ type finderCall struct {
 	account core.AccountID
 	person  core.PersonID
 	item    string
+	since   time.Time
 	wait    time.Duration
 }
 
 func (f *fakeFinder) OpenConfirm(_ context.Context, m core.ModuleID, a core.AccountID, p core.PersonID, itemID string,
-	wait time.Duration) (string, error) {
+	since time.Time, wait time.Duration) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, finderCall{m, a, p, itemID, wait})
+	f.calls = append(f.calls, finderCall{m, a, p, itemID, since, wait})
 	return f.open[itemID], f.err
 }
 
@@ -201,45 +204,57 @@ func TestTabWithoutNewFieldsKeepsItsBytes(t *testing.T) {
 func TestTabConfirmPassThrough(t *testing.T) {
 	e := newEnv(t)
 	e.polishModule("notes")
-	tok := e.session(e.member)
+	app := asApp(e.appSession(e.member))
 	e.finder.open = map[string]string{"notes:lr_7": "ntf_k3v7q2m9x4b8c1d5"}
-	action := func() map[string]any {
-		w := e.do(http.MethodPost, "/api/account/modules/notes/tab/action",
-			map[string]string{"section": "mine", "row": "n1", "action": "pair"}, tok)
+	answer := func(w *httptest.ResponseRecorder) map[string]any {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		var out map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
 		return out
 	}
-	submit := func() map[string]any {
-		w := e.do(http.MethodPost, "/api/account/modules/notes/forms/pick",
-			map[string]any{"values": map[string]string{"note": "x"}, "action": "add"}, tok)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		var out map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
-		return out
+	action := func(opts ...reqOpt) map[string]any {
+		return answer(e.do(http.MethodPost, "/api/account/modules/notes/tab/action",
+			map[string]string{"section": "mine", "row": "n1", "action": "pair"}, "", opts...))
+	}
+	submit := func(opts ...reqOpt) map[string]any {
+		return answer(e.do(http.MethodPost, "/api/account/modules/notes/forms/pick",
+			map[string]any{"values": map[string]string{"note": "x"}, "action": "add"}, "", opts...))
 	}
 
-	// Held open: the apps get the hub's id of it, the one they open, with the toast for apps that predate it.
+	// Held open: the app gets the hub's id of it, the one it opens, with the toast for apps that predate it.
 	e.caller.result = contract.TabActionResult{Toast: "Confirm on your iPhone", Confirm: "notes:lr_7"}
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone", "confirm": "ntf_k3v7q2m9x4b8c1d5"}, action())
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone", "confirm": "ntf_k3v7q2m9x4b8c1d5"}, submit())
+	before := time.Now()
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone", "confirm": "ntf_k3v7q2m9x4b8c1d5"}, action(app))
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone", "confirm": "ntf_k3v7q2m9x4b8c1d5"}, submit(app))
+	after := time.Now()
 	require.Len(t, e.finder.calls, 2)
 	for _, c := range e.finder.calls {
+		assert.False(t, c.since.Before(before) || c.since.After(after), "only what the hub took since the request started")
+		c.since = time.Time{}
 		assert.Equal(t, finderCall{module: "notes", account: e.acc.ID, person: e.member.ID, item: "notes:lr_7",
 			wait: 3 * time.Second}, c, "looked for as this module's, for this person, for up to 3 s")
 	}
 
+	// A browser's session never opens one in place: no confirm, and no wait.
+	tok := e.session(e.member)
+	browser := func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: gatekeeper.Brand.SessionCookie, Value: tok, Secure: true, HttpOnly: true,
+			SameSite: http.SameSiteStrictMode})
+	}
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, action(browser))
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, submit(browser))
+	assert.Len(t, e.finder.calls, 2, "the browser's answers looked for nothing")
+
 	// Not held by then (another person's, another module's, ended, or never taken): dropped.
 	e.caller.result = contract.TabActionResult{Toast: "Confirm on your iPhone", Confirm: "notes:lr_8"}
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, action())
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, submit())
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, action(app))
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, submit(app))
 
 	// The store fails: dropped as well, and the answer still goes out.
 	e.finder.err = errors.New("store down")
 	e.caller.result = contract.TabActionResult{Toast: "Confirm on your iPhone", Confirm: "notes:lr_7"}
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, action())
-	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, submit())
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, action(app))
+	assert.Equal(t, map[string]any{"toast": "Confirm on your iPhone"}, submit(app))
 }
 
 func TestFormHelpPassesThrough(t *testing.T) {

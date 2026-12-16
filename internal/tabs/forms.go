@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -73,6 +74,9 @@ type formJSON struct {
 	Key         *contract.SealKey `json:"key,omitempty"`
 	Notice      string            `json:"notice,omitempty"`
 	Device      *formDeviceJSON   `json:"device,omitempty"`
+	// Bundle is the module's stored bundle offered for the sealed prefill (contract.FormState.Bundle), to the app's
+	// session only and only when prefillBundle takes it.
+	Bundle *contract.FormBundle `json:"bundle,omitempty"`
 }
 
 // formDeviceJSON is what the app needs to fill a form with fields sealed to the device (docs/CONTRACT.md, "Sealed to
@@ -160,7 +164,34 @@ func (h *Handler) getForm(c *gin.Context) {
 		}
 		out.Device = &formDeviceJSON{Agree: kids}
 	}
+	if fromApp(c) {
+		out.Bundle = h.prefillBundle(m, id, man, form, out.Fields, st.Bundle)
+	}
 	c.JSON(http.StatusOK, out)
+}
+
+// prefillBundle is the bundle a module offered with a form's state (docs/CONTRACT.md, "Sealed prefill") as the hub
+// passes it to the app's session: kept when confirm.PrefillProblem finds nothing wrong with its shape, against the
+// values as the hub passes them on (a dropped pins prefill included), else dropped and logged once per module, form
+// and rule, never with its content. The caller passes it to the app's session only; a browser never gets one.
+func (h *Handler) prefillBundle(m core.ModuleID, id string, man contract.Manifest, form contract.Form,
+	fields []formFieldJSON, b *contract.FormBundle) *contract.FormBundle {
+	if b == nil {
+		return nil
+	}
+	values := make(map[string]string, len(fields))
+	for _, f := range fields {
+		values[f.Key] = f.Value
+	}
+	rule := confirm.PrefillProblem(man.Forms, form, values, *b)
+	if rule == "" {
+		return b
+	}
+	if _, seen := h.pinsWarned.LoadOrStore(string(m)+"/"+id+"/bundle:"+rule, struct{}{}); !seen {
+		h.log.Warn("tabs: a module offered a bundle the hub does not pass on (docs/CONTRACT.md, \"Sealed prefill\")",
+			zap.String("module", string(m)), zap.String("form", id), zap.String("rule", rule))
+	}
+	return nil
 }
 
 // fieldOptions are the options to show for field f: the module's per-opening options when it sent any, else f's static
@@ -222,6 +253,7 @@ func (h *Handler) agreeKIDs(ctx context.Context, a core.AccountID, p core.Person
 // in values. 200 {document?, toast?, confirm?} (confirm as for a tab action, passConfirm); 422 form_refused with the
 // module's sentence. CSRF and the write limit run before, as for every write under /api/account.
 func (h *Handler) postForm(c *gin.Context) {
+	started := time.Now() // an answer may name only a confirmation taken from now on (passConfirm)
 	m, man, ok := h.tabModule(c)
 	if !ok {
 		return
@@ -272,7 +304,7 @@ func (h *Handler) postForm(c *gin.Context) {
 	}
 	v := viewer(c)
 	h.colorsOf(c.Request.Context(), v.Account.ID).document(res.Document)
-	h.passConfirm(c.Request.Context(), m, v, &res)
+	h.passConfirm(c, m, v, started, &res)
 	c.JSON(http.StatusOK, res)
 }
 
