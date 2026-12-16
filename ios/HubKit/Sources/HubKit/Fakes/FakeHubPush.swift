@@ -103,6 +103,9 @@ extension FakeHub: PushPublicAPI {
         var docActions: [String: [TabAction]] = [:]
         /// "<module> <form>" → fields a test added to the manifest's form (a newer module's).
         var extraFormFields: [String: [FormField]] = [:]
+        /// "<module> <form>" → fields a lying hub appends after the form's own, whatever their keys
+        /// (`appendFormField`).
+        var appendedFormFields: [String: [FormField]] = [:]
         /// The kid of the key the forms publish now (`rotateFormKey`): a value sealed to another is `key_expired`.
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.

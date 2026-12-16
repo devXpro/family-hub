@@ -617,8 +617,9 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
     out of a hub forgets its kept codes and its remembered `pins` fields.
 - **The sealed prefill** (docs/CONTRACT.md "Sealed prefill"; SR1 §2.2). An edit form whose read carries `bundle`
   (the module's stored bundle of the row) is filled after one Face ID, on its first read only (`ModuleFormModel.prefill`):
-  - before Face ID, with the phone's own state only (`SealedPrefill.preflight`): the form takes a prefill (a field
-    sealed to the device, no `pins`), the bundle parses, is sealed to this iPhone's key agreement key (another of the
+  - before Face ID, with the phone's own state only (`SealedPrefill.preflight`): the form takes a prefill (field keys
+    unique and of the key form, a `sealed` field with `seal: device` and no other field naming it, no `pins`), the
+    bundle parses, is sealed to this iPhone's key agreement key (another of the
     person's iPhones: «saved on another iPhone»; a key no device holds: «can no longer be opened») and is signed by this
     iPhone's bundle key for this hub, module, account, person and form (else «couldn't be opened»). None of these asks
     for Face ID;
@@ -631,19 +632,38 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
     Then the sealed fields are filled, the footer says «Opened with Face ID», ✓ waits for a change and is off while
     every sealed field is empty, and every save seals a fresh bundle for the form opened;
   - a filled value is drawn in clear only when the form draws it in clear and no read on this iPhone ever drew that key
-    masked (a monotonic record per hub, module and key, `KeychainFormSealPinStore.masksService`; no record: masked).
-    Sealed inputs have Writing Tools off;
-  - the card is covered on `.inactive` and while the screen is captured (the confirmation's shown values too); back
-    from the background, it stays covered until a biometrics-only check passes, and a cancel wipes and locks it with
-    «Open with Face ID»; 60 s in the background or the device locking wipe and lock at once; every dismissal wipes
-    (a swipe cannot close a filled sheet); text edits survive;
-  - a later read of a filled form whose schema differs wipes and falls back; the opened values come back only after a
-    module's refusal (422, never on the 400 branch or a re-read);
-  - in a fallback the sealed fields say «No changes» (empty ones keep the stored values), all of them or none;
+    masked (a monotonic record per hub, module and key, `KeychainFormSealPinStore.masksService`; no record: masked;
+    "masked" is written before "seen", and a key whose "masked" write failed is not "seen"). Trust on first use: the
+    first reads after an install or sign-in trust the form. Sealed inputs have Writing Tools off. The eye turns an
+    opened password into a plain input (a full-access keyboard, VoiceOver and the clipboard can then read it, as for
+    the username drawn in clear); a module's refusal never focuses a field holding an opened value, only scrolls to
+    it;
+  - the card is covered at once (synchronously in `onChange`) on `.inactive` and `.background`, and while the screen is
+    captured, a capture already running when the sheet, the values or `show` appear included (the confirmation's shown
+    values too). `ModuleFormModel.coverGate`: `.background` with opened values (or values that land while the app is
+    there, or a background seen while the bundle was opening) sets `needsBiometric`; the next `.active` runs the
+    biometrics-only check (`checking`), and only a pass clears it; a nested `.active` (the prompt's own) and the end of
+    a capture never uncover meanwhile; a cancel wipes and locks it with «Open with Face ID». The values are wiped on
+    `protectedDataWillBecomeUnavailable`, after 60 s in the background while the app runs, on `.active` when 60 s or
+    more passed (no check), on `protectedDataDidBecomeAvailable` while gated, and on every dismissal (`initialValues`
+    too, by the keys of the form they were opened into; a swipe cannot close a filled sheet; a dismissal by the app's
+    own state wipes in `onDisappear`); a Face ID that ends after the sheet closed fills nothing. A suspended app keeps
+    them in memory, covered, until it runs again. Text edits survive;
+  - a later read of a filled form whose schema differs, or that is weakened, wipes and falls back; the opened values
+    come back only after a module's refusal (422, never on the 400 branch or a re-read);
+  - in a fallback the sealed fields say «No changes» (empty ones keep the stored values), all of them or none; an edit
+    form with two or more of them sends them all or none in every mode (with no bundle offered too, and in prefilled
+    mode an opened value may not be emptied alone), as a bundle replaces the stored one whole;
+  - a form (or setup step) whose field keys are not unique and of the key form is «Update the app»
+    (`ModuleForm.hasValidKeys`, `FieldRule.validKeys`), and `payload` / `bundleParts` never send or bind a key a
+    device-sealed field uses (SR2 H-1);
+  - every form's submit reads the pending confirmations afresh first (R4); tab and row actions use the cached list (up
+    to about 20 s old, see docs/SECURITY.md);
   - changing an address in a filled form shows «The login and password will be entered on this site».
   DEBUG: `-fakePrefill real|mismatch|other|gone|forged|cancel|none` with `-fakeTabConfirm school:logins:k1:edit`,
   `-fakePrefillLock YES`, `-fakePrefillMasks none`. Tests: `SealedPrefillVectorTests` (the shared vector),
-  `DeviceBundleOpenerTests`, `SealedPrefillAppTests`.
+  `DeviceBundleOpenerTests`, `DeviceFormTests` (the key rule), `SealedPrefillAppTests` (with SR2's cases: a shared
+  key, the gate's races, all-or-none, the wipes). FakeHub's `appendFormField` serves a form as a lying hub would.
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».

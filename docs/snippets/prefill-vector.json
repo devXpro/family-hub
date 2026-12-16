@@ -1863,6 +1863,350 @@
       "outcome": "none"
     },
     {
+      "name": "a duplicate key: the field sealed to the device, then a text field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password again"
+            },
+            "type": "text",
+            "autocomplete": "new-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a duplicate key: a text field, then the field sealed to the device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password again"
+            },
+            "type": "text",
+            "autocomplete": "new-password"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a field key that is not ASCII",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          },
+          {
+            "key": "hínt",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "hínt": "",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a text field that names seal device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "text",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a secret field that names seal device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "secret",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
       "name": "one ciphertext byte flipped, the signature kept",
       "form": {
         "title": {

@@ -17,9 +17,12 @@ struct SealedPrefillAppTests {
     static let secrets = ["login": "alice@example.com", "password": "correct horse battery staple"]
 
     /// Alice's app with keys, the diary's saved login `k1` (sealed by this iPhone for `add`), its "Edit" form offered
-    /// as `offer` says; `masks`: the add form's read left its record (the login in clear, the password masked).
-    private func setUp(_ offer: FakeHub.PrefillOffer = .real, masks: Bool = true) async throws -> App {
-        let app = try await ConfirmSheetModelTests.make()
+    /// as `offer` says; `masks`: the add form's read left its record (the login in clear, the password masked);
+    /// `secrets`: what the saved bundle holds; `masksStore`: the app's record of masks (nil: an in-memory one).
+    private func setUp(_ offer: FakeHub.PrefillOffer = .real, masks: Bool = true,
+                       secrets: [String: String] = Self.secrets,
+                       masksStore: (any FormSealPinStore)? = nil) async throws -> App {
+        let app = try await ConfirmSheetModelTests.make(masks: masksStore)
         await app.hub.offerSavedLogins()
         await app.hub.offerPrefill(offer)
         for form in ["add", "edit"] {
@@ -34,7 +37,7 @@ struct SealedPrefillAppTests {
         let entry = try #require(app.center.entry(for: app.active))
         let me = try #require(app.active.me)
         let bundle = try #require(try app.model.push.parts.keyring.sealBundle(
-            values: Self.secrets, bound: Self.text, entry: entry, hub: app.hub.origin.string, module: "school",
+            values: secrets, bound: Self.text, entry: entry, hub: app.hub.origin.string, module: "school",
             account: me.account.id, person: me.person.id, form: "add"))
         await app.hub.seedSavedLogin(site: Self.text["site"]!, text: Self.text, bundle: bundle)
         if masks {
@@ -53,6 +56,8 @@ struct SealedPrefillAppTests {
                                    actionTitle: "Edit", hub: app.active, confirms: app.center, language: "en")
         form.biometricCheck = { _ in true }
         form.lockSleep = { _ in }
+        form.appState = { .active }
+        form.screenCaptured = { false }
         return form
     }
 
@@ -103,6 +108,8 @@ struct SealedPrefillAppTests {
         form.values["password"] = ""
         #expect(!form.canSubmit, "no bundle would mean keep: a sheet that looks emptied must not keep")
         form.values["password"] = "new one"
+        #expect(!form.canSubmit, "the emptied username would be dropped (SR2 M-2): all or none")
+        form.values["login"] = "alice@example.com"
         #expect(form.canSubmit)
     }
 
@@ -278,5 +285,276 @@ struct SealedPrefillAppTests {
         #expect(!form.urlChanged(site))
         form.values["site"] = "https://login.example.net"
         #expect(form.urlChanged(site), "SR1 P-L2")
+    }
+
+    // MARK: SR2 H-1: a key two fields share
+
+    /// A lying hub serves the edit form with a text field under the password's key (after it, or before it): the
+    /// form is "Update the app", nothing is opened or filled, and the key never goes in `values`.
+    @Test(arguments: [true, false])
+    func aFormThatSharesTheSealedKeyIsNeverFilledAndNeverPostsIt(textAfter: Bool) async throws {
+        let app = try await setUp()
+        let plain = FormField(key: "password", label: LocalizedText(["en": "Password again"]), type: .text,
+                              autocomplete: "new-password")
+        if textAfter {
+            await app.hub.appendFormField(plain, module: "school", form: "edit")
+        } else {
+            // The text field takes the password's place, and the field sealed to the device comes after it.
+            await app.hub.addFormField(plain, module: "school", form: "edit")
+            await app.hub.appendFormField(FormField(key: "password", label: LocalizedText(["en": "Password"]),
+                                                    type: .sealed, autocomplete: "current-password",
+                                                    seal: FieldRule.deviceSeal),
+                                          module: "school", form: "edit")
+        }
+        let before = app.verifier.count
+        let form = editForm(app)
+        await form.load()
+        let fields = try #require(form.form?.fields)
+        #expect(fields.filter { $0.key == "password" }.count == 2, "the lying form as served")
+        #expect(!form.isDrawable, "Update the app")
+        #expect(form.sealedMode == .plain && app.verifier.count == before, "no Face ID, nothing opened")
+        #expect((form.values["password"] ?? "") == "" && (form.initialValues["password"] ?? "") == "")
+        form.values["alias"] = "work"
+        form.values["password"] = "typed"
+        #expect(!form.canSubmit)
+        guard case .stays = await form.submit() else { Issue.record("nothing is sent"); return }
+        #expect(await app.hub.receivedForms().isEmpty)
+        // Even so, the payload never names a key a field sealed to the device uses.
+        let payload = try ModuleFormModel.payload(fields: fields, values: ["site": "https://a.example", "password": "p"],
+                                                  key: nil, module: "school", form: "edit", me: app.active.me)
+        #expect(payload["password"] == nil && payload["site"] == "https://a.example")
+    }
+
+    // MARK: SR2 M-1: the gate
+
+    /// The check's own prompt resigns and activates the scene while it is up; the failed result comes after.
+    @Test func aNestedReturnDuringTheCheckNeverUncoversTheValues() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        form.backgroundLimit = .seconds(3600)
+        form.lockSleep = { try? await Task.sleep(for: $0) }
+        var during: [Bool] = []
+        var asked = 0
+        form.biometricCheck = { [form] _ in
+            asked += 1
+            await form.scene(.inactive)
+            during.append(form.cardCovered)
+            await form.scene(.active)
+            during.append(form.cardCovered)
+            return false
+        }
+        await form.scene(.background)
+        #expect(form.coverGate == .needsBiometric && form.cardCovered)
+        await form.scene(.active)
+        #expect(asked == 1, "the nested .active started no second check")
+        #expect(during == [true, true], "covered with the values present all along")
+        #expect(form.sealedMode == .locked && (form.values["password"] ?? "") == "")
+    }
+
+    @Test func theEndOfACaptureDuringTheCheckDoesNotUncover() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        form.backgroundLimit = .seconds(3600)
+        form.lockSleep = { try? await Task.sleep(for: $0) }
+        var during: Bool?
+        form.biometricCheck = { [form] _ in
+            form.captured(true)
+            form.captured(false)
+            during = form.cardCovered
+            return true
+        }
+        await form.scene(.background)
+        await form.scene(.active)
+        #expect(during == true)
+        #expect(!form.cardCovered && form.coverGate == .none && form.values["password"] == Self.secrets["password"])
+    }
+
+    /// Face ID passed, then the app went to the background before the fill ran: the return is gated.
+    @Test func aFillThatLandsAfterTheBackgroundIsGated() async throws {
+        let app = try await setUp()
+        let form = editForm(app)
+        form.backgroundLimit = .seconds(3600)
+        form.lockSleep = { try? await Task.sleep(for: $0) }
+        var asked = 0
+        form.biometricCheck = { _ in
+            asked += 1
+            return true
+        }
+        app.verifier.whileAsking { await MainActor.run { form.sceneLeaving(.background) } }
+        await form.load()
+        app.verifier.whileAsking(nil)
+        #expect(form.sealedMode == .prefilled && form.values["password"] == Self.secrets["password"])
+        #expect(form.cardCovered && form.coverGate == .needsBiometric && asked == 0)
+        await form.scene(.active)
+        #expect(asked == 1 && !form.cardCovered)
+    }
+
+    /// The app's own state says background when the fill lands (its scene event not delivered yet): gated too.
+    @Test func aFillWhileTheAppIsInTheBackgroundIsGated() async throws {
+        let app = try await setUp()
+        let form = editForm(app)
+        form.backgroundLimit = .seconds(3600)
+        form.lockSleep = { try? await Task.sleep(for: $0) }
+        form.biometricCheck = { _ in false }
+        form.appState = { .background }
+        await form.load()
+        #expect(form.cardCovered && form.coverGate == .needsBiometric)
+        form.appState = { .active }
+        await form.scene(.active)
+        #expect(form.sealedMode == .locked && (form.values["password"] ?? "") == "", "a failed check wipes")
+    }
+
+    /// Only `.inactive` while the fill lands (the Face ID prompt's own): covered, no check, uncovered on `.active`.
+    @Test func aFillWhileInactiveIsCoveredButNotGated() async throws {
+        let app = try await setUp()
+        let form = editForm(app)
+        var asked = 0
+        form.biometricCheck = { _ in
+            asked += 1
+            return true
+        }
+        app.verifier.whileAsking { await MainActor.run { form.sceneLeaving(.inactive) } }
+        await form.load()
+        app.verifier.whileAsking(nil)
+        #expect(form.cardCovered && form.coverGate == .none)
+        await form.scene(.active)
+        #expect(!form.cardCovered && asked == 0)
+    }
+
+    // MARK: SR2 M-2: all or none in an edit form
+
+    @Test func aPlainEditFormSendsItsSealedFieldsAllOrNone() async throws {
+        let app = try await setUp(.none)
+        let form = editForm(app)
+        await form.load()
+        #expect(form.sealedMode == .plain && form.isEdit)
+        form.values["alias"] = "work"
+        #expect(form.canSubmit, "all empty: nothing sealed is sent")
+        form.values["password"] = "only the password"
+        #expect(!form.canSubmit, "a partial bundle would replace the stored login whole (SR2 M-2)")
+        #expect(form.sealedPrompt(form.fields.first { $0.key == "login" }!) == "Required")
+        form.values["login"] = "alice@example.com"
+        #expect(form.canSubmit)
+    }
+
+    @Test func aPrefilledFormNeverDropsAStoredValueAndKeepsOneItNeverHeld() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        form.values["login"] = ""
+        #expect(!form.canSubmit, "the username the person saw, emptied, would be dropped")
+        #expect(form.sealedPrompt(form.fields.first { $0.key == "login" }!) == "Required")
+        form.values["login"] = "alice@example.org"
+        #expect(form.canSubmit)
+
+        // A login saved with a password only stays editable as it is.
+        let other = try await setUp(secrets: ["password": "only a password"])
+        let passwordOnly = try await opened(other)
+        passwordOnly.values["alias"] = "work"
+        #expect(passwordOnly.canSubmit)
+    }
+
+    // MARK: SR2 L-1, L-2, L-3, L-6
+
+    @Test func closingWipesTheInitialValuesToo() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        #expect(form.initialValues["password"] == Self.secrets["password"])
+        form.closed()
+        #expect((form.initialValues["password"] ?? "") == "" && (form.initialValues["login"] ?? "") == "")
+        #expect((form.values["password"] ?? "") == "")
+    }
+
+    @Test func aFaceIDThatEndsAfterTheSheetClosedFillsNothing() async throws {
+        let app = try await setUp()
+        let form = editForm(app)
+        app.verifier.whileAsking { await MainActor.run { form.closed() } }
+        await form.load()
+        app.verifier.whileAsking(nil)
+        #expect(form.sealedMode == .plain)
+        #expect((form.values["password"] ?? "") == "" && (form.initialValues["password"] ?? "") == "")
+        #expect((form.values["login"] ?? "") == "" && (form.initialValues["login"] ?? "") == "")
+    }
+
+    @Test func aWeakenedReReadWipesTheOpenedValues() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        await app.hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .secret),
+                                   module: "school", form: "edit")
+        await form.load()
+        #expect(form.weakened == ["password"])
+        for key in ["login", "password"] {
+            #expect((form.values[key] ?? "") == "" && (form.initialValues[key] ?? "") == "", "\(key)")
+        }
+    }
+
+    @Test func aCaptureAlreadyRunningCovers() async throws {
+        let app = try await setUp()
+        let form = editForm(app)
+        form.screenCaptured = { true }
+        await form.load()
+        #expect(form.sealedMode == .prefilled && form.cardCovered, "covered as it lands")
+        let again = try await opened(app)
+        again.screenCaptured = { true }
+        again.readCapture()
+        #expect(again.cardCovered, "the sheet appearing reads it")
+        again.screenCaptured = { false }
+        again.captured(false)
+        #expect(!again.cardCovered)
+    }
+
+    @Test func aReturnAfterTheLimitWipesWithNoCheck() async throws {
+        let app = try await setUp()
+        let form = try await opened(app)
+        form.backgroundLimit = .seconds(60)
+        form.lockSleep = { _ in try? await Task.sleep(for: .seconds(3600)) }
+        var asked = 0
+        form.biometricCheck = { _ in
+            asked += 1
+            return true
+        }
+        let gone = Date()
+        await form.scene(.background, now: gone)
+        await form.scene(.active, now: gone.addingTimeInterval(61))
+        #expect(form.sealedMode == .locked && (form.values["password"] ?? "") == "" && asked == 0)
+
+        let again = try await opened(app)
+        again.lockSleep = { _ in try? await Task.sleep(for: .seconds(3600)) }
+        await again.scene(.background)
+        again.protectedDataBack()
+        #expect(again.sealedMode == .locked, "unlocked while away: the device locked meanwhile")
+    }
+
+    /// The masked record's write fails: the key is not recorded as seen, so a later read that draws it in clear
+    /// still masks it.
+    @Test func aFailedMaskedWriteNeverUnmasksLater() async throws {
+        let store = FailingMasks(failing: ModuleFormModel.maskedForm)
+        let app = try await setUp(masks: false, masksStore: store)
+        let form = try await opened(app)
+        #expect(form.forcesMask(form.fields.first { $0.key == "password" }!))
+        #expect(!(try store.fields(origin: app.hub.origin, module: "school", form: ModuleFormModel.seenForm))
+            .contains("password"), "never seen while its mask is not recorded")
+        await app.hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
+                                             autocomplete: "username", seal: FieldRule.deviceSeal),
+                                   module: "school", form: "edit")
+        let later = try await opened(app)
+        #expect(later.forcesMask(later.fields.first { $0.key == "password" }!))
+    }
+
+    /// A masks record whose "masked" writes fail.
+    final class FailingMasks: FormSealPinStore, @unchecked Sendable {
+        private let inner = InMemoryFormSealPinStore()
+        private let failing: String
+        init(failing: String) { self.failing = failing }
+        struct Failed: Error {}
+        func fields(origin: HubOrigin, module: String, form: String) throws -> Set<String> {
+            try inner.fields(origin: origin, module: module, form: form)
+        }
+
+        func add(origin: HubOrigin, module: String, form: String, fields: Set<String>) throws {
+            if form == failing { throw Failed() }
+            try inner.add(origin: origin, module: module, form: form, fields: fields)
+        }
+
+        func deleteAll(origin: HubOrigin) { inner.deleteAll(origin: origin) }
     }
 }

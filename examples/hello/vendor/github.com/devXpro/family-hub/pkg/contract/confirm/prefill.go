@@ -37,11 +37,28 @@ const (
 	PrefillRuleHolds  = "holds"       // the bundle has no room for the text the state prefills (BundleHolds)
 )
 
-// takesPrefill reports whether form f may carry a prefill: a field sealed to the device and no pins field.
+// sealsToDevice reports whether f is a field sealed to the device: type sealed with seal device. A field of any other
+// type that names seal device is no such field (and makes its form take no prefill, takesPrefill).
+func sealsToDevice(f contract.SetupField) bool {
+	return f.Type == contract.FieldSealed && f.Seal == contract.SealDevice
+}
+
+// takesPrefill reports whether form f may carry a prefill (A2): every field key is of the key form
+// (^[a-z][a-z0-9_]{0,31}$, ASCII, so byte equality and canonical equivalence agree) and no two fields share one, it has
+// a field sealed to the device, no field of another type names seal device, and it has no pins field. With a key two
+// fields share, a secret opened into one would be sent under the other in the clear.
 func takesPrefill(f contract.Form) bool {
-	device := slices.ContainsFunc(f.Fields, func(x contract.SetupField) bool { return x.Seal == contract.SealDevice })
-	pins := slices.ContainsFunc(f.Fields, func(x contract.SetupField) bool { return x.Pins != "" })
-	return device && !pins
+	seen := make(map[string]bool, len(f.Fields))
+	device := false
+	for _, x := range f.Fields {
+		if !reKey.MatchString(x.Key) || seen[x.Key] || x.Pins != "" ||
+			(x.Seal == contract.SealDevice && !sealsToDevice(x)) {
+			return false
+		}
+		seen[x.Key] = true
+		device = device || sealsToDevice(x)
+	}
+	return device
 }
 
 // PrefillBound is the text a bundle offered with values must hold bound in: every non-empty value of a FieldText field
@@ -67,7 +84,7 @@ func PrefillProblem(forms map[string]contract.Form, opened contract.Form, values
 	switch {
 	case !takesPrefill(opened):
 		return PrefillRuleOpened
-	case !ok || !slices.ContainsFunc(sealedForm.Fields, func(x contract.SetupField) bool { return x.Seal == contract.SealDevice }):
+	case !ok || !slices.ContainsFunc(sealedForm.Fields, sealsToDevice):
 		return PrefillRuleForm
 	case !ValidBundle(b.Value):
 		return PrefillRuleShape
@@ -104,18 +121,22 @@ func PrefillPreflight(opened contract.Form, b contract.FormBundle, own string, a
 	return ""
 }
 
-// PrefillValues is what the phone checks of an opened bundle (C2 to C4) before it fills anything: every sealed value
-// is for a field sealed to the device of the opened form (C2, else ErrFormat), every bound key is a FieldText field of
-// it (C3, else ErrMismatch), and for every FieldText field the state's value equals the bound text byte for byte, an
-// absent one as "" (C4, else ErrMismatch). It returns the value of every field sealed to the device ("" for one the
-// bundle does not hold).
+// PrefillValues is what the phone checks of an opened bundle (C2 to C4) before it fills anything: the opened form
+// takes a prefill (its keys unique and of the key form, else ErrFormat), every sealed value is for a field sealed to
+// the device of the opened form (type sealed with seal device; C2, else ErrFormat), every bound key is a FieldText
+// field of it (C3, else ErrMismatch), and for every FieldText field the state's value equals the bound text byte for
+// byte, an absent one as "" (C4, else ErrMismatch). It returns the value of every field sealed to the device ("" for
+// one the bundle does not hold).
 func PrefillValues(opened contract.Form, values map[string]string, b Bundle) (map[string]string, error) {
+	if !takesPrefill(opened) {
+		return nil, ErrFormat // its keys are unique, so a field is found by its key alone
+	}
 	fields := make(map[string]contract.SetupField, len(opened.Fields))
 	for _, f := range opened.Fields {
 		fields[f.Key] = f
 	}
 	for k := range b.Values {
-		if f, ok := fields[k]; !ok || f.Seal != contract.SealDevice {
+		if f, ok := fields[k]; !ok || !sealsToDevice(f) {
 			return nil, ErrFormat // C2: a secret never lands in a field sealed elsewhere or sent in the clear
 		}
 	}
@@ -129,7 +150,7 @@ func PrefillValues(opened contract.Form, values map[string]string, b Bundle) (ma
 		switch {
 		case f.Type == contract.FieldText && !bytes.Equal([]byte(values[f.Key]), []byte(b.Bound[f.Key])):
 			return nil, ErrMismatch // C4: compared as bytes, never as canonically equivalent text
-		case f.Seal == contract.SealDevice:
+		case sealsToDevice(f):
 			fill[f.Key] = b.Values[f.Key]
 		}
 	}

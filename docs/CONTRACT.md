@@ -905,7 +905,10 @@ string, byte for byte>"}`. No plaintext leaves the phone, and no new key, format
 - Your `values` for **every** `type: text` field of the opened form are **exactly** the text bound in that bundle (an
   absent or `""` value means "not bound"). Other field types are prefilled as before and are not part of the check.
 - **Keep-when-empty:** a submission of that form without a `bundle` keeps the stored one. A submission with a bundle
-  replaces it whole: you cannot merge into a bundle you cannot open.
+  replaces it whole: you cannot merge into a bundle you cannot open. So a **partial** fill (only a new password, say)
+  replaces the stored values whole, and the ones left empty are gone. Current apps send the device-sealed fields of an
+  edit form all or none; older apps do not, so put a `help` line on the edit form that says it ("leave both empty to
+  keep them; to replace them, fill in both").
 - Offer none when two of your rows could carry bundles with the same bound text (the phone could not tell them apart),
   and none for a row whose text was changed since its bundle was sealed (the phone would refuse it after a wasted Face
   ID).
@@ -925,8 +928,12 @@ its own keys. Only `bundle.form` and `bundle.value` come from the answer.
 - **Before Face ID** (no plaintext needed):
   - **A1.** Only the first read of a form sheet the person opened by a tap; never a re-read (after a refusal, a
     `key_expired`, a set-up step).
-  - **A2.** The form is drawable and not weakened, has a `seal: device` field and no `pins` field. Otherwise the bundle
-    is ignored and the form is drawn as before (`none`).
+  - **A2.** The form is drawable and not weakened; **every field key is unique and of the key form**
+    `^[a-z][a-z0-9_]{0,31}$` (ASCII, so byte equality and canonical equivalence agree); it has a field of `type: sealed`
+    with `seal: device`, no field of another type names `seal: device`, and it has no `pins` field. Otherwise the bundle
+    is ignored and the form is drawn as before (`none`). A form whose keys break the rule is not drawn at all ("Update
+    the app"): with a key two fields share, a secret typed or opened into one would be sent under the other in the
+    clear.
   - **A3.** `bundle.form` is a form id and `bundle.value` parses as a bundle, its 64-byte signature included
     (else `fail`).
   - **A4.** The key id is this phone's agree key. Another of the person's iPhones (an id in `device.agree`) is
@@ -940,8 +947,9 @@ its own keys. Only `bundle.form` and `bundle.value` come from the answer.
   keys (that is left to a confirmation or to Settings).
 - **After Face ID:**
   - **C1.** It opens with the same binding (else `fail`).
-  - **C2.** Every sealed value is for a `seal: device` field of the opened form; a secret never lands in a field sealed
-    elsewhere or sent in the clear (else `fail`).
+  - **C2.** Every sealed value is for a `type: sealed`, `seal: device` field of the opened form; a secret never lands in
+    a field sealed elsewhere or sent in the clear (else `fail`). On save, no other field's value is sent under a key a
+    device-sealed field uses, and no such key is bound as text.
   - **C3.** Every bound key is a `type: text` field of the opened form (else `mismatch`).
   - **C4.** For every `type: text` field of the opened form, the state's value equals the bound text **as bytes**
     (absent = `""`), never as canonically equivalent text (else `mismatch`).
@@ -950,32 +958,46 @@ its own keys. Only `bundle.form` and `bundle.value` come from the answer.
     that secret was sealed with, and a secret is only re-sealed next to text the person saw.
 - **Fallbacks** are visible: the device-sealed fields are empty with an "unchanged" placeholder and one reason line
   (another iPhone, a key that is gone, a mismatch, a failure, a cancel). Leaving them all empty sends no bundle (keep).
-  As soon as one of them has a value, all of them are required, because the new bundle replaces the old one whole.
+  As soon as one of them has a value, all of them are required, because the new bundle replaces the old one whole. The
+  same all-or-none holds in **every** mode of an edit form with two or more device-sealed fields, including one offered
+  no bundle (the person cannot see what is stored).
 - **In the prefilled mode** the opened form's schema is frozen (keys, types, `seal`, `autocomplete`, `pins`, the set of
   text fields): a re-read that differs wipes the opened values and falls back. Opened values are put back only after
   your refusal (422 `form_refused` that is not `key_expired`) with no re-read, never after a 400 or `device_required`.
   The submit is disabled while every device-sealed field is empty (an emptied sheet must not silently keep the old
-  values; delete the row instead).
+  values; delete the row instead), and while an opened value is emptied while another has one (it would be dropped); a
+  field the bundle held empty may stay empty.
 
 **Masking: the phone decides, never the form.** Whether an opened value is drawn in the clear is the phone's call: it
 keeps, per hub, module and field key, a record of every field it ever drew masked, which only grows. An opened value
 is drawn in the clear only when the current form draws it in the clear **and** no read on this phone ever drew that key
-masked; with no record it is masked. A masked field shows no value to accessibility, offers no writing tools, and hides
-again whenever the sealed card is covered. So a form that a lying hub or module serves with a password field turned
-into a plain one cannot unmask a stored password.
+masked; with no record it is masked. The record learns "masked" before "seen", and a key whose "masked" could not be
+written is not "seen". A masked field shows no value to accessibility, offers no writing tools, and hides again
+whenever the sealed card is covered. So once this phone has drawn a password masked, a form that a lying hub or module
+serves with that field turned into a plain one cannot unmask it. This is trust on first use: the first reads after an
+install or a sign-in trust the form, so a hub that lies from the very first read can keep a field "seen, never
+masked".
 
 **Lifetime: the background rule.** The opened values live in the sheet only, best effort (the platform's strings and
-an input's undo history cannot be wiped exactly; a wipe re-creates the field). The sealed card is covered when the app
-goes inactive and while the screen is captured. On a return within 60 s from the background, the cover stays until a
-biometrics-only check passes (never the passcode); a cancel or failure wipes the opened values and leaves the card
-locked with an "open with Face ID" row (using only the first read's bundle, never by itself). They are wiped at once
-when the device locks, after 60 s in the background in any case, and before any dismissal of the sheet. Text edits
-survive, and the submit waits while the card is locked. When a text field with `autocomplete: url` differs from its
-opened value, a line under it says the stored login and password will be used on that site.
+an input's undo history cannot be wiped exactly; a wipe re-creates the field). The sealed card is covered at once when
+the app goes inactive or to the background, and while the screen is captured, a capture already running when the sheet
+or the values appear included. Back from the background (or when the values landed while the app was there), a gate
+holds the cover until a biometrics-only check passes (never the passcode); nothing else uncovers it meanwhile, neither
+the scene's own return during the check nor the end of a capture, and a cancel or failure wipes the opened values and
+leaves the card locked with an "open with Face ID" row (using only the first read's bundle, never by itself). The
+values are wiped when the app sees the device lock, after 60 s in the background while the app still runs, and on the
+return when 60 s or more passed or the device was locked and unlocked meanwhile. A suspended app runs nothing, so until
+then the plaintext stays in its memory (never on screen: the cover stays). Every dismissal of the sheet wipes them (the
+form's own copy of its first values too), before the sheet goes for ✕ and an answer, after its animation when the app
+closes it by itself; a Face ID that ends after the sheet closed fills nothing. Text edits survive, and the submit waits
+while the card is locked. When a text field with `autocomplete: url` differs from its opened value, a line under it
+says the stored login and password will be used on that site.
 
-**Compatibility.** Apps that predate it ignore `bundle` and show the form as before (keep-when-empty makes that safe);
-hubs that predate it drop it. What it cannot detect: a rollback to an older authentic bundle of the same row, and a
-swap of two rows whose bound text is equal.
+**Compatibility.** Apps that predate it ignore `bundle` and show the form as before, and hubs that predate it drop it.
+Keep-when-empty keeps the stored values while every device-sealed field stays empty, but a **partial fill replaces the
+stored values whole**: an older app has no all-or-none, so on it a password typed alone replaces a stored login with a
+password-only one. Your `help` line is what warns those apps' users. What it cannot detect: a rollback to an older
+authentic bundle of the same row, and a swap of two rows whose bound text is equal.
 
 ### Receivers and the envelope
 
@@ -1541,8 +1563,10 @@ as above, `device` is [sealing to the device](#sealed-to-the-device) (forms only
 nothing (an app built before `datetime` does so for a form with a date-time, and one built before `textarea`, `emoji`,
 `choice` and `people` for a form with one of them: discovery's `form_fields` lists what the hub validates, so an app
 that reads it draws such a form only against a hub that knows the types), so a client never seals a value meant
-for the device to the module instead. Clients that predate forms see only setup fields, and a setup field is never
-sealed to the device or a `datetime`.
+for the device to the module instead. It also refuses, the same way, a form or setup whose field keys are not unique
+and of the key form `^[a-z][a-z0-9_]{0,31}$` (the hub's validation guarantees both; a lying hub could break them to
+have a value typed into one field sent under another's key). Clients that predate forms see only setup fields, and a
+setup field is never sealed to the device or a `datetime`.
 
 ### Autofill hints
 

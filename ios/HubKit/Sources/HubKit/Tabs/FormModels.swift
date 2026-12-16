@@ -54,8 +54,16 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
         bundle = try? c.decodeIfPresent(FormBundle.self, forKey: .bundle)
     }
 
-    /// Every field is one this app draws (`FieldRule`): otherwise the form says "Update the app" and sends nothing.
-    public var isDrawable: Bool { fields.allSatisfy { FieldRule.isDrawableInForm(type: $0.type, seal: $0.seal) } }
+    /// Every field is one this app draws (`FieldRule`), and the field keys are unique and of the key form
+    /// (`hasValidKeys`): otherwise the form says "Update the app" and sends nothing.
+    public var isDrawable: Bool {
+        hasValidKeys && fields.allSatisfy { FieldRule.isDrawableInForm(type: $0.type, seal: $0.seal) }
+    }
+
+    /// Every field key is of the key form and no two fields share one (`FieldRule.validKeys`). With a key two fields
+    /// share, a value typed or opened into one would be sent under the other: a secret sealed to the device in the
+    /// clear (SR2 H-1).
+    public var hasValidKeys: Bool { FieldRule.validKeys(fields.map(\.key)) }
 
     /// The options a `choice` or `people` field offers for this opening: the hub sends them with the field, plain
     /// strings in the language asked for (the module's per-opening ones replace the manifest's).
@@ -64,17 +72,22 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
     /// The form has a field sealed to the device: only this iPhone's own key may take its values.
     public var sealsToDevice: Bool { fields.contains(where: \.sealsToDevice) }
 
+    /// The keys of the fields sealed to the device: a value under one of them never goes in `values`, nor is it bound
+    /// as text, whatever other field shares the key.
+    public var deviceSealedKeys: Set<String> { Set(fields.filter(\.sealsToDevice).map(\.key)) }
+
     /// The parts of a bundle (docs/CONTRACT.md, "Sealed to the device") from what is in the fields: the values of the
     /// fields sealed to the device that have one, and every text field that has one (bound in). Neither ever goes in
-    /// the request's `values`.
+    /// the request's `values`. A key that any field sealed to the device uses is never bound as text.
     public func bundleParts(_ values: [String: String]) -> (values: [String: String], bound: [String: String]) {
         var sealed: [String: String] = [:]
         var bound: [String: String] = [:]
+        let device = deviceSealedKeys
         for f in fields {
             guard let value = values[f.key], !value.isEmpty else { continue }
             if f.sealsToDevice {
                 sealed[f.key] = value
-            } else if f.type == .text {
+            } else if f.type == .text && !device.contains(f.key) {
                 bound[f.key] = value
             }
         }
@@ -300,9 +313,15 @@ public enum FieldRule {
         return knownSeals.contains(seal)
     }
 
-    /// Every field of a setup step is one this app draws.
+    /// Every field of a setup step is one this app draws, and their keys are unique and of the key form.
     public static func isDrawable(_ fields: [SetupField]) -> Bool {
-        fields.allSatisfy { isDrawable(type: $0.type, seal: $0.seal) }
+        validKeys(fields.map(\.key)) && fields.allSatisfy { isDrawable(type: $0.type, seal: $0.seal) }
+    }
+
+    /// Every key is of the key form `^[a-z][a-z0-9_]{0,31}$` (the manifest's) and no two are the same. The form is
+    /// ASCII only, so Swift's `String` equality (canonical equivalence) and byte equality agree on these keys.
+    public static func validKeys(_ keys: [String]) -> Bool {
+        keys.allSatisfy(DeviceBundle.isKey) && Set(keys).count == keys.count
     }
 }
 

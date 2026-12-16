@@ -59,6 +59,8 @@ var (
 	pfHint     = contract.SetupField{Key: "hint", Label: map[string]string{"en": "Hint"}, Type: contract.FieldText}
 	pfLogin    = contract.SetupField{Key: "login", Label: map[string]string{"en": "Login"}, Type: contract.FieldSealed, Seal: contract.SealDevice, Autocomplete: contract.AutocompleteUsername}
 	pfPassword = contract.SetupField{Key: "password", Label: map[string]string{"en": "Password"}, Type: contract.FieldSealed, Seal: contract.SealDevice, Autocomplete: contract.AutocompleteCurrentPassword}
+	// pfPlainPassword is a text field under the password's key, as a lying hub would add it (SR2 H-1).
+	pfPlainPassword = contract.SetupField{Key: "password", Label: map[string]string{"en": "Password again"}, Type: contract.FieldText, Autocomplete: contract.AutocompleteNewPassword}
 )
 
 func pfForm(fields ...contract.SetupField) contract.Form {
@@ -199,6 +201,20 @@ func makePrefillVector(t *testing.T) []byte {
 				Label: map[string]string{"en": "Code"}, Type: contract.FieldText, Scan: contract.ScanQR, Pins: contract.PinsReceiver})},
 		{Name: "the form opened has no field sealed to the device", Values: values(nil), Bundle: add(genuine),
 			Form: pfForm(pfSite, pfAlias, pfHint)},
+		// SR2 H-1: with a key two fields share, an opened secret would be sent under the other one in the clear.
+		{Name: "a duplicate key: the field sealed to the device, then a text field", Values: values(nil),
+			Bundle: add(genuine), Form: pfForm(pfSite, pfAlias, pfHint, pfLogin, pfPassword, pfPlainPassword)},
+		{Name: "a duplicate key: a text field, then the field sealed to the device", Values: values(nil),
+			Bundle: add(genuine), Form: pfForm(pfSite, pfAlias, pfHint, pfLogin, pfPlainPassword, pfPassword)},
+		{Name: "a field key that is not ASCII", Bundle: add(genuine),
+			Values: values(func(v map[string]string) { v["hínt"] = "" }),
+			Form: pfForm(pfSite, pfAlias, pfHint, pfLogin, pfPassword, contract.SetupField{Key: "hínt",
+				Label: map[string]string{"en": "Hint"}, Type: contract.FieldText})},
+		// SR2 L-7: only a field of type sealed is sealed to the device.
+		{Name: "a text field that names seal device", Values: values(nil), Bundle: add(genuine),
+			Form: with(edit, "password", func(f *contract.SetupField) { f.Type = contract.FieldText })},
+		{Name: "a secret field that names seal device", Values: values(nil), Bundle: add(genuine),
+			Form: with(edit, "password", func(f *contract.SetupField) { f.Type = contract.FieldSecret })},
 		{Name: "one ciphertext byte flipped, the signature kept", Form: edit, Values: values(nil),
 			Bundle: add(DevicePrefix + kid + "." + Encode(flipped) + "." + Encode(sig))},
 		{Name: "a truncated signature", Form: edit, Values: values(nil),
@@ -262,6 +278,11 @@ var prefillWant = map[string]string{
 	"a text field not prefilled that the bundle does not bind":            PrefillFill,
 	"the form opened has a pins field":                                    PrefillNone,
 	"the form opened has no field sealed to the device":                   PrefillNone,
+	"a duplicate key: the field sealed to the device, then a text field":  PrefillNone,
+	"a duplicate key: a text field, then the field sealed to the device":  PrefillNone,
+	"a field key that is not ASCII":                                       PrefillNone,
+	"a text field that names seal device":                                 PrefillNone,
+	"a secret field that names seal device":                               PrefillNone,
 	"one ciphertext byte flipped, the signature kept":                     PrefillFail,
 	"a truncated signature":                                               PrefillFail,
 	"values only, no bound text, every text field prefilled empty":        PrefillFill,
@@ -273,7 +294,23 @@ var prefillBeforeFaceID = []string{
 	"sealed for another module", "sealed for another hub", "forged: unsigned", "forged: signed by the device signing key",
 	"forged: signed by another key", "sealed on another of the person's iPhones", "sealed to a key no device holds now",
 	"the form opened has a pins field", "the form opened has no field sealed to the device",
+	"a duplicate key: the field sealed to the device, then a text field",
+	"a duplicate key: a text field, then the field sealed to the device", "a field key that is not ASCII",
+	"a text field that names seal device", "a secret field that names seal device",
 	"one ciphertext byte flipped, the signature kept", "a truncated signature",
+}
+
+// TestPrefillSharedKeys: a form whose fields share a key takes no prefill on either side (SR2 H-1): the hub drops such
+// an offer, and PrefillValues refuses it even when called without PrefillPreflight.
+func TestPrefillSharedKeys(t *testing.T) {
+	shared := pfForm(pfSite, pfAlias, pfHint, pfLogin, pfPassword, pfPlainPassword)
+	forms := map[string]contract.Form{"add": pfForm(pfSite, pfAlias, pfHint, pfLogin, pfPassword)}
+	assert.Equal(t, PrefillRuleOpened, PrefillProblem(forms, shared, nil, contract.FormBundle{Form: "add"}))
+	_, err := PrefillValues(shared, nil, Bundle{V: BundleVersion, Values: map[string]string{"password": "x"}})
+	require.ErrorIs(t, err, ErrFormat)
+	_, err = PrefillValues(pfForm(pfSite, pfLogin, pfPassword), nil,
+		Bundle{V: BundleVersion, Values: map[string]string{"password": "x"}})
+	require.NoError(t, err, "the same form without the shared key")
 }
 
 func TestPrefillVector(t *testing.T) {
