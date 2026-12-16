@@ -109,13 +109,109 @@ public enum TabIcons {
         "school": "graduationcap",
         "star": "star",
         "wallet": "wallet.bifold",
+        // Statuses (drawn bare, filled, in their tone: `statusNames`).
+        "done": "checkmark.circle.fill",
+        "failed": "xmark.circle.fill",
+        "skipped": "minus.circle.fill",
+        "attention": "exclamationmark.triangle.fill",
+        "waiting": "hourglass.circle.fill",
+        // Objects and verbs.
+        "laptop": "laptopcomputer",
+        "server": "server.rack",
+        "link": "link",
+        "key": "key",
+        "faceid": "faceid",
+        "pencil": "pencil",
+        "trash": "trash",
+        "eye": "eye",
+        "checkmark": "checkmark",
+        "pause": "pause",
+        "play": "play",
+        "pin": "pin",
+        "qrcode": "qrcode.viewfinder",
+        "reset": "arrow.counterclockwise",
+        "disconnect": "xmark.circle",
     ]
+
+    /// The names marked `status: true` in the contract: a row's lead draws them bare (no tile), filled, in their tone.
+    public static let statusNames: Set<String> = ["done", "failed", "skipped", "attention", "waiting"]
 
     /// Every name, sorted.
     public static var names: [String] { sfSymbols.keys.sorted() }
 
     /// The SF Symbol of a name, nil for one this app does not know (a newer hub's): draw a neutral symbol then.
     public static func sfSymbol(_ name: String) -> String? { sfSymbols[name] }
+
+    /// The name is a status symbol (drawn bare in a row's lead).
+    public static func isStatus(_ name: String) -> Bool { statusNames.contains(name) }
+}
+
+/// What a row's (and a page's) leading slot draws in place of an emoji (`contract.TabLead`): a `TabIcons` symbol in a
+/// tone, or a monogram in a colour of the people palette. The hub allows exactly one of `symbol` and `monogram`.
+public struct TabLead: Sendable, Hashable, Codable {
+    /// A `TabIcons` name.
+    public var symbol: String?
+    /// The symbol's tone; `neutral` when empty or unknown.
+    public var tone: TabTone
+    /// One or two letters or digits; the apps upper-case them.
+    public var monogram: String?
+    /// The monogram's colour key: `PeoplePalette.index(for: key)`; nil: the row's id.
+    public var key: String?
+
+    enum CodingKeys: String, CodingKey { case symbol, tone, monogram, key }
+
+    public init(symbol: String? = nil, tone: TabTone = .neutral, monogram: String? = nil, key: String? = nil) {
+        self.symbol = symbol
+        self.tone = tone
+        self.monogram = monogram
+        self.key = key
+    }
+
+    /// A symbol in a tone.
+    public static func symbol(_ name: String, tone: TabTone = .neutral) -> TabLead { TabLead(symbol: name, tone: tone) }
+
+    /// A monogram coloured by `key` (nil: the row's id).
+    public static func monogram(_ text: String, key: String? = nil) -> TabLead { TabLead(monogram: text, key: key) }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ k: CodingKeys) -> String? {
+            (try? c.decodeIfPresent(String.self, forKey: k))?.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        symbol = text(.symbol)
+        tone = (try? c.decodeIfPresent(TabTone.self, forKey: .tone)) ?? .neutral
+        monogram = text(.monogram)
+        key = text(.key)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(symbol, forKey: .symbol)
+        if tone != .neutral { try c.encode(tone, forKey: .tone) }
+        try c.encodeIfPresent(monogram, forKey: .monogram)
+        try c.encodeIfPresent(key, forKey: .key)
+    }
+
+    /// What the app draws: a monogram (its first two characters, upper-cased) or a symbol this app knows; nil for a
+    /// lead it cannot draw (neither, or a symbol of a newer hub), where the row's emoji, if any, is drawn instead.
+    public var drawable: Drawable? {
+        if let monogram {
+            let text = String(monogram.prefix(2)).uppercased()
+            return text.isEmpty ? nil : .monogram(text, key: key)
+        }
+        if let symbol, let sf = TabIcons.sfSymbol(symbol) {
+            return .symbol(sf, tone: tone, status: TabIcons.isStatus(symbol))
+        }
+        return nil
+    }
+
+    /// A lead as drawn.
+    public enum Drawable: Sendable, Hashable {
+        /// The letters, and the palette key (nil: the row's id).
+        case monogram(String, key: String?)
+        /// The SF Symbol, its tone, and whether it is a status (bare, no tile).
+        case symbol(String, tone: TabTone, status: Bool)
+    }
 }
 
 /// `GET /api/account/modules/{id}/tab`: what the tab shows to the viewer, in the language asked for.
@@ -183,14 +279,18 @@ public struct TabSection: Sendable, Hashable, Codable, Identifiable {
     public var title: String?
     public var footer: String?
     public var rows: [TabRow]
+    /// Show only the first `preview` rows and a «Show all (N)» row that opens the section's own page, when the section
+    /// has more than `preview + 1` rows; 0: every row.
+    public var preview: Int
 
-    enum CodingKeys: String, CodingKey { case id, title, footer, rows }
+    enum CodingKeys: String, CodingKey { case id, title, footer, rows, preview }
 
-    public init(id: String, title: String? = nil, footer: String? = nil, rows: [TabRow]) {
+    public init(id: String, title: String? = nil, footer: String? = nil, rows: [TabRow], preview: Int = 0) {
         self.id = id
         self.title = title
         self.footer = footer
         self.rows = rows
+        self.preview = preview
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +299,23 @@ public struct TabSection: Sendable, Hashable, Codable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title).flatMap { $0.isEmpty ? nil : $0 }
         footer = try c.decodeIfPresent(String.self, forKey: .footer).flatMap { $0.isEmpty ? nil : $0 }
         rows = try c.decodeList([TabRow].self, forKey: .rows)
+        preview = max(0, (try? c.decodeIfPresent(Int.self, forKey: .preview)) ?? 0)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(footer, forKey: .footer)
+        try c.encode(rows, forKey: .rows)
+        if preview > 0 { try c.encode(preview, forKey: .preview) }
+    }
+
+    /// The rows the tab shows when `preview` folds the section: the first `preview`, or nil when every row shows (no
+    /// preview, or at most one row more than it).
+    public var previewRows: [TabRow]? {
+        guard preview > 0, rows.count > preview + 1 else { return nil }
+        return Array(rows.prefix(preview))
     }
 }
 
@@ -221,12 +338,18 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
     public var people: [TabPerson]
     /// The row has a page of its own (`GET …/tab/page`): a tap opens it. With a `url` too, the page wins.
     public var page: Bool
+    /// A symbol or a monogram in the leading slot; an app that draws it ignores `emoji` (kept for older apps).
+    public var lead: TabLead?
+    /// The id of one of `actions` that a tap on the row runs (never with `page` or `url`).
+    public var tap: String?
 
-    enum CodingKeys: String, CodingKey { case id, title, subtitle, detail, emoji, badge, url, actions, people, page }
+    enum CodingKeys: String, CodingKey {
+        case id, title, subtitle, detail, emoji, badge, url, actions, people, page, lead, tap
+    }
 
     public init(id: String, title: String, subtitle: String? = nil, detail: String? = nil, emoji: String? = nil,
                 badge: TabBadge? = nil, url: String? = nil, actions: [TabAction] = [], people: [TabPerson] = [],
-                page: Bool = false) {
+                page: Bool = false, lead: TabLead? = nil, tap: String? = nil) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -237,6 +360,8 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         self.actions = actions
         self.people = people
         self.page = page
+        self.lead = lead
+        self.tap = tap
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +379,8 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         actions = try c.decodeList([TabAction].self, forKey: .actions)
         people = try c.decodeList([TabPerson].self, forKey: .people)
         page = try c.decodeIfPresent(Bool.self, forKey: .page) ?? false
+        lead = try? c.decodeIfPresent(TabLead.self, forKey: .lead)
+        tap = try text(.tap)
     }
 
     /// `url` when it is an https URL whose host shows in ASCII (`LinkHost`); nil for anything else (the hub refuses
@@ -381,19 +508,24 @@ public struct TabActionRequest: Sendable, Hashable, Codable {
 public struct TabActionResult: Sendable, Hashable, Codable {
     public var document: TabDocument?
     public var toast: String?
+    /// The id of the `confirm` outbox item this action just wrote for this person: the app opens that confirmation at
+    /// once (in the form's sheet after a form). Nil from an older hub.
+    public var confirm: String?
 
-    public init(document: TabDocument? = nil, toast: String? = nil) {
+    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil) {
         self.document = document
         self.toast = toast
+        self.confirm = confirm
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         document = try c.decodeIfPresent(TabDocument.self, forKey: .document)
         toast = try c.decodeIfPresent(String.self, forKey: .toast).flatMap { $0.isEmpty ? nil : $0 }
+        confirm = (try? c.decodeIfPresent(String.self, forKey: .confirm))?.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    enum CodingKeys: String, CodingKey { case document, toast }
+    enum CodingKeys: String, CodingKey { case document, toast, confirm }
 }
 
 /// The limits of the tab redesign's contract that the app enforces when it draws.
@@ -420,12 +552,14 @@ public struct TabPage: Sendable, Hashable, Codable {
     public var actions: [TabAction]
     /// "Edit" at the top right; has a `form`.
     public var edit: TabAction?
+    /// A symbol or a monogram on the 64 pt tile, in place of `emoji`.
+    public var lead: TabLead?
 
-    enum CodingKeys: String, CodingKey { case version, emoji, title, subtitle, badge, blocks, actions, edit }
+    enum CodingKeys: String, CodingKey { case version, emoji, title, subtitle, badge, blocks, actions, edit, lead }
 
     public init(version: Int = TabDocument.currentVersion, emoji: String? = nil, title: String,
                 subtitle: String? = nil, badge: TabBadge? = nil, blocks: [TabBlock] = [], actions: [TabAction] = [],
-                edit: TabAction? = nil) {
+                edit: TabAction? = nil, lead: TabLead? = nil) {
         self.version = version
         self.emoji = emoji
         self.title = title
@@ -434,6 +568,7 @@ public struct TabPage: Sendable, Hashable, Codable {
         self.blocks = blocks
         self.actions = actions
         self.edit = edit
+        self.lead = lead
     }
 
     public init(from decoder: Decoder) throws {
@@ -446,6 +581,7 @@ public struct TabPage: Sendable, Hashable, Codable {
         blocks = try c.decodeList([TabBlock].self, forKey: .blocks)
         actions = try c.decodeList([TabAction].self, forKey: .actions)
         edit = try c.decodeIfPresent(TabAction.self, forKey: .edit)
+        lead = try? c.decodeIfPresent(TabLead.self, forKey: .lead)
     }
 }
 

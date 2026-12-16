@@ -21,7 +21,7 @@ struct FakeHubDemoTests {
 
     /// The services the demo family runs, in the order the app lists them.
     static let services = ["reminders", "school", "photos", "notes", "bank", "chats", "kindergarten", "car", "pets",
-                           "weather", "shopping"]
+                           "weather", "shopping", "passwords"]
 
     @Test func aliceOwnsOurFamilyAndIsTheSuperadmin() async throws {
         let hub = Self.hub()
@@ -69,15 +69,18 @@ struct FakeHubDemoTests {
     @Test func theRemindersTabHasPeopleChipsAndPagesAndTheDiaryTheOtherTab() async throws {
         let hub = Self.hub()
         let tabs = try await hub.account().modules.compactMap { m in m.tab.map { (m.id, $0.title["en"]) } }
-        #expect(tabs.map(\.0) == ["reminders", "school", "bank", "chats", "kindergarten", "car", "pets", "weather", "shopping"])
+        #expect(tabs.map(\.0) == ["reminders", "school", "bank", "chats", "kindergarten", "car", "pets", "weather", "shopping",
+                                  "passwords"])
         #expect(tabs.map(\.1) == ["Reminders", "Diary", "Bank", "Chats", "Kindergarten", "Car", "Pets", "Weather",
-                                  "Shopping list"])
+                                  "Shopping list", "Passwords"])
 
         let reminders = try await hub.tab(moduleID: "reminders", language: "en")
         #expect(reminders.sections.map(\.title) == ["Today", "Later"])
         let rows = reminders.sections.flatMap(\.rows)
         #expect(rows.count == 5 && rows.contains { $0.page } && rows.contains { !$0.page })
         #expect(rows.first { $0.id == "t1" }?.people.map(\.name) == ["You", "Bella"])
+        // The hub's colours by the family's order: Alice, Sam, Bella, Riley, Dana joined in that order.
+        #expect(rows.first { $0.id == "t1" }?.people.map(\.color) == [1, 2])
         #expect(rows.first { $0.id == "t5" }?.people.count == 4)
         #expect(reminders.actions.map(\.id) == ["add"] && reminders.actions.first?.icon == "plus")
 
@@ -95,7 +98,7 @@ struct FakeHubDemoTests {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "EEE, d MMM"
         let expected = formatter.string(from: Date(timeIntervalSince1970: 1_797_242_400).addingTimeInterval(3 * 86400))
-        #expect(later.subtitle == "· \(expected)")
+        #expect(later.detail == "\(expected), 19:00" && later.subtitle == nil)
         #expect(rows.first { $0.id == "t1" }?.detail == "18:30")
     }
 
@@ -169,7 +172,7 @@ struct FakeHubDemoTests {
         let hub = Self.hub()
         let pins = try await hub.tabPins()
         #expect(pins.filter(\.pinned).map(\.id) == ["reminders", "school"])
-        #expect(pins.map(\.id).count == 9)
+        #expect(pins.map(\.id).count == 10)
     }
 
     @Test func eachNewServiceHasATabWithBelievableRows() async throws {
@@ -201,6 +204,41 @@ struct FakeHubDemoTests {
         #expect(shopping.titles.count == 5)
         for text in [bank, chats, kindergarten, car, pets, weather, shopping].map({ try? Self.json($0.doc) }) {
             #expect(!Self.hasCyrillic(text ?? ""))
+        }
+    }
+
+    @Test func thePasswordsTabUsesLeadsPreviewsATapAndPages() async throws {
+        let hub = Self.hub()
+        let doc = try await hub.tab(moduleID: "passwords", language: "en")
+        #expect(doc.sections.map(\.id) == ["connections", "logins", "activity"])
+        let connections = doc.sections[0].rows
+        #expect(connections[0].lead?.drawable == .symbol("laptopcomputer", tone: .neutral, status: false))
+        #expect(connections[0].page && connections[0].badge?.tone == .success)
+        #expect(connections[1].tap == "pair" && connections[1].lead?.tone == .accent && !connections[1].page)
+        let logins = doc.sections[1]
+        #expect(logins.rows.count == 8 && logins.previewRows?.count == 4)
+        #expect(logins.rows.allSatisfy { if case .monogram = $0.lead?.drawable { $0.page } else { false } })
+        let activity = doc.sections[2]
+        #expect(activity.previewRows?.count == 3 && activity.footer != nil)
+        #expect(activity.rows.allSatisfy { if case .symbol(_, _, true) = $0.lead?.drawable { true } else { false } })
+
+        let page = try await hub.tabPage(moduleID: "passwords", language: "en", section: "logins", row: "l1")
+        #expect(page.title == "greenmarket.example" && page.lead?.monogram == "g")
+        #expect(page.blocks.first?.facts.count == 2 && page.actions.last?.style == .destructive)
+        let computer = try await hub.tabPage(moduleID: "passwords", language: "en", section: "connections", row: "c1")
+        #expect(computer.blocks.first?.facts.count == 3 && computer.actions.map(\.icon) == ["reset", "disconnect"])
+
+        // The tap's action answers in words; the page's destructive action drops the row, and its page is gone.
+        let pair = try await hub.tabAction(moduleID: "passwords", language: "en",
+                                           TabActionRequest(section: "connections", row: "pair", action: "pair"))
+        #expect(pair.toast == "This action is not in the demo.")
+        _ = try await hub.tabAction(moduleID: "passwords", language: "en",
+                                    TabActionRequest(section: "logins", row: "l1", action: "delete"))
+        await #expect(throws: HubError.self) {
+            try await hub.tabPage(moduleID: "passwords", language: "en", section: "logins", row: "l1")
+        }
+        await #expect(throws: HubError.self) {
+            try await hub.tabPage(moduleID: "passwords", language: "en", section: "activity", row: "a1")
         }
     }
 
