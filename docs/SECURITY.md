@@ -1522,15 +1522,21 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 ### Admin commands
 
 All run over the admin socket (so whoever runs them is the operator). `rotate-identity` publishes before
-signing. `status` prints no secret. `admin.cloudflare.connect` is a system entry.
+signing. `status` prints no secret. `admin.cloudflare.connect` and `admin.cloudflare.disconnect` are system entries.
+`module install` is the superadmin's Admin → Install a module without the passkey (the socket is the operator's
+anyway): the same plan, the same allowlist and checks in the deployer, the same `module.deploy` audit entry with no
+person; it sends no secret (a module's secrets are set in the admin afterwards) and prints only the deployer's job, whose
+log has secret values redacted.
 
 ### Cloudflare Tunnel
 
-Only the cloudflared CLI, no API token. The account certificate (`cert.pem`) exists only in a temporary HOME under the
-hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in `data/tunnel` (0700,
-files 0600). cloudflared gets three environment variables, never the hub's; the host name must match a strict pattern
-and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The login link goes to the
-operator's terminal only. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
+Only the cloudflared CLI, no API token of the operator's. The account certificate (`cert.pem`) exists only in a
+temporary HOME under the hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in
+`data/tunnel` (0700, files 0600). cloudflared gets three environment variables, never the hub's; the host name must
+match a strict pattern and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The
+login link goes to the operator's terminal only. `cloudflare disconnect` reads the token inside a fresh certificate
+once and sends it only to Cloudflare's API, in an `Authorization` header, to delete the host's CNAME to the tunnel;
+it never prints or logs it, and deletes the certificate as connect does. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
 `/api/*`, `/oauth/*`, `/mcp/*` and `/.well-known/*`, with a `curl -I` check; the gateway's `no-store` is
 the first line, the rule the second. A manual dashboard step.
 

@@ -30,28 +30,44 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
      renews by itself ([Caddy mode](#caddy-mode)). An e-mail for the Let's Encrypt account is optional.
    - **Cloudflare Tunnel**: no open ports. It runs `hub admin cloudflare connect` and prints the link to authorize,
      then the Cache Rule to create, with your host filled in ([Cloudflare Tunnel](#cloudflare-tunnel),
-     [Cloudflare rules](#cloudflare-rules)).
-   - **Your own reverse proxy** on the server ([Proxy mode](#proxy-mode)).
+     [Cloudflare rules](#cloudflare-rules)). The link works only while `cloudflared` waits for it, several minutes; if
+     it expires unused, the installer offers a fresh one ("Press Enter for a new link, Ctrl-C to stop"). If the host
+     has a DNS record of its own, it asks before the tunnel replaces it (`--overwrite-dns` answers yes).
+   - **Your own reverse proxy** on the server ([Proxy mode](#proxy-mode)). The installer prints what the proxy must
+     do, with a complete nginx server block and a Caddyfile for your host and port, then checks
+     `https://<host>/healthz` through it and says exactly what to fix until the hub answers ("press Enter to check
+     again").
 3. **UFW**, in Caddy mode when UFW is active: whether to allow 80/tcp, 443/tcp and 443/udp.
 4. **The official modules**: "Add the official modules to the allowlist? [Y/n]" (below).
 
 **Then it:**
 
-1. checks the server: the system, the architecture, RAM and disk (a warning with the numbers), and ports 80 and 443
-   in Caddy mode;
+1. checks the server: the system, the architecture and the CPU (on amd64 MongoDB 8 needs AVX, so a CPU without it
+   stops the install at once; on arm64 one older than ARMv8.2-A is a warning), RAM and disk (a warning with the
+   numbers), and ports 80 and 443 in Caddy mode;
 2. installs Docker Engine and its Compose plugin from Docker's own apt repository if Docker is missing (the
    repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2;
 3. downloads the hub's latest release tag `vX.Y.Z` into a fresh temporary folder and checks that it got the commit
    the repository names for that tag;
 4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
    `/opt/family-hub`;
-5. builds and starts the stack, waits for the hub, and in Caddy mode for its certificate;
-6. adds the official modules you accepted with `deployer allow add`;
-7. prints the link for the first passkey, and the same link as a QR code for your phone's camera.
+5. builds and starts the stack and waits for the hub;
+6. makes it reachable: in Caddy mode it waits for the certificate, in tunnel mode it connects the tunnel, in proxy
+   mode it checks your proxy;
+7. adds the official modules you accepted with `deployer allow add` and installs each with
+   `hub admin module install` (what **Admin → Install a module** does), one at a time: every step of the build is
+   reported, and each module runs before the next starts;
+8. prints the link for the first passkey, and the same link as a QR code for your phone's camera.
 
-Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in, open
-**Admin → Install a module**, and install one; **Family → Services** switches it on and shows the address to connect
-it from ChatGPT or Claude.
+Open the link on your phone and make the first passkey (the link works once, for 15 minutes). Then sign in; **Family →
+Services** switches the installed modules on and shows the address to connect each from ChatGPT or Claude. **Admin →
+Install a module** adds more.
+
+**It succeeds only when everything did** (exit status 0). When the hub cannot be reached from outside (the tunnel's
+authorization was never given, the proxy does not answer, or you pressed Ctrl-C there) it says so plainly, prints no
+setup link and no "installed", and ends with the command that finishes the job: the same one-liner. When an official
+module does not install, the hub stays up and the installer prints the setup link, then names each failed module with
+its error and exits with 1: running the same command again installs only what is missing.
 
 **Scripted**, with no questions: the answers as flags and `--yes`, e.g.
 
@@ -61,24 +77,32 @@ curl -fsSL https://familyhub.devxpro.net/install.sh |
 ```
 
 `--mode` is `caddy`, `tunnel` or `proxy` (with `--port`, the hub's loopback port, 8080 by default). `--no-modules`
-skips the official modules, `--modules-url` takes another list, `--no-ufw` leaves UFW alone, `--dir`, `--ref`,
-`--repo` and `--token-file` go to install.sh, and `--force` installs on a system that is not supported (with Docker
-installed beforehand). `bash get.sh --help` lists them all. `--yes` accepts every default: the official modules,
-and the UFW rules.
+skips the official modules, `--modules-url` takes another list, `--no-ufw` leaves UFW alone, `--overwrite-dns` lets
+the tunnel replace a DNS record of the host, `--dir`, `--ref`, `--repo` and `--token-file` go to install.sh, and
+`--force` installs on a system that is not supported (with Docker installed beforehand). `bash get.sh --help` lists
+them all. `--yes` accepts every default: the official modules, and the UFW rules. With `--yes` nobody is at the
+terminal: an authorization link that expires, or a proxy that does not answer, ends the run (exit status 1) with the
+command that finishes it.
 
 **Running it again** is safe: it finds the stack in `--dir`, keeps its `.env`, keys, data, public URL and mode, and
-brings it up again. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each mode's section says
-how).
+brings it up again. It connects a tunnel that is not connected yet, installs the official modules that are missing
+(one that is there stays as it is, at its version: updates are **Admin → the module → Update**), and prints a setup
+link only while there is no superadmin. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each
+mode's section says how).
 
 It sends nothing anywhere: the only connections are the downloads above (Docker's apt repository, the hub's GitHub
-repository, the official-modules list) and, in Caddy mode, Caddy's to Let's Encrypt.
+repository, the official-modules list), the deployer's clones and builds of the modules you install, and, in Caddy
+mode, Caddy's to Let's Encrypt; in tunnel mode, `cloudflared`'s to Cloudflare.
 
 ### The official modules
 
 The hub's repository names no module. The installer reads a list from
 `https://familyhub.devxpro.net/modules.txt` (published by the project's site from its module catalog; `--modules-url`
 takes another https address), shows the names and asks before it adds anything. A list it cannot read never stops the
-install: it warns and goes on. The format is one allowlist entry per line, with an optional name after `#`:
+install: it warns and goes on. Each module you accept is added to the allowlist and installed from the first ref of
+its entry, one at a time (on a small server the first build of each takes a few minutes); a module that declares
+deploy secrets says which, and you set them in **Admin → the module → Secrets**. The format is one allowlist entry
+per line, with an optional name after `#`:
 
 ```
 # lines starting with # are comments
@@ -186,7 +210,9 @@ copies a local checkout instead of cloning. `--caddy` installs [Caddy mode](#cad
 [proxy mode](#proxy-mode); without either, the front door is Cloudflare Tunnel.
 
 On the first start Mongo creates its root user and the hub's user, then its health check initiates the replica set;
-the hub waits for that and creates its keys in `data/hub/keys/`.
+the hub waits for that and creates its keys in `data/hub/keys/`. After a reboot Docker starts every container at once
+(`depends_on` applies only to `docker compose up`), so the hub waits for Mongo to answer as the replica set's primary,
+for up to three minutes, instead of exiting; its log says "waiting for Mongo" meanwhile.
 
 ## First steps
 
@@ -210,7 +236,8 @@ docker compose exec hub hub admin status
 
 5. Install a module: sign in, open Admin → Install a module, enter an allowed repository and a branch, tag or commit
    (examples/hello shows what a module repo holds), check the plan and install. Then Family → Services: switch the
-   service on for your family and connect it from ChatGPT or Claude with the address shown there.
+   service on for your family and connect it from ChatGPT or Claude with the address shown there. From the server,
+   `docker compose exec hub hub admin module install github.com/<owner>/<repo>@<ref>` does the same.
 
 `hub admin help` lists every admin command. They run inside the hub over `data/hub/admin.sock` and print links to your
 terminal only:
@@ -220,8 +247,22 @@ terminal only:
 | `setup-link` | a one-time link for the first superadmin passkey (only while there is none, or after `reset-access`) |
 | `reset-access` | wipes the superadmin's passkeys and sessions and prints a new setup link |
 | `cloudflare connect --hostname <h> [--overwrite-dns]` | creates the tunnel and its DNS record (below) |
+| `cloudflare disconnect` | deletes the hub's tunnel and its DNS record, after a fresh authorization (below) |
+| `module install [--if-missing] [--timeout <d>] <repo>@<ref>` | installs a module as Admin → Install a module does, and waits until it runs (below) |
 | `rotate-identity` | replaces the key that signs module calls; the old one stays in `identity.jwks` for 10 minutes |
-| `status` | database, superadmin, keys, deployer, modules, tunnel |
+| `status` | database, superadmin, keys, deployer, modules, tunnel (its words follow the stack's mode) |
+
+**`module install`** takes an allowed repository and one branch, tag or commit: `github.com/<owner>/<repo>@<ref>`
+(`<owner>/<repo>` means GitHub; a link to the repo works too). It does what the web's install does, with the same
+checks and audit entry (`module.deploy`, without a person: the operator ran it): the deployer fetches the source and
+checks the manifest (a repo off the allowlist is refused with the `deployer allow add` command, a fatal finding with
+its words), then builds and starts the planned commit, and the command prints each step as it ends ("Building the
+image: done (2m14s)", a line a minute while one runs) until the module runs. A failure names the step, shows the end
+of the build log and exits with 1. A commit that runs already is not deployed again, and another commit of an installed
+module is an update. `--if-missing` leaves a repository that has a module already as it is, whatever its version: the
+installer uses it, so its runs install only what is missing. `--timeout` (30 minutes by default) bounds the wait; the
+deployer goes on after it, and the command run again waits for that same job. The module's deploy secrets, if its
+manifest declares any, are set afterwards in Admin → the module → Secrets.
 
 ## Which repos the deployer may build
 
@@ -276,8 +317,9 @@ updates and deletions, bypass for the repo owner).
 token:
 
 1. It runs `cloudflared tunnel login` and prints a `https://dash.cloudflare.com/…` link. Open it in a browser signed in
-   to Cloudflare, pick the zone of the host and press Authorize. cloudflared waits only a few minutes (about four)
-   for that; when it gives up, run the command again for a fresh link.
+   to Cloudflare, pick the zone of the host and press Authorize. The link works only while cloudflared waits for it:
+   several minutes (about ten with cloudflared 2026.11). When it gives up, the command ends with "the Cloudflare
+   authorization did not complete"; run it again for a fresh link (the installer offers one by itself).
 2. It creates the tunnel `family-hub-<host with dashes>` and writes its credentials to `data/tunnel/credentials.json`.
    A second run reuses that tunnel.
 3. It adds the CNAME of the host. If the host already has a DNS record it stops; run it again with `--overwrite-dns` to
@@ -286,9 +328,22 @@ token:
 5. It deletes the account certificate (`cert.pem`): it only ever lived in a temporary directory of the hub container.
 
 The host must be the host of `FH_PUBLIC_URL`. Then `docker compose restart cloudflared`; until the config exists the
-cloudflared container exits and Docker retries it, which is expected.
+cloudflared container exits and Docker retries it, which is expected. A connect that is still waiting for its
+authorization (after a Ctrl-C, `docker compose exec` leaves it running in the hub) is stopped by the next one.
 
-To remove the tunnel later, delete it and its CNAME in the Cloudflare dashboard (Zero Trust → Networks → Tunnels).
+**To remove the tunnel**, run `docker compose exec hub hub admin cloudflare disconnect`. It prints a fresh
+authorization link (pick the zone of the host again), then:
+
+1. deletes the host's CNAME to the tunnel (`<tunnel id>.cfargotunnel.com`) through Cloudflare's API, with the token
+   inside the new account certificate (`cloudflared` itself cannot delete a DNS record). A record of the host that
+   points elsewhere is left alone;
+2. deletes the tunnel (`cloudflared tunnel delete -f`, also while the stack's cloudflared still runs it);
+3. removes `config.yml`, `credentials.json` and `tunnel.json` from `data/tunnel`, and the certificate.
+
+Then `docker compose stop cloudflared` (or switch the stack to another mode). If Cloudflare refuses to delete the DNS
+record, the tunnel and its files still go and the command says to delete the CNAME in the dashboard (the zone, DNS,
+Records), exiting with 1. If it cannot delete the tunnel (you picked a zone of another Cloudflare account), it keeps the
+files, so you can run it again.
 
 ## Cloudflare rules
 
@@ -333,10 +388,17 @@ last line, the one your proxy appends itself, and ignores anything the client se
 an IP address counts as the proxy. Your proxy terminates TLS for the host, forwards to `127.0.0.1:8080` and must put
 the client's address last in `X-Forwarded-For`: a proxy that passes the client's own header on unchanged lets every
 client choose its address for the rate limits and the audit. It must not buffer or compress `/mcp/*` (server-sent
-events) and must allow long requests (tools may stream for minutes). Without the header every client shares the
-proxy's address, and the hub logs a warning once.
+events), must allow requests and answers of up to an hour (tools may stream for minutes) and bodies of 2 MB (the
+hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
 
-Caddy sets `X-Forwarded-For` to the client's address by itself:
+The one-command installer prints these requirements with the two configurations below, your host and port filled in,
+and then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked
+against the system's). Until the hub answers it says what to fix: nothing listening on port 443, a certificate that
+is not valid for the host, a proxy that answers but cannot reach the hub (502), or a server block that is missing or
+forwards elsewhere. At the terminal you fix it and press Enter to check again; with `--yes` the run ends with the
+command that finishes it.
+
+Caddy gets and renews the host's certificate by itself and sets `X-Forwarded-For` and `X-Forwarded-Proto`:
 
 ```
 hub.example.com {
@@ -346,20 +408,35 @@ hub.example.com {
 }
 ```
 
-nginx (inside the `server` block of the host, with its TLS settings):
+nginx, a complete `server` block of its own (e.g. `/etc/nginx/conf.d/family-hub.conf`), with the paths of a
+certificate issued for the host (here certbot's):
 
 ```
-location / {
-	proxy_pass http://127.0.0.1:8080;
-	proxy_http_version 1.1;
-	proxy_set_header Host $host;
-	proxy_set_header X-Forwarded-For $remote_addr;
-	proxy_set_header X-Forwarded-Proto $scheme;
-	proxy_buffering off;
-	proxy_read_timeout 1h;
-	gzip off;
+server {
+	listen 443 ssl;
+	listen [::]:443 ssl;
+	server_name hub.example.com;
+	ssl_certificate     /etc/letsencrypt/live/hub.example.com/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/hub.example.com/privkey.pem;
+	client_max_body_size 2m;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080;
+		proxy_http_version 1.1;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $remote_addr;
+		proxy_set_header X-Forwarded-Proto $scheme;
+		proxy_buffering off;
+		proxy_request_buffering off;
+		proxy_read_timeout 1h;
+		proxy_send_timeout 1h;
+		gzip off;
+	}
 }
 ```
+
+`$remote_addr` replaces whatever `X-Forwarded-For` the client sent. Add a `server` on port 80 that redirects to
+`https://` if you want plain HTTP to land somewhere.
 
 HAProxy (`option forwardfor` adds the client's address as a line of its own, after whatever the client sent):
 
@@ -683,6 +760,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_TUNNEL_DIR` | `/etc/cloudflared` | data/tunnel, the same path in the hub and in cloudflared |
 | `FH_TUNNEL_SERVICE` | `http://fh-hub:8080` | where the tunnel sends traffic |
 | `FH_CLOUDFLARED` | `cloudflared` | the CLI `cloudflare connect` runs (in the hub image) |
+| `FH_EDGE` | empty | what serves the hub, `tunnel`, `proxy` or `caddy`: the compose files set it for each mode, and only the words of `hub admin status` depend on it |
 | `FH_TRUSTED_PROXIES` | `10.230.0.0/24` | comma-separated CIDRs or addresses: the peers whose `CF-Connecting-IP` and `X-Forwarded-For` are believed. Any other peer loses both headers. Compose sets it from `FH_EDGE_SUBNET` |
 | `FH_MODULE_POOL` | `10.231.0.0/16` | ONE IPv4 prefix (not comma-separated): the module networks. A request from a peer in it gets 403. Must not overlap `FH_TRUSTED_PROXIES` (the hub refuses to start). Compose also gives it to the deployer as `FD_SUBNET_POOL`, which takes one prefix and stops at start on two |
 | `FH_CONSENT_STEPUP` | `stepup` | `stepup`: approving a NEW connector grant needs a fresh passkey assertion (signing in counts for 5 minutes, so a connector added right after login is one click; reconnecting an existing grant is always one click). `off`: approval is one click always |

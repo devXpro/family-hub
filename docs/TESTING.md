@@ -326,7 +326,21 @@ done
 `go test ./deploy/` (part of `make test`) sources the script in bash, which then runs no `main`, and checks its pure
 functions: the public URL check, the mode answers and the mode of an existing stack, yes/no answers, the
 official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap), the
-DNS comparison and the Docker version check. It needs bash (3.2 or later) and nothing else.
+DNS comparison, the Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes
+an install, and the reverse proxy's diagnosis for each way `curl` fails. `get_flow_test.go` runs the flows that talk to
+the stack with `docker compose` and the terminal replaced by shell functions: the tunnel's authorization (an expired
+link with someone at the terminal and with `--yes`, a DNS record replaced or not, another failure), the reverse
+proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run), the official modules' installs
+(each named and counted, a failure collected while the next goes on, the deployer unreachable), the setup link's
+state and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, and Ctrl-C at an edge
+prompt (a real SIGINT: the run ends at once with the command that finishes it). It needs bash (3.2 or later) and
+nothing else.
+
+`cmd/hub/app`'s tests cover the hub's side of the installer: `module install` against a fake deployer that walks a job
+through its steps (the plan, the allowlist and fatal findings, `--if-missing`, a commit that runs already, a failed
+build with the end of its log, the timeout, a second install that waits for the job of the first), `cloudflare
+connect` and `disconnect` over a fake cloudflared (the error words the installer reads, a connect left waiting that
+the next one stops), and the status's tunnel row in each mode's words.
 
 The whole installer runs only on a disposable machine, never on a real server: see "The installer in a VM" below.
 

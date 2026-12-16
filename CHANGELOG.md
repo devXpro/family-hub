@@ -4,12 +4,58 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper at the
+commit of its `installer-fixes` branch (a pseudo-version: the release tag replaces it before this ships).
+
+### Added
+
+- **`hub admin module install [--if-missing] [--timeout <d>] <repo>@<ref>`**: what Admin → Install a module does,
+  from the server: the deployer's plan (the allowlist and fatal findings refuse it, with the `deployer allow add`
+  command for the first), the deploy of the planned commit (audited as `module.deploy`, a system entry), each step
+  of the job as it ends, a line a minute while one runs, the end of the build log on a failure, and a wait until the
+  module runs (30 minutes by default; the job goes on after it, and the command run again waits for the same job). A
+  commit that runs already is not deployed again; `--if-missing` leaves a repo that has a module as it is.
+- **`hub admin cloudflare disconnect`**: deletes the hub's tunnel, its CNAME and the files in `data/tunnel` after a
+  fresh authorization link (gatekeeper `Connector.Disconnect`). Until now a tunnel could only be removed in the
+  dashboard, since the hub deletes its account certificate after connecting.
+- **`FH_EDGE`** (`tunnel`, `proxy` or `caddy`, set by the compose files of each mode): `hub admin status` words the
+  tunnel's row for the stack's mode.
+- Installer: **`--overwrite-dns`** (tunnel mode), and a check of the CPU: on amd64 one without AVX, which MongoDB 8
+  needs, stops the install before anything is installed.
+
 ### Changed
 
+- **Installer: the official modules are installed**, not only allowed: each accepted module is installed with
+  `hub admin module install --if-missing`, one at a time, with its progress shown and a wait until it runs. A module
+  that fails is named with its error, the hub stays up, the setup link is still printed, and the run exits with 1 and
+  says how to try again; a run of the installer again installs only what is missing.
+- **Installer, tunnel mode:** a Cloudflare authorization link that expires unused is no longer a success. At the
+  terminal the installer offers a fresh one ("Press Enter for a new link, Ctrl-C to stop") and asks before the tunnel
+  replaces a DNS record of the host. With `--yes`, on Ctrl-C, or after any other failure, it prints no setup link and
+  no "installed", says that the hub is not reachable from outside, gives the command that finishes the install (the
+  same one-liner) and exits with 1. After connecting it waits for cloudflared to register with Cloudflare.
+- **Installer, proxy mode:** it prints what the reverse proxy must do (the hub's port, `X-Forwarded-For` and
+  `X-Forwarded-Proto`, `/mcp/` unbuffered, 1-hour timeouts, 2 MB bodies) with a complete nginx server block and a
+  Caddyfile for the host, checks `https://<host>/healthz` through the proxy on the server and says exactly what to fix
+  (nothing on port 443, a certificate not valid for the host, a 502, a missing server block); at the terminal, "press
+  Enter to check again", with `--yes` the same end as an unreachable tunnel. docs/INSTALL.md's nginx example is a
+  complete `server` block.
+- **Installer, re-runs:** the next steps no longer point at a setup link that was not printed, and tunnel mode no
+  longer warns about the DNS record of the stack's own tunnel.
+- The hub waits up to three minutes for Mongo at start (after a reboot Docker starts every container at once), instead
+  of exiting once and being restarted.
+- `hub admin cloudflare connect` stops an earlier connect that still waits for its authorization (a Ctrl-C leaves it
+  running in the hub, under `docker compose exec`), instead of failing with "another connect is running".
 - iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
   Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
   shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
   <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
+
+### Fixed
+
+- The authorization link's text said cloudflared waits "about four" minutes; it waits about ten (nine measured). It now
+  says "several minutes", and the error of an expired link says to run the command again for a fresh one.
+- `hub admin status` said "(none needed in proxy mode)" in Caddy mode.
 
 ## [1.14.0] - 2026-12-13
 
