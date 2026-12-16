@@ -57,6 +57,17 @@ extension FakeHub {
                      module: "school", form: FakeData.pairForm)
     }
 
+    /// From now on the answers of forms and actions that ask a confirmation leave out its id (`TabActionResult.confirm`),
+    /// as a hub or module that predates it does: the app falls back to waiting for the module's next confirmation.
+    public func withholdConfirmIDs(_ on: Bool = true) {
+        db.push.withholdsConfirm = on
+    }
+
+    /// The id an answer names for a confirmation the module just asked for, unless the answers withhold it.
+    func confirmID(_ id: String?) -> String? {
+        db.push.withholdsConfirm ? nil : id
+    }
+
     /// The bundle of a login the fake module saved (row `row` of its "Logins" for the viewer), as it came.
     public func savedLoginBundle(row: String) -> String? {
         db.viewer.flatMap { db.push.logins["\($0) \(row)"]?.bundle }
@@ -173,16 +184,20 @@ extension FakeHub {
         case FakeData.pairForm:
             // The vault module's pairing: the code is the waiting Mac's fingerprint, typed or scanned. A lying one
             // pairs a key of its own whatever was sent.
+            // The answer names the confirmation it asked for (`confirm`), so the app opens it in the form's sheet;
+            // the toast stays for apps that predate it.
             if let hostile = db.push.hostilePairing {
-                askPairing(identity: hostile, moduleID: moduleID, person: v.id)
-                return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.")
+                let id = askPairing(identity: hostile, moduleID: moduleID, person: v.id)
+                return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.",
+                                       confirm: confirmID(id))
             }
             guard ReceiverCode.normalized(values["code"] ?? "") == Self.pairingCode else {
                 throw refused("No Mac is waiting with this code. Press Connect on the Mac again and scan the new code.",
                               field: "code", code: "not_found")
             }
-            askPairing(moduleID: moduleID, person: v.id)
-            return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.")
+            let id = askPairing(moduleID: moduleID, person: v.id)
+            return TabActionResult(document: tabDocument(v, moduleID), toast: "Confirm on your iPhone.",
+                                   confirm: confirmID(id))
         case FakeData.loginForm:
             guard (values["site"] ?? "").hasPrefix("https://") else {
                 throw refused(tr("That is not a web address."), field: "site")
@@ -374,14 +389,16 @@ extension FakeData {
                 submit: LocalizedText(["en": tr("Add")]),
                 fields: [
                     FormField(key: "text", label: LocalizedText(["en": tr("Note")]), type: .text, required: true),
-                    FormField(key: "when", label: LocalizedText(["en": tr("Remind at")]), type: .datetime),
+                    FormField(key: "when", label: LocalizedText(["en": tr("Remind at")]), type: .datetime,
+                              help: LocalizedText(["en": tr("Leave it empty for a note without a reminder.")])),
                 ]),
             loginForm: ModuleForm(
                 id: loginForm, title: LocalizedText(["en": tr("Portal login")]),
                 description: LocalizedText(["en": tr("The diary signs in to the school portal with it.")]),
                 fields: [
                     FormField(key: "site", label: LocalizedText(["en": tr("Portal address")]), type: .text,
-                              required: true, autocomplete: "url"),
+                              required: true, autocomplete: "url",
+                              help: LocalizedText(["en": tr("The page where you sign in to the portal.")])),
                     FormField(key: "login", label: LocalizedText(["en": tr("Login")]), type: .text, required: true,
                               autocomplete: "username"),
                     FormField(key: "password", label: LocalizedText(["en": tr("Password")]), type: .sealed,
@@ -389,7 +406,7 @@ extension FakeData {
                 ]),
             pairForm: ModuleForm(
                 id: pairForm, title: LocalizedText(["en": "Pair a Mac"]),
-                description: LocalizedText(["en": "Scan the QR code the Mac shows, or type its code."]),
+                description: LocalizedText(["en": "On the Mac, open the diary and press Connect: a QR code appears."]),
                 submit: LocalizedText(["en": "Pair"]),
                 fields: [
                     FormField(key: "code", label: LocalizedText(["en": "Code from the Mac"]), type: .text,
@@ -397,7 +414,6 @@ extension FakeData {
                 ]),
             deviceForm: ModuleForm(
                 id: deviceForm, title: LocalizedText(["en": "Save a login"]),
-                description: LocalizedText(["en": "Only this iPhone can open the password, after Face ID."]),
                 fields: [
                     FormField(key: "site", label: LocalizedText(["en": "Site"]), type: .text, required: true,
                               autocomplete: "url"),
@@ -405,6 +421,8 @@ extension FakeData {
                               autocomplete: "username"),
                     FormField(key: "password", label: LocalizedText(["en": "Password"]), type: .sealed,
                               required: true, autocomplete: "current-password", seal: FieldRule.deviceSeal),
+                    FormField(key: "alias", label: LocalizedText(["en": "Short name"]), type: .text,
+                              help: LocalizedText(["en": "What assistants call this login. Empty: the site's name."])),
                 ]),
         ],
     ]

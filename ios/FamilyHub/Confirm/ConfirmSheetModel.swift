@@ -207,6 +207,29 @@ final class ConfirmSheetModel: Identifiable {
         return String(name[..<dash])
     }
 
+    /// The compact look of a pairing in a form's sheet (`ConfirmInPlaceView`): a pairing whose key is the code the
+    /// person entered here, with no warning about the module's trusted receivers. Anything else draws the full sheet.
+    var isCompactPairing: Bool {
+        guard request?.trust != nil, trustWarning == nil, case .matches = trustCheck else { return false }
+        return true
+    }
+
+    /// Face ID starts by itself (§2.5 "Auto Face ID") only when all of these hold: the confirmation came from the
+    /// sheet's own submit, the key is the code entered here, no warning stands, the app is in front, and VoiceOver is
+    /// off. The main button stays as the way back.
+    static func startsFaceID(ownSubmit: Bool, check: TrustCheck?, warning: TrustWarning?, sceneActive: Bool,
+                             voiceOver: Bool) -> Bool {
+        guard ownSubmit, case .matches = check, warning == nil, sceneActive, !voiceOver else { return false }
+        return true
+    }
+
+    /// `startsFaceID` for this confirmation, while it waits for the person and can be approved.
+    func startsFaceID(ownSubmit: Bool, sceneActive: Bool, voiceOver: Bool) -> Bool {
+        phase == .ready && canApprove && isApprovable
+            && Self.startsFaceID(ownSubmit: ownSubmit, check: trustCheck, warning: trustWarning,
+                                 sceneActive: sceneActive, voiceOver: voiceOver)
+    }
+
     /// The time left at `now`, never below zero.
     func remaining(at now: Date) -> TimeInterval {
         max(0, (request?.expires ?? now).timeIntervalSince(now))

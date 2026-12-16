@@ -11,6 +11,7 @@ struct SetupSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var form: SetupForm?
+    @State private var asksDiscard = false
 
     var body: some View {
         NavigationStack {
@@ -24,11 +25,21 @@ struct SetupSheet: View {
             .navigationTitle(Text(L.Services.setupTitle(card.name)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // ✕, as on a module's form: with something typed it asks first.
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text(L.cancel) }
+                    Button(role: .close) {
+                        if form?.isDirty == true { asksDiscard = true } else { dismiss() }
+                    }
+                    .accessibilityIdentifier("setup.close")
+                    .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
+                                        titleVisibility: .visible) {
+                        Button(role: .destructive) { dismiss() } label: { Text(L.Forms.discard) }
+                        Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
+                    }
                 }
             }
         }
+        .interactiveDismissDisabled(form?.isDirty == true || form?.saving == true)
         .task {
             guard form == nil else { return }
             let form = SetupForm(card: card, hub: hub) { [model] state in await model.setupChanged(card, state) }
@@ -47,7 +58,7 @@ struct SetupSheet: View {
 private struct SetupFormView: View {
     let form: SetupForm
     let close: (LocalizedStringResource?) -> Void
-    @FocusState private var focus: String?
+    @State private var focus: String?
     @State private var asksClear: SetupForm.Clearing?
 
     var body: some View {
@@ -76,14 +87,18 @@ private struct SetupFormView: View {
                 UpdateAppView()
             } else {
                 fieldsList
-                    .keyboardSafeBottomBar {
-                        PrimaryButton(title: (form.at?.isLast ?? true) ? L.Services.save : L.next,
-                                      busy: form.saving) {
-                            Task { await submit() }
+                    .toolbar {
+                        // ✓: «Save», or «Next» on a step that is not the last (its VoiceOver label).
+                        ToolbarItem(placement: .confirmationAction) {
+                            if form.saving {
+                                ProgressView().accessibilityIdentifier("setup.saving")
+                            } else {
+                                Button(role: .confirm) { Task { await submit() } }
+                                    .disabled(!form.canSubmit)
+                                    .accessibilityLabel(Text((form.at?.isLast ?? true) ? L.Services.save : L.next))
+                                    .accessibilityIdentifier("setup.submit")
+                            }
                         }
-                        .accessibilityIdentifier("setup.submit")
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 8)
                     }
             }
         }
@@ -91,60 +106,80 @@ private struct SetupFormView: View {
         .calmAnimation(value: form.at?.index)
     }
 
-    private var fieldsList: some View {
-        List {
-            // The intro, and a stepped setup's step line and note, as the header of the first section.
-            Section {
-            } header: {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L.Services.setupText)
-                        .font(.subheadline)
+    /// The intro, and a stepped setup's step line and note: the header of the fields' card.
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.Services.setupText)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let at = form.at {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.Services.setupStep(at.index + 1, at.total))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    if let at = form.at {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(L.Services.setupStep(at.index + 1, at.total))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            if let note = form.note {
-                                Text(verbatim: note)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color.primary)
-                            }
-                        }
+                    if let note = form.note {
+                        Text(verbatim: note)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.primary)
                     }
                 }
-                .textCase(nil)
             }
+        }
+        .textCase(nil)
+    }
+
+    private var fieldsList: some View {
+        List {
             if let problem = form.problem {
                 Section {
                     Label {
                         Text(verbatim: problem).font(.subheadline)
                     } icon: {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                     .accessibilityAddTraits(.isStaticText)
+                } header: {
+                    intro
                 }
             }
             Section {
                 ForEach(form.fields) { field in
                     FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
                                               required: field.required, autocomplete: field.autocomplete,
-                                              isSet: field.set),
+                                              isSet: field.set, help: SetupForm.help(field),
+                                              context: "setup.\(form.card.id).\(field.key)"),
                              value: binding(field.key),
                              error: form.missing.contains(field.key) ? Text(L.Services.required)
                                  : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
-                             focus: $focus)
+                             focus: $focus,
+                             returnKey: next(after: field.key) == nil ? .done : .next,
+                             onReturn: { focus = next(after: field.key) })
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                        .id(field.key)
                 }
+            } header: {
+                if form.problem == nil { intro }
             } footer: {
                 Text(L.Services.setupFooter)
             }
             .id(form.at?.step.id ?? "")
             clearSection
         }
+        .listSectionSpacing(20)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
         .scrollsFocusIntoView($focus)
+        .disabled(form.saving)
         .accessibilityIdentifier("setup.list")
         .onAppear { focus = form.fields.first?.key }
         .onChange(of: form.at?.step.id) { focus = form.fields.first?.key }
+    }
+
+    /// The field the return key moves to after `key`; nil after the last.
+    private func next(after key: String) -> String? {
+        let keys = form.fields.filter { $0.type != .datetime }.map(\.key)
+        guard let i = keys.firstIndex(of: key), i + 1 < keys.count else { return nil }
+        return keys[i + 1]
     }
 
     /// «Сбросить настройку» / «Выйти» of a configured setup, «Начать заново» halfway through a stepped one.

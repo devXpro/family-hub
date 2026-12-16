@@ -13,7 +13,7 @@ struct ConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            content
+            ConfirmContent(model: model, close: close)
                 .navigationTitle(Text(L.Confirm.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -32,8 +32,16 @@ struct ConfirmSheet: View {
             if phase != .active { model.hideShown() }
         }
     }
+}
 
-    @ViewBuilder private var content: some View {
+/// What a confirmation shows by its phase: the request, the trust step, the shown values, the outcome or a problem.
+/// The confirmation sheet draws it, and so does a form's sheet that turned into a confirmation it cannot draw in its
+/// compact look (`ConfirmInPlaceView`).
+struct ConfirmContent: View {
+    let model: ConfirmSheetModel
+    let close: () -> Void
+
+    var body: some View {
         switch model.phase {
         case .loading:
             ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)

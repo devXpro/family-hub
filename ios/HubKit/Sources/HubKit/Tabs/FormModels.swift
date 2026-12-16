@@ -111,16 +111,19 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
     public var pins: String?
     /// The options of a `choice` or `people` field for this opening, labels already in the language asked for.
     public var options: [FormOption]
+    /// One line of plain text under the input, per language (`help`, docs/CONTRACT.md "Forms"); also the field's
+    /// VoiceOver hint. Nil: none (and from a hub that predates it).
+    public var help: LocalizedText?
 
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, label, type, required, autocomplete, value, seal, scan, pins, options
+        case key, label, type, required, autocomplete, value, seal, scan, pins, options, help
     }
 
     public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool = false,
                 autocomplete: String? = nil, value: String? = nil, seal: String? = nil, scan: String? = nil,
-                pins: String? = nil, options: [FormOption] = []) {
+                pins: String? = nil, options: [FormOption] = [], help: LocalizedText? = nil) {
         self.key = key
         self.label = label
         self.type = type
@@ -131,6 +134,7 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         self.scan = scan
         self.pins = pins
         self.options = options
+        self.help = help
     }
 
     public init(from decoder: Decoder) throws {
@@ -145,6 +149,7 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         scan = try c.decodeIfPresent(String.self, forKey: .scan).flatMap { $0.isEmpty ? nil : $0 }
         pins = try c.decodeIfPresent(String.self, forKey: .pins).flatMap { $0.isEmpty ? nil : $0 }
         options = try c.decodeList([FormOption].self, forKey: .options)
+        help = try? c.decodeIfPresent(LocalizedText.self, forKey: .help)
     }
 
     /// A `text` field with `scan: qr`: the app offers its camera next to it.
@@ -166,16 +171,21 @@ public struct FormOption: Sendable, Hashable, Codable, Identifiable {
     public var emoji: String?
     public var initial: String?
     public var me: Bool
+    /// A person's place in the family's colours (a `PeoplePalette` index, set by the hub); nil: the colour of the
+    /// person's id, as before.
+    public var color: Int?
 
-    public init(id: String, label: String, emoji: String? = nil, initial: String? = nil, me: Bool = false) {
+    public init(id: String, label: String, emoji: String? = nil, initial: String? = nil, me: Bool = false,
+                color: Int? = nil) {
         self.id = id
         self.label = label
         self.emoji = emoji
         self.initial = initial
         self.me = me
+        self.color = color
     }
 
-    enum CodingKeys: String, CodingKey { case id, label, emoji, initial, me }
+    enum CodingKeys: String, CodingKey { case id, label, emoji, initial, me, color }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -184,6 +194,10 @@ public struct FormOption: Sendable, Hashable, Codable, Identifiable {
         emoji = try c.decodeIfPresent(String.self, forKey: .emoji).flatMap { $0.isEmpty ? nil : $0 }
         initial = try c.decodeIfPresent(String.self, forKey: .initial).flatMap { $0.isEmpty ? nil : $0 }
         me = try c.decodeIfPresent(Bool.self, forKey: .me) ?? false
+        // An index outside the palette is no colour: the id's colour is used instead.
+        color = (try? c.decodeIfPresent(Int.self, forKey: .color)).flatMap {
+            PeoplePalette.entries.indices.contains($0) ? $0 : nil
+        }
     }
 
     /// The letter in a person's circle.
@@ -205,6 +219,13 @@ public enum FormFieldPins {
 extension ModuleForm {
     /// The form's field with `pins: receiver` (at most one is allowed; the first is taken).
     public var pinsField: FormField? { fields.first(where: \.pinsReceiver) }
+
+    /// The scan layout (DESIGN.md §8.9, a generic rule with no flag): a form whose only field is a required `text`
+    /// field with `scan: qr` opens on the camera, and a recognised code submits by itself. Nil for any other form.
+    public var scanLayoutField: FormField? {
+        guard fields.count == 1, let field = fields.first, field.required, field.scansQR else { return nil }
+        return field
+    }
 }
 
 /// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed), the action that

@@ -381,19 +381,24 @@ public struct TabActionRequest: Sendable, Hashable, Codable {
 public struct TabActionResult: Sendable, Hashable, Codable {
     public var document: TabDocument?
     public var toast: String?
+    /// The hub's id of the confirmation this action or form just asked for (`confirm`): the app opens it in place
+    /// instead of showing the toast. Nil: none (and from a hub that predates it).
+    public var confirm: String?
 
-    public init(document: TabDocument? = nil, toast: String? = nil) {
+    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil) {
         self.document = document
         self.toast = toast
+        self.confirm = confirm
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         document = try c.decodeIfPresent(TabDocument.self, forKey: .document)
         toast = try c.decodeIfPresent(String.self, forKey: .toast).flatMap { $0.isEmpty ? nil : $0 }
+        confirm = (try? c.decodeIfPresent(String.self, forKey: .confirm)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    enum CodingKeys: String, CodingKey { case document, toast }
+    enum CodingKeys: String, CodingKey { case document, toast, confirm }
 }
 
 /// The limits of the tab redesign's contract that the app enforces when it draws.

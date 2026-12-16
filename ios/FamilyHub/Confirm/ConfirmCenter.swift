@@ -48,7 +48,15 @@ final class ConfirmCenter {
     /// The banner's request: its document through the session, with this iPhone's capability when the request was
     /// sent to this iPhone; otherwise a sheet that can only deny (through the session).
     func open(_ pending: PendingConfirm, on hub: ActiveHub, device: String?) async {
-        let id = pending.id
+        let (model, document, error) = await fetchSheet(id: pending.id, module: pending.module, on: hub, device: device)
+        sheet = model
+        if let document { model.loaded(document) } else if let error { model.failed(error) }
+    }
+
+    /// A confirmation's sheet through the session: the document with this iPhone's capability when it was sent to
+    /// this iPhone, else a sheet that can only deny (through the session); the document or the error it ended with.
+    private func fetchSheet(id: String, module: String?, on hub: ActiveHub, device: String?) async
+        -> (ConfirmSheetModel, ConfirmDocument?, (any Error)?) {
         let deny: @MainActor () async throws -> Void = { [weak hub] in
             guard let hub else { return }
             try await hub.call { try await $0.denyConfirm(id: id) }
@@ -56,16 +64,91 @@ final class ConfirmCenter {
         do {
             let document = try await hub.call { try await $0.confirmDocument(id: id, device: device) }
             let ref = PushConfirmRef(origin: hub.origin, id: id, device: device ?? "", cap: document.cap ?? "",
-                                     module: pending.module)
-            let model = makeSheet(ref: ref, deny: document.cap == nil || device == nil ? deny : nil)
-            sheet = model
-            model.loaded(document)
+                                     module: module ?? document.module)
+            return (makeSheet(ref: ref, deny: document.cap == nil || device == nil ? deny : nil), document, nil)
         } catch {
             let model = makeSheet(ref: PushConfirmRef(origin: hub.origin, id: id, device: device ?? "", cap: "",
-                                                      module: pending.module), deny: deny)
-            sheet = model
-            model.failed(error)
+                                                      module: module), deny: deny)
+            return (model, nil, error)
         }
+    }
+
+    // MARK: Opened by an answer (`TabActionResult.confirm`)
+
+    /// A row's or the document's action answered with a confirmation it just asked for: its sheet opens over the tab
+    /// at once (not waiting for the push). False when it is not open for this iPhone: the toast shows instead.
+    func openAnswered(_ id: String, on hub: ActiveHub) async -> Bool {
+        if let sheet, sheet.isDeciding { return false }
+        let (model, document, _) = await fetchSheet(id: id, module: nil, on: hub, device: entry(for: hub)?.deviceID)
+        guard let document, document.isOpen, document.cap != nil else { return false }
+        sheet = model
+        model.loaded(document)
+        return true
+    }
+
+    /// The confirmations open in a form's sheet (§2.5 "Confirmation in place"): their pushes show no banner while
+    /// they are.
+    private(set) var inPlace: Set<String> = []
+
+    /// A form's answer named a confirmation (or one arrived while a pairing form waited): its sheet model for the
+    /// form's sheet, or nil when it is not open for this iPhone (another device's, decided, gone).
+    func inPlaceSheet(id: String, on hub: ActiveHub) async -> ConfirmSheetModel? {
+        let (model, document, _) = await fetchSheet(id: id, module: nil, on: hub, device: entry(for: hub)?.deviceID)
+        guard let document, document.isOpen, document.cap != nil else { return nil }
+        inPlace.insert(id)
+        model.loaded(document)
+        return model
+    }
+
+    /// A confirmation's push that arrived while a pairing form waited: its sheet model, read from the public route as
+    /// a tapped push is; nil when it does not load.
+    func inPlaceSheet(_ ref: PushConfirmRef) async -> ConfirmSheetModel? {
+        let model = makeSheet(ref: ref, deny: nil)
+        inPlace.insert(ref.id)
+        await model.load()
+        guard model.request != nil else {
+            inPlace.remove(ref.id)
+            return nil
+        }
+        return model
+    }
+
+    /// A form's sheet closed with its confirmation: its pushes show again, and the screens read again.
+    func endInPlace(_ id: String) {
+        guard inPlace.remove(id) != nil else { return }
+        closedCount += 1
+    }
+
+    /// A pairing form waiting for its module's next confirmation: the module, its hub and who takes it.
+    private struct Waiter {
+        let origin: HubOrigin
+        let module: String
+        let take: @MainActor (PushConfirmRef) -> Void
+    }
+
+    @ObservationIgnored private var waiter: Waiter?
+
+    /// A form's sheet waits for the module's next confirmation on the hub (nil `module`: it no longer does). A push
+    /// of one that arrives in front goes to `take`, with no banner.
+    func awaitNext(module: String?, on origin: HubOrigin, take: (@MainActor (PushConfirmRef) -> Void)?) {
+        if let module, let take {
+            waiter = Waiter(origin: origin, module: module, take: take)
+        } else if waiter?.origin == origin {
+            waiter = nil
+        }
+    }
+
+    /// A confirmation's push arrived while the app is in front: true when it shows no banner, because its
+    /// confirmation is on screen already (in a form's sheet or the confirmation sheet), or because a form's sheet
+    /// waits for it and takes it.
+    func arrivedInFront(_ ref: PushConfirmRef) -> Bool {
+        if inPlace.contains(ref.id) || sheet?.ref.id == ref.id { return true }
+        if let waiter, waiter.origin == ref.origin, waiter.module == ref.module {
+            self.waiter = nil
+            waiter.take(ref)
+            return true
+        }
+        return false
     }
 
     private func makeSheet(ref: PushConfirmRef, deny: (@MainActor () async throws -> Void)?) -> ConfirmSheetModel {

@@ -1,69 +1,175 @@
 import HubKit
 import SwiftUI
 
-/// A module's form in a sheet (DESIGN.md §8.9), in the setup sheet's look: the form's title, its description and the
-/// module's notice, the fields as the setup form draws them with their autofill hints (`FieldRow`), the module's
-/// problem at its field or above them, and the submit button, which waits for the required fields. A form with a field
-/// of a newer contract says "Update the app" and sends nothing.
+/// A module's form in a sheet (DESIGN.md §8.9): ✕ and the title in the top bar with ✓ (the module's submit word is its
+/// VoiceOver label), the form's description as the first card's header, the fields stacked inside their cards
+/// (`FieldRow`), fields sealed to this iPhone in a card of their own, the module's problem at its field or above them.
+/// ✕ with changes asks first. A form whose only field is a code to scan opens on the camera (`ScanFormView`). When the
+/// module's answer names a confirmation (`TabActionResult.confirm`), the same sheet turns into it
+/// (`ConfirmInPlaceView`); a pairing form answered without one waits a few seconds for it. A form with a field of a
+/// newer contract says "Update the app" and sends nothing.
 struct ModuleFormSheet: View {
     let form: ModuleFormModel
     /// The tab's model takes the outcome: the module's answer closes the sheet.
     let finish: (ModuleFormModel.Outcome) async -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var asksDiscard = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if form.form == nil {
-                    if let error = form.loadError {
-                        ErrorStateView(error: error) { Task { await form.load() } }
-                    } else {
-                        LoadingRows(count: 2)
+                switch form.stage {
+                case .confirming:
+                    if let confirmation = form.confirmation {
+                        ConfirmInPlaceView(model: confirmation, scanned: form.scanned) {
+                            Task { await close(toast: false) }
+                        }
                     }
-                } else if form.weakened != nil {
-                    WeakenedFormView(pins: false)
-                } else if form.pinsDropped {
-                    WeakenedFormView(pins: true)
-                } else if !form.isDrawable {
-                    UpdateAppView()
-                } else if let gate = form.deviceGate, gate != .ready {
-                    DeviceGateView(form: form, gate: gate)
-                } else {
-                    ModuleFormFields(form: form, finish: finish)
+                case .waiting:
+                    ConfirmWaitingView()
+                case .fields:
+                    fields
                 }
             }
             .navigationTitle(Text(verbatim: form.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text(L.cancel) }
+                    Button(role: .close) { attemptClose() }
+                        .accessibilityIdentifier("form.close")
+                        .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
+                                            titleVisibility: .visible) {
+                            Button(role: .destructive) { dismiss() } label: { Text(L.Forms.discard) }
+                            Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
+                        }
                 }
             }
         }
+        .presentationDetents(detents)
+        // Unsaved changes, a submit on its way or a decision being made: no swipe away.
+        .interactiveDismissDisabled(form.isDirty && form.stage == .fields || form.saving || deciding)
         .task {
             guard form.form == nil else { return }
             await form.load()
         }
+        .onChange(of: form.waitedOut) { _, out in
+            if out { Task { await close(toast: true) } }
+        }
+        .onDisappear { form.closed() }
+    }
+
+    @ViewBuilder private var fields: some View {
+        if form.form == nil {
+            if let error = form.loadError {
+                ErrorStateView(error: error) { Task { await form.load() } }
+            } else {
+                LoadingRows(count: 2)
+            }
+        } else if form.weakened != nil {
+            WeakenedFormView(pins: false)
+        } else if form.pinsDropped {
+            WeakenedFormView(pins: true)
+        } else if !form.isDrawable {
+            UpdateAppView()
+        } else if let gate = form.deviceGate, gate != .ready {
+            DeviceGateView(form: form, gate: gate)
+        } else if let field = form.scanField {
+            ScanFormView(form: form, field: field) { await submit() }
+                .errorAlert(Binding(get: { form.error }, set: { form.error = $0 }))
+        } else {
+            ModuleFormFields(form: form) { await submit() }
+        }
+    }
+
+    /// The scan layout's camera and its confirmation sit in a sheet 560 pt tall (the whole screen at the
+    /// accessibility sizes, and for typing the code); every other form is a full sheet.
+    private var detents: Set<PresentationDetent> {
+        guard form.form?.scanLayoutField != nil, !typeSize.isAccessibilitySize else { return [.large] }
+        if form.stage == .fields && form.scanMode == .code { return [.large] }
+        return [.height(560)]
+    }
+
+    /// A confirmation in the sheet is being decided (Face ID, sending).
+    private var deciding: Bool {
+        form.stage == .confirming && form.confirmation?.phase == .working
+    }
+
+    /// ✕: with changes in the fields, asks first.
+    private func attemptClose() {
+        if form.stage == .fields && form.isDirty && form.answer == nil {
+            asksDiscard = true
+        } else {
+            Task { await close(toast: form.stage == .waiting) }
+        }
+    }
+
+    /// The sheet closes; when the module took the form, the tab takes its answer (its toast only when `toast`).
+    private func close(toast: Bool) async {
+        form.closed()
+        if let answer = form.closingAnswer(toast: toast) {
+            await finish(.done(answer))
+        } else {
+            dismiss()
+        }
+    }
+
+    /// ✓ (or a scanned code): the module's answer either closes the sheet, or the sheet stays as the confirmation the
+    /// module asked for.
+    private func submit() async {
+        let outcome = await form.submit()
+        if case .done(let result) = outcome {
+            if await form.take(result) { return }
+            if let answer = form.closingAnswer(toast: true) {
+                await finish(.done(answer))
+                return
+            }
+        }
+        await finish(outcome)
     }
 }
 
-/// The form's fields, with Save in the top bar (Cancel, the title, Save: the tab redesign's screen 3). Plain fields
-/// (text, secret, sealed, date-time) share one card as before; a text area, a choice and a people field each have a
-/// card of their own under a small label; a form that starts with an emoji and a text field shows them side by side.
+/// ✓ of a form's top bar: the system's confirm button (an icon; the module's submit word is its VoiceOver label),
+/// dimmed until the form can be sent, a spinner while it is.
+struct FormSubmitButton: View {
+    let form: ModuleFormModel
+    let action: () -> Void
+
+    var body: some View {
+        if form.saving {
+            ProgressView()
+                .accessibilityLabel(Text(verbatim: label))
+                .accessibilityIdentifier("form.saving")
+        } else {
+            Button(role: .confirm, action: action)
+                .disabled(!form.canSubmit)
+                .accessibilityLabel(Text(verbatim: label))
+                .accessibilityIdentifier("form.submit")
+        }
+    }
+
+    private var label: String { form.submitTitle ?? String(localized: L.Services.save) }
+}
+
+/// The form's fields. A run of plain fields shares one card, a run of fields sealed to this iPhone has a card of its
+/// own (its footer says where they stay), and a text area, a choice and a people field each have their own card; a
+/// form that starts with an emoji and a text field shows them side by side. Every label is inside its card.
 private struct ModuleFormFields: View {
     let form: ModuleFormModel
-    let finish: (ModuleFormModel.Outcome) async -> Void
-    @FocusState private var focus: String?
+    let submit: () async -> Void
+    @State private var focus: String?
 
-    /// What the list draws below the header: a run of plain fields, or one rich field.
+    /// What the list draws below the header: a run of plain fields, a run of fields sealed to the device, or one rich
+    /// field.
     private enum Chunk: Identifiable {
         case plain([FormField])
+        case device([FormField])
         case rich(FormField)
 
         var id: String {
             switch self {
-            case .plain(let fields): fields.first?.key ?? ""
+            case .plain(let fields), .device(let fields): fields.first?.key ?? ""
             case .rich(let field): field.key
             }
         }
@@ -72,103 +178,185 @@ private struct ModuleFormFields: View {
     private var chunks: [Chunk] {
         var out: [Chunk] = []
         var run: [FormField] = []
+        var device = false
+        func flush() {
+            if !run.isEmpty { out.append(device ? .device(run) : .plain(run)) }
+            run = []
+        }
         let skipped = form.headerFields.map { Set([$0.emoji.key, $0.title.key]) } ?? []
         for field in form.fields where !skipped.contains(field.key) {
             switch field.type {
             case .textarea, .choice, .people, .emoji:
-                if !run.isEmpty { out.append(.plain(run)); run = [] }
+                flush()
                 out.append(.rich(field))
             default:
+                if field.sealsToDevice != device { flush() }
+                device = field.sealsToDevice
                 run.append(field)
             }
         }
-        if !run.isEmpty { out.append(.plain(run)) }
+        flush()
         return out
+    }
+
+    /// The fields typed into, in the form's order: the return key moves through them.
+    private var typedKeys: [String] {
+        let skipped = form.headerFields.map { Set([$0.emoji.key]) } ?? []
+        return form.fields.filter { field in
+            guard !skipped.contains(field.key) else { return false }
+            switch field.type {
+            case .text, .secret, .sealed: return true
+            default: return false
+            }
+        }.map(\.key)
     }
 
     var body: some View {
         @Bindable var form = form
-        List {
-            if form.formDescription != nil || form.notice != nil {
-                Section {
-                } header: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let description = form.formDescription {
-                            Text(verbatim: description)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let notice = form.notice {
-                            Label {
-                                Text(verbatim: notice).font(.subheadline).foregroundStyle(Color.primary)
-                            } icon: {
-                                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .textCase(nil)
+        ScrollViewReader { proxy in
+            List {
+                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                    sectionView(section, first: index == 0)
                 }
             }
-            if let problem = form.problem, problem.field == nil {
-                Section {
-                    Label {
-                        Text(verbatim: problem.text).font(.subheadline)
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                    }
-                    .accessibilityAddTraits(.isStaticText)
-                    .accessibilityIdentifier("form.problem")
-                }
-            }
-            if let header = form.headerFields {
-                Section {
-                    EmojiTitleHeader(emoji: header.emoji, title: header.title, form: form, focus: $focus,
-                                     error: error(header.title))
-                        .id(header.title.key)
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
-            }
-            ForEach(chunks) { chunk in
-                switch chunk {
-                case .plain(let fields):
-                    Section {
-                        ForEach(fields) { field in
-                            // A receiver's code is only what the person scans or types: no AutoFill suggestion for it.
-                            FieldRow(field: FieldSpec(key: field.key, label: form.label(field), type: field.type,
-                                                      required: field.required,
-                                                      autocomplete: field.pinsReceiver ? nil : field.autocomplete,
-                                                      sealedToDevice: field.sealsToDevice, scansQR: field.scansQR),
-                                     value: binding(field.key), error: error(field), focus: $focus)
-                        }
-                    }
-                case .rich(let field):
-                    RichField(field: field, form: form, focus: $focus, error: error(field))
-                }
-            }
+            .listSectionSpacing(20)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollsFocusIntoView($focus)
+            .disabled(form.saving)
+            .onChange(of: form.problemCount) { reactToProblem(proxy) }
         }
-        .scrollsFocusIntoView($focus)
         .accessibilityIdentifier("form.list")
+        .sensoryFeedback(.error, trigger: form.problemCount)
         .errorAlert($form.error)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button { Task { await submit() } } label: {
-                    if form.saving {
-                        ProgressView()
-                    } else if let title = form.submitTitle {
-                        Text(verbatim: title)
-                    } else {
-                        Text(L.Services.save)
-                    }
-                }
-                .onAccent()
-                .buttonStyle(.borderedProminent)
-                .tint(Color("AccentFill"))
-                .disabled(!form.canSubmit)
-                .accessibilityIdentifier("form.submit")
+                FormSubmitButton(form: form) { Task { await submit() } }
             }
         }
         .onAppear { focus = firstEmptyTextKey }
+    }
+
+    /// The list's cards, in order: the form's problem, the module's notice, the emoji and title, then the fields.
+    private enum Part: Identifiable {
+        case problem(String)
+        case notice(String)
+        case header
+        case chunk(Chunk)
+
+        var id: String {
+            switch self {
+            case .problem: "part.problem"
+            case .notice: "part.notice"
+            case .header: "part.header"
+            case .chunk(let chunk): "chunk.\(chunk.id)"
+            }
+        }
+    }
+
+    private var sections: [Part] {
+        var out: [Part] = []
+        if let problem = form.problem, problem.field == nil { out.append(.problem(problem.text)) }
+        if let notice = form.notice { out.append(.notice(notice)) }
+        if form.headerFields != nil { out.append(.header) }
+        out += chunks.map(Part.chunk)
+        return out
+    }
+
+    /// One card; the form's description is the first card's header (at most two lines).
+    @ViewBuilder private func sectionView(_ part: Part, first: Bool) -> some View {
+        Section {
+            switch part {
+            case .problem(let text):
+                Label {
+                    Text(verbatim: text).font(.subheadline)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityIdentifier("form.problem")
+            case .notice(let text):
+                Label {
+                    Text(verbatim: text).font(.subheadline).foregroundStyle(Color.primary)
+                } icon: {
+                    Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("form.notice")
+            case .header:
+                if let header = form.headerFields {
+                    EmojiTitleHeader(emoji: header.emoji, title: header.title, form: form, focus: $focus,
+                                     error: error(header.title))
+                        .id(header.title.key)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
+                }
+            case .chunk(let chunk):
+                chunkRows(chunk)
+            }
+        } header: {
+            if first, let description = form.formDescription {
+                Text(verbatim: description)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .textCase(nil)
+                    .readableLineLimit(2)
+                    .accessibilityIdentifier("form.description")
+            }
+        } footer: {
+            if case .chunk(.device) = part {
+                Label { Text(L.Forms.sealedFooter) } icon: { Image(systemName: "lock.fill") }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("form.sealed.footer")
+            }
+        }
+    }
+
+    @ViewBuilder private func chunkRows(_ chunk: Chunk) -> some View {
+        switch chunk {
+        case .plain(let fields), .device(let fields):
+            ForEach(fields) { field in
+                FieldRow(field: spec(field), value: binding(field.key), error: error(field), focus: $focus,
+                         returnKey: next(after: field.key) == nil ? .done : .next,
+                         onReturn: { focus = next(after: field.key) })
+                    .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                    .id(field.key)
+            }
+        case .rich(let field):
+            RichField(field: field, form: form, focus: $focus, error: error(field))
+                .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                .id(field.key)
+        }
+    }
+
+    private func spec(_ field: FormField) -> FieldSpec {
+        // A receiver's code is only what the person scans or types: no AutoFill suggestion for it.
+        FieldSpec(key: field.key, label: form.label(field), type: field.type, required: field.required,
+                  autocomplete: field.pinsReceiver ? nil : field.autocomplete, sealedToDevice: field.sealsToDevice,
+                  scansQR: field.scansQR, pins: field.pinsReceiver, help: form.help(field),
+                  context: "form.\(form.moduleID).\(form.formID).\(field.key)")
+    }
+
+    /// The field the return key moves to after `key`; nil after the last.
+    private func next(after key: String) -> String? {
+        let keys = typedKeys
+        guard let i = keys.firstIndex(of: key), i + 1 < keys.count else { return nil }
+        return keys[i + 1]
+    }
+
+    /// A problem appeared: its field takes focus (or comes into view), and VoiceOver says it.
+    private func reactToProblem(_ proxy: ScrollViewProxy) {
+        guard let problem = form.problem else { return }
+        AccessibilityNotification.Announcement(problem.text).post()
+        guard let key = problem.field else {
+            withAnimation { proxy.scrollTo("part.problem", anchor: .top) }
+            return
+        }
+        if typedKeys.contains(key) {
+            focus = key
+        } else {
+            withAnimation { proxy.scrollTo(key, anchor: .center) }
+        }
     }
 
     /// The first text-like field that is empty gets the keyboard (a form being edited does not pop it up).
@@ -189,11 +377,6 @@ private struct ModuleFormFields: View {
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { form.values[key] ?? "" }, set: { form.values[key] = $0 })
     }
-
-    private func submit() async {
-        let outcome = await form.submit()
-        await finish(outcome)
-    }
 }
 
 /// The emoji tile and the title field side by side, at the top of a form that starts with an emoji and a text field.
@@ -201,7 +384,7 @@ private struct EmojiTitleHeader: View {
     let emoji: FormField
     let title: FormField
     let form: ModuleFormModel
-    var focus: FocusState<String?>.Binding
+    @Binding var focus: String?
     let error: Text?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -216,7 +399,7 @@ private struct EmojiTitleHeader: View {
                           axis: .vertical) { Text(verbatim: form.label(title)) }
                     .font(.title3.weight(.semibold))
                     .lineLimit(1...3)
-                    .focused(focus, equals: title.key)
+                    .formFocus($focus, key: title.key)
                     .accessibilityLabel(Text(verbatim: form.label(title)))
                     .accessibilityIdentifier("field.\(title.key)")
                     .padding(.horizontal, 14)
@@ -224,7 +407,7 @@ private struct EmojiTitleHeader: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12, style: .continuous))
             }
-            if let error { error.font(.footnote).foregroundStyle(Color.dangerText) }
+            FieldNotes(error: error, help: form.help(title))
         }
         .padding(.horizontal, 4)
     }
@@ -323,11 +506,13 @@ private final class EmojiTextField: UITextField {
     override var textInputContextIdentifier: String? { "emoji.field" }
 }
 
-/// A text area, a choice or a people field: its card, under its label.
+/// A text area, a choice or a people field, in its own card with its label inside: a text area and a people field
+/// stacked (the label, then the control), a choice of up to three options as a segmented control under its label, and
+/// a longer one as a Settings row (the label leading, the menu trailing).
 private struct RichField: View {
     let field: FormField
     let form: ModuleFormModel
-    var focus: FocusState<String?>.Binding
+    @Binding var focus: String?
     let error: Text?
 
     private var label: String { form.label(field) }
@@ -344,60 +529,58 @@ private struct RichField: View {
         }
     }
 
-    private var errorRow: some View {
-        Group {
-            if let error { error.font(.footnote).foregroundStyle(Color.dangerText) }
-        }
+    private var title: some View {
+        Text(verbatim: label)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
     }
 
     private var textarea: some View {
-        Section {
-            TextField(text: value, axis: .vertical) { Text(verbatim: label) }
+        VStack(alignment: .leading, spacing: 2) {
+            title.accessibilityHidden(true)
+            TextField(text: value, prompt: Text(field.required ? L.Forms.required : L.Forms.optional),
+                      axis: .vertical) { Text(verbatim: label) }
+                .font(.body)
                 .lineLimit(3...8)
-                .focused(focus, equals: field.key)
+                .formFocus($focus, key: field.key)
                 .accessibilityLabel(Text(verbatim: label))
+                .accessibilityHint(Text(verbatim: form.help(field) ?? ""))
                 .accessibilityIdentifier("field.\(field.key)")
-                .id(field.key)
-        } header: {
-            Text(verbatim: label)
-        } footer: {
-            errorRow
+            FieldNotes(error: error, help: form.help(field))
         }
+        .contentShape(Rectangle())
+        .onTapGesture { focus = field.key }
     }
 
     @ViewBuilder private var choice: some View {
         let options = form.options(field)
         if options.count <= 3 {
-            Section {
+            VStack(alignment: .leading, spacing: 6) {
+                title
                 Picker(selection: value) {
                     ForEach(options) { option in Text(verbatim: Self.title(option)).tag(option.id) }
                 } label: { Text(verbatim: label) }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
                     .accessibilityIdentifier("field.\(field.key)")
-            } header: {
-                Text(verbatim: label)
-            } footer: {
-                errorRow
+                FieldNotes(error: error, help: form.help(field))
             }
         } else {
-            Section {
+            VStack(alignment: .leading, spacing: 0) {
                 Picker(selection: value) {
                     if !field.required { Text(verbatim: "–").tag("") }
                     ForEach(options) { option in Text(verbatim: Self.title(option)).tag(option.id) }
                 } label: { Text(verbatim: label) }
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("field.\(field.key)")
-            } footer: {
-                errorRow
+                FieldNotes(error: error, help: form.help(field))
             }
         }
     }
 
     private var people: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 8) {
+            title
             FlowLayout(spacing: 8) {
                 ForEach(form.options(field)) { option in
                     PersonToggle(option: option, isOn: selected.contains(option.id)) {
@@ -406,11 +589,7 @@ private struct RichField: View {
                     .accessibilityIdentifier("people.\(field.key).\(option.id)")
                 }
             }
-            .padding(.vertical, 6)
-        } header: {
-            Text(verbatim: label)
-        } footer: {
-            errorRow
+            FieldNotes(error: error, help: form.help(field))
         }
     }
 

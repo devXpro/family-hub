@@ -230,7 +230,8 @@ final class ModuleTabModel {
     }
 
     /// The module's answer to an action or a form: its document replaces the old one (without one, the tab is read
-    /// again), and its toast is shown in the app's capsule.
+    /// again), and its toast is shown in the app's capsule. An answer that names a confirmation the action just asked
+    /// for (`confirm`) opens its sheet over the tab instead of the toast; one this iPhone cannot open keeps the toast.
     func apply(_ result: TabActionResult) async {
         if let fresh = result.document {
             keep(fresh)
@@ -238,6 +239,10 @@ final class ModuleTabModel {
             loadedAt = Date()
         } else {
             await load(force: true)
+        }
+        if let id = result.confirm, hub.document?.confirm == true, let confirms = app?.push.confirms,
+           await confirms.openAnswered(id, on: hub) {
+            return
         }
         if let toast = result.toast { app?.showToast(verbatim: toast) }
     }
