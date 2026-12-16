@@ -136,6 +136,8 @@ type setupFieldJSON struct {
 	// Autocomplete is the manifest's autofill hint (contract.AutocompleteTokens), for the input's autocomplete on the
 	// web and its UITextContentType in the app.
 	Autocomplete string `json:"autocomplete,omitempty"`
+	// Help is the manifest's help line under the input (contract.SetupField.Help), language code -> text.
+	Help map[string]string `json:"help,omitempty"`
 }
 
 // setupJSON is a setup state as the web app gets it. The fields after Error are there only for a module that
@@ -158,7 +160,7 @@ func setupOf(m core.ModuleID, man contract.Manifest, st contract.SetupState) (se
 	out := setupJSON{Fields: []setupFieldJSON{}, Configured: st.Configured, Error: clipCode(st.Error)}
 	for _, f := range man.Setup {
 		out.Fields = append(out.Fields, setupFieldJSON{Key: f.Key, Label: f.Label, Type: f.Type, Required: f.Required,
-			Set: st.Fields[f.Key], Step: f.Step, Autocomplete: f.Autocomplete})
+			Set: st.Fields[f.Key], Step: f.Step, Autocomplete: f.Autocomplete, Help: f.Help})
 	}
 	if len(man.SetupSteps) > 0 {
 		out.Step = man.SetupSteps[0].ID
@@ -570,7 +572,21 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		h.log.Warn("admin: cannot list the modules to sign out of", zap.Error(err))
 		leaving = []leavingJSON{}
 	}
-	return map[string]any{"modules": out, "leaving": leaving}, nil
+	people, err := h.Store.People().ListByAccount(ctx, v.Account.ID)
+	if err != nil {
+		return nil, fmt.Errorf("admin: list the people: %w", err)
+	}
+	return map[string]any{"modules": out, "leaving": leaving, "people_colors": peopleColors(people)}, nil
+}
+
+// peopleColors is GET /api/account's "people_colors": person id -> the contract.PeoplePalette index the hub gives
+// that person of the family (core.FamilyColors), the same as contract.TabPerson.Color on the tabs.
+func peopleColors(people []core.Person) map[string]int {
+	out := make(map[string]int, len(people))
+	for id, c := range core.FamilyColors(people) {
+		out[string(id)] = c
+	}
+	return out
 }
 
 // leavingJSON is a person-scoped module the viewer can only sign out of: switched off or hidden for the account, or
