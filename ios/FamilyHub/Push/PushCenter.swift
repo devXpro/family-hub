@@ -56,6 +56,8 @@ struct PushParts {
     var formSeals: any FormSealPinStore = InMemoryFormSealPinStore()
     /// The forms seen with a `pins: receiver` field, per hub, module and form (a form that drops it is refused).
     var formPins: any FormSealPinStore = InMemoryFormSealPinStore()
+    /// The fields sealed to the device ever drawn masked or seen, per hub and module (the sealed prefill's masking).
+    var formMasks: any FormSealPinStore = InMemoryFormSealPinStore()
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
@@ -242,6 +244,7 @@ final class PushCenter {
         parts.pins.deleteAll(origin: origin)
         parts.formSeals.deleteAll(origin: origin)
         parts.formPins.deleteAll(origin: origin)
+        parts.formMasks.deleteAll(origin: origin)
         confirms.kept.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()

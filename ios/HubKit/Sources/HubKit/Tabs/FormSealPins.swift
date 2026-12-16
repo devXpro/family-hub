@@ -40,6 +40,10 @@ public struct KeychainFormSealPinStore: FormSealPinStore {
     /// The same store, under its own service, remembers a form's `pins: receiver` fields (docs/CONTRACT.md "Pairing a
     /// receiver"): a later read of the form without them is refused (`ModuleForm.pinsFieldKeys`).
     public static let pinsService = "com.devxpro.familyhub.form-pins"
+    /// The same store, under its own service, remembers per hub and module which fields sealed to the device were ever
+    /// drawn, and ever drawn masked (the sealed prefill's masking: a value filled from a bundle is drawn in clear only
+    /// when no read ever drew its key masked). Its "form" is `seen` or `masked`.
+    public static let masksService = "com.devxpro.familyhub.form-masks"
     public let service: String
 
     public init(service: String = defaultService) {

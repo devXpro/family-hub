@@ -31,11 +31,15 @@ struct FieldSpec: Equatable, Identifiable {
     /// The keyboard's memory of this field (`form.<module>.<form>.<key>`, `setup.<module>.<key>`): iOS brings back
     /// the layout the person last used in it (a Latin one for an address, say).
     var context: String?
+    /// Drawn masked whatever its hint says (a value opened from a bundle: the phone decides, SR1 P-H1).
+    var forcedMask = false
+    /// The prompt instead of the usual one («No changes» of a saved value that was not opened).
+    var prompt: String?
 
     var id: String { key }
 
-    /// Dots and a show button (`Autocomplete.isSecureEntry`).
-    var isSecure: Bool { Autocomplete.isSecureEntry(type: type, autocomplete: autocomplete) }
+    /// Dots and a show button (`Autocomplete.isSecureEntry`, or a mask the phone forces).
+    var isSecure: Bool { forcedMask || Autocomplete.isSecureEntry(type: type, autocomplete: autocomplete) }
 
     /// A field typed into: text, secret and sealed (a date-time is picked).
     var isTyped: Bool { type != .datetime }
@@ -106,6 +110,8 @@ struct FieldRow: View {
     var returnKey: FieldReturn = .done
     /// The return key was pressed: the next field, or the end of typing.
     var onReturn: () -> Void = {}
+    /// The card is covered: the eye goes back to hidden.
+    var covered = false
     @State private var shows = false
     @Environment(\.timeZone) private var timeZone
 
@@ -137,6 +143,7 @@ struct FieldRow: View {
         // The whole row is the tap area (its label, its input, the space around them), not only the text.
         .contentShape(Rectangle())
         .onTapGesture { if field.isTyped { focus = field.key } }
+        .onChange(of: covered) { _, now in if now { shows = false } }
     }
 
     /// The module's help line; under a field sealed to the module without one, the app's sentence on where it goes.
@@ -172,6 +179,7 @@ struct FieldRow: View {
 
     /// The input's prompt: that a value is kept (setup), the shape of an address, else whether it is needed.
     private var placeholder: String {
+        if let prompt = field.prompt { return prompt }
         if field.isSet { return String(localized: L.Services.placeholderSet) }
         if field.autocomplete == "url" { return "example.com" }
         return String(localized: field.required ? L.Forms.required : L.Forms.optional)
@@ -184,7 +192,8 @@ struct FieldRow: View {
             keyboard: field.pins ? .asciiCapable : AutofillHint.keyboard(field.autocomplete),
             capitals: field.pins ? .allCharacters : .none,
             returnKey: returnKey == .next ? .next : .done,
-            context: field.context)
+            context: field.context,
+            noWritingTools: field.sealedToDevice)
     }
 
     /// A date-time: a Settings row with a picker in the person's time zone once there is a value (the module's
@@ -282,6 +291,8 @@ struct FormTextInput: UIViewRepresentable {
         var font: UIFont.TextStyle = .body
         var monospaced = false
         var centred = false
+        /// Writing Tools off (a field sealed to the device: its value never goes to them).
+        var noWritingTools = false
     }
 
     @Binding var text: String
@@ -332,6 +343,9 @@ struct FormTextInput: UIViewRepresentable {
         let font = Self.font(style, traits: field.traitCollection)
         if field.font != font { field.font = font }
         field.textAlignment = style.centred ? .center : .natural
+        if style.noWritingTools, field.writingToolsBehavior != UIWritingToolsBehavior.none {
+            field.writingToolsBehavior = .none
+        }
         if field.contextID != style.context { field.contextID = style.context }
         if field.keyboardType != style.keyboard { field.keyboardType = style.keyboard }
         if field.autocapitalizationType != style.capitals { field.autocapitalizationType = style.capitals }

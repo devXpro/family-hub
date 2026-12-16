@@ -42,7 +42,10 @@ struct ModuleFormSheet: View {
                         .accessibilityIdentifier("form.close")
                         .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
                                             titleVisibility: .visible) {
-                            Button(role: .destructive) { dismiss() } label: { Text(L.Forms.discard) }
+                            Button(role: .destructive) {
+                                form.closed()
+                                dismiss()
+                            } label: { Text(L.Forms.discard) }
                             Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
                         }
                 }
@@ -53,7 +56,9 @@ struct ModuleFormSheet: View {
         // Decided once the form is read, so the sheet's content keeps its identity when the detent changes.
         .modifier(OpaqueShortSheet(on: form.form?.scanLayoutField != nil))
         // Unsaved changes, a submit on its way or a decision being made: no swipe away.
-        .interactiveDismissDisabled(form.isDirty && form.stage == .fields || form.saving || deciding)
+        // Opened values are wiped before the sheet goes, so it never goes by a swipe while it holds them.
+        .interactiveDismissDisabled(form.isDirty && form.stage == .fields || form.saving || deciding
+                                    || form.sealedMode == .prefilled)
         .task {
             guard form.form == nil else { return }
             await form.load()
@@ -61,7 +66,15 @@ struct ModuleFormSheet: View {
         .onChange(of: form.waitedOut) { _, out in
             if out { Task { await close(toast: true) } }
         }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { form.sceneLeft() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { form.sceneLeft() }
+            Task { await form.scene(phase) }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in form.protectedDataGone() }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
+            form.captured((note.object as? UIScreen)?.isCaptured ?? false)
+        }
         .onDisappear { form.closed() }
     }
 
@@ -80,6 +93,9 @@ struct ModuleFormSheet: View {
             UpdateAppView()
         } else if let gate = form.deviceGate, gate != .ready {
             DeviceGateView(form: form, gate: gate)
+        } else if form.sealedMode == .opening {
+            // The one Face ID that opens the saved data covers this.
+            LoadingRows(count: 3)
         } else if let field = form.scanField {
             ScanFormView(form: form, field: field) { await submit() }
                 .errorAlert(Binding(get: { form.error }, set: { form.error = $0 }))
@@ -210,6 +226,52 @@ struct SheetConfirmItem: ToolbarContent {
     }
 }
 
+/// The footer of the card of fields sealed to this iPhone: where they stay, or that Face ID opened them, and why a
+/// saved value was not opened (SEALED-PREFILL §2.6).
+private struct SealedFooter: View {
+    let mode: SealedMode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label { Text(mode == .prefilled ? L.Forms.prefillFooter : L.Forms.sealedFooter) } icon: {
+                Image(systemName: "lock.fill")
+            }
+            .accessibilityIdentifier("form.sealed.footer")
+            if let reason {
+                Text(reason)
+                    .padding(.leading, 22)
+                    .accessibilityIdentifier("form.prefill.reason")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    private var reason: LocalizedStringResource? {
+        guard case .fallback(let why) = mode else { return nil }
+        return switch why {
+        case .cancel: L.Forms.prefillCancel
+        case .other: L.Forms.prefillOther
+        case .gone: L.Forms.prefillGone
+        case .mismatch: L.Forms.prefillMismatch
+        case .fail: L.Forms.prefillFail
+        }
+    }
+}
+
+/// What covers a sealed row while the app is not in front, the screen is captured, or the return from the background
+/// waits for Face ID.
+private struct SealedCover: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color(.secondarySystemGroupedBackground))
+            .overlay { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
+            .accessibilityElement()
+            .accessibilityLabel(Text(L.Forms.sealedCovered))
+            .accessibilityIdentifier("form.sealed.cover")
+    }
+}
+
 /// The form's fields. A run of plain fields shares one card, a run of fields sealed to this iPhone has a card of its
 /// own (its footer says where they stay), and a text area, a choice and a people field each have their own card; a
 /// form that starts with an emoji and a text field shows them side by side. Every label is inside its card.
@@ -294,7 +356,8 @@ private struct ModuleFormFields: View {
                 Task { await submit() }
             }
         }
-        .onAppear { focus = firstEmptyTextKey }
+        // An edit form opens on what it holds, with no keyboard; a new one on its first empty field.
+        .onAppear { focus = form.isEdit ? nil : firstEmptyTextKey }
     }
 
     /// The list's cards, in order: the form's problem, the module's notice, the emoji and title, then the fields.
@@ -364,23 +427,37 @@ private struct ModuleFormFields: View {
             }
         } footer: {
             if case .chunk(.device) = part {
-                Label { Text(L.Forms.sealedFooter) } icon: { Image(systemName: "lock.fill") }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("form.sealed.footer")
+                SealedFooter(mode: form.sealedMode)
             }
         }
     }
 
     @ViewBuilder private func chunkRows(_ chunk: Chunk) -> some View {
         switch chunk {
-        case .plain(let fields), .device(let fields):
+        case .plain(let fields):
             ForEach(fields) { field in
                 FieldRow(field: spec(field), value: binding(field.key), error: error(field), focus: $focus,
                          returnKey: next(after: field.key) == nil ? .done : .next,
                          onReturn: { focus = next(after: field.key) })
                     .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
                     .id(field.key)
+            }
+        case .device(let fields):
+            // A wipe makes these rows again (their undo stacks go with them); a cover hides them.
+            ForEach(fields) { field in
+                FieldRow(field: spec(field), value: binding(field.key), error: error(field), focus: $focus,
+                         returnKey: next(after: field.key) == nil ? .done : .next,
+                         onReturn: { focus = next(after: field.key) }, covered: form.cardCovered)
+                    .id("\(field.key).\(form.wipeCount)")
+                    .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                    .overlay { if form.cardCovered { SealedCover() } }
+                    .accessibilityHidden(form.cardCovered)
+            }
+            if form.sealedMode == .locked || form.sealedMode == .fallback(.cancel) {
+                Button { Task { await form.retryPrefill() } } label: {
+                    Label { Text(L.Forms.prefillOpen) } icon: { Image(systemName: "faceid") }
+                }
+                .accessibilityIdentifier("form.prefill.open")
             }
         case .rich(let field):
             RichField(field: field, form: form, focus: $focus, error: error(field))
@@ -391,10 +468,12 @@ private struct ModuleFormFields: View {
 
     private func spec(_ field: FormField) -> FieldSpec {
         // A receiver's code is only what the person scans or types: no AutoFill suggestion for it.
-        FieldSpec(key: field.key, label: form.label(field), type: field.type, required: field.required,
-                  autocomplete: field.pinsReceiver ? nil : field.autocomplete, sealedToDevice: field.sealsToDevice,
-                  scansQR: field.scansQR, pins: field.pinsReceiver, help: form.help(field),
-                  context: "form.\(form.moduleID).\(form.formID).\(field.key)")
+        let help = form.urlChanged(field) ? String(localized: L.Forms.prefillURLChanged) : form.help(field)
+        return FieldSpec(key: field.key, label: form.label(field), type: field.type, required: field.required,
+                         autocomplete: field.pinsReceiver ? nil : field.autocomplete,
+                         sealedToDevice: field.sealsToDevice, scansQR: field.scansQR, pins: field.pinsReceiver,
+                         help: help, context: "form.\(form.moduleID).\(form.formID).\(field.key)",
+                         forcedMask: form.forcesMask(field), prompt: form.sealedPrompt(field))
     }
 
     /// The field the return key moves to after `key`; nil after the last.

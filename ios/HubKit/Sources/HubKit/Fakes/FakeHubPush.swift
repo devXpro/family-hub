@@ -116,6 +116,8 @@ extension FakeHub: PushPublicAPI {
         /// The answers of forms and actions that ask a confirmation leave out its id (`withholdConfirmIDs`), as a hub
         /// or module that predates `confirm` does.
         var withholdsConfirm = false
+        /// How the "Edit" form of a saved login offers its bundle (`offerPrefill`).
+        var prefillOffer: FakeHub.PrefillOffer = .real
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
         var logins: [String: MSavedLogin] = [:]
         /// A counter of the fake module's confirmations.

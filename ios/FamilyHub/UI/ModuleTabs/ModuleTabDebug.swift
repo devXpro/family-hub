@@ -24,6 +24,11 @@ enum ModuleTabDebug {
         for _ in 0..<100 where model.document == nil {
             try? await Task.sleep(for: .milliseconds(50))
         }
+        // A row the launch adds later (a saved login of `-fakePrefill`) comes with a later read.
+        for _ in 0..<40 where model.screen?.row(section: parts[1], row: parts[2]) == nil {
+            try? await Task.sleep(for: .milliseconds(250))
+            await model.load(force: true)
+        }
         guard let row = model.screen?.row(section: parts[1], row: parts[2]),
               let action = row.actions.first(where: { $0.id == parts[3] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))

@@ -141,6 +141,40 @@ public final class UnlockedDeviceKeys: Sendable {
     public func open(_ ciphertext: Data, info: Data) throws -> Data { try opener(ciphertext, info) }
 }
 
+/// The key agreement key after one Face ID, to open one bundle (docs/CONTRACT.md "Sealed prefill"; SR1 P-M2): it has
+/// no `sign`, so a Face ID given to open saved data can never sign a decision. Made only by a provider's
+/// `unlockOpener`, used inside one `DeviceBundle.open` (`DeviceKeyring.openBundle`), then `invalidate()` ends it and
+/// the Face ID's context with it; it is never kept in a model.
+public final class DeviceBundleOpener: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opener: (@Sendable (Data, Data) throws -> Data)?
+    private let ended: @Sendable () -> Void
+
+    init(open: @escaping @Sendable (Data, Data) throws -> Data, invalidate: @escaping @Sendable () -> Void = {}) {
+        opener = open
+        ended = invalidate
+    }
+
+    /// HPKE-opens `ciphertext` (enc ‖ AEAD output) with the key agreement key and `info`; after `invalidate()` it
+    /// throws `DeviceKeyError.invalidated`.
+    public func open(_ ciphertext: Data, info: Data) throws -> Data {
+        guard let opener = lock.withLock({ opener }) else { throw DeviceKeyError.invalidated }
+        return try opener(ciphertext, info)
+    }
+
+    /// Ends it: the key is dropped and the Face ID's context invalidated. Opening again needs a new Face ID.
+    public func invalidate() {
+        let was = lock.withLock { () -> Bool in
+            defer { opener = nil }
+            return opener != nil
+        }
+        if was { ended() }
+    }
+
+    /// It was ended.
+    public var isInvalidated: Bool { lock.withLock { opener == nil } }
+}
+
 /// What makes and unlocks device keys.
 public protocol DeviceKeyProvider: Sendable {
     /// The kind of the records it makes; it uses no other.
@@ -153,6 +187,8 @@ public protocol DeviceKeyProvider: Sendable {
     /// Signs `message` (a `DeviceBundle.statement`) with the record's bundle key, without Face ID: ECDSA P-256 over
     /// SHA-256, r ‖ s.
     func signBundle(_ record: DeviceKeyRecord, _ message: Data) throws(DeviceKeyError) -> Data
+    /// One Face ID with `reason`, then only the key agreement key, to open one bundle: no signing key is loaded.
+    func unlockOpener(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> DeviceBundleOpener
 }
 
 #if !os(watchOS)
@@ -254,6 +290,45 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
             },
             open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
     }
+
+    public func unlockOpener(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError)
+        -> DeviceBundleOpener {
+        guard record.kind == .secureEnclave, SecureEnclave.isAvailable else { throw .unavailable }
+        guard !reason.isEmpty else { throw .failed }
+        let context = LAContext()
+        do {
+            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+            else { throw DeviceKeyError.failed }
+        } catch let error as LAError {
+            switch error.code {
+            case .userCancel, .appCancel, .systemCancel, .userFallback: throw .cancelled
+            case .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet: throw .unavailable
+            default: throw .failed
+            }
+        } catch {
+            throw .failed
+        }
+        guard !record.facesChanged(context.domainState.biometry.stateHash) else {
+            context.invalidate()
+            throw .invalidated
+        }
+        // The key agreement key only: the signing key is not loaded with this Face ID.
+        let agree: SecureEnclave.P256.KeyAgreement.PrivateKey
+        do {
+            agree = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: record.agreeBlob,
+                                                                    authenticationContext: context)
+        } catch {
+            context.invalidate()
+            throw .invalidated
+        }
+        guard agree.publicKey.x963Representation == record.agreePublic else {
+            context.invalidate()
+            throw .invalidated
+        }
+        nonisolated(unsafe) let ended = context
+        return DeviceBundleOpener(open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) },
+                                  invalidate: { ended.invalidate() })
+    }
 }
 
 #endif
@@ -314,6 +389,22 @@ public struct SoftwareDeviceKeyProvider: DeviceKeyProvider {
             signPublic: record.signPublic, agreePublic: record.agreePublic, bundlePublic: record.bundlePublic,
             sign: { try sign.signature(for: $0).rawRepresentation },
             open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
+    }
+
+    public func unlockOpener(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError)
+        -> DeviceBundleOpener {
+        guard record.kind == .software else { throw .unavailable }
+        do {
+            try await verifier.verifyUser(reason: reason)
+        } catch .cancelled {
+            throw .cancelled
+        } catch {
+            throw .failed
+        }
+        guard let agree = try? P256.KeyAgreement.PrivateKey(rawRepresentation: record.agreeBlob),
+              agree.publicKey.x963Representation == record.agreePublic
+        else { throw .invalidated }
+        return DeviceBundleOpener(open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
     }
 }
 
@@ -443,6 +534,19 @@ public struct DeviceKeyring: Sendable {
     /// One Face ID with `reason`, then the keys sign and open.
     public func unlock(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> UnlockedDeviceKeys {
         try await provider.unlock(record, reason: reason)
+    }
+
+    /// The sealed prefill's one Face ID (docs/CONTRACT.md "Sealed prefill"): opens `value`, a bundle this device
+    /// sealed and signed, with only its key agreement key (`unlockOpener`, no signing key), for `form` of `person` in
+    /// `account` at `module` on `hub`, then ends the opener at once. Throws `DeviceKeyError` (no Face ID, cancelled,
+    /// keys gone) or `ConfirmFormatError` (it does not open). Never forgets the keys.
+    public func openBundle(_ value: String, record: DeviceKeyRecord, hub: String, module: String, account: String,
+                           person: String, form: String, reason: String) async throws -> DeviceBundle {
+        let opener = try await provider.unlockOpener(record, reason: reason)
+        defer { opener.invalidate() }
+        return try DeviceBundle.open(value, agree: record.agreePublic, bundleKey: record.bundlePublic, hub: hub,
+                                     module: module, account: account, person: person, form: form,
+                                     with: { try opener.open($0, info: $1) })
     }
 
     /// Forgets a device entry's keys (they are unusable, or the person resets them).

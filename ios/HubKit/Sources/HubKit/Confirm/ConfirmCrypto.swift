@@ -223,10 +223,14 @@ public struct DeviceBundle: Sendable, Hashable, Codable {
         return b
     }
 
-    /// `CheckExpect`: every expected value is the bound value of that key, exactly.
+    /// `CheckExpect`: every expected value is the bound value of that key, exactly: compared as bytes, never as
+    /// canonically equivalent text (Swift's `String ==`).
     public func holds(_ expect: [String: String]) -> Bool {
-        expect.allSatisfy { bound[$0.key] == $0.value }
+        expect.allSatisfy { key, value in bound[key].map { Self.sameBytes($0, value) } ?? false }
     }
+
+    /// The two texts are the same UTF-8 bytes.
+    public static func sameBytes(_ a: String, _ b: String) -> Bool { Array(a.utf8) == Array(b.utf8) }
 
     static func json<T: Encodable>(_ value: T) throws(ConfirmFormatError) -> Data {
         let encoder = JSONEncoder()
