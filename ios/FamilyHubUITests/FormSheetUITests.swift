@@ -64,7 +64,7 @@ final class FormSheetUITests: XCTestCase {
         shoot(app, "add-login")
         guard shots == nil || size == "default" else { return }
 
-        site.typeText("allegro.pl")
+        site.typeText("shop.example.com")
         let login = app.textFields["field.login"]
         login.tap()
         login.typeText("alice@example.com")
@@ -86,7 +86,7 @@ final class FormSheetUITests: XCTestCase {
         let outside = app.otherElements["PopoverDismissRegion"]
         if outside.exists { outside.tap() } else { try UITestLaunch.tapButton(app, shots == nil ? "Keep Editing" : "Продолжить") }
         XCTAssertTrue(app.textFields["field.site"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textFields["field.site"].value as? String, "allegro.pl", "what was typed stays")
+        XCTAssertEqual(app.textFields["field.site"].value as? String, "shop.example.com", "what was typed stays")
     }
 
     func testThePairingFormScansAndTurnsIntoItsConfirmationThenClosesByItself() throws {
