@@ -4,8 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper at the
-commit of its `installer-fixes` branch (a pseudo-version: the release tag replaces it before this ships).
+The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
+v0.10.1-rc.1 (its final release tag replaces it before this ships).
 
 ### Added
 
