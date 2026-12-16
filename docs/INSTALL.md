@@ -101,7 +101,7 @@ the run with 1. It prints a setup link only while there is no superadmin. The of
 records each one the installer asked about and what became of it, so a run offers only the modules it has not asked
 about yet, installs again without asking those you accepted that did not install, and leaves the rest alone: one that
 is there stays at its version (updates are **Admin → the module → Update**), and one you removed in Admin is not added
-back. Over a stack whose `src/` predates `hub admin module install` (v1.14.0 or older) it adds them to the allowlist
+back. Over a stack whose `src/` predates `hub admin module install` (v1.15.0 or older) it adds them to the allowlist
 only and says to upgrade. It does not upgrade `src/` ([Upgrades](#upgrades)) or switch modes (each mode's section says
 how).
 
@@ -703,7 +703,7 @@ An upgrade goes from one release tag to a newer one, not to the tip of `main`. A
 (`--ref main`) moves to a release the same way; to stay on the branch, run
 `git -C src pull` instead of the checkout.
 
-**From v1.14.0 or earlier**, run the last line this way, once:
+**From v1.15.0 or earlier**, run the last line this way, once:
 
 ```sh
 docker compose stop deployer     # it stops the modules too; left running, it would undo the rules below in a minute
@@ -718,9 +718,9 @@ The deployer of those releases drops DNS from Docker's default bridge, where the
 resolver. On a host whose resolver is systemd-resolved with a private upstream (most cloud images outside Azure, a VM,
 a server at home that asks its router) a plain `docker compose up -d --build` hangs at its first download (`go mod
 download`); stop it with Ctrl-C and run the lines above. They let only the build's DNS through, and only until the new
-deployer starts; elsewhere they change nothing. The one-command installer of v1.14.0 only added the official modules to
-the allowlist: run the one-liner again after the upgrade and it installs them (it asks first, unless a run of it was
-told yes already).
+deployer starts; elsewhere they change nothing. The one-command installer of v1.15.0 and earlier only added the
+official modules to the allowlist: run the one-liner again after the upgrade and it installs them (it asks first,
+unless a run of it was told yes already).
 
 The hub's data, keys and sessions survive. Pending consent screens (10 minutes) are lost on a restart.
 

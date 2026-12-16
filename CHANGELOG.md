@@ -89,7 +89,7 @@ v0.10.1.
 - The authorization link's text said cloudflared waits "about four" minutes; it waits about ten (nine measured). It now
   says "several minutes", and the error of an expired link says to run the command again for a fresh one.
 - `hub admin status` said "(none needed in proxy mode)" in Caddy mode.
-- Installer: a re-run over a stack whose hub predates `hub admin module install` (v1.14.0 or older: the installer
+- Installer: a re-run over a stack whose hub predates `hub admin module install` (v1.15.0 or older: the installer
   keeps `src/`) failed every module, and every run exited with 1. It now adds them to the allowlist only and says to
   upgrade, or to install them in Admin; they are installed by the first run after the upgrade.
 - Installer: a module whose repository the allowlist holds with other refs ("already allowed as ...") failed; it now
@@ -113,7 +113,7 @@ v0.10.1.
 
 ### Upgrade notes
 
-- **From v1.14.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
+- **From v1.15.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
   --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would hang the build on the
   hosts above. The modules stop meanwhile, and the new deployer starts them again.
 
