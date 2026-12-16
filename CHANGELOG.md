@@ -4,6 +4,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.15.0] - unreleased
+
+The visual polish of module tabs, rows, pages and forms, on the web and in the iPhone app 1.0.1. Additive for
+modules: every contract addition is optional, and a module that uses one needs this hub, since the hub parses
+strictly. The iPhone app 1.0.0 from the App Store keeps working and ignores what it does not know.
+
+### Upgrade notes
+
+- **Order:** the hub first, then TestFlight/App Store 1.0.1 on the phones, then each module's Update. Reminders 2.4.0
+  can follow the hub at once; the vault 1.2.0 should wait until 1.0.1 is installed (1.0.0 shows no help line on
+  the vault's edit form, and a password-only edit there replaces the login whole).
+- **Hub only:** `docker compose up -d --build --no-deps hub`; no data migration and no new collection.
+
+### Security
+
+- **Duplicate or non-ASCII form keys (found in review, High).** A hub that serves two fields with one key, or a key
+  outside `a-z0-9_`, could make the iPhone app send a device-sealed value in clear in `values`, and a duplicate key in
+  a setup form trapped the app (the setup-sheet crash). App Store 1.0.0 has this flaw. The app 1.0.1 draws "Update the
+  app" for such a form and never fills it; the hub drops a prefill of such a form (`confirm.PrefillProblem`), and the
+  Go reference of the phone's checks (`confirm.Prefill`) carries 37 shared vectors.
+- The cover that hides a sealed value cannot lift before Face ID passes (scene and capture races), and an edit is
+  all-or-none: a half-filled login is never sent alone (app 1.0.1).
+
 ### Added
 
 - Contract (all optional and additive; a module that uses one needs a hub that knows it, since the hub parses
