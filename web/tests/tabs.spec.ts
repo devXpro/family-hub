@@ -583,7 +583,7 @@ test('the row page: lead tile, a tinted first button, a neutral one, the facts a
   await expect(second).not.toHaveClass(/text-accent-tinted/)
   await expect(page.getByText('Last sign-in')).toBeVisible()
   const del = page.getByRole('button', { name: 'Delete login' })
-  expect(Math.round((await del.boundingBox())!.height)).toBe(52)
+  expect(Math.round((await del.boundingBox())?.height ?? 0)).toBe(52)
   // Running: the button is busy and the others are off, until the answer arrives.
   await first.click()
   await expect(page.getByText('Done').first()).toBeVisible()

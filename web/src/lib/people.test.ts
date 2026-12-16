@@ -78,7 +78,7 @@ describe('the palette snippet', () => {
 
   it('has the snippet’s dark_solid, once the snippet carries it', () => {
     const solid = file.palette.map((c) => c.dark_solid)
-    if (solid.every(Boolean)) expect(PEOPLE_PALETTE.map((c) => c.darkSolid.toUpperCase())).toEqual(solid.map((c) => c!.toUpperCase()))
+    if (solid.every(Boolean)) expect(PEOPLE_PALETTE.map((c) => c.darkSolid.toUpperCase())).toEqual(solid.map((c) => (c ?? '').toUpperCase()))
   })
 
   it.each(file.vectors.map((v) => [v.id, Number(v.fnv1a32), v.index] as const))('%s matches the snippet', (id, hash, index) => {
