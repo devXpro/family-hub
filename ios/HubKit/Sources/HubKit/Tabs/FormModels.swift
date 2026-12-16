@@ -20,11 +20,16 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
     /// For a form with fields sealed to the device, read through the app's session: the key ids the hub takes a
     /// bundle for. Nil from a hub that predates such forms (it refuses every bundle).
     public var device: FormDevice?
+    /// The bundle the module stores for the row being edited (docs/CONTRACT.md "Sealed prefill"): this iPhone may open
+    /// it to fill the fields sealed to the device (`SealedPrefill`). Read only, never sent anywhere.
+    public var bundle: FormBundle?
 
-    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice, device }
+    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice, device, bundle }
 
     public init(id: String, title: LocalizedText, description: LocalizedText? = nil, submit: LocalizedText? = nil,
-                fields: [FormField], key: SealKey? = nil, notice: String? = nil, device: FormDevice? = nil) {
+                fields: [FormField], key: SealKey? = nil, notice: String? = nil, device: FormDevice? = nil,
+                bundle: FormBundle? = nil) {
+        self.bundle = bundle
         self.id = id
         self.title = title
         self.description = description
@@ -45,6 +50,8 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
         key = try c.decodeIfPresent(SealKey.self, forKey: .key)
         notice = try c.decodeIfPresent(String.self, forKey: .notice).flatMap { $0.isEmpty ? nil : $0 }
         device = try c.decodeIfPresent(FormDevice.self, forKey: .device)
+        // A bundle that does not decode is no bundle: the form is drawn as without one.
+        bundle = try? c.decodeIfPresent(FormBundle.self, forKey: .bundle)
     }
 
     /// Every field is one this app draws (`FieldRule`): otherwise the form says "Update the app" and sends nothing.
@@ -72,6 +79,18 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
             }
         }
         return (sealed, bound)
+    }
+}
+
+/// `bundle` of a form read through the app's session (Go's `contract.FormBundle`): a stored bundle and the form whose
+/// submission it is.
+public struct FormBundle: Sendable, Hashable, Codable {
+    public var form: String
+    public var value: String
+
+    public init(form: String, value: String) {
+        self.form = form
+        self.value = value
     }
 }
 
