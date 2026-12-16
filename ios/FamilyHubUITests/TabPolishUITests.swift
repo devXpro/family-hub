@@ -26,7 +26,9 @@ final class TabPolishUITests: XCTestCase {
     private func passwords(_ extra: [String] = []) -> XCUIApplication {
         let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", "passwords", "-demoPin", "passwords",
                                          "-demoBadge", "hidden"] + extra)
-        XCTAssertTrue(element(app, "row.logins.l1").waitForExistence(timeout: 20), "the Passwords tab shows")
+        if extra.isEmpty {
+            XCTAssertTrue(element(app, "row.logins.l1").waitForExistence(timeout: 20), "the Passwords tab shows")
+        }
         return app
     }
 

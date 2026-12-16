@@ -67,6 +67,21 @@ refusal (422) shows the module's own sentence; a row with a link shows its host 
 `-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab (its message `m1` has
 two actions, `m2` three, and `m1` one once read: `RowActionsUITests`).
 
+**The polished rows** (the hub UX polish: `lead`, `preview`, `tap`, the people's `color`). A row's leading slot is
+its `lead` (`TabLeadViews.swift`: a monogram on a tile tinted in its palette colour, an object symbol on the neutral
+30 pt tile, a status symbol bare), else its emoji on a 42 pt tile; the meta line is the detail (medium, tabular digits),
+« · » and the subtitle in `Label2`, then the badge; people are pills in the colour the hub gives them (`TabPerson.color`,
+else the hash; `dark_solid` in dark mode), and the Family tab's avatars take `people_colors` of the account the same
+way. What a tap does is `TabScreen.Row.routing`: the page, the link, the row's `tap` action, or the menu of its actions
+(the «⋯» shows only on rows with actions and no page, link or sole tap). Menus and swipes carry the actions' icons,
+destructive ones after a divider; the leading swipe holds the first plain action (a full swipe runs it when it asks
+nothing and opens no form). A section with `preview` shows its first rows and «Show all (N)», which pushes
+`SectionPageView` (the section's rows from the same document, a local search over title, subtitle and detail, the
+footer). The row page (`RowPageView`) has a 64 pt tile, a large bold title, 50 pt glass buttons (the first tinted with
+the accent, the others neutral; the running one spins and all wait), the facts in a card, each destructive action as
+a card row of its own, pull to refresh, and a zoom from the row's tile. DEBUG: `-fakeTabSection <module>:<section>`
+pushes a section's page and `-fakeTabSearch <text>` fills its search (`TabPolishUITests`).
+
 **People and pages** (hub 1.13, discovery `tab_pages` and `form_fields`). A row's `people` are drawn with the palette of
 HubKit's `PeoplePalette` (a person's colour is `palette[fnv1a32(utf8(id)) % 8]`, light and dark hex, tested against the
 contract's vectors): up to two named chips, three and more as overlapped circles with the count and a localized
@@ -298,7 +313,7 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   `familyhub.demo`, emptied when the demo starts and when it ends.
 - **The family** (written in English, shown in the app's language: see **Its language**): "Our Family", with Alice
   (the viewer: owner and superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. It runs
-  eleven services, all deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a
+  twelve services, all deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a
   rounded square in one iOS system colour, `FakeHubDemoIcons.swift`; made by a script, not by hand) and notification
   kinds:
   - Reminders (a tab: people chips, row pages, the "+" form, the people and pages sample; alerts and calls), School Diary
@@ -307,8 +322,10 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   - Bank (the family card's balance, `$1,284.50`, and the latest payments), Chats (four new messages from a grandparent,
     a class parents' group, Sam and Dana), Kindergarten (today's menu, a note from the teacher, an absence), Car
     (insurance renews in 12 days, the next service, the parking; alerts and calls), Pets (Max the dog and Luna the cat: a
-    vet visit, a vaccination due, feeding times), Weather (today and four days) and Shopping list (five items with a
-    "Done" action).
+    vet visit, a vaccination due, feeding times), Weather (today and four days), Shopping list (five items with a
+    "Done" action) and Passwords (a vault-like tab on the polished rows: a computer with its page, a «Connect a
+    computer» call to action, eight logins with monograms folded to four and «Show all», and the sign-in activity
+    with status symbols).
 
   Only Reminders and the diary are pinned to the tab bar; the other tabs open from Services. The allowlist also holds
   Recipes and School Portal (known, not deployed: «Add a module» can install them), and School Diary has an update to
@@ -331,7 +348,8 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
 - **DEBUG launch arguments** (ignored by Release): `-demo YES` starts straight in the demo (on an empty fake environment,
   so leaving shows the welcome and nothing real is read); `-demoTab services|family|admin|<module id>` selects a tab
   once the demo is up (a module id opens that module: its tab in the bar for `reminders` and `school`, else its screen in
-  Services, as «Open» does: `bank`, `chats`, `kindergarten`, `car`, `pets`, `weather`, `shopping`); `-demoBadge hidden`
+  Services, as «Open» does: `bank`, `chats`, `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`;
+  `-demoPin passwords` puts that tab in the diary's place in the bar); `-demoBadge hidden`
   hides the badge (store screenshots). To open a deeper screen, add the existing arguments, which work in the demo:
   `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its «Connect to an
   assistant» section open), `-servicesScreen <module>`,

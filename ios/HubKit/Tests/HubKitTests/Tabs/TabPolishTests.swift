@@ -112,10 +112,12 @@ struct TabPolishTests {
         struct Snippet: Decodable {
             struct Color: Decodable { let dark_solid: String? }
             let palette: [Color]
+            let family_order: [Int]?
         }
         let snippet = try JSONDecoder().decode(Snippet.self, from: Data(contentsOf: Repo.url("docs/snippets/people-palette.json")))
         let solids = PeoplePalette.entries.map { String(format: "#%06X", Int($0.darkSolid)) }
         #expect(snippet.palette.map { $0.dark_solid?.uppercased() } == solids)
+        #expect(snippet.family_order == PeoplePalette.familyOrder)
     }
 
     // MARK: Icons
@@ -129,5 +131,23 @@ struct TabPolishTests {
         #expect(Set(snippet.icons.filter { $0.value.status == true }.keys) == TabIcons.statusNames)
         #expect(TabIcons.statusNames.allSatisfy { TabIcons.sfSymbol($0) != nil })
         #expect(TabIcons.sfSymbol("reset") == "arrow.counterclockwise" && !TabIcons.isStatus("reset"))
+    }
+}
+
+@Suite("Account: the family's colours")
+struct AccountPeopleColorsTests {
+    @Test func theAccountCarriesTheFamilysColours() throws {
+        let json = #"{"id":"a","name":"F","members":[],"invites":[],"modules":[],"people_colors":{"p1":1,"p2":4,"p3":12}}"#
+        let account = try HubJSON.decoder().decode(Account.self, from: Data(json.utf8))
+        #expect(account.peopleColors == ["p1": 1, "p2": 4], "an index outside the palette is dropped")
+        #expect(account.colorIndex(of: "p2") == 4 && account.colorIndex(of: "p3") == PeoplePalette.index(for: "p3"))
+        let old = try HubJSON.decoder().decode(Account.self, from: Data(#"{"id":"a","name":"F"}"#.utf8))
+        #expect(old.peopleColors == nil)
+    }
+
+    @Test func theFakeHubOrdersTheFamilyByJoining() async throws {
+        let account = try await FakeHubDemoTests.hub().account()
+        let colors = try #require(account.peopleColors)
+        #expect(["per_alice", "per_sam", "per_bella", "per_riley", "per_dana"].map { colors[$0] } == [1, 4, 2, 3, 5])
     }
 }

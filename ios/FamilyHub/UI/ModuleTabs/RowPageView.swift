@@ -307,11 +307,11 @@ private struct BlockCard: View {
                     // On one line when both fit, else the value under the label (never a word broken in two).
                     ViewThatFits(in: .horizontal) {
                         if !typeSize.isAccessibilitySize {
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            HStack(alignment: .firstTextBaseline, spacing: 0) {
                                 Text(verbatim: fact.label)
                                     .foregroundStyle(Color(.label))
                                     .fixedSize()
-                                Spacer(minLength: 8)
+                                Spacer(minLength: 12)
                                 Text(verbatim: fact.value)
                                     .foregroundStyle(Color.label2)
                                     .fixedSize()

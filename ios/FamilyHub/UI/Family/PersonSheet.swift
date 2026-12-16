@@ -27,7 +27,8 @@ struct PersonSheet: View {
             List {
                 Section {
                     VStack(spacing: 8) {
-                        AvatarView(id: member.id, name: member.name, size: 64)
+                        AvatarView(id: member.id, name: member.name, size: 64,
+                                   colorIndex: family.account?.peopleColors?[member.id])
                         Text(verbatim: member.name).font(.title2.bold()).nameText()
                         Text(verbatim: AppFormat.join([
                             String(localized: member.role == .owner ? L.roleOwner : L.roleMember),
