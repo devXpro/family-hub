@@ -37,7 +37,7 @@ struct PersonDisplay: Identifiable, Equatable {
         id = option.id
         name = option.label
         initial = option.displayInitial
-        colorIndex = PeoplePalette.index(for: option.id)
+        colorIndex = PeoplePalette.index(color: option.color, id: option.id)
     }
 }
 

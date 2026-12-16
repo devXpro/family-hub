@@ -430,6 +430,16 @@ export function menuActions(actions: readonly TabAction[] | null | undefined): {
   return { normal: all.filter((a) => a.style !== 'destructive'), destructive: all.filter((a) => a.style === 'destructive') }
 }
 
+/**
+ * tintsFirstAction: a page's first button is tinted only when the page's first action is a plain one, not destructive
+ * and with no `confirm` question; when it is a careful one, every button is neutral (SPEC §2.2: a reset never looks
+ * primary).
+ */
+export function tintsFirstAction(actions: readonly TabAction[] | null | undefined): boolean {
+  const first = actions?.[0]
+  return !!first && first.style !== 'destructive' && !first.confirm
+}
+
 /** hasPage: the row opens its own page, and this hub serves pages (discovery says `tab_pages`). */
 export const hasPage = (row: Pick<TabRow, 'page'>, discovery: TabDiscovery | undefined): boolean => !!row.page && discovery?.tab_pages === true
 

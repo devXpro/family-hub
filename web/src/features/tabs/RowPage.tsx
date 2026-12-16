@@ -27,12 +27,12 @@ import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { badgeClass, knownBlocks, leadOf, menuActions, moduleScreenPath, tabIcon, tabLabel, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
+import { badgeClass, knownBlocks, leadOf, menuActions, moduleScreenPath, tabIcon, tabLabel, tintsFirstAction, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { FormSheet, type OpenForm } from './FormSheet'
 
 // A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row (a 64 px tile, the
-// title, the subtitle and the badge), its buttons (the first action tinted, the others neutral, every one with its
+// title, the subtitle and the badge), its buttons (the first action tinted when it is a plain one, the others neutral, every one with its
 // icon), the module's blocks (text, facts, people; one of a type this app does not know is skipped), the destructive
 // actions as their own card and "Edit". Every string
 // is a React text node. After an action the page and the list are read again; once the module says the row is gone
@@ -220,12 +220,13 @@ const GLASS = 'h-[50px] w-full gap-2 rounded-full text-[17px]'
 
 /**
  * The page's buttons, stacked and full width: the first action tinted (the accent at about 22%, an accent label and
- * glyph), the others neutral with a label-coloured label; each with its icon before the label. While one runs, its
+ * glyph) when it is a plain one (`tintsFirstAction`), the others neutral with a label-coloured label; each with its icon before the label. While one runs, its
  * button shows the spinner and every button is off.
  */
 function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; busy: boolean; running: string | undefined; onChoose: (a: TabAction) => void }) {
   const { normal } = menuActions(actions)
   if (normal.length === 0) return null
+  const tinted = tintsFirstAction(actions)
   return (
     <div className="flex flex-col gap-3">
       {normal.map((a, i) => {
@@ -238,7 +239,7 @@ function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; b
             disabled={busy}
             onClick={() => onChoose(a)}
             icon={Icon && <Icon aria-hidden className="size-5" strokeWidth={2.2} />}
-            className={cn(GLASS, i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
+            className={cn(GLASS, tinted && i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
           >
             {a.title}
           </Button>

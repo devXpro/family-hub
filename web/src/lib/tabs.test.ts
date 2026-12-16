@@ -6,7 +6,7 @@ import * as lucide from 'lucide-react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { badgeClass, canPin, filterRows, leadColumn, leadOf, menuActions, monogramOf, previewOf, sectionPagePath, tapActionOf, isStatusIcon, STATUS_ICONS, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
+import { badgeClass, canPin, filterRows, leadColumn, leadOf, menuActions, monogramOf, previewOf, sectionPagePath, tapActionOf, isStatusIcon, STATUS_ICONS, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, tintsFirstAction, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
 import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
@@ -298,6 +298,14 @@ describe('the polish round helpers', () => {
     expect(leadColumn([{ id: 'a', title: 'A', emoji: '🍽️', lead: { monogram: 'A' } }])).toBe(30)
     // A lead this app cannot draw falls back to the emoji.
     expect(leadColumn([{ id: 'a', title: 'A', emoji: '🍽️', lead: { symbol: 'from-the-future' } }])).toBe(42)
+  })
+
+  it('tints a page\'s first button only when its first action is a plain one', () => {
+    expect(tintsFirstAction([{ id: 'show', title: 'Show' }, { id: 'd', title: 'D', style: 'destructive', confirm: 'Sure?' }])).toBe(true)
+    expect(tintsFirstAction([{ id: 'reset', title: 'Forget', confirm: 'Forget?' }, { id: 'show', title: 'Show' }])).toBe(false)
+    expect(tintsFirstAction([{ id: 'd', title: 'D', style: 'destructive' }, { id: 'show', title: 'Show' }])).toBe(false)
+    expect(tintsFirstAction([])).toBe(false)
+    expect(tintsFirstAction(undefined)).toBe(false)
   })
 
   it('puts the destructive actions last in the menu', () => {

@@ -117,6 +117,16 @@ describe('the page of a row', () => {
     expect(del.parentElement?.className).toContain('bg-surface-1')
   })
 
+  it('keeps every button neutral when the first action asks first (a reset never looks primary)', async () => {
+    const careful: TabPage = { ...PAGE, actions: [{ id: 'reset', title: 'Forget choices', confirm: 'Forget them?' }, { id: 'done', title: 'Done' }] }
+    screenAt(() => json(careful))
+    const reset = await screen.findByRole('button', { name: 'Forget choices' })
+    for (const b of [reset, screen.getByRole('button', { name: 'Done' })]) {
+      expect(b.className).not.toContain('text-accent-tinted')
+      expect(b.className).toContain('bg-surface-1')
+    }
+  })
+
   it('runs an action, reads the page again and shows the new state', async () => {
     const user = userEvent.setup()
     let snoozed = false

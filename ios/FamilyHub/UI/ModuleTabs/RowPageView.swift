@@ -5,7 +5,7 @@ import SwiftUI
 // A row's own page (the tab redesign's screen 2, the polish's SPEC §2.2): a pushed screen opened by a tap on a row that
 // has `page`, zooming from the row's tile. It reads `GET …/tab/page` for the row, draws the header (a 64 pt tile with
 // the lead or the emoji, the title in large bold, the subtitle, a badge), the actions as 50 pt glass buttons (the first
-// tinted with the accent, the others neutral), the page's blocks (facts, text, people) as cards, and each destructive
+// tinted with the accent when it is a plain action, the others neutral), the page's blocks (facts, text, people) as cards, and each destructive
 // action as a card row of its own at the bottom. An action posts as a row's action does; while it runs its button
 // spins and every button waits; its answer refreshes the list behind, and the page is read again, or the screen goes
 // back when the row is gone (404).
@@ -202,7 +202,7 @@ private struct RowPageContent: View {
                 if !plain.isEmpty {
                     VStack(spacing: 10) {
                         ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
-                            PageButton(action: action, tinted: index == 0, model: model)
+                            PageButton(action: action, tinted: index == 0 && page.tintsFirstAction, model: model)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -348,7 +348,8 @@ private struct BlockCard: View {
 }
 
 /// A page's button: 50 pt of glass, full width, the icon before the title. The first is tinted with the accent (an
-/// accent title and glyph), the others neutral (the label colour). While one runs, it spins and every button waits.
+/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, it
+/// spins and every button waits.
 private struct PageButton: View {
     let action: TabAction
     let tinted: Bool
@@ -407,5 +408,14 @@ private struct PageDangerRow: View {
         .disabled(model.running != nil)
         .padding(.horizontal, 20)
         .accessibilityIdentifier("pageAction.\(action.id)")
+    }
+}
+
+extension TabPage {
+    /// SPEC §2.2: the first button is tinted only when the page's first action is a plain one, not destructive and
+    /// with no `confirm` question; when it is a careful one, every button is neutral (a reset never looks primary).
+    var tintsFirstAction: Bool {
+        guard let first = actions.first else { return false }
+        return first.style != .destructive && first.confirm == nil
     }
 }

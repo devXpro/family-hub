@@ -118,4 +118,20 @@ struct TabPolishAppTests {
         #expect(PersonDisplay(TabPerson(id: "alice", name: "Alice", color: 4)).colorIndex == 4)
         #expect(PersonDisplay(TabPerson(id: "alice", name: "Alice")).colorIndex == PeoplePalette.index(for: "alice"))
     }
+
+    @Test func aPeopleOptionTakesTheHubsColourElseTheHash() {
+        #expect(PersonDisplay(FormOption(id: "alice", label: "Alice", color: 4)).colorIndex == 4)
+        #expect(PersonDisplay(FormOption(id: "alice", label: "Alice")).colorIndex == PeoplePalette.index(for: "alice"))
+    }
+
+    // MARK: A page's first button (SPEC §2.2)
+
+    @Test func onlyAPlainFirstActionIsTinted() {
+        let reset = TabAction(id: "reset", title: "Forget", confirm: "Forget?", icon: "reset")
+        func page(_ actions: [TabAction]) -> TabPage { TabPage(title: "P", actions: actions) }
+        #expect(page([done, delete]).tintsFirstAction)
+        #expect(!page([reset, done]).tintsFirstAction, "a careful first action: every button neutral")
+        #expect(!page([delete, done]).tintsFirstAction, "a destructive first action: every button neutral")
+        #expect(!page([]).tintsFirstAction)
+    }
 }
