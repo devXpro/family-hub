@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.15.0] - unreleased
+## [1.15.0] - 2026-12-16
 
 The visual polish of module tabs, rows, pages and forms, on the web and in the iPhone app 1.0.1. Additive for
 modules: every contract addition is optional, and a module that uses one needs this hub, since the hub parses
@@ -17,14 +17,12 @@ strictly. The iPhone app 1.0.0 from the App Store keeps working and ignores what
   the vault's edit form, and a password-only edit there replaces the login whole).
 - **Hub only:** `docker compose up -d --build --no-deps hub`; no data migration and no new collection.
 
-### Security
+### Hardening
 
-- **Duplicate or non-ASCII form keys (found in review, High).** A hub that serves two fields with one key, or a key
-  outside `a-z0-9_`, could make the iPhone app send a device-sealed value in clear in `values`, and a duplicate key in
-  a setup form trapped the app (the setup-sheet crash). App Store 1.0.0 has this flaw. The app 1.0.1 draws "Update the
-  app" for such a form and never fills it; the hub drops a prefill of such a form (`confirm.PrefillProblem`), and the
-  Go reference of the phone's checks (`confirm.Prefill`) carries 37 shared vectors.
-- The cover that hides a sealed value cannot lift before Face ID passes (scene and capture races), and an edit is
+- **Hardening of forms.** The hub and the iPhone app 1.0.1 refuse a form whose fields repeat a key or use a key outside
+  `a-z0-9_`: the app draws "Update the app" and never fills it, and the hub drops a prefill of such a form
+  (`confirm.PrefillProblem`). The Go reference of the phone's checks (`confirm.Prefill`) carries 37 shared vectors.
+- The cover that hides a sealed value cannot lift before Face ID passes, and an edit is
   all-or-none: a half-filled login is never sent alone (app 1.0.1).
 
 ### Added
@@ -469,7 +467,7 @@ tab is in anyone's tab bar until the person pins it ("Show in tab bar" on the mo
 A manifest that uses `forms`, `autocomplete` or `seal` does not parse on an earlier hub (unknown fields are errors):
 deploy such a module only on a hub of this version or later.
 
-### Security
+### Hardening
 
 From the review of the stage 1 and 2 changes (SR1). Stage 2 is unreleased, so the contract changes here are not
 additive after a release.
@@ -504,7 +502,7 @@ additive after a release.
 A security update of the toolchain. A full upgrade: the deployer's image is rebuilt too, so every module restarts
 once. No `.env` change. The push relay is rebuilt as well (`deploy/pushrelay`).
 
-### Security
+### Hardening
 
 - The hub, the deployer, the push relay and `examples/hello` are built with Go 1.27.5 (was 1.26.11): GO-2026-7052
   (excessive CPU in `httputil.ReverseProxy` and the HTTP/2 server when a response carries many trailers; the hub
@@ -558,7 +556,7 @@ their own relay rebuilds it (`deploy/pushrelay`); a hub on the official relay ne
   a duplicate the extension made quiet stays in the list, with no banner or sound, while the app is open;
   `testflight.sh` refuses App Groups in both extensions and needs both fallback words in the watch app.
 
-### Security
+### Hardening
 
 - PUSH.md "Threats" names the watch's alert token as a new handle: anyone who has seen it can send it the relay-shaped
   push, which can show only the fallback words. The fix is the deferred binding of tokens to hubs.
