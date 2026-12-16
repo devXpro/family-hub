@@ -75,10 +75,11 @@ extension FakeHub {
     // MARK: The module
 
     /// The sample's people as a row or a page carries them, with the colour the hub gives each by the family's order
-    /// (`PeoplePalette.familyOrder`: the people are listed by when they joined).
+    /// (`PeoplePalette.familyOrder`: the people are listed by when they joined). The viewer is named by the word for
+    /// "you" but keeps the initial of their own name (Alice), as a real module sends it.
     func taskPersons(_ task: MTask) -> [TabPerson] {
         taskPeople.enumerated().filter { task.people.contains($0.element.id) }.map { i, p in
-            TabPerson(id: p.id, name: p.name, me: p.me,
+            TabPerson(id: p.id, name: p.name, initial: p.me ? "A" : nil, me: p.me,
                       color: PeoplePalette.familyOrder[i % PeoplePalette.familyOrder.count])
         }
     }

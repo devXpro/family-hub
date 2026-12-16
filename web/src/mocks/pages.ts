@@ -313,9 +313,12 @@ const alerts = (lang: string) => [
 
 const kinds = ['home', 'school', 'trip', 'other'].map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1) }))
 
-/** The people of the family as the people field's options, sent per opening in the request's language ("You" for the viewer). */
+/**
+ * The people of the family as the people field's options, sent per opening in the request's language ("You" for the
+ * viewer, who keeps the initial of their own name, as a real module sends it).
+ */
 function whoOptions(lang: string) {
-  return FAMILY.map((p) => ({ id: p.id, label: p.me ? w(lang, 'Ty', 'You') : p.name, ...(p.me && { me: true }), initial: p.me ? w(lang, 'T', 'Y') : p.name[0], color: p.color }))
+  return FAMILY.map((p) => ({ id: p.id, label: p.me ? w(lang, 'Ty', 'You') : p.name, ...(p.me && { me: true }), initial: p.name[0], color: p.color }))
 }
 
 /** pagesForm is `new_task` or `edit_task` (prefilled from the row being edited), or undefined for any other id. */

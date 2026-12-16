@@ -8281,6 +8281,96 @@
         }
       }
     },
+    "Forget the login choices of %@? It asks you to pick each login again." : {
+      "comment" : "Passwords: the question before a connected computer forgets which saved login the assistants picked for each website. %@ is the computer's name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نسيان اختيارات الدخول لـ %@؟ سيطلب منك اختيار كل بيانات دخول من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login-Auswahl von %@ vergessen? Er fragt dich dann bei jedem Login erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget the login choices of %@? It asks you to pick each login again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Olvidar los inicios elegidos para %@? Te pedirá elegir de nuevo cada inicio de sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oublier les choix d’identifiants de %@ ? Il vous demandera à nouveau de choisir chaque identifiant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimenticare le scelte di accesso di %@? Ti chiederà di nuovo di scegliere ogni accesso."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loginkeuzes van %@ vergeten? Hij vraagt je dan elke login opnieuw te kiezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapomnieć wybór loginów dla %@? Poprosi o ponowny wybór każdego loginu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar as escolhas de login de %@? Ele pedirá para você escolher cada login de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Забыть выбор логинов для %@? Он снова попросит выбрать каждый логин."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için giriş seçimleri unutulsun mu? Her girişi yeniden seçmenizi ister."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Забути вибір логінів для %@? Він знову попросить вибрати кожен логін."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘记 %@ 的登录选择？它会再次请你选择每条登录信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘記 %@ 的登入選擇？它會再次請你選擇每筆登入資訊。"
+          }
+        }
+      }
+    },
     "From the teacher" : {
       "comment" : "Kindergarten: a section's title. Up to about 26 characters.",
       "extractionState" : "manual",

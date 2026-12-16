@@ -100,9 +100,8 @@ extension FakeData {
 
     /// A formatter of the dates the demo writes into its rows, in `FakeHub.demoLocale`: an English locale keeps
     /// `pattern` as it is, so the English rows stay as they were; another language writes the same fields its own
-    /// way, capitalised where a sentence would start.
-    static func demoDateFormatter(_ pattern: String) -> DateFormatter {
-        let locale = FakeHub.demoLocale
+    /// way, in a module's style: the weekday (which leads a phrase) capitalised, the month with no dot ("Сб, 19 дек").
+    static func demoDateFormatter(_ pattern: String, locale: Locale = FakeHub.demoLocale) -> DateFormatter {
         let f = DateFormatter()
         f.locale = locale
         f.timeZone = Calendar.current.timeZone
@@ -110,7 +109,12 @@ extension FakeData {
             f.dateFormat = pattern
         } else {
             f.setLocalizedDateFormatFromTemplate(pattern.filter(\.isLetter))
-            f.formattingContext = .beginningOfSentence
+            let capital = { (s: String) in s.prefix(1).uppercased() + s.dropFirst() }
+            let undotted = { (s: String) in s.replacingOccurrences(of: ".", with: "") }
+            f.shortWeekdaySymbols = f.shortWeekdaySymbols.map(capital)
+            f.shortStandaloneWeekdaySymbols = f.shortStandaloneWeekdaySymbols.map(capital)
+            f.shortMonthSymbols = f.shortMonthSymbols.map(undotted)
+            f.shortStandaloneMonthSymbols = f.shortStandaloneMonthSymbols.map(undotted)
         }
         return f
     }
@@ -559,7 +563,9 @@ extension FakeData {
             ? [TabAction(id: "show", title: tr("Show on iPhone"), icon: "faceid"),
                TabAction(id: "delete", title: tr("Delete login"), style: .destructive, confirm: tr("Delete this login?"),
                          icon: "trash")]
-            : [TabAction(id: "reset", title: tr("Forget login choices"), icon: "reset"),
+            : [TabAction(id: "reset", title: tr("Forget login choices"),
+                         confirm: tr("Forget the login choices of %@? It asks you to pick each login again.", demoComputer),
+                         icon: "reset"),
                TabAction(id: "delete", title: tr("Disconnect"), style: .destructive,
                          confirm: tr("Disconnect this computer?"), icon: "disconnect")]
     }

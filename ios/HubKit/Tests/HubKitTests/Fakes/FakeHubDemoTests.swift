@@ -79,6 +79,8 @@ struct FakeHubDemoTests {
         let rows = reminders.sections.flatMap(\.rows)
         #expect(rows.count == 5 && rows.contains { $0.page } && rows.contains { !$0.page })
         #expect(rows.first { $0.id == "t1" }?.people.map(\.name) == ["You", "Bella"])
+        // The viewer's circle shows her own initial, not the first letter of "You".
+        #expect(rows.first { $0.id == "t1" }?.people.map(\.displayInitial) == ["A", "B"])
         // The hub's colours by the family's order: Alice, Sam, Bella, Riley, Dana joined in that order.
         #expect(rows.first { $0.id == "t1" }?.people.map(\.color) == [1, 2])
         #expect(rows.first { $0.id == "t5" }?.people.count == 4)
@@ -100,6 +102,17 @@ struct FakeHubDemoTests {
         let expected = formatter.string(from: Date(timeIntervalSince1970: 1_797_242_400).addingTimeInterval(3 * 86400))
         #expect(later.detail == "\(expected), 19:00" && later.subtitle == nil)
         #expect(rows.first { $0.id == "t1" }?.detail == "18:30")
+    }
+
+    @Test func theDatesInAnotherLanguageFollowAModulesStyle() throws {
+        // A Saturday in December, as a module writes it: the weekday capitalised, no dot after the month.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = Calendar.current.timeZone
+        let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 19)))
+        let russian = Locale(identifier: "ru")
+        #expect(FakeData.demoDateFormatter("EEE, d MMM", locale: russian).string(from: date) == "Сб, 19 дек")
+        #expect(FakeData.demoDateFormatter("d MMM", locale: russian).string(from: date) == "19 дек")
+        #expect(FakeData.demoDateFormatter("EEE, d MMM").string(from: date) == "Sat, 19 Dec", "English as written")
     }
 
     @Test func aRowsPageIsReadAndTheFormAddsAReminder() async throws {
