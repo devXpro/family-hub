@@ -423,15 +423,15 @@ client choose its address for the rate limits and the audit. It must not buffer 
 events), must allow requests and answers of up to an hour (tools may stream for minutes) and bodies of 2 MB (the
 hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
 
-The one-command installer prints these requirements with the two configurations below, your host and port filled in,
-and then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked
-against the system's): at `127.0.0.1`, then at each of the server's own addresses, never through the public DNS, which
-might point at another server. Until the hub answers it says what to fix: nothing listening on port 443, a certificate
-that is not valid for the host, a proxy that answers but cannot reach the hub (502), or a server block that is missing
-or forwards elsewhere. At the terminal you fix it and press Enter to check again; with `--yes` the run ends with the
-command that finishes it. A proxy whose certificate browsers do not trust by themselves, on purpose (Cloudflare's
-Origin CA behind Cloudflare's proxy, a CA of your own), passes with `--proxy-ca <that CA's certificate, PEM>`: the
-check then trusts that CA too.
+The one-command installer prints these requirements with the two configurations below, your host and port filled in, and
+then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked against
+the system's): at `127.0.0.1`, then at each of the server's own addresses (not Docker's bridges), never through the
+public DNS, which might point at another server. Until the hub answers it says what to fix: nothing listening on port
+443, a certificate that is not valid for the host, a proxy that answers but cannot reach the hub (502), or a server
+block that is missing or forwards elsewhere. At the terminal you fix it and press Enter to check again; with `--yes` the
+run ends with the command that finishes it. A proxy whose certificate browsers do not trust by themselves, on purpose
+(Cloudflare's Origin CA behind Cloudflare's proxy, a CA of your own), passes with `--proxy-ca <that CA's certificate,
+PEM>`: the check then trusts that CA too.
 
 Caddy gets and renews the host's certificate by itself and sets `X-Forwarded-For` and `X-Forwarded-Proto`:
 
@@ -718,7 +718,9 @@ The deployer of those releases drops DNS from Docker's default bridge, where the
 resolver. On a host whose resolver is systemd-resolved with a private upstream (most cloud images outside Azure, a VM,
 a server at home that asks its router) a plain `docker compose up -d --build` hangs at its first download (`go mod
 download`); stop it with Ctrl-C and run the lines above. They let only the build's DNS through, and only until the new
-deployer starts; elsewhere they change nothing.
+deployer starts; elsewhere they change nothing. The one-command installer of v1.14.0 only added the official modules to
+the allowlist: run the one-liner again after the upgrade and it installs them (it asks first, unless a run of it was
+told yes already).
 
 The hub's data, keys and sessions survive. Pending consent screens (10 minutes) are lost on a restart.
 

@@ -55,8 +55,8 @@ commit of its `installer-fixes` branch (a pseudo-version: the release tag replac
   Caddyfile for the host (and the port of the public URL, when it has one), checks `https://<host>/healthz` through
   the proxy on the server and says exactly what to fix (nothing on the port, a certificate not valid for the host, a
   502, a missing server block); at the terminal, "press Enter to check again", with `--yes` the same end as an
-  unreachable tunnel. The check asks 127.0.0.1, then each of the server's own addresses, never the public DNS (which
-  may point at another server). docs/INSTALL.md's nginx example is a complete `server` block.
+  unreachable tunnel. The check asks 127.0.0.1, then each of the server's own addresses (not Docker's bridges), never
+  the public DNS (which may point at another server). docs/INSTALL.md's nginx example is a complete `server` block.
 - **Installer, Caddy mode:** no certificate after two minutes is no longer a warning followed by a setup link that
   cannot open: the run ends like an unreachable tunnel (exit 1, the command that finishes it), or, at the terminal,
   "press Enter to check again".

@@ -635,6 +635,14 @@ local_addrs() {
 	trim "$out"
 }
 
+# probe_addrs prints this server's own global addresses but those of Docker's bridges (docker0, br-…, veth…), one a
+# line: a reverse proxy listens on none of those, and the hub's firewall drops this server's own packets from the
+# stack's subnets, so a probe there would only wait for its timeout.
+probe_addrs() {
+	ip -o addr show scope global 2>/dev/null |
+		awk '$2 !~ /^(docker[0-9]*|br-[0-9a-f]+|veth.*|docker_gwbridge)(@.*)?$/ {sub(/\/.*/, "", $4); print $4}'
+}
+
 # resolve prints the host's IPv4 and IPv6 addresses, space-separated (the system's resolver, /etc/hosts included).
 resolve() {
 	{
@@ -1317,9 +1325,9 @@ wait_connector() {
 
 # proxy_probe <host> <public port> <hub port> asks the reverse proxy on this server for https://<host>/healthz, as a
 # browser would (the system's certificates, and --proxy-ca's; the host's name), and prints what is wrong; nothing when
-# the hub answers. It asks 127.0.0.1 first, then, when nothing listens there, each of this server's own addresses (a
-# proxy may listen on one alone). Never the host's public DNS: that may point at another server, whose answer would
-# say nothing about this one.
+# the hub answers. It asks 127.0.0.1 first, then, when nothing listens there, each of this server's own addresses but
+# Docker's (probe_addrs: a proxy may listen on one alone). Never the host's public DNS: that may point at another
+# server, whose answer would say nothing about this one.
 proxy_probe() {
 	local host=$1 pport=$2 port=$3 url addr code rc=0 first="" msg
 	local -a ca=()
@@ -1330,7 +1338,7 @@ proxy_probe() {
 			cp "$PROXY_CA" "$WORK/proxy-ca.pem"
 		ca=(--cacert "$WORK/proxy-ca.pem")
 	fi
-	for addr in 127.0.0.1 $(local_addrs); do
+	for addr in 127.0.0.1 $(probe_addrs); do
 		[[ $addr != *:* ]] || addr="[$addr]"
 		rc=0
 		code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 ${ca[@]+"${ca[@]}"} \

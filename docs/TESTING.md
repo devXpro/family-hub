@@ -327,29 +327,29 @@ done
 `go test ./deploy/` (part of `make test`) sources the script in bash, which then runs no `main`, and checks its pure
 functions: the public URL check, the mode answers and the mode of an existing stack, yes/no answers, the
 official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap) and its
-entry check (the deployer's rules: no ref starting with `-`, no `..`, `//`, trailing `/`, `.` or `.lock`, no owner,
-repo or host starting with a dash or a dot), what a module's `hub-module.yaml` declares (block and flow lists,
-quotes, comments, CRLF, nested keys ignored), the control characters dropped from the hub's words, the DNS
-comparison, the Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes an
-install, `--proxy-ca` (a readable PEM, proxy mode only), and the reverse proxy's diagnosis for each way `curl` fails.
-`get_flow_test.go` runs the flows that talk to the stack with `docker compose`, `curl` and the terminal replaced by
-shell functions: the tunnel's authorization (an expired link with someone at the terminal and with `--yes`, a DNS
-record replaced or not, another failure, the end of the input), cloudflared's registration, whether a tunnel is set up
-(read from `data/tunnel`, never from the hub's status), its end-to-end check through Cloudflare (a re-run whose
-cloudflared runs but never registers, or registers while Cloudflare still answers 530, ends unreachable; a new name
-this server cannot resolve yet, then Cloudflare's DNS over HTTPS), Caddy's certificate (in time, never, checked again
-at the terminal), the reverse proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run, a
-public URL with a port; the probe asks 127.0.0.1 and the server's own addresses, IPv6 in brackets, never the public
-DNS, and adds `--proxy-ca`'s CA), the official modules (what each manifest declares before the question, yes, no,
-`--yes`; each install named and counted, a failure collected while the next goes on, the deployer unreachable, a repo
-allowed already with other refs, a hub older than `hub admin module install`; `data/official-modules`: a re-run asks
-only about new modules, installs the pending ones without asking and never one that was installed or declined), the
-setup link's state and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, Ctrl-C at an
-edge prompt, and Ctrl-C outside the prompts (Caddy's first wait, cloudflared's registration, a module's install, the
-rest of the run): a real SIGINT to the process group, as a terminal sends it, and each ends with 1 and the command
-that finishes it. It needs bash (3.2 or later) and nothing else. `firewall_test.go` sources `deploy/firewall/fh-firewall.sh` the same way and checks the rules of
-`--dns-from` (DNS for its source alone, never twice, before that source's drops) and the check of its argument; it
-needs bash 4.3 or later and is skipped with macOS's bash 3.2.
+entry check (the deployer's rules: no ref starting with `-`, no `..`, `//`, trailing `/`, `.` or `.lock`, no owner, repo
+or host starting with a dash or a dot), what a module's `hub-module.yaml` declares (block and flow lists, quotes,
+comments, CRLF, nested keys ignored), the control characters dropped from the hub's words, the DNS comparison, the
+Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes an install, `--proxy-ca`
+(a readable PEM, proxy mode only), and the reverse proxy's diagnosis for each way `curl` fails. `get_flow_test.go` runs
+the flows that talk to the stack with `docker compose`, `curl` and the terminal replaced by shell functions: the
+tunnel's authorization (an expired link with someone at the terminal and with `--yes`, a DNS record replaced or not,
+another failure, the end of the input), cloudflared's registration, whether a tunnel is set up (read from `data/tunnel`,
+never from the hub's status), its end-to-end check through Cloudflare (a re-run whose cloudflared runs but never
+registers, or registers while Cloudflare still answers 530, ends unreachable; a new name this server cannot resolve yet,
+then Cloudflare's DNS over HTTPS), Caddy's certificate (in time, never, checked again at the terminal), the reverse
+proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run, a public URL with a port; the probe
+asks 127.0.0.1 and the server's own addresses but Docker's bridges, IPv6 in brackets, never the public DNS, and adds
+`--proxy-ca`'s CA), the official modules (what each manifest declares before the question, yes, no, `--yes`; each
+install named and counted, a failure collected while the next goes on, the deployer unreachable, a repo allowed already
+with other refs, a hub older than `hub admin module install`; `data/official-modules`: a re-run asks only about new
+modules, installs the pending ones without asking and never one that was installed or declined), the setup link's state
+and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, Ctrl-C at an edge prompt, and
+Ctrl-C outside the prompts (Caddy's first wait, cloudflared's registration, a module's install, the rest of the run): a
+real SIGINT to the process group, as a terminal sends it, and each ends with 1 and the command that finishes it. It
+needs bash (3.2 or later) and nothing else. `firewall_test.go` sources `deploy/firewall/fh-firewall.sh` the same way and
+checks the rules of `--dns-from` (DNS for its source alone, never twice, before that source's drops) and the check of
+its argument; it needs bash 4.3 or later and is skipped with macOS's bash 3.2.
 
 `cmd/hub/app`'s tests cover the hub's side of the installer: `module install` against a fake deployer that walks a job
 through its steps (the plan and what the manifest declares, the allowlist and fatal findings, `--if-missing`, a commit

@@ -472,7 +472,7 @@ proxy_probe() {
 // proxy_probe asks 127.0.0.1, then each of this server's own addresses, always with the host's name pinned to that
 // address: never the public DNS, which may point at another server whose 200 would prove nothing here.
 func TestProxyProbe(t *testing.T) {
-	const curlStub = `local_addrs() { echo "203.0.113.7 2001:db8::7"; }
+	const curlStub = `probe_addrs() { printf '%s\n' 203.0.113.7 2001:db8::7; }
 curl() {
 	local a prev="" res="" ca=""
 	for a in "$@"; do
@@ -518,6 +518,23 @@ curl() {
 	assert.Empty(t, why)
 	assert.Contains(t, curls, "CURL hub.example.com:443:127.0.0.1 cacert\n")
 	assert.Contains(t, curls, "ORIGIN CA\n")
+}
+
+// probe_addrs leaves out Docker's bridges: this server's packets from the stack's subnets are dropped by the hub's
+// firewall, so a probe there would wait for its timeout and hide what the real interfaces say.
+func TestProbeAddrs(t *testing.T) {
+	out, errOut, code := sh(t, `ip() {
+	cat <<'IP'
+2: eth0    inet 192.168.5.15/24 metric 100 brd 192.168.5.255 scope global dynamic eth0\       valid_lft 86000sec
+2: eth0    inet6 2001:db8::15/64 scope global dynamic mngtmpaddr noprefixroute \       valid_lft 86000sec
+3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever
+4: br-0123456789ab    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-0123456789ab\       valid_lft forever
+5: eth1.10@eth1    inet 10.0.10.2/24 scope global eth1.10\       valid_lft forever
+IP
+}
+probe_addrs`)
+	require.Equal(t, 0, code, errOut)
+	assert.Equal(t, "192.168.5.15\n2001:db8::15\n10.0.10.2\n", out)
 }
 
 func TestCheckProxy(t *testing.T) {
