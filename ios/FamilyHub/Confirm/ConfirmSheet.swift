@@ -524,8 +524,9 @@ private struct TrustedList: View {
 private struct ShownView: View {
     let model: ConfirmSheetModel
     let until: Date
-    /// The screen is being recorded or mirrored: the values are covered while it is (SR1 P-L3).
-    @State private var captured = false
+    /// The screen is being recorded or mirrored: the values are covered while it is (SR1 P-L3), a capture already
+    /// running when they appear included (SR2 L-2).
+    @State private var captured = ScreenCapture.isCaptured
 
     var body: some View {
         shown
@@ -538,6 +539,7 @@ private struct ShownView: View {
                     .accessibilityIdentifier("confirm.shown.covered")
                 }
             }
+            .onAppear { captured = captured || ScreenCapture.isCaptured }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
                 captured = (note.object as? UIScreen)?.isCaptured ?? false
             }

@@ -102,8 +102,9 @@ final class SetupForm {
     }
 
     /// Every field of this step is one the app draws (docs/CONTRACT.md "What a client does not know, it does not
-    /// draw"): otherwise the sheet says "Update the app" and nothing is sent.
-    var isDrawable: Bool { FieldRule.isDrawable(fields) }
+    /// draw"), and the keys of every step are unique and of the key form (SR2 H-1): otherwise the sheet says "Update
+    /// the app" and nothing is sent.
+    var isDrawable: Bool { FieldRule.isDrawable(fields) && FieldRule.validKeys((state?.fields ?? []).map(\.key)) }
 
     /// Something is typed: closing asks first.
     var isDirty: Bool { values.values.contains { !$0.isEmpty } }
@@ -275,7 +276,7 @@ final class SetupForm {
         case .signOut: L.Services.stepUpSignOut(name)
         case .startOver: L.Services.stepUpStartOver(name)
         }
-        let values = Dictionary(uniqueKeysWithValues: state.fields.map { ($0.key, "") })
+        let values = Dictionary(state.fields.map { ($0.key, "") }, uniquingKeysWith: { first, _ in first })
         do {
             let next = try await hub.call(stepUp: action) { try await $0.putSetup(moduleID: card.id, values: values) }
             apply(next)

@@ -52,7 +52,7 @@ struct SealedPrefillVectorTests {
     }()
 
     @Test func theVectorHasEveryCase() {
-        #expect(Self.vector.cases.count == 32, "Go writes 32 cases")
+        #expect(Self.vector.cases.count == 37, "Go writes 37 cases")
     }
 
     @Test(arguments: vector.cases.map(\.name))

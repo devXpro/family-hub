@@ -43,9 +43,14 @@ public enum SealedPrefill {
         }
     }
 
-    /// A2: the form has a field sealed to the device and no `pins` field.
+    /// A2: every field key is unique and of the key form (`ModuleForm.hasValidKeys`; with a shared key an opened secret
+    /// would be sent under the other field in the clear, SR2 H-1), the form has a field sealed to the device (`sealed`
+    /// with `seal: device`), no field of another type names `seal: device`, and it has no `pins` field. Go's
+    /// `takesPrefill`.
     public static func takesPrefill(_ form: ModuleForm) -> Bool {
-        form.fields.contains { $0.seal == FieldRule.deviceSeal } && !form.fields.contains { $0.pins != nil }
+        form.hasValidKeys && form.fields.contains(where: \.sealsToDevice)
+            && !form.fields.contains { $0.seal == FieldRule.deviceSeal && !$0.sealsToDevice }
+            && !form.fields.contains { $0.pins != nil }
     }
 
     /// A2 to A5, before Face ID. Nil: ask for Face ID and open it; otherwise the outcome, decided without Face ID.
@@ -70,12 +75,15 @@ public enum SealedPrefill {
     }
 
     /// C2 to C4 on an opened bundle: the value of every field sealed to the device ("" for one the bundle does not
-    /// hold), or the outcome that refuses it. `values` are the form's prefilled values as the module sent them.
+    /// hold), or the outcome that refuses it. `values` are the form's prefilled values as the module sent them. A form
+    /// that takes no prefill (A2, its keys above all) is refused here too, whoever calls this.
     public static func fill(form: ModuleForm, values: [String: String], opened: DeviceBundle)
         -> Result<[String: String], OutcomeError> {
-        let fields = Dictionary(form.fields.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        guard takesPrefill(form) else { return .failure(.init(.fail)) }
+        // The keys are unique (A2): a field is found by its key alone.
+        let fields = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.key, $0) })
         for key in opened.values.keys {
-            guard let f = fields[key], f.seal == FieldRule.deviceSeal else { return .failure(.init(.fail)) } // C2
+            guard let f = fields[key], f.sealsToDevice else { return .failure(.init(.fail)) } // C2
         }
         for key in opened.bound.keys {
             guard let f = fields[key], f.type == .text else { return .failure(.init(.mismatch)) } // C3
@@ -87,7 +95,7 @@ public enum SealedPrefill {
                 guard DeviceBundle.sameBytes(values[f.key] ?? "", opened.bound[f.key] ?? "") else {
                     return .failure(.init(.mismatch))
                 }
-            } else if f.seal == FieldRule.deviceSeal {
+            } else if f.sealsToDevice {
                 out[f.key] = opened.values[f.key] ?? ""
             }
         }

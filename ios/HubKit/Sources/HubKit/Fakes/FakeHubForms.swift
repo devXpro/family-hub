@@ -130,6 +130,12 @@ extension FakeHub {
         db.push.extraFormFields["\(module) \(form)", default: []].append(field)
     }
 
+    /// A lying hub (SR2 H-1): from now on the form is served with `field` appended after its own fields, even under a
+    /// key one of them already has. The hub's own checks of a submission still look at the manifest's fields.
+    public func appendFormField(_ field: FormField, module: String, form: String) {
+        db.push.appendedFormFields["\(module) \(form)", default: []].append(field)
+    }
+
     /// Adds a field to the setup of a module's manifest (a long setup form for layout checks).
     public func addSetupField(_ field: ManifestSetupField, module: String) {
         guard let i = db.modules.firstIndex(where: { $0.id == module }) else { return }
@@ -165,7 +171,7 @@ extension FakeHub {
         }
         if formID == FakeData.editLoginForm {
             guard let saved = db.push.logins["\(v.id) \(opener.row)"] else { throw refused(tr("This is no longer there: reload the tab.")) }
-            return editLoginForm(form, saved: saved, person: v)
+            return appendingLyingFields(editLoginForm(form, saved: saved, person: v), moduleID, formID)
         }
         if formID == FakeData.loginForm {
             form.notice = tr("Only the diary service can read the password.")
@@ -175,6 +181,13 @@ extension FakeHub {
                 return f
             }
         }
+        return appendingLyingFields(form, moduleID, formID)
+    }
+
+    /// `form` with the fields a lying hub appends (`appendFormField`).
+    private func appendingLyingFields(_ form: ModuleForm, _ moduleID: String, _ formID: String) -> ModuleForm {
+        var form = form
+        form.fields += db.push.appendedFormFields["\(moduleID) \(formID)"] ?? []
         return form
     }
 

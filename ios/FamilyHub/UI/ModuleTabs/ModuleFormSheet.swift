@@ -67,14 +67,22 @@ struct ModuleFormSheet: View {
             if out { Task { await close(toast: true) } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { form.sceneLeft() }
-            Task { await form.scene(phase) }
+            if phase == .active {
+                Task { await form.scene(.active) }
+            } else {
+                form.sceneLeft()
+                // At once, not through a Task: the cover is drawn before the system's snapshot.
+                form.sceneLeaving(phase)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(
             for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in form.protectedDataGone() }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in form.protectedDataBack() }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
             form.captured((note.object as? UIScreen)?.isCaptured ?? false)
         }
+        .onAppear { form.readCapture() }
         .onDisappear { form.closed() }
     }
 
@@ -491,10 +499,13 @@ private struct ModuleFormFields: View {
             withAnimation { proxy.scrollTo("part.problem", anchor: .top) }
             return
         }
-        if typedKeys.contains(key) {
+        // A field sealed to the device that holds an opened value never takes the keyboard on the module's cue (SR2
+        // L-5): it only comes into view.
+        if typedKeys.contains(key) && !form.holdsOpenedValue(key) {
             focus = key
         } else {
-            withAnimation { proxy.scrollTo(key, anchor: .center) }
+            let sealed = form.fields.contains { $0.key == key && $0.sealsToDevice }
+            withAnimation { proxy.scrollTo(sealed ? "\(key).\(form.wipeCount)" : key, anchor: .center) }
         }
     }
 
