@@ -433,3 +433,22 @@ func TestHiddenGetDropsTheRecord(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, got.Code)
 	assert.Len(t, e.caller.Calls(), 1)
 }
+
+// TestAccountPeopleColors: GET /api/account's "people_colors" gives each person of the viewer's family the palette
+// index of the family's order (the first to join purple, then teal, orange, ...), the same the tabs carry, and names
+// nobody of another family.
+func TestAccountPeopleColors(t *testing.T) {
+	e := newEnv(t)
+	acc, alice := e.account("Kowalscy", "Alice", false)
+	bob := e.person(acc, "Bob", core.RoleMember, false)
+	carol := e.person(acc, "Carol", core.RoleMember, false)
+	_, jan := e.account("Nowakowie", "Jan", false)
+
+	for _, p := range []core.Person{alice, carol} {
+		got := decodeJSON[struct {
+			Colors map[string]int `json:"people_colors"`
+		}](t, e.do(http.MethodGet, "/api/account", nil, e.session(p, false)))
+		assert.Equal(t, map[string]int{string(alice.ID): 1, string(bob.ID): 4, string(carol.ID): 2}, got.Colors)
+		assert.NotContains(t, got.Colors, string(jan.ID))
+	}
+}
