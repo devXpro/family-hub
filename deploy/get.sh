@@ -6,16 +6,24 @@
 #
 # On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server (amd64 or arm64) it checks the machine, installs Docker Engine
 # from Docker's own apt repository when it is missing, downloads the hub's latest release, asks a few questions (or
-# takes the answers from flags), runs deploy/install.sh with them, brings the stack up, waits for the hub and prints
-# the link for the first passkey. Running it again keeps the stack's data, keys and .env.
+# takes the answers from flags), runs deploy/install.sh with them, brings the stack up, waits for the hub, makes it
+# reachable (Caddy's certificate, the Cloudflare Tunnel, or a check of the person's own reverse proxy), installs the
+# official modules the person accepted and prints the link for the first passkey. Running it again keeps the stack's
+# data, keys and .env, and installs only what is missing.
+#
+# It ends with 0 only when all of that worked. When the hub cannot be reached from outside it says why, prints no
+# setup link and exits 1; when a module failed it names it and exits 1, the hub up. Either way the same command, run
+# again, finishes the job.
 #
 # The whole script is functions; main runs on the last line, so a download cut short runs nothing. It reads answers
 # from /dev/tty, since its stdin is the download. It sends nothing anywhere but the downloads it names (Docker's apt
-# repository, the hub's Git repository, the official-modules list) and Let's Encrypt, through Caddy.
+# repository, the hub's Git repository, the official-modules list and the modules' repositories) and Let's Encrypt,
+# through Caddy.
 set -euo pipefail
 
 readonly DEFAULT_REPO=https://github.com/devXpro/family-hub.git
 readonly DEFAULT_MODULES_URL=https://familyhub.devxpro.net/modules.txt
+readonly ONE_LINER="curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash"
 # Docker's apt signing key (https://docs.docker.com/engine/install/ubuntu/), the same for Ubuntu and Debian.
 readonly DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 # install.sh refuses an older engine (docs/SECURITY.md, "The firewall").
@@ -45,6 +53,7 @@ usage: get.sh [options]            (as root; interactive when there is a termina
   --src <path>            install this local checkout instead of downloading
   --token-file <path>     a GitHub token for private module repos (passed to install.sh)
   --tls <how>             Caddy mode, for tests: staging (Let's Encrypt's staging CA) or internal (Caddy's own CA)
+  --overwrite-dns         tunnel mode: replace a DNS record the hub's host has already with the tunnel's CNAME
   --yes                   answer every question with its default; nothing is asked
   --force                 install on an operating system that is not supported
   -h, --help              this text
@@ -219,6 +228,91 @@ version_at_least() {
 	((10#${a3:-0} >= 10#${b3:-0}))
 }
 
+# cpu_check <amd64|arm64> <cpuinfo file>: MongoDB 8, the hub's database, needs AVX on amd64 and ARMv8.2-A (its
+# atomics) on arm64. It prints what is missing and returns 1 when Mongo cannot run (no AVX), 2 when it may not (an
+# older ARM core), 0 when the CPU is fine.
+cpu_check() {
+	case $1 in
+	amd64)
+		grep -qw avx "$2" 2>/dev/null && return 0
+		say "this CPU has no AVX (no 'avx' in /proc/cpuinfo), and MongoDB 8, the hub's database, needs it on" \
+			"amd64: it would not start. Pick a server whose CPU has AVX (every current cloud server does; older" \
+			"Celeron, Pentium and Atom chips do not); on a virtual machine of your own, give it the host's CPU model" \
+			"(Proxmox, QEMU, libvirt: CPU type host). Nothing was installed."
+		return 1
+		;;
+	arm64)
+		grep -qw atomics "$2" 2>/dev/null && return 0
+		say "this CPU looks older than ARMv8.2-A (no 'atomics' in /proc/cpuinfo): MongoDB 8 needs" \
+			"ARMv8.2-A, so the hub's database may not start (a Raspberry Pi 4 is too old; a Pi 5 is fine)"
+		return 2
+		;;
+	esac
+	return 0
+}
+
+# module_source prints the source `hub admin module install` takes for an allowlist entry: the repo at the entry's
+# first ref (github.com/example/notes@main,stable → github.com/example/notes@main).
+module_source() {
+	local refs=${1#*@}
+	printf '%s@%s\n' "${1%%@*}" "${refs%%,*}"
+}
+
+# rerun_command prints the one command that finishes an install: the one-liner with the arguments this run got
+# (ORIG_ARGS), and $1 more when given.
+rerun_command() {
+	local cmd=$ONE_LINER a
+	local -a args=()
+	if ((${#ORIG_ARGS[@]} > 0)); then
+		args=("${ORIG_ARGS[@]}")
+	fi
+	if [ -n "${1:-}" ]; then
+		args+=("$1")
+	fi
+	if ((${#args[@]} > 0)); then
+		cmd+=" -s --"
+		for a in "${args[@]}"; do
+			cmd+=" $(printf '%q' "$a")"
+		done
+	fi
+	printf '%s\n' "$cmd"
+}
+
+# own_tunnel <host> <tunnel.json>: does the stack's tunnel record name host, i.e. is the CNAME of host the stack's
+# own?
+own_tunnel() {
+	[ -f "$2" ] && grep -Fq "\"hostname\": \"$1\"" "$2"
+}
+
+# proxy_diagnosis <curl exit code> <HTTP code> <curl's message> <host> <port> says what is wrong when the reverse
+# proxy on this server does not answer https://<host>/healthz with the hub's 200; it prints nothing when it does.
+proxy_diagnosis() {
+	local rc=$1 code=$2 msg=$3 host=$4 port=$5
+	case $rc in
+	0)
+		case $code in
+		200) return 0 ;;
+		502 | 503 | 504)
+			say "port 443 answers for $host, but cannot reach the hub (HTTP $code): forward to" \
+				"http://127.0.0.1:$port (nginx: proxy_pass http://127.0.0.1:$port;)"
+			;;
+		*)
+			say "port 443 answers for $host, but not with the hub (HTTP $code): the server block of $host is" \
+				"missing (server_name $host), or it forwards elsewhere than http://127.0.0.1:$port"
+			;;
+		esac
+		;;
+	7) say "nothing listens on port 443 of this server: start your reverse proxy with a server block for $host" ;;
+	28) say "port 443 of this server does not answer in time: is your reverse proxy up, or a firewall in the way?" ;;
+	35 | 51 | 53 | 54 | 58 | 59 | 60 | 66 | 77 | 80 | 82 | 83 | 90 | 91)
+		say "the certificate your proxy serves for $host is not one a browser trusts for it ($msg): use a" \
+			"certificate issued for $host, e.g. by Let's Encrypt (certbot), and point ssl_certificate at it"
+		;;
+	52 | 56) say "port 443 of this server does not speak HTTPS for $host ($msg)" ;;
+	*) say "https://$host/healthz cannot be read here: $msg" ;;
+	esac
+}
+
 # --- questions ---
 
 INTERACTIVE=0
@@ -260,16 +354,23 @@ REPO=$DEFAULT_REPO
 SRC=""
 TOKEN_FILE=""
 TLS=acme
+OVERWRITE_DNS=0
 YES=0
 FORCE=0
+ORIG_ARGS=() # this run's arguments, for the command that finishes an install
 
 EXISTING=0
 EXISTING_MODE=""
 MODULE_LIST="" # "<entry>\t<name>" lines the person agreed to
 OPEN_UFW=0
-HUB=""    # the checkout install.sh runs from
-COMMIT="" # the commit verified for REF
-WORK=""   # mktemp -d, removed on exit
+HUB=""          # the checkout install.sh runs from
+COMMIT=""       # the commit verified for REF
+WORK=""         # mktemp -d, removed on exit
+EDGE_DOWN=""    # why the hub is not reachable from outside; empty when it is
+EDGE_HINT=""    # an argument the command that finishes the install needs (--overwrite-dns)
+MODULES_OK=0    # official modules were installed, or were there already
+FAILED=()       # "<name>: <error>" of each official module that did not install
+SETUP_STATE=""  # link: the setup link was printed; superadmin: there is one already; else unknown
 
 parse_args() {
 	while [ $# -gt 0 ]; do
@@ -287,6 +388,7 @@ parse_args() {
 		--src) SRC=${2:?--src needs a path}; shift 2 ;;
 		--token-file) TOKEN_FILE=${2:?--token-file needs a path}; shift 2 ;;
 		--tls) TLS=${2:?--tls needs staging or internal}; shift 2 ;;
+		--overwrite-dns) OVERWRITE_DNS=1; shift ;;
 		--yes | -y) YES=1; shift ;;
 		--force) FORCE=1; shift ;;
 		-h | --help) usage; exit 0 ;;
@@ -319,7 +421,7 @@ OS_CODENAME=""
 ARCH=""
 
 preflight_system() {
-	local version pretty
+	local version pretty cpu rc=0
 	[ "$(id -u)" -eq 0 ] || die "run it as root: curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash"
 	[ "$(uname -s)" = Linux ] || die "Family Hub runs on a Linux server"
 	[ -r /etc/os-release ] || die "cannot tell the operating system: /etc/os-release is missing"
@@ -346,10 +448,11 @@ preflight_system() {
 	aarch64 | arm64) ARCH=arm64 ;;
 	*) die "the $(uname -m) architecture is not supported: amd64 and arm64 are" ;;
 	esac
-	if [ "$ARCH" = arm64 ] && ! grep -qw atomics /proc/cpuinfo 2>/dev/null; then
-		warn "this CPU looks older than ARMv8.2-A (no 'atomics' in /proc/cpuinfo): MongoDB 8 needs ARMv8.2-A, so" \
-			"the hub's database may not start (a Raspberry Pi 4 is too old; a Pi 5 is fine)"
-	fi
+	cpu=$(cpu_check "$ARCH" /proc/cpuinfo) || rc=$?
+	case $rc in
+	1) die "$cpu" ;;
+	2) warn "$cpu" ;;
+	esac
 }
 
 preflight_resources() {
@@ -422,14 +525,24 @@ check_dns() {
 	addrs=$(trim "$(resolve "$host")")
 	case "$MODE" in
 	tunnel)
-		if [ -n "$addrs" ]; then
-			say "$host has a DNS record ($addrs). The tunnel adds its own CNAME; if a record is there already," \
-				"\`hub admin cloudflare connect\` stops and tells you to run it with --overwrite-dns."
+		# No record yet, or the stack's own tunnel answers for the host already: nothing to say.
+		if [ -z "$addrs" ] || own_tunnel "$host" "$DIR/data/tunnel/tunnel.json"; then
+			return 0
+		fi
+		if [ "$OVERWRITE_DNS" = 1 ]; then
+			say "$host resolves to $addrs now; the tunnel replaces its DNS record with its own CNAME (--overwrite-dns)."
+		elif [ "$INTERACTIVE" = 1 ]; then
+			say "$host resolves to $addrs now. The tunnel points it at itself with a CNAME; if $host has a record" \
+				"of its own in the zone, the installer asks before it replaces that."
+		else
+			say "$host resolves to $addrs now. The tunnel points it at itself with a CNAME; if $host has a record" \
+				"of its own in the zone, connecting stops: then add --overwrite-dns to replace it."
 		fi
 		return 0
 		;;
 	proxy)
-		[ -n "$addrs" ] || warn "$host does not resolve yet: point its DNS record at the server your reverse proxy runs on"
+		[ -n "$addrs" ] || warn "$host does not resolve yet: point its DNS record at this server, where your reverse" \
+			"proxy runs"
 		return 0
 		;;
 	esac
@@ -515,6 +628,9 @@ wizard() {
 	url_fits_mode "$PUBLIC_URL" "$MODE" || die "$PUBLIC_URL has a port; in $MODE mode the hub is served on port 443"
 	if [ "$MODE" != caddy ] && { [ -n "$EMAIL" ] || [ "$TLS" != acme ]; }; then
 		die "--email and --tls belong to Caddy mode"
+	fi
+	if [ "$MODE" != tunnel ] && [ "$OVERWRITE_DNS" = 1 ]; then
+		die "--overwrite-dns belongs to tunnel mode"
 	fi
 	if [ "$MODE" = caddy ] && [ "$EXISTING" = 0 ] && [ -z "$EMAIL" ] && [ "$TLS" = acme ] && [ "$INTERACTIVE" = 1 ]; then
 		say ""
@@ -782,21 +898,85 @@ check_https() {
 		"and that ports 80 and 443 are reachable from the internet: docker compose -f $DIR/compose.yml logs caddy"
 }
 
+# --- the edge: what makes the hub reachable from outside ---
+
+# hub_port prints the stack's loopback port of the hub (proxy and Caddy mode).
+hub_port() {
+	local port
+	port=$(sed -n 's/^FH_PORT=//p' "$DIR/.env" | tail -n 1)
+	printf '%s\n' "${port:-$PORT}"
+}
+
+# unreachable says that the hub runs but cannot be reached from outside (EDGE_DOWN), and the one command that
+# finishes the install.
+unreachable() {
+	say ""
+	say "Family Hub runs on this server, but it is not reachable from outside: $EDGE_DOWN."
+	say "So there is no setup link yet. Nothing is lost: to finish, run the same command again (it keeps everything"
+	say "done so far, and does only what is missing):"
+	say "  $(rerun_command "$EDGE_HINT")"
+}
+
+# edge_interrupted is the Ctrl-C of the edge's waits: the person stops, and is told how to finish.
+edge_interrupted() {
+	trap - INT
+	say ""
+	unreachable
+	exit 1
+}
+
+# connect_tunnel (tunnel mode) connects the hub's Cloudflare Tunnel with `hub admin cloudflare connect`, which prints
+# a link to authorize Cloudflare. cloudflared waits for that only several minutes: a link that expires unused gets a
+# fresh one while someone is at the terminal ("press Enter"), and so does a host whose DNS record the person lets the
+# tunnel replace. With --yes, or when the person stops, EDGE_DOWN says why the hub is not reachable.
 connect_tunnel() {
-	local host
+	local host rc err
+	local -a args
 	[ "$MODE" = tunnel ] || return 0
 	host=$(url_host "$PUBLIC_URL")
 	if grep -q "^tunnel  *$host via" <<<"$(hub_status)"; then
 		say "The Cloudflare Tunnel of $host is connected."
-	else
-		step "Cloudflare Tunnel: open the link below in a browser signed in to Cloudflare and authorize the zone"
-		if dc exec -T hub hub admin cloudflare connect --hostname "$host" </dev/null; then
-			dc restart cloudflared
-		else
-			warn "the tunnel is not connected. Run it again from $DIR:"$'\n'"  docker compose exec hub hub admin" \
-				"cloudflare connect --hostname $host"$'\n'"  docker compose restart cloudflared"
-		fi
+		return 0
 	fi
+	args=(--hostname "$host")
+	[ "$OVERWRITE_DNS" = 0 ] || args+=(--overwrite-dns)
+	EDGE_DOWN="the Cloudflare Tunnel of $host is not connected"
+	trap edge_interrupted INT
+	while :; do
+		step "Cloudflare Tunnel: open the link below in a browser signed in to Cloudflare and pick the zone of $host"
+		rc=0
+		dc exec -T hub hub admin cloudflare connect "${args[@]}" </dev/null 2>"$WORK/connect.err" || rc=$?
+		[ "$rc" != 0 ] || break
+		err=$(grep . "$WORK/connect.err" || true)
+		[ -z "$err" ] || printf '%s\n' "$err" >&2
+		err=$(sed -n 's/^hub admin cloudflare connect: //p' <<<"$err" | tail -n 1)
+		if grep -q 'authorization did not complete' <<<"$err"; then
+			EDGE_DOWN="the Cloudflare Tunnel of $host is not connected: Cloudflare was not authorized while the link worked"
+			[ "$INTERACTIVE" = 1 ] || break
+			say ""
+			say "The link expired before Cloudflare was authorized."
+			ask "Press Enter for a new link, Ctrl-C to stop: "
+		elif grep -q 'already has a DNS record' <<<"$err"; then
+			EDGE_DOWN="the Cloudflare Tunnel of $host is not connected: $host has a DNS record of its own, and the"
+			EDGE_DOWN+=" tunnel was not allowed to replace it"
+			EDGE_HINT=--overwrite-dns
+			[ "$INTERACTIVE" = 1 ] || break
+			say ""
+			confirm "$host has a DNS record of its own. Replace it with the tunnel's (with a new authorization link)?" n ||
+				break
+			args+=(--overwrite-dns)
+			EDGE_HINT=""
+		else
+			EDGE_DOWN="the Cloudflare Tunnel of $host is not connected: ${err:-the connect failed}"
+			[ "$INTERACTIVE" = 1 ] || break
+			say ""
+			ask "Press Enter to try again, Ctrl-C to stop: "
+		fi
+	done
+	trap - INT
+	[ "$rc" = 0 ] || return 0
+	EDGE_DOWN=""
+	wait_connector
 	cat <<EOF
 
 Required: a Cloudflare Cache Rule, so the edge never caches the hub's answers (docs/INSTALL.md, "Cloudflare rules").
@@ -811,24 +991,201 @@ In the dashboard: the zone of $host, Caching, Cache Rules, Create rule; name it 
 EOF
 }
 
+# wait_connector restarts cloudflared on the new tunnel and waits, for a minute at most, until it has registered with
+# Cloudflare's edge.
+wait_connector() {
+	local i since out
+	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	dc restart cloudflared
+	for i in $(seq 1 30); do
+		out=$(dc logs --no-color --since "$since" cloudflared 2>&1 || true)
+		if grep -q 'Registered tunnel connection' <<<"$out"; then
+			say "cloudflared is connected to Cloudflare."
+			return 0
+		fi
+		sleep 2
+	done
+	warn "cloudflared has not connected to Cloudflare within a minute: docker compose -f $DIR/compose.yml logs cloudflared"
+}
+
+# proxy_probe asks the reverse proxy on this server for https://<host>/healthz, as a browser would (the system's
+# certificates, the host's name), and prints what is wrong; nothing when the hub answers.
+proxy_probe() {
+	local host=$1 port=$2 code rc=0 msg
+	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" \
+		"https://$host/healthz" 2>"$WORK/probe.err") || rc=$?
+	msg=$(head -c 300 "$WORK/probe.err" | tr '\n' ' ' | sed 's/^curl: ([0-9]*) //')
+	proxy_diagnosis "$rc" "$code" "$(trim "$msg")" "$host" "$port"
+}
+
+# proxy_guide says what the person's reverse proxy must do, with ready-made nginx and Caddy configurations.
+proxy_guide() {
+	local host=$1 port=$2
+	cat <<EOF
+
+Your reverse proxy on this server serves https://$host and forwards everything to the hub on 127.0.0.1:$port:
+  - it terminates TLS for $host on port 443, with a certificate issued for $host;
+  - it sets X-Forwarded-For to the client's own address, replacing whatever the client sent, and
+    X-Forwarded-Proto to https;
+  - it neither buffers nor compresses /mcp/ (the assistants' event streams);
+  - it allows a request and its answer to run for up to 1 hour (tools may stream for minutes), and bodies of 2 MB.
+
+nginx: a server block of its own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name $host;
+    ssl_certificate     /etc/letsencrypt/live/$host/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$host/privkey.pem;
+    client_max_body_size 2m;
+
+    location / {
+        proxy_pass http://127.0.0.1:$port;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        gzip off;
+    }
+}
+
+Caddy: in its Caddyfile (it gets and renews the certificate of $host by itself, and sets both headers):
+
+$host {
+	reverse_proxy 127.0.0.1:$port {
+		flush_interval -1
+	}
+}
+
+HAProxy and the details: docs/INSTALL.md, "Proxy mode".
+EOF
+}
+
+# check_proxy (proxy mode) checks that https://<host> reaches the hub through the person's reverse proxy, and says
+# exactly what to fix when it does not; someone at the terminal fixes it and checks again ("press Enter"). With --yes,
+# or when the person stops, EDGE_DOWN says why the hub is not reachable. A first install shows the proxy's
+# requirements and configurations in any case: the probe cannot see a header or a buffer.
+check_proxy() {
+	local host port why
+	[ "$MODE" = proxy ] || return 0
+	host=$(url_host "$PUBLIC_URL")
+	port=$(hub_port)
+	step "Your reverse proxy: https://$host"
+	why=$(proxy_probe "$host" "$port")
+	if [ -n "$why" ] || [ "$EXISTING" = 0 ]; then
+		proxy_guide "$host" "$port"
+	fi
+	trap edge_interrupted INT
+	while [ -n "$why" ]; do
+		EDGE_DOWN="https://$host does not answer through your reverse proxy: $why"
+		say ""
+		say "https://$host does not answer through your reverse proxy yet: $why."
+		[ "$INTERACTIVE" = 1 ] || break
+		ask "Set it up as above, then press Enter to check again (Ctrl-C to stop): "
+		why=$(proxy_probe "$host" "$port")
+	done
+	trap - INT
+	[ -z "$why" ] || return 0
+	EDGE_DOWN=""
+	say "https://$host answers through your reverse proxy."
+}
+
+# --- the official modules ---
+
+# add_modules adds the official modules the person accepted to the allowlist, then installs them.
 add_modules() {
 	local entry name out
+	local -a allowed=()
 	[ -n "$MODULE_LIST" ] || return 0
 	step "Adding the official modules to the allowlist"
 	while IFS=$'\t' read -r entry name; do
 		if out=$(dc exec -T deployer deployer allow add "$entry" 2>&1 </dev/null); then
 			say "  $name: ${out:-added}"
+			allowed+=("$entry"$'\t'"$name")
 		else
 			warn "$name ($entry) was not added: $out"
+			FAILED+=("$name: not added to the allowlist: $out")
 		fi
 	done <<<"$MODULE_LIST"
+	if ((${#allowed[@]} > 0)); then
+		install_modules "${allowed[@]}"
+	fi
 }
+
+# wait_deployer waits, for two minutes at most, until the hub reaches the deployer.
+wait_deployer() {
+	local i
+	for i in $(seq 1 40); do
+		if grep -q '^deployer  *ok' <<<"$(hub_status)"; then
+			return 0
+		fi
+		sleep 3
+	done
+	return 1
+}
+
+# install_modules installs the modules given as "<entry><TAB><name>", one at a time, with the hub's own
+# `hub admin module install` (what Admin → Install a module does), which reports each step and waits until the module
+# runs. --if-missing leaves a module that is there already as it is, so a run of the installer again installs only
+# what is missing. A module that fails is named with its error in FAILED, and the next one goes on.
+install_modules() {
+	local item entry name src n=0 rc err
+	if ! wait_deployer; then
+		for item in "$@"; do
+			FAILED+=("${item#*$'\t'}: not installed, the hub cannot reach the deployer (docker compose logs deployer)")
+		done
+		return 0
+	fi
+	step "Installing the official modules, one at a time (the first build of each takes a few minutes)"
+	for item in "$@"; do
+		n=$((n + 1))
+		entry=${item%%$'\t'*} name=${item#*$'\t'}
+		src=$(module_source "$entry")
+		say ""
+		say "[$n/$#] $name ($src)"
+		rc=0
+		dc exec -T hub hub admin module install --if-missing "$src" </dev/null 2>"$WORK/module.err" || rc=$?
+		if [ "$rc" = 0 ]; then
+			MODULES_OK=1
+			continue
+		fi
+		err=$(grep . "$WORK/module.err" || true)
+		[ -z "$err" ] || printf '%s\n' "$err" >&2
+		err=$(sed -n 's/^hub admin module install: //p' <<<"$err" | tail -n 1)
+		[ -n "$err" ] || err=$(grep . "$WORK/module.err" | tail -n 1 || true)
+		FAILED+=("$name: ${err:-the install failed}")
+	done
+}
+
+# modules_failed names the official modules that did not install and says how to try again; it returns 1 when
+# there are none.
+modules_failed() {
+	local f
+	((${#FAILED[@]} > 0)) || return 1
+	say ""
+	say "Not every official module was installed:"
+	for f in "${FAILED[@]}"; do
+		say "  - $f"
+	done
+	say "The hub works without them. To try again, run the same command again (it installs only what is missing):"
+	say "  $(rerun_command)"
+	say "or install them yourself in Admin, Install a module."
+	return 0
+}
+
+# --- the end ---
 
 setup_link() {
 	local rc=0
 	local status
 	status=$(hub_status)
 	if grep -q '^superadmin  *set' <<<"$status"; then
+		SETUP_STATE="superadmin"
 		say ""
 		say "The hub has its superadmin already: sign in at $PUBLIC_URL with your passkey."
 		return 0
@@ -843,23 +1200,43 @@ setup_link() {
 		rc=0
 		dc exec -T hub hub admin setup-link </dev/null || rc=$?
 	fi
-	[ "$rc" = 0 ] || warn "no setup link: run docker compose exec hub hub admin setup-link from $DIR"
+	if [ "$rc" = 0 ]; then
+		SETUP_STATE="link"
+	else
+		warn "no setup link: run docker compose exec hub hub admin setup-link from $DIR"
+	fi
 }
 
 next_steps() {
-	cat <<EOF
-
-Family Hub is installed in $DIR ($PUBLIC_URL, $MODE mode).
-
-Next:
-  1. Open the setup link above on your phone (or scan the QR code) and make the first passkey. The link works once,
-     for 15 minutes; a new one: cd $DIR && docker compose exec hub hub admin setup-link
-  2. Sign in, open Admin, Install a module: pick an allowed repository and install it. Then Family, Services:
-     switch it on and connect it from ChatGPT or Claude with the address shown there.
-  3. Everything at a glance: cd $DIR && docker compose exec hub hub admin status
-
-The guide: https://github.com/devXpro/family-hub/blob/main/docs/INSTALL.md
-EOF
+	local n=1
+	say ""
+	say "Family Hub is installed in $DIR ($PUBLIC_URL, $MODE mode)."
+	say ""
+	say "Next:"
+	case $SETUP_STATE in
+	link)
+		say "  $n. Open the setup link above on your phone (or scan the QR code) and make the first passkey. The link"
+		say "     works once, for 15 minutes; a new one: cd $DIR && docker compose exec hub hub admin setup-link"
+		;;
+	superadmin)
+		say "  $n. Sign in at $PUBLIC_URL with your passkey."
+		;;
+	*)
+		say "  $n. The link for your first passkey: cd $DIR && docker compose exec hub hub admin setup-link"
+		;;
+	esac
+	n=$((n + 1))
+	if [ "$MODULES_OK" = 1 ]; then
+		say "  $n. Family, Services: switch on the services you want and connect them from ChatGPT or Claude with the"
+		say "     address shown there. Admin, Install a module adds more; a module that declares secrets said so above."
+	else
+		say "  $n. Sign in, open Admin, Install a module: pick an allowed repository and install it. Then Family,"
+		say "     Services: switch it on and connect it from ChatGPT or Claude with the address shown there."
+	fi
+	n=$((n + 1))
+	say "  $n. Everything at a glance: cd $DIR && docker compose exec hub hub admin status"
+	say ""
+	say "The guide: https://github.com/devXpro/family-hub/blob/main/docs/INSTALL.md"
 }
 
 cleanup() {
@@ -869,6 +1246,9 @@ cleanup() {
 }
 
 main() {
+	if (($# > 0)); then
+		ORIG_ARGS=("$@")
+	fi
 	parse_args "$@"
 	preflight_system
 	umask 022
@@ -890,9 +1270,17 @@ main() {
 	wait_hub
 	check_https
 	connect_tunnel
+	check_proxy
+	if [ -n "$EDGE_DOWN" ]; then
+		unreachable
+		exit 1
+	fi
 	add_modules
 	setup_link
 	next_steps
+	if modules_failed; then
+		exit 1
+	fi
 }
 
 # Sourced by the tests: functions only. Run (a file or a pipe into bash): main.
