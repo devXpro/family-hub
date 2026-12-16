@@ -74,14 +74,23 @@ extension FakeHub {
 
     // MARK: The module
 
+    /// The sample's people as a row or a page carries them, with the colour the hub gives each by the family's order
+    /// (`PeoplePalette.familyOrder`: the people are listed by when they joined).
+    func taskPersons(_ task: MTask) -> [TabPerson] {
+        taskPeople.enumerated().filter { task.people.contains($0.element.id) }.map { i, p in
+            TabPerson(id: p.id, name: p.name, me: p.me,
+                      color: PeoplePalette.familyOrder[i % PeoplePalette.familyOrder.count])
+        }
+    }
+
     func taskRows(_ section: String) -> [TabRow] {
         (db.push.tasks ?? []).filter { $0.later == (section == "later") }.map { task in
-            let people = taskPeople.filter { task.people.contains($0.id) }
-                .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
+            let people = taskPersons(task)
             var actions = [TabAction(id: "done", title: tr("Done"))]
             if task.page { actions.append(TabAction(id: "delete", title: tr("Delete"), style: .destructive,
                                                     confirm: tr("Delete this task?"))) }
-            return TabRow(id: task.id, title: task.title, subtitle: task.day.map { "· \($0)" }, detail: task.time,
+            // The day of a later task goes before its time on the meta line ("Mon, 14 Dec, 19:00").
+            return TabRow(id: task.id, title: task.title, detail: task.day.map { "\($0), \(task.time)" } ?? task.time,
                           emoji: task.emoji, badge: taskBadge(task, call: false), actions: actions, people: people,
                           page: task.page)
         }
@@ -114,11 +123,18 @@ extension FakeHub {
         try await gate()
         let v = try viewer()
         _ = try tabModule(v, moduleID)
+        if moduleID != db.push.tasksModule || db.push.tasks == nil {
+            // A catalogue module's page: while its row is still in the tab and says `page`.
+            guard tabSections(v, moduleID).first(where: { $0.id == section })?.rows.contains(where: { $0.id == row && $0.page })
+                    == true,
+                  let page = catalog.tabPage(moduleID, section, row, now())
+            else { throw fail(404, "gone", catalog.words.gone) }
+            return page
+        }
         guard moduleID == db.push.tasksModule, let task = db.push.tasks?.first(where: { $0.id == row && $0.page }),
               taskRows(task.later ? "later" : "today").contains(where: { $0.id == row })
         else { throw fail(404, "gone", tr("This task is gone.")) }
-        let people = taskPeople.filter { task.people.contains($0.id) }
-            .map { TabPerson(id: $0.id, name: $0.name, me: $0.me) }
+        let people = taskPersons(task)
         let status = tr(task.paused ? "paused" : task.snoozed ? "snoozed" : "waiting")
         let repeatLabel = FakeData.taskRepeats.first { $0.id == task.repeatRule }?.label ?? tr("No")
         let next = task.day ?? FakeData.tr("today, %@", task.time)

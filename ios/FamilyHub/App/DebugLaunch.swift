@@ -77,12 +77,14 @@ import UserNotifications
 ///   screen of a tab: `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its
 ///   "Connect to an assistant" section open), `-servicesScreen <module>`, `-fakeTabPage <module>:<section>:<row>`
 ///   (the demo family runs `reminders`, `school`, `photos`, `notes`, `bank`, `chats`, `kindergarten`, `car`, `pets`,
-///   `weather` and `shopping`; only the first two have a tab in the bar), `-fakeTabPageEdit YES`,
+///   `weather`, `shopping` and `passwords`; only the first two have a tab in the bar), `-fakeTabPageEdit YES`,
 ///   `-fakeTabForm <module>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`.
 /// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up. A module id opens
 ///   that module: its tab in the bar (`reminders`, `school`), else its screen in Services (`bank`, `chats`,
-///   `kindergarten`, `car`, `pets`, `weather`, `shopping`: tabs that are not pinned), as «Open» does.
+///   `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`: tabs that are not pinned), as «Open» does.
 /// - `-demoBadge hidden`: the demo runs without its «Demo» badge (store screenshots).
+/// - `-demoPin <module>`: with `-demo`, that module's tab takes the diary's place in the bar (for example `passwords`,
+///   the vault-like sample: monograms, statuses, previews and pages), so it shows as a tab with its large title.
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -199,6 +201,14 @@ enum DebugLaunch {
         await model.enterDemo()
         guard let demo = model.demo, let name = arg("demoTab") else { return }
         for _ in 0..<200 where demo.active?.moduleTabs == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        if let pin = arg("demoPin"), let hub = demo.active {
+            try? await hub.call { try await $0.setTabPin(moduleID: "school", pinned: false) }
+            try? await hub.call { try await $0.setTabPin(moduleID: pin, pinned: true) }
+            await hub.refreshBadges()
+            for _ in 0..<100 where hub.moduleTabs?.contains(where: { $0.id == pin }) != true {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
         switch name {
         case "services": demo.tab = .services
         case "family": demo.tab = .family

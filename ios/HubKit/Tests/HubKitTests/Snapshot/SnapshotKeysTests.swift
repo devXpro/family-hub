@@ -16,7 +16,7 @@ struct SnapshotKeysTests {
         "enabled_in", "expires_at", "footer", "form", "form_fields", "gatekeeper", "grant_id", "healthy", "icon", "icons", "id", "invites",
         "joined_at", "kept", "kept_in", "kind", "kinds", "label", "last_seen_at", "last_used_at", "leaving", "mcp_url",
         "me", "members", "mode", "module", "modules", "name", "native_level", "native_sessions", "note", "notify", "origin",
-        "ownSetups", "owners", "page", "passkeys", "path", "patterns", "pending_recovery", "people", "person", "personID", "pinned", "platform",
+        "ownSetups", "owners", "page", "passkeys", "path", "patterns", "pending_recovery", "people", "people_colors", "person", "personID", "pinned", "platform",
         "public_url", "push", "recovery", "refresh_after", "repo", "resource", "ring", "role", "rows", "rp_id",
         "scheme", "secrets", "sections", "self_delete", "serviceDetails", "session_scheme", "sessions", "setup_errors",
         "setup_scope", "setup_steps", "since", "state", "style", "subtitle", "superadmin", "tab", "tab_pages", "tab_pins", "tabs", "text",
@@ -75,7 +75,7 @@ struct SnapshotKeysTests {
                     continue
                 }
                 set.insert(key)
-                let maps = ["tabs": 2, "setup_errors": 2, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1]
+                let maps = ["tabs": 2, "setup_errors": 2, "people_colors": 1, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1]
                 let depth = maps[key] ?? (key == "title" && child is [String: Any] ? 1 : 0)
                 keys(child, mapDepth: depth, into: &set)
             }

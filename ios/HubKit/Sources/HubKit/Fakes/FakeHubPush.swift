@@ -582,6 +582,11 @@ extension FakeHub: PushPublicAPI {
         case "done":
             sections[si].rows.remove(at: ri)
             toast = catalog.words.done
+        case "reset":
+            toast = catalog.words.done
+        case "show", "pair":
+            // A Face ID reveal and a computer's pairing need a real iPhone and a real computer.
+            toast = catalog.words.unavailable
         case "log_in":
             // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
             guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {

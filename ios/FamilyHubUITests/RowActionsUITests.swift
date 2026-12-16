@@ -1,9 +1,10 @@
 import HubKit
 import XCTest
 
-/// A row's actions in plain sight, on FakeHub's school tab (the "Diary" tab): a row with actions and no page keeps a
-/// quiet "…" menu: the message `m1` has two actions, `m2` three (and a link on the row itself); once `m1` is read it has
-/// one, still in the menu. The question of a destructive action stays as it is, and the swipe still works. Screenshots go to `$FH_SHOTS_DIR` when
+/// A row's actions in plain sight, on FakeHub's school tab (the "Diary" tab): a row with actions and no page or link
+/// keeps a quiet "…" menu, and a tap on the row opens the same menu: the message `m1` has two actions; `m2` has three
+/// and a link on the row itself, so its tap shows the link and its actions are in the long press; once `m1` is read it
+/// has one, still in the menu. The question of a destructive action stays as it is, and the swipe still works. Screenshots go to `$FH_SHOTS_DIR` when
 /// the runner has it: `TEST_RUNNER_FH_SHOTS_DIR=<dir> xcodebuild test …`.
 @MainActor
 final class RowActionsUITests: XCTestCase {
@@ -43,13 +44,13 @@ final class RowActionsUITests: XCTestCase {
         let menu1 = app.buttons["rowActions.messages.m1"]
         let menu2 = app.buttons["rowActions.messages.m2"]
         XCTAssertTrue(menu1.waitForExistence(timeout: 10), "two actions: a menu button, no swipe needed")
-        XCTAssertTrue(menu2.exists, "three actions: a menu button")
+        XCTAssertFalse(menu2.exists, "a row with a link has no «⋯»: its tap shows the link")
         XCTAssertEqual(menu1.label, "More actions")
         XCTAssertEqual(UITestLaunch.received(log), [], "looking sends nothing")
         shoot(app, "A5b-light-menus")
 
-        // The three actions of m2, in the menu.
-        menu2.tap()
+        // The three actions of m2, in its long press.
+        app.descendants(matching: .any).matching(identifier: "row.messages.m2").firstMatch.press(forDuration: 1.2)
         for title in [words.archive, words.pin, words.delete] {
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), "the menu has \(title)")
         }
@@ -85,6 +86,18 @@ final class RowActionsUITests: XCTestCase {
         XCTAssertTrue(UITestLaunch.waitFor(log, ["messages:m1:read", "messages:m1:delete"]))
         XCTAssertTrue(menu1.waitForNonExistence(timeout: 5), "the module's new document drops the row")
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testATapOnTheRowOpensTheSameMenu() async throws {
+        let words = try await Self.words()
+        let (app, log) = UITestLaunch.app(["-fakeHub", "default"])
+        try openMessages(app)
+        app.descendants(matching: .any).matching(identifier: "row.messages.m1").firstMatch.tap()
+        XCTAssertTrue(app.buttons[words.read].waitForExistence(timeout: 5), "the row's tap shows its actions")
+        XCTAssertTrue(app.buttons[words.delete].exists)
+        XCTAssertEqual(UITestLaunch.received(log), [], "opening the menu sends nothing")
+        try UITestLaunch.tapButton(app, words.read)
+        XCTAssertTrue(UITestLaunch.waitFor(log, ["messages:m1:read"]))
     }
 
     func testTheMenusDestructiveActionAsksFirstToo() async throws {
@@ -130,7 +143,7 @@ final class RowActionsUITests: XCTestCase {
         let (large, _) = UITestLaunch.app(["-fakeHub", "default", "-appearance", "light",
                                            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         try openMessages(large)
-        XCTAssertTrue(large.buttons["rowActions.messages.m2"].waitForExistence(timeout: 5),
+        XCTAssertTrue(large.buttons["rowActions.messages.m1"].waitForExistence(timeout: 5),
                       "the menu is still there at the accessibility sizes")
         UITestLaunch.pause(1)
         shoot(large, "A5b-accessibility-xl")
@@ -143,7 +156,7 @@ final class RowActionsUITests: XCTestCase {
         let tab = app.tabBars.buttons["Diary"]
         XCTAssertTrue(tab.waitForExistence(timeout: 15), "the Diary tab is in the bar")
         tab.tap()
-        let menu = app.buttons["rowActions.messages.m2"]
+        let menu = app.descendants(matching: .any).matching(identifier: "row.messages.m2").firstMatch
         let bar = app.tabBars.firstMatch
         for _ in 0..<6 where !(menu.exists && menu.isHittable && menu.frame.maxY < bar.frame.minY - 20) {
             app.collectionViews.firstMatch.swipeUp(velocity: .slow)

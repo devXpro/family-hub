@@ -46,6 +46,8 @@ struct FakeCatalog: Sendable {
     var generic: @Sendable (String) -> Manifest
     /// A module's tab as it starts, at the hub's time.
     var tabSections: @Sendable (String, Date) -> [TabSection]
+    /// The page of a row of a module's tab (module, section, row, the hub's time); nil: the row has none.
+    var tabPage: @Sendable (String, String, String, Date) -> TabPage? = { _, _, _, _ in nil }
 
     /// The web mocks' samples.
     static let mock = FakeCatalog(
@@ -298,6 +300,16 @@ extension FakeData {
         ],
         storage: Manifest.Storage(volume: false, database: "mongo"))
 
+    static let demoPasswords = Manifest(
+        id: "passwords", name: tr("Passwords"),
+        description: tr("The family's logins, kept on the hub: assistants sign in to websites without ever seeing them."),
+        version: "1.0.0",
+        tools: [
+            ManifestTool(name: "logins_list", title: "The saved logins", access: "read"),
+            ManifestTool(name: "login_use", title: "Sign in to a website", access: "write"),
+        ],
+        storage: Manifest.Storage(volume: false, database: "mongo"))
+
     static let demoKnown: [String: Manifest] = [
         "github.com/example/reminders-module": demoReminders,
         "github.com/example/school-diary-module": demoSchool,
@@ -312,6 +324,7 @@ extension FakeData {
         "github.com/example/kindergarten-module": demoKindergarten,
         "github.com/example/car-module": demoCar,
         "github.com/example/shopping-list-module": demoShopping,
+        "github.com/example/passwords-module": demoPasswords,
     ]
 
     static let demoReleases: [String: [(tag: String, commit: String)]] = [
@@ -329,6 +342,7 @@ extension FakeData {
         "github.com/example/car-module": [("v0.5.0", commitOf("car-0.5.0")), ("v0.4.0", commitOf("car-0.4.0"))],
         "github.com/example/pets-module": [("v0.2.0", commitOf("pets-0.2.0")), ("v0.1.0", commitOf("pets-0.1.0"))],
         "github.com/example/shopping-list-module": [("v1.0.0", commitOf("shopping-1.0.0"))],
+        "github.com/example/passwords-module": [("v1.0.0", commitOf("passwords-1.0.0"))],
     ]
 
     /// What an unknown repo "contains" in the demo: one read tool, one secret.
@@ -353,6 +367,7 @@ extension FakeData {
         "pets": ModuleTab(title: ["en": tr("Pets")], icon: "pawprint"),
         "weather": ModuleTab(title: ["en": tr("Weather")], icon: "bolt"),
         "shopping": ModuleTab(title: ["en": tr("Shopping list")], icon: "cart"),
+        "passwords": ModuleTab(title: ["en": tr("Passwords")], icon: "key"),
     ]
 
     static let demoPinned: Set<String> = ["reminders", "school"]
@@ -504,6 +519,8 @@ extension FakeData {
                            actions: [done]),
                 ]),
             ]
+        case "passwords":
+            return demoPasswordSections()
         default:
             return []
         }
@@ -521,7 +538,82 @@ extension FakeData {
         "pets": [.alert],
         "weather": [.alert],
         "shopping": [.alert],
+        "passwords": [.alert],
     ]
+
+    // MARK: Passwords (a vault's tab: monograms, statuses, previews, a call to action, pages)
+
+    /// A saved login of the demo: the site's name (an `.example` address, never translated) and its sign-in address.
+    static let demoLogins: [(id: String, site: String, address: String?)] = [
+        ("l1", "greenmarket.example", "shop.greenmarket.example"), ("l2", "library.example", nil),
+        ("l3", "cinema.example", "tickets.cinema.example"), ("l4", "schoolportal.example", nil),
+        ("l5", "bank.example", "online.bank.example"), ("l6", "power.example", "account.power.example"),
+        ("l7", "kidsclub.example", nil), ("l8", "travel.example", "my.travel.example"),
+    ]
+
+    /// The computer the demo family's assistants sign in through.
+    static let demoComputer = "alice-macbook"
+
+    static func demoPasswordActions(login: Bool) -> [TabAction] {
+        login
+            ? [TabAction(id: "show", title: tr("Show on iPhone"), icon: "faceid"),
+               TabAction(id: "delete", title: tr("Delete login"), style: .destructive, confirm: tr("Delete this login?"),
+                         icon: "trash")]
+            : [TabAction(id: "reset", title: tr("Forget login choices"), icon: "reset"),
+               TabAction(id: "delete", title: tr("Disconnect"), style: .destructive,
+                         confirm: tr("Disconnect this computer?"), icon: "disconnect")]
+    }
+
+    static func demoPasswordSections() -> [TabSection] {
+        let logins = demoLogins.map { login in
+            TabRow(id: login.id, title: login.site, subtitle: login.address,
+                   actions: demoPasswordActions(login: true), page: true,
+                   lead: .monogram(String(login.site.prefix(1)), key: login.site))
+        }
+        func activity(_ id: String, _ status: String, _ tone: TabTone, _ site: String, _ when: String, _ what: String)
+            -> TabRow {
+            TabRow(id: id, title: site, subtitle: tr(what), detail: tr(when), lead: .symbol(status, tone: tone))
+        }
+        return [
+            TabSection(id: "connections", title: tr("Connections"), rows: [
+                TabRow(id: "c1", title: demoComputer, badge: TabBadge(text: tr("online"), tone: .success),
+                       actions: demoPasswordActions(login: false), page: true, lead: .symbol("laptop")),
+                TabRow(id: "pair", title: tr("Connect a computer"),
+                       actions: [TabAction(id: "pair", title: tr("Connect a computer"), icon: "link")],
+                       lead: .symbol("link", tone: .accent), tap: "pair"),
+            ]),
+            TabSection(id: "logins", title: tr("Logins"), rows: logins, preview: 4),
+            TabSection(id: "activity", title: tr("Activity"), footer: tr("In the last 24 hours."), rows: [
+                activity("a1", "done", .success, "greenmarket.example", "16 min ago", "signed in · Claude"),
+                activity("a2", "skipped", .neutral, "greenmarket.example", "20 min ago", "timed out · Claude"),
+                activity("a3", "done", .success, "library.example", "33 min ago", "signed in · ChatGPT"),
+                activity("a4", "failed", .danger, "bank.example", "2 h ago", "refused · Claude"),
+                activity("a5", "done", .success, "cinema.example", "5 h ago", "signed in · Claude"),
+            ], preview: 3),
+        ]
+    }
+
+    /// The page of a row of the demo's tabs that has one (the passwords module's computer and logins).
+    static func demoTabPage(_ module: String, section: String, row: String, now: Date) -> TabPage? {
+        guard module == "passwords" else { return nil }
+        if section == "connections", row == "c1" {
+            return TabPage(title: demoComputer, badge: TabBadge(text: tr("online"), tone: .success), blocks: [
+                TabBlock(type: "facts", facts: [
+                    TabFact(label: tr("Connected"), value: demoDateFormatter("d MMM").string(from: now.addingTimeInterval(-4 * 86400))),
+                    TabFact(label: tr("Works through"), value: tr("Browser extension")),
+                    TabFact(label: tr("Last sign-in"), value: "\(tr("16 min ago")) · greenmarket.example"),
+                ]),
+            ], actions: demoPasswordActions(login: false), lead: .symbol("laptop"))
+        }
+        guard section == "logins", let login = demoLogins.first(where: { $0.id == row }) else { return nil }
+        let first = login.id == "l1"
+        return TabPage(title: login.site, subtitle: login.address, blocks: [
+            TabBlock(type: "facts", facts: [
+                TabFact(label: tr("Last sign-in"), value: first ? "\(tr("16 min ago")) · Claude" : tr("Not used yet")),
+                TabFact(label: tr("Assistants use it next"), value: tr(first ? "Yes" : "No")),
+            ]),
+        ], actions: demoPasswordActions(login: true), lead: .monogram(String(login.site.prefix(1)), key: login.site))
+    }
 
     static let demoTabEmpty = TabEmpty(title: tr("All caught up"), text: tr("Nothing new right now."))
 }
@@ -535,7 +627,8 @@ extension FakeCatalog {
                      deleted: FakeData.tr("Deleted"), unavailable: FakeData.tr("This action is not in the demo."),
                      done: FakeData.tr("Done")),
         pinnedByDefault: FakeData.demoPinned,
-        generic: { FakeData.demoGenericManifest($0) }, tabSections: { id, now in FakeData.demoTabSections(id, now: now) })
+        generic: { FakeData.demoGenericManifest($0) }, tabSections: { id, now in FakeData.demoTabSections(id, now: now) },
+        tabPage: { id, section, row, now in FakeData.demoTabPage(id, section: section, row: row, now: now) })
 }
 
 // MARK: The seed
@@ -647,6 +740,9 @@ extension FakeData {
                 .init(id: "shopping", repo: "github.com/example/shopping-list-module", path: "",
                       commit: commitOf("shopping-1.0.0"), tag: "v1.0.0", state: .running, deployedAt: ago(3 * D),
                       visibility: Visibility(all: false, accounts: [fam]), manifest: demoShopping),
+                .init(id: "passwords", repo: "github.com/example/passwords-module", path: "",
+                      commit: commitOf("passwords-1.0.0"), tag: "v1.0.0", state: .running, deployedAt: ago(1 * D),
+                      visibility: Visibility(all: false, accounts: [fam]), manifest: demoPasswords),
             ],
             switches: [
                 .init(account: fam, module: "reminders", enabled: true, set: [:], healthy: true),
@@ -662,6 +758,7 @@ extension FakeData {
                 .init(account: fam, module: "pets", enabled: true, set: [:], healthy: true),
                 .init(account: fam, module: "weather", enabled: true, set: [:], healthy: true),
                 .init(account: fam, module: "shopping", enabled: true, set: [:], healthy: true),
+                .init(account: fam, module: "passwords", enabled: true, set: [:], healthy: true),
                 .init(account: hill, module: "reminders", enabled: true, set: [:], healthy: true),
                 .init(account: hill, module: "school", enabled: true, set: ["login": true, "password": true], healthy: true),
             ],
@@ -724,6 +821,7 @@ extension FakeData {
                 "github.com/example/kindergarten-module@main,stable",
                 "github.com/example/car-module@main",
                 "github.com/example/shopping-list-module@main",
+                "github.com/example/passwords-module@main",
             ],
             alerts: [],
             telegram: ("", ""),

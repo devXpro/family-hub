@@ -2,9 +2,10 @@ import HubKit
 import SwiftUI
 import UIKit
 
-// People on a row, on a page and in a form (the tab redesign's SPEC §1): a circle in the person's colour with the white
-// initial, then the name. The colour follows only the person's id (`PeoplePalette`), so everyone has one colour
-// everywhere, in the app and in the web.
+// People on a row, on a page and in a form (the tab redesign's SPEC §1, the polish's §1.6): a circle in the person's
+// colour with the white initial, then the name. The colour is the one the hub gives each person by the family's order
+// (`TabPerson.color`), else it follows the person's id (`PeoplePalette`), so everyone has one colour everywhere, in the
+// app and in the web. In dark mode the circle is the palette's muted `darkSolid`.
 
 extension PeoplePalette.Entry {
     /// The entry's colour: its light hex in the light appearance, its dark hex in the dark one.
@@ -22,17 +23,21 @@ struct PersonDisplay: Identifiable, Equatable {
     let id: String
     let name: String
     let initial: String
+    /// The palette index of the person's colour.
+    let colorIndex: Int
 
     init(_ person: TabPerson) {
         id = person.id
         name = person.name
         initial = person.displayInitial
+        colorIndex = person.colorIndex
     }
 
     init(_ option: FormOption) {
         id = option.id
         name = option.label
         initial = option.displayInitial
+        colorIndex = PeoplePalette.index(for: option.id)
     }
 }
 
@@ -51,7 +56,7 @@ struct PersonCircle: View {
             .font(.system(size: side * 0.55, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: side, height: side)
-            .background(PeoplePalette.entry(for: person.id).color.opacity(dimmed ? 0.45 : 1), in: .circle)
+            .background(PeoplePalette.entries[person.colorIndex].solidColor.opacity(dimmed ? 0.45 : 1), in: .circle)
             .overlay { if let ring { Circle().stroke(ring, lineWidth: 2) } }
             .accessibilityHidden(true)
     }
@@ -74,6 +79,7 @@ struct PeopleChips: View {
                         PersonCircle(person: PersonDisplay(person))
                         Text(verbatim: person.name)
                             .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color(.label))
                             .lineLimit(1)
                     }
                     .padding(.vertical, 2)
@@ -91,6 +97,7 @@ struct PeopleChips: View {
                 }
                 Text(verbatim: "\(people.count) \(String(localized: L.Tabs.peopleWord))")
                     .font(.footnote.weight(.medium))
+                    .foregroundStyle(Color(.label))
                     .lineLimit(1)
             }
             .padding(.vertical, 2)
