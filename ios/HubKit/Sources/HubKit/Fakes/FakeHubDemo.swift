@@ -558,11 +558,17 @@ extension FakeData {
     /// The computer the demo family's assistants sign in through.
     static let demoComputer = "alice-macbook"
 
-    static func demoPasswordActions(login: Bool) -> [TabAction] {
+    /// A login's "Edit": the vault's `edit` form, at the top right of its page and in its row's menus.
+    static let demoLoginEdit = TabAction(id: "edit", title: tr("Edit"), form: editLoginForm, icon: "pencil")
+
+    /// A login's or the computer's actions; a login row also carries "Edit" (`withEdit`), which its page draws at the
+    /// top right instead.
+    static func demoPasswordActions(login: Bool, withEdit: Bool = false) -> [TabAction] {
         login
-            ? [TabAction(id: "show", title: tr("Show on iPhone"), icon: "faceid"),
-               TabAction(id: "delete", title: tr("Delete login"), style: .destructive, confirm: tr("Delete this login?"),
-                         icon: "trash")]
+            ? [TabAction(id: "show", title: tr("Show on iPhone"), icon: "faceid")]
+                + (withEdit ? [demoLoginEdit] : [])
+                + [TabAction(id: "delete", title: tr("Delete login"), style: .destructive,
+                             confirm: tr("Delete this login?"), icon: "trash")]
             : [TabAction(id: "reset", title: tr("Forget login choices"),
                          confirm: tr("Forget the login choices of %@? It asks you to pick each login again.", demoComputer),
                          icon: "reset"),
@@ -573,7 +579,7 @@ extension FakeData {
     static func demoPasswordSections() -> [TabSection] {
         let logins = demoLogins.map { login in
             TabRow(id: login.id, title: login.site, subtitle: login.address,
-                   actions: demoPasswordActions(login: true), page: true,
+                   actions: demoPasswordActions(login: true, withEdit: true), page: true,
                    lead: .monogram(String(login.site.prefix(1)), key: login.site))
         }
         func activity(_ id: String, _ status: String, _ tone: TabTone, _ site: String, _ when: String, _ what: String)
@@ -585,7 +591,7 @@ extension FakeData {
                 TabRow(id: "c1", title: demoComputer, badge: TabBadge(text: tr("online"), tone: .success),
                        actions: demoPasswordActions(login: false), page: true, lead: .symbol("laptop")),
                 TabRow(id: "pair", title: tr("Connect a computer"),
-                       actions: [TabAction(id: "pair", title: tr("Connect a computer"), icon: "link")],
+                       actions: [TabAction(id: "pair", title: tr("Connect a computer"), form: pairForm, icon: "link")],
                        lead: .symbol("link", tone: .accent), tap: "pair"),
             ]),
             TabSection(id: "logins", title: tr("Logins"), rows: logins, preview: 4),
@@ -618,8 +624,59 @@ extension FakeData {
                 TabFact(label: tr("Last sign-in"), value: first ? "\(tr("16 min ago")) · Claude" : tr("Not used yet")),
                 TabFact(label: tr("Assistants use it next"), value: tr(first ? "Yes" : "No")),
             ]),
-        ], actions: demoPasswordActions(login: true), lead: .monogram(String(login.site.prefix(1)), key: login.site))
+        ], actions: demoPasswordActions(login: true), edit: demoLoginEdit,
+           lead: .monogram(String(login.site.prefix(1)), key: login.site))
     }
+
+    /// The passwords module's forms, with a vault's words (its manifest's `add`, `edit` and `pair`): the login and the
+    /// password sealed to the person's iPhone, the code from the computer scanned or typed.
+    static let demoPasswordForms: [String: ModuleForm] = {
+        func text(_ english: String) -> LocalizedText { LocalizedText(["en": tr(english)]) }
+        func site(required: Bool) -> FormField {
+            FormField(key: "site", label: text("Website"), type: .text, required: required, autocomplete: "url",
+                      help: text("Several addresses, separated by spaces."))
+        }
+        func login(required: Bool) -> FormField {
+            FormField(key: "login", label: text("Username"), type: .sealed, required: required, autocomplete: "username",
+                      seal: FieldRule.deviceSeal)
+        }
+        func password(required: Bool, help: LocalizedText? = nil) -> FormField {
+            FormField(key: "password", label: text("Password"), type: .sealed, required: required,
+                      autocomplete: "current-password", seal: FieldRule.deviceSeal, help: help)
+        }
+        let alias = FormField(key: "alias", label: text("Short name"), type: .text,
+                              help: text("What assistants call this login. Empty: the site's name."))
+        let hint = FormField(key: "hint", label: text("Hint"), type: .text,
+                             help: text("Only you see it when approving, e.g. “work”."))
+        return [
+            deviceForm: ModuleForm(id: deviceForm, title: text("Add a login"), submit: text("Add"),
+                                   fields: [site(required: true), login(required: true), password(required: true),
+                                            alias, hint]),
+            editLoginForm: ModuleForm(
+                id: editLoginForm, title: text("Change login"),
+                fields: [site(required: false), login(required: false),
+                         password(required: false,
+                                  help: text("Leave the username and password empty to keep them; to replace them, fill in both.")),
+                         alias, hint]),
+            pairForm: ModuleForm(
+                id: pairForm, title: text("Connect a computer"),
+                description: text("On the computer, open Passwords in Paseo and press Connect: a QR code appears."),
+                submit: text("Connect"),
+                fields: [FormField(key: "code", label: text("Code from the computer"), type: .text, required: true,
+                                   scan: FormFieldScan.qr, pins: FormFieldPins.receiver)]),
+        ]
+    }()
+
+    /// The demo's own document actions: the diary's with icons (the header draws them as glass circles), and the
+    /// passwords module's "Add a login", as a vault has it.
+    static let demoDocActions: [String: [TabAction]] = [
+        "school": [TabAction(id: "add_note", title: tr("Add a note"), form: noteForm, icon: "plus"),
+                   TabAction(id: "portal_login", title: tr("Portal login"), form: loginForm, icon: "key")],
+        "passwords": [TabAction(id: "add", title: tr("Add a login"), form: deviceForm, icon: "plus")],
+    ]
+
+    /// The demo's forms: the mock's, and the passwords module's.
+    static let demoForms: [String: [String: ModuleForm]] = forms.merging(["passwords": demoPasswordForms]) { a, _ in a }
 
     static let demoTabEmpty = TabEmpty(title: tr("All caught up"), text: tr("Nothing new right now."))
 }
@@ -628,7 +685,7 @@ extension FakeCatalog {
     /// The demo family's modules, in English (`FakeData.tr`).
     static let demo = FakeCatalog(
         known: FakeData.demoKnown, releases: FakeData.demoReleases, tabs: FakeData.demoTabs, notify: FakeData.demoNotify,
-        docActions: FakeData.docActions, forms: FakeData.forms, tabEmpty: FakeData.demoTabEmpty,
+        docActions: FakeData.demoDocActions, forms: FakeData.demoForms, tabEmpty: FakeData.demoTabEmpty,
         words: Words(gone: FakeData.tr("This is gone: reload the tab."), marked: FakeData.tr("Marked as read"),
                      deleted: FakeData.tr("Deleted"), unavailable: FakeData.tr("This action is not in the demo."),
                      done: FakeData.tr("Done")),

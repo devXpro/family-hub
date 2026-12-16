@@ -227,9 +227,14 @@ enum DebugLaunch {
         }
     }
 
-    /// `-demo`: enters the demo and selects the tab `-demoTab` names, once the demo's tabs are known.
+    /// `-demo`: enters the demo and selects the tab `-demoTab` names, once the demo's tabs are known. With a
+    /// confirmation switch (`-fakeConfirmKeys YES`, `-fakePrefill`, `-fakePairing YES`) the demo's hub takes device keys:
+    /// this iPhone's are made and registered (`demoConfirms`), so the passwords module's forms and pairing run.
     @MainActor static func stageDemo(_ model: AppModel) async {
-        await model.enterDemo()
+        let demoHub = await model.enterDemo(confirms: hubConfirms)
+        if hubConfirms, let demoHub, let demo = model.demo {
+            Task { await demoConfirms(demoHub, demo) }
+        }
         guard let demo = model.demo, let name = arg("demoTab") else { return }
         for _ in 0..<200 where demo.active?.moduleTabs == nil { try? await Task.sleep(for: .milliseconds(50)) }
         if let pin = arg("demoPin"), let hub = demo.active {
@@ -329,12 +334,26 @@ enum DebugLaunch {
         }
     }
 
-    /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
-    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does
-    /// that too, then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner
-    /// instead; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name
-    /// is trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed).
-    @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
+    /// The demo with a confirmation switch: this iPhone's keys made and registered with the demo's hub; with
+    /// `-fakePrefill`, the passwords module's first login (`l1`) is one this iPhone saved (its bundle sealed by these
+    /// keys), and its "Edit" form offers it as the switch says.
+    @MainActor private static func demoConfirms(_ hub: FakeHub, _ model: AppModel) async {
+        if let offer = arg("fakePrefill").flatMap(FakeHub.PrefillOffer.init(rawValue:)) { await hub.offerPrefill(offer) }
+        let text = ["site": "shop.greenmarket.example", "alias": "greenmarket.example"]
+        _ = await enableConfirms(hub, model, module: "passwords", text: text, keep: { bundle in
+            await hub.keepSavedLogin(moduleID: "passwords", row: "l1", site: "https://shop.greenmarket.example",
+                                     text: text, bundle: bundle)
+        })
+    }
+
+    /// Makes this iPhone's confirmation keys and registers them with `hub`, once its account is ready. With
+    /// `-fakePrefill`, a login this iPhone saved earlier (`text` bound in, sealed and signed by these keys for
+    /// `module`'s `add` form) goes to `keep`, and the masking record says the login was drawn in clear and the
+    /// password masked. Then `ModuleTabDebug.confirmsStaged` lets the staged screens go on.
+    @MainActor private static func enableConfirms(_ hub: FakeHub, _ model: AppModel, module: String,
+                                                  text: [String: String],
+                                                  keep: (String) async -> Void) async -> ActiveHub? {
+        defer { ModuleTabDebug.confirmsStaged = true }
         var active: ActiveHub?
         for _ in 0..<200 {
             if let a = model.active, a.state == .ready, a.me != nil, model.push.confirms.entry(for: a) != nil {
@@ -344,29 +363,40 @@ enum DebugLaunch {
             try? await Task.sleep(for: .milliseconds(50))
         }
         await model.push.registrar.idle()
-        guard let active, let target = model.push.target(active) else { return }
+        guard let active, let target = model.push.target(active) else { return nil }
         try? await model.push.confirms.enable(active, registrar: model.push.registrar, target: target)
         // The fake module's logins stand for ones the person saved on this iPhone: sealed and signed by its keys.
         if let entry = model.push.confirms.entry(for: active) {
             await hub.usePhone(model.push.parts.keyring, entry: entry)
             if prefill, let me = active.me {
-                // A login this iPhone saved earlier: sealed and signed by its keys, kept by the fake module.
-                let text = ["site": "https://login.example.com", "alias": "example"]
                 if let bundle = try? model.push.parts.keyring.sealBundle(
                     values: ["login": "alice@example.com", "password": "correct horse battery staple"], bound: text,
-                    entry: entry, hub: hub.origin.string, module: "school", account: me.account.id,
+                    entry: entry, hub: hub.origin.string, module: module, account: me.account.id,
                     person: me.person.id, form: "add") {
-                    await hub.seedSavedLogin(site: "https://login.example.com", text: text, bundle: bundle)
+                    await keep(bundle)
                     // As the add form's read on this iPhone left them: the login drawn in clear, the password masked
                     // (`-fakePrefillMasks none`: no record, so both are masked).
                     let masks = arg("fakePrefillMasks") == "none" ? InMemoryFormSealPinStore() : model.push.parts.formMasks
-                    try? masks.add(origin: hub.origin, module: "school", form: ModuleFormModel.seenForm,
+                    try? masks.add(origin: hub.origin, module: module, form: ModuleFormModel.seenForm,
                                    fields: ["login", "password"])
-                    try? masks.add(origin: hub.origin, module: "school", form: ModuleFormModel.maskedForm,
+                    try? masks.add(origin: hub.origin, module: module, form: ModuleFormModel.maskedForm,
                                    fields: ["password"])
                 }
             }
         }
+        return active
+    }
+
+    /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
+    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does
+    /// that too, then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner
+    /// instead; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name
+    /// is trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed).
+    @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
+        let text = ["site": "https://login.example.com", "alias": "example"]
+        guard let active = await enableConfirms(hub, model, module: "school", text: text, keep: { bundle in
+            await hub.seedSavedLogin(site: "https://login.example.com", text: text, bundle: bundle)
+        }) else { return }
         guard let name = arg("fakeConfirm") else { return }
         if name.hasPrefix("pair") {
             // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.

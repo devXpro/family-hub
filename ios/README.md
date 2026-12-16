@@ -362,9 +362,11 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
     a class parents' group, Sam and Dana), Kindergarten (today's menu, a note from the teacher, an absence), Car
     (insurance renews in 12 days, the next service, the parking; alerts and calls), Pets (Max the dog and Luna the cat: a
     vet visit, a vaccination due, feeding times), Weather (today and four days), Shopping list (five items with a
-    "Done" action) and Passwords (a vault-like tab on the polished rows: a computer with its page, a «Connect a
-    computer» call to action, eight logins with monograms folded to four and «Show all», and the sign-in activity
-    with status symbols).
+    "Done" action) and Passwords (a vault's tab, words and forms: «Add a login» in the header, a computer with its page,
+    a «Connect a computer» call to action that opens the pairing form, eight logins with monograms folded to four and
+    «Show all», each with «Edit» at the top right of its page, and the sign-in activity with status symbols). The
+    diary's header buttons have icons. A reminder only for the viewer carries no people pills, as the real module
+    sends it.
 
   Only Reminders and the diary are pinned to the tab bar; the other tabs open from Services. The allowlist also holds
   Recipes and School Portal (known, not deployed: «Add a module» can install them), and School Diary has an update to
@@ -380,7 +382,8 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
   Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
   capsule). Signing out, removing the hub and deleting the family leave the demo. A link handed to the app while the demo
-  runs is dropped. Confirmations (device keys) are not offered: the demo hub does not say `confirm`.
+  runs is dropped. Confirmations (device keys) are not offered: the demo hub does not say `confirm`, so the passwords
+  module's forms (sealed to the iPhone) and its pairing answer «This action is not in the demo.».
 - **The badge.** «Demo» in the top bar (leading) of the first screen of every tab (`DemoBadgeItem`, in the module tabs,
   Services, Family and Admin roots). It opens a menu: "Sample data. Nothing leaves this iPhone." and «Leave the demo»,
   which drops the demo and shows the welcome again.
@@ -392,15 +395,26 @@ sample family, in Release too, so anyone who finds the app without a hub, and Ap
   hides the badge (store screenshots). To open a deeper screen, add the existing arguments, which work in the demo:
   `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its «Connect to an
   assistant» section open), `-servicesScreen <module>`,
-  `-fakeTabPage reminders:today:t1`, `-fakeTabPageEdit YES`, `-fakeTabForm <module>:<action>`, `-appearance light|dark`,
-  `-AppleLanguages "(ru)"`. For example:
+  `-fakeTabPage reminders:today:t1`, `-fakeTabPageEdit YES`, `-fakeTabForm <module>:<action>`,
+  `-fakeTabConfirm <module>:<section>:<row>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`. With
+  `-fakeConfirmKeys YES`, `-fakePrefill <offer>` or `-fakePairing YES` the demo's hub says `confirm` and this iPhone's
+  keys are made (software keys behind a Face ID that says yes), so the passwords module's forms and pairing run for
+  screenshots; `-fakePrefill real` also makes its first login one this iPhone saved, so its «Edit» opens filled. For
+  example:
 
 ```sh
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab reminders -fakeTabPage reminders:today:t1 -appearance dark
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesOpen school -demoBadge hidden
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab bank -demoBadge hidden          # an unpinned tab
 xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesConnect pets   # Connect section open
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab passwords -demoPin passwords -demoBadge hidden \
+  -fakePrefill real -fakeTabConfirm passwords:logins:l1:edit -AppleLanguages "(ru)"       # the edit sheet, prefilled
 ```
+
+- **Screenshots.** `FinalShotsUITests` takes the polished tabs, pages and forms of the demo, in Russian, when the runner
+  has `TEST_RUNNER_FH_SHOTS_DIR=<folder>` (with `TEST_RUNNER_FH_SHOTS_APPEARANCE=dark|light` and
+  `TEST_RUNNER_FH_SHOTS_SIZE=default|ax3`); it is skipped otherwise. An XCTest screenshot leaves a secure field blank, so
+  the prefilled edit sheet is taken with `xcrun simctl io <udid> screenshot` after the launch above.
 
 - **Release.** A Release build has none of the DEBUG arguments (`-fakeHub`, `-demo`, `-demoBadge` are not in its binary).
   `ReleaseDemoUITests` drives a Release app on a simulator: build with `xcodebuild build -configuration Release -destination

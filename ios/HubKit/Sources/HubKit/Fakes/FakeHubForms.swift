@@ -55,6 +55,13 @@ extension FakeHub {
         _ = saveLogin(v, "school", site: site, login: "", bundle: bundle, text: text)
     }
 
+    /// A login the viewer saved earlier on this iPhone, kept for row `row` of module `moduleID`'s tab, which already
+    /// shows it (the demo's passwords module): its "Edit" form offers the bundle.
+    public func keepSavedLogin(moduleID: String, row: String, site: String, text: [String: String], bundle: String) {
+        guard let v = db.viewer else { return }
+        db.push.logins["\(v) \(row)"] = MSavedLogin(site: site, login: "", bundle: bundle, text: text)
+    }
+
     /// How the "Edit" form of a saved login offers its bundle from now on.
     public func offerPrefill(_ offer: PrefillOffer) {
         db.push.prefillOffer = offer
@@ -144,6 +151,12 @@ extension FakeHub {
         let v = try viewer()
         var form = try declaredForm(v, moduleID, formID, opener: opener)
         if formID == FakeData.taskForm { return try taskForm(form, opener: opener, language: language) }
+        // The public demo takes no device keys: a form sealed to the person's iPhone, or one that pairs a computer
+        // to it, is not in it.
+        if db.scenario.usesDemoData, !conditions.confirm,
+           form.sealsToDevice || form.fields.contains(where: { $0.pins != nil }) {
+            throw refused(catalog.words.unavailable)
+        }
         let sections = tabSections(v, moduleID)
         // The module's state: the key while the form has a field sealed to it, the prefill of the row being edited.
         if form.fields.contains(where: { $0.type == .sealed && !$0.sealsToDevice }) {
@@ -164,8 +177,17 @@ extension FakeHub {
             }
         }
         if formID == FakeData.editLoginForm {
-            guard let saved = db.push.logins["\(v.id) \(opener.row)"] else { throw refused(tr("This is no longer there: reload the tab.")) }
-            return editLoginForm(form, saved: saved, person: v)
+            if let saved = db.push.logins["\(v.id) \(opener.row)"] { return editLoginForm(form, saved: saved, person: v) }
+            // A demo login this iPhone never saved: its text prefilled, no bundle (the sealed fields stay empty).
+            guard db.scenario.usesDemoData, let login = FakeData.demoLogins.first(where: { $0.id == opener.row })
+            else { throw refused(tr("This is no longer there: reload the tab.")) }
+            form.fields = form.fields.map { f in
+                var f = f
+                if f.key == "site" { f.value = login.address ?? login.site }
+                if f.key == "alias" { f.value = login.site }
+                return f
+            }
+            return form
         }
         if formID == FakeData.loginForm {
             form.notice = tr("Only the diary service can read the password.")
@@ -208,8 +230,10 @@ extension FakeHub {
         let values = request.values
         switch formID {
         case FakeData.deviceForm:
-            let site = values["site"] ?? ""
-            guard site.hasPrefix("https://") else { throw refused("That is not a web address.", field: "site") }
+            var site = values["site"] ?? ""
+            // The demo's passwords module takes a bare host, as a vault does.
+            if db.scenario.usesDemoData, !site.isEmpty, !site.contains("://") { site = "https://" + site }
+            guard site.hasPrefix("https://") else { throw refused(tr("That is not a web address."), field: "site") }
             guard let bundle = request.bundle, !bundle.isEmpty else {
                 throw refused("Enter the password.", field: "password")
             }
@@ -218,9 +242,11 @@ extension FakeHub {
         case FakeData.editLoginForm:
             // Keep-when-empty: without a bundle the stored one stays; with one, it replaces it whole.
             let key = "\(v.id) \(request.row)"
-            guard var saved = db.push.logins[key] else { throw refused("This is no longer there: reload the tab.") }
+            guard var saved = db.push.logins[key] else { throw refused(tr("This is no longer there: reload the tab.")) }
             let site = values["site"] ?? ""
-            guard site.hasPrefix("https://") else { throw refused("That is not a web address.", field: "site") }
+            guard site.hasPrefix("https://") || db.scenario.usesDemoData && !site.isEmpty else {
+                throw refused(tr("That is not a web address."), field: "site")
+            }
             if values["alias"] == "taken" { throw refused("This name is taken.", field: "alias") }
             saved.site = site
             saved.text = textValues(form, values)
@@ -232,10 +258,12 @@ extension FakeHub {
             var sections = tabSections(v, moduleID)
             if let si = sections.firstIndex(where: { $0.id == "logins" }),
                let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }) {
-                sections[si].rows[ri].title = URL(string: site)?.host() ?? site
+                let alias = values["alias"] ?? ""
+                sections[si].rows[ri].title = db.scenario.usesDemoData && !alias.isEmpty ? alias
+                    : URL(string: site)?.host() ?? site
                 db.push.tabs["\(v.id) \(moduleID)"] = sections
             }
-            return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
+            return TabActionResult(document: tabDocument(v, moduleID), toast: tr("Login saved"))
         case FakeData.taskForm:
             return try saveTask(v, moduleID, values, opener: request.opener)
         case FakeData.noteForm:
@@ -345,12 +373,20 @@ extension FakeHub {
         let si = sections.firstIndex { $0.id == "logins" } ?? sections.count - 1
         let row = "k\(sections[si].rows.count + 1)"
         let host = URL(string: site)?.host() ?? site
-        sections[si].rows.append(TabRow(id: row, title: host, subtitle: login.isEmpty ? nil : login, emoji: "🔑",
-                                        actions: [TabAction(id: "log_in", title: "Log in"),
-                                                  TabAction(id: "edit", title: "Edit", form: FakeData.editLoginForm)]))
+        if db.scenario.usesDemoData {
+            // The demo's passwords module: a vault's row, its monogram from the short name (else the host).
+            let title = text["alias"] ?? host
+            sections[si].rows.insert(TabRow(id: row, title: title, subtitle: host,
+                                            actions: FakeData.demoPasswordActions(login: true, withEdit: true),
+                                            lead: .monogram(String(title.prefix(1)), key: host)), at: 0)
+        } else {
+            sections[si].rows.append(TabRow(id: row, title: host, subtitle: login.isEmpty ? nil : login, emoji: "🔑",
+                                            actions: [TabAction(id: "log_in", title: "Log in"),
+                                                      TabAction(id: "edit", title: "Edit", form: FakeData.editLoginForm)]))
+        }
         db.push.tabs["\(v.id) \(moduleID)"] = sections
         db.push.logins["\(v.id) \(row)"] = MSavedLogin(site: site, login: login, bundle: bundle, text: text)
-        return TabActionResult(document: tabDocument(v, moduleID), toast: "Login saved")
+        return TabActionResult(document: tabDocument(v, moduleID), toast: tr("Login saved"))
     }
 
     /// The non-empty values of `form`'s text fields: what a bundle binds and the module keeps as sent.

@@ -73,7 +73,9 @@ final class TabPolishUITests: XCTestCase {
         XCTAssertFalse(element(app, "rowActions.connections.pair").exists, "a row whose only action is its tap has no «⋯»")
         pair.tap()
         XCTAssertTrue(app.staticTexts["This action is not in the demo."].waitForExistence(timeout: 5),
-                      "the tap ran the row's action, whose answer is the demo's toast")
+                      "the tap opened the row's pairing form, which the demo (no device keys) answers in words")
+        app.buttons["form.close"].tap()
+        XCTAssertTrue(app.buttons["form.close"].waitForNonExistence(timeout: 5), "the sheet closes")
 
         element(app, "row.connections.c1").tap()
         let title = app.staticTexts.matching(identifier: "page.title").firstMatch
@@ -91,6 +93,7 @@ final class TabPolishUITests: XCTestCase {
         let app = passwords(["-fakeTabPage", "passwords:logins:l1"])
         XCTAssertTrue(app.staticTexts.matching(identifier: "page.title").firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["pageAction.show"].exists && app.buttons["pageAction.delete"].exists)
+        XCTAssertTrue(app.buttons["page.edit"].exists, "«Edit» at the top right, as a vault's login page has it")
         shoot(app, "polish-login-page")
     }
 

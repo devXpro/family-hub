@@ -15,6 +15,19 @@ import Foundation
 ///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
 enum ModuleTabDebug {
     #if DEBUG
+    /// Set once the launch's confirmation keys are made (and a `-fakePrefill` login kept): a form sealed to the device
+    /// is read only after that, so its first read finds the keys and the bundle.
+    @MainActor static var confirmsStaged = false
+
+    /// Waits up to 10 s for `confirmsStaged` when the launch makes confirmation keys.
+    @MainActor
+    private static func waitForConfirms() async {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: "fakeConfirmKeys") == "YES" || defaults.string(forKey: "fakePrefill") != nil
+            || defaults.string(forKey: "fakePairing") != nil else { return }
+        for _ in 0..<200 where !confirmsStaged { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     @MainActor
     static func stage(_ model: ModuleTabModel) async {
         await openForm(model)
@@ -32,6 +45,7 @@ enum ModuleTabDebug {
         guard let row = model.screen?.row(section: parts[1], row: parts[2]),
               let action = row.actions.first(where: { $0.id == parts[3] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        await waitForConfirms()
         model.choose(action, on: row)
     }
 
@@ -94,6 +108,7 @@ enum ModuleTabDebug {
         try? await Task.sleep(for: .milliseconds(300))
         // A form sealed to the device needs this iPhone's keys, which `-fakeConfirmKeys` makes once the tabs show.
         if UserDefaults.standard.string(forKey: "fakeConfirmKeys") == "YES" { try? await Task.sleep(for: .seconds(2)) }
+        await waitForConfirms()
         model.chooseDocument(action)
     }
     #endif

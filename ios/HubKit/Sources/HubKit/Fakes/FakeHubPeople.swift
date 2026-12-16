@@ -86,7 +86,9 @@ extension FakeHub {
 
     func taskRows(_ section: String) -> [TabRow] {
         (db.push.tasks ?? []).filter { $0.later == (section == "later") }.map { task in
-            let people = taskPersons(task)
+            // A reminder only for the viewer carries no people, as a real module sends it; a shared one names everyone.
+            let everyone = taskPersons(task)
+            let people = everyone.count == 1 && everyone[0].me ? [] : everyone
             var actions = [TabAction(id: "done", title: tr("Done"))]
             if task.page { actions.append(TabAction(id: "delete", title: tr("Delete"), style: .destructive,
                                                     confirm: tr("Delete this task?"))) }
