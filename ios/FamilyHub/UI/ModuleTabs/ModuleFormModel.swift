@@ -90,6 +90,9 @@ final class ModuleFormModel: Identifiable {
     private(set) var answer: TabActionResult?
     /// The wait ended with no confirmation: the sheet closes with the toast.
     private(set) var waitedOut = false
+    /// The fields sealed to the device that `fillDeviceSealed` filled (the sealed prefill, wave 2): only these come
+    /// back after a refusal; anything the person typed into such a field is gone once sent.
+    private(set) var prefilledSealed: Set<String> = []
     /// The open confirmations of this module before the form was sent: the wait looks for a new one.
     private var priorPending: Set<String> = []
     /// How a scan-layout form is being filled.
@@ -339,9 +342,10 @@ final class ModuleFormModel: Identifiable {
         problem = nil
         saving = true
         defer { saving = false }
-        if let confirms, form.pinsField != nil {
-            // What already waits for this module, so that the wait after a pairing only takes a new confirmation.
-            await confirms.refreshPending(hub)
+        if let confirms {
+            // What already waits for this module, so that a wait after the answer only takes a new confirmation (read
+            // afresh for a pairing form, which always may wait).
+            if form.pinsField != nil { await confirms.refreshPending(hub) }
             priorPending = Set(confirms.pending.filter { $0.module == moduleID }.map(\.id))
         }
         // An address typed without a scheme gets `https://` before anything is sealed or bound, so what this iPhone
@@ -397,6 +401,7 @@ final class ModuleFormModel: Identifiable {
             } catch let refused as HubError where refused.code == .deviceRequired || refused.status == 400 {
                 // The hub's own sentence: what it would not take (e.g. a key of an iPhone it no longer lists). The
                 // form is read again, as the keys the hub takes may have changed.
+                values = Self.restoringSealed(values, from: typed, keys: prefilledSealed)
                 problem = Problem(text: refused.message.isEmpty ? String(localized: L.Services.errorGeneric)
                                                                 : refused.message)
                 await load()
@@ -428,6 +433,7 @@ final class ModuleFormModel: Identifiable {
                     }
                 }
                 let field = refusal.refusalField.flatMap { name in fields.contains { $0.key == name } ? name : nil }
+                values = Self.restoringSealed(values, from: typed, keys: prefilledSealed)
                 problem = Problem(field: field, text: refusal.refusal ?? String(localized: L.Services.errorGeneric))
                 return .stays
             } catch let error as HubError where error.status == 403 || error.status == 404 {
@@ -437,6 +443,44 @@ final class ModuleFormModel: Identifiable {
                 return .stays
             }
         }
+    }
+}
+
+// MARK: - Fields sealed to the device
+
+extension ModuleFormModel {
+    /// The one seam that fills fields sealed to the device (SPEC §1.9, the sealed prefill, wave 2). Today nothing calls
+    /// it with values, and those fields start empty. Only fields of this form sealed to the device take a value; what
+    /// they get counts as the form's own prefill (an edit form's ✓ still waits for a change).
+    func fillDeviceSealed(_ filled: [String: String]) {
+        for field in fields where field.sealsToDevice {
+            guard let value = filled[field.key] else { continue }
+            values[field.key] = value
+            initialValues[field.key] = value
+            prefilledSealed.insert(field.key)
+        }
+    }
+
+    /// Every dismissal of the sheet: the values of fields sealed to the device leave memory.
+    func wipeDeviceSealed() {
+        values = Self.wipingSealed(values, fields: fields)
+        prefilledSealed = []
+    }
+
+    /// `values` with every field sealed to the device emptied.
+    static func wipingSealed(_ values: [String: String], fields: [FormField]) -> [String: String] {
+        var out = values
+        for field in fields where field.sealsToDevice && out[field.key] != nil { out[field.key] = "" }
+        return out
+    }
+
+    /// After a module's refusal: the prefilled fields sealed to the device (`keys`) get back what was sent, so the
+    /// person fixes the field the module named and sends again; any other sealed field stays empty.
+    static func restoringSealed(_ values: [String: String], from sent: [String: String], keys: Set<String>)
+        -> [String: String] {
+        var out = values
+        for key in keys { if let value = sent[key] { out[key] = value } }
+        return out
     }
 }
 
@@ -514,8 +558,8 @@ extension ModuleFormModel {
         switch Self.route(result, pairing: pairing, confirms: confirms != nil && hub.document?.confirm == true) {
         case .confirm(let id):
             if await openInPlace(id: id) { return true }
-            // Not one this iPhone can open (yet): a pairing still waits for it to arrive.
-            guard pairing else { return false }
+            // Not one this iPhone can open yet (a 404, say): the module did ask one, so the sheet waits for it to
+            // arrive, then closes with the toast.
             startWaiting()
             return true
         case .wait:
@@ -579,9 +623,10 @@ extension ModuleFormModel {
         confirms?.awaitNext(module: nil, on: hub.origin, take: nil)
     }
 
-    /// The sheet closes: the wait stops, an open confirmation is left undecided (the banner offers it again), and its
-    /// pushes show again.
+    /// The sheet closes (✕, a swipe down, the module's answer): the values of fields sealed to the device are wiped,
+    /// the wait stops, an open confirmation is left undecided (the banner offers it again), and its pushes show again.
     func closed() {
+        wipeDeviceSealed()
         stopWaiting()
         if let confirmation {
             confirmation.dismissed()
