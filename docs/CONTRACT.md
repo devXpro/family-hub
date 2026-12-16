@@ -667,6 +667,10 @@ The formats, the checks and Go helpers for every side are in package
 [`confirm`](../pkg/contract/confirm/confirm.go); [`docs/snippets/confirm-vector.json`](snippets/confirm-vector.json)
 has vectors that the package writes and checks (`TestVector`), for other languages and the iPhone app.
 
+A tab action or a form submission may also name the confirmation it just wrote, and the iPhone app then opens it
+right away instead of waiting for the push: the phone's rules for that, R1–R9 with the conditions under which Face ID
+starts by itself, are in [a confirmation in place](#a-confirmation-in-place).
+
 ### The item
 
 `kind: confirm` (`contract.NotifyConfirm`), with the rules of every item (`id`, `acc`, `person`, `created_at`) and:
@@ -876,14 +880,102 @@ a device (`contract.Validate` refuses it, `setup.seal`).
   hub and not a module, can make it re-seal or show values they chose (for example a login to an account of theirs).
 - **A bundle is bound** to the hub, the module, the account, the person, the form and the device key, by the HPKE info
   and by the signature: values of two submissions, two forms, two people or two modules cannot be mixed, and the phone
-  opens it only for a confirmation of that module, account and person, after Face ID. What it does not bind is which
-  record of that form a module stores it under: two authentic bundles of the same person and form can be swapped by
-  whoever stores them, so put what tells them apart into `expect`.
+  opens it only for that module, account and person, after Face ID: for a confirmation, or to prefill a form of that
+  module that the person opened ([sealed prefill](#sealed-prefill)). What it does not bind is which record of that
+  form a module stores it under, nor how fresh it is: two authentic bundles of the same person and form can be swapped
+  by whoever stores them, so put what tells them apart into `expect` (a confirmation) and into the bound text (a
+  prefill, which the phone compares in full).
 
 A bundle lives as long as the phone's key: a new phone, an erased one, the device removed on the hub, or Face ID
 enrolled again (the keys need the current set of enrolled faces) make it unopenable for good, and a confirmation that
 names it ends `no_devices`/`key_gone`; ask the person to fill the form again. A person with two iPhones has each bundle
 on the phone that sealed it.
+
+### Sealed prefill
+
+A module may offer, with the state of a form (`GET /hub/v1/forms/{form}`), the bundle it stores for the row being
+edited, so that the person's iPhone opens it after one Face ID and shows the form with its fields sealed to the device
+already filled: `contract.FormState.bundle`, `{"form": "<the form the bundle was sealed for>", "value": "<the bundle
+string, byte for byte>"}`. No plaintext leaves the phone, and no new key, format or label is involved.
+
+**What you promise by offering it.**
+- The opened form has a field with `seal: device` and **no** `pins` field.
+- The bundle is the one you store for the row the opener (`section`, `row`) names, and `form` is the form it was
+  sealed for (e.g. an `add` form's bundle offered in an `edit` form).
+- Your `values` for **every** `type: text` field of the opened form are **exactly** the text bound in that bundle (an
+  absent or `""` value means "not bound"). Other field types are prefilled as before and are not part of the check.
+- **Keep-when-empty:** a submission of that form without a `bundle` keeps the stored one. A submission with a bundle
+  replaces it whole: you cannot merge into a bundle you cannot open.
+- Offer none when two of your rows could carry bundles with the same bound text (the phone could not tell them apart),
+  and none for a row whose text was changed since its bundle was sealed (the phone would refuse it after a wasted Face
+  ID).
+
+**The hub** checks its shape only (`confirm.PrefillProblem`): the opened form takes a prefill, `form` is a form of your
+manifest with a field sealed to the device, `value` is a bundle string (`confirm.ValidBundle`) with room for the text
+your state prefills (`confirm.BundleHolds`). It passes it to the **app's session only**, next to `device`, as
+`"bundle": {…}`; a browser's session never gets it. A bundle that breaks a rule is dropped, and the hub logs the rule
+once per module and form, never the bundle. `hubctl module check` fails a module whose state offers such a bundle. The
+hub never stores, logs, audits or echoes a bundle.
+
+**The phone** (normative for any client; `confirm.Prefill` is the Go reference, and
+[`docs/snippets/prefill-vector.json`](snippets/prefill-vector.json) its vectors) takes every input of the binding
+from its own state: the hub of its session, the module whose form it called, the account and person of its session,
+its own keys. Only `bundle.form` and `bundle.value` come from the answer.
+
+- **Before Face ID** (no plaintext needed):
+  - **A1.** Only the first read of a form sheet the person opened by a tap; never a re-read (after a refusal, a
+    `key_expired`, a set-up step).
+  - **A2.** The form is drawable and not weakened, has a `seal: device` field and no `pins` field. Otherwise the bundle
+    is ignored and the form is drawn as before (`none`).
+  - **A3.** `bundle.form` is a form id and `bundle.value` parses as a bundle, its 64-byte signature included
+    (else `fail`).
+  - **A4.** The key id is this phone's agree key. Another of the person's iPhones (an id in `device.agree`) is
+    `other`; any other id is `gone`. Neither asks for Face ID.
+  - **A5.** The signature verifies with this phone's **own** bundle key over the full binding (hub, module, account,
+    person, `bundle.form`, key id, ciphertext): a bundle forged from the public agree key, or made for anything else,
+    including a lying `bundle.form`, is `fail`.
+- **Face ID**, once, with the app's own reason that names the hub's label of the module, never module text. It
+  unlocks the agree key only, for exactly one opening (no signing key, nothing kept for later), and the context is
+  invalidated after. A cancel is a fallback; a key that is gone is `gone`, and a form opening never deletes the device
+  keys (that is left to a confirmation or to Settings).
+- **After Face ID:**
+  - **C1.** It opens with the same binding (else `fail`).
+  - **C2.** Every sealed value is for a `seal: device` field of the opened form; a secret never lands in a field sealed
+    elsewhere or sent in the clear (else `fail`).
+  - **C3.** Every bound key is a `type: text` field of the opened form (else `mismatch`).
+  - **C4.** For every `type: text` field of the opened form, the state's value equals the bound text **as bytes**
+    (absent = `""`), never as canonically equivalent text (else `mismatch`).
+  - **C5.** It fills the device-sealed fields and enters the prefilled mode; on save it seals a **fresh** bundle from
+    the fields as they are, exactly as for an add. Every text shown next to an opened secret is then exactly the text
+    that secret was sealed with, and a secret is only re-sealed next to text the person saw.
+- **Fallbacks** are visible: the device-sealed fields are empty with an "unchanged" placeholder and one reason line
+  (another iPhone, a key that is gone, a mismatch, a failure, a cancel). Leaving them all empty sends no bundle (keep).
+  As soon as one of them has a value, all of them are required, because the new bundle replaces the old one whole.
+- **In the prefilled mode** the opened form's schema is frozen (keys, types, `seal`, `autocomplete`, `pins`, the set of
+  text fields): a re-read that differs wipes the opened values and falls back. Opened values are put back only after
+  your refusal (422 `form_refused` that is not `key_expired`) with no re-read, never after a 400 or `device_required`.
+  The submit is disabled while every device-sealed field is empty (an emptied sheet must not silently keep the old
+  values; delete the row instead).
+
+**Masking: the phone decides, never the form.** Whether an opened value is drawn in the clear is the phone's call: it
+keeps, per hub, module and field key, a record of every field it ever drew masked, which only grows. An opened value
+is drawn in the clear only when the current form draws it in the clear **and** no read on this phone ever drew that key
+masked; with no record it is masked. A masked field shows no value to accessibility, offers no writing tools, and hides
+again whenever the sealed card is covered. So a form that a lying hub or module serves with a password field turned
+into a plain one cannot unmask a stored password.
+
+**Lifetime: the background rule.** The opened values live in the sheet only, best effort (the platform's strings and
+an input's undo history cannot be wiped exactly; a wipe re-creates the field). The sealed card is covered when the app
+goes inactive and while the screen is captured. On a return within 60 s from the background, the cover stays until a
+biometrics-only check passes (never the passcode); a cancel or failure wipes the opened values and leaves the card
+locked with an "open with Face ID" row (using only the first read's bundle, never by itself). They are wiped at once
+when the device locks, after 60 s in the background in any case, and before any dismissal of the sheet. Text edits
+survive, and the submit waits while the card is locked. When a text field with `autocomplete: url` differs from its
+opened value, a line under it says the stored login and password will be used on that site.
+
+**Compatibility.** Apps that predate it ignore `bundle` and show the form as before (keep-when-empty makes that safe);
+hubs that predate it drop it. What it cannot detect: a rollback to an older authentic bundle of the same row, and a
+swap of two rows whose bound text is equal.
 
 ### Receivers and the envelope
 
@@ -1062,7 +1154,8 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
   both `""` (`contract.ValidTabActionRequest` is the shape the hub lets through). The hub checks only the shape of the three ids and does not bind
   them to the document the person was shown, so **authorize every action yourself**: check that the row and the
   action still exist for that person (`acc`, `sub`) and that the person may do it, as you would for a tool call. Then
-  answer 200 `contract.TabActionResult` (the document as it is now, and an optional short `toast`), or a 4xx with
+  answer 200 `contract.TabActionResult` (the document as it is now, an optional short `toast`, and an optional
+  [`confirm`](#a-confirmation-in-place)), or a 4xx with
   `{"error":"<code>","message":"<a sentence for the person>"}`, whose `message` the hub shows.
 - `GET /hub/v1/tab/page?section=<id>&row=<id>` (scope `tab`, the same identity and `Accept-Language`) answers the
   [page of a row](#row-pages) that says `page: true`.
@@ -1074,15 +1167,82 @@ an optional `title` and `footer` and its `rows`; `empty`, the empty state; `refr
 row has a `title`, and optionally a `subtitle` (a second line), a `detail` (short trailing text, e.g. "in 2 h"), one
 `emoji` before the title, a `badge` (`text` up to 24 characters, `tone` `neutral`, `accent`, `success`, `warning` or
 `danger`), `people` and `page` ([people on a row](#people-on-a-row), [row pages](#row-pages)), a `url` (`https://` only: a tap shows its host and opens it once the person confirms) and up to 4 `actions`
-(`id`, `title` up to 24 characters, `style` `default` or `destructive`, `confirm`, a question asked first, and
-`form`, below). The document may carry `actions` of its own, below.
+(`id`, `title` up to 24 characters, `style` `default` or `destructive`, `confirm`, a question asked first, `form`,
+below, and `icon`, one of `contract.TabIcons`, which the apps draw in menus, swipes and page buttons). A row may also
+carry a [`lead`](#leads) and a [`tap`](#a-rows-tap), and a section a [`preview`](#previews-and-section-pages). The
+document may carry `actions` of its own, below.
 
-In the list a row draws its `emoji` in a column of its own (when any row of the section has one, so the texts align), its
-`title` over at most two lines, and under it a meta line: the `detail` first (semibold), then the `subtitle` (grey),
-then the `badge`, and the row's `people` at the trailing edge. There is no visible "⋯" on a row: its actions are a swipe
-(iPhone), a context menu or a long press, and the buttons of its page; a row with actions and no page keeps a quiet
-grey "⋯" at the trailing edge so that its actions stay findable. A row with a page shows no chevron, the whole row is
-tappable; a row with a `url` and no page behaves as before.
+In the list a row draws its `emoji` or its `lead` in a column of its own (when any row of the section has one, so the
+texts align), its `title` over at most two lines, and under it a meta line: the `detail` first, then the `subtitle`
+(grey), then the `badge`, and the row's `people` at the trailing edge. There is no visible "⋯" on a row: its actions
+are a swipe (iPhone), a context menu or a long press, and the buttons of its page; a row with actions and no page, no
+`url` and no `tap` that is its only action keeps a quiet grey "⋯" at the trailing edge so that its actions stay
+findable. A row with a page shows no chevron, the whole row is tappable; a row with a `url` and no page behaves as
+before.
+
+### Leads
+
+A row and a page may carry a `lead` (`contract.TabLead`), drawn in the leading slot instead of the `emoji`: exactly one
+of
+
+- `symbol`, a name of `contract.TabIcons`, drawn in its `tone` (one of the badge's tones; empty: neutral). A name
+  marked `status: true` in [`docs/snippets/tab-icons.json`](snippets/tab-icons.json) (`done`, `failed`, `skipped`,
+  `attention`, `waiting`) is drawn bare and filled; any other on a neutral tile;
+- `monogram`, 1–2 letters or digits (each with its combining marks; no space, punctuation or emoji), which the apps
+  upper-case and draw on a tile tinted in `contract.PeoplePalette[PersonColorIndex(key)]` (the palette's `light` /
+  `dark`), where `key` (at most 128 characters) defaults to the row's id.
+
+`tone` `accent` on the lead of a row with a `tap` makes an *action row*: its title is drawn in the accent colour, like
+the "Add…" rows of the system's settings. A row may carry both `emoji` and `lead`: an app that predates leads draws the
+emoji, one that knows them draws the lead and ignores the emoji. A hub that predates leads ignores them too; one that
+knows them refuses a lead with neither or both of `symbol` and `monogram` (`contract.TabRuleLead`), an unknown symbol
+(`TabRuleIcon`), a bad tone (`TabRuleTone`) or a long key (`TabRuleLength`).
+
+### Previews and section pages
+
+A section's `preview`, 0–500 (`contract.TabRulePreview` otherwise), asks the apps to draw only its first `preview`
+rows and then a row "Show all (N)", N being all its rows, when the section has more than `preview + 1` rows; `0`, or a
+section that short, draws every row. "Show all" opens the **section page**: the section's title, a search field that
+filters the rows on the device by title, subtitle and detail, every row with its actions and pages, and the footer.
+It reads the same document, so refreshes and actions apply. On the web it is the route
+`/tab/{module}/section/{section}`. Apps that predate previews draw every row.
+
+### A row's tap
+
+A row's `tap` names one of its own `actions` (`contract.TabRuleTap` otherwise): a tap on the row runs it, its form
+opening or its `confirm` asked first, as from the menu. A row with `tap` has neither `page` nor `url`
+(`TabRuleTap`). The swipe and the context menu stay; a row whose only action is its `tap` shows no "⋯". Apps that
+predate taps keep the action in the row's menu.
+
+### A confirmation in place
+
+A tab action, or a [form](#forms) submission, that has just written a [confirmation](#confirmations) to the outbox for
+the same `acc` and `sub` may name it in its answer: `confirm` is that outbox item's `id` (`^[A-Za-z0-9._:-]{1,128}$`,
+`contract.TabRuleID` otherwise). For a request from the **app's session** only, the hub waits up to 3 s for its outbox
+loop to take the item and choose its devices, then passes the **hub's id** of the confirmation (`ntf_…`, the id of
+`GET /api/me/confirms/{id}` and of its push) in its own answer, `{document?, toast?, confirm?}`. It passes it only for
+an open confirmation of your module and that person that it took **after the request started** (an answer cannot name
+one that was already waiting, such as an assistant's request); otherwise it drops `confirm`. A browser's session never
+gets one and waits for nothing. The iPhone app then opens the confirmation at once, under the rules below, instead of
+showing the toast. Keep the `toast` for the apps that predate it.
+
+The hub's check is defence in depth: a hub that lies can name anything. So the phone checks every confirmation an
+answer opens (normative for any client):
+
+| # | Rule |
+|---|---|
+| R1 | **Module.** Open it only when the confirmation's `module` is the module whose tab or form answered. |
+| R2 | **Who.** Its item's `acc` and `person` are the session's own. |
+| R3 | **Device.** It is open, and this device holds its capability (`cap`). |
+| R4 | **Fresh.** Its id is not among the module's pending confirmations read before the tap or submit, and its `created_at` is at least the tap minus 60 s (`contract.ConfirmClockSkew`). |
+| R5 | **Inside a form's sheet** only a `trust` item with no `bundle`, on a form that has a `pins: receiver` field, whose key's code equals the code **this** sheet sent. Anything else: close the form's sheet first (wiping its sealed values), then show the standard confirmation sheet (never a compact look), or leave it to the banner. |
+| R6 | **The wait.** An answer without `confirm` may make the sheet wait (up to 10 s) only for an item that passes R1, R4 and R5. It never takes, or hides the banner of, any other confirmation. |
+| R7 | **Over the tab**, after a row's or the document's action: R1–R4, in the standard sheet with its code, never while another sheet is deciding. |
+| R8 | **Face ID by itself** only when all hold: the item is `trust` with no `bundle`; the trust key's code equals the code this sheet sent; that code came from this sheet's camera; at most 10 s since the scan; the app stayed active since; the receiver is new, or pinned with the same key; no trust warning; VoiceOver and Switch Control are off; it has not run in this sheet before, and never after a cancel. Before it starts, the sheet shows the hub's label of the module, the app's own sentence with the receiver's name and what pairing grants. |
+| R9 | **Banners.** Only the id shown in place, or in the sheet, has its banner suppressed. |
+
+For a first pairing under R8 there is no tap left after the scan: the scan, the shown name and Face ID are the
+person's consent.
 
 **Document actions.** `actions` of the document itself, at most 2 (`contract.TabMaxDocActions`), are the buttons of
 the whole screen, e.g. "Add", drawn in its header; they have the shape of a row's actions, and may carry `icon`, one of the names of `contract.TabIcons`
@@ -1103,11 +1263,21 @@ absent: the first character of `name`, upper-cased) and `me`, the viewer (the ap
 draw up to two people as a chip each (a 20 pt circle in the person's colour with the white initial, then the name), and
 three or more as overlapped circles and a count.
 
-The colour is chosen by the id so that it is the same everywhere: `contract.PersonColor(id)` is
+**Colours.** The hub, never the module, sets each person's `color`, a `contract.PeoplePalette` index, when the person
+is in the viewer's family, so every screen agrees: it orders the family's people by when they joined, ties broken by
+id (so the family's creator, who joined first, comes first), and gives the person at position `i`
+`FamilyColorIndex(i)` = `[1 purple, 4 teal, 2 orange, 3 pink, 5 green, 0 blue, 6 indigo, 7 brown][i % 8]`. Use the
+hub's person id (`sub`) as a person's `id` for this to work. A `color` you send is dropped; a person who is not in the
+family gets none. The hub sets the same `color` on the people options of a form (`contract.FormOption`), and
+`GET /api/account` carries `people_colors`, person id → index, for the family's own screens.
+
+Without `color` the apps choose by the id, so it is the same everywhere: `contract.PersonColor(id)` is
 `contract.PeoplePalette[fnv1a32(UTF-8 bytes of id) % 8]` (FNV-1a 32-bit, offset `0x811c9dc5`, prime `0x01000193`). The
-palette, each entry with its light and dark hex, and test vectors (`alice` → 7, `bella` → 3, `carlos` → 1, `dana` → 3,
-`p_01HZX3` → 0, `Олег` → 4) are written to [`docs/snippets/people-palette.json`](snippets/people-palette.json), which
-the web app's and the iPhone app's tests check.
+palette, each entry with its `light`, `dark` and `dark_solid` hex, the family order, and test vectors (`alice` → 7,
+`bella` → 3, `carlos` → 1, `dana` → 3, `p_01HZX3` → 0, `Олег` → 4) are written to
+[`docs/snippets/people-palette.json`](snippets/people-palette.json), which the web app's and the iPhone app's tests
+check. A person's circle is filled with `light` in the light appearance and `dark_solid` in the dark one, under a white
+initial; a monogram [lead](#leads) is tinted with `light` / `dark`.
 
 ### Row pages
 
@@ -1121,10 +1291,11 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
   route for the apps is `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the tab's
   (session, per-person access, a tab, the switch, the read limit), and passes a `gone` on as its own 404 `gone` (the
   app then goes back and reads the tab again); any other failure is its usual 502 `upstream`.
-- The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title), `subtitle`, `badge`,
-  `blocks` (at most 12, each a titled card, drawn in order), `actions` (at most 4, buttons in a row, the first filled; a
-  destructive one is a red text button under them) and `edit`, an action drawn as "Edit" at the top right that must open
-  a [form](#forms) (`form`, no `confirm`) and whose id differs from the page's actions' ids.
+- The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title) or a
+  [`lead`](#leads) on that tile, `subtitle`, `badge`, `blocks` (at most 12, each a titled card, drawn in order),
+  `actions` (at most 4, full-width buttons, the first tinted; a destructive one is a red row of its own at the bottom)
+  and `edit`, an action drawn as "Edit" at the top right that must open a [form](#forms) (`form`, no `confirm`) and
+  whose id differs from the page's actions' ids.
 - A block (`contract.TabBlock`) has a `type`, an optional `title` and the content of its type: `text` (`text`, 1–4000
   characters, line breaks kept, selectable), `facts` (`facts`, 1–20 of `{label` up to 60, `value` up to 200 characters`}`;
   the value is drawn grey on the right, under the label at accessibility sizes) or `people` (`people`, 1–8, drawn as
@@ -1147,8 +1318,10 @@ is the question). A hub or an app that predates forms shows it as a plain action
 gets a refusal anyway).
 
 The rules, which the hub checks on every answer (`contract.ParseTabDocument`, and `ParseTabActionResult` for the
-answer of an action, whose `toast` is at most 200 characters; then `contract.CheckTabForms` with the manifest's
-forms): `version` 1; at most 20 sections, 500 rows in all, 4 actions per row and 2 of the document; ids
+answer of an action, whose `toast` is at most 200 characters and whose `confirm` is an id; then
+`contract.CheckTabForms` with the manifest's forms): `version` 1; at most 20 sections, 500 rows in all, 4 actions per
+row and 2 of the document; a section's `preview` 0–500; a row's `tap` one of its actions, without `page` or `url`;
+a `lead` as [above](#leads); ids
 `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section, among the actions of a row and
 among those of the document; an action's `form` names a form of the manifest and comes without `confirm`; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
 badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
@@ -1182,7 +1355,21 @@ the list below), never from the module's answers. Tab bars draw symbols in the s
 | `checklist` | checklist | `map` | map | `plus` | plus sign |
 | `clock` | clock | | | | |
 
-`contract.TabIcons` maps each name to its SF Symbol and its lucide icon.
+Actions and leads may also name these (a hub that predates them refuses them, so use them only with a hub that knows
+them); the status symbols are drawn bare as a lead:
+
+| status `icon` | | `icon` | | `icon` | |
+|---|---|---|---|---|---|
+| `done` | filled check circle | `laptop` | laptop | `pause` | pause |
+| `failed` | filled cross circle | `server` | server rack | `play` | play |
+| `skipped` | filled minus circle | `link` | link | `pin` | pin |
+| `attention` | filled warning triangle | `key` | key | `qrcode` | QR code viewfinder |
+| `waiting` | filled hourglass | `faceid` | Face ID | `reset` | counter-clockwise arrow |
+| | | `pencil` | pencil | `disconnect` | cross circle |
+| | | `trash` | bin | `checkmark` | check mark |
+| | | `eye` | eye | | |
+
+`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`.
 
 ## Forms
 
@@ -1219,7 +1406,7 @@ is not an MCP tool: adding, changing or removing one revokes no connection.
 |---|---|---|---|---|---|---|
 | `text` | a text input | the text | yes | any hint but a password | yes | yes |
 | `secret` | a password input | the text | no | any hint | yes | yes |
-| `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no | any hint | yes | yes |
+| `sealed` | a password input, sealed on the device ([sealed fields](#sealed-fields)) | `sealed.v1.<kid>.<…>`; with `seal: device`, in the `bundle` instead ([sealed to the device](#sealed-to-the-device), forms only) | no; with `seal: device`, only through a stored bundle ([sealed prefill](#sealed-prefill)) | any hint | yes | yes |
 | `datetime` | a date-time picker in the person's time zone | RFC 3339 with the UTC offset | yes | none | **no** | yes |
 | `textarea` | a multi-line field | the text, line breaks kept | yes | any hint but a password | **no** | yes |
 | `emoji` | a tile; a tap opens the emoji keyboard | one emoji | yes | none | **no** | yes |
@@ -1276,6 +1463,12 @@ check the module's next trust confirmation against it), at most one `pins` field
 [pairing a receiver](#pairing-a-receiver). A module never prefills a `pins` field. The web app draws such a field as a
 plain text input. A setup field takes neither (`setup.field`).
 
+**Help.** Any field of a form or of the setup may carry `help`, one line of plain text per language (1–120 characters,
+with an `en` entry; no line break, control or format character: `form.field.help`, `setup.help`). The hub passes it
+to the apps as `"help": {…}` on the field, and they draw it under the input in a small grey line, also its
+accessibility hint. Apps that predate it skip it. A hub that predates it refuses a manifest that has it: ship such a
+manifest to a hub that knows it.
+
 **The calls.** Both have scope `form` (`contract.ScopeForm`), `clt` `hub`, and the `acc`, `sub`, `name` and `role` of
 the person who fills the form in, with `Accept-Language` as for the tab; answer within 10 s.
 
@@ -1293,7 +1486,11 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
     field with `pins`** ([scan and pins](#scan-and-pins)): the hub drops the value and logs it, and the conformance
     suite fails the module;
   - `options`: optional options per opening for `choice` and `people` fields, see the [new types](#new-field-types);
-  - `notice`: an optional plain text above the fields, at most 300 characters.
+  - `notice`: an optional plain text above the fields, at most 300 characters;
+  - `bundle`: optionally, for a form with fields sealed to the device, the bundle you store for the row, `{"form",
+    "value"}`, which the person's own iPhone opens to prefill those fields ([sealed prefill](#sealed-prefill)). A bundle
+    is no secret sent back: it is ciphertext only the phone that sealed it can open, and the hub passes it to that
+    person's app session only.
 
   Or refuse to open the form now (the row is gone, the person may not do it) with a refusal, below: the apps show its
   message and do not open the form. The hub checks the answer with `contract.ParseFormState`.
@@ -1306,8 +1503,9 @@ the person who fills the form in, with `Accept-Language` as for the tab; answer 
   (`contract.ValidDatetime`), the values of the [new types](#new-field-types), the bundle as that section says, and the shape of the three ids
   (`contract.ValidTabActionRequest`). It checks nothing else: **check `required`, the values
   and the action yourself**, and authorize it as a tab action: the action must still exist for `acc` and `sub`, open
-  this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now and a `toast`,
-  as for a tab action), or a refusal.
+  this form, and be the person's to do. Answer 200 `contract.TabActionResult` (the tab as it is now, a `toast` and,
+  for a submission that just wrote a confirmation, its [`confirm`](#a-confirmation-in-place), as for a tab action), or
+  a refusal.
 - **A refusal** (`contract.FormRefusal`) is any 4xx but 401 with `{"error":"<code>","message":"<a sentence for the
   person>","field":"<key>"}`: `message` is required and shown (cleaned, cut to 200 characters); `error` is a code
   (`^[a-z][a-z0-9_]{0,63}$`, else dropped); `field`, optional, names the field the apps mark (dropped when the form
@@ -1416,7 +1614,8 @@ go -C /path/to/family-hub run ./cmd/hubctl module check /path/to/module
    deployer's sandbox it publishes the port on `127.0.0.1` and does not block egress; `processes` are not started;
 4. the conformance suite against it.
 
-It prints `PASS`/`FAIL` lines and `RESULT: PASS` or `RESULT: FAIL`, and exits 0 (pass), 1 (the module breaks the
+It prints `PASS`/`FAIL` lines (and `WARN` lines of advice, which never fail it) and `RESULT: PASS` or `RESULT: FAIL`,
+and exits 0 (pass), 1 (the module breaks the
 contract) or 2 (bad arguments, or Docker is not usable). `--keep` leaves the containers for a look; `--timeout`
 bounds the whole run (20 min).
 
@@ -1451,8 +1650,9 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
+| `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
-| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to; or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
+| `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 
@@ -1471,7 +1671,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
-| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.seal`, `.autocomplete` |
+| `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.help`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.help`, `.help.<lang>`, `.seal`, `.autocomplete` |
 | `setup.field` | `setup[i]` (a setup field with `scan` or `pins`, which belong to form fields only) |
 | `setup.scope` | `setup_scope` |
 | `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
@@ -1483,6 +1683,6 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `tab.title`, `tab.icon` | `tab.title`, `tab.title.<lang>`, `tab.icon` |
 | `forms` | `forms` (empty, more than 20, or without `tab`) |
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
-| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
+| `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

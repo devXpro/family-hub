@@ -141,6 +141,7 @@ type env struct {
 	mods   *modules.Service
 	caller *fakeCaller
 	keys   *fakeKeys
+	finder *fakeFinder
 	engine *gin.Engine
 	logs   *observer.ObservedLogs
 	acc    core.Account
@@ -163,8 +164,9 @@ func newEnv(t *testing.T) *env {
 	mods := modules.New(st, dep, log, nil, modules.Options{})
 	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
 	caller := &fakeCaller{}
-	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, logs: logs}
-	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys, Log: log,
+	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, finder: &fakeFinder{}, logs: logs}
+	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys,
+		People: st.People(), Confirms: e.finder, Log: log,
 		Now: func() time.Time {
 			if !e.frozen.IsZero() {
 				return e.frozen

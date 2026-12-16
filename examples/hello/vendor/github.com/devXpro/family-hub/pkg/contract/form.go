@@ -45,6 +45,8 @@ const (
 	FormMaxTextarea      = 4000
 	FormMaxTextareaBytes = 4 * FormMaxTextarea
 	FormMaxOptions       = 20 // options of a choice or people field, static or per opening
+	// FormMaxHelp is the most characters of a field's Help line, per language.
+	FormMaxHelp = 120
 )
 
 // Form is one form of the manifest.
@@ -84,6 +86,23 @@ type FormState struct {
 	// Options are options per opening, field key -> options, for FieldChoice and FieldPeople fields (e.g. the family's
 	// people): at most FormMaxOptions each. They replace the manifest's options of that field.
 	Options map[string][]FormOption `json:"options,omitempty"`
+	// Bundle is an optional stored bundle the person's own iPhone may open, after one Face ID, to prefill the form's
+	// fields sealed to the device (docs/CONTRACT.md, "Sealed prefill"): the bundle the module stores for the row the
+	// opener names. Only for a form with a field sealed to the device and no pins field, and only when Values holds,
+	// for every FieldText field, exactly the text bound in that bundle. Offering it promises keep-when-empty: a
+	// submission of the form without a bundle keeps the stored one. The hub checks its shape only and passes it to the
+	// app's session alone.
+	Bundle *FormBundle `json:"bundle,omitempty"`
+}
+
+// FormBundle is a stored bundle offered with a form's state (FormState.Bundle): the shape of ConfirmBundle's first two
+// fields.
+type FormBundle struct {
+	// Form is the manifest form whose submission the bundle is (the form id it was sealed and signed for, e.g. an "add"
+	// form's bundle offered in an "edit" form).
+	Form string `json:"form"`
+	// Value is the bundle string (confirm.ValidBundle), byte for byte as the module got it in FormRequest.Bundle.
+	Value string `json:"value"`
 }
 
 // FormOption is an option sent with the form's state, already in the request's language.
@@ -93,6 +112,8 @@ type FormOption struct {
 	Emoji   string `json:"emoji,omitempty"`   // optional, before the label
 	Initial string `json:"initial,omitempty"` // people fields: as TabPerson.Initial
 	Me      bool   `json:"me,omitempty"`      // people fields: the viewer
+	// Color (people fields) is set by the hub, as TabPerson.Color; a module's value is dropped.
+	Color *int `json:"color,omitempty"`
 }
 
 // FormRequest is the body of POST /hub/v1/forms/{form}: the values the person sent, and the action that opened the
