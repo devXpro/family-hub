@@ -183,6 +183,14 @@ func (s *Service) pollOutbox(ctx context.Context, m core.ModuleID, lim *rate.Lim
 	}
 }
 
+// liveOf is the session id of an item's live field, or "".
+func liveOf(oi contract.OutboxItem) string {
+	if oi.Live == nil {
+		return ""
+	}
+	return oi.Live.Session
+}
+
 // tokenWait is how long until lim has an item to take at now; 0 when it has one.
 func tokenWait(lim *rate.Limiter, now time.Time) time.Duration {
 	t := lim.TokensAt(now)
@@ -221,7 +229,7 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 		created, _ := time.Parse(time.RFC3339, oi.CreatedAt)
 		it := Item{ID: core.NewID("ntf"), Module: m, ItemID: oi.ID, Account: core.AccountID(oi.Account),
 			Person: core.PersonID(oi.Person), Kind: oi.Kind, Title: oi.Title, Subtitle: oi.Subtitle, Body: oi.Body,
-			Speech: oi.Speech, URL: oi.URL, Urgent: oi.Urgent, RingFor: oi.RingFor, CreatedAt: created.UTC(),
+			Speech: oi.Speech, URL: oi.URL, Live: liveOf(oi), Urgent: oi.Urgent, RingFor: oi.RingFor, CreatedAt: created.UTC(),
 			ExpiresAt: lifeOf(oi), TakenAt: now, State: StatePending, NextAt: now, ForgetAt: now.Add(forgetAfter)}
 		if oi.Kind == contract.NotifyConfirm {
 			it.Confirm = &Confirm{Item: oi}

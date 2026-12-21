@@ -1,0 +1,422 @@
+package live
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/gateway"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// ending is why a relay ends: the close code and reason each side gets. A code of 0 is a side that is gone already:
+// its connection is closed without a handshake.
+type ending struct {
+	what         string // for the log
+	viewer       websocket.StatusCode
+	viewerReason string
+	module       websocket.StatusCode
+	moduleReason string
+}
+
+// The endings of a relay (docs/CONTRACT.md, "Live sessions", close codes).
+var (
+	endedByModule = ending{what: "ended by the module", viewer: contract.LiveCloseEnded, viewerReason: "ended",
+		module: websocket.StatusNormalClosure, moduleReason: "ended"}
+	moduleClosed = ending{what: "closed by the module", viewer: contract.LiveCloseEnded, viewerReason: "ended"}
+	expired      = ending{what: "expired", viewer: contract.LiveCloseExpired, viewerReason: "expired",
+		module: websocket.StatusNormalClosure, moduleReason: "expired"}
+	replaced = ending{what: "replaced", viewer: contract.LiveCloseReplaced, viewerReason: "replaced",
+		module: websocket.StatusNormalClosure, moduleReason: "replaced"}
+	accessEnded = ending{what: "access ended", viewer: contract.LiveCloseAccess, viewerReason: "access ended",
+		module: websocket.StatusNormalClosure, moduleReason: "access ended"}
+	unknownAtModule = ending{what: "unknown at the module", viewer: contract.LiveCloseUnknown,
+		viewerReason: "unknown session"}
+	idle = ending{what: "idle", viewer: contract.LiveCloseLimits, viewerReason: "idle",
+		module: websocket.StatusNormalClosure, moduleReason: "idle"}
+	moduleTooBig = ending{what: "a message of the module too big", viewer: contract.LiveCloseLimits,
+		viewerReason: "limits", module: contract.LiveCloseLimits, moduleReason: "too big"}
+	moduleFlood = ending{what: "the module flooded", viewer: contract.LiveCloseLimits, viewerReason: "limits",
+		module: contract.LiveCloseLimits, moduleReason: "flood"}
+	viewerTooBig = ending{what: "a message of the viewer too big", viewer: contract.LiveCloseLimits,
+		viewerReason: "too big", module: websocket.StatusNormalClosure, moduleReason: "viewer left"}
+	viewerBinary = ending{what: "binary input", viewer: contract.LiveCloseLimits, viewerReason: "binary input",
+		module: websocket.StatusNormalClosure, moduleReason: "viewer left"}
+	viewerFlood = ending{what: "the viewer flooded", viewer: contract.LiveCloseLimits, viewerReason: "flood",
+		module: websocket.StatusNormalClosure, moduleReason: "viewer left"}
+	viewerLeft  = ending{what: "the viewer left", module: websocket.StatusNormalClosure, moduleReason: "viewer left"}
+	viewerGone  = ending{what: "the viewer is gone", module: websocket.StatusGoingAway, moduleReason: "viewer gone"}
+	unavailable = ending{what: "the module is unavailable", viewer: contract.LiveCloseUnavailable,
+		viewerReason: "module unavailable"}
+	goingAway = ending{what: "the hub stops", viewer: websocket.StatusGoingAway, viewerReason: "going away",
+		module: websocket.StatusGoingAway, moduleReason: "going away"}
+)
+
+// relay is one viewer of a session and its connection to the module.
+type relay struct {
+	s      *Service
+	sess   Session
+	viewer core.Viewer
+	req    *http.Request // the viewer's request, its headers only: the re-checks of the sign-in read them
+	vc     *websocket.Conn
+	log    *zap.Logger
+
+	mu     sync.Mutex
+	mc     *websocket.Conn // the module's, once dialed
+	why    *ending
+	ended  chan struct{} // closed by end
+	closed chan struct{} // closed once both connections are
+
+	active                 atomic.Int64 // UnixNano of the last frame or input
+	frames, dropped, input atomic.Int64
+
+	// The meters of each direction, each used by its pump alone.
+	fps, bytes *meter
+	inputs     *meter
+}
+
+func (s *Service) newRelay(sess Session, v core.Viewer, req *http.Request, vc *websocket.Conn) *relay {
+	r := &relay{s: s, sess: sess, viewer: v, req: req, vc: vc, ended: make(chan struct{}),
+		closed: make(chan struct{}),
+		log: s.log.With(zap.String("module", string(sess.Module)), zap.String("session", sess.ID),
+			zap.String("person", string(sess.Person))),
+		fps:    newMeter(contract.LiveMaxFPS, contract.LiveMaxFPS),
+		bytes:  newMeter(contract.LiveMaxBytesPerSecond, contract.LiveMaxBytesPerSecond*contract.LiveBytesWindowSeconds),
+		inputs: newMeter(contract.LiveMaxInputPerSecond, contract.LiveMaxInputPerSecond),
+	}
+	r.touch(s.now())
+	return r
+}
+
+func (r *relay) touch(now time.Time) { r.active.Store(now.UnixNano()) }
+
+// end ends the relay with why, once: both connections are closed with their codes, in the background.
+func (r *relay) end(why ending) {
+	r.mu.Lock()
+	if r.why != nil {
+		r.mu.Unlock()
+		return
+	}
+	r.why = &why
+	mc := r.mc
+	close(r.ended)
+	r.mu.Unlock()
+	go func() {
+		var wg sync.WaitGroup
+		wg.Go(func() { closeConn(r.vc, why.viewer, why.viewerReason) })
+		if mc != nil {
+			wg.Go(func() { closeConn(mc, why.module, why.moduleReason) })
+		}
+		wg.Wait()
+		close(r.closed)
+	}()
+}
+
+// ending is why the relay ended; the zero ending while it runs.
+func (r *relay) ending() ending {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == nil {
+		return ending{}
+	}
+	return *r.why
+}
+
+// attach gives the relay its module connection; false (and the connection closed) when the relay ended meanwhile.
+func (r *relay) attach(mc *websocket.Conn) bool {
+	r.mu.Lock()
+	why := r.why
+	if why == nil {
+		r.mc = mc
+	}
+	r.mu.Unlock()
+	if why != nil {
+		closeConn(mc, why.module, why.moduleReason)
+		return false
+	}
+	return true
+}
+
+// waitClosed waits until both connections are closed, or d.
+func (r *relay) waitClosed(d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-r.closed:
+	case <-t.C:
+	}
+}
+
+// closeConn closes c with code and reason; code 0 closes it without a handshake.
+func closeConn(c *websocket.Conn, code websocket.StatusCode, reason string) {
+	if code == 0 {
+		_ = c.CloseNow()
+		return
+	}
+	_ = c.Close(code, reason)
+}
+
+// run serves the viewer of r until the relay ends: it takes the session's place from an older viewer (which is closed
+// with contract.LiveCloseReplaced), opens the module's WebSocket and relays both ways.
+func (s *Service) run(r *relay) {
+	s.mu.Lock()
+	old := s.relays[r.sess.ID]
+	s.relays[r.sess.ID] = r
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.relays[r.sess.ID] == r {
+			delete(s.relays, r.sess.ID)
+		}
+		s.mu.Unlock()
+	}()
+	if old != nil {
+		old.end(replaced)
+		old.waitClosed(s.opts.ReplaceWait)
+	}
+	start := time.Now()
+	mc, err := s.deps.Dialer.DialLive(s.ctx, r.sess.Module, r.viewer, r.sess.ID)
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		r.end(goingAway)
+	case err != nil && errors.Is(err, gateway.ErrLiveUnknown):
+		r.end(unknownAtModule)
+	case err != nil:
+		r.end(unavailable)
+	}
+	if err != nil {
+		r.waitClosed(s.opts.ReplaceWait)
+		r.log.Info("live: a viewer could not be relayed", zap.String("ended", r.ending().what))
+		return
+	}
+	mc.SetReadLimit(-1) // the pumps cap each message themselves, to close with the contract's code
+	if !r.attach(mc) {
+		r.waitClosed(s.opts.ReplaceWait)
+		return
+	}
+	r.log.Info("live: a viewer connected")
+	var pumps sync.WaitGroup
+	pumps.Go(r.moduleToViewer)
+	pumps.Go(r.viewerToModule)
+	r.supervise()
+	r.waitClosed(s.opts.ReplaceWait + 10*time.Second)
+	pumps.Wait()
+	r.log.Info("live: a viewer left", zap.String("ended", r.ending().what), zap.Duration("took", time.Since(start)),
+		zap.Int64("frames", r.frames.Load()), zap.Int64("dropped", r.dropped.Load()),
+		zap.Int64("input", r.input.Load()))
+}
+
+// supervise ends the relay at the session's end, when it has been idle for Options.Idle, when the viewer's access
+// ends, when a ping of the viewer fails and when the hub stops; it returns once the relay has ended.
+func (r *relay) supervise() {
+	o := r.s.opts
+	expiry := time.NewTimer(r.sess.ExpiresAt.Sub(r.s.now()))
+	defer expiry.Stop()
+	tick := time.NewTicker(o.Tick)
+	defer tick.Stop()
+	recheck := time.NewTicker(o.AccessRecheck)
+	defer recheck.Stop()
+	ping := time.NewTicker(o.Ping)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.ended:
+			return
+		case <-r.s.ctx.Done():
+			r.end(goingAway)
+		case <-expiry.C:
+			r.end(expired)
+		case <-tick.C:
+			if r.s.now().Sub(time.Unix(0, r.active.Load())) >= o.Idle {
+				r.end(idle)
+			}
+		case <-recheck.C:
+			ok, err := r.s.stillAllowed(r)
+			switch {
+			case err != nil:
+				r.log.Warn("live: a viewer's access could not be checked; it stays open", zap.Error(err))
+			case !ok:
+				r.log.Info("live: a viewer's access ended")
+				r.end(accessEnded)
+			}
+		case <-ping.C:
+			go r.ping()
+		}
+	}
+}
+
+// ping pings the viewer; one that does not answer is gone.
+func (r *relay) ping() {
+	ctx, cancel := context.WithTimeout(r.s.ctx, r.s.opts.WriteTimeout)
+	defer cancel()
+	if err := r.vc.Ping(ctx); err != nil && r.s.ctx.Err() == nil {
+		r.end(viewerGone)
+	}
+}
+
+// moduleToViewer relays the module's messages to the viewer: binary messages (frames) of at most
+// contract.LiveMaxBinary bytes and text of at most contract.LiveMaxText, within the frame and byte rates. A frame past
+// a rate is dropped; a module that keeps far past them, or sends a message too big, is closed with
+// contract.LiveCloseLimits.
+func (r *relay) moduleToViewer() {
+	for {
+		typ, rd, err := r.mc.Reader(context.Background())
+		if err != nil {
+			r.moduleGone(err)
+			return
+		}
+		limit := contract.LiveMaxText
+		if typ == websocket.MessageBinary {
+			limit = contract.LiveMaxBinary
+		}
+		msg, err := io.ReadAll(io.LimitReader(rd, int64(limit)+1))
+		if err != nil {
+			r.moduleGone(err)
+			return
+		}
+		if len(msg) > limit {
+			r.end(moduleTooBig)
+			return
+		}
+		now := r.s.now()
+		if typ == websocket.MessageBinary {
+			r.touch(now)
+		}
+		if ok, flood := r.admitOut(now, typ, len(msg)); !ok {
+			if flood {
+				r.log.Warn("live: the module sends far past the limits", zap.Int64("dropped", r.dropped.Load()))
+				r.end(moduleFlood)
+				return
+			}
+			r.dropped.Add(1)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), r.s.opts.WriteTimeout)
+		err = r.vc.Write(ctx, typ, msg)
+		cancel()
+		if err != nil {
+			r.end(viewerGone)
+			return
+		}
+		if typ == websocket.MessageBinary {
+			r.frames.Add(1)
+		}
+	}
+}
+
+// admitOut takes room in the meters for a message of the module of n bytes: a frame needs a frame and its bytes, text
+// its bytes. ok is false when there is no room (the message is dropped); flood when the module keeps sending far past
+// the rates.
+func (r *relay) admitOut(now time.Time, typ websocket.MessageType, n int) (ok, flood bool) {
+	frame := typ == websocket.MessageBinary
+	switch {
+	case frame && !r.fps.room(now, 1):
+		return false, r.fps.refuse(now, 1) || r.bytes.refuse(now, float64(n))
+	case !r.bytes.room(now, float64(n)):
+		return false, r.bytes.refuse(now, float64(n))
+	}
+	if frame {
+		r.fps.take(1)
+	}
+	r.bytes.take(float64(n))
+	return true, false
+}
+
+// moduleGone ends the relay after the module's connection ended with err: a normal close (or contract.LiveCloseEnded)
+// is contract.LiveCloseEnded for the viewer, anything else contract.LiveCloseUnavailable.
+func (r *relay) moduleGone(err error) {
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusNormalClosure, contract.LiveCloseEnded:
+		r.end(moduleClosed)
+	default:
+		r.end(unavailable)
+	}
+}
+
+// viewerToModule relays the viewer's input to the module: text messages of at most contract.LiveMaxText bytes, within
+// contract.LiveMaxInputPerSecond. Input past the rate is dropped; a viewer that keeps far past it, sends a message too
+// big or a binary one is closed with contract.LiveCloseLimits.
+func (r *relay) viewerToModule() {
+	for {
+		typ, rd, err := r.vc.Reader(context.Background())
+		if err != nil {
+			r.end(viewerLeft)
+			return
+		}
+		if typ != websocket.MessageText {
+			r.end(viewerBinary)
+			return
+		}
+		msg, err := io.ReadAll(io.LimitReader(rd, contract.LiveMaxText+1))
+		if err != nil {
+			r.end(viewerLeft)
+			return
+		}
+		if len(msg) > contract.LiveMaxText {
+			r.end(viewerTooBig)
+			return
+		}
+		now := r.s.now()
+		r.touch(now)
+		if !r.inputs.room(now, 1) {
+			if r.inputs.refuse(now, 1) {
+				r.log.Warn("live: the viewer sends far past the input rate")
+				r.end(viewerFlood)
+				return
+			}
+			continue
+		}
+		r.inputs.take(1)
+		ctx, cancel := context.WithTimeout(context.Background(), r.s.opts.WriteTimeout)
+		err = r.mc.Write(ctx, websocket.MessageText, msg)
+		cancel()
+		if err != nil {
+			r.end(unavailable)
+			return
+		}
+		r.input.Add(1)
+	}
+}
+
+// meter is a token bucket (rate a second, burst tokens) with the amount it refused in the current window: a peer that
+// keeps sending at least three times the rate floods (refused > 2 * rate * window).
+type meter struct {
+	rate, burst, tokens float64
+	last                time.Time
+	winStart            time.Time
+	refused             float64
+}
+
+// meterWindow is the window a flood is counted in.
+const meterWindow = contract.LiveBytesWindowSeconds * time.Second
+
+func newMeter(rate, burst float64) *meter { return &meter{rate: rate, burst: burst, tokens: burst} }
+
+// room reports whether n fits now.
+func (m *meter) room(now time.Time, n float64) bool {
+	if !m.last.IsZero() && now.After(m.last) {
+		m.tokens = min(m.burst, m.tokens+now.Sub(m.last).Seconds()*m.rate)
+	}
+	m.last = now
+	return m.tokens >= n
+}
+
+// take takes n; room said it fits.
+func (m *meter) take(n float64) { m.tokens -= n }
+
+// refuse counts n refused at now and reports a flood.
+func (m *meter) refuse(now time.Time, n float64) bool {
+	if now.Sub(m.winStart) >= meterWindow {
+		m.winStart, m.refused = now, 0
+	}
+	m.refused += n
+	return m.refused > 2*m.rate*meterWindow.Seconds()
+}

@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -108,6 +108,23 @@ Packages worth knowing:
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
   dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
+- `internal/modreq`: the request channel over a fake module client and registry and a settable clock: a request runs
+  through its op with the polled module as its module and its result is posted, an unknown op, args that are no
+  object or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after),
+  the rate and the requests in flight (429, no poll while full), the result's retries, the polls following the
+  registry with backoff, and no args in a log.
+- `pkg/contract/requests`: a module's queue behind the real verifier (refusals, `Do`, a refusal as a result, hand-outs
+  again after `ResendAfter`, the timeout, batches of 16).
+- `internal/live`: the live relay behind the hub's real HTTP engine (`httpx.NewEngine`, every middleware) with a fake
+  module, registry, people and sign-ins: `live.create` and its refusals and limits, its idempotency by the request id
+  (the same session again, past its end and at the limit too; another request or module gets its own; an id reused
+  for another person is 400), the relay both ways unchanged, the
+  refusals before the upgrade (no sign-in, another origin, a cross-site page, a plain GET, the connect limit), every
+  close code after it, the replacement, `live.delete`, the module's own closes, the expiry and the idle close, access
+  ending mid-stream (switch, sign-out, the owner's change, the erase), the message caps, the rate caps (frames, bytes,
+  input) and floods, the pings, the shutdown and a session that outlives its service. `internal/live/livetest`: the
+  test client against a stand-in of the route. `internal/httpx`'s `TestServerUpgrades`: a WebSocket through the real
+  server and every middleware, the 101 in the request log, an event stream next to it still flushing.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -150,8 +167,9 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
-service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, the notification
+service's `notify_devices`, `notify_switches`, `notify_items`, and the live relay's `live_sessions`: open counts, the
+TTL index, one session per module's request id, a session another store reads after a restart) and their cascades.
 
 ### Deployer runtime and sandbox
 
@@ -262,6 +280,18 @@ owner has reopened the module to the whole family stays ringing and answerable a
 before access existed. No token, code, capability
 or secret reaches a log line. A confirmation of a person left out (404, `refused`/`no_access`) is covered by the notify
 package's tests, not here.
+
+`TestEndToEndLive` is a live session through the real hub: a fixture module served in the test process (the request
+channel of `pkg/contract/requests`, an outbox, and a WebSocket that streams a frame every 50 ms and echoes each input),
+and a fake push relay. Alice signs up and Bob joins with passkeys of the test client (`internal/live/livetest`, as the
+app does), the module asks for a session over the request channel (an unknown op and bad args refused), an alert names
+it and the push's sealed payload carries it, Alice's viewer gets the meta, the state and the frames (one saved as PNG)
+and her click, key, text and done reach the module, which echoes them; the module's WebSocket carries her identity of
+scope `live`. Bob's viewer of her session gets 4004, a page of another origin 403, no sign-in 401, a plain GET 426; a
+second viewer replaces the first (4002); `live.delete` closes the viewer (4000) and the session is gone; a session of
+2 s closes its viewer (4001); the owner switching the module off closes Bob's viewer (4003) and refuses new sessions;
+a fifth open session of a person is 429 `too_many` with its limit. No token, passkey, input or module text reaches a
+log line.
 
 `TestEndToEndSelfDelete` is "Delete my account" through the real hub on MongoDB. Bob, a member, holds everything a
 person can leave behind: a browser session and the app's, an iPhone and an Apple Watch registered with ring (the fixture
@@ -446,7 +476,22 @@ GEM_HOME=/tmp/fh-verify-gems GEM_PATH=/tmp/fh-verify-gems ruby docs/snippets/ver
 ```
 
 Each prints `ok: verified {…}` after checking the Go-signed `docs/snippets/vector.json` and refusing a replay, another
-body, target, scope, audience, an expired token and a forged signature.
+body, target, scope, audience, an expired token and a forged signature. The vector's `requests` and `live` tokens (the
+request channel names nobody; a live session's WebSocket names its viewer) and their refusals are checked too.
+
+The request channel's queues need nothing but the standard library:
+
+```sh
+python3 -m venv /tmp/fh-requests-venv
+/tmp/fh-requests-venv/bin/python -I docs/snippets/requests.py
+ruby docs/snippets/requests.rb
+```
+
+Each prints `ok: the request channel behaves as the contract says` after running its queue through
+`docs/snippets/requests-vector.json` (ids of the contract's form and not, a request, results): a request handed out once
+and again after its resend time, a result that ends `do`, an unknown id that changes nothing, a batch of 16 at most, and
+a timeout. `pkg/contract`'s `TestRequestsVector` keeps the vector equal to the Go types
+(`go test ./pkg/contract -run TestRequestsVector -update-requests` writes it again).
 
 ## The web app
 

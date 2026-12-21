@@ -278,7 +278,7 @@ It writes nothing into `userInfo`. When it cannot open the payload, the app's ow
 stay ("Family Hub", "New notification").
 
 A tap opens the payload again and acts only on what it opened, never on another key of the notification. It opens
-`url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
+`live` (the session's viewer), else `url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
 its host, in ASCII, and confirmed. Delivery is at least once, so the app shows each notification `id` loudly once (a
 repeat comes quietly) and acts on a tap of it once.
 
@@ -350,7 +350,7 @@ the queue of due items: one module's flood or slowness does not hold back anothe
   "id": "ntf_k3v7…",
   "module": "notes",
   "module_name": "Hello notes",
-  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…",
+  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…", "live": "l-…",
   "urgent": false,
   "t0": 1765357200000,
   "exp": 1765357245000,
@@ -367,6 +367,10 @@ the queue of due items: one module's flood or slowness does not hold back anothe
   the device's own capability `cap` and `api`. The app does not ring a call whose `exp` has passed.
 - Alerts carry `t0` too: when the hub took the item, the same in every push of it. An alert has no `exp`, `cap` or
   `api`, so `t0` alone does not make a payload a call (the app tells them apart by `kind` and `exp`).
+- An alert may carry `live`, the id of a [live session](CONTRACT.md#live-sessions) of `module` for the same person
+  (never with `url`): a tap opens its viewer at `/live/<module>/<live>`, which checks the session when it connects.
+  The id is no secret on its own (only the person's own sign-in opens the session), but it travels sealed like
+  everything else.
 - A [confirmation](#confirmations) (`kind` `confirm`) carries `id`, `module`, `module_name`, `title`, `code`, `t0`,
   `exp` (its `expires_at`, Unix milliseconds), the device's own `cap` and `api`; never its lines, its bundle
   or anything sealed. The app fetches the rest with `cap`.

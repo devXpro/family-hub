@@ -1,6 +1,7 @@
 // Package conformance checks a running module against the module contract (docs/CONTRACT.md): health, the
 // identity refusals, MCP initialize and tools/list against the manifest, status, setup (with its steps and sealing
-// key, when declared), person delete (when declared), the outbox and result endpoints (with notify), the tab (with tab),
+// key, when declared), person delete (when declared), the outbox and result endpoints (with notify), the request
+// channel (with requests), the tab (with tab),
 // each form (with forms) and delete, each hub-only endpoint with its own bad identities. It speaks raw
 // JSON-RPC over HTTP, so it tests what goes over the wire and not what an SDK hides. hubctl and the deployer's
 // sandbox run it.
@@ -141,6 +142,9 @@ func Run(ctx context.Context, cfg Config) Report {
 	if len(cfg.Manifest.Notify) > 0 {
 		r.notify(ctx)
 	}
+	if cfg.Manifest.Requests {
+		r.requests(ctx)
+	}
 	if cfg.Manifest.Tab != nil {
 		r.tab(ctx)
 		if len(cfg.Manifest.Forms) > 0 {
@@ -265,8 +269,8 @@ func (r *runner) claims(method, target string, body []byte, scope string) contra
 		IssuedAt: now, ExpiresAt: now + contract.IdentityTTLSeconds, ID: rand.Text(),
 		Method: method, Target: target, BodyHash: contract.BodyHash(body), App: app,
 	}
-	if scope == contract.ScopeOutbox {
-		// An outbox call is about the module as a whole: its identity names nobody.
+	if scope == contract.ScopeOutbox || scope == contract.ScopeRequests {
+		// An outbox call, or one of the request channel, is about the module as a whole: its identity names nobody.
 		c.Subject, c.Account, c.Name, c.Role = "", "", "", ""
 	}
 	return c

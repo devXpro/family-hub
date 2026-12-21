@@ -28,6 +28,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/live"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/pkg/contract"
@@ -356,7 +357,7 @@ func TestGatekeeperGetsTheStampedStore(t *testing.T) {
 }
 
 // TestNotifyHearsAccessChanges: the graph's core.AccessWatcher, which the admin API calls after a change of module
-// access, is the notification service.
+// access, is the notification service and the live relay.
 func TestNotifyHearsAccessChanges(t *testing.T) {
 	cfg := testConfig(t)
 	uri := filepath.Join(t.TempDir(), "mongo.uri")
@@ -367,11 +368,13 @@ func TestNotifyHearsAccessChanges(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
 	var (
-		w   core.AccessWatcher
-		svc *notify.Service
+		w     core.AccessWatcher
+		svc   *notify.Service
+		relay *live.Service
 	)
-	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc), fx.NopLogger)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc, &relay), fx.NopLogger)
 	require.NoError(t, app.Err())
 	require.NotNil(t, svc)
-	assert.Same(t, svc, w)
+	require.NotNil(t, relay)
+	assert.Equal(t, live.WithAccessWatcher(svc, relay), w)
 }

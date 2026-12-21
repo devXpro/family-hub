@@ -67,6 +67,8 @@ func snippetVector(t *testing.T) []byte {
 	public := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopePublic }
 	// outboxClaims are the claims of a hub call to the module's outbox: the hub's own, naming nobody.
 	outboxClaims := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopeOutbox }
+	// requestsClaims are the claims of a hub call of the request channel: the hub's own, naming nobody, as outboxClaims.
+	requestsClaims := func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopeRequests }
 	named := func(name string, r vectorRequest) vectorRequest {
 		r.Name = name
 		return r
@@ -80,6 +82,8 @@ func snippetVector(t *testing.T) []byte {
 	mcpAsPublic := vectorRequest{Header: "public", Method: mcp.Method, Target: mcp.Target, Body: mcp.Body}
 
 	outbox := vectorRequest{Method: "POST", Target: PathOutboxAck, Body: `{"ids":["a"]}`, Scope: ScopeOutbox}
+	requests := vectorRequest{Method: "GET", Target: PathRequests + "?wait_s=25", Scope: ScopeRequests}
+	live := vectorRequest{Method: "GET", Target: LivePath("l-0123456789abcdef"), Scope: ScopeLive}
 
 	identity := sign(mcp, person(ClientClaude, ScopeMCP, ""))
 	doc := map[string]any{
@@ -87,10 +91,12 @@ func snippetVector(t *testing.T) []byte {
 			"throwaway key, not a secret. pkg/contract's TestSnippetsVector makes this file and checks it.",
 		"issuer": issuer, "module_id": module, "now": iat + 10, "jwks": json.RawMessage(signer.JWKS()),
 		"method": identity.Method, "target": identity.Target, "body": identity.Body, "scope": identity.Scope,
-		"token":  identity.Token,
-		"app":    sign(app, person(ClientApp, ScopeApp, "desk")),
-		"public": sign(pub, public),
-		"outbox": sign(outbox, outboxClaims),
+		"token":    identity.Token,
+		"app":      sign(app, person(ClientApp, ScopeApp, "desk")),
+		"public":   sign(pub, public),
+		"outbox":   sign(outbox, outboxClaims),
+		"requests": sign(requests, requestsClaims),
+		"live":     sign(live, person(ClientHub, ScopeLive, "")),
 		"refusals": []vectorRequest{
 			named("scp app without clt app", sign(app, person(ClientClaude, ScopeApp, "desk"))),
 			named("clt app without an app", sign(app, person(ClientApp, ScopeApp, ""))),
@@ -112,6 +118,11 @@ func snippetVector(t *testing.T) []byte {
 			named("an outbox token of an assistant", sign(outbox, outboxClaims, func(c *IdentityClaims) { c.Client = ClientClaude })),
 			named("an outbox token on scp mcp", sign(mcp, outboxClaims)),
 			named("an mcp token on the outbox", sign(outbox, person(ClientClaude, ScopeMCP, ""))),
+			named("a requests token naming an account", sign(requests, requestsClaims, func(c *IdentityClaims) { c.Account = "acc_1" })),
+			named("a requests token naming a person", sign(requests, requestsClaims, func(c *IdentityClaims) { c.Subject = "per_1" })),
+			named("a requests token of an assistant", sign(requests, requestsClaims, func(c *IdentityClaims) { c.Client = ClientClaude })),
+			named("an outbox token on the request channel", sign(requests, outboxClaims)),
+			named("a live token without a person", sign(live, func(c *IdentityClaims) { c.Client, c.Scope = ClientHub, ScopeLive })),
 			named("a public token of another client", sign(pub, public, func(c *IdentityClaims) {
 				c.Client = ClientClaude
 			})),
@@ -140,6 +151,8 @@ func TestSnippetsVector(t *testing.T) {
 		vectorRequest
 		App      vectorRequest   `json:"app"`
 		Outbox   vectorRequest   `json:"outbox"`
+		Requests vectorRequest   `json:"requests"`
+		Live     vectorRequest   `json:"live"`
 		Public   vectorRequest   `json:"public"`
 		Refusals []vectorRequest `json:"refusals"`
 	}
@@ -181,7 +194,18 @@ func TestSnippetsVector(t *testing.T) {
 	assert.Equal(t, ScopeOutbox, c.Scope)
 	assert.Empty(t, c.Account+c.Subject+c.Name+c.Role+c.App)
 
-	require.Len(t, v.Refusals, 19)
+	c, err = check(verifier(), v.Requests)
+	require.NoError(t, err)
+	assert.Equal(t, ScopeRequests, c.Scope)
+	assert.Empty(t, c.Account+c.Subject+c.Name+c.Role+c.App)
+
+	c, err = check(verifier(), v.Live)
+	require.NoError(t, err)
+	assert.Equal(t, ScopeLive, c.Scope)
+	assert.Equal(t, "acc_1", c.Account)
+	assert.Equal(t, ClientHub, c.Client)
+
+	require.Len(t, v.Refusals, 24)
 	for _, r := range v.Refusals {
 		_, err := check(verifier(), r)
 		assert.ErrorIs(t, err, ErrUnauthorized, r.Name)

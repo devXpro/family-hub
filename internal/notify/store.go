@@ -91,6 +91,7 @@ type Item struct {
 	Body     string
 	Speech   string
 	URL      string
+	Live     string // an alert's live session (contract.OutboxItem.Live), its id
 	Urgent   bool
 	RingFor  int // seconds; 0 is contract.ItemRingDefault
 	// CreatedAt is the module's; ExpiresAt is when the item stops being worth delivering; TakenAt is when the hub

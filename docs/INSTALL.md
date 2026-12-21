@@ -420,8 +420,9 @@ last line, the one your proxy appends itself, and ignores anything the client se
 an IP address counts as the proxy. Your proxy terminates TLS for the host, forwards to `127.0.0.1:8080` and must put
 the client's address last in `X-Forwarded-For`: a proxy that passes the client's own header on unchanged lets every
 client choose its address for the rate limits and the audit. It must not buffer or compress `/mcp/*` (server-sent
-events), must allow requests and answers of up to an hour (tools may stream for minutes) and bodies of 2 MB (the
-hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
+events), must pass WebSocket upgrades through (the `Upgrade` and `Connection` headers: the viewers of live sessions,
+docs/CONTRACT.md "Live sessions"), must allow requests and answers of up to an hour (tools may stream for minutes; a
+live session lives at most an hour) and bodies of 2 MB (the hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
 
 The one-command installer prints these requirements with the two configurations below, your host and port filled in, and
 then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked against
@@ -443,10 +444,15 @@ hub.example.com {
 }
 ```
 
-nginx, a complete `server` block of its own (e.g. `/etc/nginx/conf.d/family-hub.conf`), with the paths of a
-certificate issued for the host (here certbot's):
+nginx, a `map` and a complete `server` block of their own (e.g. `/etc/nginx/conf.d/family-hub.conf`, which nginx
+reads inside its `http` block), with the paths of a certificate issued for the host (here certbot's):
 
 ```
+map $http_upgrade $connection_upgrade {
+	default upgrade;
+	''      close;
+}
+
 server {
 	listen 443 ssl;
 	listen [::]:443 ssl;
@@ -459,6 +465,8 @@ server {
 		proxy_pass http://127.0.0.1:8080;
 		proxy_http_version 1.1;
 		proxy_set_header Host $host;
+		proxy_set_header Upgrade $http_upgrade;
+		proxy_set_header Connection $connection_upgrade;
 		proxy_set_header X-Forwarded-For $remote_addr;
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_buffering off;
@@ -470,7 +478,10 @@ server {
 }
 ```
 
-`$remote_addr` replaces whatever `X-Forwarded-For` the client sent. Add a `server` on port 80 that redirects to
+`$remote_addr` replaces whatever `X-Forwarded-For` the client sent. The `map` and the `Upgrade` and `Connection` lines
+pass a live session's WebSocket upgrade on (nginx drops both headers otherwise), and a plain request goes on as before
+(`Connection: close`, nginx's default); the hour of `proxy_read_timeout` covers a live session, which the hub pings
+every 25 s. Add a `server` on port 80 that redirects to
 `https://` if you want plain HTTP to land somewhere.
 
 HAProxy (`option forwardfor` adds the client's address as a line of its own, after whatever the client sent):
