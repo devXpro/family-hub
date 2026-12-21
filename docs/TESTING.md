@@ -140,12 +140,18 @@ Packages worth knowing:
   `TestBundlePromptsAndResources` (-32601), `TestBundleDefinitionsArePerPerson` (no definitions shared between people
   or families), `TestBundleNewVersionReplacesTheDefinitions`, `TestBundleSpeaksTheLegacyEraToALegacyModule`,
   `TestBundleSelectorFailure`; `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
-  the schema descriptions, the tool mapping, duplicates, names over 64 characters and the merged instructions.
+  the schema descriptions, the tool mapping (a tool listed twice, a member that could not list), names over 64
+  characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
-  consent tools and the catalog's resource `all`; `bundle_removal_test.go`: a removal (data kept) and a module the
+  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
+  module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
+  `all`; `bundle_removal_test.go`: a removal (data kept) and a module the
   deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
 - The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
-  `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module).
+  `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
+  `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
+  deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
+  groups are the door's).
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

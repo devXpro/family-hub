@@ -93,16 +93,16 @@ func (c catalog) AllowedFor(ctx context.Context, p core.Person, id core.ModuleID
 }
 
 // ResourceFor is resource id as person p sees it on the consent screen: for the bundle, the tools of p's bundle now
-// (BundleMembers, BundleTools); for a module, Resource.
+// (BundleOf, Bundle.ConsentTools: the names the door gives them); for a module, Resource.
 func (c catalog) ResourceFor(ctx context.Context, p core.Person, id core.ModuleID) (gk.ResourceInfo, error) {
 	info, err := c.Resource(ctx, id)
 	if err != nil || id != contract.BundleID {
 		return info, err
 	}
-	members, err := BundleMembers(ctx, c.reg, c.bundle, p)
+	b, err := BundleOf(ctx, c.reg, c.bundle, p)
 	if err != nil {
 		return gk.ResourceInfo{}, err
 	}
-	info.Tools = BundleTools(members)
+	info.Tools = b.ConsentTools()
 	return info, nil
 }

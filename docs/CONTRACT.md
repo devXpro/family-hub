@@ -1638,9 +1638,20 @@ needs no change to be in the bundle.
 - **Names.** The hub names a tool in the bundle by its module's service word, `namespace` or, without one, the `id`
   with `-` as `_` (`Manifest.ServiceWord`): a name that holds the word as whole `_` parts stays as it is
   (`school_grades` for `school`, `list_notes` for `notes`), any other gets the word and `_` in front (`list` becomes
-  `notes_list`; `Manifest.BundleName`). A bundle name must fit in 64 characters (`tool.bundle_name`). Of two modules'
-  tools with one bundle name, the module deployed earlier keeps it and the other tool is left out of the bundle (a
-  warning in the hub's log). `hubctl module check` prints the bundle names.
+  `notes_list`; `Manifest.BundleName`). A bundle name must fit in 64 characters (`tool.bundle_name`).
+  `hubctl module check` prints the bundle names.
+- **A name is one tool, or none.** The hub decides over every module it knows, in any state, whoever ticked them;
+  no deploy time, order or tick decides between two modules, so no update can move a name from one module to
+  another:
+  - two modules with the same service word (a `namespace` equal to another module's `namespace`, or to its id with
+    `-` as `_`) are **both** left out of the bundle, whole;
+  - two tools with the same bundle name, of two modules (`photos`' `album_list` and a module `album`'s
+    `photos_album_list`) or of one (`list` and `notes_list` of `notes`), are **both** left out;
+  - each is a warning in the hub's log, once while it runs, naming the modules. Their own connectors are not
+    touched. Pick a `namespace` no other module uses, and tool names that do not repeat another one's.
+  - The consent screen lists the bundle's tools from the same table, grouped by module: a module is shown by its
+    name, with its id in brackets when another module of the bundle has the same name, at the consent and in the
+    titles and descriptions alike.
 - **What the bundle lists**: each tool of your `tools/list` that your manifest declares, under its bundle name, with
   the title «<module name> · <title>» and the description «[<module name>] <description>», your input and output
   schemas, and your annotations, but `readOnlyHint`, which is your manifest's `access`. `_meta` is dropped. Where a

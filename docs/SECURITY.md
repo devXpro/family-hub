@@ -526,6 +526,13 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   before the person's own removal cannot write the removed service back without a step-up
   (`TestUpdateDecidesOnTheStateItReplaces`). Every change of services is audited as `bundle.update`
   with the ids added and removed.
+- **One module cannot take another's names.** In one connector, a tool name that two modules claim could route the
+  person's calls (their arguments and identity) to the wrong module. The hub owns the names: two modules with one
+  service word, and two tools with one bundle name, are all left out of the bundle, decided over every module the hub
+  knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
+  module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle); a warning in the log names them). The consent screen and
+  the door are built from the same table (`modules.MakeBundle`), so the consent never shows a tool under a name the
+  door serves from another module, and its groups are per module (two modules with one name show their ids).
 - **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
   401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
 - **Every call is checked again.** The request passes mcpguard for resource `all` (token, live person, switch);

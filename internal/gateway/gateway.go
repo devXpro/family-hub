@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -110,6 +111,7 @@ type Gateway struct {
 
 	// the bundle (bundle.go)
 	defs          *defsCache
+	leftOutLogged sync.Map // what warnLeftOut logged
 	bundleTimeout time.Duration
 	pingInterval  time.Duration
 	version       string

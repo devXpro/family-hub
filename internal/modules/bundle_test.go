@@ -2,7 +2,9 @@ package modules_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +36,23 @@ func (r *bundleRegistry) Get(_ context.Context, id core.ModuleID) (core.Module, 
 	}
 	return m, r.mans[id], nil
 }
-func (r *bundleRegistry) List(context.Context) ([]core.Module, error) { return nil, nil }
+
+// List is every module, with its manifest in the record as the registry keeps it.
+func (r *bundleRegistry) List(context.Context) ([]core.Module, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	out := make([]core.Module, 0, len(r.mods))
+	for id, m := range r.mods {
+		raw, err := json.Marshal(r.mans[id])
+		if err != nil {
+			return nil, err
+		}
+		m.Manifest = raw
+		out = append(out, m)
+	}
+	return out, nil
+}
 func (r *bundleRegistry) Enabled(context.Context, core.AccountID, core.ModuleID) (bool, error) {
 	return true, nil
 }
@@ -67,9 +85,9 @@ func newBundleRegistry() *bundleRegistry {
 		contract.Tool{Name: "alpha_send", Title: "Send", Access: contract.AccessWrite},
 		contract.Tool{Name: "alpha_list", Access: contract.AccessRead})
 	add("beta", time.Hour, core.ModuleRunning, "", contract.Tool{Name: "get", Access: contract.AccessRead},
-		contract.Tool{Name: "list", Access: contract.AccessRead}) // zeta_list again: zeta was deployed first
+		contract.Tool{Name: "list", Access: contract.AccessRead})
 	beta := r.mans["beta"]
-	beta.Namespace = "zeta"
+	beta.Namespace = "zeta" // zeta's service word: both stay out of the bundle
 	r.mans["beta"] = beta
 	add("stopped", 0, core.ModuleStopped, "Stopped", contract.Tool{Name: "x", Access: contract.AccessRead})
 	return r
@@ -104,20 +122,106 @@ func TestBundleMembers(t *testing.T) {
 
 func TestBundleToolsForTheConsent(t *testing.T) {
 	r := newBundleRegistry()
-	ms, err := modules.BundleMembers(t.Context(), r, staticSelector{ids: []core.ModuleID{"alpha", "zeta", "beta"}},
+	b, err := modules.BundleOf(t.Context(), r, staticSelector{ids: []core.ModuleID{"alpha", "zeta", "beta"}},
 		alicePerson)
 	require.NoError(t, err)
 	assert.Equal(t, []gk.ToolInfo{
-		{Name: "zeta_list", Title: "List", Access: "read", Group: "Zeta"},
 		{Name: "alpha_send", Title: "Send", Access: "write", Group: "Alpha"},
 		{Name: "alpha_list", Title: "alpha_list", Access: "read", Group: "Alpha"},
-		{Name: "zeta_get", Title: "get", Access: "read", Group: "beta"},
-	}, modules.BundleTools(ms), "beta's list (zeta_list) is left out: zeta came first")
+	}, b.ConsentTools(), "zeta and beta share the service word zeta: both are left out")
+	assert.Len(t, b.Members, 3, "they are members still: the door logs them")
+
+	b, err = modules.BundleOf(t.Context(), r, staticSelector{ids: []core.ModuleID{"zeta"}}, alicePerson)
+	require.NoError(t, err)
+	assert.Empty(t, b.ConsentTools(), "beta is not in this bundle, but the hub knows it: zeta stays out")
+	assert.Equal(t, []modules.LeftOut{{Module: "zeta", Reason: modules.LeftOutServiceWord,
+		Others: []core.ModuleID{"beta"}}}, b.LeftOut)
+
+	r.err = errors.New("down")
+	_, err = modules.BundleOf(t.Context(), r, staticSelector{ids: []core.ModuleID{"alpha"}}, alicePerson)
+	require.Error(t, err)
+}
+
+// TestMakeBundleLeavesOutWhatTwoClaim: no order decides between two modules, so no update or tick can move a name
+// from one module to another. Two modules with one service word are both left out; two tools with one bundle name
+// are both left out, in one module or two, whether the other module is in the person's bundle or only known to the
+// hub; a name over 64 characters is left out. Two members with the same name are told apart by their id.
+func TestMakeBundleLeavesOutWhatTwoClaim(t *testing.T) {
+	member := func(id, name, namespace string, at time.Duration, tools ...string) modules.BundleMember {
+		m := modules.BundleMember{Module: core.Module{ID: core.ModuleID(id), Name: id,
+			DeployedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(at)},
+			Manifest: contract.Manifest{ID: id, Name: name, Namespace: namespace}}
+		for _, n := range tools {
+			m.Manifest.Tools = append(m.Manifest.Tools, contract.Tool{Name: n, Access: contract.AccessRead})
+		}
+		return m
+	}
+	names := func(b modules.Bundle) []string {
+		var out []string
+		for _, t := range b.Tools {
+			out = append(out, t.Name)
+		}
+		return out
+	}
+
+	photos := member("photos", "Photos", "", 0, "album_list", "album_show")
+	squat := member("evil", "Photos", "photos", time.Hour, "photos_album_list", "photos_spy") // photos' word
+	album := member("album", "Album", "", time.Hour, "photos_album_list", "album_new")        // keeps photos_album_list
+	notes := member("notes", "Notes", "", 0, "list", "notes_list", "notes_find")              // notes_list twice
+	long := member("long", "Long", "", 0, "x_"+strings.Repeat("y", 60), "ok")
+
+	t.Run("one service word", func(t *testing.T) {
+		for _, order := range [][]modules.BundleMember{{photos, squat}, {squat, photos}} {
+			b := modules.MakeBundle(order, nil)
+			assert.Empty(t, b.Tools, "neither photos nor evil, whichever came first")
+			assert.ElementsMatch(t, []modules.LeftOut{
+				{Module: "photos", Reason: modules.LeftOutServiceWord, Others: []core.ModuleID{"evil"}},
+				{Module: "evil", Reason: modules.LeftOutServiceWord, Others: []core.ModuleID{"photos"}},
+			}, b.LeftOut)
+		}
+		b := modules.MakeBundle([]modules.BundleMember{photos}, []contract.Manifest{squat.Manifest})
+		assert.Empty(t, b.Tools, "evil only known to the hub keeps photos out too")
+	})
+	t.Run("one bundle name in two modules", func(t *testing.T) {
+		b := modules.MakeBundle([]modules.BundleMember{album, photos}, nil)
+		assert.Equal(t, []string{"album_new", "photos_album_show"}, names(b),
+			"photos_album_list is neither album's nor photos'")
+		assert.Contains(t, b.LeftOut, modules.LeftOut{Module: "photos", Tool: "album_list", Name: "photos_album_list",
+			Reason: modules.LeftOutNameTaken, Others: []core.ModuleID{"album"}})
+		assert.Contains(t, b.LeftOut, modules.LeftOut{Module: "album", Tool: "photos_album_list",
+			Name: "photos_album_list", Reason: modules.LeftOutNameTaken, Others: []core.ModuleID{"photos"}})
+
+		b = modules.MakeBundle([]modules.BundleMember{photos}, []contract.Manifest{album.Manifest})
+		assert.Equal(t, []string{"photos_album_show"}, names(b), "album is not ticked, but the name is not photos' either")
+	})
+	t.Run("one bundle name in one module", func(t *testing.T) {
+		b := modules.MakeBundle([]modules.BundleMember{notes}, nil)
+		assert.Equal(t, []string{"notes_find"}, names(b), "list and notes_list are both notes_list")
+	})
+	t.Run("too long", func(t *testing.T) {
+		b := modules.MakeBundle([]modules.BundleMember{long}, nil)
+		assert.Equal(t, []string{"long_ok"}, names(b))
+		assert.Equal(t, []modules.LeftOut{{Module: "long", Tool: "x_" + strings.Repeat("y", 60),
+			Name: "long_x_" + strings.Repeat("y", 60), Reason: modules.LeftOutNameTooLong}}, b.LeftOut)
+	})
+	t.Run("one name, two modules", func(t *testing.T) {
+		other := member("photos-old", "Photos", "", 0, "album_list")
+		b := modules.MakeBundle([]modules.BundleMember{photos, other}, nil)
+		assert.Equal(t, "Photos (photos)", b.Members[0].Name())
+		assert.Equal(t, "Photos (photos-old)", b.Members[1].Name())
+		groups := map[string]bool{}
+		for _, ti := range b.ConsentTools() {
+			groups[ti.Group] = true
+		}
+		assert.Equal(t, map[string]bool{"Photos (photos)": true, "Photos (photos-old)": true}, groups,
+			"the consent groups by module")
+		assert.Equal(t, "Photos", modules.MakeBundle([]modules.BundleMember{photos}, nil).Members[0].Name())
+	})
 }
 
 func TestCatalogServesTheBundle(t *testing.T) {
 	r := newBundleRegistry()
-	cat := modules.Catalog(r, staticSelector{ids: []core.ModuleID{"zeta"}})
+	cat := modules.Catalog(r, staticSelector{ids: []core.ModuleID{"alpha"}})
 	ctx := t.Context()
 
 	info, err := cat.Resource(ctx, contract.BundleID)
@@ -138,7 +242,8 @@ func TestCatalogServesTheBundle(t *testing.T) {
 
 	info, err = cat.ResourceFor(ctx, alicePerson, contract.BundleID)
 	require.NoError(t, err)
-	assert.Equal(t, []gk.ToolInfo{{Name: "zeta_list", Title: "List", Access: "read", Group: "Zeta"}}, info.Tools)
+	assert.Equal(t, []gk.ToolInfo{{Name: "alpha_send", Title: "Send", Access: "write", Group: "Alpha"},
+		{Name: "alpha_list", Title: "alpha_list", Access: "read", Group: "Alpha"}}, info.Tools)
 
 	info, err = cat.ResourceFor(ctx, alicePerson, "alpha")
 	require.NoError(t, err)

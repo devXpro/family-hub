@@ -115,33 +115,32 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 // bundleServer is the MCP server of bc's caller: the tools and the merged instructions of the modules of their bundle.
 // A module whose definitions cannot be fetched now is left out of this request (logged).
 func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server, bundleView, error) {
-	members, err := modules.BundleMembers(ctx, g.deps.Modules, g.deps.Bundle, bc.person)
+	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, bc.person)
 	if err != nil {
 		return nil, bundleView{}, err
 	}
-	defs := make([]memberDefs, len(members))
-	failed := make([]error, len(members))
+	g.warnLeftOut(b.LeftOut)
+	listed := make([]*moduleDefs, len(b.Members))
+	failed := make([]error, len(b.Members))
 	var wg sync.WaitGroup
-	for i, m := range members {
+	for i, m := range b.Members {
 		wg.Go(func() {
-			defs[i].member = m
-			defs[i].defs, failed[i] = g.memberDefs(ctx, m, bc.person, string(bc.info.Assistant), bc.e.requestID)
+			d, err := g.memberDefs(ctx, m, bc.person, string(bc.info.Assistant), bc.e.requestID)
+			listed[i], failed[i] = &d, err
 		})
 	}
 	wg.Wait()
-	ok := defs[:0]
-	for i, d := range defs {
+	for i, m := range b.Members {
 		if failed[i] != nil {
+			listed[i] = nil
 			if ctx.Err() == nil {
 				g.log.Warn("bundle: a module is left out: its tools cannot be listed",
-					zap.String("request_id", bc.e.requestID), zap.String("module", string(d.member.Module.ID)),
+					zap.String("request_id", bc.e.requestID), zap.String("module", string(m.Module.ID)),
 					zap.Error(withoutURL(failed[i])))
 			}
-			continue
 		}
-		ok = append(ok, d)
 	}
-	view := buildBundle(ok, g.log)
+	view := buildBundle(b, listed)
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: bundleServerName, Title: bundleTitle, Version: g.version},
 		&mcp.ServerOptions{
@@ -160,6 +159,34 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 	}
 	view.tools = added
 	return srv, view, nil
+}
+
+// warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'
+// manifests (modules.MakeBundle): two modules with one service word, two tools with one bundle name, a name that is
+// too long. Every bundle request finds the same ones; the admin needs to hear of each once.
+func (g *Gateway) warnLeftOut(out []modules.LeftOut) {
+	for _, l := range out {
+		key := fmt.Sprintf("%s|%s|%s|%v", l.Module, l.Tool, l.Reason, l.Others)
+		if _, logged := g.leftOutLogged.LoadOrStore(key, true); logged {
+			continue
+		}
+		fields := []zap.Field{zap.String("module", string(l.Module)), zap.String("reason", l.Reason)}
+		if l.Tool != "" {
+			fields = append(fields, zap.String("tool", l.Tool), zap.String("bundle_name", l.Name))
+		}
+		if len(l.Others) > 0 {
+			others := make([]string, len(l.Others))
+			for i, o := range l.Others {
+				others[i] = string(o)
+			}
+			fields = append(fields, zap.Strings("with", others))
+		}
+		msg := "a tool is left out of the bundle"
+		if l.Tool == "" {
+			msg = "a module is left out of the bundle: another module has its service word"
+		}
+		g.log.Warn(msg, fields...)
+	}
 }
 
 // addBundleTool adds t to srv, reporting false when the SDK refuses its definition (a schema it cannot take), which

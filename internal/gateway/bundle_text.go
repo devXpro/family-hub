@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
@@ -67,56 +66,50 @@ func (v bundleView) has(name string) bool {
 	return false
 }
 
-// buildBundle makes the bundle of ms, which are in the bundle's order. Of two tools with one bundle name the earlier
-// stays and the later is left out, logged at warn; so is a name longer than MCP allows.
-func buildBundle(ms []memberDefs, log *zap.Logger) bundleView {
+// buildBundle makes the bundle of b for the members whose definitions are listed (listed[i] for b.Members[i]; nil:
+// not this request). A member's tool is in it when the member lists it and b names it (modules.MakeBundle: the
+// manifest declares it, and no other tool has its bundle name); a tool the module lists twice is taken once.
+func buildBundle(b modules.Bundle, listed []*moduleDefs) bundleView {
 	var view bundleView
-	taken := map[string]string{} // bundle name -> module id
-	var sections []memberDefs
-	for _, md := range ms {
-		man := md.member.Manifest
-		declared := make(map[string]contract.Tool, len(man.Tools))
-		for _, t := range man.Tools {
-			declared[t.Name] = t
+	named := make([]map[string]modules.BundleTool, len(b.Members)) // per member, tool name -> its bundle tool
+	for _, t := range b.Tools {
+		if named[t.Member] == nil {
+			named[t.Member] = map[string]modules.BundleTool{}
 		}
+		named[t.Member][t.Tool.Name] = t
+	}
+	var sections []memberDefs
+	for i, m := range b.Members {
+		if listed[i] == nil {
+			continue
+		}
+		defs := *listed[i]
 		type exposed struct {
-			tool     moduleTool
-			declared contract.Tool
-			name     string
+			tool moduleTool
+			bt   modules.BundleTool
 		}
 		var mine []exposed
 		renames := map[string]string{}
-		for _, t := range md.defs.tools {
-			d, ok := declared[t.Name]
-			if !ok {
-				continue // the module door would refuse it: the manifest is what the person consented to
+		taken := map[string]bool{}
+		for _, t := range defs.tools {
+			bt, ok := named[i][t.Name]
+			if !ok || taken[t.Name] {
+				continue // undeclared (the module door would refuse it), left out of the bundle, or listed twice
 			}
-			name := man.BundleName(t.Name)
-			switch owner, dup := taken[name]; {
-			case len(name) > contract.MaxToolNameBytes:
-				log.Warn("a tool is left out of the bundle: its bundle name is too long",
-					zap.String("module", man.ID), zap.String("tool", t.Name), zap.Int("bytes", len(name)))
-				continue
-			case dup:
-				log.Warn("a tool is left out of the bundle: an earlier module has its bundle name",
-					zap.String("module", man.ID), zap.String("tool", t.Name), zap.String("bundle_name", name),
-					zap.String("kept", owner))
-				continue
-			}
-			taken[name] = man.ID
-			mine = append(mine, exposed{tool: t, declared: d, name: name})
-			if name != t.Name && strings.Contains(t.Name, "_") {
-				renames[t.Name] = name
+			taken[t.Name] = true
+			mine = append(mine, exposed{tool: t, bt: bt})
+			if bt.Name != t.Name && strings.Contains(t.Name, "_") {
+				renames[t.Name] = bt.Name
 			}
 		}
 		for _, x := range mine {
 			view.tools = append(view.tools, bundleTool{
-				member: md.member, era: md.defs.era, original: x.tool.Name,
-				def: bundleToolDef(md.member, x.tool, x.declared, x.name, renames),
+				member: m, era: defs.era, original: x.tool.Name,
+				def: bundleToolDef(m, x.tool, x.bt.Tool, x.bt.Name, renames),
 			})
 		}
-		md.defs.instructions = rewriteNames(md.defs.instructions, renames)
-		sections = append(sections, md)
+		defs.instructions = rewriteNames(defs.instructions, renames)
+		sections = append(sections, memberDefs{member: m, defs: defs})
 	}
 	view.instructions = mergedInstructions(sections)
 	return view
