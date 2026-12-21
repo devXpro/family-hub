@@ -74,6 +74,11 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			writeError(c, http.StatusForbidden, codeForbidden, "a native app's token is for /api/<module> only")
 			return
 		}
+		if r.Method != http.MethodPost { // the SDK's answer of a stateless server, before the bundle is built
+			c.Writer.Header().Set("Allow", http.MethodPost)
+			http.Error(c.Writer, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		release, ok := g.guard.Admit(c.Writer, info.AccountID, contract.BundleID)
 		if !ok {
 			return

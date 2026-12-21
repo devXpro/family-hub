@@ -161,7 +161,7 @@ Packages worth knowing:
   `TestBundleModuleErrorAfterAPing` (a JSON-RPC error after a ping is a tool error in the stream, before one it stays
   a JSON-RPC error), `TestBundleDefinitionsArePerAssistant`, `TestBundleJSONAnswerMustBeTheResponse`,
   `TestBundleParamHeaderLooksEncoded` (a value that looks like the base64 wrapper is wrapped),
-  `TestBundleRefusesAnMCPPathInTheHubTree`. The
+  `TestBundleRefusesAnMCPPathInTheHubTree`, `TestBundleAnswersNonPOSTBeforeTheBuild`. The
   bundle's memory under big answers is a measurement, not a
   check (`bundle_memory_test.go`: the scenarios of the security review, the heap's peak printed): run it alone and
   without `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.

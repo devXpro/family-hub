@@ -821,3 +821,21 @@ func TestBundleRefusesAnMCPPathInTheHubTree(t *testing.T) {
 		})
 	}
 }
+
+// TestBundleAnswersNonPOSTBeforeTheBuild: the bundle is stateless, POST only; a GET or a DELETE is 405 before the
+// bundle is built, so it costs no store reads beyond the access check and asks no module.
+func TestBundleAnswersNonPOSTBeforeTheBuild(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		req := b.request(t, method, "/mcp/all", "Bearer tok-all-alice", nil)
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		a := b.do(t, req)
+		assert.Equal(t, http.StatusMethodNotAllowed, a.status, method)
+		assert.Equal(t, "POST", a.header.Get("Allow"), method)
+	}
+	assert.Empty(t, b.photos.requests(), "no module is asked")
+	assert.Empty(t, b.notes.requests())
+	assert.Zero(t, b.gw.defs.len())
+	req := b.request(t, http.MethodGet, "/mcp/all", "", nil)
+	assert.Equal(t, http.StatusUnauthorized, b.do(t, req).status, "the access check still comes first")
+}
