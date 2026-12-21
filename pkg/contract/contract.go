@@ -161,6 +161,9 @@ type Manifest struct {
 	// Forms are the module's own forms (form.go), form id -> form: an action of its tab names one (TabAction.Form) and
 	// the hub's apps draw it natively; the module serves GET and POST /hub/v1/forms/{form}. Needs Tab.
 	Forms map[string]Form `yaml:"forms,omitempty" json:"forms,omitempty"`
+	// Workers are the module's on-demand worker containers (workers.go), kind -> worker: the module asks the hub for
+	// one per person, and each runs the module's image without its secrets, /data or database.
+	Workers map[string]Worker `yaml:"workers,omitempty" json:"workers,omitempty"`
 	// Icon is the module's optional icon.png (IconFile, next to hub-module.yaml), never a field of the YAML: the
 	// deployer reads the file, keeps it only when ValidateIcon passes, and the manifest carries the bytes to the hub.
 	Icon []byte `yaml:"-" json:"icon,omitempty"`
