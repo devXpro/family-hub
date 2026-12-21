@@ -217,18 +217,18 @@ func TestDesired(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"generation":0,"tunnels":[],"routes":[]}`, string(raw), "no tunnels: an empty state")
 
-	e.reg.put(t, "librus", ptr(true))
+	e.reg.put(t, "portal", ptr(true))
 	e.reg.put(t, "school", nil)
 	e.reg.put(t, "photos", ptr(false))
 	e.setProfile(HubKey, "")
 	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", false, false, Change{At: e.clk.now()}))
-	e.setRow(HubKey, ModuleRow{ID: "librus", On: true})
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
 	e.setRow(HubKey, ModuleRow{ID: "school", On: true, LAN: ptr(true)})
 	e.setRow(HubKey, ModuleRow{ID: "photos", KillSwitch: ptr(true)}) // off: no route
 	e.setRow(HubKey, ModuleRow{ID: "gone", On: true})                // not deployed now: kept, the tunnel's switch
 	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
 	e.setProfile(AccountKey(fam), fam)
-	e.setRow(AccountKey(fam), ModuleRow{ID: "librus", On: true}) // a family's tunnel routes no module
+	e.setRow(AccountKey(fam), ModuleRow{ID: "portal", On: true}) // a family's tunnel routes no module
 
 	st, err = e.svc.desired(bg)
 	require.NoError(t, err)
@@ -241,7 +241,7 @@ func TestDesired(t *testing.T) {
 		{ID: "hub", Type: "wireguard", WireGuard: wg}}, st.Tunnels)
 	assert.Equal(t, []deployclient.TunnelRoute{
 		{Source: deployclient.RouteSource{Module: "gone"}, Tunnel: "hub"},
-		{Source: deployclient.RouteSource{Module: "librus"}, Tunnel: "hub", KillSwitch: true},
+		{Source: deployclient.RouteSource{Module: "portal"}, Tunnel: "hub", KillSwitch: true},
 		{Source: deployclient.RouteSource{Module: "school"}, Tunnel: "hub", LAN: true},
 	}, st.Routes)
 
@@ -254,7 +254,7 @@ func TestDesired(t *testing.T) {
 	for _, r := range st.Routes {
 		ks[r.Source.Module] = r.KillSwitch
 	}
-	assert.Equal(t, map[string]bool{"gone": true, "librus": true, "school": true, "photos": false}, ks)
+	assert.Equal(t, map[string]bool{"gone": true, "portal": true, "school": true, "photos": false}, ks)
 
 	// Phase 2's worker routes join, only to a tunnel the state holds.
 	e.svc.Extra = extraRoutes{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID, KillSwitch: true},
@@ -332,14 +332,17 @@ func TestRouteForWorker(t *testing.T) {
 }
 
 // TestSyncGenerations: the state goes to the deployer on start and on every change, never twice for nothing, again
-// when the deployer is behind (after a grace) and above the deployer's generation when it is ahead.
+// when the deployer lost it (after a grace), above the deployer's generation when it is ahead, and with a new
+// generation after the deployer refused one (409).
 func TestSyncGenerations(t *testing.T) {
 	e := newTestEnv(t)
-	e.reg.put(t, "librus", ptr(true))
+	e.reg.put(t, "portal", ptr(true))
 
 	e.svc.Round(bg)
 	require.Len(t, e.dep.Puts(), 1, "on start, also with nothing to route")
 	assert.EqualValues(t, 1, e.dep.Last().Generation)
+	e.svc.Round(bg)
+	assert.False(t, e.svc.applied(), "kept, not applied yet")
 	e.dep.Apply(e.clk.now())
 	e.svc.Round(bg)
 	e.svc.Round(bg)
@@ -347,14 +350,19 @@ func TestSyncGenerations(t *testing.T) {
 	assert.True(t, e.svc.applied())
 
 	e.setProfile(HubKey, "")
-	e.setRow(HubKey, ModuleRow{ID: "librus", On: true})
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
 	require.NoError(t, e.svc.Sync(bg))
 	require.Len(t, e.dep.Puts(), 2)
 	assert.EqualValues(t, 2, e.dep.Last().Generation)
 	assert.Len(t, e.dep.Last().Routes, 1)
-	assert.False(t, e.svc.applied(), "taken, not applied yet")
+	e.svc.Round(bg)
+	assert.False(t, e.svc.applied(), "kept, not applied yet")
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	assert.True(t, e.svc.applied())
 
-	// Taken but not applied: within the grace nothing is sent again; after it the same state goes again.
+	// The deployer lost its state: within the grace nothing is sent again; after it the same state goes again.
+	e.dep.Forget()
 	e.svc.Round(bg)
 	require.Len(t, e.dep.Puts(), 2)
 	e.clk.add(3 * time.Minute)
@@ -366,35 +374,44 @@ func TestSyncGenerations(t *testing.T) {
 	require.Len(t, e.dep.Puts(), 3)
 
 	// The deployer is ahead (this hub's counter went back): the next state goes above it.
-	st := e.dep.Status()
-	st.Generation = 10
-	e.dep.SetStatus(st)
+	e.dep.Keep(10)
 	e.svc.Round(bg)
 	require.Len(t, e.dep.Puts(), 4)
 	assert.EqualValues(t, 11, e.dep.Last().Generation)
 	e.dep.Apply(e.clk.now())
 
+	// Without a fresh status the hub may send a generation the deployer refuses: each try takes a new one, and once
+	// the status reads again the next goes above the deployer's.
+	e.dep.Keep(50)
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true, LAN: ptr(true)})
+	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
+	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 5)
+	assert.EqualValues(t, 51, e.dep.Last().Generation)
+	e.dep.Apply(e.clk.now())
+
 	// A send that fails is tried again with the same generation; a restart sends on start.
 	e.dep.PutErr = errors.New("deployer: dial unix: no such file")
-	e.setRow(HubKey, ModuleRow{ID: "librus", On: true, LAN: ptr(true)})
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
 	require.Error(t, e.svc.Sync(bg))
 	require.Error(t, e.svc.Sync(bg))
 	e.dep.PutErr = nil
 	e.svc.Round(bg)
-	require.Len(t, e.dep.Puts(), 5)
-	assert.EqualValues(t, 12, e.dep.Last().Generation, "one generation for the failed tries")
+	require.Len(t, e.dep.Puts(), 6)
+	assert.EqualValues(t, 52, e.dep.Last().Generation, "one generation for the failed tries")
 	e.dep.Apply(e.clk.now())
 	e.restart()
 	e.svc.Round(bg)
-	require.Len(t, e.dep.Puts(), 6, "a restart sends the state again")
-	assert.EqualValues(t, 13, e.dep.Last().Generation)
+	require.Len(t, e.dep.Puts(), 7, "a restart sends the state again")
+	assert.EqualValues(t, 53, e.dep.Last().Generation)
 
 	// A profile that does not open stops the sends: the host keeps what it has.
 	e.dep.Apply(e.clk.now())
 	e.st.MarkUnreadable(HubKey)
 	require.ErrorIs(t, e.svc.Sync(bg), ErrUnreadable)
 	e.svc.Round(bg)
-	require.Len(t, e.dep.Puts(), 6)
+	require.Len(t, e.dep.Puts(), 7)
 	errorLogs := 0
 	for _, l := range e.logs.All() {
 		if l.Level == zapcore.ErrorLevel {
@@ -442,13 +459,13 @@ func (e *testEnv) events(key string) []string {
 	return out
 }
 
-// hubTunnelUp sets up the hub's tunnel with librus and school on, sent and applied.
+// hubTunnelUp sets up the hub's tunnel with portal and school on, sent and applied.
 func (e *testEnv) hubTunnelUp() {
 	e.t.Helper()
-	e.reg.put(e.t, "librus", ptr(true))
+	e.reg.put(e.t, "portal", ptr(true))
 	e.reg.put(e.t, "school", nil)
 	e.setProfile(HubKey, "")
-	e.setRow(HubKey, ModuleRow{ID: "librus", On: true})
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
 	e.setRow(HubKey, ModuleRow{ID: "school", On: true})
 	e.svc.Round(bg)
 	e.dep.Apply(e.clk.now())
@@ -469,7 +486,7 @@ func TestHubIncident(t *testing.T) {
 	texts, quiet := e.adm.Texts()
 	require.Len(t, texts, 1)
 	assert.Equal(t, "Family Hub: the hub tunnel is down since 2026-12-21 20:00 UTC; held back by the kill switch: "+
-		"librus; going over the server's own line: school", texts[0])
+		"portal; going over the server's own line: school", texts[0])
 	assert.Equal(t, []bool{false}, quiet)
 	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.events(HubKey))
 
@@ -509,7 +526,7 @@ func TestHubIncident(t *testing.T) {
 	e.svc.Round(bg)
 	texts, _ = e.adm.Texts()
 	require.Len(t, texts, 3)
-	assert.Contains(t, texts[2], "going over the server's own line: librus, school")
+	assert.Contains(t, texts[2], "going over the server's own line: portal, school")
 	assert.NotContains(t, texts[2], "kill switch")
 }
 

@@ -25,7 +25,7 @@ func TestTunnels(t *testing.T) {
 	st := TunnelState{Generation: 42, Tunnels: []TunnelSpec{{ID: "hub", Type: TunnelTypeWireGuard,
 		WireGuard: &WireGuard{PrivateKey: "cHJpdg==", Address: "10.5.5.2/32", Peer: WireGuardPeer{PublicKey: "cHVi",
 			Endpoint: "vpn.example.net:51820", Keepalive: 25}}}},
-		Routes: []TunnelRoute{{Source: RouteSource{Module: "librus"}, Tunnel: "hub", KillSwitch: true}}}
+		Routes: []TunnelRoute{{Source: RouteSource{Module: "portal"}, Tunnel: "hub", KillSwitch: true}}}
 	gen, err := c.PutTunnels(ctx, st)
 	require.NoError(t, err)
 	assert.EqualValues(t, 42, gen)
@@ -34,13 +34,13 @@ func TestTunnels(t *testing.T) {
 	assert.Equal(t, "/v1/tunnels", got.target)
 	assert.JSONEq(t, `{"generation":42,"tunnels":[{"id":"hub","type":"wireguard","wireguard":{"private_key":"cHJpdg==",`+
 		`"address":"10.5.5.2/32","mtu":0,"peer":{"public_key":"cHVi","preshared_key":"","endpoint":"vpn.example.net:51820",`+
-		`"keepalive":25}}}],"routes":[{"source":{"module":"librus"},"tunnel":"hub","kill_switch":true,"lan":false}]}`,
+		`"keepalive":25}}}],"routes":[{"source":{"module":"portal"},"tunnel":"hub","kill_switch":true,"lan":false}]}`,
 		got.body)
 
 	set(`{"generation":42,"available":true,"reason":"","tunnels":[{"id":"hub","interface":"fhwg-1","state":"up",` +
 		`"latest_handshake":"2026-12-21T20:15:02Z","down_since":null,"rx_bytes":123456,"tx_bytes":65432,"error":""},` +
 		`{"id":"f-0123456789abcdef","state":"applying","latest_handshake":"","down_since":"0001-01-01T00:00:00Z"}],` +
-		`"routes":[{"source":{"module":"librus"},"tunnel":"hub","state":"tunnel","since":"2026-12-21T20:10:00Z",` +
+		`"routes":[{"source":{"module":"portal"},"tunnel":"hub","state":"tunnel","since":"2026-12-21T20:10:00Z",` +
 		`"error":""},{"source":{"worker":"w-1"},"tunnel":"f-0123456789abcdef","state":"pending","since":null}]}`)
 	status, err := c.Tunnels(ctx)
 	require.NoError(t, err)

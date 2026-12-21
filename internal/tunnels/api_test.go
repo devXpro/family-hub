@@ -288,7 +288,7 @@ func TestGuards(t *testing.T) {
 
 func TestHubTunnelFlow(t *testing.T) {
 	e := newEnv(t)
-	e.module("librus", ptr(true))
+	e.module("portal", ptr(true))
 	e.module("school", nil)
 	_, super := e.account("Admins", true)
 	tok := e.session(super, true)
@@ -300,7 +300,7 @@ func TestHubTunnelFlow(t *testing.T) {
 	assert.False(t, s.Available)
 	assert.Equal(t, "the deployer was not asked yet", s.Reason)
 	require.Len(t, s.Modules, 2, "every deployed module")
-	assert.Equal(t, "librus", s.Modules[0].ID)
+	assert.Equal(t, "portal", s.Modules[0].ID)
 	assert.True(t, s.Modules[0].Eligible)
 	assert.Equal(t, "module", s.Modules[0].Effective.KillSwitch.Source)
 	assert.True(t, s.Modules[0].Effective.KillSwitch.Value)
@@ -365,11 +365,11 @@ func TestHubTunnelFlow(t *testing.T) {
 	assert.Nil(t, s.Modules[1].KillSwitch)
 	assert.True(t, s.Modules[1].Effective.KillSwitch.Value, "the tunnel's general switch")
 	assert.Equal(t, "override", s.Modules[1].Effective.LAN.Source)
-	w = e.do(http.MethodPut, "/api/admin/tunnel/modules/librus", map[string]any{"on": true, "kill_switch": nil}, tok)
+	w = e.do(http.MethodPut, "/api/admin/tunnel/modules/portal", map[string]any{"on": true, "kill_switch": nil}, tok)
 	require.Equal(t, http.StatusOK, w.Code)
 	last = e.dep.Last()
 	assert.Equal(t, []deployclient.TunnelRoute{
-		{Source: deployclient.RouteSource{Module: "librus"}, Tunnel: "hub", KillSwitch: true},
+		{Source: deployclient.RouteSource{Module: "portal"}, Tunnel: "hub", KillSwitch: true},
 		{Source: deployclient.RouteSource{Module: "school"}, Tunnel: "hub", KillSwitch: true, LAN: true},
 	}, last.Routes)
 
@@ -377,7 +377,7 @@ func TestHubTunnelFlow(t *testing.T) {
 		map[string]any{"on": true}, tok).Code, "a module that is not deployed")
 	assert.Equal(t, http.StatusNotFound, e.do(http.MethodPut, "/api/admin/tunnel/modules/BAD!",
 		map[string]any{"on": true}, tok).Code)
-	assert.Equal(t, http.StatusBadRequest, e.do(http.MethodPut, "/api/admin/tunnel/modules/librus",
+	assert.Equal(t, http.StatusBadRequest, e.do(http.MethodPut, "/api/admin/tunnel/modules/portal",
 		map[string]any{"kill_switch": true}, tok).Code, "on is required")
 
 	// The deployer's view.
@@ -441,7 +441,7 @@ func TestHubTunnelFlow(t *testing.T) {
 
 func TestFamilyTunnel(t *testing.T) {
 	e := newEnv(t)
-	e.module("librus", ptr(true))
+	e.module("portal", ptr(true))
 	acc, owner := e.account("Family", false)
 	tok := e.session(owner, true)
 	_, super := e.account("Admins", true)
@@ -465,7 +465,7 @@ func TestFamilyTunnel(t *testing.T) {
 	assert.NotContains(t, last.Tunnels[0].ID, string(acc.ID))
 	assert.Empty(t, last.Routes, "brought up, routing nothing yet")
 
-	w = e.do(http.MethodPut, "/api/account/tunnel/modules/librus", map[string]any{"on": true}, tok)
+	w = e.do(http.MethodPut, "/api/account/tunnel/modules/portal", map[string]any{"on": true}, tok)
 	assert.Equal(t, http.StatusNotFound, w.Code, "a shared module goes through the hub's tunnel only")
 
 	e.dep.SetCheck(deployclient.TunnelCheck{OK: true, ExitIP: "198.51.100.9", Country: "PL", Colo: "WAW"}, nil)
@@ -575,4 +575,61 @@ func TestTooManyTunnels(t *testing.T) {
 	w := e.do(http.MethodPut, "/api/account/tunnel/profile", body, e.session(newcomer, true))
 	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.Equal(t, "too_many_tunnels", errCode(t, w))
+}
+
+// slowDeployer holds every send until release is closed.
+type slowDeployer struct {
+	*tunnels.FakeDeployer
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (d *slowDeployer) PutTunnels(ctx context.Context, st deployclient.TunnelState) (int64, error) {
+	select {
+	case d.entered <- struct{}{}:
+	default:
+	}
+	<-d.release
+	return d.FakeDeployer.PutTunnels(ctx, st)
+}
+
+// TestReadsDoNotWaitForASend: a GET answers while a change's send to a slow deployer is still in flight.
+func TestReadsDoNotWaitForASend(t *testing.T) {
+	e := newEnv(t)
+	_, super := e.account("Admins", true)
+	tok := e.session(super, true)
+	slow := &slowDeployer{FakeDeployer: e.dep, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	e.svc.Deployer = slow
+	done := make(chan int, 1)
+	go func() {
+		done <- e.do(http.MethodPut, "/api/admin/tunnel/settings", map[string]bool{"lan": true}, tok).Code
+	}()
+	select {
+	case <-slow.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the change never reached the deployer")
+	}
+	got := make(chan int, 1)
+	go func() { got <- e.do(http.MethodGet, "/api/admin/tunnel", nil, tok).Code }()
+	select {
+	case code := <-got:
+		assert.Equal(t, http.StatusOK, code)
+	case <-time.After(5 * time.Second):
+		t.Fatal("a read waited for the send")
+	}
+	close(slow.release)
+	assert.Equal(t, http.StatusOK, <-done)
+}
+
+// TestOlderDeployer: a deployer without the tunnels' endpoints (404) makes them not available, with a word why.
+func TestOlderDeployer(t *testing.T) {
+	e := newEnv(t)
+	_, super := e.account("Admins", true)
+	tok := e.session(super, false)
+	e.dep.ReadErr = &deployclient.Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such endpoint"}
+	e.svc.Round(t.Context())
+	s := decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, tok))
+	assert.False(t, s.Available)
+	assert.Equal(t, "this server's deployer does not run tunnels", s.Reason)
+	assert.NotNil(t, s.StatusAt)
 }

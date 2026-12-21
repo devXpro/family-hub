@@ -191,6 +191,10 @@ func (s *Service) Round(ctx context.Context) {
 		return
 	}
 	st, err := s.Deployer.Tunnels(ctx)
+	if errors.Is(err, core.ErrNotFound) {
+		// A deployer without the tunnels' endpoints (an older one): not available here, nothing else wrong.
+		st, err = deployclient.TunnelsStatus{Reason: "this server's deployer does not run tunnels"}, nil
+	}
 	s.setStatus(st, err)
 	gen := int64(-1)
 	if err == nil {
@@ -249,6 +253,10 @@ func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
 	st.Generation = gen
 	s.pendingHash, s.pendingGen = hash, gen
 	if _, err := s.Deployer.PutTunnels(ctx, st); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			// The deployer keeps a later generation, or another state under this one: the next try takes a new one.
+			s.pendingHash, s.pendingGen, s.lastHash = "", 0, ""
+		}
 		return s.noteSync(err)
 	}
 	s.lastHash, s.lastGen, s.lastPutAt = hash, gen, s.now()
@@ -326,11 +334,16 @@ func (s *Service) deployerGeneration() int64 {
 	return -1
 }
 
-// applied reports whether the deployer has applied the latest state the hub made.
+// applied reports whether the deployer has applied the latest state the hub made: its tunnel daemon's generation when
+// the deployer says it (applied_generation), else the one it keeps.
 func (s *Service) applied() bool {
 	v := s.snapshot()
 	s.pubMu.Lock()
 	p := s.pub
 	s.pubMu.Unlock()
-	return v.fresh && !v.failed && p.sent && !p.pending && v.status.Generation >= p.gen
+	gen := v.status.Generation
+	if v.status.AppliedGeneration != nil {
+		gen = *v.status.AppliedGeneration
+	}
+	return v.fresh && !v.failed && p.sent && !p.pending && gen >= p.gen
 }

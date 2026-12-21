@@ -83,7 +83,7 @@ func TestTunnels(t *testing.T) {
 	// Switches and rows are targeted writes: the profile stays.
 	require.NoError(t, ts.SetSwitches(ctx, tunnels.HubKey, "", true, false, tunnels.Change{By: by, At: ms()}))
 	off := false
-	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "librus", On: true, KillSwitch: &off},
+	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "portal", On: true, KillSwitch: &off},
 		tunnels.Change{By: by, At: ms()}))
 	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "school", On: true},
 		tunnels.Change{By: by, At: ms()}))
@@ -92,7 +92,7 @@ func TestTunnels(t *testing.T) {
 	assert.True(t, rec.KillSwitch)
 	assert.False(t, rec.LAN)
 	assert.Equal(t, p, *rec.Profile)
-	assert.Equal(t, map[core.ModuleID]tunnels.ModuleRow{"librus": {ID: "librus", On: true, KillSwitch: &off},
+	assert.Equal(t, map[core.ModuleID]tunnels.ModuleRow{"portal": {ID: "portal", On: true, KillSwitch: &off},
 		"school": {ID: "school", On: true}}, rec.Modules)
 	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "school"},
 		tunnels.Change{By: by, At: ms()}))
@@ -109,7 +109,7 @@ func TestTunnels(t *testing.T) {
 	require.NoError(t, s.Tunnels().DeleteModule(ctx, "school"))
 	require.NoError(t, s.Tunnels().DeleteModule(ctx, "nothing"))
 	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
-	assert.Equal(t, map[core.ModuleID]tunnels.ModuleRow{"librus": {ID: "librus", On: true, KillSwitch: &off}},
+	assert.Equal(t, map[core.ModuleID]tunnels.ModuleRow{"portal": {ID: "portal", On: true, KillSwitch: &off}},
 		rec.Modules)
 
 	// The incident: set, read back, cleared; the events keep the last 20; a tunnel that is gone is not made again.

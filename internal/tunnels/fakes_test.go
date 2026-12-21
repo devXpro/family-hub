@@ -3,7 +3,9 @@ package tunnels
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"maps"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -196,10 +198,13 @@ func (m *MemStore) NextGeneration(_ context.Context, after int64) (int64, error)
 	return m.gen, nil
 }
 
-// FakeDeployer is Deployer: it keeps the states it was sent and answers the status and checks it is given.
+// FakeDeployer is Deployer with the deployer's rules (internal/deployer/runtime): it keeps the last state it took,
+// refuses (409) a generation older than that or another state under the same one, reports the generation it keeps in
+// generation and the one it applied in applied_generation (Apply), and answers the checks it is given.
 type FakeDeployer struct {
 	mu       sync.Mutex
 	puts     []deployclient.TunnelState
+	kept     *deployclient.TunnelState
 	status   deployclient.TunnelsStatus
 	check    deployclient.TunnelCheck
 	checks   []string
@@ -210,7 +215,8 @@ type FakeDeployer struct {
 
 // NewFakeDeployer returns a deployer that can run tunnels and has applied nothing.
 func NewFakeDeployer() *FakeDeployer {
-	return &FakeDeployer{status: deployclient.TunnelsStatus{Available: true}}
+	var zero int64
+	return &FakeDeployer{status: deployclient.TunnelsStatus{Available: true, AppliedGeneration: &zero}}
 }
 
 func (f *FakeDeployer) PutTunnels(_ context.Context, st deployclient.TunnelState) (int64, error) {
@@ -219,8 +225,36 @@ func (f *FakeDeployer) PutTunnels(_ context.Context, st deployclient.TunnelState
 	if f.PutErr != nil {
 		return 0, f.PutErr
 	}
+	if k := f.kept; k != nil && (st.Generation < k.Generation || st.Generation == k.Generation && !sameState(st, *k)) {
+		return 0, &deployclient.Error{Status: http.StatusConflict, Code: "conflict",
+			Message: "the generation is older than the deployer's, or another state already"}
+	}
 	f.puts = append(f.puts, st)
+	f.kept = &st
+	f.status.Generation = st.Generation
 	return st.Generation, nil
+}
+
+func sameState(a, b deployclient.TunnelState) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && string(x) == string(y)
+}
+
+// Forget makes the deployer lose its state, as a fresh data directory would.
+func (f *FakeDeployer) Forget() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var zero int64
+	f.kept, f.status.Generation, f.status.AppliedGeneration = nil, 0, &zero
+}
+
+// Keep makes the deployer keep generation gen, of a state the hub never sent (its counter went back).
+func (f *FakeDeployer) Keep(gen int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.kept = &deployclient.TunnelState{Generation: gen}
+	f.status.Generation = gen
 }
 
 func (f *FakeDeployer) Tunnels(context.Context) (deployclient.TunnelsStatus, error) {
@@ -258,14 +292,14 @@ func (f *FakeDeployer) Last() deployclient.TunnelState {
 	return f.puts[len(f.puts)-1]
 }
 
-// Apply makes the deployer report the last state applied, with every tunnel up and every route in its tunnel.
+// Apply makes the deployer report the state it keeps applied, with every tunnel up and every route in its tunnel.
 func (f *FakeDeployer) Apply(at time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	st := deployclient.TunnelsStatus{Available: true}
-	if len(f.puts) > 0 {
-		last := f.puts[len(f.puts)-1]
-		st.Generation = last.Generation
+	if last := f.kept; last != nil {
+		applied := last.Generation
+		st.Generation, st.AppliedGeneration = last.Generation, &applied
 		for _, t := range last.Tunnels {
 			st.Tunnels = append(st.Tunnels, deployclient.TunnelStatus{ID: t.ID, Interface: "fhwg-1",
 				State: deployclient.TunnelUp, LatestHandshake: deployclient.NullTime{Time: at}})

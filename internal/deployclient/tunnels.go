@@ -79,14 +79,16 @@ const (
 	RouteError   = "error"
 )
 
-// TunnelsStatus is what the deployer reports: the generation it applied, whether the host can run tunnels at all, and
-// the state of each tunnel and route.
+// TunnelsStatus is what the deployer reports: the generation it keeps, whether the host can run tunnels at all, and
+// the state of each tunnel and route. AppliedGeneration, an optional addition of the deployer, is the generation its
+// tunnel daemon applied last; nil when the deployer does not say.
 type TunnelsStatus struct {
-	Generation int64          `json:"generation"`
-	Available  bool           `json:"available"`
-	Reason     string         `json:"reason"`
-	Tunnels    []TunnelStatus `json:"tunnels"`
-	Routes     []RouteStatus  `json:"routes"`
+	Generation        int64          `json:"generation"`
+	AppliedGeneration *int64         `json:"applied_generation,omitempty"`
+	Available         bool           `json:"available"`
+	Reason            string         `json:"reason"`
+	Tunnels           []TunnelStatus `json:"tunnels"`
+	Routes            []RouteStatus  `json:"routes"`
 }
 
 // TunnelStatus is one tunnel's state.
