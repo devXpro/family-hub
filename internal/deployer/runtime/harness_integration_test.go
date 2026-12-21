@@ -121,8 +121,11 @@ func runMain(m *testing.M) (code int) {
 			code = 1
 		}
 		removeLabeled(ctx, testLabel)
-		for _, img := range []string{toolImage, fwImage} {
-			_, _ = dockerAPI.ImageRemove(ctx, img, client.ImageRemoveOptions{Force: true, PruneChildren: true})
+		// The tunnel tests' images (tunnelImages), when a test built them, go before the images they are built on.
+		for _, img := range []string{tunImage, homeImage, toolImage, fwImage} {
+			if img != "" {
+				_, _ = dockerAPI.ImageRemove(ctx, img, client.ImageRemoveOptions{Force: true, PruneChildren: true})
+			}
 		}
 	}()
 	if err := setup(arch); err != nil {

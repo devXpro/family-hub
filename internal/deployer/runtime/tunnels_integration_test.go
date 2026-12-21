@@ -125,7 +125,8 @@ var (
 	tunImagesErr  error
 )
 
-// tunnelImages builds the images of the tunnel test, once.
+// tunnelImages builds the images of the tunnel tests, once per run: every test of the run that needs them takes the
+// same ones, and runMain removes them with the run's other images.
 func tunnelImages(t *testing.T) (string, string) {
 	t.Helper()
 	tunImagesOnce.Do(func() {
@@ -166,11 +167,6 @@ func tunnelImages(t *testing.T) (string, string) {
 		}
 	})
 	require.NoError(t, tunImagesErr)
-	t.Cleanup(func() {
-		for _, img := range []string{tunImage, homeImage} {
-			_, _ = dockerAPI.ImageRemove(context.Background(), img, client.ImageRemoveOptions{Force: true, PruneChildren: true})
-		}
-	})
 	return tunImage, homeImage
 }
 
