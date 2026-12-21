@@ -326,12 +326,47 @@ func (a *fakeAudit) ListSystem(context.Context, string, int) ([]core.AuditEntry,
 
 // fakeRouter answers a route, or an error.
 type fakeRouter struct {
-	route *deployapi.WorkerRoute
+	route Route
 	err   error
 }
 
-func (f fakeRouter) RouteForWorker(context.Context, core.AccountID, core.ModuleID) (*deployapi.WorkerRoute, error) {
+func (f fakeRouter) RouteForWorker(context.Context, core.AccountID, core.ModuleID) (Route, error) {
 	return f.route, f.err
+}
+
+// fakeSync stands in for the tunnels' Sync: it records, with the deployer's starts so far, which worker routes the
+// desired state held.
+type fakeSync struct {
+	mu    sync.Mutex
+	s     *Service
+	dep   *fakeDeployer
+	syncs []string // "<starts so far>: <worker ids with a tunnel route>"
+	err   error
+}
+
+func (f *fakeSync) Sync(ctx context.Context) error {
+	routes, err := f.s.TunnelRoutes(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(routes))
+	for _, r := range routes {
+		ids = append(ids, r.Source.Worker)
+	}
+	slices.Sort(ids)
+	f.dep.mu.Lock()
+	starts := len(f.dep.requests)
+	f.dep.mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.syncs = append(f.syncs, fmt.Sprintf("%d: %v", starts, ids))
+	return f.err
+}
+
+func (f *fakeSync) all() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.syncs)
 }
 
 // fakeSessions lets a set viewer in, with or without a fresh step-up.
@@ -443,7 +478,7 @@ func newTenv(t *testing.T, edit ...func(d *Deps)) *tenv {
 func (e *tenv) create(person core.PersonID) Reply {
 	e.t.Helper()
 	acc := e.ppl[person].AccountID
-	return e.s.Create(e.t.Context(), "browser", contract.WorkerCreate{Worker: "browser", Account: string(acc),
+	return e.s.Create(e.t.Context(), "browser", "", contract.WorkerCreate{Worker: "browser", Account: string(acc),
 		Person: string(person)})
 }
 

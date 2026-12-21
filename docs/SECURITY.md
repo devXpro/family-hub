@@ -1432,6 +1432,9 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
 - **The order**, so that a worker never sends a packet outside its rules: its address, the firewall applied with its
   rules, its route (the tunnel code's hook, before the container exists; a route through a tunnel on a deployer
   without tunnels is refused), then the container is created and started. Anything that fails on the way is undone.
+  On the hub's side a worker through a tunnel has its route (source `{"worker": id}`) in the desired tunnel state,
+  sent to the deployer, before the start is asked for, and inline in the start; a state that cannot be sent is no
+  start (503).
 - **The hub's part.** A worker is asked for over the requests channel the hub opens to the module, so a module still
   never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
   the account, active, and may use the module (switch and access list) at the start and again every 30 s, and

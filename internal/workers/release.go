@@ -68,6 +68,13 @@ func (s *Service) removeDue(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	for _, id := range due {
+		rec, err := s.d.Store.GetWorker(ctx, id)
+		if errors.Is(err, core.ErrNotFound) {
+			rec = Record{ID: id} // its record went meanwhile: the container goes all the same
+		} else if err != nil {
+			s.log.Warn("workers: read a released worker; it is tried again", zap.String("id", id), zap.Error(err))
+			continue
+		}
 		if err := s.d.Deployer.DeleteWorker(ctx, id); err != nil {
 			s.log.Warn("workers: the forced removal of a worker failed; it is tried again", zap.String("id", id),
 				zap.Error(err))
@@ -77,9 +84,7 @@ func (s *Service) removeDue(ctx context.Context) {
 			s.log.Warn("workers: drop a worker's record", zap.String("id", id), zap.Error(err))
 			continue
 		}
-		s.mu.Lock()
-		delete(s.deadlines, id)
-		s.mu.Unlock()
+		s.gone(rec)
 		s.log.Info("workers: removed a released worker at its deadline", zap.String("id", id))
 	}
 }
@@ -182,9 +187,7 @@ func (s *Service) reconcile(ctx context.Context) {
 				s.log.Warn("workers: drop the record of a worker that is gone", zap.String("id", r.ID), zap.Error(err))
 				continue
 			}
-			s.mu.Lock()
-			delete(s.deadlines, r.ID)
-			s.mu.Unlock()
+			s.gone(r)
 		case r.State == contract.WorkerStopping:
 			s.setDeadline(r)
 		case r.State == contract.WorkerStarting && there[r.ID] && now.Sub(r.StartedAt) > s.opts.StartingGrace:

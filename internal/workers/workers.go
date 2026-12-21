@@ -42,6 +42,10 @@ type Record struct {
 	StartedAt  time.Time
 	ReleasedAt *time.Time // when the release was sent: the worker goes at the latest ReleaseGrace later
 	Reason     string     // why it was released: contract.ReleaseAdmin, ReleaseModule or ReleaseAccess
+	Route      Route      // resolved at its start; a tunnel's route joins the desired tunnel state (TunnelRoutes)
+	// RequestID is the id of the module's request that made the worker (r-<16 hex>), "" when none was given. The same
+	// request offered again (the hub restarted before its answer went out) removes this worker and makes a new one.
+	RequestID string
 }
 
 // Store keeps the records and the superadmin's limits; internal/store implements it on MongoDB. Deleting an account or
@@ -79,19 +83,35 @@ type ReleaseCaller interface {
 	ReleaseWorker(ctx context.Context, m core.ModuleID, a core.AccountID, p core.PersonID, id, reason string) error
 }
 
-// Router resolves a new worker's egress route in the route format of the tunnel state (P1): through the family's
-// tunnel when the family put the module there, else through the hub tunnel when it holds the module, else direct
-// (nil). The tunnels feature implements it; DirectRoutes is the default. Source is set by the Service.
+// Route is where a new worker's traffic goes (P1): a tunnel's id, "hub" or "f-<16 hex>", or "" for the server's own
+// line (direct), with the route's kill switch and LAN switch as the tunnels resolve them. Its fields are those of the
+// tunnels' WorkerRoute, so their resolver drops in: at integration Route becomes an alias of tunnels.WorkerRoute.
+type Route struct {
+	Tunnel     string
+	KillSwitch bool
+	LAN        bool
+}
+
+// Router resolves a new worker's route: through the family's tunnel when the family put the module there, else
+// through the hub tunnel when it holds the module, else direct. The tunnels' Service implements it; DirectRoutes is
+// the default.
 type Router interface {
-	RouteForWorker(ctx context.Context, account core.AccountID, module core.ModuleID) (*deployapi.WorkerRoute, error)
+	RouteForWorker(ctx context.Context, account core.AccountID, module core.ModuleID) (Route, error)
+}
+
+// TunnelSync sends the desired tunnel state to the deployer, with the routes of the workers (TunnelRoutes): the
+// tunnels' Service.Sync. The Service calls it before it starts a worker whose route goes through a tunnel, so the
+// deployer holds the worker's route before the worker exists, and after such a worker went.
+type TunnelSync interface {
+	Sync(ctx context.Context) error
 }
 
 // DirectRoutes is the Router of a hub without tunnels: every worker goes direct, as its module does.
 type DirectRoutes struct{}
 
 // RouteForWorker implements Router.
-func (DirectRoutes) RouteForWorker(context.Context, core.AccountID, core.ModuleID) (*deployapi.WorkerRoute, error) {
-	return nil, nil
+func (DirectRoutes) RouteForWorker(context.Context, core.AccountID, core.ModuleID) (Route, error) {
+	return Route{}, nil
 }
 
 // People finds the person of a request; core.PersonStore has it.
@@ -113,7 +133,8 @@ type Deps struct {
 	Modules  core.ModuleRegistry
 	Deployer Deployer
 	Releaser ReleaseCaller
-	Router   Router // nil: DirectRoutes
+	Router   Router     // nil: DirectRoutes (SetRouting changes it)
+	Tunnels  TunnelSync // nil: no tunnel state to send (SetRouting changes it)
 	Site     core.Site
 	Sessions core.Sessions // the superadmin routes
 	Log      *zap.Logger   // nil discards
@@ -173,6 +194,8 @@ type Service struct {
 	draining  map[core.ModuleID]int // the jobs in flight that drain a module: no new worker meanwhile
 	deadlines map[string]time.Time  // released workers, by id: removed by then at the latest
 
+	routing sync.RWMutex // guards d.Router and d.Tunnels (SetRouting)
+
 	life   sync.Mutex
 	ctx    context.Context // background work: the release calls and the loops
 	cancel context.CancelFunc
@@ -196,6 +219,24 @@ func New(d Deps, o Options) *Service {
 }
 
 func (s *Service) now() time.Time { return s.d.Now().UTC() }
+
+// SetRouting sets the Router of new workers and the TunnelSync of the desired tunnel state; a nil Router is
+// DirectRoutes. It is the way to wire the tunnels' Service without a cycle (that Service takes this one as its
+// ExtraRoutes): fx.Invoke(func(w *workers.Service, t *tunnels.Service) { w.SetRouting(t, t) }).
+func (s *Service) SetRouting(r Router, t TunnelSync) {
+	if r == nil {
+		r = DirectRoutes{}
+	}
+	s.routing.Lock()
+	defer s.routing.Unlock()
+	s.d.Router, s.d.Tunnels = r, t
+}
+
+func (s *Service) routes() (Router, TunnelSync) {
+	s.routing.RLock()
+	defer s.routing.RUnlock()
+	return s.d.Router, s.d.Tunnels
+}
 
 // OnStart reconciles once, rebuilds the deadlines of the workers released before a restart, and starts the loops.
 func (s *Service) OnStart(context.Context) error {
@@ -268,8 +309,9 @@ func tokenHash(token string) []byte {
 }
 
 var (
-	reWorkerID = regexp.MustCompile(`^w-[0-9a-f]{16}$`)
-	reHubID    = regexp.MustCompile(`^[a-z0-9]{1,16}_[a-z0-9]{1,64}$`) // core.NewID's shape: prefix, "_", base32
+	reWorkerID  = regexp.MustCompile(`^w-[0-9a-f]{16}$`)
+	reHubID     = regexp.MustCompile(`^[a-z0-9]{1,16}_[a-z0-9]{1,64}$`) // core.NewID's shape: prefix, "_", base32
+	reRequestID = regexp.MustCompile(`^r-[0-9a-f]{16}$`)                // a module's request id (the requests channel)
 )
 
 // limits returns the server's limit of each kind of man's workers: the superadmin's (never above max), else

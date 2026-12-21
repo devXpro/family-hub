@@ -12,8 +12,9 @@ import (
 	"github.com/devXpro/family-hub/internal/modules"
 )
 
-// Params is what the fx module needs. Router is optional (the tunnels feature provides it): without one every worker
-// goes direct.
+// Params is what the fx module needs. Router and Tunnels are optional: without them every worker goes direct. The
+// tunnels' Service takes this one as its ExtraRoutes, so it is wired with Service.SetRouting from an fx.Invoke rather
+// than through these fields, which would make a cycle.
 type Params struct {
 	fx.In
 
@@ -28,6 +29,7 @@ type Params struct {
 	Log       *zap.Logger
 	Clock     core.Clock `optional:"true"`
 	Router    Router     `optional:"true"`
+	Tunnels   TunnelSync `optional:"true"`
 }
 
 // Results are the service and its superadmin routes (group "routes").
@@ -63,8 +65,8 @@ func newFx(p Params) Results {
 		dep = noWorkers{}
 	}
 	s := New(Deps{Store: p.Store, People: p.Hub.People(), Accounts: p.Hub.Accounts(), Audit: p.Hub.Audit(),
-		Modules: p.Registry, Deployer: dep, Releaser: rel, Router: p.Router, Site: p.Site, Sessions: p.Sessions,
-		Log: log, Now: p.Clock}, Options{})
+		Modules: p.Registry, Deployer: dep, Releaser: rel, Router: p.Router, Tunnels: p.Tunnels, Site: p.Site,
+		Sessions: p.Sessions, Log: log, Now: p.Clock}, Options{})
 	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
 	return Results{Service: s, Routes: s}
 }

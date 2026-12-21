@@ -51,7 +51,7 @@ func TestCreateRefuses(t *testing.T) {
 	e := newTenv(t)
 	ctx := t.Context()
 	ask := func(m core.ModuleID, a, p, w string) Reply {
-		return e.s.Create(ctx, m, contract.WorkerCreate{Worker: w, Account: a, Person: p})
+		return e.s.Create(ctx, m, "", contract.WorkerCreate{Worker: w, Account: a, Person: p})
 	}
 	for name, tc := range map[string]struct {
 		r      Reply
@@ -146,18 +146,48 @@ func TestCreateWhenTheDeployerRefuses(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, e.create("per_owner").Status, "the failures took no place")
 }
 
-// The route of the Router goes to the deployer in the tunnel state's format, its source the new worker.
+// A worker through a tunnel: its route is in the desired tunnel state (TunnelRoutes, sent with TunnelSync) before the
+// deployer starts it, and inline in the start in the tunnel state's format, its source the new worker; once it went,
+// the state is sent again without it. A direct worker sends nothing.
 func TestRoute(t *testing.T) {
-	route := &deployapi.WorkerRoute{Tunnel: "f-0011223344556677", KillSwitch: true}
-	e := newTenv(t, func(d *Deps) { d.Router = fakeRouter{route: route} })
+	route := Route{Tunnel: "f-0011223344556677", KillSwitch: true}
+	e := newTenv(t)
+	sync := &fakeSync{s: e.s, dep: e.dep}
+	e.s.SetRouting(fakeRouter{route: route}, sync)
 	c := e.mustCreate("per_owner")
 	require.Len(t, e.dep.requests, 1)
-	assert.Equal(t, &deployapi.WorkerRoute{Source: deployapi.WorkerRouteSource{Worker: c.ID}, Tunnel: "f-0011223344556677",
-		KillSwitch: true}, e.dep.requests[0].Route)
-	assert.Empty(t, route.Source.Worker, "the Router's own value is left alone")
+	want := deployapi.WorkerRoute{Source: deployapi.WorkerRouteSource{Worker: c.ID}, Tunnel: "f-0011223344556677",
+		KillSwitch: true}
+	assert.Equal(t, &want, e.dep.requests[0].Route)
+	assert.Equal(t, []string{"0: [" + c.ID + "]"}, sync.all(), "the state held the route before the start")
+	rec, _ := e.store.get(c.ID)
+	assert.Equal(t, route, rec.Route)
+	routes, err := e.s.TunnelRoutes(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []deployapi.WorkerRoute{want}, routes)
 
-	failing := newTenv(t, func(d *Deps) { d.Router = fakeRouter{err: errors.New("no tunnel state")} })
-	r := failing.create("per_owner")
+	assert.Equal(t, http.StatusNoContent, e.s.Delete(t.Context(), "browser", contract.WorkerDelete{ID: c.ID}).Status)
+	require.Eventually(t, func() bool { return len(sync.all()) == 2 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "1: []", sync.all()[1], "sent again without it")
+
+	// The state cannot be sent: no start, no record.
+	sync.err = errors.New("the deployer has no tunnels")
+	r := e.create("per_owner")
+	assert.Equal(t, contract.WorkerUnavailable{Reason: "the hub could not hand the worker's route to the deployer"},
+		r.Result)
+	assert.Len(t, e.dep.requests, 1, "no second start")
+	assert.Equal(t, 0, e.store.count())
+
+	// Direct: nothing to send.
+	direct := newTenv(t)
+	dsync := &fakeSync{s: direct.s, dep: direct.dep}
+	direct.s.SetRouting(nil, dsync)
+	direct.mustCreate("per_owner")
+	assert.Nil(t, direct.dep.requests[0].Route)
+	assert.Empty(t, dsync.all())
+
+	failing := newTenv(t, func(d *Deps) { d.Router = fakeRouter{err: errors.New("no tunnel record")} })
+	r = failing.create("per_owner")
 	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
 	assert.Empty(t, failing.dep.requests, "no route, no start")
 	assert.Equal(t, 0, failing.store.count())
@@ -357,26 +387,26 @@ func TestOps(t *testing.T) {
 	ctx := t.Context()
 	ops := e.s.Ops()
 	require.Len(t, ops, 3)
-	r := ops[contract.OpWorkersCreate](ctx, "browser", json.RawMessage(`{"worker":"browser","account":"acc_a","person":"per_owner"}`))
+	r := ops[contract.OpWorkersCreate](ctx, "browser", "r-00000000000000a1", json.RawMessage(`{"worker":"browser","account":"acc_a","person":"per_owner"}`))
 	require.Equal(t, http.StatusCreated, r.Status, "%+v", r)
 	created := r.Result.(contract.WorkerCreated)
 	body, err := json.Marshal(r)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `{"status":201,"result":{"id":"`+created.ID+`","token":"`)
 
-	r = ops[contract.OpWorkersCreate](ctx, "browser", json.RawMessage(`{"worker":"browser","account":"acc_a","person":"per_owner","module":"notes"}`))
+	r = ops[contract.OpWorkersCreate](ctx, "browser", "r-00000000000000a2", json.RawMessage(`{"worker":"browser","account":"acc_a","person":"per_owner","module":"notes"}`))
 	assert.Equal(t, Reply{Status: http.StatusBadRequest, Error: "invalid"}, r, "an unknown field: the module is the polled one, never the args'")
 	for _, raw := range []string{``, `null`, `{}`} {
-		assert.Equal(t, http.StatusOK, ops[contract.OpWorkersList](ctx, "browser", json.RawMessage(raw)).Status, raw)
+		assert.Equal(t, http.StatusOK, ops[contract.OpWorkersList](ctx, "browser", "r-00000000000000a3", json.RawMessage(raw)).Status, raw)
 	}
-	assert.Equal(t, http.StatusBadRequest, ops[contract.OpWorkersList](ctx, "browser", json.RawMessage(`[]`)).Status)
-	r = ops[contract.OpWorkersDelete](ctx, "browser", json.RawMessage(`{"id":"`+created.ID+`"}`))
+	assert.Equal(t, http.StatusBadRequest, ops[contract.OpWorkersList](ctx, "browser", "r-00000000000000a4", json.RawMessage(`[]`)).Status)
+	r = ops[contract.OpWorkersDelete](ctx, "browser", "r-00000000000000a5", json.RawMessage(`{"id":"`+created.ID+`"}`))
 	assert.Equal(t, Reply{Status: http.StatusNoContent}, r)
 	body, err = json.Marshal(r)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"status":204}`, string(body))
 
-	busy := e.s.Create(ctx, "browser", contract.WorkerCreate{Worker: "browser", Account: "acc_a", Person: "per_owner"})
+	busy := e.s.Create(ctx, "browser", "", contract.WorkerCreate{Worker: "browser", Account: "acc_a", Person: "per_owner"})
 	require.Equal(t, http.StatusCreated, busy.Status)
 	e.mustCreate("per_owner")
 	body, err = json.Marshal(e.create("per_owner"))
@@ -389,4 +419,50 @@ func TestAccountHash(t *testing.T) {
 	assert.Equal(t, AccountHash("acc_a"), AccountHash("acc_a"), "stable")
 	assert.NotEqual(t, AccountHash("acc_a"), AccountHash("acc_b"))
 	assert.Regexp(t, `^[0-9a-f]{16}$`, AccountHash("acc_a"))
+}
+
+// A workers.create offered again with the same request id (the hub restarted before its answer went out, and the
+// module still waits for it) removes the worker of the first offer and makes a fresh one: a lost answer never holds a
+// place of the limit. Another module's request of the same id is not touched.
+func TestCreateOfferedAgain(t *testing.T) {
+	e := newTenv(t)
+	ctx := t.Context()
+	args := contract.WorkerCreate{Worker: "browser", Account: "acc_a", Person: "per_owner"}
+	first := e.s.Create(ctx, "browser", "r-0000000000000001", args)
+	require.Equal(t, http.StatusCreated, first.Status, "%+v", first)
+	lost := first.Result.(contract.WorkerCreated)
+	rec, ok := e.store.get(lost.ID)
+	require.True(t, ok)
+	assert.Equal(t, "r-0000000000000001", rec.RequestID)
+	e.mustCreate("per_member") // the limit is 2: both places are taken now
+
+	again := e.s.Create(ctx, "browser", "r-0000000000000001", args)
+	require.Equal(t, http.StatusCreated, again.Status, "the first offer's place is free again: %+v", again)
+	fresh := again.Result.(contract.WorkerCreated)
+	assert.NotEqual(t, lost.ID, fresh.ID, "a new worker")
+	assert.NotEqual(t, lost.Token, fresh.Token)
+	assert.False(t, e.dep.has(lost.ID), "the first offer's worker is gone from the deployer")
+	_, ok = e.store.get(lost.ID)
+	assert.False(t, ok, "and from the records")
+	assert.True(t, e.dep.has(fresh.ID))
+	assert.Equal(t, 2, e.store.count())
+	assert.Equal(t, http.StatusTooManyRequests, e.s.Create(ctx, "browser", "r-0000000000000002", args).Status,
+		"a new request still meets the limit")
+
+	// The deployer cannot remove the first offer's worker: the new one is not made, so nothing leaks twice.
+	e.dep.deleteErr = errors.New("busy")
+	r := e.s.Create(ctx, "browser", "r-0000000000000001", args)
+	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
+	e.dep.deleteErr = nil
+
+	// Request ids are per module.
+	other := newTenv(t)
+	mine := other.s.Create(ctx, "browser", "r-00000000000000ff", args)
+	require.Equal(t, http.StatusCreated, mine.Status)
+	other.reg.mods["notes"] = core.Module{ID: "notes", State: core.ModuleRunning}
+	assert.Equal(t, http.StatusBadRequest, other.s.Create(ctx, "notes", "r-00000000000000ff", args).Status,
+		"notes has no workers")
+	assert.True(t, other.dep.has(mine.Result.(contract.WorkerCreated).ID), "another module's request id is not this one's")
+
+	assert.Equal(t, http.StatusBadRequest, e.s.Create(ctx, "browser", "req-1", args).Status, "a request id of no shape")
 }

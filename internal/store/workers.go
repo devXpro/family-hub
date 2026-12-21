@@ -41,18 +41,25 @@ type workerDoc struct {
 	StartedAt  time.Time  `bson:"started_at"`
 	ReleasedAt *time.Time `bson:"released_at,omitempty"`
 	Reason     string     `bson:"reason,omitempty"`
+	// The worker's route: a tunnel's id ("" direct) and its switches.
+	Tunnel     string `bson:"tunnel,omitempty"`
+	KillSwitch bool   `bson:"kill_switch,omitempty"`
+	LAN        bool   `bson:"lan,omitempty"`
+	RequestID  string `bson:"request_id,omitempty"` // the module's request that made it
 }
 
 func newWorkerDoc(r workers.Record) workerDoc {
 	return workerDoc{ID: r.ID, ModuleID: string(r.Module), Kind: r.Kind, AccountID: string(r.Account),
 		PersonID: string(r.Person), TokenHash: r.TokenHash, State: r.State, StartedAt: utc(r.StartedAt),
-		ReleasedAt: optTime(r.ReleasedAt), Reason: r.Reason}
+		ReleasedAt: optTime(r.ReleasedAt), Reason: r.Reason, Tunnel: r.Route.Tunnel, KillSwitch: r.Route.KillSwitch,
+		LAN: r.Route.LAN, RequestID: r.RequestID}
 }
 
 func (d workerDoc) record() workers.Record {
 	return workers.Record{ID: d.ID, Module: core.ModuleID(d.ModuleID), Kind: d.Kind, Account: core.AccountID(d.AccountID),
 		Person: core.PersonID(d.PersonID), TokenHash: d.TokenHash, State: d.State, StartedAt: utc(d.StartedAt),
-		ReleasedAt: optTime(d.ReleasedAt), Reason: d.Reason}
+		ReleasedAt: optTime(d.ReleasedAt), Reason: d.Reason,
+		Route: workers.Route{Tunnel: d.Tunnel, KillSwitch: d.KillSwitch, LAN: d.LAN}, RequestID: d.RequestID}
 }
 
 // workerLimitDoc is a document of worker_limits, one per (module, kind).

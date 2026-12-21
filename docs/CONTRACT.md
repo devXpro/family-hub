@@ -1647,6 +1647,10 @@ error code and body of the call of the workers API it mirrors.
   and `person` from the identity of the call you serve. Above the server's limit of the kind it is `429 busy`: keep
   your own queue and ask again when one of yours ends. `503 unavailable` says why (your module is not running or is
   being updated, the deployer refused, ...). Readiness is yours: the worker dials your main process.
+- **A create offered again** under the same request id (the hub restarted before its answer reached you, and you
+  hand the request out again) removes the worker the first offer made and starts a new one, with a new id and
+  token: the first token was never kept. So an answer that got lost never holds a place of the limit; a new request
+  (a new id) is a new worker.
 - **The token** is 32 random bytes in base64url, made by the hub for this worker; the worker has it as
   `HUB_WORKER_TOKEN` and shows it to you (for example `Authorization: Bearer`). The hub keeps only its hash: hold it
   in memory, check it in constant time, and refuse a worker you did not create.

@@ -39,11 +39,20 @@ func unavailable(reason string) Reply {
 
 func noAccess() Reply { return reply(http.StatusForbidden, contract.WorkerErrNoAccess, nil) }
 
-// Create is workers.create for module m: a worker of args.Worker for args.Person of args.Account. It answers once the
-// worker's container has started.
-func (s *Service) Create(ctx context.Context, m core.ModuleID, args contract.WorkerCreate) Reply {
-	if !reHubID.MatchString(args.Account) || !reHubID.MatchString(args.Person) || args.Worker == "" {
+// Create is workers.create for module m, made by the module's request requestID (r-<16 hex>; "" for none): a worker
+// of args.Worker for args.Person of args.Account. It answers once the worker's container has started. A request id
+// that made a worker of m before is that request offered again, after a restart of the hub lost its answer: that
+// worker goes (its token was never kept, so it cannot be answered again) and a new one is made, so a lost answer
+// never holds a place of the limit.
+func (s *Service) Create(ctx context.Context, m core.ModuleID, requestID string, args contract.WorkerCreate) Reply {
+	if !reHubID.MatchString(args.Account) || !reHubID.MatchString(args.Person) || args.Worker == "" ||
+		(requestID != "" && !reRequestID.MatchString(requestID)) {
 		return invalid()
+	}
+	if requestID != "" {
+		if ok := s.dropOffered(ctx, m, requestID); !ok {
+			return unavailable("the hub could not remove the worker of this request's first offer")
+		}
 	}
 	mod, man, err := s.d.Modules.Get(ctx, m)
 	switch {
@@ -70,7 +79,13 @@ func (s *Service) Create(ctx context.Context, m core.ModuleID, args contract.Wor
 		return noAccess()
 	}
 
-	rec, token, busy, err := s.reserve(ctx, m, man, args)
+	router, _ := s.routes()
+	route, err := router.RouteForWorker(ctx, core.AccountID(args.Account), m)
+	if err != nil {
+		s.log.Warn("workers: resolve a worker's route", zap.String("module", string(m)), zap.Error(err))
+		return unavailable("the hub could not resolve the worker's route")
+	}
+	rec, token, busy, err := s.reserve(ctx, m, man, args, route, requestID)
 	switch {
 	case errors.Is(err, errDraining):
 		return unavailable("the module is being updated or stopped")
@@ -82,7 +97,7 @@ func (s *Service) Create(ctx context.Context, m core.ModuleID, args contract.Wor
 	}
 	started, reason := s.start(ctx, rec, token)
 	if !started {
-		s.forget(context.WithoutCancel(ctx), rec.ID)
+		s.forget(context.WithoutCancel(ctx), rec)
 		return unavailable(reason)
 	}
 	s.log.Info("workers: started a worker", zap.String("module", string(m)), zap.String("worker", rec.Kind),
@@ -112,8 +127,8 @@ var errDraining = errors.New("workers: the module is being drained")
 // reserve counts the module's workers of the kind against its limit and, below it, records a new worker as starting.
 // busy is set at the limit. It holds capMu, as a drain does while it begins, so a worker is either recorded before a
 // drain lists the module's workers or refused.
-func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest,
-	args contract.WorkerCreate) (Record, string, *contract.WorkerBusy, error) {
+func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest, args contract.WorkerCreate,
+	route Route, requestID string) (Record, string, *contract.WorkerBusy, error) {
 	s.capMu.Lock()
 	defer s.capMu.Unlock()
 	if s.isDraining(m) {
@@ -139,23 +154,57 @@ func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Man
 	token := newToken()
 	rec := Record{ID: newWorkerID(), Module: m, Kind: args.Worker, Account: core.AccountID(args.Account),
 		Person: core.PersonID(args.Person), TokenHash: tokenHash(token), State: contract.WorkerStarting,
-		StartedAt: s.now()}
+		StartedAt: s.now(), Route: route, RequestID: requestID}
 	return rec, token, nil, s.d.Store.PutWorker(ctx, rec)
 }
 
-// start resolves the worker's route and asks the deployer to start it; reason says why it did not start.
-func (s *Service) start(ctx context.Context, rec Record, token string) (bool, string) {
-	route, err := s.d.Router.RouteForWorker(ctx, rec.Account, rec.Module)
+// dropOffered removes the worker that module m's request requestID made before, if any, from the deployer and the
+// records; false when it could not be removed (the deployer refused).
+func (s *Service) dropOffered(ctx context.Context, m core.ModuleID, requestID string) bool {
+	recs, err := s.recordsOf(ctx, m)
 	if err != nil {
-		s.log.Warn("workers: resolve a worker's route", zap.String("id", rec.ID), zap.Error(err))
-		return false, "the hub could not resolve the worker's route"
+		s.log.Error("workers: list a module's workers", zap.String("module", string(m)), zap.Error(err))
+		return false
 	}
-	if route != nil {
-		r := *route
-		r.Source = deployapi.WorkerRouteSource{Worker: rec.ID}
-		route = &r
+	for _, r := range recs {
+		if r.RequestID != requestID {
+			continue
+		}
+		s.log.Info("workers: a request offered again; the worker of its first offer goes",
+			zap.String("module", string(m)), zap.String("request", requestID), zap.String("id", r.ID))
+		if err := s.d.Deployer.DeleteWorker(ctx, r.ID); err != nil {
+			s.log.Warn("workers: remove a worker", zap.String("id", r.ID), zap.Error(err))
+			return false
+		}
+		if err := s.d.Store.DeleteWorker(ctx, r.ID); err != nil {
+			s.log.Warn("workers: drop a worker's record", zap.String("id", r.ID), zap.Error(err))
+			return false
+		}
+		s.gone(r)
 	}
-	_, err = s.d.Deployer.CreateWorker(ctx, deployapi.WorkerRequest{Module: string(rec.Module), Worker: rec.Kind,
+	return true
+}
+
+// wireRoute is a worker's route in the tunnel state's format, source the worker; nil when it goes direct.
+func wireRoute(rec Record) *deployapi.WorkerRoute {
+	if rec.Route.Tunnel == "" {
+		return nil
+	}
+	return &deployapi.WorkerRoute{Source: deployapi.WorkerRouteSource{Worker: rec.ID}, Tunnel: rec.Route.Tunnel,
+		KillSwitch: rec.Route.KillSwitch, LAN: rec.Route.LAN}
+}
+
+// start asks the deployer to start the worker; reason says why it did not start. A worker through a tunnel has its
+// route in the desired tunnel state first (TunnelSync, with the record now in TunnelRoutes), and inline in the start.
+func (s *Service) start(ctx context.Context, rec Record, token string) (bool, string) {
+	route := wireRoute(rec)
+	if _, sync := s.routes(); route != nil && sync != nil {
+		if err := sync.Sync(ctx); err != nil {
+			s.log.Warn("workers: send a worker's route to the deployer", zap.String("id", rec.ID), zap.Error(err))
+			return false, "the hub could not hand the worker's route to the deployer"
+		}
+	}
+	_, err := s.d.Deployer.CreateWorker(ctx, deployapi.WorkerRequest{Module: string(rec.Module), Worker: rec.Kind,
 		ID: rec.ID, Account: AccountHash(rec.Account), Token: token, Route: route})
 	if err != nil {
 		s.log.Warn("workers: the deployer did not start a worker", zap.String("id", rec.ID), zap.Error(err))
@@ -178,17 +227,49 @@ func deployerReason(err error) string {
 	return "the deployer did not start the worker"
 }
 
-// forget removes worker id from the deployer and from the records; what fails is left to the reconcile.
-func (s *Service) forget(ctx context.Context, id string) {
-	if err := s.d.Deployer.DeleteWorker(ctx, id); err != nil {
-		s.log.Warn("workers: remove a worker; the reconcile tries again", zap.String("id", id), zap.Error(err))
+// forget removes a worker that did not start from the deployer and from the records; what fails is left to the
+// reconcile.
+func (s *Service) forget(ctx context.Context, rec Record) {
+	if err := s.d.Deployer.DeleteWorker(ctx, rec.ID); err != nil {
+		s.log.Warn("workers: remove a worker; the reconcile tries again", zap.String("id", rec.ID), zap.Error(err))
 	}
-	if err := s.d.Store.DeleteWorker(ctx, id); err != nil {
-		s.log.Warn("workers: drop a worker's record", zap.String("id", id), zap.Error(err))
+	if err := s.d.Store.DeleteWorker(ctx, rec.ID); err != nil {
+		s.log.Warn("workers: drop a worker's record", zap.String("id", rec.ID), zap.Error(err))
 	}
+	s.gone(rec)
+}
+
+// gone ends what the hub holds of a worker whose record went: its deadline and, for one through a tunnel, its route
+// in the desired tunnel state (sent again in the background; the deployer keeps a route of a worker that is not there
+// as pending until then).
+func (s *Service) gone(rec Record) {
 	s.mu.Lock()
-	delete(s.deadlines, id)
+	delete(s.deadlines, rec.ID)
 	s.mu.Unlock()
+	if _, sync := s.routes(); rec.Route.Tunnel != "" && sync != nil {
+		s.goBackground(func(ctx context.Context) {
+			if err := sync.Sync(ctx); err != nil {
+				s.log.Warn("workers: send the tunnel state without a worker that went", zap.String("id", rec.ID),
+					zap.Error(err))
+			}
+		})
+	}
+}
+
+// TunnelRoutes are the routes of the workers that go through a tunnel, source {"worker": id}, for the desired tunnel
+// state (the tunnels' ExtraRoutes): every recorded worker's, starting, running or released, until its record goes.
+func (s *Service) TunnelRoutes(ctx context.Context) ([]deployapi.WorkerRoute, error) {
+	recs, err := s.d.Store.ListWorkers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []deployapi.WorkerRoute{}
+	for _, r := range recs {
+		if route := wireRoute(r); route != nil {
+			out = append(out, *route)
+		}
+	}
+	return out, nil
 }
 
 // List is workers.list for module m: its workers that run or are on their way, and its limits.
@@ -241,9 +322,7 @@ func (s *Service) Delete(ctx context.Context, m core.ModuleID, args contract.Wor
 	if err := s.d.Store.DeleteWorker(ctx, rec.ID); err != nil {
 		s.log.Warn("workers: drop a worker's record; the reconcile does", zap.String("id", rec.ID), zap.Error(err))
 	}
-	s.mu.Lock()
-	delete(s.deadlines, rec.ID)
-	s.mu.Unlock()
+	s.gone(rec)
 	s.log.Info("workers: a module removed a worker", zap.String("module", string(m)), zap.String("id", rec.ID))
 	return reply(http.StatusNoContent, "", nil)
 }

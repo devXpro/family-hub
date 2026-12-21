@@ -31,11 +31,17 @@ func TestWorkers(t *testing.T) {
 	}
 	require.NoError(t, w.PutWorker(ctx, rec("w-0000000000000002", p2, now.Add(time.Second))))
 	require.NoError(t, w.PutWorker(ctx, rec("w-0000000000000001", p1, now)))
-	require.NoError(t, w.PutWorker(ctx, rec("w-0000000000000003", p3, now.Add(2*time.Second))))
+	tunneled := rec("w-0000000000000003", p3, now.Add(2*time.Second))
+	tunneled.Route = workers.Route{Tunnel: "f-0011223344556677", KillSwitch: true, LAN: true}
+	tunneled.RequestID = "r-0123456789abcdef"
+	require.NoError(t, w.PutWorker(ctx, tunneled))
 
 	got, err := w.GetWorker(ctx, "w-0000000000000001")
 	require.NoError(t, err)
 	assert.Equal(t, rec("w-0000000000000001", p1, now), got)
+	got, err = w.GetWorker(ctx, "w-0000000000000003")
+	require.NoError(t, err)
+	assert.Equal(t, tunneled, got, "the route round-trips")
 	_, err = w.GetWorker(ctx, "w-ffffffffffffffff")
 	assert.ErrorIs(t, err, core.ErrNotFound)
 	all, err := w.ListWorkers(ctx)

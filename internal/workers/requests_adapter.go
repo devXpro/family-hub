@@ -1,13 +1,9 @@
 package workers
 
-// INTEGRATION ADAPTER (browser/workers → internal/modreq of browser/live). The module asks for its workers over
-// the hub-opened requests channel (briefs/P5-requests-channel.md), which internal/modreq serves; that package is not
-// on this branch. Ops gives the three ops in the one shape every dispatcher can take, and the orchestrator wires
-// them into modreq's registry when the branches merge, e.g.
-//
-//	for op, h := range workersSvc.Ops() { registry.Register(op, adapt(h)) }
-//
-// The module is always the module the hub polled, never a value from the args.
+// The workers' ops of the hub-opened requests channel (briefs/P5-requests-channel.md, internal/modreq of
+// browser/live). Ops gives them in a shape of this package's own; modreq_ops.go, behind the build tag modreq until that
+// package is on this branch, registers them with modreq's registry. The module is always the module the hub polled,
+// never a value from the args, and the request's id makes a re-offered workers.create idempotent (Create).
 
 import (
 	"bytes"
@@ -19,27 +15,28 @@ import (
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// Op handles one op of the requests channel for module (the one polled) with the request's raw args.
-type Op func(ctx context.Context, module core.ModuleID, args json.RawMessage) Reply
+// Op handles one op of the requests channel for module (the one polled), made by the request requestID, with the
+// request's raw args (nil when it had none).
+type Op func(ctx context.Context, module core.ModuleID, requestID string, args json.RawMessage) Reply
 
 // Ops returns workers.create, workers.list and workers.delete. Args that are not the op's are 400 invalid.
 func (s *Service) Ops() map[string]Op {
 	return map[string]Op{
-		contract.OpWorkersCreate: func(ctx context.Context, m core.ModuleID, raw json.RawMessage) Reply {
+		contract.OpWorkersCreate: func(ctx context.Context, m core.ModuleID, requestID string, raw json.RawMessage) Reply {
 			var args contract.WorkerCreate
 			if err := decodeArgs(raw, &args); err != nil {
 				return invalid()
 			}
-			return s.Create(ctx, m, args)
+			return s.Create(ctx, m, requestID, args)
 		},
-		contract.OpWorkersList: func(ctx context.Context, m core.ModuleID, raw json.RawMessage) Reply {
+		contract.OpWorkersList: func(ctx context.Context, m core.ModuleID, _ string, raw json.RawMessage) Reply {
 			var args struct{}
 			if err := decodeArgs(raw, &args); err != nil {
 				return invalid()
 			}
 			return s.List(ctx, m)
 		},
-		contract.OpWorkersDelete: func(ctx context.Context, m core.ModuleID, raw json.RawMessage) Reply {
+		contract.OpWorkersDelete: func(ctx context.Context, m core.ModuleID, _ string, raw json.RawMessage) Reply {
 			var args contract.WorkerDelete
 			if err := decodeArgs(raw, &args); err != nil {
 				return invalid()
