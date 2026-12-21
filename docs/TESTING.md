@@ -114,6 +114,25 @@ Packages worth knowing:
 - `internal/bundle`: the bundle choices of a person (the default and its one-time storage, new, needs setup, a service ticked
   but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
   of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
+- The bundle door, `/mcp/all` (`internal/gateway`'s `bundle_*_test.go`), over two fake modules behind the identity
+  checks, one on the MCP Go SDK (stateless, event streams) and one answering JSON as fastmcp does:
+  `TestBundleCurrentEra` (the SDK's client, 2026-07-28 `server/discover`: server info, tools without `listChanged`,
+  the merged instructions, the calls and each one's identity, `Mcp-Name`, `Mcp-Param-*` and log line),
+  `TestBundleLegacyEra` (raw `initialize`, `tools/list`, `tools/call`), `TestBundleCacheHints` (`cacheScope`
+  private, `ttlMs` 60000), `TestBundleEveryContentTypePasses`, `TestBundleModuleFailures` (a JSON-RPC error from JSON
+  and from an event stream, `input_required`, a 5xx, a timeout, a module that is down),
+  `TestBundleLeavesOutAModuleThatCannotList` (and the failure kept 30 s), `TestBundleUnknownTools` (unticked, off,
+  the person left out, also for a client that kept the list), `TestBundleTokens` (a module's token on `/mcp/all` and
+  the bundle's on a module door are 401, a native app's 403, `/mcp/all/<x>` 404, GET and DELETE 405),
+  `TestBundleOffWithoutASelector`, `TestBundleInFlight` (the bundle's places and the module's, shared with its own
+  door), `TestBundleLongCallStaysAlive` (pings at the interval until the result), `TestBundleClientGoneCancelsTheModule`,
+  `TestBundleRecheckCutsACall`, `TestBundleSubscriptionsListen` (acknowledged with nothing and closed),
+  `TestBundlePromptsAndResources` (-32601), `TestBundleDefinitionsArePerPerson` (no definitions shared between people
+  or families), `TestBundleNewVersionReplacesTheDefinitions`, `TestBundleSpeaksTheLegacyEraToALegacyModule`,
+  `TestBundleSelectorFailure`; `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
+  the schema descriptions, the tool mapping, duplicates, names over 64 characters and the merged instructions.
+  `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
+  consent tools and the catalog's resource `all`. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

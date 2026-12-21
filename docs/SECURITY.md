@@ -506,6 +506,40 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
 
+### Bundle door
+
+`/mcp/all` is the bundle: one connector, resource `all`, for the modules a person put in it ([CONTRACT.md, "The
+bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one custom connector.
+
+- **One token reaches several modules.** A bundle grant is consented like a module's, but the consent screen lists
+  the tools of the person's bundle at that moment, grouped by module. Which modules a call may reach is decided at
+  every request, not at the consent: the person's ticks, intersected with the modules that run, are on for the
+  account and that the person may use (`ModuleRegistry.May`). A tool of a module outside that set is an unknown
+  tool, whatever list the assistant kept.
+- **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
+  401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
+- **Every call is checked again.** The request passes mcpguard for resource `all` (token, live person, switch);
+  each tool call then holds an in-flight place in its module beside the module door's own calls, carries a fresh
+  identity of the person with `clt` the bundle token's assistant, and is re-checked every minute while it runs (the
+  bundle's token and grant, the person, the person's access to that module), and cut when any of them ends.
+- **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
+  (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
+  person's to another.
+- **Injection across services.** In one connector a message, a file or a web page that one module returns sits next
+  to the write tools of every other module. Mitigations: every tool's title and description name its module; the
+  merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in
+  another service only when the person asks in their own words; write tools keep `readOnlyHint` false, so the
+  assistants confirm them per call as at module doors; the person chooses what is in the bundle, and a module may
+  keep its own confirmations (a passkey or the phone) for what matters. The hub cannot tell an injected request from
+  the person's own; a person who wants a module kept apart leaves it out of the bundle and connects it alone.
+- **Not relayed**: `listChanged` and `subscriptions/listen` (acknowledged with nothing and closed, so a stream never
+  holds a place), MRTR `input_required` (a tool error), requests from a module to the client, prompts and resources
+  (-32601). A module's result passes as it is, but `io.modelcontextprotocol/*` keys of its `_meta`; the bundle reads
+  at most 8 MiB of it.
+- **Logs**: the bundle request's own line (`door=bundle`, module `all`, the bundle tool name when it is in the
+  person's bundle, else "unknown") and one "module call" line per call to a module (`door=bundle`, the module, its
+  own tool name, the bundle name, status, duration). No arguments or results.
+
 ### Accepted or open
 
 - An open answer (an event stream or any other) runs on for up to a minute after its access ends (the next check).
@@ -527,6 +561,10 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
   sub-path is refused for every family. The other doors and modules are not affected.
 - The connections list shows a native app's grant with its assistant `app:<ID>` and the client name the app
   registered with; the gatekeeper UI gives it a neutral tile and that name, not yet "<App> on <client>".
+- The bundle's in-flight place in `all` and its call's place in the module are taken one after the other: a
+  bundle request that finds the module's places full gets a tool error, not a 429 the assistant would retry.
+- A change of a person's ticks or access shows in the bundle's answers at once; the assistant sees the new tool list
+  only after its own refresh (the lists carry `ttlMs` 60000, `cacheScope` private).
 
 ## 4. Accounts and the superadmin
 
