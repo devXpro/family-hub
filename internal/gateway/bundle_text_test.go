@@ -131,7 +131,7 @@ func TestBuildBundle(t *testing.T) {
 	assert.Equal(t, "Family Hub: one connector for several services of this person. Every tool belongs to one "+
 		"service: its title starts with the service's name, its description with that name in brackets.\n\n"+
 		"The services:\n- Notes: The family notebook.\n- Shop\n- Other: Other things.\n\n"+bundleRule+
-		"\n\n## Notes\n\nUse notes_note_add after list.", view.instructions)
+		"\n\n## Notes\n\nUse notes_note_add after list.\n\n"+bundleRuleAfter, view.instructions)
 
 	assert.Equal(t, []modules.LeftOut{{Module: "shop", Tool: "cart_" + strings.Repeat("x", 55),
 		Name: "shop_cart_" + strings.Repeat("x", 55), Reason: modules.LeftOutNameTooLong}}, b.LeftOut)

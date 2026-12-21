@@ -551,7 +551,10 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in
   another service only when the person asks in their own words; write tools keep `readOnlyHint` false, so the
   assistants confirm them per call as at module doors; the person chooses what is in the bundle, and a module may
-  keep its own confirmations (a passkey or the phone) for what matters. The hub cannot tell an injected request from
+  keep its own confirmations (a passkey or the phone) for what matters. A module's own texts cannot forge the
+  structure of the merged instructions: its name and description are put on one line, a line of its instructions
+  that would read as a heading or as one of the hub's lines is escaped, and the rule is repeated after the last
+  module's section (`TestBundleModuleTextsCannotForgeTheInstructions`). The hub cannot tell an injected request from
   the person's own; a person who wants a module kept apart leaves it out of the bundle and connects it alone.
 - **Not relayed**: `listChanged` and `subscriptions/listen` (acknowledged with nothing and closed, so a stream never
   holds a place), MRTR `input_required` (a tool error), requests from a module to the client, prompts and resources

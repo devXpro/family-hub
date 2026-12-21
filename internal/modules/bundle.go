@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode"
 
 	gk "github.com/devXpro/mcp-gatekeeper/core"
 
@@ -33,13 +35,26 @@ type BundleMember struct {
 	label string // the name the bundle shows (MakeBundle): Name, with the id when another member has that name
 }
 
-// Name is the module's name as the bundle shows it: the manifest's, else the record's, else the id; in a Bundle,
-// followed by the id in brackets when another module of the bundle has the same name.
+// Name is the module's name as the bundle shows it: the manifest's, else the record's, else the id, on one line
+// (OneLine); in a Bundle, followed by the id in brackets when another module of the bundle has the same name.
 func (m BundleMember) Name() string {
 	if m.label != "" {
 		return m.label
 	}
-	return cmp.Or(m.Manifest.Name, m.Module.Name, string(m.Module.ID))
+	return OneLine(cmp.Or(m.Manifest.Name, m.Module.Name, string(m.Module.ID)))
+}
+
+// Description is the manifest's description as the bundle shows it, on one line (OneLine).
+func (m BundleMember) Description() string { return OneLine(m.Manifest.Description) }
+
+// OneLine is s as one line of text: every run of white space, line breaks and other control characters is one space,
+// and none is left at either end. A module's name or description put into the bundle's texts cannot start a line
+// there, so it cannot open a section or write a rule of its own.
+func OneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) ||
+			r == ' ' || r == ' '
+	}), " ")
 }
 
 // Bundle is a person's bundle now: its members, in the bundle's order, and its tools under their bundle names. The
@@ -189,7 +204,7 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	b := Bundle{Members: slices.Clone(members)}
 	byName := map[string]int{}
 	for _, m := range members {
-		byName[cmp.Or(m.Manifest.Name, m.Module.Name, string(m.Module.ID))]++
+		byName[m.Name()]++
 	}
 	for i, m := range b.Members {
 		name := m.Name()

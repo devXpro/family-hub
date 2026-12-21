@@ -151,7 +151,8 @@ Packages worth knowing:
   `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
   `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
   deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
-  groups are the door's).
+  groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
+  structure-like lines of a module's instructions escaped, the rule repeated).
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
