@@ -122,7 +122,8 @@ type Service struct {
 	log      *zap.Logger
 	connects *connectLimit
 
-	createMu sync.Mutex // counting a module's open sessions and storing a new one is one step
+	createMu sync.Mutex                    // guards creates
+	creates  map[core.ModuleID]*sync.Mutex // per module: counting its open sessions and storing a new one is one step
 
 	mu      sync.Mutex
 	relays  map[string]*relay // by session id: the one viewer of each session
@@ -142,7 +143,7 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{deps: d, opts: o.withDefaults(), log: d.Log, connects: newConnectLimit(),
-		relays: map[string]*relay{}, ctx: ctx, cancel: cancel}
+		creates: map[core.ModuleID]*sync.Mutex{}, relays: map[string]*relay{}, ctx: ctx, cancel: cancel}
 }
 
 // OnStop closes every viewer and its module connection (1001 going away) and waits for them: the HTTP server's
@@ -221,8 +222,9 @@ func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage
 		return 403, contract.LiveErrNoAccess, nil
 	}
 
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
+	lock := s.createLock(m.ID)
+	lock.Lock()
+	defer lock.Unlock()
 	request := modreq.RequestID(ctx)
 	if request != "" {
 		status, code, res, done := s.again(ctx, m.ID, request, account, person, log)
@@ -264,6 +266,18 @@ func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage
 	}
 	log.Info("live: a session started", zap.String("session", sess.ID), zap.Duration("ttl", ttl))
 	return 201, "", createdOf(sess)
+}
+
+// createLock is module m's lock of creates: one module's creates never wait for another's (its limits are its own).
+func (s *Service) createLock(m core.ModuleID) *sync.Mutex {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	l := s.creates[m]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.creates[m] = l
+	}
+	return l
 }
 
 // again answers a request of module m that made a session before (done), or says there is none: that session as it

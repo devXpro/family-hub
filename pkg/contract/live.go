@@ -54,6 +54,7 @@ const (
 	LiveMaxFPS             = 20      // module to viewer: frames a second
 	LiveMaxBytesPerSecond  = 2 << 20 // module to viewer: bytes a second, averaged over LiveBytesWindowSeconds
 	LiveBytesWindowSeconds = 5
+	LiveMaxTextPerSecond   = 50 // module to viewer: text messages a second, averaged over LiveBytesWindowSeconds
 	LiveMaxInputPerSecond  = 60 // viewer to module: messages a second
 
 	LiveIdleSeconds = 120 // no frame and no input this long closes the viewer (LiveCloseLimits, reason "idle")

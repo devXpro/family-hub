@@ -298,7 +298,7 @@ func TestRefusals(t *testing.T) {
 }
 
 // TestSameIDOnce: a request handed out again runs once; while it runs the repeat gets nothing, once it is done the
-// repeat gets the stored result again.
+// repeat gets the stored result again, at most once per RepostEvery.
 func TestSameIDOnce(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -318,9 +318,20 @@ func TestSameIDOnce(t *testing.T) {
 	close(release)
 	got := e.results(t, 1)
 	assert.Equal(t, 204, got[id(1)].Status)
-	e.client.queue(r)
+	repeat := func() {
+		before := e.client.pollsOf("photos")
+		e.client.queue(r)
+		require.Eventually(t, func() bool { return e.client.pollsOf("photos") >= before+2 }, 5*time.Second,
+			5*time.Millisecond)
+	}
+	repeat()
+	assert.Len(t, e.client.got(), 1, "within RepostEvery of its post the result does not go out again")
+	e.clock.add(contract.RequestResendSeconds * time.Second)
+	repeat()
 	require.Eventually(t, func() bool { return len(e.client.got()) == 2 }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, e.client.got()[0], e.client.got()[1], "the stored result again")
+	repeat()
+	assert.Len(t, e.client.got(), 2, "once per RepostEvery")
 	assert.Equal(t, int32(1), calls.Load(), "never run twice")
 
 	// After contract.RequestRememberSeconds the id is forgotten.

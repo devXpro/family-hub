@@ -159,6 +159,53 @@ func TestCreateIsIdempotentByRequest(t *testing.T) {
 	assert.Equal(t, old.ExpiresAt.Format(time.RFC3339), again.(contract.LiveCreated).ExpiresAt)
 }
 
+// blockedStore is a store whose count of module browser's sessions waits until release closes.
+type blockedStore struct {
+	*memStore
+	release chan struct{}
+	waiting chan struct{}
+}
+
+func (b *blockedStore) CountSessions(ctx context.Context, m core.ModuleID, p core.PersonID, now time.Time) (int,
+	error) {
+	if m == "browser" {
+		select {
+		case b.waiting <- struct{}{}:
+		default:
+		}
+		<-b.release
+	}
+	return b.memStore.CountSessions(ctx, m, p, now)
+}
+
+// TestCreatesOfModulesAreApart (SR1 L5): a module's creates wait only for its own: one held up in the store does not
+// hold another module's.
+func TestCreatesOfModulesAreApart(t *testing.T) {
+	e := newEnv(t, Options{})
+	b := &blockedStore{memStore: e.store, release: make(chan struct{}), waiting: make(chan struct{}, 1)}
+	e.svc.deps.Store = b
+	args, _ := json.Marshal(contract.LiveCreate{Account: string(accA), Person: string(alice)})
+	held := make(chan int, 1)
+	go func() {
+		status, _, _ := e.svc.create(context.Background(), modreq.Ref{ID: "browser"}, args)
+		held <- status
+	}()
+	<-b.waiting
+	done := make(chan int, 1)
+	go func() {
+		status, _, _ := e.svc.create(context.Background(), modreq.Ref{ID: "camera"}, args)
+		done <- status
+	}()
+	select {
+	case status := <-done:
+		assert.Equal(t, 201, status, "the other module's create is not held up")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a module's create waited for another module's")
+	}
+	close(b.release)
+	assert.Equal(t, 201, <-held)
+}
+
 // TestCreateLimits: at most contract.LivePerPerson open sessions of a module per person and contract.LivePerModule per
 // module; an expired one does not count.
 func TestCreateLimits(t *testing.T) {
@@ -597,6 +644,44 @@ func TestRateCaps(t *testing.T) {
 		// 10 MiB of burst (20 frames) and 2 MiB/s over the 1.5 s: about 26 of 30.
 		assert.Less(t, frames, 30, "frames past the byte rate are dropped")
 		assert.GreaterOrEqual(t, frames, contract.LiveBytesWindowSeconds*contract.LiveMaxBytesPerSecond/contract.LiveMaxBinary)
+	})
+	t.Run("texts", func(t *testing.T) {
+		e := newEnv(t, Options{})
+		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+		v := e.view(s.ID, "tok-alice")
+		m := e.mod.next(t)
+		const sent = 400 // past the burst of texts (5 s at the rate), short of a flood
+		for range sent {
+			m.send(t, websocket.MessageText, []byte(`{"t":"x"}`))
+		}
+		m.send(t, websocket.MessageBinary, []byte{contract.LiveFrame, 0}) // frames have a count of their own
+		texts := 0
+		for {
+			if got := read(t, v); got.typ == websocket.MessageBinary {
+				break
+			}
+			texts++
+		}
+		burst := contract.LiveMaxTextPerSecond * contract.LiveBytesWindowSeconds
+		assert.GreaterOrEqual(t, texts, burst)
+		assert.Less(t, texts, burst+50, "texts past the rate are dropped, however short")
+	})
+	t.Run("a module that floods with text", func(t *testing.T) {
+		e := newEnv(t, Options{})
+		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+		v := e.view(s.ID, "tok-alice")
+		m := e.mod.next(t)
+		go func() {
+			for range 5000 {
+				if m.c.Write(context.Background(), websocket.MessageText, []byte(`1`)) != nil {
+					return
+				}
+			}
+		}()
+		code, reason := closeOf(t, v)
+		assert.Equal(t, websocket.StatusCode(contract.LiveCloseLimits), code)
+		assert.Equal(t, "limits", reason)
+		assert.Equal(t, websocket.StatusCode(contract.LiveCloseLimits), m.closedWith(t))
 	})
 	t.Run("a module that floods", func(t *testing.T) {
 		e := newEnv(t, Options{})
