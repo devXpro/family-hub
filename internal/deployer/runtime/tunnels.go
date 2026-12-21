@@ -428,6 +428,10 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 			cfg.Exclude = append(cfg.Exclude, p)
 		}
 	}
+	// Docker lists its networks in no fixed order: sorted, the same networks make the same config.
+	slices.SortFunc(cfg.Exclude, comparePrefix)
+	cfg.Exclude = slices.Compact(cfg.Exclude)
+	slices.SortFunc(docker, func(a, b named) int { return cmp.Compare(a.name, b.name) })
 	cfg.ExcludeFrom = t.hubAddrs(ctx)
 
 	ids := make([]tunnel.Tunnel, len(rec.State.Tunnels))
@@ -672,11 +676,28 @@ func (t *tunnels) ensureDaemon(ctx context.Context) error {
 	t.daemon.count++
 	t.daemon.next = now.Add(delay)
 	t.mu.Unlock()
+	if err := t.dropStatus(); err != nil {
+		return err
+	}
 	if _, err := t.h.docker.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start %s: %w", name, err)
 	}
 	t.setInstance(instanceOf(c.Config.Cmd))
 	t.log.Warn("started the tunnel daemon again")
+	return nil
+}
+
+// dropStatus moves the status aside before a daemon process starts. A container started again keeps its instance
+// token, and its last status may be from before a reboot, when the host still had the rules it names: only what the
+// new process writes may count. The new process reads the old one for its timers (tunnel.StatusPrevFile).
+func (t *tunnels) dropStatus() error {
+	err := os.Rename(filepath.Join(t.dir(), tunnel.StatusFile), filepath.Join(t.dir(), tunnel.StatusPrevFile))
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("move the tunnel daemon's last status aside: %w", err)
+	}
+	t.mu.Lock()
+	t.status = nil
+	t.mu.Unlock()
 	return nil
 }
 
@@ -690,6 +711,9 @@ func (t *tunnels) setInstance(s string) {
 
 func (t *tunnels) createDaemon(ctx context.Context, name, image string) error {
 	if err := ensureDir(t.dir(), rootUser); err != nil {
+		return err
+	}
+	if err := t.dropStatus(); err != nil {
 		return err
 	}
 	instance := strings.ToLower(rand.Text())[:16]

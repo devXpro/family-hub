@@ -125,6 +125,19 @@ Packages worth knowing:
   for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
   start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
   first).
+- The tunnels (docs/SECURITY.md §5, "Tunnels"): `internal/deployer/tunnel` holds the pure parts: the wire types (a
+  source of an unknown kind decodes and fails alone), the validation and its refusals (no key in a message), the
+  rules a config turns into (`TestBuildPlan`: the exclusions, a worker's /32 before its module's /24, the kill
+  switch's pin and backstop, LAN only out of the tunnel's own interface), a tunnel's health and the fallback
+  (`TestHealth`, `TestNextVia`) and the trace's parser. `internal/deployer/tunneld` runs the daemon over a fake kernel:
+  the order (the inbound drop before the interface, the rules last), no change and no session reset when nothing
+  changed, the fallback to direct and back, a new endpoint without a new grace, repairs logged as warnings, a host
+  without WireGuard left alone, the cleanup and the exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
+  deployer's side with the test acting as the daemon: the strict no-op without tunnels, the keys' files and
+  `runtime.json`, conflicts, the compiled config and the daemon's container, the gate and the guard of the kill
+  switch, the status, the endpoints resolved again, the cleanup and the check. `deploy/firewall_test.go` checks
+  `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, and `deploy/get_flow_test.go` the
+  installer's `load_wireguard`.
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -170,6 +183,20 @@ and the base images of `examples/hello`.
 
 To exercise a real Linux daemon from a Mac, run the suite inside a privileged Docker-in-Docker container (with `--ipv6`
 so the IPv6 tests run). Copy the working tree into the container rather than bind-mounting it.
+
+`TestIntegrationTunnels` (`tunnels_integration_test.go`, about eight minutes) runs the real tunnel daemon against fake
+home routers: privileged containers with WireGuard on a "wan" network, and behind each, in namespaces of their own, a
+target (whose link drops ICMP "fragmentation needed": a path MTU black hole) and a home LAN server; besides, a target
+only the direct way reaches, behind a veth of the VM. It needs WireGuard in the daemon's kernel (Docker Desktop's
+has it built in) and `apk` to reach Alpine's mirrors once (`wireguard-tools-wg`). It proves the target sees the home's
+address, the hub's and the deployer's traffic going direct, LAN denied and allowed per route (only through the
+tunnel, never to the VM's own networks, with positive controls), the MSS clamp (a 4 MB download over the black hole
+works, and stalls with the clamp removed while the daemon is paused), the exit check, the kill switch on a tunnel
+whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), the endpoint
+resolved again after the home's address changed (180 s until the tunnel counts as down), a restart after a wiped
+host (a kill-switch module does not start without its rules), and no trace once the tunnels are gone. The harness
+builds `cmd/fh-tunnel` next to the probe (`FH_T42_TUNNEL` for the run as root). CI skips this one test
+(`GITHUB_ACTIONS`): most of its time is spent waiting for WireGuard's timers, so it runs on a Mac or a Linux box.
 
 ### Deployer source: the GitHub test
 

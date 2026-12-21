@@ -117,12 +117,15 @@ func (d *Daemon) config() tunnel.Config {
 	return *d.cfg
 }
 
-// restore takes up what the last status said: since when each tunnel was built and down, the endpoint last set and
-// where each route went. A new container goes on from there instead of starting every grace again.
+// restore takes up what the last process's status said (the deployer moved it aside, tunnel.StatusPrevFile): since
+// when each tunnel was built and down, the endpoint last set and where each route went. A new process goes on from
+// there instead of starting every grace again; whatever the kernel lost meanwhile (a reboot) is built again anyway.
 func (d *Daemon) restore() {
 	var st tunnel.DaemonStatus
-	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusFile), &st); err != nil {
-		return
+	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusPrevFile), &st); err != nil {
+		if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusFile), &st); err != nil {
+			return
+		}
 	}
 	for _, t := range st.Tunnels {
 		d.tuns[t.ID] = &tunState{appliedAt: t.AppliedAt, downSince: t.DownSince, state: t.State, setEndpoint: t.SetEndpoint}

@@ -48,7 +48,9 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
    stops the install at once; on arm64 one older than ARMv8.2-A is a warning), RAM and disk (a warning with the
    numbers), and ports 80 and 443 in Caddy mode;
 2. installs Docker Engine and its Compose plugin from Docker's own apt repository if Docker is missing (the
-   repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2;
+   repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2; then
+   loads the kernel's `wireguard` module, now and at every boot, when the kernel has it
+   ([WireGuard for tunnels](#wireguard-for-tunnels));
 3. downloads the hub's latest release tag `vX.Y.Z` into a fresh temporary folder and checks that it got the commit
    the repository names for that tag;
 4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
@@ -154,7 +156,8 @@ open when Cloudflare Tunnel is the front door.
                                  admin.sock, mongo.uri
   data/mongo/, data/mongo-key/   the hub's MongoDB (replica set rs0) and its keyfile
   data/tunnel/                   cloudflared config.yml, credentials.json, tunnel.json, 0600
-  data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks)
+  data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks),
+                                 runtime.json, tunnel/ (only with tunnels: their keys, 0600, and the tunnel daemon's files)
   data/modules/<id>/             each module's /data and its database
   data/caddy/                    Caddy mode: Caddy's certificates and ACME account (data/), its config/, root 0700
   data/official-modules          the official modules the installer asked about, and what became of each (root, 0600)
@@ -187,6 +190,28 @@ Both come from `.env` into `compose.yml`, so the hub's settings and the networks
 a clash with the host's own networks, before the first start, and keep them from overlapping each other (the hub
 refuses to start if they do). Docker keeps a network's address range, so after changing `FH_EDGE_SUBNET` on a running
 stack run `docker compose down` before `up -d`.
+
+## WireGuard for tunnels
+
+The hub can send a module's traffic out through a WireGuard tunnel, for example through a family's home router
+(docs/SECURITY.md §5, "Tunnels"). The server needs the kernel's `wireguard` module for that (Linux 5.6 and later have
+it; Ubuntu 22.04 and 24.04 and Debian 12 and 13 ship it). The one-command installer loads it now and at every boot when
+the kernel has it, writing `/etc/modules-load.d/family-hub-wireguard.conf`; a kernel with WireGuard built in needs
+nothing. For an install by hand:
+
+```sh
+modinfo wireguard >/dev/null && echo wireguard | sudo tee /etc/modules-load.d/family-hub-wireguard.conf && sudo modprobe wireguard
+```
+
+Without the module nothing changes: the hub shows tunnels as not available on this server.
+
+Nothing of the tunnels runs until the hub has one: no container, no file, no rule. With one, the deployer runs a small
+daemon in a container of its own, `fh-tunnel-<stack id>`, from the deployer's image: the host's network namespace,
+`NET_ADMIN` and `NET_RAW`, a read-only root, no Docker socket and only `data/deployer/tunnel` mounted (the keys,
+0600, and the daemon's config and status). It uses, on the host, the interfaces `fhwg-1` to `fhwg-64`, the routing
+tables 47001 to 47064, ip rules at priorities 9000, 9100 and 9200 (protocol 70), and a chain `FAMILY-HUB-TUN` in the
+filter, mangle and nat tables; keep these free on a host that runs other VPNs. When the hub removes its last tunnel,
+all of it goes again. `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
 
 ## Install by hand
 

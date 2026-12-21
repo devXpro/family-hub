@@ -678,7 +678,8 @@ func TestRestoreGoesOn(t *testing.T) {
 	e.k.handshake(e.now)
 	e.round()
 
-	// A new container of the daemon: it goes on from the last status, and changes nothing.
+	// A new process of the daemon (the deployer moved the last status aside): it goes on from it, and changes nothing.
+	require.NoError(t, os.Rename(filepath.Join(e.dir, tunnel.StatusFile), filepath.Join(e.dir, tunnel.StatusPrevFile)))
 	core, _ := observer.New(zapcore.DebugLevel)
 	d2 := New(e.dir, "inst-2", e.k, zap.New(core))
 	d2.now = func() time.Time { return e.now }
@@ -692,6 +693,24 @@ func TestRestoreGoesOn(t *testing.T) {
 	assert.Equal(t, t0, st.Tunnels[0].AppliedAt)
 	assert.Equal(t, t0, route(st, srcA).Since)
 	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+
+	// After a reboot the kernel lost everything: the old timers do not stop it from building it all again, with a
+	// new grace, and a route that had gone direct waits there for a fresh handshake.
+	require.NoError(t, os.Rename(filepath.Join(e.dir, tunnel.StatusFile), filepath.Join(e.dir, tunnel.StatusPrevFile)))
+	fresh := newFakeKernel()
+	d3 := New(e.dir, "inst-3", fresh, zap.New(core))
+	e.now = t0.Add(10 * time.Minute)
+	d3.now = func() time.Time { return e.now }
+	d3.restore()
+	d3.routes[srcB] = &routeState{via: tunnel.ViaDirect, since: t0}
+	require.True(t, d3.loadConfig())
+	e.d, e.k = d3, fresh
+	st = e.round()
+	assert.NotNil(t, fresh.links["fhwg-1"])
+	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt)
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	assert.Equal(t, tunnel.ViaDirect, route(st, srcB).Via)
+	assert.True(t, route(st, srcA).Pinned)
 }
 
 func TestBadConfigKeepsTheLast(t *testing.T) {

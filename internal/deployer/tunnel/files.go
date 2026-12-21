@@ -20,8 +20,11 @@ import (
 const (
 	ConfigFile = "config.json"
 	StatusFile = "status.json"
-	KeysDir    = "keys"   // <id>.json: a tunnel's private key and preshared key
-	ChecksDir  = "checks" // <nonce>.json: a request; <nonce>.result.json: its answer
+	// StatusPrevFile is the status of the daemon process before: the deployer moves it aside before it starts one,
+	// so that only a status of the process that runs counts, and the new process takes its timers from it.
+	StatusPrevFile = "status.prev.json"
+	KeysDir        = "keys"   // <id>.json: a tunnel's private key and preshared key
+	ChecksDir      = "checks" // <nonce>.json: a request; <nonce>.result.json: its answer
 	// DaemonDir is where the daemon's container mounts the tunnel directory.
 	DaemonDir = "/var/lib/fh-tunnel"
 )

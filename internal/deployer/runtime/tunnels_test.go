@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -295,6 +296,8 @@ func TestTunnelsRound(t *testing.T) {
 	assert.Contains(t, c.Exclude, DefaultSubnetPool)
 	assert.Contains(t, c.Exclude, netip.MustParsePrefix("172.17.0.0/16"), "Docker's networks")
 	assert.Contains(t, c.Exclude, netip.MustParsePrefix("192.168.65.7/32"), "a private resolver")
+	assert.True(t, slices.IsSortedFunc(c.Exclude, comparePrefix) && len(slices.Compact(slices.Clone(c.Exclude))) == len(c.Exclude),
+		"sorted and once each: Docker lists its networks in no fixed order, and the config must not change with it")
 	assert.Equal(t, []netip.Addr{netip.MustParseAddr("10.231.0.3")}, c.ExcludeFrom, "the hub's own address there")
 	assert.Equal(t, tunnel.DefaultCheckURL, c.CheckURL)
 
@@ -693,4 +696,30 @@ func TestTunnelCheck(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "the request and its answer go")
+}
+
+// After a reboot the daemon's container is started again with its old token: what it wrote before does not pin
+// anything until the new process reports.
+func TestTunnelStatusOfAnotherProcess(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	ks := e.module("librus", "a", nil)
+	e.put(e.state(1, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true}))
+	done := e.startAsync(ks)
+	e.waitRoute("librus")
+	e.answer(nil)
+	require.NoError(t, <-done)
+	assert.False(t, e.rt.tun.holds("librus"))
+
+	e.d.exit(e.daemonBox().name, 0) // the host went down with it
+	e.round()                       // and the deployer starts it again
+	assert.True(t, e.daemonBox().running)
+	dir := filepath.Join(e.stack, dirTunnel)
+	assert.NoFileExists(t, filepath.Join(dir, tunnel.StatusFile))
+	assert.FileExists(t, filepath.Join(dir, tunnel.StatusPrevFile), "kept aside for the new process's timers")
+	assert.True(t, e.rt.tun.holds("librus"), "the status from before the restart pins nothing")
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	assert.False(t, e.rt.tun.holds("librus"))
 }
