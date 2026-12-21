@@ -16,7 +16,7 @@ import (
 // the hub dropped from a profile it takes.
 const (
 	CodeParse              = "conf_parse"               // not a profile: a line that is neither a section nor Key = Value, …
-	CodeUnknownKey         = "conf_unknown_key"         // a key the hub does not take (PostUp, Table, ListenPort, …)
+	CodeUnknownKey         = "conf_unknown_key"         // a key the hub does not take (PostUp, Table, FwMark, …)
 	CodeDuplicateKey       = "conf_duplicate_key"       // a key that takes one value, set twice
 	CodeMissingSection     = "conf_missing_section"     // no [Interface] or no [Peer]
 	CodeMissingKey         = "conf_missing_key"         // PrivateKey, Address, PublicKey, Endpoint or AllowedIPs absent
@@ -28,8 +28,9 @@ const (
 	CodeBadKey             = "conf_bad_key"             // a key that is not base64 of 32 bytes
 	CodeBadValue           = "conf_bad_value"           // MTU or PersistentKeepalive out of range
 
-	CodeIPv6Dropped = "conf_ipv6_dropped" // warning: IPv6 addresses or prefixes left out
-	CodeDNSIgnored  = "conf_dns_ignored"  // warning: the DNS line is not used
+	CodeIPv6Dropped       = "conf_ipv6_dropped"        // warning: IPv6 addresses or prefixes left out
+	CodeDNSIgnored        = "conf_dns_ignored"         // warning: the DNS line is not used
+	CodeListenPortIgnored = "conf_listen_port_ignored" // warning: the ListenPort line is not used
 )
 
 // Limits of a profile.
@@ -107,14 +108,16 @@ type ParseOptions struct {
 	Reserved []netip.Prefix
 }
 
-// The keys the hub takes, lower case → as written in the messages. Anything else is refused: PostUp and its kind run
-// commands, Table and FwMark change the host's routing, ListenPort, SaveConfig and the rest are wg-quick's business.
+// The keys the hub takes, lower case → as written in the messages; DNS and ListenPort are taken and ignored. Anything
+// else is refused: PostUp and its kind run commands, Table and FwMark change the host's routing, SaveConfig and the
+// rest are wg-quick's business.
 var (
-	interfaceKeys = map[string]string{"privatekey": "PrivateKey", "address": "Address", "mtu": "MTU", "dns": "DNS"}
-	peerKeys      = map[string]string{"publickey": "PublicKey", "presharedkey": "PresharedKey",
+	interfaceKeys = map[string]string{"privatekey": "PrivateKey", "address": "Address", "mtu": "MTU", "dns": "DNS",
+		"listenport": "ListenPort"}
+	peerKeys = map[string]string{"publickey": "PublicKey", "presharedkey": "PresharedKey",
 		"endpoint": "Endpoint", "allowedips": "AllowedIPs", "persistentkeepalive": "PersistentKeepalive"}
-	// listKeys may come on several lines, each a list.
-	listKeys = map[string]bool{"address": true, "dns": true, "allowedips": true}
+	// listKeys may come on several lines: lists, and the keys the hub ignores.
+	listKeys = map[string]bool{"address": true, "dns": true, "allowedips": true, "listenport": true}
 )
 
 // keyNamePattern is a key the messages may quote: anything else is "this key".
@@ -161,6 +164,7 @@ type parser struct {
 	allowedAt  int  // the last AllowedIPs line
 	allowedBad bool
 	dnsWarned  bool
+	portWarned bool
 }
 
 func (p *parser) add(code string, line int, msg string) {
@@ -248,7 +252,7 @@ func (p *parser) header(n int, line string) {
 // key takes one Key = Value of the current section.
 func (p *parser) key(n int, key, value string) {
 	lk := strings.ToLower(key)
-	allowed, only := interfaceKeys, "PrivateKey, Address, MTU and DNS"
+	allowed, only := interfaceKeys, "PrivateKey, Address, MTU, DNS and ListenPort"
 	if p.cur == p.peer {
 		allowed, only = peerKeys, "PublicKey, PresharedKey, Endpoint, AllowedIPs and PersistentKeepalive"
 	}
@@ -281,6 +285,11 @@ func (p *parser) key(n int, key, value string) {
 			p.dnsWarned = true
 			p.warn(CodeDNSIgnored, n, "DNS is not used: the services keep the server's resolvers, and their queries go "+
 				"through the tunnel")
+		}
+	case "listenport":
+		if !p.portWarned {
+			p.portWarned = true
+			p.warn(CodeListenPortIgnored, n, "ListenPort is not used: the server's end of the tunnel picks its own port")
 		}
 	case "endpoint":
 		p.endpoint(n, value)

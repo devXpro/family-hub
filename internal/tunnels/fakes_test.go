@@ -52,10 +52,6 @@ func cloneRecord(r Record) Record {
 		}
 		r.Incident = &inc
 	}
-	if r.LastAlertAt != nil {
-		t := *r.LastAlertAt
-		r.LastAlertAt = &t
-	}
 	return r
 }
 
@@ -144,7 +140,7 @@ func (m *MemStore) SetModule(_ context.Context, key string, a core.AccountID, ro
 	})
 }
 
-func (m *MemStore) SetIncident(_ context.Context, key string, inc *Incident, lastAlert *time.Time, ev *Event) error {
+func (m *MemStore) SetIncident(_ context.Context, key string, inc *Incident, alerts *AlertCount, ev *Event) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.Fail != nil {
@@ -160,9 +156,8 @@ func (m *MemStore) SetIncident(_ context.Context, key string, inc *Incident, las
 		c := *inc
 		r.Incident = &c
 	}
-	if lastAlert != nil {
-		t := *lastAlert
-		r.LastAlertAt = &t
+	if alerts != nil {
+		r.Alerts = *alerts
 	}
 	if ev != nil {
 		pushEvent(&r, *ev)

@@ -1145,7 +1145,11 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
 - **Who may do what.** The same routes twice: `/api/admin/tunnel` for the superadmin, `/api/account/tunnel` for the
   family's owner (a member gets `forbidden`): `GET`, `PUT …/profile` and `DELETE` (both with step-up), `PUT …/settings`,
   `PUT …/modules/{id}`, `POST …/check`. `RequireViewer` (with the CSRF checks on writes), then the role, then step-up;
-  the write limits of the account and admin API count them. No route takes an account id: a family's tunnel is reached
+  the write limits of the account and admin API count them. **Opening the home network needs step-up too**: a
+  `PUT …/settings` that turns the general LAN switch on, and a `PUT …/modules/{id}` after which that module's route
+  reaches the home network where it did not before (its override on, or the module turned on under the general switch
+  on), are 403 `step_up_required` without a fresh passkey, checked after the module's 404; closing it, and every other
+  switch, needs none. No route takes an account id: a family's tunnel is reached
   only from its own owner's session, and **the superadmin has no read or write of any family's tunnel** (their own
   family's, like anyone's, through their own `/api/account/tunnel`). The hub tunnel may route every deployed module; a
   family tunnel only a module the family has on that serves one family at a time (`tunnels.EligibleForFamily`, none in
@@ -1154,13 +1158,14 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   `tunnel.remove`, `tunnel.settings` and `tunnel.module` (the names and values of the switches): system entries for the
   hub tunnel, the family's own entries for theirs; never a key or an address.
 - **The profile** is read by the hub's own strict parser, never wg-quick: one `[Interface]` (`PrivateKey`, `Address`,
-  optional `MTU`, `DNS` ignored with a warning) and one `[Peer]` (`PublicKey`, optional `PresharedKey`, `Endpoint`,
-  `AllowedIPs` that must hold `0.0.0.0/0`, optional `PersistentKeepalive`). Every other key is refused with a problem
-  code and its line: `PostUp`, `PreUp`, `PostDown` and `PreDown` (commands), `Table` and `FwMark` (the host's routing),
-  `ListenPort`, `SaveConfig` and the rest. IPv6 entries are dropped with a warning; the address is kept as a /32 and
-  may not be loopback, link-local, multicast or in the module pool; a family's `Endpoint` given as an address must be a
-  public one (not 10/8, 100.64/10, 172.16/12, 192.168/16, loopback or link-local), so a family cannot make the server
-  send to the networks around it. A profile is at most 8 KiB; an uploaded file and a scanned QR code are the same text.
+  optional `MTU`, `DNS` and `ListenPort` ignored with a warning) and one `[Peer]` (`PublicKey`, optional
+  `PresharedKey`, `Endpoint`, `AllowedIPs` that must hold `0.0.0.0/0`, optional `PersistentKeepalive`). Every other key
+  is refused with a problem code and its line: `PostUp`, `PreUp`, `PostDown` and `PreDown` (commands), `Table` and
+  `FwMark` (the host's routing), `SaveConfig` and the rest. IPv6 entries are dropped with a warning; the address is
+  kept as a /32 and may not be loopback, link-local, multicast or in the module pool; a family's `Endpoint` given as an
+  address must be a public one (not 10/8, 100.64/10, 172.16/12, 192.168/16, loopback or link-local), so a family
+  cannot make the server send to the networks around it. A profile is at most 8 KiB; an uploaded file and a scanned QR
+  code are the same text.
 - **Sealing.** A taken profile is kept in `tunnels` sealed with `settings.key` (AES-256-GCM, bound to the tunnel's id,
   so a sealed profile copied into another tunnel does not open). The private and preshared keys are **write-only**:
   never answered, logged or audited; `GET` shows the public facts only (address, endpoint, peer fingerprint, whether a
@@ -1176,18 +1181,21 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access
   the override, else the general switch (off by default: the home network is dropped).
 - **Alerts.** A route of a tunnel that goes `blocked` (kill switch) or `direct` because the tunnel is down is one
-  incident: one alert, and a quiet one when the routes are back. A family tunnel's go to the family's active owners as a
-  push of the hub's own (docs/PUSH.md, "Hub alerts"); the hub tunnel's to the superadmin's Telegram chat (the admin
-  alerts' settings), with the module ids and the times only. The incident is kept in the tunnel's record, so a restart
-  of the hub sends nothing twice; one that begins within 30 minutes of the tunnel's last alert sends nothing at all
-  (a flapping line). Nothing about a family's tunnel ever reaches the superadmin.
+  incident: one alert, and a quiet one ("restored") once the routes have been back for 10 minutes without a break. A
+  tunnel down again within those 10 minutes goes on with the same incident: no new alert and no "restored", so a
+  flapping line is one alert. Once a "restored" went out, the next incident alerts at once. A tunnel sends at most 6
+  alerts a calendar day of Europe/Warsaw, "restored" included; the 6th says that interruptions are frequent and the
+  rest of the day is muted, and an incident past them sends nothing, its end neither. A family tunnel's go to the
+  family's active owners as a push of the hub's own (docs/PUSH.md, "Hub alerts"); the hub tunnel's to the superadmin's
+  Telegram chat (the admin alerts' settings), with the module ids and the times only. The incident, its wait and the
+  day's count are kept in the tunnel's record, so a restart of the hub sends nothing twice and forgets nothing. Nothing
+  about a family's tunnel ever reaches the superadmin.
 
 Accepted or open:
 - A family tunnel's traffic leaves through the family's own home line: what the routed work does is seen as coming
   from that home (the family chose it), and the family's router sees its destinations.
-- Turning LAN access on (the general switch or a module's) lets the routed traffic reach the family's home network
-  through the tunnel, and needs no step-up, as the other switches; an upload and a removal do. Open: step-up for
-  turning LAN on.
+- LAN access on lets the routed traffic reach every private address behind the tunnel (the family's home network), not
+  only chosen ones; the step-up above is the guard against a session alone opening it.
 - A family's DDNS host name is a public fact kept in clear; a host name that resolves to a private address is the
   deployer's to refuse.
 - After the settings key is lost every profile must be uploaded again, and until all are, no new tunnel state reaches

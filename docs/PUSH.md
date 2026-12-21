@@ -352,6 +352,9 @@ family's tunnel is down while traffic should go through it (and, quietly, when i
   (`FH_PUSH_RELAY=off`) nothing is queued.
 - The texts are the hub's, in English, with times and no names, ids or addresses: "Home tunnel is down" / "No handshake
   with your home router since 20:15 UTC. …", "Home tunnel is back". Like every item's they are forgotten when it ends.
+- How often is the source's business. The tunnels send one alert per incident, a "restored" only once the tunnel has
+  been back for 10 minutes, and at most 6 a day (Europe/Warsaw) per tunnel, the 6th saying that the rest of the day is
+  muted ([SECURITY.md](SECURITY.md#tunnels)).
 
 ## The sealed payload
 

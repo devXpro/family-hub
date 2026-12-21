@@ -279,11 +279,72 @@ func TestGuards(t *testing.T) {
 		assert.Equal(t, "step_up_required", errCode(t, w), "an upload needs a fresh passkey")
 		w = e.do(http.MethodDelete, path, nil, tok)
 		assert.Equal(t, "step_up_required", errCode(t, w), "a removal too")
-		w = e.do(http.MethodPut, path+"/settings", map[string]bool{"lan": true}, tok, noCSRF)
+		w = e.do(http.MethodPut, path+"/settings", map[string]bool{"kill_switch": true}, tok, noCSRF)
 		assert.Equal(t, http.StatusForbidden, w.Code, "a write without the CSRF header")
-		assert.Equal(t, http.StatusOK, e.do(http.MethodPut, path+"/settings", map[string]bool{"lan": true}, tok).Code)
+		assert.Equal(t, http.StatusOK, e.do(http.MethodPut, path+"/settings", map[string]bool{"kill_switch": true},
+			tok).Code, "a switch but LAN needs no passkey")
 	}
 	assert.Empty(t, e.dep.Checks())
+}
+
+// TestLANNeedsStepUp: a write that lets a route reach the home network where it could not before needs a fresh
+// passkey (the general switch on, a module's override on, a module turned on under the general switch); one that
+// closes it, or changes nothing of it, does not.
+func TestLANNeedsStepUp(t *testing.T) {
+	e := newEnv(t)
+	e.module("portal", nil)
+	e.module("school", nil)
+	_, super := e.account("Admins", true)
+	plain, fresh := e.session(super, false), e.session(super, true)
+	put := func(path string, body any, tok string) *httptest.ResponseRecorder {
+		return e.do(http.MethodPut, "/api/admin/tunnel"+path, body, tok)
+	}
+	stepUp := func(w *httptest.ResponseRecorder, msg string) {
+		t.Helper()
+		assert.Equal(t, http.StatusForbidden, w.Code, msg)
+		assert.Equal(t, "step_up_required", errCode(t, w), msg)
+	}
+	lanOf := func() bool {
+		rec, err := e.tst.Tunnel(t.Context(), tunnels.HubKey)
+		if err != nil {
+			return false
+		}
+		return rec.LAN
+	}
+	require.Equal(t, http.StatusOK, put("/profile", map[string]string{"conf": conf("vpn.example.net:51820")}, fresh).Code)
+
+	stepUp(put("/settings", map[string]bool{"lan": true}, plain), "the general switch on")
+	assert.False(t, lanOf(), "nothing stored")
+	require.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": true}, fresh).Code)
+	assert.True(t, lanOf())
+	assert.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": true, "kill_switch": true}, plain).Code,
+		"already on: nothing opens")
+
+	// Under the general switch on, a module turned on reaches the home network: a passkey.
+	stepUp(put("/modules/portal", map[string]any{"on": true}, plain), "a module on under the general switch")
+	assert.Equal(t, http.StatusOK, put("/modules/portal", map[string]any{"on": true, "lan": false}, plain).Code,
+		"its override off: nothing opens")
+	stepUp(put("/modules/portal", map[string]any{"on": true, "lan": nil}, plain), "back to the general switch")
+	require.Equal(t, http.StatusOK, put("/modules/portal", map[string]any{"on": true}, fresh).Code)
+	assert.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": false}, plain).Code, "closing needs none")
+
+	// With the general switch off, an override on opens it for a module that is on, not for one that is off.
+	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": false, "lan": true}, plain).Code,
+		"a module off reaches nothing")
+	stepUp(put("/modules/school", map[string]any{"on": true, "lan": true}, plain), "now it would")
+	require.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": true}, fresh).Code)
+	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": true}, plain).Code,
+		"the same row again opens nothing new")
+	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": nil}, plain).Code,
+		"closing needs none")
+	assert.Equal(t, http.StatusNotFound, put("/modules/nothing", map[string]any{"on": true, "lan": true}, plain).Code,
+		"no module: 404 before any passkey")
+
+	last := e.dep.Last()
+	require.Len(t, last.Routes, 2)
+	for _, r := range last.Routes {
+		assert.False(t, r.LAN, "%s: everything closed again", r.Source.Module)
+	}
 }
 
 func TestHubTunnelFlow(t *testing.T) {

@@ -113,13 +113,13 @@ func TestTunnels(t *testing.T) {
 		rec.Modules)
 
 	// The incident: set, read back, cleared; the events keep the last 20; a tunnel that is gone is not made again.
-	since, alerted := ms().Add(-3*time.Minute), ms()
-	inc := tunnels.Incident{Since: since, Blocked: true, Notified: true}
+	since, alerted := ms().Add(-3*time.Minute), tunnels.AlertCount{Day: "2026-12-21", Sent: 2}
+	inc := tunnels.Incident{Since: since, Blocked: true, Notified: true, Muted: true}
 	require.NoError(t, ts.SetIncident(ctx, tunnels.HubKey, &inc, &alerted,
 		&tunnels.Event{Kind: tunnels.EventDownBlocked, At: since}))
 	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
 	assert.Equal(t, &inc, rec.Incident)
-	assert.Equal(t, &alerted, rec.LastAlertAt)
+	assert.Equal(t, alerted, rec.Alerts)
 	for i := range 25 {
 		require.NoError(t, ts.SetIncident(ctx, tunnels.HubKey, nil, nil,
 			&tunnels.Event{Kind: tunnels.EventRestored, At: since.Add(time.Duration(i) * time.Second)}))
@@ -128,7 +128,7 @@ func TestTunnels(t *testing.T) {
 	assert.Nil(t, rec.Incident)
 	require.Len(t, rec.Events, tunnels.MaxEvents)
 	assert.Equal(t, since.Add(24*time.Second), rec.Events[tunnels.MaxEvents-1].At, "the newest last")
-	assert.Equal(t, &alerted, rec.LastAlertAt, "an incident cleared keeps the time of the last alert")
+	assert.Equal(t, alerted, rec.Alerts, "an incident cleared keeps the count of the day")
 	err = ts.SetIncident(ctx, "acc:acc_goneaaaaaaaaaaaa", &inc, nil, nil)
 	require.ErrorIs(t, err, core.ErrNotFound)
 	_, err = ts.Tunnel(ctx, "acc:acc_goneaaaaaaaaaaaa")

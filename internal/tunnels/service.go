@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+	_ "time/tzdata" // the alert days are Europe/Warsaw's, also in an image without a zone database
 
 	"go.uber.org/zap"
 
@@ -57,9 +58,11 @@ var ErrUnavailable = errors.New("tunnels: the deployer does not manage tunnels")
 // Options tune the service. The zero value is the production setting.
 type Options struct {
 	PollEvery time.Duration // how often the deployer's status is read; 0 means 20 s
-	// FlapGuard: an incident that begins sooner than this after the tunnel's last alert sends nothing; 0 means 30 min.
-	FlapGuard time.Duration
-	// ResendAfter: a state the deployer took but has not applied yet is sent again after this; 0 means 2 minutes.
+	// RestoreAfter is how long a tunnel's routes must stay back before its incident ends with a "restored"; down again
+	// sooner, the incident goes on. 0 means 10 minutes.
+	RestoreAfter time.Duration
+	// ResendAfter: a state the deployer lost is sent again this long after the last send at the earliest; 0 means 2
+	// minutes.
 	ResendAfter time.Duration
 	// Reserved are ranges no profile's address may be in: the module networks.
 	Reserved []netip.Prefix
@@ -67,10 +70,13 @@ type Options struct {
 
 func (o Options) withDefaults() Options {
 	o.PollEvery = cmp.Or(o.PollEvery, 20*time.Second)
-	o.FlapGuard = cmp.Or(o.FlapGuard, 30*time.Minute)
+	o.RestoreAfter = cmp.Or(o.RestoreAfter, 10*time.Minute)
 	o.ResendAfter = cmp.Or(o.ResendAfter, 2*time.Minute)
 	return o
 }
+
+// alertZone is where an alert day begins and ends: the families' own time (MaxAlertsPerDay).
+const alertZone = "Europe/Warsaw"
 
 // Deps are what the service needs.
 type Deps struct {
@@ -93,6 +99,7 @@ type Service struct {
 	opts Options
 	log  *zap.Logger
 	now  func() time.Time
+	zone *time.Location // alertZone
 
 	// writeMu orders the writes that read a tunnel first: the API's and the watch's.
 	writeMu sync.Mutex
@@ -131,8 +138,12 @@ func New(d Deps, o Options) *Service {
 	if clock == nil {
 		clock = time.Now
 	}
+	zone, err := time.LoadLocation(alertZone) // time/tzdata is embedded: it is always there
+	if err != nil {
+		zone = time.UTC
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{Deps: d, opts: o.withDefaults(), log: d.Log,
+	return &Service{Deps: d, opts: o.withDefaults(), log: d.Log, zone: zone,
 		now:    func() time.Time { return clock().UTC().Truncate(time.Millisecond) },
 		checks: newLimiter(checksPerMinute, time.Minute), kick: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,7 +133,6 @@ func TestParseProfileRefusals(t *testing.T) {
 		{name: "Table", conf: replace("MTU = 1420", "Table = off"), want: []string{"conf_unknown_key@5"}},
 		{name: "FwMark", conf: replace("MTU = 1420", "FwMark = 0x1"), want: []string{"conf_unknown_key@5"}},
 		{name: "SaveConfig", conf: replace("MTU = 1420", "SaveConfig = true"), want: []string{"conf_unknown_key@5"}},
-		{name: "ListenPort", conf: replace("MTU = 1420", "ListenPort = 51820"), want: []string{"conf_unknown_key@5"}},
 		{name: "a peer key in the interface", conf: replace("MTU = 1420", "Endpoint = vpn.example.net:1"),
 			want: []string{"conf_unknown_key@5"}, inText: "[Interface]"},
 		{name: "an interface key in the peer", conf: replace("PersistentKeepalive = 25", "MTU = 1420"),
@@ -256,6 +256,33 @@ func TestParseProfileRefusals(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestParseProfileListenPort: a router's ListenPort is taken and ignored with a warning, however often it comes and
+// whatever it says; the keys that act on the host stay refused.
+func TestParseProfileListenPort(t *testing.T) {
+	conf := strings.Replace(fullConf(), "MTU = 1420", "ListenPort = 51820\nlistenport = auto", 1)
+	p, problems := ParseProfile(conf, ParseOptions{})
+	require.False(t, Refused(problems), "%v", problems)
+	assert.Zero(t, p.MTU, "the MTU line made way for it")
+	assert.Equal(t, []string{"conf_ipv6_dropped@3", "conf_dns_ignored@4", "conf_listen_port_ignored@5",
+		"conf_ipv6_dropped@11"}, codes(problems))
+	for _, key := range []string{"PostUp", "PreUp", "PostDown", "PreDown", "Table", "FwMark", "SaveConfig"} {
+		_, problems := ParseProfile(strings.Replace(fullConf(), "MTU = 1420", key+" = x", 1), ParseOptions{})
+		assert.Equal(t, []string{"conf_unknown_key@5"}, slicesWithout(codes(problems), "conf_ipv6_dropped@3",
+			"conf_dns_ignored@4", "conf_ipv6_dropped@10"), key)
+	}
+}
+
+// slicesWithout is list without the values of drop.
+func slicesWithout(list []string, drop ...string) []string {
+	var out []string
+	for _, v := range list {
+		if !slices.Contains(drop, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func TestParseProfileHubEndpoints(t *testing.T) {

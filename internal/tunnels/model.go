@@ -55,15 +55,27 @@ type Event struct {
 }
 
 // Incident is a tunnel that is down while traffic should go through it: a route of it is blocked (kill switch) or goes
-// direct. It is one alert, however long it lasts, and a quiet one more when it is over.
+// direct. It is one alert, however long it lasts, and a quiet one more once it has been over for a while
+// (Options.RestoreAfter): a tunnel that goes down again meanwhile goes on with the same incident.
 type Incident struct {
 	Since    time.Time
 	Blocked  bool // a route is blocked; else they all go direct
 	Notified bool // the alert went out
-	// Quiet holds back both alerts of the incident: one began too soon after the last alert (Options.FlapGuard).
-	Quiet bool
-	// RecoveredAt is when the routes were seen in the tunnel again; the incident stays until its "restored" went out.
+	// Muted holds back both alerts of the incident: the tunnel had sent its MaxAlertsPerDay of the day already.
+	Muted bool
+	// RecoveredAt is when the routes were seen back in the tunnel, since then without a break; the incident stays until
+	// its "restored" went out (or, unannounced, until RestoreAfter passed).
 	RecoveredAt *time.Time
+}
+
+// MaxAlertsPerDay is how many alerts, "restored" included, a tunnel sends on one calendar day of Europe/Warsaw; the
+// last of them says that the rest of the day is muted.
+const MaxAlertsPerDay = 6
+
+// AlertCount is how many alerts a tunnel sent on Day (YYYY-MM-DD, Europe/Warsaw).
+type AlertCount struct {
+	Day  string
+	Sent int
 }
 
 // Record is a tunnel as the hub keeps it (internal/store, collection tunnels).
@@ -81,10 +93,9 @@ type Record struct {
 	Modules    map[core.ModuleID]ModuleRow
 	Events     []Event // the oldest first, at most MaxEvents
 	Incident   *Incident
-	// LastAlertAt is when the last down alert went out.
-	LastAlertAt *time.Time
-	UpdatedAt   time.Time
-	UpdatedBy   core.PersonID
+	Alerts     AlertCount // the alerts of the day the last one went out on
+	UpdatedAt  time.Time
+	UpdatedBy  core.PersonID
 }
 
 // hasProfile reports whether the record holds a profile, readable or not.
@@ -113,9 +124,9 @@ type Store interface {
 	SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool, ch Change) error
 	// SetModule puts row, or removes it when it says nothing (ModuleRow.empty), making the tunnel when there is none.
 	SetModule(ctx context.Context, key string, a core.AccountID, row ModuleRow, ch Change) error
-	// SetIncident sets the incident of an existing tunnel (nil clears it), and lastAlert and ev when they are set; a
-	// tunnel that is gone is core.ErrNotFound and is not made again.
-	SetIncident(ctx context.Context, key string, inc *Incident, lastAlert *time.Time, ev *Event) error
+	// SetIncident sets the incident of an existing tunnel (nil clears it), and its alert count and ev when they are set;
+	// a tunnel that is gone is core.ErrNotFound and is not made again.
+	SetIncident(ctx context.Context, key string, inc *Incident, alerts *AlertCount, ev *Event) error
 	// DeleteTunnel removes the tunnel of key; a missing one is not an error.
 	DeleteTunnel(ctx context.Context, key string) error
 	// NextGeneration returns a generation above every one it returned before and above after.

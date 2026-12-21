@@ -103,6 +103,12 @@ func (c *testClock) now() time.Time {
 	return c.t
 }
 
+func (c *testClock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+
 func (c *testClock) add(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -448,9 +454,10 @@ func (e *testEnv) downHub(since time.Time, state string) {
 	e.dep.SetStatus(st)
 }
 
-func (e *testEnv) events(key string) []string {
+// hubEvents are the kinds of the hub tunnel's events, the oldest first.
+func (e *testEnv) hubEvents() []string {
 	e.t.Helper()
-	rec, err := e.st.Tunnel(bg, key)
+	rec, err := e.st.Tunnel(bg, HubKey)
 	require.NoError(e.t, err)
 	var out []string
 	for _, ev := range rec.Events {
@@ -472,6 +479,20 @@ func (e *testEnv) hubTunnelUp() {
 	e.svc.Round(bg)
 }
 
+// hubIncident is one whole incident of the hub's tunnel: down now, back a minute later, settled RestoreAfter after
+// that, and a minute more.
+func (e *testEnv) hubIncident() {
+	e.t.Helper()
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	e.clk.add(time.Minute)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
+	e.clk.add(time.Minute)
+}
+
 func TestHubIncident(t *testing.T) {
 	e := newTestEnv(t)
 	e.hubTunnelUp()
@@ -488,7 +509,7 @@ func TestHubIncident(t *testing.T) {
 	assert.Equal(t, "Family Hub: the hub tunnel is down since 2026-12-21 20:00 UTC; held back by the kill switch: "+
 		"portal; going over the server's own line: school", texts[0])
 	assert.Equal(t, []bool{false}, quiet)
-	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.events(HubKey))
+	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.hubEvents())
 
 	// One alert per incident, also across a restart of the hub.
 	e.svc.Round(bg)
@@ -497,9 +518,17 @@ func TestHubIncident(t *testing.T) {
 	texts, _ = e.adm.Texts()
 	require.Len(t, texts, 1)
 
-	// Back: a quiet message, the incident over.
+	// Back: the "restored" waits until the routes have been back for ten minutes, then comes quietly.
 	e.clk.add(10 * time.Minute)
 	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1, "not settled yet")
+	e.clk.add(9 * time.Minute)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1, "nine minutes are not ten")
+	e.clk.add(time.Minute)
 	e.svc.Round(bg)
 	texts, quiet = e.adm.Texts()
 	require.Len(t, texts, 2)
@@ -508,26 +537,136 @@ func TestHubIncident(t *testing.T) {
 	assert.Equal(t, []bool{false, true}, quiet)
 	rec, _ := e.st.Tunnel(bg, HubKey)
 	assert.Nil(t, rec.Incident)
-	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored}, e.events(HubKey))
+	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored}, e.hubEvents())
 
-	// Down again soon after: recorded, but the flap guard sends nothing, its end neither.
-	e.downHub(e.clk.now(), deployclient.RouteBlocked)
-	e.svc.Round(bg)
-	e.dep.Apply(e.clk.now())
-	e.svc.Round(bg)
-	texts, _ = e.adm.Texts()
-	require.Len(t, texts, 2)
-	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored, EventDownBlocked, EventRestored},
-		e.events(HubKey))
-
-	// Later, an incident is an alert again.
-	e.clk.add(31 * time.Minute)
+	// Once its "restored" went out, a new incident alerts at once, however soon: the owner believes it works.
+	e.clk.add(time.Minute)
 	e.downHub(e.clk.now(), deployclient.RouteDirect)
 	e.svc.Round(bg)
 	texts, _ = e.adm.Texts()
 	require.Len(t, texts, 3)
 	assert.Contains(t, texts[2], "going over the server's own line: portal, school")
 	assert.NotContains(t, texts[2], "kill switch")
+}
+
+// TestRestoredIsDebounced: back for less than RestoreAfter and down again is the same incident, with no new alert and
+// no "restored"; the wait survives a restart, and one "restored" ends it.
+func TestRestoredIsDebounced(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	first := e.clk.now()
+	e.downHub(first, deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	for range 3 { // a flapping line: back for five minutes, down again
+		e.clk.add(time.Minute)
+		e.dep.Apply(e.clk.now())
+		e.svc.Round(bg)
+		e.clk.add(5 * time.Minute)
+		e.svc.Round(bg)
+		e.downHub(e.clk.now(), deployclient.RouteBlocked)
+		e.svc.Round(bg)
+	}
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, 1, "one alert for the whole flapping")
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	require.NotNil(t, rec.Incident)
+	assert.Equal(t, first, rec.Incident.Since, "the same incident")
+	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.hubEvents())
+
+	e.clk.add(time.Minute)
+	back := e.clk.now()
+	e.dep.Apply(back)
+	e.svc.Round(bg)
+	e.clk.add(6 * time.Minute)
+	e.restart()
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1)
+	e.clk.add(4 * time.Minute)
+	e.svc.Round(bg)
+	texts, quiet := e.adm.Texts()
+	require.Len(t, texts, 2)
+	assert.Equal(t, []bool{false, true}, quiet)
+	assert.Contains(t, texts[1], "back at "+msgTime(back))
+	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored}, e.hubEvents())
+}
+
+// TestDailyAlertCap: at most MaxAlertsPerDay alerts a tunnel a day of Europe/Warsaw, "restored" included, the last of
+// them saying that the rest of the day is muted; an incident past them sends nothing, its end neither; the count
+// survives a restart, and the day turns at midnight in Warsaw.
+func TestDailyAlertCap(t *testing.T) {
+	e := newTestEnv(t)
+	e.clk.set(time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)) // 09:00 in Warsaw
+	e.hubTunnelUp()
+	e.hubIncident() // alerts 1 and 2
+	e.hubIncident() // 3 and 4
+	e.restart()
+	e.hubIncident() // 5 and 6: the count survived the restart
+	texts, quiet := e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	assert.Equal(t, []bool{false, true, false, true, false, true}, quiet)
+	for _, text := range texts[:5] {
+		assert.NotContains(t, text, "muted")
+	}
+	assert.Contains(t, texts[5], "the hub tunnel is back at")
+	assert.True(t, strings.HasSuffix(texts[5], ". "+lastNote), texts[5])
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, AlertCount{Day: "2026-12-21", Sent: MaxAlertsPerDay}, rec.Alerts)
+
+	// A seventh alert's incident the same day: recorded, nothing sent, its end neither.
+	e.hubIncident()
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	ev := e.hubEvents()
+	assert.Equal(t, []string{EventDownBlocked, EventRestored}, ev[len(ev)-2:])
+	rec, _ = e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident)
+
+	// 23:30 UTC is already the next day in Warsaw: alerts again.
+	e.clk.set(time.Date(2026, 12, 21, 23, 30, 0, 0, time.UTC))
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay+1)
+	assert.NotContains(t, texts[MaxAlertsPerDay], "muted")
+	rec, _ = e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, AlertCount{Day: "2026-12-22", Sent: 1}, rec.Alerts)
+}
+
+// TestDailyAlertCapOnADown: when the day's last alert is an incident's alert, that one says so, and its end sends
+// nothing.
+func TestDailyAlertCapOnADown(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	// One incident whose routes went away while it was down: its alert counts, it has no "restored".
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	st := e.dep.Status()
+	routes := st.Routes
+	st.Routes = nil
+	e.dep.SetStatus(st)
+	e.svc.Round(bg)
+	st.Routes = routes
+	e.dep.SetStatus(st)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.hubIncident() // 2 and 3
+	e.hubIncident() // 4 and 5
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg) // 6: the incident's alert, the day's last
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	assert.Contains(t, texts[5], "the hub tunnel is down since")
+	assert.True(t, strings.HasSuffix(texts[5], ". "+lastNote), texts[5])
+	e.clk.add(time.Minute)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	assert.Len(t, texts, MaxAlertsPerDay, "its end is past the day's alerts")
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident, "ended without a word")
 }
 
 // TestHubIncidentWaitsForTelegram: without Telegram the alert waits, and goes once it is set up while the tunnel is
@@ -550,10 +689,12 @@ func TestHubIncidentWaitsForTelegram(t *testing.T) {
 	e.svc.Round(bg)
 	texts, _ = e.adm.Texts()
 	assert.Len(t, texts, 1)
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, 1, rec.Alerts.Sent, "a send that failed does not count")
 }
 
-// TestIncidentEnds: a tunnel whose routes went away, or that was removed, ends its incident without a word; one down
-// again before its "restored" went out is the same incident.
+// TestIncidentEnds: a tunnel whose routes went away ends its incident without a word; one down again before its
+// "restored" went out is the same incident.
 func TestIncidentEnds(t *testing.T) {
 	e := newTestEnv(t)
 	e.hubTunnelUp()
@@ -562,8 +703,10 @@ func TestIncidentEnds(t *testing.T) {
 	texts, _ := e.adm.Texts()
 	require.Len(t, texts, 1)
 
-	// Back, but the quiet message fails; down again before it went: the same incident, no new alert.
+	// Back for good, but the quiet message fails; down again before it went: the same incident, no new alert.
 	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
 	e.adm.Err = errors.New("telegram: down")
 	e.svc.Round(bg)
 	e.adm.Err = nil
@@ -639,10 +782,14 @@ func TestFamilyIncident(t *testing.T) {
 		Routes: []deployclient.RouteStatus{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: id,
 			State: deployclient.RouteTunnel}}})
 	e.svc.Round(bg)
+	assert.Len(t, e.ntf.Alerts(), 1, "back, not settled yet")
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
 	sent = e.ntf.Alerts()
 	require.Len(t, sent, 2)
 	assert.True(t, sent[1].Quiet)
 	assert.Equal(t, "Home tunnel is back", sent[1].Title)
+	assert.Equal(t, "The traffic goes through your home connection again since 20:04 UTC.", sent[1].Body)
 	assert.True(t, strings.HasSuffix(sent[1].Key, "|restored"))
 	for _, s := range sent {
 		for _, text := range []string{s.Title, s.Body} {

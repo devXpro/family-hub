@@ -134,9 +134,10 @@ Packages worth knowing:
   warnings, no key in a message or a print), the precedence tables of the kill switch and LAN, the desired state the
   deployer gets, `RouteForWorker`, the generations (sent on start and on change, never twice for nothing, again when
   the deployer is behind, above it when it is ahead, frozen while a profile does not open), the incidents (one alert,
-  a quiet end, none twice across a restart, the flap guard, a family's owners only), and the routes
-  (`api_test.go`: the gatekeeper's real sessions, CSRF and step-up, both scopes, the superadmin kept out of a family's
-  tunnel, no key in an answer, a log or the audit). `internal/notify`'s `hub_test.go` covers the hub alerts,
+  a quiet end only after 10 minutes back, a flapping line as one incident, none twice across a restart, the 6 alerts a
+  day of Europe/Warsaw and the day's last saying so, a family's owners only), and the routes (`api_test.go`: the
+  gatekeeper's real sessions, CSRF and step-up, LAN opened only with step-up, both scopes, the superadmin kept out of a
+  family's tunnel, no key in an answer, a log or the audit). `internal/notify`'s `hub_test.go` covers the hub alerts,
   `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's `tunnels_integration_test.go` the
   sealing (no key in the document, a profile of another tunnel or key does not open), the targeted writes, the cascade
   and the generation counter.

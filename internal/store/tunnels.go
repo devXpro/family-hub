@@ -39,20 +39,21 @@ var _ tunnels.Store = tunnelStore{}
 // tunnelDoc is a tunnel. The profile is kept only sealed with the settings key (profile_sealed); facts are its public
 // part. Events and the incident hold kinds and times only.
 type tunnelDoc struct {
-	ID          string                  `bson:"_id"`
-	Account     string                  `bson:"account_id,omitempty"`
-	Sealed      string                  `bson:"profile_sealed,omitempty"`
-	Facts       *tunnelFactsDoc         `bson:"facts,omitempty"`
-	ProfileAt   *time.Time              `bson:"profile_at,omitempty"`
-	KillSwitch  bool                    `bson:"kill_switch"`
-	LAN         bool                    `bson:"lan"`
-	Modules     map[string]tunnelRowDoc `bson:"modules,omitempty"`
-	Events      []tunnelEventDoc        `bson:"events,omitempty"`
-	Incident    *tunnelIncidentDoc      `bson:"incident,omitempty"`
-	LastAlertAt *time.Time              `bson:"last_alert_at,omitempty"`
-	CreatedAt   time.Time               `bson:"created_at"`
-	UpdatedAt   time.Time               `bson:"updated_at"`
-	UpdatedBy   string                  `bson:"updated_by,omitempty"`
+	ID         string                  `bson:"_id"`
+	Account    string                  `bson:"account_id,omitempty"`
+	Sealed     string                  `bson:"profile_sealed,omitempty"`
+	Facts      *tunnelFactsDoc         `bson:"facts,omitempty"`
+	ProfileAt  *time.Time              `bson:"profile_at,omitempty"`
+	KillSwitch bool                    `bson:"kill_switch"`
+	LAN        bool                    `bson:"lan"`
+	Modules    map[string]tunnelRowDoc `bson:"modules,omitempty"`
+	Events     []tunnelEventDoc        `bson:"events,omitempty"`
+	Incident   *tunnelIncidentDoc      `bson:"incident,omitempty"`
+	AlertDay   string                  `bson:"alert_day,omitempty"`   // the day (Europe/Warsaw) of the last alert
+	AlertsSent int                     `bson:"alerts_sent,omitempty"` // the alerts of that day
+	CreatedAt  time.Time               `bson:"created_at"`
+	UpdatedAt  time.Time               `bson:"updated_at"`
+	UpdatedBy  string                  `bson:"updated_by,omitempty"`
 }
 
 type tunnelFactsDoc struct {
@@ -87,7 +88,7 @@ type tunnelIncidentDoc struct {
 	Since       time.Time  `bson:"since"`
 	Blocked     bool       `bson:"blocked"`
 	Notified    bool       `bson:"notified"`
-	Quiet       bool       `bson:"quiet,omitempty"`
+	Muted       bool       `bson:"muted,omitempty"`
 	RecoveredAt *time.Time `bson:"recovered_at,omitempty"`
 }
 
@@ -142,8 +143,9 @@ func (t tunnelStore) openProfile(key, sealed string) (tunnels.Profile, bool) {
 
 func (t tunnelStore) record(d tunnelDoc) tunnels.Record {
 	r := tunnels.Record{Key: d.ID, Account: core.AccountID(d.Account), KillSwitch: d.KillSwitch, LAN: d.LAN,
-		LastAlertAt: optTime(d.LastAlertAt), UpdatedAt: utc(d.UpdatedAt), UpdatedBy: core.PersonID(d.UpdatedBy),
-		Modules: make(map[core.ModuleID]tunnels.ModuleRow, len(d.Modules))}
+		Alerts: tunnels.AlertCount{Day: d.AlertDay, Sent: d.AlertsSent}, UpdatedAt: utc(d.UpdatedAt),
+		UpdatedBy: core.PersonID(d.UpdatedBy),
+		Modules:   make(map[core.ModuleID]tunnels.ModuleRow, len(d.Modules))}
 	if d.Sealed != "" {
 		if p, ok := t.openProfile(d.ID, d.Sealed); ok {
 			r.Profile = &p
@@ -172,7 +174,7 @@ func (t tunnelStore) record(d tunnelDoc) tunnels.Record {
 	}
 	if inc := d.Incident; inc != nil {
 		r.Incident = &tunnels.Incident{Since: utc(inc.Since), Blocked: inc.Blocked, Notified: inc.Notified,
-			Quiet: inc.Quiet, RecoveredAt: optTime(inc.RecoveredAt)}
+			Muted: inc.Muted, RecoveredAt: optTime(inc.RecoveredAt)}
 	}
 	return r
 }
@@ -265,17 +267,17 @@ func (t tunnelStore) SetModule(ctx context.Context, key string, a core.AccountID
 		Value: tunnelRowDoc{On: row.On, KillSwitch: row.KillSwitch, LAN: row.LAN}})}})
 }
 
-func (t tunnelStore) SetIncident(ctx context.Context, key string, inc *tunnels.Incident, lastAlert *time.Time,
+func (t tunnelStore) SetIncident(ctx context.Context, key string, inc *tunnels.Incident, alerts *tunnels.AlertCount,
 	ev *tunnels.Event) error {
 	var set, unset bson.D
 	if inc == nil {
 		unset = bson.D{{Key: "incident", Value: ""}}
 	} else {
 		set = bson.D{{Key: "incident", Value: tunnelIncidentDoc{Since: inc.Since, Blocked: inc.Blocked,
-			Notified: inc.Notified, Quiet: inc.Quiet, RecoveredAt: optTime(inc.RecoveredAt)}}}
+			Notified: inc.Notified, Muted: inc.Muted, RecoveredAt: optTime(inc.RecoveredAt)}}}
 	}
-	if lastAlert != nil {
-		set = append(set, bson.E{Key: "last_alert_at", Value: lastAlert.UTC()})
+	if alerts != nil {
+		set = append(set, bson.E{Key: "alert_day", Value: alerts.Day}, bson.E{Key: "alerts_sent", Value: alerts.Sent})
 	}
 	var update bson.D
 	if len(set) > 0 {

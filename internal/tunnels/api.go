@@ -92,8 +92,9 @@ func familyScope(c *gin.Context) scope {
 
 // RegisterRoutes implements core.RouteRegistrar: the same routes for the superadmin's hub tunnel (/api/admin/tunnel)
 // and for a family owner's own (/api/account/tunnel). Every route runs RequireViewer, which runs the CSRF checks on
-// writes, then the role check, then step-up for an upload and a removal, so a member is told "forbidden" rather than
-// asked for a passkey. The superadmin has no route to a family's tunnel.
+// writes, then the role check, then step-up for an upload and a removal (and, inside the handler, for a write that opens
+// the home network: stepUp), so a member is told "forbidden" rather than asked for a passkey. The superadmin has no
+// route to a family's tunnel.
 func (s *Service) RegisterRoutes(r *gin.Engine) {
 	step := httpx.Middleware(s.Sessions.RequireStepUp)
 	for _, g := range []struct {
@@ -117,7 +118,7 @@ func (s *Service) RegisterRoutes(r *gin.Engine) {
 
 func (s *Service) handle(sc func(*gin.Context) scope, h func(*gin.Context, scope) error) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := h(c, sc(c)); err != nil {
+		if err := h(c, sc(c)); err != nil && !errors.Is(err, errAnswered) {
 			s.fail(c, err)
 		}
 	}
@@ -532,7 +533,12 @@ func (s *Service) putSettings(c *gin.Context, sc scope) error {
 		if body.LAN != nil {
 			lan, detail["lan"] = *body.LAN, onOff(*body.LAN)
 		}
-		err = s.Store.SetSwitches(ctx, sc.key, sc.account, ks, lan, Change{By: v.Person.ID, At: s.now()})
+		if lan && !rec.LAN {
+			err = s.stepUp(c) // the home network opens: a fresh passkey first
+		}
+		if err == nil {
+			err = s.Store.SetSwitches(ctx, sc.key, sc.account, ks, lan, Change{By: v.Person.ID, At: s.now()})
+		}
 	}
 	s.writeMu.Unlock()
 	if err != nil {
@@ -566,7 +572,7 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 	}
 	ctx, v := c.Request.Context(), viewer(c)
 	s.writeMu.Lock()
-	err := s.setModule(ctx, sc, ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN},
+	err := s.setModule(c, sc, ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN},
 		Change{By: v.Person.ID, At: s.now()})
 	s.writeMu.Unlock()
 	if err != nil {
@@ -578,8 +584,10 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 	return s.answer(c, sc)
 }
 
-// setModule checks that the tunnel may hold row and stores it. writeMu is held.
-func (s *Service) setModule(ctx context.Context, sc scope, row ModuleRow, ch Change) error {
+// setModule checks that the tunnel may hold row and stores it; a row that lets the module's route reach the home
+// network where it could not before needs a fresh step-up. writeMu is held.
+func (s *Service) setModule(c *gin.Context, sc scope, row ModuleRow, ch Change) error {
+	ctx := c.Request.Context()
 	rec, err := s.record(ctx, sc.key)
 	if err != nil {
 		return err
@@ -592,7 +600,33 @@ func (s *Service) setModule(ctx context.Context, sc scope, row ModuleRow, ch Cha
 	if !listed || row.On && !cand.eligible {
 		return errNoModule
 	}
+	if lanAllowed(row, rec.LAN) && !lanAllowed(rec.Modules[row.ID], rec.LAN) {
+		if err := s.stepUp(c); err != nil {
+			return err
+		}
+	}
 	return s.Store.SetModule(ctx, sc.key, sc.account, row, ch)
+}
+
+// lanAllowed reports whether row's route reaches the home network: the module goes through the tunnel and its LAN
+// switch, resolved, is on.
+func lanAllowed(row ModuleRow, general bool) bool { return row.On && LAN(row, general).On }
+
+// errAnswered is a request already answered by the step-up check.
+var errAnswered = errors.New("tunnels: answered by the step-up check")
+
+// stepUp runs the gatekeeper's step-up check from inside a handler, for a write that needs it only for what it does
+// (one that turns LAN access on): nil with a fresh step-up; errAnswered once the check answered 403
+// step_up_required, as the routes with step-up answer.
+func (s *Service) stepUp(c *gin.Context) error {
+	passed := false
+	s.Sessions.RequireStepUp(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { passed = true })).
+		ServeHTTP(c.Writer, c.Request)
+	if !passed {
+		c.Abort()
+		return errAnswered
+	}
+	return nil
 }
 
 func onOff(v bool) string {

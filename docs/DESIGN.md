@@ -687,8 +687,8 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | `GET …` | | 200 the state below |
 | `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems` |
 | `DELETE …` (step-up) | | 204: the profile, switches, rows and events go |
-| `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state |
-| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route |
+| `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
+| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before |
 | `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
 
 The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milliseconds; `null` where there is none):
@@ -751,12 +751,16 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
 - **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
   `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
 - **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
-  one alert of it. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
+  one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
+  minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
+- **The step-up of LAN**: a write that would open the home network answers 403 `step_up_required`; ask for the passkey
+  and send the same request again, as for an upload. Closing it never asks.
 - **`problems`** of a refused upload, and `profile.warnings`: `{code, line, message, warning}` (`line` 0 or absent: the
   profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
   `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,
   `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address`, `conf_bad_key`, `conf_bad_value`; warnings
-  `conf_ipv6_dropped`, `conf_dns_ignored`. Messages are English for now; the codes are what the apps translate.
+  `conf_ipv6_dropped`, `conf_dns_ignored`, `conf_listen_port_ignored`. Messages are English for now; the codes are what
+  the apps translate.
 
 ## 9. Glossary: states → words
 
