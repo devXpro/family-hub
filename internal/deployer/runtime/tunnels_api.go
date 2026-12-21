@@ -20,6 +20,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -161,13 +162,14 @@ func (t *tunnels) writeKeys(s tunnel.State) error {
 
 // statusOf is the status: the record as the daemon that runs last reported it.
 func (t *tunnels) statusOf() tunnel.Status {
-	st := tunnel.Status{Tunnels: []tunnel.LinkStatus{}, Routes: []tunnel.RouteStatus{}}
+	st := tunnel.Status{Tunnels: []tunnel.LinkStatus{}, Routes: []tunnel.RouteStatus{},
+		AppliedGeneration: new(int64)} // always said, also before the first state
 	st.Available, st.Reason = t.available()
 	rec := t.record()
 	if rec == nil {
 		return st
 	}
-	st.Generation, st.AppliedGeneration = rec.Generation, rec.Applied
+	st.Generation, *st.AppliedGeneration = rec.Generation, rec.Applied
 	ds := t.current()
 	now := t.r.now().UTC()
 	stale := ""
@@ -186,7 +188,8 @@ func (t *tunnels) statusOf() tunnel.Status {
 		case ds != nil:
 			for _, rep := range ds.Tunnels {
 				if rep.ID == tun.ID {
-					ts.State, ts.LatestHandshake, ts.DownSince = rep.State, rep.LatestHandshake, rep.DownSince
+					ts.State = rep.State
+					ts.LatestHandshake, ts.DownSince = deployapi.NullTimeOf(rep.LatestHandshake), deployapi.NullTimeOf(rep.DownSince)
 					ts.RxBytes, ts.TxBytes, ts.Error = rep.RxBytes, rep.TxBytes, rep.Error
 				}
 			}
@@ -221,7 +224,7 @@ func (t *tunnels) statusOf() tunnel.Status {
 				rs.State = tunnel.RouteState(rep.Via, cmpOr(state, states[r.Tunnel]))
 			}
 		}
-		rs.Since = t.mark(key, rs.State, now)
+		rs.Since = deployapi.NullTime{Time: t.mark(key, rs.State, now)}
 		st.Routes = append(st.Routes, rs)
 	}
 	return st

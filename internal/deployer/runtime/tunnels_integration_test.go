@@ -390,9 +390,10 @@ func TestIntegrationTunnels(t *testing.T) {
 	f.waitTunnel("hub", tunnel.StateUp, 60*time.Second)
 	f.waitRoutes(30*time.Second, tunnel.RouteTunnel, tunnel.RouteTunnel)
 	st := f.status()
-	require.NotNil(t, st.Tunnels[0].LatestHandshake)
+	assert.False(t, st.Tunnels[0].LatestHandshake.IsZero())
 	assert.Equal(t, "fhwg-1", st.Tunnels[0].Interface)
-	assert.Equal(t, int64(1), st.AppliedGeneration)
+	require.NotNil(t, st.AppliedGeneration)
+	assert.Equal(t, int64(1), *st.AppliedGeneration)
 	assert.Contains(t, e.show(), "-A FAMILY-HUB -j FAMILY-HUB-TUN", "the firewall jumps to the tunnels' chain")
 
 	// The target behind the home sees the home's address, for both modules; neither reaches what only the direct
@@ -489,7 +490,7 @@ func TestIntegrationTunnels(t *testing.T) {
 	assert.Equal(t, "", f.sees(ma, farIP), "the kill switch on: blocked")
 	assert.False(t, e.reach(ma, directIP+":8080"), "and never direct")
 	assert.Equal(t, directGW, f.sees(mb, directIP), "the kill switch off: direct while the tunnel is down")
-	assert.NotNil(t, f.status().Tunnels[1].DownSince)
+	assert.False(t, f.status().Tunnels[1].DownSince.IsZero())
 	home2 := f.home("home2", home2IP, f.home2Key, f.famKey, "10.5.5.3", far2GW, nil)
 	f.waitTunnel(familyID, tunnel.StateUp, 60*time.Second)
 	f.waitRoutes(20*time.Second, tunnel.RouteTunnel, tunnel.RouteTunnel)

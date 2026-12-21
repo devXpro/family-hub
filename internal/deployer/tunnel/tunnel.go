@@ -13,6 +13,8 @@ package tunnel
 import (
 	"strconv"
 	"time"
+
+	"github.com/devXpro/family-hub/internal/deployapi"
 )
 
 // Limits and defaults of P1-interface.md.
@@ -41,19 +43,19 @@ const DefaultCheckURL = "https://1.1.1.1/cdn-cgi/trace"
 
 // Tunnel states (GET /v1/tunnels).
 const (
-	StateApplying = "applying" // just configured, no handshake yet
-	StateUp       = "up"       // a handshake within HandshakeMaxAge
-	StateDown     = "down"     // none for HandshakeMaxAge, or none since it was configured plus the grace
-	StateError    = "error"    // it could not be configured
+	StateApplying = deployapi.TunnelApplying // just configured, no handshake yet
+	StateUp       = deployapi.TunnelUp       // a handshake within HandshakeMaxAge
+	StateDown     = deployapi.TunnelDown     // none for HandshakeMaxAge, or none since it was configured plus the grace
+	StateError    = deployapi.TunnelError    // it could not be configured
 )
 
 // Route states (GET /v1/tunnels).
 const (
-	RoutePending = "pending" // the module (or worker) does not run yet, or its rules are not applied yet
-	RouteTunnel  = "tunnel"  // its traffic goes through the tunnel
-	RouteDirect  = "direct"  // the tunnel is down and the kill switch off: the server's own line
-	RouteBlocked = "blocked" // the tunnel is down and the kill switch on: the traffic fails
-	RouteError   = "error"
+	RoutePending = deployapi.RoutePending // the module (or worker) does not run yet, or its rules are not applied yet
+	RouteTunnel  = deployapi.RouteTunnel  // its traffic goes through the tunnel
+	RouteDirect  = deployapi.RouteDirect  // the tunnel is down and the kill switch off: the server's own line
+	RouteBlocked = deployapi.RouteBlocked // the tunnel is down and the kill switch on: the traffic fails
+	RouteError   = deployapi.RouteError
 )
 
 // Where a route's rule sends its traffic, as the daemon reports it.
@@ -64,8 +66,8 @@ const (
 
 // Source kinds.
 const (
-	KindModule = "module"
-	KindWorker = "worker"
+	KindModule = deployapi.SourceModule
+	KindWorker = deployapi.SourceWorker
 )
 
 // Names and numbers on the host. Every tunnel gets a number n (1..MaxTunnels) that the deployer keeps for its id:

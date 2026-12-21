@@ -6,22 +6,13 @@ import "time"
 // /v1/workers/{id} stops and removes one (idempotent), GET /v1/workers lists them. The workers feature adds these
 // types and changes none of the package's others.
 
-// WorkerRoute is a worker's egress route in the route format of the tunnel state (PUT /v1/tunnels): its source is
+// WorkerRoute is a worker's egress route, a route of the tunnel state (PUT /v1/tunnels, TunnelRoute): its source is
 // {"worker": "<id>"}, Tunnel is "hub" or "f-<16 hex>", and KillSwitch and LAN as resolved by the hub. A worker
-// without one (nil) goes direct, as its module does. Once the tunnel state is merged its own route type takes this
-// one's place; the JSON stays the same.
-type WorkerRoute struct {
-	Source     WorkerRouteSource `json:"source"`
-	Tunnel     string            `json:"tunnel"`
-	KillSwitch bool              `json:"kill_switch"`
-	LAN        bool              `json:"lan"`
-}
+// without one (nil) goes direct, as its module does.
+type WorkerRoute = TunnelRoute
 
-// WorkerRouteSource is what a route applies to: every container of a module, or one worker.
-type WorkerRouteSource struct {
-	Module string `json:"module,omitempty"`
-	Worker string `json:"worker,omitempty"`
-}
+// WorkerRouteSource is what a route applies to: every container of a module, or one worker (RouteSource).
+type WorkerRouteSource = RouteSource
 
 // WorkerRequest is POST /v1/workers: start worker ID, of the kind Worker of module Module, from the module's current
 // image. The deployer answers once the container has started.

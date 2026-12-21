@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -38,11 +39,12 @@ func (f *fakeTunnels) PutTunnels(_ context.Context, s tunnel.State) (tunnel.Ack,
 func (f *fakeTunnels) Tunnels(context.Context) tunnel.Status {
 	since := time.Date(2026, 12, 21, 20, 10, 0, 0, time.UTC)
 	hs := time.Date(2026, 12, 21, 20, 15, 2, 0, time.UTC)
-	return tunnel.Status{Generation: 42, AppliedGeneration: 42, Available: true,
-		Tunnels: []tunnel.LinkStatus{{ID: "hub", Interface: "fhwg-1", State: tunnel.StateUp, LatestHandshake: &hs,
-			RxBytes: 123456, TxBytes: 65432}},
+	applied := int64(42)
+	return tunnel.Status{Generation: 42, AppliedGeneration: &applied, Available: true,
+		Tunnels: []tunnel.LinkStatus{{ID: "hub", Interface: "fhwg-1", State: tunnel.StateUp,
+			LatestHandshake: deployapi.NullTime{Time: hs}, RxBytes: 123456, TxBytes: 65432}},
 		Routes: []tunnel.RouteStatus{{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", State: tunnel.RouteTunnel,
-			Since: since}}}
+			Since: deployapi.NullTime{Time: since}}}}
 }
 
 func (f *fakeTunnels) CheckTunnel(_ context.Context, id string) (tunnel.Check, error) {

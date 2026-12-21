@@ -20,6 +20,7 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
@@ -177,7 +178,8 @@ func TestTunnelsNoOp(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
 	assert.NotContains(t, e.runtimeJSON(), "tunnels")
 	st := e.rt.Tunnels(ctx)
-	assert.Equal(t, tunnel.Status{Available: true, Tunnels: []tunnel.LinkStatus{}, Routes: []tunnel.RouteStatus{}}, st)
+	assert.Equal(t, tunnel.Status{AppliedGeneration: new(int64), Available: true, Tunnels: []tunnel.LinkStatus{},
+		Routes: []tunnel.RouteStatus{}}, st)
 
 	e.put(tunnel.State{Generation: 3})
 	e.round()
@@ -544,8 +546,9 @@ func TestTunnelStatus(t *testing.T) {
 	})
 	e.rt.tun.readStatus()
 	st = e.rt.Tunnels(ctx)
-	assert.Equal(t, tunnel.LinkStatus{ID: "hub", Interface: "fhwg-1", State: tunnel.StateDown, LatestHandshake: &hs,
-		DownSince: &down, RxBytes: 123456, TxBytes: 65432}, st.Tunnels[0])
+	assert.Equal(t, tunnel.LinkStatus{ID: "hub", Interface: "fhwg-1", State: tunnel.StateDown,
+		LatestHandshake: deployapi.NullTime{Time: hs}, DownSince: deployapi.NullTime{Time: down}, RxBytes: 123456,
+		TxBytes: 65432}, st.Tunnels[0])
 	states := []string{}
 	for _, r := range st.Routes {
 		states = append(states, r.State)

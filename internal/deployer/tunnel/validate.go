@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/devXpro/family-hub/internal/deployapi"
 )
 
 // ErrInvalid marks a desired state that is refused whole. Its messages never hold a key.
@@ -57,15 +59,15 @@ func (s State) Validate() error {
 			return fmt.Errorf("%w: the tunnel %s is there twice", ErrInvalid, t.ID)
 		}
 		seen[t.ID] = true
-		if err := t.validate(); err != nil {
+		if err := validateTunnel(t); err != nil {
 			return fmt.Errorf("%w: the tunnel %s: %w", ErrInvalid, t.ID, err)
 		}
 	}
 	return nil
 }
 
-func (t Tunnel) validate() error {
-	if t.Type != "wireguard" {
+func validateTunnel(t Tunnel) error {
+	if t.Type != deployapi.TunnelTypeWireGuard {
 		return fmt.Errorf("unknown type %q: only wireguard exists", cut(t.Type))
 	}
 	w := t.WireGuard
