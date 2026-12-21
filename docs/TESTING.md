@@ -114,6 +114,14 @@ Packages worth knowing:
 - `internal/bundle`: the bundle choices of a person (the default and its one-time storage, new, needs setup, a service ticked
   but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
   of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
+  `Selection.Update` has its own tests there too (what a save adds and removes, the refusal of an add, the card's probe
+  timeout for a module that hangs).
+- The bundle's account API (`internal/admin/bundle_test.go`), over the harness of the account API with the real
+  `Selection`: `GET /api/account`'s `bundle` before a save, after a save (new, needs_setup, a service not set up), empty
+  and with icons; `PUT /api/account/bundle` that removes with no step-up, that adds without one (403 `step_up_required`,
+  nothing saved or audited, a stale step-up too) and with one, refused ids and bodies, a member who may not use a service,
+  per-person ticks, the `bundle.update` audit entry, the guards, and the connections list and revoke of a grant of `all`
+  (and that a view of the modules does not break on one).
 - The bundle door, `/mcp/all` (`internal/gateway`'s `bundle_*_test.go`), over two fake modules behind the identity
   checks, one on the MCP Go SDK (stateless, event streams) and one answering JSON as fastmcp does:
   `TestBundleCurrentEra` (the SDK's client, 2026-07-28 `server/discover`: server info, tools without `listChanged`,
