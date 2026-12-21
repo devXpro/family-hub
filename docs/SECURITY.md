@@ -1190,7 +1190,7 @@ what reaches it narrow: who may command it, which code it fetches, how it builds
 | The hub's deploy key `data/hub/keys/deploy.key` | the hub, 0600; the deployer reads only `deploy.pub` | every deployer endpoint |
 | The GitHub token `data/deployer/github-token` | the deployer only (root, 0600) | reading the allowlisted private repos |
 | Module secrets | the deploy request or `PUT .../secrets`, then files in `/run/secrets` | whatever the module uses them for; never returned by the API |
-| A tunnel's private and preshared key | `PUT /v1/tunnels`, then `data/deployer/tunnel/keys/<id>.json` (root, 0600), read by the tunnel daemon | being that end of the tunnel; never returned, logged or kept in `runtime.json` |
+| A tunnel's private and preshared key | `PUT /v1/tunnels`, then `data/deployer/tunnel/keys/<id>.json` (root, 0600), read by the tunnel daemon | being that end of the tunnel; never returned, logged or kept in the state's record (`tunnels.json`) |
 | `state.json`, `jobs/*.json` | the deployer, 0600 | the modules' records and job logs; no secret values |
 
 ### Who may command it
@@ -1425,8 +1425,13 @@ sends the deployer a flat desired state; the deployer only applies it and report
   module pool or a reserved range, an endpoint that is not `host:port` with a hostname or an IPv4 literal. A route the
   deployer cannot use (an unknown source kind, an unknown tunnel, a second route for one source) fails alone. The
   generation only grows: an older one, or another state under the same generation, is 409. The keys are write-only:
-  0600 files, never in `runtime.json` (which keeps the state without them, and a sha256 of the whole state to know a
-  repeat), a response, a log line or an error.
+  0600 files, never in a response, a log line, an error or the record of the state. That record is
+  `data/deployer/tunnels.json` (root, 0600, written by a rename under one lock, so a PUT and a round never write over
+  each other): the state without its keys, a sha256 of the whole state to know a repeat, the tunnels' numbers and the
+  generations. It is not `runtime.json`, so a deployer from before tunnels reads its own files as it did. A damaged
+  `tunnels.json` fails closed: it might hold a kill-switch route for any module, so no module starts, none is revived
+  or unpaused, the firewall keeps its jump and the status says the tunnels are not available, until the hub's next
+  state replaces it.
 - **The daemon, and why a daemon.** The status every 15 s and the kill switch's fallback would cost a one-shot
   container every 15 s, so the deployer runs one small long-running container, `fh-tunnel-<stack id>`, from its own
   image, and only while the hub has tunnels: the host's network namespace (it must create interfaces and routes
@@ -1460,8 +1465,10 @@ sends the deployer a flat desired state; the deployer only applies it and report
   its route pinned (the start waits up to 30 s and fails otherwise, and so does the start after a reboot or a deployer
   restart: the persisted state is applied before the modules start); the supervisor restarts none of its crashed
   containers meanwhile; one that runs is paused after 30 s unpinned (a new route the daemon cannot apply, the daemon
-  gone) and unpaused once pinned, and the firewall's own resume (`fwdown.go`) leaves it paused. A status of another
-  daemon container (an older one, one from before a reboot) never counts.
+  gone) and unpaused once pinned, and the firewall's own resume (`fwdown.go`) leaves it paused. That pause is what the
+  kill switch means: it fails closed, as the firewall-down pause does, and the hub sees the route `blocked` or in
+  `error`. A status of another daemon process (an older container, one from before a reboot: the deployer moves the
+  last status aside before it starts one) never counts.
 - **Kill switch off.** After 180 s without a handshake, or none within 60 s of building the tunnel, the route's rule
   moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
   (conntrack), so none keeps the translation of the old way. Keepalives keep trying meanwhile, and the deployer
@@ -1482,8 +1489,14 @@ sends the deployer a flat desired state; the deployer only applies it and report
   family as well and changes nothing without it. The installer loads the module at boot (INSTALL.md).
 - **No tunnels, no trace.** Without a tunnel no daemon runs and no file, rule, route or chain exists. When the last
   tunnel goes, the daemon removes its interfaces, rules, routes and chains and reports the host clean; then the
-  firewall loses its jump and the chain, and the daemon's container and `data/deployer/tunnel` go. `runtime.json`
+  firewall loses its jump and the chain, and the daemon's container and `data/deployer/tunnel` go. `tunnels.json`
   keeps only the generation.
+- **systemd-networkd.** By default it deletes, when it starts, the rules and routes its `.network` files do not name
+  (`ManageForeignRoutingPolicyRules=`, `ManageForeignRoutes=`). Where networkd manages the server's network, the
+  installer writes `/etc/systemd/networkd.conf.d/family-hub.conf` turning both off (only the keys the installed systemd
+  knows: 249 and later both, 246 to 248 the routes only); networkd reads it at its next start, which is when it would
+  delete them (a `networkctl reload` reads no `networkd.conf`, and the installer never restarts networkd under a remote
+  session). The daemon's 15 s repairs stay the backstop.
 
 ### Accepted or open
 
@@ -1538,10 +1551,12 @@ Open:
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).
-- Tunnels: systemd-networkd's `ManageForeignRoutingPolicyRules` (on by default) deletes the daemon's ip rules when
-  networkd starts or reloads; the daemon puts them back within a round, and meanwhile a pinned source stays closed (its
-  backstop) while a kill-switch-off one goes direct. A module's /24 also holds the deployer's own address there during
-  a health wait, which is not excluded (the deployer's default route is `fh-deploy`, so it never sends from it).
+- Tunnels: until systemd-networkd starts again after the installer wrote its drop-in (above), and on a host installed
+  by hand without it, a networkd start may still delete the daemon's rules and routes; the daemon puts them back within
+  a round, and meanwhile a pinned source stays closed (its netfilter backstop) while a kill-switch-off one goes
+  direct. Another network manager that deletes foreign rules has no such drop-in. A module's /24 also holds the
+  deployer's own address there during a health wait, which is not excluded (the deployer's default route is
+  `fh-deploy`, so it never sends from it).
 
 ## 6. The stack and install
 

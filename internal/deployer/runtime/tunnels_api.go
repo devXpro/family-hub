@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -23,12 +22,9 @@ import (
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
-// putMu serializes PUT /v1/tunnels: each compares with the record it replaces.
-var putMu sync.Mutex
-
-// PutTunnels keeps a desired state (PUT /v1/tunnels): the keys in 0600 files, the rest in runtime.json. It is applied
-// in the background; the status shows how far. An invalid state is tunnel.ErrInvalid; one older than the state kept,
-// or another state under the same generation, core.ErrConflict.
+// PutTunnels keeps a desired state (PUT /v1/tunnels): the keys in 0600 files, the rest in data/deployer/tunnels.json.
+// It is applied in the background; the status shows how far. An invalid state is tunnel.ErrInvalid; one older than the
+// state kept, or another state under the same generation, core.ErrConflict.
 func (r *Runtime) PutTunnels(_ context.Context, s tunnel.State) (tunnel.Ack, error) {
 	return r.tun.put(s)
 }
@@ -60,61 +56,65 @@ func (t *tunnels) put(s tunnel.State) (tunnel.Ack, error) {
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
 
-	putMu.Lock()
-	defer putMu.Unlock()
-	cur, err := t.h.store.tunnels()
+	same := false
+	err = t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+		next := &tunnelRecord{Generation: s.Generation, Digest: digest, N: map[string]int{}}
+		switch {
+		case err != nil:
+			// A damaged record is replaced by the hub's whole state; the host may hold tunnels of it.
+			t.log.Warn("the tunnels' record cannot be read: the new state replaces it", zap.Error(err))
+			next.Active, cur = true, nil
+		case cur == nil:
+		case s.Generation < cur.Generation:
+			return nil, fmt.Errorf("%w: generation %d is older than the deployer's %d", core.ErrConflict,
+				s.Generation, cur.Generation)
+		case s.Generation == cur.Generation && digest == cur.Digest:
+			same = true
+			return nil, nil // the same state again
+		case s.Generation == cur.Generation:
+			return nil, fmt.Errorf("%w: generation %d is a different state already", core.ErrConflict, s.Generation)
+		default:
+			next.Applied, next.Active = cur.Applied, cur.Active
+		}
+		// The numbers: a tunnel keeps its own, a new one takes the lowest free.
+		used := map[int]bool{}
+		for _, tun := range s.Tunnels {
+			if cur != nil {
+				if n, ok := cur.N[tun.ID]; ok {
+					next.N[tun.ID], used[n] = n, true
+				}
+			}
+		}
+		for _, tun := range s.Tunnels {
+			if _, ok := next.N[tun.ID]; ok {
+				continue
+			}
+			for n := 1; n <= tunnel.MaxTunnels; n++ {
+				if !used[n] {
+					next.N[tun.ID], used[n] = n, true
+					break
+				}
+			}
+		}
+		// The keys first: the record is what commits the state.
+		if err := t.writeKeys(s); err != nil {
+			return nil, fmt.Errorf("keep the tunnels' keys: %w", err)
+		}
+		next.State = blanked(s)
+		return next, nil
+	})
 	if err != nil {
 		return tunnel.Ack{}, err
 	}
-	next := &tunnelRecord{Generation: s.Generation, Digest: digest, N: map[string]int{}}
-	if cur != nil {
-		switch {
-		case s.Generation < cur.Generation:
-			return tunnel.Ack{}, fmt.Errorf("%w: generation %d is older than the deployer's %d", core.ErrConflict,
-				s.Generation, cur.Generation)
-		case s.Generation == cur.Generation && digest == cur.Digest:
-			return tunnel.Ack{Generation: s.Generation}, nil // the same state again
-		case s.Generation == cur.Generation:
-			return tunnel.Ack{}, fmt.Errorf("%w: generation %d is a different state already", core.ErrConflict,
-				s.Generation)
-		}
-		next.Applied, next.Active = cur.Applied, cur.Active
+	if !same {
+		t.log.Info("a new tunnel state", zap.Int64("generation", s.Generation), zap.Int("tunnels", len(s.Tunnels)),
+			zap.Int("routes", len(s.Routes)))
+		t.poke()
 	}
-	// The numbers: a tunnel keeps its own, a new one takes the lowest free.
-	used := map[int]bool{}
-	for _, tun := range s.Tunnels {
-		if cur != nil {
-			if n, ok := cur.N[tun.ID]; ok {
-				next.N[tun.ID], used[n] = n, true
-			}
-		}
-	}
-	for _, tun := range s.Tunnels {
-		if _, ok := next.N[tun.ID]; ok {
-			continue
-		}
-		for n := 1; n <= tunnel.MaxTunnels; n++ {
-			if !used[n] {
-				next.N[tun.ID], used[n] = n, true
-				break
-			}
-		}
-	}
-	// The keys first: the record is what commits the state.
-	if err := t.writeKeys(s); err != nil {
-		return tunnel.Ack{}, fmt.Errorf("keep the tunnels' keys: %w", err)
-	}
-	next.State = blanked(s)
-	if err := t.h.store.setTunnels(next); err != nil {
-		return tunnel.Ack{}, err
-	}
-	t.log.Info("a new tunnel state", zap.Int64("generation", s.Generation), zap.Int("tunnels", len(s.Tunnels)),
-		zap.Int("routes", len(s.Routes)))
-	t.poke()
 	return tunnel.Ack{Generation: s.Generation}, nil
 }
 
-// blanked is the state without its keys, as runtime.json keeps it.
+// blanked is the state without its keys, as tunnels.json keeps it.
 func blanked(s tunnel.State) tunnel.State {
 	out := s
 	out.Tunnels = make([]tunnel.Tunnel, len(s.Tunnels))
@@ -163,7 +163,12 @@ func (t *tunnels) writeKeys(s tunnel.State) error {
 func (t *tunnels) statusOf() tunnel.Status {
 	st := tunnel.Status{Tunnels: []tunnel.LinkStatus{}, Routes: []tunnel.RouteStatus{}}
 	st.Available, st.Reason = t.available()
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		st.Available, st.Reason = false, "the deployer's record of the tunnels cannot be read ("+err.Error()+
+			"): no module starts until it can, and a new state replaces it"
+		return st
+	}
 	if rec == nil {
 		return st
 	}
@@ -279,7 +284,10 @@ func joinText(a, b string) string {
 
 // check runs one exit check through the daemon: a request file in, its result out.
 func (t *tunnels) check(ctx context.Context, id string) (tunnel.Check, error) {
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		return tunnel.Check{}, err
+	}
 	found := false
 	if rec != nil {
 		for _, tun := range rec.State.Tunnels {

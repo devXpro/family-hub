@@ -85,20 +85,28 @@ func (t *tunnels) inPlace(rec *tunnelRecord, i int) bool {
 	return rep.Via != ""
 }
 
-// holds tells whether module id has a kill-switch route that is not pinned: then none of its containers may run.
+// holds tells whether module id has a kill-switch route that is not pinned: then none of its containers may run. A
+// record that cannot be read holds every module.
 func (t *tunnels) holds(id string) bool {
 	if id == "" {
 		return false
 	}
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		return true
+	}
 	i, r, ok := firstRoute(rec, tunnel.ModuleSource(id))
 	return ok && r.KillSwitch && !t.inPlace(rec, i)
 }
 
 // gate is the start of a source's containers (up): a no-op without a route; else a round, so that the config holds
-// the source's address, and a wait for its rules.
+// the source's address, and a wait for its rules. A record that cannot be read refuses every start: it might hold a
+// kill-switch route for the source.
 func (t *tunnels) gate(ctx context.Context, src tunnel.Source) error {
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		return fmt.Errorf("%s does not start while the tunnels' record cannot be read (%w)", src.Key(), err)
+	}
 	i, r, ok := firstRoute(rec, src)
 	if !ok {
 		return nil
@@ -141,9 +149,9 @@ func (t *tunnels) gate(ctx context.Context, src tunnel.Source) error {
 // guard is the kill switch for modules that run: one whose kill-switch route stays unpinned for GateTimeout is
 // paused, and unpaused once it is pinned again (or the route went), unless the firewall is down.
 func (t *tunnels) guard(ctx context.Context) {
-	rec := t.record()
-	if rec == nil {
-		return
+	rec, err := t.record()
+	if err != nil || rec == nil {
+		return // a damaged record: no start, revival or unpause happens meanwhile (holds); the round logs it
 	}
 	t.r.wantMu.Lock()
 	ids := slices.Sorted(maps.Keys(t.r.want))

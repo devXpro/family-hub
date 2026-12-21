@@ -133,11 +133,13 @@ Packages worth knowing:
   the order (the inbound drop before the interface, the rules last), no change and no session reset when nothing
   changed, the fallback to direct and back, a new endpoint without a new grace, repairs logged as warnings, a host
   without WireGuard left alone, the cleanup and the exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
-  deployer's side with the test acting as the daemon: the strict no-op without tunnels, the keys' files and
-  `runtime.json`, conflicts, the compiled config and the daemon's container, the gate and the guard of the kill
-  switch, the status, the endpoints resolved again, the cleanup and the check. `deploy/firewall_test.go` checks
-  `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, and `deploy/get_flow_test.go` the
-  installer's `load_wireguard`.
+  deployer's side with the test acting as the daemon: the strict no-op without tunnels (`runtime.json` untouched), the
+  keys' files and `tunnels.json`, conflicts, a damaged `tunnels.json` failing closed, a PUT and a round never writing
+  over each other, the compiled config and the daemon's container, the gate and the guard of the kill switch, a status
+  of another daemon process, the status, the endpoints resolved again, the cleanup and the check.
+  `deploy/firewall_test.go` checks `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, and
+  `deploy/get_flow_test.go` the installer's `load_wireguard` and `networkd_keep_foreign` (the networkd drop-in, by
+  systemd version).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -196,7 +198,14 @@ whose home is away (blocked, and never direct) and off (direct, and back after a
 resolved again after the home's address changed (180 s until the tunnel counts as down), a restart after a wiped
 host (a kill-switch module does not start without its rules), and no trace once the tunnels are gone. The harness
 builds `cmd/fh-tunnel` next to the probe (`FH_T42_TUNNEL` for the run as root). CI skips this one test
-(`GITHUB_ACTIONS`): most of its time is spent waiting for WireGuard's timers, so it runs on a Mac or a Linux box.
+(`GITHUB_ACTIONS`, passed on to the run as root) to stay light: most of its time is spent waiting for WireGuard's
+timers. It runs on the Mac before every release:
+
+```sh
+go test -race -tags integration -run TestIntegrationTunnels -timeout 30m ./internal/deployer/runtime/
+```
+
+It skips itself, saying so, when the daemon's kernel has no WireGuard.
 
 ### Deployer source: the GitHub test
 

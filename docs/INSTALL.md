@@ -49,8 +49,8 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
    numbers), and ports 80 and 443 in Caddy mode;
 2. installs Docker Engine and its Compose plugin from Docker's own apt repository if Docker is missing (the
    repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2; then
-   loads the kernel's `wireguard` module, now and at every boot, when the kernel has it
-   ([WireGuard for tunnels](#wireguard-for-tunnels));
+   loads the kernel's `wireguard` module, now and at every boot, when the kernel has it, and keeps systemd-networkd
+   from deleting the tunnels' rules ([WireGuard for tunnels](#wireguard-for-tunnels));
 3. downloads the hub's latest release tag `vX.Y.Z` into a fresh temporary folder and checks that it got the commit
    the repository names for that tag;
 4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
@@ -157,7 +157,8 @@ open when Cloudflare Tunnel is the front door.
   data/mongo/, data/mongo-key/   the hub's MongoDB (replica set rs0) and its keyfile
   data/tunnel/                   cloudflared config.yml, credentials.json, tunnel.json, 0600
   data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks),
-                                 runtime.json, tunnel/ (only with tunnels: their keys, 0600, and the tunnel daemon's files)
+                                 runtime.json, tunnels.json (the hub's tunnels without their keys, once it sent any),
+                                 tunnel/ (only with tunnels: their keys, 0600, and the tunnel daemon's files)
   data/modules/<id>/             each module's /data and its database
   data/caddy/                    Caddy mode: Caddy's certificates and ACME account (data/), its config/, root 0700
   data/official-modules          the official modules the installer asked about, and what became of each (root, 0600)
@@ -212,6 +213,18 @@ daemon in a container of its own, `fh-tunnel-<stack id>`, from the deployer's im
 tables 47001 to 47064, ip rules at priorities 9000, 9100 and 9200 (protocol 70), and a chain `FAMILY-HUB-TUN` in the
 filter, mangle and nat tables; keep these free on a host that runs other VPNs. When the hub removes its last tunnel,
 all of it goes again. `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
+
+systemd-networkd, where it manages the server's network (Ubuntu's netplan default), deletes when it starts the ip rules
+and routes its `.network` files do not name, the daemon's among them. The installer writes
+`/etc/systemd/networkd.conf.d/family-hub.conf` so that it keeps them (systemd 249 or later; 246 to 248 keep the routes
+only); networkd reads it at its next start, which is when it would delete them, so nothing is restarted. For an install
+by hand:
+
+```sh
+sudo mkdir -p /etc/systemd/networkd.conf.d && printf '[Network]\nManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no\n' | sudo tee /etc/systemd/networkd.conf.d/family-hub.conf
+```
+
+Without it the daemon still puts back what networkd deleted within 15 seconds.
 
 ## Install by hand
 

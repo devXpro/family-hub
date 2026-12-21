@@ -3,8 +3,9 @@ package runtime
 // The host side of the hub's WireGuard tunnels (docs/SECURITY.md §5, "Tunnels").
 //
 // The hub sends a flat desired state (PUT /v1/tunnels, internal/deployer/tunnel). The runtime keeps it: the keys in
-// 0600 files under data/deployer/tunnel/keys, the rest in runtime.json. It resolves the peers' endpoints, turns every
-// route's source into an address (a module's /24, a worker's /32) and writes the tunnel daemon's config. The daemon
+// 0600 files under data/deployer/tunnel/keys, the rest in data/deployer/tunnels.json (tunnels_store.go). It resolves
+// the peers' endpoints, turns every route's source into an address (a module's /24, a worker's /32) and writes the
+// tunnel daemon's config. The daemon
 // (cmd/fh-tunnel, internal/deployer/tunneld) runs in a container of its own in the host's network namespace with
 // NET_ADMIN and NET_RAW only, and keeps the interfaces, tables, rules and chains in place. The runtime starts it,
 // keeps it running and reads its status. A module whose route has the kill switch on starts only once the daemon
@@ -112,7 +113,8 @@ type tunnels struct {
 	o   TunnelOptions
 	log *zap.Logger
 
-	roundMu sync.Mutex // one round at a time: the loop's, a PUT's, a module start's
+	roundMu sync.Mutex  // one round at a time: the loop's, a PUT's, a module start's
+	file    *tunnelFile // tunnels.json
 
 	mu       sync.Mutex
 	written  *tunnel.Config       // the last config written, nil before the first
@@ -144,6 +146,7 @@ type routeMark struct {
 func newTunnels(r *Runtime) *tunnels {
 	return &tunnels{
 		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
+		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
 		checking: map[string]bool{}, kick: make(chan struct{}, 1),
 	}
@@ -157,15 +160,9 @@ func (r *Runtime) SetWorkerLookup(l WorkerLookup) {
 	r.tun.poke()
 }
 
-// record is the stored record; nil when there is none or it cannot be read (which the store's next writer reports).
-func (t *tunnels) record() *tunnelRecord {
-	rec, err := t.h.store.tunnels()
-	if err != nil {
-		t.log.Error("read the tunnels' record", zap.Error(err))
-		return nil
-	}
-	return rec
-}
+// record is tunnels.json: nil when the hub never sent a state. A damaged one is an error, and every caller fails
+// closed on it: no module starts, none is revived or unpaused, the status says the tunnels are not available.
+func (t *tunnels) record() (*tunnelRecord, error) { return t.file.get() }
 
 // active tells whether the host has or may have tunnels: then the daemon runs and the firewall jumps to
 // FAMILY-HUB-TUN.
@@ -173,10 +170,10 @@ func active(rec *tunnelRecord) bool {
 	return rec != nil && (len(rec.State.Tunnels) > 0 || rec.Active)
 }
 
-// tunnelsActive is active for the stored record (firewall.go).
+// tunnelsActive is active for tunnels.json (firewall.go); a damaged file keeps the jump to the tunnels' chain.
 func (h *Host) tunnelsActive() bool {
-	rec, err := h.store.tunnels()
-	return err == nil && active(rec)
+	rec, err := readTunnels(h.tunnelsPath())
+	return err != nil || active(rec)
 }
 
 // fwTun tells whether the firewall last applied jumps to FAMILY-HUB-TUN.
@@ -228,10 +225,14 @@ func (t *tunnels) loop(ctx context.Context) {
 // boot is Reconcile's step: a round before any module starts, so the persisted state is on its way to the host
 // (every start of a module with a route then waits for its own rules). It does nothing without tunnels.
 func (t *tunnels) boot(ctx context.Context) {
-	if !active(t.record()) {
+	rec, err := t.record()
+	if err != nil {
+		t.log.Error("the tunnels' record cannot be read: no module starts until it can", zap.Error(err))
 		return
 	}
-	t.round(ctx)
+	if active(rec) {
+		t.round(ctx)
+	}
 }
 
 // round brings the host one step closer to the record: the firewall's jump, the daemon's config, the daemon
@@ -239,7 +240,11 @@ func (t *tunnels) boot(ctx context.Context) {
 func (t *tunnels) round(ctx context.Context) {
 	t.roundMu.Lock()
 	defer t.roundMu.Unlock()
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		t.log.Error("read the tunnels' record", zap.Error(err))
+		return
+	}
 	if !active(rec) {
 		return
 	}
@@ -264,8 +269,15 @@ func (t *tunnels) round(ctx context.Context) {
 		return
 	}
 	if !rec.Active && len(rec.State.Tunnels) > 0 {
-		rec.Active = true
-		if err := t.h.store.setTunnels(rec); err != nil {
+		// Before the daemon starts: from here on the host may hold tunnels until a daemon reports it clean.
+		err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+			if err != nil || cur == nil || cur.Active {
+				return nil, err
+			}
+			cur.Active = true
+			return cur, nil
+		})
+		if err != nil {
 			t.log.Error("record the tunnels as active", zap.Error(err))
 			return
 		}
@@ -279,13 +291,19 @@ func (t *tunnels) round(ctx context.Context) {
 	}
 	if cfg.Empty() {
 		if st.Clean {
-			t.finishCleanup(ctx, rec)
+			t.finishCleanup(ctx)
 		}
 		return
 	}
-	if st.Error == "" && rec.Applied != st.Generation {
-		rec.Applied = st.Generation
-		if err := t.h.store.setTunnels(rec); err != nil {
+	if st.Error == "" && st.Generation > rec.Applied {
+		err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+			if err != nil || cur == nil || st.Generation <= cur.Applied {
+				return nil, err
+			}
+			cur.Applied = st.Generation
+			return cur, nil
+		})
+		if err != nil {
 			t.log.Error("record the applied generation", zap.Error(err))
 		}
 	}
@@ -293,11 +311,20 @@ func (t *tunnels) round(ctx context.Context) {
 
 // finishCleanup runs once the daemon reported the host clean after a state without tunnels: the firewall loses its
 // jump and the chain, the daemon's container and the tunnel directory go, and the record keeps only the generation.
-func (t *tunnels) finishCleanup(ctx context.Context, rec *tunnelRecord) {
-	rec.Active = false
-	rec.Applied = rec.Generation
-	if err := t.h.store.setTunnels(rec); err != nil {
-		t.log.Error("record the tunnels as cleaned up", zap.Error(err))
+// A state with tunnels that came meanwhile cancels it.
+func (t *tunnels) finishCleanup(ctx context.Context) {
+	cleared := false
+	err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+		if err != nil || cur == nil || len(cur.State.Tunnels) > 0 {
+			return nil, err
+		}
+		cur.Active, cur.Applied, cleared = false, cur.Generation, true
+		return cur, nil
+	})
+	if err != nil || !cleared {
+		if err != nil {
+			t.log.Error("record the tunnels as cleaned up", zap.Error(err))
+		}
 		return
 	}
 	if err := t.h.applyFirewall(ctx, false); err != nil {
@@ -734,7 +761,7 @@ func (t *tunnels) createDaemon(ctx context.Context, name, image string) error {
 // stop stops the daemon's container when the deployer stops: the host keeps its tunnels as they are, and the
 // modules are stopped already. The next start starts it again.
 func (t *tunnels) stop() {
-	if t.h.stackID() == "" || !active(t.record()) {
+	if rec, err := t.record(); t.h.stackID() == "" || (err == nil && !active(rec)) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
