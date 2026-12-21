@@ -102,7 +102,10 @@ Packages worth knowing:
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
-  full flows to prove that no secret reaches them.
+  full flows to prove that no secret reaches them. `internal/modules` also pins the consent rule: a sync that stores a
+  version with new write tools (or a read tool turned write) keeps every grant and audits nothing
+  (`TestSyncUpdateKeepsGrants`), while a removal and a module the deployer forgot revoke theirs (`TestRemove`,
+  `TestSync`).
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
