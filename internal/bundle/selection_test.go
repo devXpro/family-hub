@@ -551,3 +551,107 @@ func TestDeleteModulePullsItFromChoices(t *testing.T) {
 	assert.Equal(t, ids("notes"), c.Modules)
 	assert.Equal(t, ids("notes"), c.Seen)
 }
+
+// TestUpdateChange: added and removed are measured against the bundle before, and the card is the one after.
+func TestUpdateChange(t *testing.T) {
+	e := newEnv(t)
+	e.module("calendar", true)
+	e.module("notes", true)
+	e.module("photos", true)
+
+	// Never saved: the bundle before is the default, everything set up.
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes", "photos"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids(), ch.Added)
+	assert.Equal(t, ids("calendar"), ch.Removed)
+	assert.True(t, ch.Card.Saved)
+	assert.Equal(t, e.card(e.alice), ch.Card, "the card of the save is the card read afterwards")
+
+	ch, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("calendar", "notes"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids("calendar"), ch.Added)
+	assert.Equal(t, ids("photos"), ch.Removed)
+
+	ch, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("calendar", "notes"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids(), ch.Added, "never nil")
+	assert.Equal(t, ids(), ch.Removed, "never nil")
+}
+
+// TestUpdateRefusesAddsWhenToldTo: with mayAdd false a change that adds fails with the ids and saves nothing; one that
+// only removes, or changes nothing, goes through.
+func TestUpdateRefusesAddsWhenToldTo(t *testing.T) {
+	e := newEnv(t)
+	e.module("calendar", true)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.save(e.alice, "notes")
+	before, _ := e.stored(e.alice)
+
+	_, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("photos", "notes", "calendar"), false)
+	var ae *bundle.AddsError
+	require.ErrorAs(t, err, &ae)
+	require.ErrorIs(t, err, bundle.ErrAdds)
+	assert.Equal(t, ids("calendar", "photos"), ae.Added)
+	after, _ := e.stored(e.alice)
+	assert.Equal(t, before, after, "nothing is saved")
+
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes"), false)
+	require.NoError(t, err, "the same ticks add nothing")
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids(), false)
+	require.NoError(t, err, "removing needs no permission to add")
+	assert.Equal(t, ids("notes"), ch.Removed)
+	assert.Equal(t, ids(), e.effective(e.alice))
+
+	// A refused id is the not-shown error, whatever mayAdd says.
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("nope"), false)
+	require.ErrorIs(t, err, bundle.ErrNotShown)
+}
+
+// TestUpdateDefaultAddsNothing: saving the default as it is, before any save, is no add.
+func TestUpdateDefaultAddsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.bob), ids("notes", "photos"), false)
+	require.NoError(t, err)
+	assert.Empty(t, ch.Added)
+	assert.Empty(t, ch.Removed)
+	_, ok := e.stored(e.bob)
+	assert.True(t, ok, "and the choice is stored")
+}
+
+// slowCaller answers the status of the modules in hang only when its context ends.
+type slowCaller struct {
+	bundle.StatusCaller
+	hang map[core.ModuleID]bool
+}
+
+func (c slowCaller) Status(ctx context.Context, m core.ModuleID, v core.Viewer) (contract.Status, error) {
+	if c.hang[m] {
+		<-ctx.Done()
+		return contract.Status{}, ctx.Err()
+	}
+	return c.StatusCaller.Status(ctx, m, v)
+}
+
+// TestCardProbeTimeout: a module that hangs counts as not set up on the card after the probe timeout, and the card
+// answers; the parent context ending is still an error.
+func TestCardProbeTimeout(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	sel := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, CardProbeTimeout: 20 * time.Millisecond,
+		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
+
+	card, err := sel.Card(t.Context(), e.viewer(e.alice))
+	require.NoError(t, err)
+	assert.Equal(t, ids("notes"), cardIDs(card), "photos hangs: not set up, so not shown")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	slow := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, CardProbeTimeout: time.Hour,
+		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
+	_, err = slow.Card(ctx, e.viewer(e.alice))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}

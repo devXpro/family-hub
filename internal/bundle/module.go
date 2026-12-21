@@ -1,6 +1,8 @@
 package bundle
 
 import (
+	"time"
+
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -27,7 +29,12 @@ type fxResults struct {
 	Selector  modules.BundleSelector
 }
 
+// cardProbeTimeout bounds each module's status call on the Services card: shorter than the caller's own timeout, so
+// that a module that hangs does not hold GET /api/account.
+const cardProbeTimeout = 5 * time.Second
+
 func newFx(p fxParams) fxResults {
-	s := New(Deps{Registry: p.Modules, Store: p.Store, Caller: p.Caller, Now: p.Clock, Log: p.Log.Named("bundle")})
+	s := New(Deps{Registry: p.Modules, Store: p.Store, Caller: p.Caller, CardProbeTimeout: cardProbeTimeout, Now: p.Clock,
+		Log: p.Log.Named("bundle")})
 	return fxResults{Selection: s, Selector: s}
 }

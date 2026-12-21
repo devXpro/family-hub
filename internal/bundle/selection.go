@@ -35,6 +35,19 @@ func (e *NotShownError) Error() string {
 // Is makes errors.Is(err, ErrNotShown) hold.
 func (e *NotShownError) Is(target error) bool { return target == ErrNotShown }
 
+// ErrAdds is what Update wraps when it was told not to add anything and the change would add a service: errors.Is(err,
+// ErrAdds), or errors.As with *AddsError for the ids.
+var ErrAdds = errors.New("bundle: the change adds a module to the bundle")
+
+// AddsError is the refusal of Update with mayAdd false for a change that adds services to the bundle. Nothing was
+// saved.
+type AddsError struct{ Added []core.ModuleID }
+
+func (e *AddsError) Error() string { return "bundle: the change adds modules to the bundle" }
+
+// Is makes errors.Is(err, ErrAdds) hold.
+func (e *AddsError) Is(target error) bool { return target == ErrAdds }
+
 // Registry is what Selection needs of the modules: core.ModuleRegistry's List and May.
 type Registry interface {
 	List(ctx context.Context) ([]core.Module, error)
@@ -58,6 +71,11 @@ type Deps struct {
 	Registry Registry
 	Store    Store
 	Caller   StatusCaller
+	// CardProbeTimeout bounds each status call that Card makes, so that one module that hangs does not hold the
+	// Services page for the caller's whole status timeout; the call that runs out counts as not set up. Zero: no
+	// bound beyond the caller's own. Effective and Update never use it: what they store must not depend on a slow
+	// answer.
+	CardProbeTimeout time.Duration
 	// Now is the clock of UpdatedAt; time.Now when nil.
 	Now core.Clock
 	Log *zap.Logger // zap.NewNop() when nil
@@ -69,13 +87,14 @@ type Selection struct {
 	reg    Registry
 	store  Store
 	caller StatusCaller
+	probe  time.Duration
 	now    core.Clock
 	log    *zap.Logger
 }
 
 // New returns a Selection over d.
 func New(d Deps) *Selection {
-	s := &Selection{reg: d.Registry, store: d.Store, caller: d.Caller, now: d.Now, log: d.Log}
+	s := &Selection{reg: d.Registry, store: d.Store, caller: d.Caller, probe: d.CardProbeTimeout, now: d.Now, log: d.Log}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -152,13 +171,22 @@ func (s *Selection) candidates(ctx context.Context, p core.Person) ([]core.Modul
 // configured asks every module of cands, at once, whether it is set up for p: the status call of
 // GET /api/account/modules/{id}/status, whose Configured is what the Services page shows as set up. A module whose
 // call fails counts as not set up. A call that ends because ctx did is the caller's error, never "not set up".
-func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.Module) (map[core.ModuleID]bool, error) {
+//
+// With timeout above zero each call is bounded by it; one that runs out counts as not set up.
+func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.Module,
+	timeout time.Duration) (map[core.ModuleID]bool, error) {
 	v := viewerOf(p)
 	ok := make([]bool, len(cands))
 	var wg sync.WaitGroup
 	for i, m := range cands {
 		wg.Go(func() {
-			st, err := s.caller.Status(ctx, m.ID, v)
+			callCtx := ctx
+			if timeout > 0 {
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(ctx, timeout)
+				defer cancel()
+			}
+			st, err := s.caller.Status(callCtx, m.ID, v)
 			if err != nil {
 				if ctx.Err() == nil {
 					s.log.Warn("bundle: a module's status failed; it counts as not set up", zap.String("module", string(m.ID)),
@@ -183,7 +211,9 @@ func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.
 }
 
 // read loads the person's choice and their candidates, and with withSetup the set-up flags of the candidates.
-func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool) (state, error) {
+//
+// A positive probe bounds each status call (Deps.CardProbeTimeout).
+func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool, probe time.Duration) (state, error) {
 	choice, saved, err := s.store.Bundles().Get(ctx, p.AccountID, p.ID)
 	if err != nil {
 		return state{}, fmt.Errorf("bundle: read the choice of %s: %w", p.ID, err)
@@ -194,7 +224,7 @@ func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool) (st
 	}
 	st := state{choice: choice, saved: saved, cands: cands}
 	if withSetup {
-		if st.setUp, err = s.configured(ctx, p, cands); err != nil {
+		if st.setUp, err = s.configured(ctx, p, cands, probe); err != nil {
 			return state{}, err
 		}
 	}
@@ -246,14 +276,14 @@ func (st state) inBundle() []core.ModuleID {
 // stored right away with Seen equal to it, so what shows up later is new to them and comes unticked. Two calls racing
 // for the first time agree: the first stored choice wins.
 func (s *Selection) Effective(ctx context.Context, p core.Person) ([]core.ModuleID, error) {
-	st, err := s.read(ctx, p, false)
+	st, err := s.read(ctx, p, false, 0)
 	if err != nil {
 		return nil, err
 	}
 	if st.saved {
 		return st.inBundle(), nil
 	}
-	if st.setUp, err = s.configured(ctx, p, st.cands); err != nil {
+	if st.setUp, err = s.configured(ctx, p, st.cands, 0); err != nil {
 		return nil, err
 	}
 	def := st.defaults()
@@ -281,10 +311,15 @@ func (s *Selection) Effective(ctx context.Context, p core.Person) ([]core.Module
 // Card returns what v's Services card shows: whether they ever saved, and each service shown to them, sorted by id.
 // It never writes. It asks the candidates whether they are set up.
 func (s *Selection) Card(ctx context.Context, v core.Viewer) (Card, error) {
-	st, err := s.read(ctx, v.Person, true)
+	st, err := s.read(ctx, v.Person, true, s.probe)
 	if err != nil {
 		return Card{}, err
 	}
+	return st.card(), nil
+}
+
+// card is the Services card of what st holds.
+func (st state) card() Card {
 	out := Card{Saved: st.saved, Modules: []CardModule{}}
 	for _, m := range st.shown() {
 		cm := CardModule{ID: m.ID, Name: m.Name, HasIcon: hasIcon(m)}
@@ -297,7 +332,7 @@ func (s *Selection) Card(ctx context.Context, v core.Viewer) (Card, error) {
 		}
 		out.Modules = append(out.Modules, cm)
 	}
-	return out, nil
+	return out
 }
 
 // hasIcon says module m's manifest carries an icon. A broken manifest has none.
@@ -306,24 +341,40 @@ func hasIcon(m core.Module) bool {
 	return err == nil && len(man.Icon) > 0
 }
 
+// Change is what Update did: the services it put into the person's bundle and the ones it took out, both sorted and
+// never nil, and the card as it is after the save.
+type Change struct {
+	Added   []core.ModuleID
+	Removed []core.ModuleID
+	Card    Card
+}
+
 // Save replaces v's ticks with ids and returns added, the ids that were not in their bundle before (Effective), sorted:
-// the API asks for a Face ID step-up when it is not empty. It refuses an id that is not shown to the person with a
-// *NotShownError, and then changes nothing. What the card showed is kept as Seen, so nothing it showed is new next
-// time.
+// the API asks for a Face ID step-up when it is not empty. It is Update with the adding allowed.
+func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID) ([]core.ModuleID, error) {
+	ch, err := s.Update(ctx, v, ids, true)
+	return ch.Added, err
+}
+
+// Update replaces v's ticks with ids. It refuses an id that is not shown to the person with a *NotShownError, and
+// then changes nothing. With mayAdd false it also refuses, with an *AddsError and no change, a list that would put a
+// service into the bundle that is not in it now (Effective); a list that only takes services out passes. Which
+// services are in the bundle now is read once, for both the refusal and the save. What the card showed is kept as
+// Seen, so nothing it showed is new next time.
 //
 // Ticks of modules that are not candidates now (stopped for an update, switched off, the person left out) are not on
-// the card and so not in ids; Save keeps them as they were, so they come back with the module.
-func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID) ([]core.ModuleID, error) {
+// the card and so not in ids; Update keeps them as they were, so they come back with the module.
+func (s *Selection) Update(ctx context.Context, v core.Viewer, ids []core.ModuleID, mayAdd bool) (Change, error) {
 	p := v.Person
-	st, err := s.read(ctx, p, true)
+	st, err := s.read(ctx, p, true, 0)
 	if err != nil {
-		return nil, err
+		return Change{}, err
 	}
 	shown := st.shown()
 	want := make([]core.ModuleID, 0, len(ids))
 	for _, id := range ids {
 		if !slices.ContainsFunc(shown, func(m core.Module) bool { return m.ID == id }) {
-			return nil, &NotShownError{Module: id}
+			return Change{}, &NotShownError{Module: id}
 		}
 		want = append(want, id)
 	}
@@ -334,11 +385,19 @@ func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID
 	if st.saved {
 		before = st.inBundle()
 	}
-	added := []core.ModuleID{}
+	ch := Change{Added: []core.ModuleID{}, Removed: []core.ModuleID{}}
 	for _, id := range want {
 		if !slices.Contains(before, id) {
-			added = append(added, id)
+			ch.Added = append(ch.Added, id)
 		}
+	}
+	for _, id := range before {
+		if !slices.Contains(want, id) {
+			ch.Removed = append(ch.Removed, id)
+		}
+	}
+	if !mayAdd && len(ch.Added) > 0 {
+		return Change{}, &AddsError{Added: ch.Added}
 	}
 
 	seen := make([]core.ModuleID, len(shown))
@@ -352,9 +411,11 @@ func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID
 			seen = append(seen, id) // they ticked it once, so it is not new when it comes back
 		}
 	}
-	if err := s.store.Bundles().Put(ctx, p.AccountID, p.ID,
-		core.BundleChoice{Modules: keep, Seen: seen, UpdatedAt: s.now().UTC()}); err != nil {
-		return nil, fmt.Errorf("bundle: save the choice of %s: %w", p.ID, err)
+	choice := core.BundleChoice{Modules: keep, Seen: seen, UpdatedAt: s.now().UTC()}
+	if err := s.store.Bundles().Put(ctx, p.AccountID, p.ID, choice); err != nil {
+		return Change{}, fmt.Errorf("bundle: save the choice of %s: %w", p.ID, err)
 	}
-	return added, nil
+	st.choice, st.saved = choice, true
+	ch.Card = st.card()
+	return ch, nil
 }

@@ -39,9 +39,11 @@ type catalog struct {
 
 var _ Resources = catalog{}
 
-// The bundle as the consent screen and the OAuth metadata name it.
+// BundleName is the bundle's name: the consent screen, the OAuth metadata and the Services card show it.
+const BundleName = "Family Hub"
+
+// The bundle as the consent screen and the OAuth metadata describe it.
 const (
-	bundleName        = "Family Hub"
 	bundleDescription = "One connector for the services you put in it on the Services page."
 )
 
@@ -52,7 +54,7 @@ func (c catalog) Resource(ctx context.Context, id core.ModuleID) (gk.ResourceInf
 		if c.bundle == nil {
 			return gk.ResourceInfo{}, fmt.Errorf("modules: no bundle: %w", core.ErrNotFound)
 		}
-		return gk.ResourceInfo{ID: id, Name: bundleName, Description: bundleDescription}, nil
+		return gk.ResourceInfo{ID: id, Name: BundleName, Description: bundleDescription}, nil
 	}
 	m, man, err := c.reg.Get(ctx, id)
 	if err != nil {
