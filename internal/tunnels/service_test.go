@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -837,5 +838,18 @@ func TestNoSecretInLogs(t *testing.T) {
 		}
 		assert.NotContains(t, line, p.PrivateKey)
 		assert.NotContains(t, line, p.PresharedKey)
+	}
+}
+
+// TestFamilyTextsFitAPush: every family push, the day's last with its note included, is an item notify takes.
+func TestFamilyTextsFitAPush(t *testing.T) {
+	back := time.Date(2026, 12, 21, 20, 30, 0, 0, time.UTC)
+	for _, inc := range []Incident{{Since: back, Blocked: true}, {Since: back}, {Since: back, RecoveredAt: &back}} {
+		for _, last := range []bool{false, true} {
+			title, body, _, _ := familyText(inc, inc.RecoveredAt != nil, last)
+			assert.LessOrEqual(t, utf8.RuneCountInString(title), contract.ItemMaxTitle)
+			assert.LessOrEqual(t, utf8.RuneCountInString(body), contract.ItemMaxBody)
+			assert.Equal(t, last, strings.HasSuffix(body, lastNote), body)
+		}
 	}
 }
