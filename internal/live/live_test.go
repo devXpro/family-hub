@@ -623,6 +623,8 @@ func TestShutdown(t *testing.T) {
 	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
 	v := e.view(s.ID, "tok-alice")
 	m := e.mod.next(t)
+	m.send(t, websocket.MessageText, []byte(`{"t":"state","state":"live"}`))
+	read(t, v) // the relay runs
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	stopped := make(chan error, 1)

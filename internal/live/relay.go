@@ -185,6 +185,8 @@ func (s *Service) run(r *relay) {
 	start := time.Now()
 	mc, err := s.deps.Dialer.DialLive(s.ctx, r.sess.Module, r.viewer, r.sess.ID)
 	switch {
+	case err != nil && s.ctx.Err() != nil:
+		r.end(goingAway)
 	case err != nil && errors.Is(err, gateway.ErrLiveUnknown):
 		r.end(unknownAtModule)
 	case err != nil:
