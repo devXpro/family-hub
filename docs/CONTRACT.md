@@ -1668,9 +1668,9 @@ needs no change to be in the bundle.
   for every service», in any letter case). Use bold text or lists for structure in your instructions, not headings.
 - **Your definitions are fetched per person.** The hub asks your `server/discover` (a legacy `initialize` when you
   do not answer it) and every page of your `tools/list` with the person's identity, keeps them per (module version,
-  commit, person, assistant), and fetches them again for a new version and after 10 minutes (the old ones serve while it asks;
-  while that fails, every 30 s). Answer `server/discover` and `tools/list` within 5 s: a module that does not is left
-  out of the bundle for 30 s. You may tailor them to the person; they never reach
+  commit, person, assistant), and fetches them again for a new version and after 10 minutes (the old ones serve
+  while it asks; while that fails, every 30 s). Answer `server/discover` and `tools/list` within 5 s: a module that
+  does not is left out of the bundle for 30 s. You may tailor them to the person and the assistant; they never reach
   another person. It keeps only the tools your manifest declares. **Size limits**, about ten times today's largest
   module's: a `tools/list` of at most 512 KiB over all its pages and at most 10 pages, a `server/discover` answer of
   at most 512 KiB, and instructions of at most 32 KiB. A module over any of them is left out of the bundle (a warning in

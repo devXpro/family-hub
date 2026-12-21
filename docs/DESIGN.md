@@ -650,8 +650,9 @@ last saved, both sorted, with `updated_at`. A person who never chose has no docu
   changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
   before) and the ones removed, and with `mayAdd` false it refuses a list that adds any (`bundle.ErrAdds`, nothing
   saved): the API asks for a step-up that way. The modules' status calls come first; the choice is then read again,
-  decided on and saved in one transaction, so the refusal is measured against the choice the save replaces. Ticks of services that are not candidates now (stopped for an
-  update, switched off, the person left out) are not on the card; a save keeps them, so they come back with the service.
+  decided on and saved in one transaction, so the refusal is measured against the choice the save replaces. Ticks of
+  services that are not candidates now (stopped for an update, switched off, the person left out) are not on the
+  card; a save keeps them, so they come back with the service.
 
 Deleting the account or the person deletes their choice, in the same transaction; removing a service (its data kept
 or wiped) and a service the deployer forgot pull it from every choice (`BundleStore.DeleteModule`), so a service that
