@@ -34,6 +34,10 @@ type Kernel interface {
 	Routes() ([]Route, error)
 	// MainPrivate are the main table's routes to private destinations (tunnel.IsPrivate): the host's own networks.
 	MainPrivate() ([]netip.Prefix, error)
+	// HostNets are what the host has and reaches by itself: every IPv4 address of a link that is no tunnel's, as a
+	// /32, and in every table but the tunnels' own the destination of each route that reaches something (default
+	// routes aside) and each gateway, as a /32. Routes out of a tunnel's link are left out.
+	HostNets() ([]netip.Prefix, error)
 	AddRoute(r tunnel.RouteSpec) error
 	DeleteRoute(r Route) error
 

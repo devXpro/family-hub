@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +23,8 @@ import (
 
 // PutTunnels keeps a desired state (PUT /v1/tunnels): the keys in 0600 files, the rest in data/deployer/tunnels.json.
 // It is applied in the background; the status shows how far. An invalid state is tunnel.ErrInvalid; one older than the
-// state kept, or another state under the same generation, core.ErrConflict.
+// state kept, or another state under the same generation, core.ErrConflict. A tunnel whose address or peer this host
+// may not take is no reason to refuse the state: that tunnel alone is in error (compile).
 func (r *Runtime) PutTunnels(_ context.Context, s tunnel.State) (tunnel.Ack, error) {
 	return r.tun.put(s)
 }
@@ -41,13 +41,6 @@ func (r *Runtime) CheckTunnel(ctx context.Context, id string) (tunnel.Check, err
 func (t *tunnels) put(s tunnel.State) (tunnel.Ack, error) {
 	if err := s.Validate(); err != nil {
 		return tunnel.Ack{}, err
-	}
-	for _, tun := range s.Tunnels {
-		addr, _ := tunnel.ParseAddress(tun.WireGuard.Address)
-		if t.h.inPool(netip.PrefixFrom(addr.Addr(), 32)) {
-			return tunnel.Ack{}, fmt.Errorf("%w: the tunnel %s: its address %s lies in the module pool %s",
-				tunnel.ErrInvalid, tun.ID, addr.Addr(), t.h.cfg.SubnetPool)
-		}
 	}
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -197,8 +190,8 @@ func (t *tunnels) statusOf() tunnel.Status {
 			}
 		}
 		t.mu.Lock()
-		if res := t.resolved[tun.ID]; res != nil && res.err != "" {
-			ts.Error = joinText(ts.Error, res.err)
+		if res := t.resolved[tun.ID]; res != nil && res.err != "" && !strings.Contains(ts.Error, res.err) {
+			ts.Error = joinText(ts.Error, res.err) // a refusal may be the daemon's report already
 		}
 		t.mu.Unlock()
 		ts.Error = joinText(ts.Error, stale)

@@ -133,8 +133,11 @@ type tunnels struct {
 // resolution is what the runtime knows of one tunnel's endpoint.
 type resolution struct {
 	endpoint string     // host:port as the hub sent it
-	addr     netip.Addr // the last address that resolved; invalid while none did
-	err      string     // the last failure
+	addr     netip.Addr // the last address that resolved and the tunnel may use; invalid while none did
+	err      string     // the last failure or refusal
+	// refused says that the last answer had addresses, but none the tunnel may use (tunnel.EndpointProblem): with no
+	// address before it, the tunnel is in error.
+	refused bool
 }
 
 // routeMark is a route's state as last shown, and since when.
@@ -344,7 +347,9 @@ func (t *tunnels) finishCleanup(ctx context.Context) {
 }
 
 // resolve resolves the endpoints that need it: a new or changed one, and every round one whose tunnel is neither up
-// nor applying (a dynamic home address may have changed). An address stays until another resolves.
+// nor applying (a dynamic home address may have changed). An address stays until another resolves. Every answer is
+// checked again: a family's peer must be a public address (tunnel.EndpointProblem), so a name that gives only
+// private, loopback, link-local, shared or metadata addresses is refused, and the address before it stays.
 func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 	t.mu.Lock()
 	st := t.status
@@ -371,7 +376,11 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		t.mu.Unlock()
 		if ep.Host == "" {
 			t.mu.Lock()
-			res.addr, res.err = ep.Addr, ""
+			if p := tunnel.EndpointProblem(tun.ID, ep.Addr); p != "" {
+				res.addr, res.err, res.refused = netip.Addr{}, p, true
+			} else {
+				res.addr, res.err, res.refused = ep.Addr, "", false
+			}
 			t.mu.Unlock()
 			continue
 		}
@@ -383,27 +392,35 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		addrs, err := t.o.Resolve(rctx, ep.Host)
 		cancel()
 		var v4 []netip.Addr
+		refused := ""
 		for _, a := range addrs {
-			if a = a.Unmap(); a.Is4() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsMulticast() {
-				v4 = append(v4, a)
+			if a = a.Unmap(); !a.Is4() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() {
+				continue
 			}
+			if p := tunnel.EndpointProblem(tun.ID, a); p != "" {
+				refused = cmp.Or(refused, p)
+				continue
+			}
+			v4 = append(v4, a)
 		}
 		t.mu.Lock()
 		switch {
-		case err != nil || len(v4) == 0:
+		case err != nil || (len(v4) == 0 && refused == ""):
 			msg := "no IPv4 address"
 			if err != nil {
 				msg = err.Error()
 			}
-			res.err = "cannot resolve " + ep.Host + ": " + cutText(msg)
+			res.err, res.refused = "cannot resolve "+ep.Host+": "+cutText(msg), false
+		case len(v4) == 0:
+			res.err, res.refused = ep.Host+" gives no address this tunnel may use: "+refused, true
 		case slices.Contains(v4, res.addr):
-			res.err = ""
+			res.err, res.refused = "", false
 		default:
 			if res.addr.IsValid() {
 				t.log.Info("a peer's address changed", zap.String("tunnel", tun.ID), zap.String("host", ep.Host),
 					zap.String("from", res.addr.String()), zap.String("to", v4[0].String()))
 			}
-			res.addr, res.err = v4[0], ""
+			res.addr, res.err, res.refused = v4[0], "", false
 		}
 		t.mu.Unlock()
 	}
@@ -451,7 +468,8 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 			}
 		}
 	}
-	for _, d := range t.h.selfInfo().DNS {
+	dns := t.h.selfInfo().DNS
+	for _, d := range dns {
 		if p := netip.PrefixFrom(d, 32); tunnel.IsPrivate(p) {
 			cfg.Exclude = append(cfg.Exclude, p)
 		}
@@ -465,23 +483,38 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 	ids := make([]tunnel.Tunnel, len(rec.State.Tunnels))
 	copy(ids, rec.State.Tunnels)
 	slices.SortFunc(ids, func(a, b tunnel.Tunnel) int { return cmp.Compare(rec.N[a.ID], rec.N[b.ID]) })
+	// A tunnel whose address the host may not take is in error, alone (the daemon checks the host's own networks
+	// too): the address must be a private one and none the host or its containers use, and the tunnel numbered first
+	// keeps an address two tunnels name.
+	held := map[netip.Addr]bool{}
 	for _, tun := range ids {
 		w := tun.WireGuard
 		addr, _ := tunnel.ParseAddress(w.Address)
+		a := addr.Addr()
 		tc := tunnel.LinkConfig{ID: tun.ID, N: rec.N[tun.ID], Address: addr, MTU: cmp.Or(w.MTU, tunnel.DefaultMTU),
 			PublicKey: w.Peer.PublicKey, Keepalive: cmp.Or(w.Peer.Keepalive, tunnel.DefaultKeepalive)}
-		if t.h.inPool(netip.PrefixFrom(addr.Addr(), 32)) {
-			tc.Error = fmt.Sprintf("its address %s lies in the module pool %s", addr.Addr(), t.h.cfg.SubnetPool)
+		tc.Error = tunnel.AddressProblem(addr)
+		switch {
+		case tc.Error != "":
+		case t.h.inPool(netip.PrefixFrom(a, 32)):
+			tc.Error = fmt.Sprintf("its address %s lies in the module pool %s", a, t.h.cfg.SubnetPool)
+		case slices.Contains(dns, a):
+			tc.Error = fmt.Sprintf("its address %s is a resolver of the host's", a)
+		case held[a]:
+			tc.Error = fmt.Sprintf("its address %s is another tunnel's already", a)
 		}
+		held[a] = true
 		for _, d := range docker {
-			if tc.Error == "" && d.p.Contains(addr.Addr()) {
-				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", addr.Addr(), d.name, d.p)
+			if tc.Error == "" && d.p.Contains(a) {
+				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", a, d.name, d.p)
 			}
 		}
 		t.mu.Lock()
 		if res := t.resolved[tun.ID]; res != nil && res.addr.IsValid() {
 			ep, _ := tunnel.ParseEndpoint(w.Peer.Endpoint)
 			tc.Endpoint = netip.AddrPortFrom(res.addr, ep.Port).String()
+		} else if res != nil && res.refused && tc.Error == "" {
+			tc.Error = res.err // a family's peer that is no public address, and none before it
 		}
 		t.mu.Unlock()
 		cfg.Tunnels = append(cfg.Tunnels, tc)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -252,16 +253,12 @@ func TestPutTunnels(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrConflict)
 	assert.Equal(t, int64(42), e.record().Generation)
 
-	// Refused whole: a bad state, or an address inside the module pool.
+	// Refused whole: a bad state. An address this host may not take is no such thing: that tunnel alone is in error
+	// (TestTunnelRefusals).
 	bad := e.state(43)
 	bad.Tunnels[0].Type = "openvpn"
 	_, err = e.rt.PutTunnels(ctx, bad)
 	require.ErrorIs(t, err, tunnel.ErrInvalid)
-	bad = e.state(43)
-	bad.Tunnels[0].WireGuard.Address = "10.231.9.9/32"
-	_, err = e.rt.PutTunnels(ctx, bad)
-	require.ErrorIs(t, err, tunnel.ErrInvalid)
-	assert.Contains(t, err.Error(), "module pool")
 
 	// A second tunnel takes the next number; removing the first frees its key file and keeps the other's number.
 	two := e.state(44)
@@ -689,6 +686,113 @@ func TestTunnelEndpointResolution(t *testing.T) {
 	e.round()
 	assert.Equal(t, n, e.dns.times())
 	assert.Equal(t, "203.0.113.5:51820", e.config().Tunnels[0].Endpoint)
+}
+
+// familyTunnel is a family's tunnel numbered n by its id.
+func (e *tenv) familyTunnel(n int, addr, endpoint string) tunnel.Tunnel {
+	return tunnel.Tunnel{ID: fmt.Sprintf("f-%016x", n), Type: "wireguard", WireGuard: &tunnel.WireGuard{
+		PrivateKey: e.priv.String(), Address: addr, Peer: tunnel.Peer{PublicKey: peerKey(e.t), Endpoint: endpoint}}}
+}
+
+// The deployer is the authority on its host: a tunnel whose address the host may not take, or a family's whose peer
+// is no public address, is in error alone; the state is accepted and every other tunnel is built.
+func TestTunnelRefusals(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.dns.mu.Lock()
+	e.dns.hosts["lan.example.net"] = []netip.Addr{netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("127.0.0.1")}
+	e.dns.mu.Unlock()
+	s := e.state(3)
+	s.Tunnels = append(s.Tunnels,
+		e.familyTunnel(1, "10.231.9.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(2, "172.17.0.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(3, "192.168.65.7/32", "198.51.100.8:51820"),
+		e.familyTunnel(4, "10.5.5.2/24", "198.51.100.8:51820"),
+		e.familyTunnel(5, "203.0.113.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(6, "10.6.6.3/32", "192.168.1.1:51820"),
+		e.familyTunnel(7, "10.6.6.4/32", "lan.example.net:51820"),
+		e.familyTunnel(8, "10.6.6.5/32", "198.51.100.8:51820"),
+	)
+	e.put(s)
+	e.round()
+	want := map[string]string{
+		"hub":                "",
+		"f-0000000000000001": "its address 10.231.9.9 lies in the module pool 10.231.0.0/16",
+		"f-0000000000000002": "lies in the Docker network bridge (172.17.0.0/16)",
+		"f-0000000000000003": "its address 192.168.65.7 is a resolver of the host's",
+		"f-0000000000000004": "its address 10.5.5.2 is another tunnel's already",
+		"f-0000000000000005": "the address 203.0.113.9 is not a private one",
+		"f-0000000000000006": "the peer's address 192.168.1.1 is not public",
+		"f-0000000000000007": "lan.example.net gives no address this tunnel may use: the peer's address 10.0.0.9 is not public",
+		"f-0000000000000008": "",
+	}
+	c := e.config()
+	require.Len(t, c.Tunnels, len(want))
+	for _, tc := range c.Tunnels {
+		if want[tc.ID] == "" {
+			assert.Empty(t, tc.Error, tc.ID)
+		} else {
+			assert.Contains(t, tc.Error, want[tc.ID], tc.ID)
+		}
+	}
+	assert.Empty(t, c.Tunnels[6].Endpoint, "a refused peer is never the daemon's")
+	assert.Empty(t, c.Tunnels[7].Endpoint)
+
+	// The hub reads each refusal as that tunnel's error, once.
+	e.answer(func(c tunnel.Config, st *tunnel.DaemonStatus) {
+		for i, tc := range c.Tunnels {
+			if tc.Error != "" {
+				st.Tunnels[i].State, st.Tunnels[i].Error = tunnel.StateError, tc.Error
+			}
+		}
+	})
+	e.rt.tun.readStatus()
+	st := e.rt.Tunnels(ctx)
+	for _, ts := range st.Tunnels {
+		if want[ts.ID] == "" {
+			assert.Equal(t, tunnel.StateUp, ts.State, ts.ID)
+			continue
+		}
+		assert.Equal(t, tunnel.StateError, ts.State, ts.ID)
+		assert.Equal(t, 1, strings.Count(ts.Error, want[ts.ID]), "%s: %s", ts.ID, ts.Error)
+	}
+}
+
+// A family's peer is checked again on every resolution: an answer with no public address is refused, and the address
+// before it stays; the hub's tunnel may have a private peer.
+func TestTunnelFamilyEndpointResolution(t *testing.T) {
+	e := newTunnelUnit(t)
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	s := e.state(1)
+	s.Tunnels = append(s.Tunnels, e.familyTunnel(1, "10.5.5.3/32", testHost+":51820"))
+	e.put(s)
+	e.round()
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[1].Endpoint)
+
+	down := func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		for i := range st.Tunnels {
+			st.Tunnels[i].State = tunnel.StateDown
+		}
+	}
+	for _, private := range []string{"10.0.0.9", "100.100.100.200", "169.254.169.254", "192.168.1.1"} {
+		e.dns.set(private)
+		e.answer(down)
+		e.round() // reads the status: down
+		e.round() // resolves again
+		c := e.config()
+		assert.Equal(t, private+":51820", c.Tunnels[0].Endpoint, "the hub's tunnel takes a private peer")
+		assert.Equal(t, "198.51.100.7:51820", c.Tunnels[1].Endpoint, "a family's keeps the public one before it")
+		assert.Empty(t, c.Tunnels[1].Error, "with an address before it, no error for the daemon")
+		ts := e.rt.Tunnels(t.Context()).Tunnels[1]
+		assert.Contains(t, ts.Error, "the peer's address "+private+" is not public", private)
+	}
+
+	// An answer that holds a public address too: that one.
+	e.dns.set("10.0.0.9", "203.0.113.7")
+	e.round()
+	assert.Equal(t, "203.0.113.7:51820", e.config().Tunnels[1].Endpoint)
+	assert.NotContains(t, e.rt.Tunnels(t.Context()).Tunnels[1].Error, "not public")
 }
 
 // Removing every tunnel: the daemon gets an empty config; once it reports the host clean the firewall loses its

@@ -17,8 +17,9 @@
 //	    prints the body of a GET within TIMEOUT (30s); exits 0 on a 200
 //	probe size URL [TIMEOUT]
 //	    downloads URL within TIMEOUT (30s), prints the bytes it got; exits 0 when that is the whole body
-//	probe udp ADDR
-//	    prints every UDP datagram that arrives at ADDR
+//	probe udp ADDR [SEND_TO WAIT]
+//	    prints every UDP datagram that arrives at ADDR; with SEND_TO it first sends "hello" there from that socket
+//	    and exits after WAIT
 //	probe spoof SRC DST:PORT PAYLOAD
 //	    sends one UDP datagram to DST:PORT with the forged IPv4 source SRC, through a raw socket (NET_RAW)
 //	probe hold URL DURATION
@@ -345,8 +346,8 @@ func size(args []string) {
 
 // udp prints every datagram that arrives at ADDR, which may appear late (a namespace set up after the start).
 func udp(args []string) {
-	if len(args) != 1 {
-		fail("udp ADDR")
+	if len(args) != 1 && len(args) != 3 {
+		fail("udp ADDR [SEND_TO WAIT]")
 	}
 	var pc net.PacketConn
 	for {
@@ -356,9 +357,28 @@ func udp(args []string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	if len(args) == 3 {
+		// A connection of its own first, from the socket that then waits: what comes back to it is a reply.
+		to, err := net.ResolveUDPAddr("udp4", args[1])
+		if err != nil {
+			fail("udp ADDR SEND_TO WAIT: " + err.Error())
+		}
+		wait, err := time.ParseDuration(args[2])
+		if err != nil {
+			fail("udp ADDR SEND_TO WAIT: " + err.Error())
+		}
+		if _, err := pc.WriteTo([]byte("hello"), to); err != nil {
+			fail("send: " + err.Error())
+		}
+		fmt.Println("sent")
+		_ = pc.SetReadDeadline(time.Now().Add(wait))
+	}
 	buf := make([]byte, 2048)
 	for {
 		n, from, err := pc.ReadFrom(buf)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return
+		}
 		if err != nil {
 			fail(err.Error())
 		}

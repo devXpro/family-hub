@@ -69,8 +69,18 @@ func (k *linuxKernel) WireGuard() error {
 	return nil
 }
 
+// dump runs a netlink dump again when the kernel interrupted it because its table changed meanwhile (Docker adding a
+// container's veth, say), at most twice more.
+func dump[T any](f func() ([]T, error)) ([]T, error) {
+	out, err := f()
+	for i := 0; i < 2 && errors.Is(err, netlink.ErrDumpInterrupted); i++ {
+		out, err = f()
+	}
+	return out, err
+}
+
 func (k *linuxKernel) Links() ([]Link, error) {
-	all, err := k.h.LinkList()
+	all, err := dump(k.h.LinkList)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +90,7 @@ func (k *linuxKernel) Links() ([]Link, error) {
 		if !reIface.MatchString(a.Name) {
 			continue
 		}
-		addrs, err := k.h.AddrList(l, netlink.FAMILY_V4)
+		addrs, err := dump(func() ([]netlink.Addr, error) { return k.h.AddrList(l, netlink.FAMILY_V4) })
 		if err != nil {
 			return nil, fmt.Errorf("list the addresses of %s: %w", a.Name, err)
 		}
@@ -198,7 +208,9 @@ func (k *linuxKernel) Configure(name string, s Setup) error {
 
 // tables lists the routes of every table at once.
 func (k *linuxKernel) tables() ([]netlink.Route, error) {
-	return k.h.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	return dump(func() ([]netlink.Route, error) {
+		return k.h.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{Table: unix.RT_TABLE_UNSPEC}, netlink.RT_FILTER_TABLE)
+	})
 }
 
 func ours(table int) bool {
@@ -256,6 +268,56 @@ func (k *linuxKernel) MainPrivate() ([]netip.Prefix, error) {
 	return out, nil
 }
 
+func (k *linuxKernel) HostNets() ([]netip.Prefix, error) {
+	links, err := dump(k.h.LinkList)
+	if err != nil {
+		return nil, err
+	}
+	tun := map[int]bool{}
+	for _, l := range links {
+		if a := l.Attrs(); reIface.MatchString(a.Name) && l.Type() == "wireguard" {
+			tun[a.Index] = true
+		}
+	}
+	addrs, err := dump(func() ([]netlink.Addr, error) { return k.h.AddrList(nil, netlink.FAMILY_V4) })
+	if err != nil {
+		return nil, err
+	}
+	routes, err := k.tables()
+	if err != nil {
+		return nil, err
+	}
+	out := []netip.Prefix{} // never nil once read: the daemon takes nil for "not read yet"
+	host := func(ip net.IP) {
+		if a, ok := netip.AddrFromSlice(ip); ok && a.Unmap().Is4() {
+			out = append(out, netip.PrefixFrom(a.Unmap(), 32))
+		}
+	}
+	for _, a := range addrs {
+		if a.IPNet != nil && !tun[a.LinkIndex] {
+			host(a.IP)
+		}
+	}
+	for _, r := range routes {
+		if ours(r.Table) || tun[r.LinkIndex] {
+			continue
+		}
+		switch r.Type {
+		case unix.RTN_UNICAST, unix.RTN_LOCAL, unix.RTN_BROADCAST, unix.RTN_ANYCAST:
+		default:
+			continue // blackhole, unreachable, prohibit, throw: nothing is reached there
+		}
+		if p, ok := prefixOf(r.Dst); ok && p.Bits() > 0 {
+			out = append(out, p.Masked())
+		}
+		host(r.Gw)
+		for _, h := range r.MultiPath {
+			host(h.Gw)
+		}
+	}
+	return out, nil
+}
+
 var defaultRoute = &net.IPNet{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(0, 32)}
 
 func (k *linuxKernel) route(r tunnel.RouteSpec) (*netlink.Route, error) {
@@ -291,7 +353,7 @@ func (k *linuxKernel) DeleteRoute(r Route) error {
 }
 
 func (k *linuxKernel) Rules() ([]tunnel.RuleSpec, error) {
-	all, err := k.h.RuleList(netlink.FAMILY_V4)
+	all, err := dump(func() ([]netlink.Rule, error) { return k.h.RuleList(netlink.FAMILY_V4) })
 	if err != nil {
 		return nil, err
 	}

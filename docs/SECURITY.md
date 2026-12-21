@@ -1421,10 +1421,11 @@ sends the deployer a flat desired state; the deployer only applies it and report
 
 - **The API.** `PUT /v1/tunnels` (a full replace), `GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`, signed and
   strict like every request. A state is refused whole (400) for a bad tunnel: an id other than `hub` or
-  `f-<16 hex>`, a type other than `wireguard`, a key that is not 32 bytes, an address that is not IPv4 or lies in the
-  module pool or a reserved range, an endpoint that is not `host:port` with a hostname or an IPv4 literal. A route the
-  deployer cannot use (an unknown source kind, an unknown tunnel, a second route for one source) fails alone. The
-  generation only grows: an older one, or another state under the same generation, is 409. The keys are write-only:
+  `f-<16 hex>`, a type other than `wireguard`, a key that is not 32 bytes, an address that is not an IPv4 CIDR, an
+  endpoint that is not `host:port` with a hostname or an IPv4 literal. A tunnel whose address or peer this host may
+  not take is in error alone (below), and a route the deployer cannot use (an unknown source kind, an unknown tunnel,
+  a second route for one source) fails alone.
+  The generation only grows: an older one, or another state under the same generation, is 409. The keys are write-only:
   0600 files, never in a response, a log line, an error or the record of the state. That record is
   `data/deployer/tunnels.json` (root, 0600, written by a rename under one lock, so a PUT and a round never write over
   each other): the state without its keys, a sha256 of the whole state to know a repeat, the tunnels' numbers and the
@@ -1451,7 +1452,8 @@ sends the deployer a flat desired state; the deployer only applies it and report
   networks, all to the main table; at 9100 a worker's /32 and at 9200 a module's /24 (main, process containers; not
   its database), each to its tunnel's table. The netfilter chains `FAMILY-HUB-TUN`: in mangle (from `PREROUTING`)
   only replies come in from `fhwg-+` (a peer may send any source address, since AllowedIPs is 0.0.0.0/0, so nothing it
-  starts reaches the host or a container); in nat (from `POSTROUTING`) a masquerade out of `fhwg-+`; in filter (from
+  starts reaches the host or a container), and from `fhwg-n` only to its own address (below); in nat (from
+  `POSTROUTING`) a masquerade out of `fhwg-+`; in filter (from
   `FAMILY-HUB`, above) the TCP MSS of a connection out of `fhwg-+` clamped to the path MTU, the LAN rules and the kill
   switch's backstop. Every round it puts back what is missing or changed and logs it as a warning.
 - **The hub's and the deployer's own traffic never enter a tunnel.** The rules match module sources only. The hub
@@ -1473,7 +1475,33 @@ sends the deployer a flat desired state; the deployer only applies it and report
   moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
   (conntrack), so none keeps the translation of the old way. Keepalives keep trying meanwhile, and the deployer
   resolves a hostname endpoint again every round while its tunnel is down (a home's dynamic address), and at once when
-  the hub sends another endpoint. The daemon never undoes WireGuard's own roaming otherwise.
+  the hub sends another endpoint. The daemon never undoes WireGuard's own roaming otherwise (but a family's peer's to
+  an address it may not have, below).
+- **Addresses and peers the host may not take.** Linux takes every address of an interface for the host's own, in
+  the `local` routing table that comes before every rule, so a tunnel's address takes every packet to it, from the
+  host and from every container: a public one would cut the server off its resolvers, Cloudflare's edge or a push
+  service. A tunnel is therefore in error, alone (the state is accepted and every other tunnel is built), when its
+  address is not a private one (10/8, 172.16/12, 192.168/16 or 100.64/10; never a network's or a broadcast address,
+  nor a cloud's metadata service), lies in the module pool or a Docker network, is a resolver of the host's, or is
+  another tunnel's already (the tunnel numbered first keeps it): the deployer's checks. The daemon, which sees the
+  host, checks them again and adds its own, every round: an address the host has or reaches by itself (an address of
+  any other interface, the destination of a route in any table but the tunnels' own that reaches something, a
+  gateway). A host network that comes to hold a tunnel's address takes that tunnel down at the next round: its
+  interface goes, a pinned route stays pinned, a kill-switch-off one goes direct; and a round that cannot read the
+  host's networks goes on with the last list it read, or builds nothing before the first. A family's peer (`f-…`)
+  must be a public address: a literal, or a name whose answer holds no public address (only private, loopback,
+  link-local, shared, metadata, multicast or reserved ones), is refused; a name is checked on every resolution, and an
+  answer without one keeps the address before it. The daemon also puts the endpoint back if such a peer roams to an
+  address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network).
+- **Replies stay with their tunnel.** Conntrack matches a reply by its addresses and ports alone, whatever interface
+  it comes in by, so the router of one tunnel could otherwise send replies into another tunnel's connections. Every
+  connection out of `fhwg-n` is masqueraded to its address, which no other tunnel has (above), and the mangle chain,
+  which comes before the nat that turns a reply's destination back, takes in from `fhwg-n` only what goes to that
+  address; anything else in from a tunnel is dropped. So what one tunnel's peer sends reaches only that tunnel's own
+  connections. An ICMP error relates to a connection only when its outer destination is that connection's own (the
+  kernel checks it since Linux 5.2), so the same holds for it. A conntrack zone per tunnel would not do: a module's
+  connection is made in `PREROUTING`, before its route is known, and with the kill switch off its route moves between
+  the tunnel and the main table, so a zone by source would break the replies of the direct way.
 - **LAN.** Off (the default): private destinations through a tunnel are dropped by `FAMILY-HUB`, as for every
   module. On: 10/8, 172.16/12 and 192.168/16 are accepted only out of that tunnel's own interface, never towards the
   server's own networks, which the exclusions keep on the main table, where `FAMILY-HUB` drops them; 169.254/16,
@@ -1531,7 +1559,11 @@ Accepted:
   switch off a down tunnel fails the traffic for up to 180 s and a round before the fallback, and then sites see the
   server's address. On a host with iptables' legacy backend the daemon's writes and Docker's share no lock (as the
   firewall helper's). The numbers on the host are fixed (interfaces `fhwg-1` to `fhwg-64`, tables 47001 to 47064, rule
-  priorities 9000, 9100 and 9200, protocol 70): another VPN that uses them conflicts.
+  priorities 9000, 9100 and 9200, protocol 70): another VPN that uses them conflicts. A tunnel's address is in the
+  host's `local` table (a VRF per tunnel would keep it out of it): the checks above keep it off everything the host
+  uses, but a network the host gains takes a tunnel's address back only at the daemon's next round (15 s), and a
+  family owner learns by trying whether an address is taken on the host (the error names a Docker network and the
+  module pool, never one of the host's own networks).
 
 Open:
 - **Refs must be protected on GitHub**: the deployer trusts the history of the listed refs, so

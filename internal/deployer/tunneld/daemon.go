@@ -51,7 +51,10 @@ type Daemon struct {
 
 	tuns   map[string]*tunState
 	routes map[netip.Prefix]*routeState
-	last   time.Time // the last round
+	// hostNets is the last list of the host's own networks HostNets gave: a round that cannot read them goes on with
+	// it. Nil before the first.
+	hostNets []netip.Prefix
+	last     time.Time // the last round
 	// applied is the seq of the config the last round applied: a change found while it stays is a repair.
 	applied uint64
 
@@ -269,14 +272,24 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		return st
 	}
 
-	// 1. The fixed chains come first: nothing may come in from a tunnel before its interface exists. Without them no
-	// interface is built; the routes are still pinned.
-	fixedErr := d.fixedChains(&ch)
+	// 1. What may be built: a tunnel the daemon refuses is from here on one the deployer sent in error.
+	if nets, err := d.k.HostNets(); err != nil {
+		st.Error = join(st.Error, "list the host's networks: "+err.Error())
+	} else {
+		d.hostNets = nets
+	}
+	if d.hostNets != nil {
+		cfg.Tunnels = refuse(cfg, d.hostNets)
+	}
+
+	// 2. The mangle and nat chains come first: nothing may come in from a tunnel before its interface exists. Without
+	// them no interface is built; the routes are still pinned.
+	fixedErr := d.fixedChains(cfg, &ch)
 	if fixedErr != nil {
 		st.Error = join(st.Error, fixedErr.Error())
 	}
 
-	// 2. The interfaces.
+	// 3. The interfaces.
 	links, err := d.k.Links()
 	if err != nil {
 		st.Error = join(st.Error, "list the links: "+err.Error())
@@ -300,6 +313,8 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 			tunErr[t.ID] = "not built: the netfilter chains are not in place"
 		case err != nil:
 			tunErr[t.ID] = "the links cannot be listed"
+		case d.hostNets == nil:
+			tunErr[t.ID] = "not built: the host's networks cannot be read"
 		default:
 			if e := d.ensureTunnel(t, byName, ts, now, &ch); e != nil {
 				tunErr[t.ID] = e.Error()
@@ -314,7 +329,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		}
 	}
 
-	// 3. Each tunnel's health, and where its routes go.
+	// 4. Each tunnel's health, and where its routes go.
 	reports := map[string]*tunnel.LinkReport{}
 	for _, t := range sortedTunnels(cfg.Tunnels) {
 		ts := d.tunState(t.ID, now)
@@ -375,7 +390,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		}
 	}
 
-	// 4. The plan: the filter chain, then the tables, then the rules, so that traffic is steered only once its
+	// 5. The plan: the filter chain, then the tables, then the rules, so that traffic is steered only once its
 	// way is ready.
 	mainPrivate, err := d.k.MainPrivate()
 	if err != nil {
@@ -401,7 +416,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		}
 	}
 
-	// 5. The routes as the kernel has them now.
+	// 6. The routes as the kernel has them now.
 	rules, rerr := d.k.Rules()
 	tables, terr := d.k.Routes()
 	unreachable := map[int]bool{}
@@ -482,10 +497,53 @@ func sortedTunnels(ts []tunnel.LinkConfig) []tunnel.LinkConfig {
 	return out
 }
 
-// fixedChains puts the mangle and nat chains in place, with their jumps: replies only from a tunnel, and every
-// connection out of one masqueraded to its address.
-func (d *Daemon) fixedChains(ch *changes) error {
-	plan := tunnel.BuildPlan(tunnel.Config{}, tunnel.PlanInput{})
+// refuse returns the config's tunnels with an error on each one the daemon may not build, which the deployer checks
+// too but only the daemon sees the host for: an address that is not a private one (tunnel.AddressProblem); one the
+// host has or reaches by itself (nets: its addresses, gateways and networks, and the config's exclusions, Docker's
+// networks, the module pool and the private resolvers among them), which would take the traffic to a real address;
+// one a tunnel numbered before it has (that one keeps it, whatever else is wrong with it); a family's peer that is no
+// public address (tunnel.EndpointProblem).
+func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
+	out := slices.Clone(cfg.Tunnels)
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(i, j int) int { return out[i].N - out[j].N })
+	nets = append(slices.Clone(nets), cfg.Exclude...)
+	held := map[netip.Addr]bool{}
+	for _, i := range order {
+		t := &out[i]
+		a := t.Address.Addr()
+		dup := held[a]
+		held[a] = true
+		if t.Error != "" {
+			continue
+		}
+		if t.Error = tunnel.AddressProblem(t.Address); t.Error != "" {
+			continue
+		}
+		for _, p := range nets {
+			if p.Contains(a) {
+				t.Error = fmt.Sprintf("its address %s is taken on the host: one of its addresses, gateways, resolvers "+
+					"or networks", a)
+				break
+			}
+		}
+		if t.Error == "" && dup {
+			t.Error = fmt.Sprintf("its address %s is another tunnel's already", a)
+		}
+		if ap, err := netip.ParseAddrPort(t.Endpoint); t.Error == "" && err == nil {
+			t.Error = tunnel.EndpointProblem(t.ID, ap.Addr())
+		}
+	}
+	return out
+}
+
+// fixedChains puts the mangle and nat chains in place, with their jumps: replies only from a tunnel and only to its
+// own address, and every connection out of one masqueraded to that address.
+func (d *Daemon) fixedChains(cfg tunnel.Config, ch *changes) error {
+	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{})
 	var errs []error
 	for _, x := range []struct {
 		table, hook string
@@ -588,8 +646,15 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		}
 	}
 	// The endpoint is set when the deployer names a new one, or with a new peer; never to undo the kernel's own
-	// roaming otherwise.
-	if t.Endpoint != "" && (t.Endpoint != ts.setEndpoint || s.Replace) {
+	// roaming otherwise, unless a family's peer roamed to an address it may not have (tunnel.EndpointProblem): then
+	// the endpoint goes back to the deployer's, or without one the peer is made anew, with none.
+	roamed := peer != nil && peer.Endpoint.IsValid() && tunnel.EndpointProblem(t.ID, peer.Endpoint.Addr()) != ""
+	if roamed && t.Endpoint == "" {
+		s.Peer, s.Replace, s.FullTunnel = true, true, true
+		s.PresharedKey, s.Keepalive = &keys.psk, &keepalive
+		rebuilt = true
+	}
+	if t.Endpoint != "" && (t.Endpoint != ts.setEndpoint || s.Replace || roamed) {
 		ap, err := netip.ParseAddrPort(t.Endpoint)
 		if err != nil || !ap.Addr().Is4() {
 			return fmt.Errorf("the endpoint %q is not ip:port", t.Endpoint)

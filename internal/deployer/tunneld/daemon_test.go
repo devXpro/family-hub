@@ -38,11 +38,23 @@ type fakeKernel struct {
 	calls     []string
 	check     tunnel.Check
 	failChain error
+	host      []netip.Prefix // what HostNets lists
+	hostErr   error
+}
+
+// hostNets is the fake's host: loopback, an uplink in 10.0.0.0/24 with its gateway, a gateway outside any network
+// of the host (as some clouds give one, on-link), Docker's default bridge and a LAN behind a static route.
+var hostNets = []netip.Prefix{
+	netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.5/32"), netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("10.0.0.1/32"),
+	netip.MustParsePrefix("172.31.1.1/32"),
+	netip.MustParsePrefix("172.17.0.1/32"), netip.MustParsePrefix("172.17.0.0/16"),
+	netip.MustParsePrefix("192.168.50.0/24"),
 }
 
 func newFakeKernel() *fakeKernel {
 	return &fakeKernel{links: map[string]*Link{}, devs: map[string]*Device{}, chains: map[string][]string{},
-		jumps: map[string]bool{}, main: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}}
+		jumps: map[string]bool{}, main: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}, host: hostNets}
 }
 
 func (f *fakeKernel) call(format string, args ...any) {
@@ -187,6 +199,12 @@ func (f *fakeKernel) MainPrivate() ([]netip.Prefix, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.main), nil
+}
+
+func (f *fakeKernel) HostNets() ([]netip.Prefix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.host), f.hostErr
 }
 
 func (f *fakeKernel) AddRoute(r tunnel.RouteSpec) error {
@@ -408,12 +426,17 @@ func TestApplyBuildsEverything(t *testing.T) {
 	for _, table := range []string{"filter", "mangle", "nat"} {
 		assert.NotEmpty(t, e.k.chains[table], table)
 	}
+	assert.Equal(t, []string{
+		"-A FAMILY-HUB-TUN -i fhwg-+ -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP",
+		"-A FAMILY-HUB-TUN -i fhwg-1 -d 10.5.5.2/32 -j RETURN",
+		"-A FAMILY-HUB-TUN -i fhwg-+ -j DROP",
+	}, e.k.chains["mangle"][1:], "replies only, and only to the tunnel's own address")
 	assert.True(t, e.k.jumps["mangle PREROUTING"])
 	assert.True(t, e.k.jumps["nat POSTROUTING"])
 	assert.NotContains(t, e.k.jumps, "filter FORWARD", "fh-firewall jumps to the filter chain, never the daemon")
 	// The inbound drop is in place before the interface exists.
 	calls := e.k.Calls()
-	assert.Less(t, slices.Index(calls, "restore mangle 1"), slices.Index(calls, "add link fhwg-1 mtu 1420"))
+	assert.Less(t, slices.Index(calls, "restore mangle 3"), slices.Index(calls, "add link fhwg-1 mtu 1420"))
 	// The rules come after the tables and the filter chain.
 	assert.Less(t, slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "restore filter") }),
 		slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "add rule") }))
@@ -553,7 +576,7 @@ func TestRepairs(t *testing.T) {
 	e.now = t0.Add(15 * time.Second)
 	e.round()
 	assert.Contains(t, e.k.rules, tunnel.RuleSpec{Priority: tunnel.PrioModule, Src: srcA, Table: 47001})
-	assert.Len(t, e.k.chains["mangle"], 2)
+	assert.Len(t, e.k.chains["mangle"], 4)
 	assert.Len(t, e.k.routes, 2)
 	assert.True(t, e.k.jumps["nat POSTROUTING"])
 	warns := e.logs.FilterMessage("put back what was removed or changed on the host").All()
@@ -722,4 +745,187 @@ func TestBadConfigKeepsTheLast(t *testing.T) {
 	assert.Contains(t, st.Error, "version 9")
 	assert.Equal(t, uint64(1), st.Seq, "the last good config stays applied")
 	assert.NotNil(t, e.k.links["fhwg-1"])
+}
+
+// family is a family's tunnel numbered n, its keys written.
+func (e *denv) family(n int, addr, endpoint string) tunnel.LinkConfig {
+	e.t.Helper()
+	id := fmt.Sprintf("f-%016x", n)
+	e.writeKeys(id, e.priv, wgtypes.Key{})
+	return tunnel.LinkConfig{ID: id, N: n, Address: netip.MustParsePrefix(addr), MTU: 1420, PublicKey: e.pub.String(),
+		Endpoint: endpoint, Keepalive: 25}
+}
+
+func linkReport(st tunnel.DaemonStatus, id string) tunnel.LinkReport {
+	for _, r := range st.Tunnels {
+		if r.ID == id {
+			return r
+		}
+	}
+	return tunnel.LinkReport{}
+}
+
+func TestRefusedTunnels(t *testing.T) {
+	e := newDenv(t)
+	srcC := netip.MustParsePrefix("10.231.5.0/24")
+	refused := map[int]string{
+		2: "taken on the host",                   // the host's own address
+		3: "taken on the host",                   // in the host's uplink network
+		4: "taken on the host",                   // its on-link gateway
+		5: "taken on the host",                   // in the module pool, one of the config's exclusions
+		6: "another tunnel's already",            // the hub tunnel's address: the tunnel numbered first keeps it
+		7: "not a private one",                   // a real address on the internet
+		8: "is the network or broadcast address", // of its own prefix
+		9: "is not public",                       // a family's peer in a private network
+	}
+	st := e.apply(e.config(func(c *tunnel.Config) {
+		c.Tunnels = append(c.Tunnels,
+			e.family(2, "10.0.0.5/32", "198.51.100.9:51820"),
+			e.family(3, "10.0.0.77/32", "198.51.100.9:51820"),
+			e.family(4, "172.31.1.1/32", "198.51.100.9:51820"),
+			e.family(5, "10.231.9.9/32", "198.51.100.9:51820"),
+			e.family(6, "10.5.5.2/32", "198.51.100.9:51820"),
+			e.family(7, "203.0.113.9/32", "198.51.100.9:51820"),
+			e.family(8, "10.6.6.0/24", "198.51.100.9:51820"),
+			e.family(9, "10.6.6.2/32", "192.168.1.1:51820"),
+			e.family(10, "10.6.6.3/32", "198.51.100.9:51820"),
+		)
+		c.Routes = append(c.Routes, tunnel.RouteConfig{Source: srcC, Kind: tunnel.KindModule,
+			Tunnel: "f-0000000000000002", KillSwitch: true})
+	}))
+	for n, want := range refused {
+		id := fmt.Sprintf("f-%016x", n)
+		rep := linkReport(st, id)
+		assert.Equal(t, tunnel.StateError, rep.State, id)
+		assert.Contains(t, rep.Error, want, id)
+		assert.Nil(t, e.k.links[tunnel.Iface(n)], "no interface for %s", id)
+	}
+	for _, id := range []string{"hub", "f-000000000000000a"} {
+		assert.Equal(t, tunnel.StateApplying, linkReport(st, id).State, "the other tunnels are built: %s", id)
+	}
+	assert.NotNil(t, e.k.links["fhwg-1"])
+	assert.NotNil(t, e.k.links["fhwg-10"])
+	assert.Equal(t, []string{
+		"-A FAMILY-HUB-TUN -i fhwg-+ -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP",
+		"-A FAMILY-HUB-TUN -i fhwg-1 -d 10.5.5.2/32 -j RETURN",
+		"-A FAMILY-HUB-TUN -i fhwg-10 -d 10.6.6.3/32 -j RETURN",
+		"-A FAMILY-HUB-TUN -i fhwg-+ -j DROP",
+	}, e.k.chains["mangle"][1:], "each interface takes replies to its own address only; a refused one none")
+	c := route(st, srcC)
+	assert.Equal(t, tunnel.ViaTunnel, c.Via, "the kill switch on: pinned to the refused tunnel's unreachable table")
+	assert.True(t, c.Pinned)
+	for _, entry := range e.logs.All() {
+		assert.NotContains(t, fmt.Sprint(entry.Message, entry.ContextMap()), e.priv.String(), "never a key in the log")
+	}
+}
+
+func TestHostTakesATunnelsAddress(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	require.NotNil(t, e.k.links["fhwg-1"])
+
+	// A network of the host's comes to hold the tunnel's address (a VPN of the host's own, say): the link goes, and
+	// with it the address from the host's local table; the kill switch on stays pinned, the kill switch off goes direct.
+	e.k.mu.Lock()
+	e.k.host = append(slices.Clone(hostNets), netip.MustParsePrefix("10.5.0.0/16"))
+	e.k.mu.Unlock()
+	e.now = t0.Add(15 * time.Second)
+	st := e.round()
+	assert.Nil(t, e.k.links["fhwg-1"])
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Contains(t, st.Tunnels[0].Error, "its address 10.5.5.2 is taken on the host")
+	assert.True(t, route(st, srcA).Pinned)
+	assert.Equal(t, tunnel.ViaDirect, route(st, srcB).Via)
+	assert.NotContains(t, strings.Join(e.k.chains["mangle"], "\n"), "RETURN")
+
+	// It is gone again: the tunnel is built again.
+	e.k.mu.Lock()
+	e.k.host = hostNets
+	e.k.mu.Unlock()
+	e.now = t0.Add(30 * time.Second)
+	st = e.round()
+	assert.NotNil(t, e.k.links["fhwg-1"])
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	assert.Contains(t, strings.Join(e.k.chains["mangle"], "\n"), "-i fhwg-1 -d 10.5.5.2/32 -j RETURN")
+}
+
+func TestHostNetsUnreadable(t *testing.T) {
+	e := newDenv(t)
+	setErr := func(err error) {
+		e.k.mu.Lock()
+		e.k.hostErr = err
+		e.k.mu.Unlock()
+	}
+	setErr(errors.New("netlink: dump interrupted"))
+	st := e.apply(e.config())
+	assert.Nil(t, e.k.links["fhwg-1"], "nothing is built before the host's networks were read once")
+	assert.Contains(t, st.Error, "list the host's networks")
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Contains(t, st.Tunnels[0].Error, "the host's networks cannot be read")
+	assert.True(t, route(st, srcA).Pinned)
+
+	setErr(nil)
+	e.now = t0.Add(15 * time.Second)
+	st = e.round()
+	assert.NotNil(t, e.k.links["fhwg-1"])
+	assert.Empty(t, st.Error)
+
+	// Once they were read, a round that cannot read them goes on with the last list: nothing changes.
+	setErr(errors.New("netlink: dump interrupted"))
+	e.k.resetCalls()
+	e.now = t0.Add(30 * time.Second)
+	st = e.round()
+	assert.Empty(t, e.k.Calls())
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	assert.Contains(t, st.Error, "list the host's networks")
+}
+
+func TestFamilyPeerStaysPublic(t *testing.T) {
+	// The hub's tunnel may have a private peer, and roam to one.
+	h := newDenv(t)
+	h.apply(h.config(func(c *tunnel.Config) { c.Tunnels[0].Endpoint = "192.168.50.7:51820" }))
+	assert.Equal(t, netip.MustParseAddrPort("192.168.50.7:51820"), h.k.devs["fhwg-1"].Peers[0].Endpoint)
+	h.k.mu.Lock()
+	h.k.devs["fhwg-1"].Peers[0].Endpoint = netip.MustParseAddrPort("10.0.0.9:4444")
+	h.k.mu.Unlock()
+	h.k.resetCalls()
+	h.round()
+	assert.Empty(t, h.k.Calls())
+
+	// A family's peer never: its endpoint goes back to the deployer's, its session stays.
+	e := newDenv(t)
+	id := "f-0123456789abcdef"
+	e.writeKeys(id, e.priv, wgtypes.Key{})
+	fam := func(endpoint string) func(c *tunnel.Config) {
+		return func(c *tunnel.Config) {
+			c.Tunnels[0].ID, c.Tunnels[0].Endpoint = id, endpoint
+			for i := range c.Routes {
+				c.Routes[i].Tunnel = id
+			}
+		}
+	}
+	e.apply(e.config(fam("198.51.100.7:51820")))
+	roam := func(to string) {
+		e.k.mu.Lock()
+		e.k.devs["fhwg-1"].Peers[0].Endpoint = netip.MustParseAddrPort(to)
+		e.k.mu.Unlock()
+		e.k.resetCalls()
+	}
+	roam("203.0.113.50:4444")
+	e.round()
+	assert.Empty(t, e.k.Calls(), "to another public address it is the kernel's own roaming")
+	for _, to := range []string{"10.0.0.9:4444", "100.100.100.200:80", "169.254.169.254:80", "127.0.0.1:51820"} {
+		roam(to)
+		st := e.round()
+		assert.Equal(t, []string{"configure fhwg-1 endpoint 198.51.100.7:51820"}, e.k.Calls(), to)
+		assert.Equal(t, t0, st.Tunnels[0].AppliedAt, "the session stays: %s", to)
+	}
+
+	// Without an endpoint of the deployer's (its name gave none it may use yet) the peer is made anew, with none.
+	e.now = t0.Add(time.Minute)
+	roam("192.168.50.20:4444")
+	st := e.apply(e.config(fam("")))
+	assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,full"}, e.k.Calls())
+	assert.False(t, e.k.devs["fhwg-1"].Peers[0].Endpoint.IsValid())
+	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt, "a new peer, a new grace")
 }
