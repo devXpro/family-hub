@@ -10,6 +10,7 @@ import (
 )
 
 const workersYAML = validYAML + `
+requests: true
 workers:
   browser:
     command: ["/app/worker", "--display", ":99"]
@@ -122,6 +123,7 @@ func TestValidateWorkers(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := validManifest(t)
+			m.Requests = true
 			tt.mutate(&m)
 			ps := Validate(m)
 			require.Len(t, ps, 1, "problems: %v", ps)
@@ -150,15 +152,35 @@ func TestValidateWorkers(t *testing.T) {
 	for _, tt := range accepts {
 		t.Run("accepts "+tt.name, func(t *testing.T) {
 			m := validManifest(t)
+			m.Requests = true
 			tt.mutate(&m)
 			assert.Empty(t, Validate(m))
 		})
 	}
 }
 
+// A module asks for its workers over the request channel: workers need requests: true, and requests alone is fine.
+func TestWorkersNeedRequests(t *testing.T) {
+	m := validManifest(t)
+	m.Workers = map[string]Worker{"browser": {Command: []string{"/app/worker"}, Max: 2}}
+	ps := Validate(m)
+	require.Len(t, ps, 1, "problems: %v", ps)
+	assert.Equal(t, Problem{Code: "workers.requests", Field: "requests",
+		Message: "must be true with workers: a module asks for its workers over the request channel"}, ps[0])
+
+	m.Requests = true
+	assert.Empty(t, Validate(m))
+	m.Workers = nil
+	assert.Empty(t, Validate(m), "the request channel without workers (live sessions)")
+
+	_, err := Parse([]byte(validYAML + "workers:\n  browser:\n    command: [x]\n    max: 1\n"))
+	require.NoError(t, err, "Parse reads it; Validate refuses it")
+}
+
 // One manifest with every kind of bad worker reports each of them, in the order of the kinds' names.
 func TestValidateWorkersCollectsEverything(t *testing.T) {
 	m := validManifest(t)
+	m.Requests = true
 	m.Workers = map[string]Worker{
 		"a": {Max: 0, Shm: "1m", Tmpfs: "1m", Limits: Limits{Memory: "9g", CPUs: 3, PIDs: 4096}},
 		"B": {Command: []string{"x"}, Max: 1},

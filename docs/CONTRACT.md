@@ -1849,7 +1849,8 @@ workers:
 ```
 
 Workers need `requests: true` as well: you ask for them over the [requests channel](#module-requests), which the hub
-opens to you (a module never calls the hub).
+opens to you (a module never calls the hub). `contract.Validate` refuses `workers` without it (`workers.requests`),
+and so does the deployer's check.
 
 ### The ops
 
@@ -1991,6 +1992,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
 | `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
+| `manifest: workers` | only with `workers`: `requests: true` as well (no `workers.requests` problem of `contract.Validate`) |
 | `refuse: unsigned worker release`, `refuse: wrong scope on worker release` | only with `workers`: `POST /hub/v1/workers/w-c0f0c0f0c0f0c0f0/release` without identity, with `scp` `status` → 401 |
 | `worker release` | only with `workers`: the release of a worker the module never had, `scp` `workers` → 202 (or 404) |
 | `delete: first`, `delete: second` | 204 twice |
@@ -2027,4 +2029,5 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `tunnel.kill_switch` | the field (`tunnel` declared without it) |
 | `workers`, `worker.name`, `worker.command`, `worker.max`, `worker.limits`, `worker.shm`, `worker.tmpfs` | `workers` (more than 4 kinds), `workers.<name>`, `workers.<name>.command`, `.max`, `.limits.memory`, `.limits.cpus`, `.limits.pids`, `.shm`, `.tmpfs` |
+| `workers.requests` | `requests` (`workers` declared without `requests: true`) |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

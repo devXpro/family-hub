@@ -90,6 +90,15 @@ func validateWorkers(ps *problems, m Manifest) {
 	}
 }
 
+// validateWorkersRequests checks that a module with workers declares requests: it asks for its workers over the
+// request channel (OpWorkersCreate), which the hub opens only to a module that declares it.
+func validateWorkersRequests(ps *problems, m Manifest) {
+	if len(m.Workers) > 0 && !m.Requests {
+		ps.add("workers.requests", "requests", "must be true with workers: a module asks for its workers over the "+
+			"request channel")
+	}
+}
+
 // validateWorkerSizes reports each size of w that breaks its rule, with the field it is in.
 func validateWorkerSizes(ps *problems, field string, w Worker) {
 	if w.Limits.Memory != "" {

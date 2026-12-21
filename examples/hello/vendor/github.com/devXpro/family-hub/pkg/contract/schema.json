@@ -195,7 +195,7 @@
       "type": "object",
       "maxProperties": 4,
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,20}$" },
-      "description": "On-demand worker containers, kind -> worker, one per person, from the module's image without its secrets, /data or database; serve POST /hub/v1/workers/{id}/release.",
+      "description": "On-demand worker containers, kind -> worker, one per person, from the module's image without its secrets, /data or database; serve POST /hub/v1/workers/{id}/release. Needs requests: true (the module asks for its workers over the request channel).",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -217,6 +217,9 @@
         }
       }
     }
+  },
+  "dependentSchemas": {
+    "workers": { "required": ["requests"], "properties": { "requests": { "const": true } } }
   },
   "$defs": {
     "path": { "type": "string", "pattern": "^/", "not": { "pattern": "^/hub(/|$)" } },

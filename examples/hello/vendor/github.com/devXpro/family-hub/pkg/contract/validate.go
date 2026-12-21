@@ -102,6 +102,7 @@ func Validate(m Manifest) []Problem {
 	validateTab(&ps, m.Tab)
 	validateForms(&ps, m)
 	validateWorkers(&ps, m)
+	validateWorkersRequests(&ps, m)
 	return ps.list
 }
 
