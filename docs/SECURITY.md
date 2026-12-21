@@ -1408,6 +1408,48 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
   and the helper then fails. Integration tests prove every rule with positive controls (every blocked target is first
   reached with the firewall removed).
 
+### Workers
+
+A worker (CONTRACT.md, "Workers") is a throw-away container of a module's image for one person of one family: what
+runs in it handles one person's untrusted input (a browser on any site), so it gets less than its module.
+
+- **The box.** The runtime profile above, with the kind's limits (memory at most 4g, CPUs 2, PIDs 2048), and none of
+  the module's mounts: no `/run/secrets` (so no `HUB_KEK` or `HUB_DB_URL`), no `/run/hub`, no `/data` (an image's
+  `VOLUME /data` gets an empty read-only tmpfs, never an anonymous volume), no database network. It writes only a
+  tmpfs `/work` (the manifest's size, 0700, the image's user), `/tmp` (64m) and a private `/dev/shm`, all `noexec`.
+  Its environment is `HUB_MODULE_ID`, `HUB_WORKER_NAME`, `HUB_WORKER_ID`, `HUB_WORKER_TOKEN` and `HUB_MODULE_URL`,
+  nothing else. No restart policy; it always runs the module's current image, and is removed when it ends.
+- **Its network.** The module's bridge alone, with a fixed address from `.128`–`.254` of the module's /24, picked by
+  the deployer (never one an endpoint holds) and given to Docker as a static address. Its own chain `FAMILY-HUB-WRK`,
+  which `FAMILY-HUB` jumps to once (after the replies, before the sources' rules), holds per worker `RETURN` to the
+  main container's address on `http.port` and `DROP` to the rest of the /24: the hub's address there, the processes,
+  the other workers (other families). The rest of its traffic meets the module pool's rules (DNS to the resolvers,
+  the private ranges and the host dropped, the internet open) or its tunnel route. Traffic inside one bridge meets
+  iptables only through the kernel's bridge netfilter: the helper reports `bridged: on|off` (from
+  `net.bridge.bridge-nf-call-iptables`, which `xt_physdev`'s use loads with `br_netfilter`), and **the deployer starts
+  no worker while it is off** (409, the hub answers 503). A main container that moves (a restart) gets its rule within
+  a supervisor round (10 s); until then the worker reaches nothing of its /24.
+- **The order**, so that a worker never sends a packet outside its rules: its address, the firewall applied with its
+  rules, its route (the tunnel code's hook, before the container exists; a route through a tunnel on a deployer
+  without tunnels is refused), then the container is created and started. Anything that fails on the way is undone.
+- **The hub's part.** A worker is asked for over the requests channel the hub opens to the module, so a module still
+  never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
+  the account, active, and may use the module (switch and access list) at the start and again every 30 s, and
+  releases the workers of a person who lost the module. The limit per module and kind (min(max, 2) until the
+  superadmin sets 1..max, step-up, audited) is counted under one lock. The token (32 random bytes) goes to the
+  module in the answer and to the deployer for the container's environment over its socket; the hub stores only its
+  sha256, and neither logs it. The deployer labels a worker with 16 hex characters of the account id's sha256, never
+  the id.
+- **Release.** The superadmin's stop (step-up, audited), a job that replaces or stops the module, and a person losing
+  the module send `POST /hub/v1/workers/{id}/release` (scope `workers`); 30 s later the hub removes the worker
+  whatever the module did. A deploy, rollback, stop or removal of the module waits for that before the deployer
+  gets the job, and no worker of the module starts until the job has ended.
+- **Reaping.** The deployer keeps a record of the workers it started; its supervisor removes every worker container
+  that is not in it (all of them at the deployer's start), whose module does not run or runs another version, or that
+  ended. A module's stop removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The
+  hub reconciles its records with the deployer's list every 30 s: a container it does not know goes, a record without
+  a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
+
 ### Accepted or open
 
 Accepted:
@@ -1434,6 +1476,13 @@ Accepted:
 - The static ADD rule is closed: both Dockerfile checks refuse an ADD source containing `$`, a quote or a
   backslash, in shell and JSON form, so a source written through a variable no longer slips past. The real
   protection stays the builder's network isolation; the static rule is the first line.
+- **Workers**: code that takes over a worker (a renderer exploit in a browser) holds that one person's session and
+  what the main process handed it, and reaches the internet and the main process's port; not the KEK, the module's
+  secrets or data, its database, the hub, its processes or another family's worker. What crosses between a worker and
+  its main process is the module's to check (the worker's token). A worker's traffic in its /24 is filtered only with
+  the kernel's bridge netfilter on, which the deployer requires before it starts one. The upper half of a module's
+  /24 is a convention, not reserved in Docker's IPAM: a dynamic endpoint could take an address there, which the
+  deployer then skips; the rules are per address.
 
 Open:
 - **Refs must be protected on GitHub**: the deployer trusts the history of the listed refs, so
@@ -1453,6 +1502,10 @@ Open:
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).
+- **Workers**: a stop of the deployer itself sends no release (the hub cannot tell it is coming): the workers get
+  `SIGTERM` and 10 s while the main process still runs. A drain holds the superadmin's deploy, rollback, stop or
+  removal request for at most the 30 s of grace and the forced removal. A worker whose `workers.create` answer the
+  module never got holds a place of the limit until the module lists and deletes it, or the module's next update.
 
 ## 6. The stack and install
 

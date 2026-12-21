@@ -17,6 +17,7 @@ anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <ht
 hub ──X-Hub-Identity (scp outbox)──▶ module /hub/v1/outbox: pushes and calls the module asks for       (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp tab)──▶ module /hub/v1/tab         (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp form)──▶ module /hub/v1/forms/{form} (optional)
+hub ──X-Hub-Identity (scp workers)──▶ module /hub/v1/workers/{id}/release: a worker must go             (optional)
 ```
 
 A module never calls the hub. What it wants from the hub, it leaves where the hub picks it up: notifications in its
@@ -26,7 +27,7 @@ Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) ·
 [releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
 [app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) · [tabs](#tabs) ·
-[forms](#forms) · [tools](#tools) ·
+[forms](#forms) · [workers](#workers) · [tools](#tools) ·
 [isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
 
@@ -154,6 +155,7 @@ setup_errors:
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `workers` | Optional ([workers](#workers)): at most 4 kinds, name (`^[a-z][a-z0-9-]{0,20}$`) → worker. `command` is a non-empty argv; `max` 1–16; `limits` per worker, `memory` above 0 and at most `4g` (default `512m`), `cpus` 0–2 (0 = 1), `pids` 0–2048 (0 = 256); `shm` (`/dev/shm`) `64m`–`2g`, default `64m`; `tmpfs` (`/work`) `64m`–`8g`, default `256m`. Needs `requests: true`: the module asks for workers over the requests channel. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
 
@@ -1606,6 +1608,84 @@ a one-time code or a contact field. A field without one gets what the apps give 
 `emoji`, `choice` or `people` field takes no hint, the apps fill it with a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
 which saved entries a browser or a password manager offers is theirs to decide.
 
+## Workers
+
+A worker is a throw-away container the deployer starts on demand from your module's current image, for one person of
+one family: a browser for that person's session, say. It gets **nothing of your module's**: no `/run/secrets`, no
+`HUB_KEK_FILE`, no `/data`, no `/run/hub` and no database network. It reaches your main process on `http.port`, DNS
+and the internet (or the family's tunnel, when the family put your module there), and nothing else on your module's
+network: not the hub, your processes or the other workers. Keep everything a worker must not hold in main, and hand
+the worker only what one session needs.
+
+```yaml
+requests: true                 # the hub keeps the requests channel to the module open (Module requests)
+workers:
+  browser:                     # the kind's name: ^[a-z][a-z0-9-]{0,20}$, at most 4 kinds
+    command: ["/app/worker"]   # the whole argv, from your image, its ENTRYPOINT cleared (as a process's)
+    max: 4                     # at most 4 run at once on the server, 1-16; the superadmin's limit is at most this
+    limits: {memory: 1536m, cpus: 1.5, pids: 512}   # per worker: memory up to 4g (512m), cpus 0-2 (1), pids 0-2048 (256)
+    shm: 512m                  # /dev/shm, 64m-2g (64m)
+    tmpfs: 2g                  # the writable /work, 64m-8g (256m)
+```
+
+Workers need `requests: true` as well: you ask for them over the [requests channel](#module-requests), which the hub
+opens to you (a module never calls the hub).
+
+### The ops
+
+The module is always the one the hub polled; nothing in the args can name another. Each op answers with the status,
+error code and body of the call of the workers API it mirrors.
+
+| Op | Args | Answers |
+|---|---|---|
+| `workers.create` | `{"worker": "browser", "account": "<acc>", "person": "<sub>"}` | `201 {"id": "w-<16 hex>", "token": "<base64url>", "started_at": "RFC 3339"}`; `429 busy {"running": 2, "limit": 2}`; `403 no_access`; `400 unknown_worker`, `400 invalid`; `503 unavailable {"reason": "..."}` |
+| `workers.list` | none | `200 {"limit": 2, "limits": {"browser": 2}, "workers": [{"id", "worker", "account", "person", "started_at", "state"}]}` |
+| `workers.delete` | `{"id": "w-…"}` | `204`, also for a worker that is gone (idempotent) |
+
+- **create** starts the worker and answers once its container has started. The person must be of that account and
+  active, the family must have your module on and the person may use it, or it is `403 no_access`: take `account`
+  and `person` from the identity of the call you serve. Above the server's limit of the kind it is `429 busy`: keep
+  your own queue and ask again when one of yours ends. `503 unavailable` says why (your module is not running or is
+  being updated, the deployer refused, ...). Readiness is yours: the worker dials your main process.
+- **The token** is 32 random bytes in base64url, made by the hub for this worker; the worker has it as
+  `HUB_WORKER_TOKEN` and shows it to you (for example `Authorization: Bearer`). The hub keeps only its hash: hold it
+  in memory, check it in constant time, and refuse a worker you did not create.
+- **list** gives your workers that run or are on their way, `state` `starting`, `running` or `stopping`. After a
+  restart of your main process, list and delete the workers you no longer know: each holds a place of the limit.
+- **delete** removes the worker at once. Save what you need from it first.
+
+### The worker's box
+
+- Your image and its numeric user; a read-only root; `cap_drop: ALL`, `no-new-privileges`, Docker's default seccomp
+  and AppArmor, a private IPC namespace; the kind's limits; no published ports, no restart policy.
+- Writable: a tmpfs `/work` of `tmpfs`, mode 0700 and your image user's, `/tmp` (64m) and a private `/dev/shm` of
+  `shm`, all `noexec`. Everything in them is gone with the worker. A `VOLUME /data` of your image gets an empty,
+  read-only tmpfs there.
+- Environment: `HUB_MODULE_ID`, `HUB_WORKER_NAME` (the kind), `HUB_WORKER_ID`, `HUB_WORKER_TOKEN`, and
+  `HUB_MODULE_URL`, `http://fh-mod-<id>:<http.port>`. No other `HUB_*` variable.
+- Network: your module's network alone, with a fixed address in the upper half of its /24. Inside the /24 it reaches
+  only your main process on `http.port`; DNS and the internet stay open as for your module, or go through the
+  family's tunnel (with its kill switch) when the family put your module there.
+- It always runs your module's current version: an update, rollback, stop or removal of your module ends every
+  worker, and one that exits is removed, never restarted. A stop of the deployer itself stops the workers first, with
+  10 s of grace (`SIGTERM`), while your main process still runs.
+
+### Release: `POST /hub/v1/workers/{id}/release`
+
+Serve it with `workers`. The hub sends it when someone else needs a worker gone: the superadmin stopped it, your
+module is about to be updated, rolled back, stopped or removed, or the person may no longer use your module.
+
+- Identity: `clt hub`, `scp workers`, `acc` and `sub` the worker's account and person, no `name` or `role`; `htm
+  POST`, `htu` the path. Body: `{"reason": "admin" | "module" | "access"}`.
+- Answer `202` at once, also for a worker you do not know (`404` is taken as done too), then save what you must and
+  delete the worker (`workers.delete`).
+- The hub removes the worker 30 s after it sent the release, whatever you did. Before a job replaces or stops your
+  module the hub waits for that (at most the 30 s and the forced removal), and creates no new worker until the job
+  has ended.
+
+`pkg/contract` has the names (`ScopeWorkers`, `PathWorkerRelease`, the `Op*`, `Env*` and `Worker*` constants and the
+types of the args and answers); conformance checks the release's refusals and its answer to an unknown worker.
+
 ## Tools
 
 - The names in `tools/list` equal the manifest's, no more and no fewer.
@@ -1684,6 +1764,8 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
 | `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
+| `refuse: unsigned worker release`, `refuse: wrong scope on worker release` | only with `workers`: `POST /hub/v1/workers/w-c0f0c0f0c0f0c0f0/release` without identity, with `scp` `status` → 401 |
+| `worker release` | only with `workers`: the release of a worker the module never had, `scp` `workers` → 202 (or 404) |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 
@@ -1716,4 +1798,5 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
 | `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
+| `workers`, `worker.name`, `worker.command`, `worker.max`, `worker.limits`, `worker.shm`, `worker.tmpfs` | `workers` (more than 4 kinds), `workers.<name>`, `workers.<name>.command`, `.max`, `.limits.memory`, `.limits.cpus`, `.limits.pids`, `.shm`, `.tmpfs` |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

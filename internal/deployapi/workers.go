@@ -3,8 +3,8 @@ package deployapi
 import "time"
 
 // The workers of the hub ⇄ deployer API (docs/SECURITY.md, "Workers"): POST /v1/workers starts one, DELETE
-// /v1/workers/{id} stops and removes one (idempotent), GET /v1/workers lists them. These types are additions of the
-// workers feature; nothing above them changed.
+// /v1/workers/{id} stops and removes one (idempotent), GET /v1/workers lists them. The workers feature adds these
+// types and changes none of the package's others.
 
 // WorkerRoute is a worker's egress route in the route format of the tunnel state (PUT /v1/tunnels): its source is
 // {"worker": "<id>"}, Tunnel is "hub" or "f-<16 hex>", and KillSwitch and LAN as resolved by the hub. A worker
