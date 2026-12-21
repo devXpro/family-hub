@@ -1,0 +1,159 @@
+package modules_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	gk "github.com/devXpro/mcp-gatekeeper/core"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// bundleRegistry is core.ModuleRegistry over maps: every module is on for everybody unless kept.
+type bundleRegistry struct {
+	mods  map[core.ModuleID]core.Module
+	mans  map[core.ModuleID]contract.Manifest
+	kept  map[core.ModuleID]bool // May says no
+	err   error
+	mayOf error
+}
+
+func (r *bundleRegistry) Get(_ context.Context, id core.ModuleID) (core.Module, contract.Manifest, error) {
+	if r.err != nil {
+		return core.Module{}, contract.Manifest{}, r.err
+	}
+	m, ok := r.mods[id]
+	if !ok {
+		return core.Module{}, contract.Manifest{}, core.ErrNotFound
+	}
+	return m, r.mans[id], nil
+}
+func (r *bundleRegistry) List(context.Context) ([]core.Module, error) { return nil, nil }
+func (r *bundleRegistry) Enabled(context.Context, core.AccountID, core.ModuleID) (bool, error) {
+	return true, nil
+}
+func (r *bundleRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return true, nil
+}
+func (r *bundleRegistry) May(_ context.Context, _ core.Person, id core.ModuleID) (bool, error) {
+	return !r.kept[id], r.mayOf
+}
+
+type staticSelector struct {
+	ids []core.ModuleID
+	err error
+}
+
+func (s staticSelector) Effective(context.Context, core.Person) ([]core.ModuleID, error) {
+	return s.ids, s.err
+}
+
+func newBundleRegistry() *bundleRegistry {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	r := &bundleRegistry{mods: map[core.ModuleID]core.Module{}, mans: map[core.ModuleID]contract.Manifest{},
+		kept: map[core.ModuleID]bool{}}
+	add := func(id string, at time.Duration, state core.ModuleState, name string, tools ...contract.Tool) {
+		r.mods[core.ModuleID(id)] = core.Module{ID: core.ModuleID(id), Name: id, State: state, DeployedAt: t0.Add(at)}
+		r.mans[core.ModuleID(id)] = contract.Manifest{ID: id, Name: name, Tools: tools}
+	}
+	add("zeta", 0, core.ModuleRunning, "Zeta", contract.Tool{Name: "list", Title: "List", Access: contract.AccessRead})
+	add("alpha", time.Hour, core.ModuleRunning, "Alpha",
+		contract.Tool{Name: "alpha_send", Title: "Send", Access: contract.AccessWrite},
+		contract.Tool{Name: "alpha_list", Access: contract.AccessRead})
+	add("beta", time.Hour, core.ModuleRunning, "", contract.Tool{Name: "get", Access: contract.AccessRead},
+		contract.Tool{Name: "list", Access: contract.AccessRead}) // zeta_list again: zeta was deployed first
+	beta := r.mans["beta"]
+	beta.Namespace = "zeta"
+	r.mans["beta"] = beta
+	add("stopped", 0, core.ModuleStopped, "Stopped", contract.Tool{Name: "x", Access: contract.AccessRead})
+	return r
+}
+
+var alicePerson = core.Person{ID: "per_alice", AccountID: "acc_a", Role: core.RoleOwner}
+
+func TestBundleMembers(t *testing.T) {
+	r := newBundleRegistry()
+	r.kept["kept"] = true
+	r.mods["kept"] = core.Module{ID: "kept", State: core.ModuleRunning}
+	sel := staticSelector{ids: []core.ModuleID{"beta", "alpha", "gone", "stopped", "kept", "zeta", "alpha", "all"}}
+	ms, err := modules.BundleMembers(t.Context(), r, sel, alicePerson)
+	require.NoError(t, err)
+	var ids []core.ModuleID
+	for _, m := range ms {
+		ids = append(ids, m.Module.ID)
+	}
+	assert.Equal(t, []core.ModuleID{"zeta", "alpha", "beta"}, ids,
+		"running and allowed, each once, by deploy time, then by id")
+	assert.Equal(t, "beta", ms[2].Name(), "the record's name without a manifest name")
+
+	_, err = modules.BundleMembers(t.Context(), r, staticSelector{err: errors.New("down")}, alicePerson)
+	require.Error(t, err)
+	r.mayOf = errors.New("down")
+	_, err = modules.BundleMembers(t.Context(), r, sel, alicePerson)
+	require.Error(t, err)
+	r.mayOf, r.err = nil, errors.New("down")
+	_, err = modules.BundleMembers(t.Context(), r, sel, alicePerson)
+	require.Error(t, err)
+}
+
+func TestBundleToolsForTheConsent(t *testing.T) {
+	r := newBundleRegistry()
+	ms, err := modules.BundleMembers(t.Context(), r, staticSelector{ids: []core.ModuleID{"alpha", "zeta", "beta"}},
+		alicePerson)
+	require.NoError(t, err)
+	assert.Equal(t, []gk.ToolInfo{
+		{Name: "zeta_list", Title: "List", Access: "read", Group: "Zeta"},
+		{Name: "alpha_send", Title: "Send", Access: "write", Group: "Alpha"},
+		{Name: "alpha_list", Title: "alpha_list", Access: "read", Group: "Alpha"},
+		{Name: "zeta_get", Title: "get", Access: "read", Group: "beta"},
+	}, modules.BundleTools(ms), "beta's list (zeta_list) is left out: zeta came first")
+}
+
+func TestCatalogServesTheBundle(t *testing.T) {
+	r := newBundleRegistry()
+	cat := modules.Catalog(r, staticSelector{ids: []core.ModuleID{"zeta"}})
+	ctx := t.Context()
+
+	info, err := cat.Resource(ctx, contract.BundleID)
+	require.NoError(t, err)
+	assert.Equal(t, "Family Hub", info.Name)
+	assert.NotEmpty(t, info.Description)
+	assert.Empty(t, info.Tools, "the tools are per person")
+	on, err := cat.Available(ctx, "acc_any", contract.BundleID)
+	require.NoError(t, err)
+	assert.True(t, on)
+	ok, err := cat.AllowedFor(ctx, alicePerson, contract.BundleID)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	gone := time.Now().Add(-time.Hour)
+	ok, err = cat.AllowedFor(ctx, core.Person{ID: "per_off", DisabledAt: &gone}, contract.BundleID)
+	require.NoError(t, err)
+	assert.False(t, ok, "a person who is not active")
+
+	info, err = cat.ResourceFor(ctx, alicePerson, contract.BundleID)
+	require.NoError(t, err)
+	assert.Equal(t, []gk.ToolInfo{{Name: "zeta_list", Title: "List", Access: "read", Group: "Zeta"}}, info.Tools)
+
+	info, err = cat.ResourceFor(ctx, alicePerson, "alpha")
+	require.NoError(t, err)
+	assert.Equal(t, "Alpha", info.Name)
+	assert.Equal(t, []gk.ToolInfo{
+		{Name: "alpha_send", Title: "Send", Access: "write"}, {Name: "alpha_list", Access: "read"},
+	}, info.Tools, "a module as before: its own names, no groups")
+
+	off := modules.Catalog(r, nil)
+	_, err = off.Resource(ctx, contract.BundleID)
+	require.ErrorIs(t, err, core.ErrNotFound, "no selector, no bundle")
+	on, err = off.Available(ctx, "acc_any", contract.BundleID)
+	require.NoError(t, err)
+	assert.False(t, on)
+	ok, err = off.AllowedFor(ctx, alicePerson, contract.BundleID)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}

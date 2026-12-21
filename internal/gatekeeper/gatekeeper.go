@@ -139,7 +139,8 @@ type oauthParams struct {
 	Store    core.Store
 	Sessions core.Sessions
 	Modules  core.ModuleRegistry
-	Apps     core.NativeApps `optional:"true"` // FH_NATIVE_APPS; none when absent
+	Apps     core.NativeApps        `optional:"true"` // FH_NATIVE_APPS; none when absent
+	Bundle   modules.BundleSelector `optional:"true"` // the bundle, resource "all"; none leaves it out
 	Log      *zap.Logger
 	Clock    core.Clock `optional:"true"`
 }
@@ -156,7 +157,7 @@ func newOAuth(p oauthParams) (*oauth.Server, error) {
 		return nil, err
 	}
 	return oauth.New(oauth.Options{
-		Site: p.Site, Brand: Brand, Store: p.Store, Sessions: p.Sessions, Catalog: modules.Catalog(p.Modules),
+		Site: p.Site, Brand: Brand, Store: p.Store, Sessions: p.Sessions, Catalog: modules.Catalog(p.Modules, p.Bundle),
 		Paths: core.MCPPaths, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		ConsentStepUpOff: !sw.stepUp, TxnBindingOff: !sw.binding, RefuseConnectorCallback: !sw.connector,
 		NativeApps: p.Apps,
