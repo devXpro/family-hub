@@ -3,6 +3,7 @@ package modules
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -104,11 +105,31 @@ func BundleOf(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, 
 	}
 	known := make([]contract.Manifest, 0, len(all))
 	for _, m := range all {
-		if man, err := ManifestOf(m); err == nil && man.ID != "" {
+		if man, ok := namesOf(m); ok {
 			known = append(known, man)
 		}
 	}
 	return MakeBundle(members, known), nil
+}
+
+// namesOf is what MakeBundle reads of module m's manifest, its id, namespace and tool names, without the rest (an
+// icon is up to 128 KiB): every bundle request reads every module's.
+func namesOf(m core.Module) (contract.Manifest, bool) {
+	var man struct {
+		ID        string `json:"id"`
+		Namespace string `json:"namespace"`
+		Tools     []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(m.Manifest, &man) != nil || man.ID == "" {
+		return contract.Manifest{}, false
+	}
+	out := contract.Manifest{ID: man.ID, Namespace: man.Namespace, Tools: make([]contract.Tool, len(man.Tools))}
+	for i, t := range man.Tools {
+		out.Tools[i].Name = t.Name
+	}
+	return out, true
 }
 
 // BundleMembers returns the modules of p's bundle that run and that p may use now (ModuleRegistry.May): sel's
