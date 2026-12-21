@@ -1675,7 +1675,10 @@ needs no change to be in the bundle.
   `Mcp-Param-*` your schema asks for (`x-mcp-header`), and `_meta` holding the protocol version, the hub's client
   info and no client capabilities. A module that does not answer `server/discover` gets `2025-06-18` requests
   without those headers and `_meta`. Answer in JSON or an event stream; the hub reads the response with the request's
-  id and skips anything else, up to 8 MiB.
+  id and skips anything else, up to 4 MiB of a tool call's answer (a larger one is a tool error that names your own
+  connector). A JSON body must be that response. Send `Content-Length` with a JSON answer when you can: the hub then
+  counts it against its answer budget at once. While the hub holds many big answers at once, a call gets
+  the tool error «The Family Hub is busy passing on other large answers; try <name> again in a moment.».
 - **The identity of each call** is a fresh one, as at `/mcp/<id>`: `aud` your id, `sub`, `acc`, `name` and `role`
   the person's, `clt` the assistant of the person's bundle connector (never `hub`), `scp` `mcp`.
 - **What the bundle does not relay**: `listChanged` and `subscriptions/listen` (the bundle declares tools without

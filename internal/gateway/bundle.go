@@ -47,6 +47,8 @@ const (
 const (
 	defaultBundleCallTimeout = 3 * time.Minute
 	defaultPingInterval      = 25 * time.Second // mcpguard's default
+	// defaultBundleWriteTimeout is how long the rest of a bundle answer may take to be written once it is ready.
+	defaultBundleWriteTimeout = time.Minute
 )
 
 // serveBundle is /mcp/all.
@@ -88,14 +90,19 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 		}
 		ctx, cut := context.WithCancelCause(r.Context())
 		defer cut(nil)
+		lease := g.budget.lease(info.AccountID)
+		defer lease.release() // after the answer is written, or the deadline cut it
 		bc := &bundleCall{e: e, info: info, person: person, watch: accessOf(r, info), ctx: ctx, cut: cut,
-			ping: newPingWriter(c.Writer, g.pingInterval)}
+			ping: newPingWriter(c.Writer, g.pingInterval), lease: lease}
 		srv, view, err := g.bundleServer(ctx, bc)
 		if err != nil {
 			g.internal(c, e, "list the bundle", err)
 			return
 		}
 		e.rpc, e.tool = bundleRPCSummary(body, view)
+		if e.rpc != "tools/call" {
+			bc.ping.deadline(g.bundleWriteTimeout) // the answer is ready now; a tool call's once it has the result
+		}
 		req := r.WithContext(ctx)
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{

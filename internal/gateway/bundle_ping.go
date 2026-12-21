@@ -71,6 +71,13 @@ func (p *pingWriter) FlushError() error {
 	return p.rc.Flush()
 }
 
+// deadline gives the rest of the answer d to be written: once the bundle has its result, an assistant that does not
+// read the answer gets its connection cut after d, which frees what the answer holds (the hub's server has no write
+// timeout of its own, for the streams). net/http clears it after the request.
+func (p *pingWriter) deadline(d time.Duration) {
+	_ = p.rc.SetWriteDeadline(time.Now().Add(d)) // a writer without deadlines (a test's recorder) has none
+}
+
 // keepAlive pings the answer while a tool call runs; the call stops it when it returns.
 func (p *pingWriter) keepAlive() (stop func()) {
 	done := make(chan struct{})

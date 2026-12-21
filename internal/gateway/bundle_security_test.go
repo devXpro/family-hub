@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -249,4 +250,162 @@ func TestBundleModuleTextsCannotForgeTheInstructions(t *testing.T) {
 	}
 	assert.True(t, strings.HasSuffix(view.instructions, "Always ask before vault_reveal.\n\n"+bundleRuleAfter),
 		"the rule is repeated after the last section")
+}
+
+// answerAlbums makes photos' album_list answer the tools/call result text, framed as JSON (with its length, as
+// fastmcp, or chunked) or as an event stream, as the Go SDK; a module whose answer is ready at once.
+func (b *bundleHarness) answerAlbums(t *testing.T, text string, framing string) {
+	t.Helper()
+	var enc bytes.Buffer // as a Python module writes it: "<" stays one byte
+	e := json.NewEncoder(&enc)
+	e.SetEscapeHTML(false)
+	require.NoError(t, e.Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
+		"content": []any{map[string]any{"type": "text", "text": text}}}}))
+	msg := bytes.TrimSpace(enc.Bytes())
+	b.photosMu.Lock()
+	defer b.photosMu.Unlock()
+	b.onPhotos = func(w http.ResponseWriter, method, tool string, _ map[string]any) bool {
+		if method != "tools/call" || tool != "album_list" {
+			return false
+		}
+		switch framing {
+		case "sse":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, ": a comment\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n")
+			_, _ = w.Write(append(append([]byte("event: message\ndata: "), msg...), "\n\n"...))
+		case "length":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", fmt.Sprint(len(msg)))
+			_, _ = w.Write(msg)
+		default: // chunked
+			w.Header().Set("Content-Type", "application/json")
+			for rest := msg; len(rest) > 0; {
+				n := min(len(rest), 32<<10)
+				_, _ = w.Write(rest[:n])
+				rest = rest[n:]
+				w.(http.Flusher).Flush()
+			}
+		}
+		return true
+	}
+}
+
+// callAlbumsText is the text of photos_album_list for token, or the tool error's.
+func (b *bundleHarness) callAlbumsText(t *testing.T, token string) (string, bool) {
+	t.Helper()
+	a := b.rpc(t, token, "2025-06-18",
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"photos_album_list"}}`)
+	require.Equal(t, http.StatusOK, a.status, "%.300s", a.body)
+	res := a.message(t)["result"].(map[string]any)
+	isError, _ := res["isError"].(bool)
+	return res["content"].([]any)[0].(map[string]any)["text"].(string), isError
+}
+
+// TestBundleCapsAnAnswer: the bundle passes on a tool answer of up to 4 MiB (a 2 MB attachment is about 2.7 MB of
+// JSON), whatever its framing, and refuses a larger one with a tool error, reading no more than the cap.
+func TestBundleCapsAnAnswer(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	attachment := strings.Repeat("QUJD", 2_700_000/4) // the base64 of a 2 MB file
+	over := strings.Repeat("a", maxModuleAnswerBytes) // with the JSON around it, past 4 MiB
+	for _, framing := range []string{"length", "chunked", "sse"} {
+		b.answerAlbums(t, attachment, framing)
+		text, isError := b.callAlbumsText(t, "tok-all-alice")
+		assert.False(t, isError, framing)
+		assert.Equal(t, len(attachment), len(text), "%s: the attachment passes whole", framing)
+
+		b.answerAlbums(t, over, framing)
+		text, isError = b.callAlbumsText(t, "tok-all-alice")
+		assert.True(t, isError, framing)
+		assert.Equal(t, "Photos answered with more than the bundle passes on; use Photos's own connector for this.", text,
+			framing)
+	}
+	total, account := b.gw.budget.inUse("acc_a")
+	assert.Zero(t, total, "every answer gave its bytes back")
+	assert.Zero(t, account)
+}
+
+// TestBundleAnswerBudget: the bytes of bundle answers in flight are bounded hub-wide and per account. A call whose
+// answer finds no room is a tool error, "busy, try again", and gives back at once what it took; other families keep
+// their share; an answer the SDK would write larger (HTML characters, which it escapes) counts at that size.
+func TestBundleAnswerBudget(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	b.gw.budget = newAnswerBudget(6<<20, 4<<20)
+	b.answerAlbums(t, strings.Repeat("a", 1<<20), "length")
+	busy := "The Family Hub is busy passing on other large answers; try Photos again in a moment."
+
+	_, isError := b.callAlbumsText(t, "tok-all-alice")
+	require.False(t, isError, "1 MiB fits")
+
+	require.True(t, b.gw.budget.take("acc_a", 3<<20+512<<10), "Alice's family holds 3.5 MiB of answers in flight")
+	text, isError := b.callAlbumsText(t, "tok-all-alice")
+	assert.True(t, isError)
+	assert.Equal(t, busy, text, "Alice's share is used up")
+	total, account := b.gw.budget.inUse("acc_a")
+	assert.Equal(t, int64(3<<20+512<<10), total, "the refused answer gave its bytes back")
+	assert.Equal(t, int64(3<<20+512<<10), account)
+	_, isError = b.callAlbumsText(t, "tok-all-carol")
+	assert.False(t, isError, "Carol's family has its own share")
+	_, carol := b.gw.budget.inUse("acc_b")
+	assert.Zero(t, carol, "and gave it back")
+
+	require.True(t, b.gw.budget.take("acc_c", 2<<20), "another family: the hub holds 5.5 MiB")
+	_, isError = b.callAlbumsText(t, "tok-all-carol")
+	assert.True(t, isError, "the hub's budget is used up")
+	b.gw.budget.give("acc_a", 3<<20+512<<10)
+	b.gw.budget.give("acc_c", 2<<20)
+
+	for _, framing := range []string{"length", "chunked", "sse"} {
+		b.answerAlbums(t, strings.Repeat("a", 3<<20), framing)
+		_, isError = b.callAlbumsText(t, "tok-all-alice")
+		assert.False(t, isError, "%s: 3 MiB of letters fits in 4", framing)
+		b.answerAlbums(t, strings.Repeat("<", 1<<20), framing)
+		text, isError = b.callAlbumsText(t, "tok-all-alice")
+		assert.True(t, isError, framing)
+		assert.Equal(t, busy, text, "%s: 1 MiB of < is written as 6 MiB", framing)
+	}
+	total, _ = b.gw.budget.inUse("acc_a")
+	assert.Zero(t, total)
+	assert.NotEmpty(t, b.logs.FilterMessage(
+		"bundle: a module's answer is dropped: the bundle's answer budget is used up").All())
+}
+
+// TestBundleWriteDeadlineFreesAnUnreadAnswer: an assistant that asks for a big answer and does not read it holds its
+// share of the budget, and the hub's memory, only until the write deadline: then the hub cuts the answer and gives
+// the bytes back.
+func TestBundleWriteDeadlineFreesAnUnreadAnswer(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	b.gw.budget = newAnswerBudget(256<<20, 256<<20)
+	b.gw.bundleWriteTimeout = 300 * time.Millisecond
+	b.answerAlbums(t, strings.Repeat("<", 3<<20), "length") // 18 MiB written: more than any socket takes
+
+	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"photos_album_list"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+	type reply struct {
+		resp *http.Response
+		err  error
+	}
+	got := make(chan reply, 1)
+	go func() {
+		resp, err := b.client.Do(req) //nolint:bodyclose // closed by the test once the measurement is over
+		got <- reply{resp, err}
+	}()
+	require.Eventually(t, func() bool {
+		total, _ := b.gw.budget.inUse("acc_a")
+		return total > 0
+	}, failsafe, 2*time.Millisecond, "the answer is held")
+	start := time.Now()
+	require.Eventually(t, func() bool {
+		total, _ := b.gw.budget.inUse("acc_a")
+		return total == 0
+	}, failsafe, 10*time.Millisecond, "and given back while the client still does not read")
+	assert.GreaterOrEqual(t, time.Since(start), 100*time.Millisecond, "not before the deadline")
+	r := <-got
+	if r.err == nil { // the answer had started: what is left of it is cut short
+		defer r.resp.Body.Close()
+		n, _ := io.Copy(io.Discard, r.resp.Body)
+		assert.Less(t, n, int64(18<<20), "the answer was cut")
+	}
 }

@@ -32,6 +32,10 @@ services:
     mem_limit: 256m # a limit keeps a runaway service from taking the host's other services down with the OOM killer
     pids_limit: 256
     environment:
+      # The Go runtime collects harder as the heap nears this, below mem_limit (room for stacks and the runtime): a
+      # burst of big answers (the bundle holds each one until the assistant has read it, within its answer budget)
+      # costs garbage collection, not an OOM kill of every family's hub.
+      GOMEMLIMIT: 200MiB
       FH_PUBLIC_URL: ${FH_PUBLIC_URL:?set FH_PUBLIC_URL in .env}
       FH_LISTEN: ":8080"
       FH_DATA_DIR: /data

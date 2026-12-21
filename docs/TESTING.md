@@ -152,7 +152,12 @@ Packages worth knowing:
   `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
   deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
   groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
-  structure-like lines of a module's instructions escaped, the rule repeated).
+  structure-like lines of a module's instructions escaped, the rule repeated), `TestBundleCapsAnAnswer` (4 MiB in JSON
+  with a length, chunked JSON and an event stream; a 2 MB attachment passes), `TestBundleAnswerBudget` (the hub's and
+  an account's share, busy answers give their bytes back, an answer of HTML characters counts at its written size),
+  `TestBundleWriteDeadlineFreesAnUnreadAnswer`. The bundle's memory under big answers is a measurement, not a
+  check (`bundle_memory_test.go`: the scenarios of the security review, the heap's peak printed): run it alone and
+  without `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

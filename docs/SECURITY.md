@@ -539,6 +539,22 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   each tool call then holds an in-flight place in its module beside the module door's own calls, carries a fresh
   identity of the person with `clt` the bundle token's assistant, and is re-checked every minute while it runs (the
   bundle's token and grant, the person, the person's access to that module), and cut when any of them ends.
+- **Memory: an answer budget.** Unlike a module door, which streams an answer through, the bundle holds a module's
+  whole answer to a tool call and the SDK writes it again, several times its size on the heap until the assistant
+  has read it. So one person's script, a stolen bundle token or a module answering near its cap could OOM-kill the hub
+  (256 MiB) for every family. Bounds:
+  - a tool call's answer is at most 4 MiB (a 2 MB attachment is about 2.7 MB of JSON), read once into one buffer
+    (sized by `Content-Length` when the module sends one) and decoded once, into the result the SDK writes;
+  - the bytes of all bundle answers in flight count against a budget of 16 MiB for the hub and 8 MiB per account
+    (`bundle_budget.go`), from the first byte read until the answer is written; an answer the SDK writes larger
+    (it escapes `<`, `>`, `&` and U+2028/2029 as six bytes) counts at that size. A call whose answer finds no room is
+    the tool error «The Family Hub is busy …» and gives its bytes back at once;
+  - once a result is ready, the rest of the answer has one minute to be written (a write deadline on the
+    connection), so an assistant that does not read cannot hold its share longer;
+  - `GOMEMLIMIT: 200MiB` in `deploy/compose.yml` makes the Go runtime collect harder before the container's limit.
+  - Measured (`bundle_memory_test.go`, `FH_BUNDLE_MEMORY=1`): 8 concurrent answers of 3.9 MiB from two families,
+    the heap's peak +200 MiB before, about +90 to +130 MiB now (4 pass, 4 are busy); 16 of 2 MiB, +183 MiB before,
+    +75 to +93 MiB now. The heap's peak, mostly the SDK's garbage, stays under about eight times the budget.
 - **One message per request.** A JSON-RPC batch (a body that is an array) is refused with 400 and the JSON-RPC error
   -32600 before the SDK reads it, and no module is called: the SDK takes batches from a client that names no
   protocol version (2025-03-26) and runs their calls at once, so one request's one place in `all` would have reached
@@ -559,7 +575,7 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
 - **Not relayed**: `listChanged` and `subscriptions/listen` (acknowledged with nothing and closed, so a stream never
   holds a place), MRTR `input_required` (a tool error), requests from a module to the client, prompts and resources
   (-32601). A module's result passes as it is, but `io.modelcontextprotocol/*` keys of its `_meta`; the bundle reads
-  at most 8 MiB of it.
+  at most 4 MiB of it (a tool error beyond).
 - **Logs**: the bundle request's own line (`door=bundle`, module `all`, the bundle tool name when it is in the
   person's bundle, else "unknown") and one "module call" line per call to a module (`door=bundle`, the module, its
   own tool name, the bundle name, status, duration). No arguments or results.

@@ -38,6 +38,7 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 		tool: t.original}
 	status := 0
 	defer func() { g.logSubCall(sub, t.def.Name, status) }()
+	defer bc.ping.deadline(g.bundleWriteTimeout) // the answer is ready: an assistant that does not read it cannot hold it
 
 	release, ok := g.guard.TryAdmit(bc.info, t.member.Module.ID)
 	if !ok {
@@ -70,15 +71,25 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 	if arguments != nil {
 		params["arguments"] = arguments
 	}
+	var res mcp.CallToolResult
 	a, err := g.moduleRPC(ctx, moduleRequest{
 		member: t.member, person: bc.person, client: string(bc.info.Assistant), era: t.era,
 		requestID: bc.e.requestID, method: "tools/call", params: params, tool: t.def, arguments: arguments,
+		into: &res, lease: bc.lease,
 	})
 	status = a.status
 	switch {
 	case err != nil && bc.ctx.Err() != nil:
 		sub.clientGone = true
 		return nil, bc.ctx.Err()
+	case errors.Is(err, errBundleBusy):
+		bc.lease.release() // the answer is dropped: its bytes go back at once
+		status = http.StatusServiceUnavailable
+		g.log.Warn("bundle: a module's answer is dropped: the bundle's answer budget is used up",
+			zap.String("request_id", bc.e.requestID), zap.String("module", string(t.member.Module.ID)),
+			zap.String("tool", t.original))
+		return toolError("The Family Hub is busy passing on other large answers; try " + name +
+			" again in a moment."), nil
 	case err != nil:
 		if status == 0 {
 			status = http.StatusBadGateway
@@ -91,28 +102,19 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 			zap.String("module", string(t.member.Module.ID)), zap.String("tool", t.original),
 			zap.Int("status", status), zap.Error(err))
 		if errors.Is(err, errAnswerTooLarge) {
+			bc.lease.release()
 			return toolError(name + " answered with more than the bundle passes on; use " + name +
 				"'s own connector for this."), nil
 		}
 		return unreachable(name), nil
 	case a.rpcErr != nil:
 		return nil, &jsonrpc.Error{Code: a.rpcErr.Code, Message: a.rpcErr.Message}
-	case a.status >= 300 || a.result == nil:
+	case a.status >= 300 || !a.hasResult:
 		return unreachable(name), nil
 	}
-	var kind struct {
-		ResultType string `json:"resultType"`
-	}
-	_ = json.Unmarshal(a.result, &kind)
-	if kind.ResultType == "input_required" {
+	if res.NeedsInput() {
 		return toolError(name + " needs more input for this step, which the Family Hub connector cannot pass on; " +
 			"use " + name + "'s own connector for it."), nil
-	}
-	var res mcp.CallToolResult
-	if err := json.Unmarshal(a.result, &res); err != nil {
-		g.log.Warn("bundle: a module's tool result cannot be read", zap.String("request_id", bc.e.requestID),
-			zap.String("module", string(t.member.Module.ID)), zap.String("tool", t.original), zap.Error(err))
-		return unreachable(name), nil
 	}
 	for k := range res.Meta {
 		if strings.HasPrefix(k, "io.modelcontextprotocol/") {
@@ -161,4 +163,5 @@ type bundleCall struct {
 	ctx    context.Context         // the request's
 	cut    context.CancelCauseFunc // ends the request: an access that ended cuts the whole answer
 	ping   *pingWriter
+	lease  *answerLease // what the request's answer holds of the budget, released once it is written
 }

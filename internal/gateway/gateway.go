@@ -110,11 +110,13 @@ type Gateway struct {
 	recheck  time.Duration
 
 	// the bundle (bundle.go)
-	defs          *defsCache
-	leftOutLogged sync.Map // what warnLeftOut logged
-	bundleTimeout time.Duration
-	pingInterval  time.Duration
-	version       string
+	defs               *defsCache
+	leftOutLogged      sync.Map // what warnLeftOut logged
+	budget             *answerBudget
+	bundleWriteTimeout time.Duration
+	bundleTimeout      time.Duration
+	pingInterval       time.Duration
+	version            string
 }
 
 var _ core.RouteRegistrar = (*Gateway)(nil)
@@ -157,10 +159,12 @@ func New(d Deps, o Options) *Gateway {
 		public:   newPublicLimits(),
 		recheck:  o.AccessRecheck,
 
-		defs:          newDefsCache(time.Now, defsMaxEntries),
-		bundleTimeout: cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
-		pingInterval:  cmp.Or(o.PingInterval, defaultPingInterval),
-		version:       cmp.Or(o.Version, "dev"),
+		defs:               newDefsCache(time.Now, defsMaxEntries),
+		budget:             newAnswerBudget(defaultAnswerBudget, defaultAccountAnswerBudget),
+		bundleWriteTimeout: defaultBundleWriteTimeout,
+		bundleTimeout:      cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
+		pingInterval:       cmp.Or(o.PingInterval, defaultPingInterval),
+		version:            cmp.Or(o.Version, "dev"),
 	}
 }
 
