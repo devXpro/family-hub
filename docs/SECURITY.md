@@ -563,7 +563,11 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
   person's to another. Each entry is bounded: only the tools the manifest declares, a `tools/list` of at most 512 KiB
   and 10 pages, instructions of at most 32 KiB (a module over them is left out of the bundle), so a module cannot grow
-  the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`).
+  the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`). They expire after 10
+  minutes, even for the same version, and are fetched again in the background while the old ones serve (and keep
+  serving while that fails), so a short list a module answered once does not last (`TestBundleDefinitionsExpire`).
+  A fetch has 5 s: a module that hangs costs a request at most that, once per 30 s, and the other modules' tools are
+  in that answer (`TestBundleHangingModuleCostsOneShortWait`).
 - **Injection across services.** In one connector a message, a file or a web page that one module returns sits next
   to the write tools of every other module. Mitigations: every tool's title and description name its module; the
   merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in

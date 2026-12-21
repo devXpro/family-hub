@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -524,4 +525,146 @@ func TestBundleDefinitionsAreBounded(t *testing.T) {
 				"bundle: a module is left out: its definitions are larger than the bundle takes").All())
 		})
 	}
+}
+
+// testClock is a clock a test moves.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// photosLists counts photos' tools/list requests and lets the test answer them: with the short list (one tool), the
+// full one, or a failure.
+type photosLists struct {
+	mu    sync.Mutex
+	asked int
+	mode  string // "short", "full", "fail", "hang"
+}
+
+func (p *photosLists) set(mode string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mode = mode
+}
+
+func (p *photosLists) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
+}
+
+func (b *bundleHarness) countPhotosLists(mode string) *photosLists {
+	p := &photosLists{mode: mode}
+	b.photosMu.Lock()
+	defer b.photosMu.Unlock()
+	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+		if method != "tools/list" {
+			return false
+		}
+		p.mu.Lock()
+		p.asked++
+		mode := p.mode
+		p.mu.Unlock()
+		switch mode {
+		case "short":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"photos_news",`+
+				`"inputSchema":{"type":"object"}}]}}`)
+		case "fail":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "hang":
+			time.Sleep(time.Second)
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			return false // the full list
+		}
+		return true
+	}
+	return p
+}
+
+// photosTools counts the photos tools of Bob's bundle now.
+func (b *bundleHarness) photosTools(t *testing.T) int {
+	t.Helper()
+	n := 0
+	for name := range b.bundleNames(t, "tok-all-bob") {
+		if strings.HasPrefix(name, "photos_") {
+			n++
+		}
+	}
+	return n
+}
+
+// TestBundleDefinitionsExpire: a module's definitions are kept ten minutes, even for the same version, so a module
+// that answered a short list once (while it started, or tailored to the person then) is asked again. An old entry is
+// served at once while the module is asked again in the background; while that fails, the old one stays, and the
+// module is asked again after the failure period only.
+func TestBundleDefinitionsExpire(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	clock := &testClock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
+	b.gw.defs.now = clock.now
+	lists := b.countPhotosLists("short")
+	require.Equal(t, 1, b.photosTools(t), "the short list")
+	clock.add(9 * time.Minute)
+	assert.Equal(t, 1, b.photosTools(t))
+	assert.Equal(t, 1, lists.count(), "kept for ten minutes")
+
+	lists.set("full") // two pages
+	clock.add(2 * time.Minute)
+	assert.Equal(t, 1, b.photosTools(t), "an old entry is served at once")
+	require.Eventually(t, func() bool { return lists.count() == 3 }, failsafe, 5*time.Millisecond,
+		"and photos is asked again in the background")
+	require.Eventually(t, func() bool { return b.photosTools(t) == 7 }, failsafe, 5*time.Millisecond,
+		"the full list from then on")
+
+	lists.set("fail")
+	clock.add(11 * time.Minute)
+	for range 3 {
+		assert.Equal(t, 7, b.photosTools(t), "while the refresh fails, the old definitions are served")
+	}
+	require.Eventually(t, func() bool { return lists.count() == 4 }, failsafe, 5*time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	assert.Equal(t, 7, b.photosTools(t))
+	assert.Equal(t, 4, lists.count(), "not asked again within the failure period")
+	require.Eventually(t, func() bool {
+		return len(b.logs.FilterMessage(
+			"bundle: a module's definitions could not be fetched again; the ones kept are served").All()) > 0
+	}, failsafe, 5*time.Millisecond)
+	clock.add(defsFailureTTL)
+	assert.Equal(t, 7, b.photosTools(t))
+	require.Eventually(t, func() bool { return lists.count() == 5 }, failsafe, 5*time.Millisecond, "then again")
+}
+
+// TestBundleHangingModuleCostsOneShortWait: a module that accepts the bundle's requests and never answers costs a
+// request at most the fetch timeout (5 s; shortened here), once per failure period: the other modules' tools are in
+// that answer, and the requests after it do not wait.
+func TestBundleHangingModuleCostsOneShortWait(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	b.gw.defs.timeout = 200 * time.Millisecond
+	lists := b.countPhotosLists("hang")
+	start := time.Now()
+	names := b.bundleNames(t, "tok-all-bob")
+	took := time.Since(start)
+	assert.Less(t, took, 900*time.Millisecond, "the fetch timeout, not the module's second")
+	assert.Contains(t, names, "notes_list", "the other modules are in the answer")
+	assert.NotContains(t, names, "photos_album_list")
+	for range 3 {
+		start = time.Now()
+		b.bundleNames(t, "tok-all-bob")
+		assert.Less(t, time.Since(start), 150*time.Millisecond, "no wait within the failure period")
+	}
+	assert.Equal(t, 1, lists.count())
+	assert.Equal(t, 5*time.Second, defsTimeout, "the production timeout")
 }

@@ -74,7 +74,7 @@ type Options struct {
 	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
 	Version string
 	// BundleCallTimeout bounds one call of the bundle to a module, from the request to the last byte of the answer;
-	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 15 s.
+	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 5 s.
 	BundleCallTimeout time.Duration
 }
 
@@ -149,7 +149,7 @@ func New(d Deps, o Options) *Gateway {
 	if err != nil {
 		panic(fmt.Sprintf("gateway: %v", err))
 	}
-	return &Gateway{
+	g := &Gateway{
 		deps:     d,
 		log:      d.Log,
 		mint:     newMinter(d),
@@ -166,6 +166,8 @@ func New(d Deps, o Options) *Gateway {
 		pingInterval:       cmp.Or(o.PingInterval, defaultPingInterval),
 		version:            cmp.Or(o.Version, "dev"),
 	}
+	g.defs.warn = g.warnRefresh
+	return g
 }
 
 func (d Deps) withDefaults() Deps {

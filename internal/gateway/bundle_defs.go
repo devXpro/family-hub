@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
 )
@@ -17,14 +19,21 @@ import (
 // for a module that does not answer it), kept in memory per module version and per person: a module may tailor its
 // tool list to who asks (MCP 2026-07-28 lets a server vary it by the authorization, and the bundle's requests carry
 // sub = the person), so one person's definitions never reach another person or another family. A key is filled once
-// at a time (concurrent requests wait for the one fetch), with the requesting person's identity. A module that fails
-// is left out of that request and not asked again for defsFailureTTL; a new version or commit of a module replaces
-// the person's entry of it, and the cache keeps at most defsMaxEntries, dropping the least recently used.
+// at a time (concurrent requests wait for the one fetch), with the requesting person's identity.
+//
+// Definitions are kept defsTTL, even for the same version: a module that answered a short list once (while it
+// started, or tailored to the person's state then) is asked again. Once they are older, a request still gets them at
+// once and the cache asks the module again in the background; while that refresh fails, the old definitions are
+// served, and the refresh is tried again after defsFailureTTL. A module the cache has nothing of costs a request at
+// most defsTimeout (a module that hangs), once: a failure is kept defsFailureTTL, and the module is left out of the
+// requests meanwhile. A new version or commit of a module replaces the person's entry of it, and the cache keeps at
+// most defsMaxEntries, dropping the least recently used.
 
 const (
+	defsTTL        = 10 * time.Minute
 	defsFailureTTL = 30 * time.Second
 	defsMaxEntries = 1024
-	defsTimeout    = 15 * time.Second
+	defsTimeout    = 5 * time.Second
 	// The most the bundle takes of one module's definitions, about ten times the largest of today's modules (a
 	// tools/list of some 40 KiB in one page, instructions of 2.6 KiB; docs/CONTRACT.md, "The bundle"): a module over
 	// them is left out of the bundle, so its definitions cannot grow the hub's memory, once per person.
@@ -50,8 +59,9 @@ func (k defsKey) holder() defsKey {
 type defsEntry struct {
 	key    defsKey
 	defs   moduleDefs
-	err    error     // a failure, kept until until
-	until  time.Time // the end of a failure; zero for definitions
+	err    error     // a failure, with nothing to serve, kept until until
+	until  time.Time // a failure's end; for definitions, when they go stale
+	retry  time.Time // definitions whose refresh failed are not refreshed again before
 	usedAt *list.Element
 }
 
@@ -64,8 +74,10 @@ type defsFetch struct {
 
 // defsCache is the cache of module definitions.
 type defsCache struct {
-	now func() time.Time
-	max int
+	now     func() time.Time
+	max     int
+	timeout time.Duration        // of a fetch: defsTimeout
+	warn    func(defsKey, error) // hears that a refresh in the background failed; nil: nobody
 
 	mu       sync.Mutex
 	entries  map[defsKey]*defsEntry
@@ -75,20 +87,32 @@ type defsCache struct {
 }
 
 func newDefsCache(now func() time.Time, maxEntries int) *defsCache {
-	return &defsCache{now: now, max: maxEntries, entries: map[defsKey]*defsEntry{}, holders: map[defsKey]defsKey{},
-		lru: list.New(), inFlight: map[defsKey]*defsFetch{}}
+	return &defsCache{now: now, max: maxEntries, timeout: defsTimeout, entries: map[defsKey]*defsEntry{},
+		holders: map[defsKey]defsKey{}, lru: list.New(), inFlight: map[defsKey]*defsFetch{}}
 }
 
-// get returns the definitions of k, fetching them with fetch when they are not kept. A failure is kept for
-// defsFailureTTL and returned meanwhile without fetching.
+// get returns the definitions of k, fetching them with fetch when none are kept: a failure is kept for
+// defsFailureTTL and returned meanwhile without fetching; definitions older than defsTTL are returned at once and
+// fetched again in the background.
 func (c *defsCache) get(ctx context.Context, k defsKey, fetch func(context.Context) (moduleDefs, error)) (moduleDefs,
 	error) {
 	c.mu.Lock()
+	now := c.now()
 	if e, ok := c.entries[k]; ok {
-		if e.err == nil || c.now().Before(e.until) {
+		switch {
+		case e.err == nil:
+			c.lru.MoveToFront(e.usedAt)
+			if !now.Before(e.until) && !now.Before(e.retry) && c.inFlight[k] == nil {
+				f := &defsFetch{done: make(chan struct{})}
+				c.inFlight[k] = f
+				go c.refresh(ctx, k, f, fetch)
+			}
+			c.mu.Unlock()
+			return e.defs, nil
+		case now.Before(e.until):
 			c.lru.MoveToFront(e.usedAt)
 			c.mu.Unlock()
-			return e.defs, e.err
+			return moduleDefs{}, e.err
 		}
 		c.dropLocked(k)
 	}
@@ -107,11 +131,7 @@ func (c *defsCache) get(ctx context.Context, k defsKey, fetch func(context.Conte
 			return moduleDefs{}, ctx.Err()
 		}
 	}
-	// The fetch is the key's, not the first caller's: a caller that goes away does not fail the others.
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defsTimeout)
-	f.defs, f.err = fetch(fctx)
-	cancel()
-
+	c.run(ctx, f, fetch)
 	c.mu.Lock()
 	delete(c.inFlight, k)
 	c.putLocked(k, f.defs, f.err)
@@ -120,11 +140,41 @@ func (c *defsCache) get(ctx context.Context, k defsKey, fetch func(context.Conte
 	return f.defs, f.err
 }
 
+// run fetches k into f. The fetch is the key's, not the first caller's: a caller that goes away does not fail the
+// others.
+func (c *defsCache) run(ctx context.Context, f *defsFetch, fetch func(context.Context) (moduleDefs, error)) {
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.timeout)
+	defer cancel()
+	f.defs, f.err = fetch(fctx)
+}
+
+// refresh fetches k again in the background: new definitions replace the old ones, unless the entry went meanwhile
+// (a new version replaced it, or it was dropped); on a failure the old ones stay and are not refreshed again for
+// defsFailureTTL.
+func (c *defsCache) refresh(ctx context.Context, k defsKey, f *defsFetch, fetch func(context.Context) (moduleDefs,
+	error)) {
+	c.run(ctx, f, fetch)
+	c.mu.Lock()
+	delete(c.inFlight, k)
+	if e, ok := c.entries[k]; ok && e.err == nil {
+		if f.err == nil {
+			c.putLocked(k, f.defs, nil)
+		} else {
+			e.retry = c.now().Add(defsFailureTTL)
+		}
+	}
+	c.mu.Unlock()
+	close(f.done)
+	if f.err != nil && c.warn != nil {
+		c.warn(k, f.err)
+	}
+}
+
 func (c *defsCache) putLocked(k defsKey, defs moduleDefs, err error) {
 	if old, ok := c.holders[k.holder()]; ok {
 		c.dropLocked(old)
 	}
-	e := &defsEntry{key: k, defs: defs, err: err}
+	e := &defsEntry{key: k, defs: defs, err: err, until: c.now().Add(defsTTL)}
 	if err != nil {
 		e.until = c.now().Add(defsFailureTTL)
 	}
@@ -263,4 +313,10 @@ func answerError(a moduleAnswer) error {
 		return errors.New("no result")
 	}
 	return nil
+}
+
+// warnRefresh logs a refresh of module definitions in the background that failed: the old definitions are served.
+func (g *Gateway) warnRefresh(k defsKey, err error) {
+	g.log.Warn("bundle: a module's definitions could not be fetched again; the ones kept are served",
+		zap.String("module", string(k.module)), zap.String("person", string(k.person)), zap.Error(withoutURL(err)))
 }
