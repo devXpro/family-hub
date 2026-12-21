@@ -88,9 +88,13 @@ func (s *Service) removeDue(ctx context.Context) {
 // (contract.ReleaseModule), and Drain returns once they are gone, or after their grace and the forced removal. Until
 // done is called no new worker of the module starts.
 func (s *Service) Drain(ctx context.Context, id core.ModuleID, action string) (done func()) {
+	// Under capMu: a create either recorded its worker before (it is listed below) or sees the drain.
+	s.capMu.Lock()
 	s.mu.Lock()
 	s.draining[id]++
 	s.mu.Unlock()
+	recs, err := s.recordsOf(ctx, id)
+	s.capMu.Unlock()
 	done = func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -98,7 +102,6 @@ func (s *Service) Drain(ctx context.Context, id core.ModuleID, action string) (d
 			delete(s.draining, id)
 		}
 	}
-	recs, err := s.recordsOf(ctx, id)
 	if err != nil {
 		s.log.Error("workers: list a module's workers before a job; the deployer removes them", zap.Error(err))
 		return done

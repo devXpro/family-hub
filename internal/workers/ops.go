@@ -72,6 +72,8 @@ func (s *Service) Create(ctx context.Context, m core.ModuleID, args contract.Wor
 
 	rec, token, busy, err := s.reserve(ctx, m, man, args)
 	switch {
+	case errors.Is(err, errDraining):
+		return unavailable("the module is being updated or stopped")
 	case err != nil:
 		s.log.Error("workers: record a worker", zap.String("module", string(m)), zap.Error(err))
 		return unavailable("the hub could not record the worker")
@@ -104,12 +106,19 @@ func (s *Service) mayUse(ctx context.Context, m core.ModuleID, a core.AccountID,
 	return s.d.Modules.May(ctx, person, m)
 }
 
+// errDraining refuses a new worker of a module whose drain began meanwhile.
+var errDraining = errors.New("workers: the module is being drained")
+
 // reserve counts the module's workers of the kind against its limit and, below it, records a new worker as starting.
-// busy is set at the limit.
+// busy is set at the limit. It holds capMu, as a drain does while it begins, so a worker is either recorded before a
+// drain lists the module's workers or refused.
 func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest,
 	args contract.WorkerCreate) (Record, string, *contract.WorkerBusy, error) {
 	s.capMu.Lock()
 	defer s.capMu.Unlock()
+	if s.isDraining(m) {
+		return Record{}, "", nil, errDraining
+	}
 	limits, err := s.limits(ctx, m, man)
 	if err != nil {
 		return Record{}, "", nil, err
