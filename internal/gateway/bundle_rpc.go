@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -334,7 +335,7 @@ func readModuleAnswer(contentType string, length int64, body io.Reader, limit in
 
 // paramHeaders are the Mcp-Param-<name> headers of a tools/call of tool (SEP-2243): one for every property its input
 // schema marks with x-mcp-header, at any depth, whose argument is a string, a boolean or a safe integer; a value that
-// is not visible ASCII, or starts or ends with a space or a tab, as =?base64?<value>?=.
+// is not visible ASCII, starts or ends with a space or a tab, or looks like that wrapper, as =?base64?<value>?=.
 func paramHeaders(tool *mcp.Tool, args map[string]json.RawMessage) map[string]string {
 	if tool == nil || len(args) == 0 {
 		return nil
@@ -416,5 +417,6 @@ func needsBase64(s string) bool {
 			return true
 		}
 	}
-	return false
+	// SEP-2243: a plain value that looks like the wrapper is wrapped too, or the module would decode it.
+	return strings.HasPrefix(s, "=?base64?") && strings.HasSuffix(s, "?=")
 }

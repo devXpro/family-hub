@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -780,5 +781,23 @@ func TestBundleJSONAnswerMustBeTheResponse(t *testing.T) {
 		text, isError := b.callAlbumsText(t, "tok-all-alice")
 		assert.True(t, isError, body)
 		assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text, body)
+	}
+}
+
+// TestBundleParamHeaderLooksEncoded: an Mcp-Param-* value that looks like the base64 wrapper is encoded too (SEP-2243,
+// as the Go SDK does), so a module that decodes the wrapper gets the value as it was, not a decoded string.
+func TestBundleParamHeaderLooksEncoded(t *testing.T) {
+	tool := &mcp.Tool{InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string",` +
+		`"x-mcp-header":"Q"}}}`)}
+	for value, want := range map[string]string{
+		"=?base64?aGk=?=": "=?base64?PT9iYXNlNjQ/YUdrPT89?=",
+		"=?base64?":       "=?base64?",
+		"plain":           "plain",
+		" padded":         "=?base64?IHBhZGRlZA==?=",
+	} {
+		raw, err := json.Marshal(value)
+		require.NoError(t, err)
+		got := paramHeaders(tool, map[string]json.RawMessage{"q": raw})
+		assert.Equal(t, want, got["Mcp-Param-Q"], value)
 	}
 }
