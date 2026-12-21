@@ -1,0 +1,336 @@
+// Package tunnels is the hub's side of the WireGuard tunnels the services' traffic can leave the server through
+// (docs/SECURITY.md, "Tunnels"): the superadmin's hub tunnel routes whole shared modules, a family's own tunnel (its
+// home router) routes that family's workers (phase 2). The hub is the policy brain: it parses and checks the profiles
+// with its own strict parser, keeps them sealed (tunnels, internal/store), resolves every precedence rule, and sends
+// the deployer one flat desired state (internal/deployclient) on every change, on start and whenever the deployer is
+// behind. It polls the deployer's status, and a route that goes blocked or direct because its tunnel is down is one
+// incident: a push to the family's owners (internal/notify) or a Telegram message to the superadmin (internal/alerts),
+// and a quiet one when it is over.
+//
+// "Tunnel" here is never the Cloudflare Tunnel that serves the hub (cmd/hub's `cloudflare connect`).
+//
+// Logs and alerts hold ids and times only; a profile's private and preshared keys are never logged or answered.
+package tunnels
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/netip"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/notify"
+)
+
+// Deployer is the deployer's tunnel API; internal/deployclient's Client is one.
+type Deployer interface {
+	PutTunnels(ctx context.Context, st deployclient.TunnelState) (int64, error)
+	Tunnels(ctx context.Context) (deployclient.TunnelsStatus, error)
+	CheckTunnel(ctx context.Context, id string) (deployclient.TunnelCheck, error)
+}
+
+// FamilyNotifier sends a hub-originated alert to people's devices; internal/notify's Service is one.
+type FamilyNotifier interface {
+	SendHubAlert(ctx context.Context, a notify.HubAlert) error
+}
+
+// AdminNotifier sends a text to the superadmin's Telegram chat (quiet: without a sound); internal/alerts' Watcher is
+// one. It answers alerts.ErrNotConfigured while Telegram is not set up.
+type AdminNotifier interface {
+	Send(ctx context.Context, text string, quiet bool) error
+}
+
+// ExtraRoutes adds routes to the desired state. Phase 2's workers (source {worker: id}) come through it; a route to a
+// tunnel the state does not hold is left out.
+type ExtraRoutes interface {
+	TunnelRoutes(ctx context.Context) ([]deployclient.TunnelRoute, error)
+}
+
+// ErrUnavailable is a hub whose deployer does not manage tunnels.
+var ErrUnavailable = errors.New("tunnels: the deployer does not manage tunnels")
+
+// Options tune the service. The zero value is the production setting.
+type Options struct {
+	PollEvery time.Duration // how often the deployer's status is read; 0 means 20 s
+	// FlapGuard: an incident that begins sooner than this after the tunnel's last alert sends nothing; 0 means 30 min.
+	FlapGuard time.Duration
+	// ResendAfter: a state the deployer took but has not applied yet is sent again after this; 0 means 2 minutes.
+	ResendAfter time.Duration
+	// Reserved are ranges no profile's address may be in: the module networks.
+	Reserved []netip.Prefix
+}
+
+func (o Options) withDefaults() Options {
+	o.PollEvery = cmp.Or(o.PollEvery, 20*time.Second)
+	o.FlapGuard = cmp.Or(o.FlapGuard, 30*time.Minute)
+	o.ResendAfter = cmp.Or(o.ResendAfter, 2*time.Minute)
+	return o
+}
+
+// Deps are what the service needs.
+type Deps struct {
+	Store    Store
+	Hub      core.Store // people (the family's owners) and the audit
+	Registry core.ModuleRegistry
+	Deployer Deployer       // nil: tunnels are not available on this hub
+	Notifier FamilyNotifier // nil: no pushes to the families
+	Admin    AdminNotifier  // nil: no Telegram messages
+	Extra    ExtraRoutes    // nil: none
+	Sessions core.Sessions
+	Site     core.Site
+	Log      *zap.Logger
+	Clock    core.Clock // nil: the system clock
+}
+
+// Service is the tunnels' policy, their API and their watch. It is safe for concurrent use; the hub runs one.
+type Service struct {
+	Deps
+	opts Options
+	log  *zap.Logger
+	now  func() time.Time
+
+	// writeMu orders the writes that read a tunnel first: the API's and the watch's.
+	writeMu sync.Mutex
+
+	syncMu      sync.Mutex
+	lastHash    string    // the state the deployer took last, and its generation
+	lastGen     int64     //
+	lastPutAt   time.Time //
+	pendingHash string    // a state that did not go through yet, and the generation it was given
+	pendingGen  int64     //
+	syncErr     string    // the last failure, so it is logged once
+
+	// pub is what the answers show of the sync, so that a read never waits for a send in flight.
+	pubMu sync.Mutex
+	pub   syncView
+
+	statusMu  sync.Mutex
+	status    deployclient.TunnelsStatus
+	statusAt  time.Time // zero: never read
+	statusErr string
+
+	checks *limiter
+
+	kick   chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// New returns a Service.
+func New(d Deps, o Options) *Service {
+	if d.Log == nil {
+		d.Log = zap.NewNop()
+	}
+	clock := d.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Service{Deps: d, opts: o.withDefaults(), log: d.Log,
+		now:    func() time.Time { return clock().UTC().Truncate(time.Millisecond) },
+		checks: newLimiter(checksPerMinute, time.Minute), kick: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
+}
+
+// OnStart sends the desired state and reads the status now, then every PollEvery and after every change, until
+// OnStop.
+func (s *Service) OnStart(context.Context) error {
+	if s.Deployer == nil {
+		s.log.Info("tunnels: this hub's deployer client does not manage tunnels; they are not available")
+		return nil
+	}
+	s.wg.Go(func() {
+		t := time.NewTicker(s.opts.PollEvery)
+		defer t.Stop()
+		for {
+			s.Round(s.ctx)
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-t.C:
+			case <-s.kick:
+			}
+		}
+	})
+	return nil
+}
+
+// OnStop stops the background work and waits for it.
+func (s *Service) OnStop(ctx context.Context) error {
+	s.cancel()
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// wake asks the loop for a round soon, without blocking.
+func (s *Service) wake() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Round is one turn of the loop: the deployer's status, the desired state sent when it changed or the deployer is
+// behind, and the incidents. It is not safe to run concurrently with itself.
+func (s *Service) Round(ctx context.Context) {
+	if s.Deployer == nil {
+		return
+	}
+	st, err := s.Deployer.Tunnels(ctx)
+	s.setStatus(st, err)
+	gen := int64(-1)
+	if err == nil {
+		gen = st.Generation
+	}
+	s.syncMu.Lock()
+	_ = s.syncLocked(ctx, gen)
+	s.syncMu.Unlock()
+	if err != nil {
+		return
+	}
+	if err := s.watch(ctx, st); err != nil && ctx.Err() == nil {
+		s.log.Warn("tunnels: the incident watch failed", zap.Error(err))
+	}
+}
+
+// Sync compiles the desired state and sends it to the deployer when it changed: the API calls it after every change,
+// and phase 2 before it starts a worker whose route it added (ExtraRoutes).
+func (s *Service) Sync(ctx context.Context) error {
+	if s.Deployer == nil {
+		return ErrUnavailable
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	return s.syncLocked(ctx, s.deployerGeneration())
+}
+
+// syncLocked is Sync with syncMu held; deployerGen is the generation the deployer reported, -1 when unknown.
+func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
+	st, err := s.desired(ctx)
+	if err != nil {
+		return s.noteSync(err)
+	}
+	hash, err := hashOf(st)
+	if err != nil {
+		return s.noteSync(err)
+	}
+	known := deployerGen >= 0
+	var gen int64
+	switch {
+	case known && deployerGen > max(s.lastGen, s.pendingGen):
+		// The deployer is ahead of this hub (its counter went back, e.g. a restored database): go above it.
+		gen, err = s.Store.NextGeneration(ctx, deployerGen)
+	case hash == s.lastHash && (!known || deployerGen >= s.lastGen || s.now().Sub(s.lastPutAt) < s.opts.ResendAfter):
+		return s.noteSync(nil)
+	case hash == s.lastHash:
+		gen = s.lastGen // the deployer took it but is behind: the same state again
+	case hash == s.pendingHash:
+		gen = s.pendingGen // a send that failed, again
+	default:
+		gen, err = s.Store.NextGeneration(ctx, max(s.lastGen, s.pendingGen))
+	}
+	if err != nil {
+		return s.noteSync(err)
+	}
+	st.Generation = gen
+	s.pendingHash, s.pendingGen = hash, gen
+	if _, err := s.Deployer.PutTunnels(ctx, st); err != nil {
+		return s.noteSync(err)
+	}
+	s.lastHash, s.lastGen, s.lastPutAt = hash, gen, s.now()
+	s.pendingHash, s.pendingGen = "", 0
+	s.log.Info("tunnels: the desired state went to the deployer", zap.Int64("generation", gen),
+		zap.Int("tunnels", len(st.Tunnels)), zap.Int("routes", len(st.Routes)))
+	s.wake()
+	return s.noteSync(nil)
+}
+
+// syncView is the state of the sync as the answers show it.
+type syncView struct {
+	sent    bool  // the deployer took a state of this run
+	gen     int64 // the generation it took last
+	pending bool  // a state waits to go (a change, or a send that failed)
+}
+
+// noteSync publishes the state of the sync, logs a failure once and its end once, and returns err.
+func (s *Service) noteSync(err error) error {
+	s.pubMu.Lock()
+	s.pub = syncView{sent: s.lastHash != "", gen: s.lastGen, pending: s.pendingHash != "" || err != nil}
+	s.pubMu.Unlock()
+	switch {
+	case err != nil && err.Error() != s.syncErr:
+		s.syncErr = err.Error()
+		lvl := s.log.Warn
+		if errors.Is(err, ErrUnreadable) {
+			lvl = s.log.Error
+		}
+		lvl("tunnels: the desired state cannot go to the deployer; tried again every round", zap.Error(err))
+	case err == nil && s.syncErr != "":
+		s.syncErr = ""
+		s.log.Info("tunnels: the desired state reaches the deployer again")
+	}
+	return err
+}
+
+// setStatus keeps the status the deployer answered, or notes that it did not (the last good one stays).
+func (s *Service) setStatus(st deployclient.TunnelsStatus, err error) {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	if err != nil {
+		if s.statusErr == "" {
+			s.log.Warn("tunnels: cannot read the deployer's tunnel status", zap.Error(err))
+		}
+		s.statusErr = err.Error()
+		return
+	}
+	if s.statusErr != "" {
+		s.log.Info("tunnels: the deployer's tunnel status reads again")
+	}
+	s.status, s.statusAt, s.statusErr = st, s.now(), ""
+}
+
+// statusView is the status as the API shows it.
+type statusView struct {
+	status deployclient.TunnelsStatus
+	at     time.Time // zero: never read
+	fresh  bool      // read in the last three rounds
+	failed bool      // the last read failed
+}
+
+func (s *Service) snapshot() statusView {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	fresh := !s.statusAt.IsZero() && s.now().Sub(s.statusAt) <= 3*s.opts.PollEvery
+	return statusView{status: s.status, at: s.statusAt, fresh: fresh, failed: s.statusErr != ""}
+}
+
+// deployerGeneration is the generation of a fresh status, else -1.
+func (s *Service) deployerGeneration() int64 {
+	if v := s.snapshot(); v.fresh && !v.failed {
+		return v.status.Generation
+	}
+	return -1
+}
+
+// applied reports whether the deployer has applied the latest state the hub made.
+func (s *Service) applied() bool {
+	v := s.snapshot()
+	s.pubMu.Lock()
+	p := s.pub
+	s.pubMu.Unlock()
+	return v.fresh && !v.failed && p.sent && !p.pending && v.status.Generation >= p.gen
+}

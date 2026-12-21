@@ -22,6 +22,7 @@ import (
 	"github.com/devXpro/family-hub/internal/people"
 	"github.com/devXpro/family-hub/internal/store"
 	"github.com/devXpro/family-hub/internal/tabs"
+	"github.com/devXpro/family-hub/internal/tunnels"
 	"github.com/devXpro/family-hub/internal/web"
 	"github.com/devXpro/family-hub/internal/wellknown"
 )
@@ -55,6 +56,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		wellknown.Module,
 		httpx.Module,
 		fx.Invoke(addCommands),
+		tunnels.Module,
 		fx.Options(extra...),
 	)
 }

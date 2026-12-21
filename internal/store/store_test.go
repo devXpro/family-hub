@@ -169,5 +169,6 @@ func TestCollections(t *testing.T) {
 		"notify_items": {"module_id_1", "item_id_1", "state_1", "next_at_1", "result_pending_1", "result_next_at_1",
 			"module_id_1", "state_1", "next_at_1", "module_id_1", "result_pending_1", "result_next_at_1",
 			"account_id_1", "person_id_1", "caps_until_1", "forget_at_1"},
+		"tunnels": {"account_id_1"},
 	}, names)
 }

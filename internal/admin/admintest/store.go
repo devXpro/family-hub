@@ -206,6 +206,16 @@ func (s *Store) PersonErases() core.PersonEraseStore { return erases{s} }
 // ModuleAlerts implements core.Store.
 func (s *Store) ModuleAlerts() core.ModuleAlertStore { return alerts{s} }
 
+// Tunnels implements core.Store. The store keeps no tunnels (internal/tunnels' tests have their own), so a module's
+// rows have nothing to leave.
+func (s *Store) Tunnels() core.TunnelStore { return tunnelRows{s} }
+
+type tunnelRows struct{ s *Store }
+
+func (r tunnelRows) DeleteModule(context.Context, core.ModuleID) error {
+	return r.s.failure("Tunnels.DeleteModule")
+}
+
 // Settings implements core.Store.
 func (s *Store) Settings() core.SettingsStore { return settings{s} }
 

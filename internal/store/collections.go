@@ -48,6 +48,8 @@ func collections() map[string][]mongo.IndexModel {
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},
+		// The tunnels' (tunnels.go), made on a database that lacks it: one document per tunnel.
+		colTunnels: {asc("account_id")},
 	}
 }
 

@@ -263,6 +263,9 @@ func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	if err := s.st.TabPins().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the tab pins of %s: %w", id, err)
 	}
+	if err := s.st.Tunnels().DeleteModule(ctx, id); err != nil { // its rows in the tunnels go too
+		return fmt.Errorf("modules: delete the tunnel rows of %s: %w", id, err)
+	}
 	accounts, err := s.st.Accounts().List(ctx)
 	if err != nil {
 		return fmt.Errorf("modules: list accounts: %w", err)
