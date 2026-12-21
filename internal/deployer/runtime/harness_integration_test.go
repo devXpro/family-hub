@@ -175,7 +175,8 @@ func runAsRoot(arch string) int {
 		return 1
 	}
 	args := []string{"-n", "--", "env", "-i", "PATH=" + os.Getenv("PATH"), probeEnv + "=" + probe, tunnelEnv + "=" + tun}
-	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP"} {
+	// GITHUB_ACTIONS: CI skips the tunnels' test (tunnels_integration_test.go).
+	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP", "GITHUB_ACTIONS"} {
 		if v, ok := os.LookupEnv(k); ok {
 			args = append(args, k+"="+v)
 		}

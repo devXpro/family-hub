@@ -325,6 +325,13 @@ func TestIntegrationTunnels(t *testing.T) {
 		t.Skip("five minutes of real tunnels, most of it waiting for WireGuard's timers: run it on a Mac or a Linux " +
 			"box (docs/TESTING.md)")
 	}
+	// The daemon's kernel must have WireGuard: a link made in a namespace of a container's own says so, and the
+	// host is left as it is.
+	if out, err := dockerCLI("run", "--rm", "--label", testLabel+"=wg-check", "--cap-add", "NET_ADMIN", "--entrypoint",
+		"ip", toolImage, "link", "add", "fht42wg", "type", "wireguard"); err != nil {
+		t.Skipf("the Docker daemon's kernel has no WireGuard (%v: %s): the tunnels cannot be tested here", err,
+			strings.TrimSpace(out))
+	}
 	e := newEnv(t)
 	ctx := t.Context()
 	tunImg, _ := tunnelImages(t)
