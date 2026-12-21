@@ -34,8 +34,7 @@ var _ BundleChoices = (*bundle.Selection)(nil)
 // errStepUp is the answer of a write that needs a fresh passkey assertion, as the gatekeeper's RequireStepUp gives it.
 var errStepUp = newError(http.StatusForbidden, httpsec.CodeStepUp, "confirm with your passkey first")
 
-// bundleJSON is the "bundle" of GET /api/account and the answer of PUT /api/account/bundle: the viewer's Services
-// card for the bundle, the one extra connector that carries the services they ticked.
+// bundleJSON is the answer of GET and PUT /api/account/bundle: the viewer's Services card for the bundle, the one extra connector that carries the services they ticked.
 type bundleJSON struct {
 	Name   string `json:"name"`
 	MCPURL string `json:"mcp_url"`
@@ -77,18 +76,22 @@ func (h *Handler) bundleOf(card bundle.Card, mods []core.Module) bundleJSON {
 	return out
 }
 
-// accountBundle is GET /api/account's "bundle". A failed read leaves the card empty rather than failing the whole
-// page, as for "leaving"; the next read tries again.
-func (h *Handler) accountBundle(ctx context.Context, v core.Viewer, mods []core.Module) bundleJSON {
-	var card bundle.Card
-	if h.Bundle != nil {
-		var err error
-		if card, err = h.Bundle.Card(ctx, v); err != nil {
-			h.log.Warn("admin: cannot read the bundle card", zap.Error(err))
-			card = bundle.Card{}
-		}
+// getBundle is GET /api/account/bundle: the viewer's Services card for the bundle. It is its own route, not part of
+// GET /api/account: it asks the modules whether they are set up for the viewer (answers are kept for 30 s), and the
+// payload every screen loads must never wait for a module.
+func (h *Handler) getBundle(c *gin.Context) {
+	ctx := c.Request.Context()
+	card, err := h.Bundle.Card(ctx, viewer(c))
+	if err != nil {
+		h.fail(c, err)
+		return
 	}
-	return h.bundleOf(card, mods)
+	mods, err := h.Modules.List(ctx)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, h.bundleOf(card, mods))
 }
 
 type bundleBody struct {

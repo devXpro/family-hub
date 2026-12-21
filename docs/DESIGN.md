@@ -660,11 +660,13 @@ only their own ticks; the routes take no person or account id. Both are `/api/ac
 browser's cookie or the app's `Authorization: Session`), the CSRF checks and the per-person and per-account write limits
 apply as to every other account write.
 
-- `GET /api/account` always carries `bundle` (older clients ignore it; a client facing an older hub finds it missing and
-  draws no card):
+- `GET /api/account/bundle` is the card. It is a route of its own and not part of `GET /api/account`: the card asks
+  the modules whether they are set up for the person, and the payload every screen loads must never wait for a module
+  (`GET /api/account` carries no `bundle` and makes no module call). A client facing a hub without the route gets a 404
+  and draws no card. The answer:
 
   ```json
-  "bundle": {
+  {
     "name": "Family Hub",
     "mcp_url": "https://hub.example.com/mcp/all",
     "saved": true,
@@ -679,13 +681,17 @@ apply as to every other account write.
   shown: the card's own rules (at least two services, nothing ticked) are the UI's. Each row is `selected`, `new` and
   `needs_setup` as defined above, with the module's `name`; `icon` is the content hash of its icon, the one
   `GET /api/account/icons` gives, and is left out for a module without a valid icon (the picture is
-  `/api/account/icons/{id}?v=<icon>`, which a person who sees the row may fetch). The card asks every candidate's
-  status in parallel with a 5 s bound each (`Deps.CardProbeTimeout`; the caller's own 10 s status timeout stays for
-  everything that stores): a module that does not answer in time counts as not set up for that read, so a hung module
-  costs the page 5 s at worst and never fails it. A store failure leaves `modules` empty and is logged, as for
-  `leaving`; the page still loads.
+  `/api/account/icons/{id}?v=<icon>`, which a person who sees the row may fetch). A store failure is a 500 `internal`
+  (the client tries again); the answer is never cached (`no-store`).
+- **Status answers are kept** (`internal/bundle`, in memory): per (account, person, module), 30 s for what a module
+  answered, at most 5 s for a probe that failed or ran out (kept as "not set up", so a module that is down is not hammered
+  and a failure is never read as set up), at most 4096 entries. The card and the default of a person's first bundle call
+  read it; `Selection.Update` never does (what a save stores rests on fresh answers) and drops what is kept for the
+  person afterwards. Each probe of the card is bounded by 5 s (`Deps.CardProbeTimeout`; the caller's own 10 s status
+  timeout stays for everything that stores): a module that does not answer in time counts as not set up for that read.
+  So a person who sets a service up sees it on the card within 30 s, or at once after their own save.
 - `PUT /api/account/bundle` with `{"modules": ["notes", "photos"]}` replaces the person's ticks (`Selection.Update`) and
-  answers 200 with the new `bundle`, the same object. `modules` is required: `[]` unticks everything, a missing or
+  answers 200 with the new card, the same object as the GET. `modules` is required: `[]` unticks everything, a missing or
   `null` list is 400 `invalid`, as is a malformed id, more than 100 ids, or an id that is not on the person's card:
   unknown, stopped, off or hidden for the family, not one the person may use (the owner left them out), or not set up
   and never ticked. The answer then is the hub's usual `{"error": "invalid", "message": ...}`, and nothing is saved. A

@@ -115,10 +115,11 @@ Packages worth knowing:
   but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
   of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
   `Selection.Update` has its own tests there too (what a save adds and removes, the refusal of an add, the card's probe
-  timeout for a module that hangs).
+  timeout for a module that hangs), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
+  per person, shared with the default, bypassed and dropped by a save, bounded in size: `cache_test.go`).
 - The bundle's account API (`internal/admin/bundle_test.go`), over the harness of the account API with the real
-  `Selection`: `GET /api/account`'s `bundle` before a save, after a save (new, needs_setup, a service not set up), empty
-  and with icons; `PUT /api/account/bundle` that removes with no step-up, that adds without one (403 `step_up_required`,
+  `Selection`: `GET /api/account/bundle` before a save, after a save (new, needs_setup, a service not set up), empty
+  and with icons, that `GET /api/account` carries no `bundle` and calls no module, and that the card keeps status answers; `PUT /api/account/bundle` that removes with no step-up, that adds without one (403 `step_up_required`,
   nothing saved or audited, a stale step-up too) and with one, refused ids and bodies, a member who may not use a service,
   per-person ticks, the `bundle.update` audit entry, the guards, and the connections list and revoke of a grant of `all`
   (and that a view of the modules does not break on one).

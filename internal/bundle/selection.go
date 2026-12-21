@@ -88,13 +88,14 @@ type Selection struct {
 	store  Store
 	caller StatusCaller
 	probe  time.Duration
+	cache  *statusCache
 	now    core.Clock
 	log    *zap.Logger
 }
 
 // New returns a Selection over d.
 func New(d Deps) *Selection {
-	s := &Selection{reg: d.Registry, store: d.Store, caller: d.Caller, probe: d.CardProbeTimeout, now: d.Now, log: d.Log}
+	s := &Selection{reg: d.Registry, store: d.Store, caller: d.Caller, probe: d.CardProbeTimeout, cache: newStatusCache(maxStatusEntries), now: d.Now, log: d.Log}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -172,14 +173,23 @@ func (s *Selection) candidates(ctx context.Context, p core.Person) ([]core.Modul
 // GET /api/account/modules/{id}/status, whose Configured is what the Services page shows as set up. A module whose
 // call fails counts as not set up. A call that ends because ctx did is the caller's error, never "not set up".
 //
-// With timeout above zero each call is bounded by it; one that runs out counts as not set up.
-func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.Module,
-	timeout time.Duration) (map[core.ModuleID]bool, error) {
+// With cached, a module that answered in the last 30 s is not asked again, and one whose probe failed in the last 5 s
+// counts as not set up without a call. Either way every answer is kept for the next read. With timeout above zero each
+// call is bounded by it; one that runs out counts as not set up.
+func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.Module, timeout time.Duration,
+	cached bool) (map[core.ModuleID]bool, error) {
 	v := viewerOf(p)
 	ok := make([]bool, len(cands))
 	var wg sync.WaitGroup
 	for i, m := range cands {
 		wg.Go(func() {
+			key := statusKey{account: p.AccountID, person: p.ID, module: m.ID}
+			if cached {
+				if configured, hit := s.cache.get(key, s.now()); hit {
+					ok[i] = configured
+					return
+				}
+			}
 			callCtx := ctx
 			if timeout > 0 {
 				var cancel context.CancelFunc
@@ -191,10 +201,12 @@ func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.
 				if ctx.Err() == nil {
 					s.log.Warn("bundle: a module's status failed; it counts as not set up", zap.String("module", string(m.ID)),
 						zap.Error(err))
+					s.cache.put(key, false, false, s.now())
 				}
 				return
 			}
 			ok[i] = st.Configured
+			s.cache.put(key, st.Configured, true, s.now())
 		})
 	}
 	wg.Wait()
@@ -212,8 +224,9 @@ func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.
 
 // read loads the person's choice and their candidates, and with withSetup the set-up flags of the candidates.
 //
-// A positive probe bounds each status call (Deps.CardProbeTimeout).
-func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool, probe time.Duration) (state, error) {
+// A positive probe bounds each status call (Deps.CardProbeTimeout); cached lets the status cache answer.
+func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool, probe time.Duration,
+	cached bool) (state, error) {
 	choice, saved, err := s.store.Bundles().Get(ctx, p.AccountID, p.ID)
 	if err != nil {
 		return state{}, fmt.Errorf("bundle: read the choice of %s: %w", p.ID, err)
@@ -224,7 +237,7 @@ func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool, pro
 	}
 	st := state{choice: choice, saved: saved, cands: cands}
 	if withSetup {
-		if st.setUp, err = s.configured(ctx, p, cands, probe); err != nil {
+		if st.setUp, err = s.configured(ctx, p, cands, probe, cached); err != nil {
 			return state{}, err
 		}
 	}
@@ -276,14 +289,14 @@ func (st state) inBundle() []core.ModuleID {
 // stored right away with Seen equal to it, so what shows up later is new to them and comes unticked. Two calls racing
 // for the first time agree: the first stored choice wins.
 func (s *Selection) Effective(ctx context.Context, p core.Person) ([]core.ModuleID, error) {
-	st, err := s.read(ctx, p, false, 0)
+	st, err := s.read(ctx, p, false, 0, false)
 	if err != nil {
 		return nil, err
 	}
 	if st.saved {
 		return st.inBundle(), nil
 	}
-	if st.setUp, err = s.configured(ctx, p, st.cands, 0); err != nil {
+	if st.setUp, err = s.configured(ctx, p, st.cands, 0, true); err != nil {
 		return nil, err
 	}
 	def := st.defaults()
@@ -311,7 +324,7 @@ func (s *Selection) Effective(ctx context.Context, p core.Person) ([]core.Module
 // Card returns what v's Services card shows: whether they ever saved, and each service shown to them, sorted by id.
 // It never writes. It asks the candidates whether they are set up.
 func (s *Selection) Card(ctx context.Context, v core.Viewer) (Card, error) {
-	st, err := s.read(ctx, v.Person, true, s.probe)
+	st, err := s.read(ctx, v.Person, true, s.probe, true)
 	if err != nil {
 		return Card{}, err
 	}
@@ -362,11 +375,14 @@ func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID
 // services are in the bundle now is read once, for both the refusal and the save. What the card showed is kept as
 // Seen, so nothing it showed is new next time.
 //
+// Update never reads the status cache (what it stores must rest on fresh answers), and after a save it drops what the
+// cache kept for the person.
+//
 // Ticks of modules that are not candidates now (stopped for an update, switched off, the person left out) are not on
 // the card and so not in ids; Update keeps them as they were, so they come back with the module.
 func (s *Selection) Update(ctx context.Context, v core.Viewer, ids []core.ModuleID, mayAdd bool) (Change, error) {
 	p := v.Person
-	st, err := s.read(ctx, p, true, 0)
+	st, err := s.read(ctx, p, true, 0, false)
 	if err != nil {
 		return Change{}, err
 	}
@@ -415,6 +431,7 @@ func (s *Selection) Update(ctx context.Context, v core.Viewer, ids []core.Module
 	if err := s.store.Bundles().Put(ctx, p.AccountID, p.ID, choice); err != nil {
 		return Change{}, fmt.Errorf("bundle: save the choice of %s: %w", p.ID, err)
 	}
+	s.cache.forget(p.AccountID, p.ID) // the person changed their ticks: what they read next is asked afresh
 	st.choice, st.saved = choice, true
 	ch.Card = st.card()
 	return ch, nil

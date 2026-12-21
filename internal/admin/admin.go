@@ -38,8 +38,8 @@ type Deps struct {
 	Clock    core.Clock // nil: the system clock
 	// AccessWatcher, when set, hears who lost a module after a change of its access has committed; nil: nobody.
 	AccessWatcher core.AccessWatcher
-	// Bundle holds the ticks of the Services card of the bundle (*bundle.Selection); nil: GET /api/account's bundle
-	// has no services and PUT /api/account/bundle is not served.
+	// Bundle holds the ticks of the Services card of the bundle (*bundle.Selection); nil: /api/account/bundle is not
+	// served.
 	Bundle BundleChoices
 }
 
@@ -121,6 +121,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	acc.PUT("/modules/:id/setup", h.setupWriter(owner), step, h.putSetup)
 	acc.GET("/modules/:id/status", h.moduleStatus)
 	if h.Bundle != nil {
+		acc.GET("/bundle", h.getBundle)
 		// No step-up middleware: only a change that adds a service needs one, which putBundle decides.
 		acc.PUT("/bundle", h.putBundle)
 	}

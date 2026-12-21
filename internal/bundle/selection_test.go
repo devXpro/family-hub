@@ -88,7 +88,9 @@ func (e *env) module(id core.ModuleID, setUp bool) {
 	e.setUp(id, setUp)
 }
 
+// setUp changes what the module says and moves the clock past the status cache, so the next read asks it.
 func (e *env) setUp(id core.ModuleID, on bool) {
+	e.now = e.now.Add(time.Minute)
 	e.caller.SetStatus(id, "acc_a", contract.Status{Configured: on, Healthy: true})
 }
 
@@ -654,4 +656,93 @@ func TestCardProbeTimeout(t *testing.T) {
 		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
 	_, err = slow.Card(ctx, e.viewer(e.alice))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// TestStatusCache: the card does not ask a module again for 30 s, whatever it says now; then it does.
+func TestStatusCache(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", false)
+	e.card(e.alice)
+	assert.Equal(t, 2, e.statusCalls(), "every candidate once")
+
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: true}) // changes behind the cache
+	e.now = e.now.Add(29 * time.Second)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, 2, e.statusCalls(), "kept for 30 s")
+
+	e.now = e.now.Add(2 * time.Second)
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, 4, e.statusCalls(), "asked again after the TTL")
+
+	e.card(e.bob)
+	assert.Equal(t, 6, e.statusCalls(), "the cache is per person")
+}
+
+// TestStatusCacheFailures: a failed probe counts as not set up for 5 s at most, is never kept as set up, and a later
+// good answer replaces it.
+func TestStatusCacheFailures(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.caller.SetErr("Status", "photos", errors.New("module down"))
+	e.now = e.now.Add(time.Minute)
+
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)), "a failed probe is not set up")
+	calls := e.statusCalls()
+	e.caller.SetErr("Status", "photos", nil)
+	e.now = e.now.Add(4 * time.Second)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)), "the failure is kept for a moment")
+	assert.Equal(t, calls, e.statusCalls(), "so the module is not asked again")
+
+	e.now = e.now.Add(2 * time.Second)
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)), "5 s later it is asked, and answers")
+	assert.Equal(t, calls+1, e.statusCalls(), "only photos is asked: notes is still kept")
+}
+
+// TestStatusCacheIsNotKeptForACancelledCall: a call that ends because the caller's context did is nobody's answer.
+func TestStatusCacheIsNotKeptForACancelledCall(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := e.sel.Card(ctx, e.viewer(e.alice))
+	require.Error(t, err)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)))
+}
+
+// TestStatusCacheSharedWithTheDefault: the first bundle call of a person who never saved reads what the card just
+// asked, and asks no module again.
+func TestStatusCacheSharedWithTheDefault(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", false)
+	e.card(e.alice)
+	asked := e.statusCalls()
+	assert.Equal(t, ids("notes"), e.effective(e.alice))
+	assert.Equal(t, asked, e.statusCalls())
+}
+
+// TestUpdateAsksAfreshAndDropsTheCache: a save validates against fresh answers, and what it reads next is asked again.
+func TestUpdateAsksAfreshAndDropsTheCache(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.card(e.alice)
+	// Behind the cache: photos broke, notes is fine.
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: false})
+	asked := e.statusCalls()
+
+	_, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes", "photos"), true)
+	require.ErrorIs(t, err, bundle.ErrNotShown, "photos is not set up, whatever the cache kept")
+	assert.Equal(t, asked+2, e.statusCalls(), "the save asked every candidate")
+
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: true})
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes"), true)
+	require.NoError(t, err)
+	asked = e.statusCalls()
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, asked+2, e.statusCalls(), "after a save the card asks again")
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, asked+2, e.statusCalls(), "and then keeps it")
 }

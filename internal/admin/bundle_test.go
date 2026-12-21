@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"image/color"
 	"net/http"
 	"net/http/httptest"
@@ -65,11 +66,10 @@ func (b *bundleEnv) setUp(id string, on bool) {
 
 func (b *bundleEnv) get(token string) bundleResp {
 	b.t.Helper()
-	w := b.do(http.MethodGet, "/api/account", nil, token)
+	w := b.do(http.MethodGet, "/api/account/bundle", nil, token)
 	require.Equal(b.t, http.StatusOK, w.Code, w.Body.String())
-	return decodeJSON[struct {
-		Bundle bundleResp `json:"bundle"`
-	}](b.t, w).Bundle
+	assert.Equal(b.t, "no-store", w.Header().Get("Cache-Control"))
+	return decodeJSON[bundleResp](b.t, w)
 }
 
 func (b *bundleEnv) put(token string, ids ...string) *httptest.ResponseRecorder {
@@ -139,9 +139,22 @@ func TestBundleGetDefault(t *testing.T) {
 func TestBundleGetEmptyIsAnArray(t *testing.T) {
 	e := newEnv(t)
 	_, owner := e.account("Smiths", "Alice", false)
-	w := e.do(http.MethodGet, "/api/account", nil, e.session(owner, false))
+	w := e.do(http.MethodGet, "/api/account/bundle", nil, e.session(owner, false))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), `"bundle":{"name":"Family Hub","mcp_url":"https://hub.test/mcp/all","saved":false,"modules":[]}`)
+	assert.JSONEq(t, `{"name":"Family Hub","mcp_url":"https://hub.test/mcp/all","saved":false,"modules":[]}`, w.Body.String())
+}
+
+// TestBundleIsNotInTheAccountPayload: GET /api/account, which every screen loads, carries no bundle and asks no module
+// anything: a module that hangs cannot slow it.
+func TestBundleIsNotInTheAccountPayload(t *testing.T) {
+	b := newBundleEnv(t)
+	before := len(b.caller.Calls())
+	w := b.do(http.MethodGet, "/api/account", nil, b.session(b.alice, false))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.NotContains(t, body, "bundle")
+	assert.Len(t, b.caller.Calls(), before, "no module was called")
 }
 
 // TestBundleGetAfterSave: the saved ticks, a service that came later (new, unticked), a ticked one whose setup broke
@@ -450,7 +463,35 @@ func TestBundleGrantSurvivesModuleViews(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = b.do(http.MethodGet, "/api/account", nil, b.session(b.alice, false))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, []string{"calendar", "notes", "photos"}, bundleIDs(decodeJSON[struct {
-		Bundle bundleResp `json:"bundle"`
-	}](t, w).Bundle.Modules))
+	assert.Equal(t, []string{"calendar", "notes", "photos"}, bundleIDs(b.get(b.session(b.alice, false)).Modules))
+}
+
+// statusCalls counts the status calls the hub made to modules so far.
+func (b *bundleEnv) statusCalls() int {
+	n := 0
+	for _, c := range b.caller.Calls() {
+		if c.Method == "Status" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestBundleGetKeepsStatusAnswers: reading the card twice asks each module once; the person's own save asks again
+// and drops what was kept.
+func TestBundleGetKeepsStatusAnswers(t *testing.T) {
+	b := newBundleEnv(t)
+	tok := b.session(b.alice, true)
+	b.get(tok)
+	assert.Equal(t, 3, b.statusCalls())
+	b.get(tok)
+	assert.Equal(t, 3, b.statusCalls(), "kept")
+
+	require.Equal(t, http.StatusOK, b.put(tok, "notes").Code)
+	assert.Equal(t, 6, b.statusCalls(), "the save asks afresh")
+	b.setUp("photos", false) // behind the cache dropped by the save: the next read asks again
+	b.get(tok)
+	assert.Equal(t, 9, b.statusCalls())
+	b.get(tok)
+	assert.Equal(t, 9, b.statusCalls())
 }
