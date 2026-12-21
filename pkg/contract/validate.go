@@ -65,6 +65,8 @@ func Validate(m Manifest) []Problem {
 		ps.add("id", "id", "must match %s", reID)
 	} else if strings.HasSuffix(m.ID, "-db") {
 		ps.add("id", "id", "must not end in -db: that suffix is reserved for the database network of a module")
+	} else if m.ID == BundleID {
+		ps.add("id", "id", "must not be %q: that id is the hub's bundle, the one connector for every module", BundleID)
 	}
 	if n := utf8.RuneCountInString(m.Name); strings.TrimSpace(m.Name) == "" || n > 40 {
 		ps.add("name", "name", "must have 1-40 characters")
@@ -75,6 +77,7 @@ func Validate(m Manifest) []Problem {
 	validateHTTP(&ps, m.HTTP)
 	validateAPI(&ps, m)
 	validateTools(&ps, m.Tools)
+	validateBundle(&ps, m)
 	for _, name := range slices.Sorted(maps.Keys(m.Processes)) {
 		p, field := m.Processes[name], "processes."+name
 		if !reProcess.MatchString(name) {
@@ -182,6 +185,24 @@ func validateTools(ps *problems, tools []Tool) {
 		seen[t.Name] = true
 		if t.Access != AccessRead && t.Access != AccessWrite {
 			ps.add("tool.access", field+".access", "must be %q or %q", AccessRead, AccessWrite)
+		}
+	}
+}
+
+// validateBundle checks Namespace, and that every tool's name in the hub's bundle (BundleName) fits MCP's limit.
+func validateBundle(ps *problems, m Manifest) {
+	if m.Namespace != "" && !reNamespace.MatchString(m.Namespace) {
+		ps.add("namespace", "namespace", "must match %s", reNamespace)
+		return
+	}
+	for i, t := range m.Tools {
+		if !reTool.MatchString(t.Name) {
+			continue // tool.name says so
+		}
+		if n := m.BundleName(t.Name); len(n) > MaxToolNameBytes {
+			ps.add("tool.bundle_name", fmt.Sprintf("tools[%d].name", i),
+				"is %q in the hub's bundle, %d characters; at most %d fit (shorten the name or set namespace)",
+				n, len(n), MaxToolNameBytes)
 		}
 	}
 }

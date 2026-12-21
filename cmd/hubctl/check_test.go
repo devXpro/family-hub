@@ -168,6 +168,7 @@ func TestCheckPasses(t *testing.T) {
 	assert.True(t, ok, out)
 	assert.Contains(t, out, "PASS database mongo started")
 	assert.Contains(t, out, "20 passed, 0 failed")
+	assert.Contains(t, out, `NOTE in the hub's bundle (service word "demo"): ping -> demo_ping`+"\n")
 
 	assert.Equal(t, "hubctl-placeholder", f.filesSeen["API_KEY"])
 	assert.Len(t, f.filesSeen[contract.SecretKEK], 44, "32 bytes in base64")
@@ -180,6 +181,16 @@ func TestCheckPasses(t *testing.T) {
 			assert.Len(t, c, 5, "the database and the module")
 		}
 	}
+}
+
+func TestCheckPrintsTheBundleNames(t *testing.T) {
+	manifest := strings.Replace(testManifest, "  - {name: ping, title: Ping, access: read}\n",
+		"  - {name: ping, title: Ping, access: read}\n  - {name: shop_list, title: List, access: read}\n", 1)
+	manifest += "namespace: shop\n"
+	// the fake module lists only ping, so conformance fails later: the static checks print the names first
+	_, out, err := check(t, &fakeDocker{t: t, inspect: goodInspect}, moduleDir(t, manifest, testDockerfile))
+	require.NoError(t, err)
+	assert.Contains(t, out, `NOTE in the hub's bundle (service word "shop"): ping -> shop_ping, shop_list`+"\n")
 }
 
 func TestCheckFails(t *testing.T) {

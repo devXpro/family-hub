@@ -131,14 +131,15 @@ setup_errors:
 | Field | Rule |
 |---|---|
 | `contract` | `1`. |
-| `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. |
+| `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. It must not be `all`: that is the hub's [bundle](#the-bundle). |
 | `name` | 1–40 characters. |
 | `description` | Up to 200 characters. |
+| `namespace` | Optional, `^[a-z][a-z0-9]{1,20}$`: the service word of the [bundle](#the-bundle). Default: the `id` with `-` as `_`. It changes nothing at `/mcp/<id>`. |
 | `version` | Free text, shown to the superadmin. A [release](#releases) needs `MAJOR.MINOR.PATCH`, equal to its tag without the `v`. |
 | `http.port` | 1024–65535. The image must `EXPOSE` it. |
 | `http.health`, `http.mcp` | Absolute paths without query, fragment, `.`/`..` or empty segments; not `/hub` or under `/hub/`; not equal. |
 | `http.api` | Optional ([app API](#app-api-httpapi)). The same path rules, plus: not `/`, no trailing slash; not `http.mcp`, above or below it; not `http.health` or above it. A module with `http.api` must not have the id `account`, `admin`, `auth`, `me`, `notify` or `oauth`: the hub's own `/api/<name>` routes come first. |
-| `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
+| `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique, and its name in the [bundle](#the-bundle) is at most 64 characters too; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
 | `processes` | Names `^[a-z][a-z0-9-]{0,20}$`; `command` is a non-empty argv. |
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
@@ -1696,9 +1697,10 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 
 | Code | Field |
 |---|---|
-| `contract`, `id`, `name`, `description` | the field |
+| `contract`, `id`, `name`, `description`, `namespace` | the field |
 | `http.port`, `http.health`, `http.mcp`, `http.api` | the field (`id` for a module with `http.api` and a hub `/api` name as its id) |
 | `tools`, `tool.name`, `tool.duplicate`, `tool.access` | `tools`, `tools[i].name`, `tools[i].access` |
+| `tool.bundle_name` | `tools[i].name` (its [bundle](#the-bundle) name is longer than 64 characters) |
 | `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
