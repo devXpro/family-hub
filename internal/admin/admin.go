@@ -20,6 +20,7 @@ import (
 	gkpeople "github.com/devXpro/mcp-gatekeeper/people"
 
 	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/bundle"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/modules"
@@ -37,6 +38,9 @@ type Deps struct {
 	Clock    core.Clock // nil: the system clock
 	// AccessWatcher, when set, hears who lost a module after a change of its access has committed; nil: nobody.
 	AccessWatcher core.AccessWatcher
+	// Bundle holds the ticks of the Services card of the bundle (*bundle.Selection); nil: GET /api/account's bundle
+	// has no services and PUT /api/account/bundle is not served.
+	Bundle BundleChoices
 }
 
 // Handler serves the module routes of /api/account/* and /api/admin/*.
@@ -82,6 +86,7 @@ type Params struct {
 	Clock    core.Clock `optional:"true"`
 	// AccessWatcher is optional: without one, a change of access tells nobody after it commits.
 	AccessWatcher core.AccessWatcher `optional:"true"`
+	Bundle        *bundle.Selection
 }
 
 // Module provides *Handler and its routes (core.RouteRegistrar in the group "routes"). It needs core.Site,
@@ -91,7 +96,7 @@ var Module = fx.Module("admin",
 	fx.Provide(
 		func(p Params) *Handler {
 			return New(Deps{Site: p.Site, Sessions: p.Sessions, Store: p.Store, Modules: p.Modules, Caller: p.Caller,
-				Alerts: p.Alerts, Log: p.Log.Named("admin"), Clock: p.Clock, AccessWatcher: p.AccessWatcher})
+				Alerts: p.Alerts, Log: p.Log.Named("admin"), Clock: p.Clock, AccessWatcher: p.AccessWatcher, Bundle: p.Bundle})
 		},
 		fx.Annotate(func(h *Handler) core.RouteRegistrar { return h }, fx.ResultTags(`group:"routes"`)),
 	),
@@ -101,7 +106,7 @@ var Module = fx.Module("admin",
 // of §5.2 to writes; then the role check, then step-up where §5.9 or §5.11 asks for it, so a member is told
 // "forbidden" rather than asked for a passkey. A family's module switches, access lists and setup writes need
 // step-up too: a setup write can point a module's stored secret at a new address, and a change of access revokes
-// connections, so a session alone does not do. A setup write is the owner's, except for a person-scoped module, where
+// connections, so a session alone does not do. The bundle's ticks need it only when they add a service. A setup write is the owner's, except for a person-scoped module, where
 // each person writes their own (setupWriter).
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	viewer := []gin.HandlerFunc{httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer)}
@@ -115,6 +120,10 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	acc.GET("/modules/:id/setup", h.getSetup)
 	acc.PUT("/modules/:id/setup", h.setupWriter(owner), step, h.putSetup)
 	acc.GET("/modules/:id/status", h.moduleStatus)
+	if h.Bundle != nil {
+		// No step-up middleware: only a change that adds a service needs one, which putBundle decides.
+		acc.PUT("/bundle", h.putBundle)
+	}
 	acc.GET("/icons", h.icons)
 	acc.GET("/icons/:id", h.icon)
 

@@ -576,7 +576,8 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 	if err != nil {
 		return nil, fmt.Errorf("admin: list the people: %w", err)
 	}
-	return map[string]any{"modules": out, "leaving": leaving, "people_colors": peopleColors(people)}, nil
+	return map[string]any{"modules": out, "leaving": leaving, "people_colors": peopleColors(people),
+		"bundle": h.accountBundle(ctx, v, mods)}, nil
 }
 
 // peopleColors is GET /api/account's "people_colors": person id -> the contract.PeoplePalette index the hub gives
