@@ -625,6 +625,33 @@ The service's card (inside its collapsible card, for everyone who sees the servi
 "Services" with "Back". The switch is optimistic and goes back with a toast when the hub refuses. `/tab/:id` of a module the person
 does not pin moves (replace) to `/module/:id`, so an old link keeps working.
 
+#### Bundle choices
+
+The bundle is one connector that carries the tools of several services. Which services go into it is the person's
+choice, kept on the hub per (account, person) in `bundle_choices` (`core.BundleStore`, `internal/bundle`): `modules`, the ticked ids, and `seen`, the ids the card showed when the person
+last saved, both sorted, with `updated_at`. A person who never chose has no document.
+
+- **Candidates** are the modules that are running and that `ModuleRegistry.May` allows the person: visible to their
+  account, switched on, and not one the owner left them out of.
+- **Set up** is what the module's status answers for the person (`configured`, the call of
+  `GET /api/account/modules/{id}/status`, with the status timeout of the hub's module caller). A module whose call
+  fails counts as not set up.
+- **Shown** on the card are the candidates that are set up, and the candidates the person ticked even when their setup
+  broke later; those are flagged `needs_setup`, stay on the card to be unticked, and stay in the bundle.
+- **Selected:** after a save, the ticks. Before the person ever saved, every shown service (the default: everything
+  ticked). **New:** the person saved before, the service is shown, and it is not in `seen`; it comes unticked.
+- **The bundle now** (`Selection.Effective`): for a person who saved, the ticks that are candidates, with no call to any
+  module, as it is read on every MCP request. For a person who never saved, the default is worked out once (the
+  candidates that are set up) and stored at once, with `modules` and `seen` both equal to it; of two calls racing for the
+  first time the first stored choice wins, and a save is never overwritten by a default.
+- **Save** (`Selection.Save`) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
+  changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
+  before); the API asks for a step-up when there are any. Ticks of services that are not candidates now (stopped for an
+  update, switched off, the person left out) are not on the card; a save keeps them, so they come back with the service.
+
+Deleting the account or the person deletes their choice, in the same transaction; deleting a service with its data pulls
+it from every choice (`BundleStore.DeleteModule`), like its tab pins.
+
 ### 8.10 Notifications and calls — `/account/notifications`
 
 On "Family", between "Sign-in" and "Language and appearance", the gatekeeper's `AccountSection` slot shows one row, "Notifications and calls", only when `GET /api/me/notify` says `push: true` or the person has devices (docs/PUSH.md): a hub without a push
