@@ -83,8 +83,9 @@ type WorkerNet struct {
 
 // WorkerEgress is the tunnel code's part in a worker's life. Prepare runs once the worker's address is allocated and
 // the firewall's rules for it are in place, and before its container is created: the route of its /32 holds from its
-// first packet, and an error keeps the worker from starting. Release runs once its container is gone. Neither may call
-// back into the Runtime; WorkerLookup gives the address of a worker that runs.
+// first packet, and an error keeps the worker from starting. Release runs once its container is gone. Neither may take
+// the Runtime's locks (CreateWorker holds the module's); WorkerLookup gives the address of a worker that runs. The
+// runtime's own tunnels are one (tunnelEgress).
 type WorkerEgress interface {
 	Prepare(ctx context.Context, w WorkerNet) error
 	Release(ctx context.Context, id string) error
@@ -94,25 +95,11 @@ type WorkerEgress interface {
 // tunnel state changes while the worker runs.
 var _ WorkerLookup = (*Host)(nil)
 
-// directOnly is the WorkerEgress of a deployer without tunnels: a worker goes direct, as its module does, and a route
-// through a tunnel is refused, since nothing here would keep the worker's traffic in it.
-type directOnly struct{}
-
-func (directOnly) Prepare(_ context.Context, w WorkerNet) error {
-	if w.Route != nil && w.Route.Tunnel != "" {
-		return fmt.Errorf("%w: worker %s is to go through the tunnel %s, and this deployer runs no tunnels",
-			core.ErrConflict, w.ID, w.Route.Tunnel)
-	}
-	return nil
-}
-
-func (directOnly) Release(context.Context, string) error { return nil }
-
-// SetWorkerEgress makes e the tunnel code's part in the workers' lives; nil is direct only. Call it before the first
-// worker starts.
+// SetWorkerEgress makes e the tunnel code's part in the workers' lives; nil is the runtime's own tunnels
+// (tunnels_workers.go), which New sets. Call it before the first worker starts.
 func (r *Runtime) SetWorkerEgress(e WorkerEgress) {
 	if e == nil {
-		e = directOnly{}
+		e = tunnelEgress{t: r.tun}
 	}
 	r.egress = e
 }

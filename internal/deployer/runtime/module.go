@@ -8,10 +8,10 @@ import (
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 )
 
-// Module provides the runtime as jobs.Runtime and as *Runtime (its workers, for the API), and the Host as
+// Module provides the runtime as jobs.Runtime and as *Runtime (its workers and tunnels, for the API), and the Host as
 // WorkerLookup, over the deployer's one Docker client (build.Module provides it). It needs Config and a *zap.Logger;
-// a WorkerEgress is optional (the tunnel code): without one, workers go direct. The supervisor stops after the jobs
-// runner has stopped the modules.
+// a WorkerEgress is optional: without one, the workers' routes are the runtime's own tunnels'. The supervisor stops
+// after the jobs runner has stopped the modules.
 var Module = fx.Module("runtime",
 	fx.Provide(func(c *client.Client) Docker { return c }),
 	fx.Provide(func(cfg Config, d Docker, log *zap.Logger) (*Host, error) {

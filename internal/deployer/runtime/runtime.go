@@ -71,9 +71,10 @@ func New(h *Host, log *zap.Logger) *Runtime {
 		h: h, log: log, sandbox: sandbox.New(h, log.Named("sandbox")),
 		locks: map[string]chan struct{}{}, want: map[string]jobs.Spec{},
 		sup: supervisor{backoff: map[string]*restarts{}, crashes: map[string]*crashes{}}, now: time.Now,
-		egress: directOnly{},
 	}
 	r.tun = newTunnels(r)
+	r.egress = tunnelEgress{t: r.tun} // the workers' routes (tunnels_workers.go)
+	r.SetWorkerLookup(h)              // the tunnels find a worker's /32 by its id
 	return r
 }
 
