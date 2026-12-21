@@ -511,6 +511,16 @@ peer at the hub's listener, and no module credential exists that a container cou
   at about 1 MiB. An unknown op is 400 `unknown_op`; a request whose id is not of the contract's form is dropped (it
   cannot get a result). Logs hold the module, the op (when it has the form of one), the request id and the status:
   never args or results.
+- **A module that floods costs bounded work** (SR1 H3). Every request of an answer takes a token of the module's
+  bucket (20 a second), repeats, malformed ids and refusals included; after an answer past the bucket the hub polls
+  that module again only once the bucket has refilled (about a second), so it meets a flood at the module's pace, not
+  at line speed. A refused request is answered but not remembered; a repeated id gets its stored result at most once
+  per 15 s and only within the bucket; at most 32 result posts of a module run at once (past that a result waits for
+  its request to come again); a module's state remembers at most 12,000 ids (its rate over 10 minutes); its log lines
+  per request are rate limited (20 at once, then 2 a second, the rest counted in the next line).
+  `TestFloodIsBounded`: a module answering every poll at once with 16 fresh ids, with slow failing result posts, got
+  6 polls, 256 result posts (32 at most at once) and 24 log lines in 3 s, and the hub 46 goroutines more; the same 16
+  answered ids again and again got 16 posts in all (before: about 950,000 and 1,600,000 posts a second).
 - A request id is remembered for 10 minutes, so an op runs once per id; a result is posted again 3 times, then
   dropped (the module's own 60 s timeout ends the call). The handler gets the id (`modreq.RequestID`): an op with an
   effect that lasts is idempotent by it, since the hub's own memory of ids ends with its process.
@@ -536,10 +546,12 @@ person (another device) replaces the first (4002); nobody else's viewer gets in.
 **Input reaches only the module**, unchanged, over the connection the hub opened for that viewer: scope `live`, `acc`
 and `sub` the session's person. The module checks the identity and that it made the session for that person. The
 viewer's input is text only, at most 8 KiB a message and 60 a second; the module's messages at most 512 KiB (frames)
-and 8 KiB (text), 20 frames and 2 MiB a second. Past a rate a message is dropped; a peer that floods (more than twice a
-rate's allowance refused within 5 s), or sends a message past its size, is closed with 4008. 120 s without a frame and
-without input close the viewer (the session lives on). A relay costs two goroutines and at most one message in memory
-per direction; a module has at most 64 sessions with one viewer each.
+and 8 KiB (text), 20 frames, 50 text messages (averaged over 5 s, so a flood of tiny texts is bounded too) and 2 MiB a
+second. Past a rate a message is dropped; a peer that floods (more than twice a rate's allowance refused within 5 s),
+or sends a message past its size, is closed with 4008. 120 s without a frame and without input close the viewer (the
+session lives on). A relay costs three goroutines (two pumps and a supervisor, plus a short one for each ping every
+25 s) and at most one message in memory per direction; a module has at most 64 sessions with one viewer each.
+`live.create` takes a lock of its module only, so one module's creates never wait for another's.
 
 **What a compromised module can do through it:**
 

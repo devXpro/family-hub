@@ -51,6 +51,9 @@ const (
 	// RequestResultRetries is how many times the hub posts a result again after a failed post, with backoff, before
 	// it drops it (the module's own timeout then fails the call).
 	RequestResultRetries = 3
+	// RequestResendSeconds is how long a module waits for a result before it hands the request out again (a poll
+	// answer the hub never read), and how often, at most, the hub posts a remembered result again for a repeated id.
+	RequestResendSeconds = 15
 )
 
 // RequestIDPattern is the form of a request id: "r-" and 16 lowercase hex digits, made by the module (random), unique

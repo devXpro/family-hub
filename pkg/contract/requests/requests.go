@@ -28,8 +28,8 @@ import (
 var ErrUnavailable = errors.New("requests: the hub gave no result in time")
 
 // DefaultResendAfter is how long a request handed out to the hub may go without a result before the next poll hands
-// it out again.
-const DefaultResendAfter = 15 * time.Second
+// it out again (contract.RequestResendSeconds).
+const DefaultResendAfter = contract.RequestResendSeconds * time.Second
 
 // maxResultBody caps the body of a result post.
 const maxResultBody = 1 << 20

@@ -112,7 +112,9 @@ Packages worth knowing:
   through its op with the polled module as its module and its result is posted, an unknown op, args that are no
   object or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after),
   the rate and the requests in flight (429, no poll while full), the result's retries, the polls following the
-  registry with backoff, and no args in a log.
+  registry with backoff, and no args in a log; `flood_test.go` (`TestFloodIsBounded`, `TestFloodOfRepeatsIsBounded`,
+  3 s each, skipped with `-short`): a module that answers every poll at once with 16 fresh ids, or the same answered
+  ones, costs bounded polls, posts, posts at once, remembered ids, goroutines and log lines.
 - `pkg/contract/requests`: a module's queue behind the real verifier (refusals, `Do`, a refusal as a result, hand-outs
   again after `ResendAfter`, the timeout, batches of 16).
 - `internal/live`: the live relay behind the hub's real HTTP engine (`httpx.NewEngine`, every middleware) with a fake
@@ -121,8 +123,9 @@ Packages worth knowing:
   for another person is 400), the relay both ways unchanged, the
   refusals before the upgrade (no sign-in, another origin, a cross-site page, a plain GET, the connect limit), every
   close code after it, the replacement, `live.delete`, the module's own closes, the expiry and the idle close, access
-  ending mid-stream (switch, sign-out, the owner's change, the erase), the message caps, the rate caps (frames, bytes,
-  input) and floods, the pings, the shutdown and a session that outlives its service. `internal/live/livetest`: the
+  ending mid-stream (switch, sign-out, the owner's change, the erase), the message caps, the rate caps (frames, texts,
+  bytes, input) and floods (of frames, of tiny texts, of input), creates of two modules that never wait for each
+  other, the pings, the shutdown and a session that outlives its service. `internal/live/livetest`: the
   test client against a stand-in of the route. `internal/httpx`'s `TestServerUpgrades`: a WebSocket through the real
   server and every middleware, the 101 in the request log, an event stream next to it still flushing.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a

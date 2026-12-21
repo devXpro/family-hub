@@ -1244,8 +1244,12 @@ hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"resul
 - **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
   then fail the call yourself as `unavailable`.
 - **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that
-  has 32 running) and 20 are taken a second (`contract.RequestsPerSecond`); past either, a request is answered
-  429 `rate_limited`.
+  has 32 running) and 20 are taken a second (`contract.RequestsPerSecond`). Every request of an answer counts against
+  the 20, a repeat, a malformed one and a refused one too; past either limit a new request is answered
+  429 `rate_limited`, and the hub polls the module again only once its bucket has refilled (about a second), so keep
+  your queue and hand the rest out then. A result the hub has posted goes out again, for the same id handed out
+  again, at most once per 15 s (`contract.RequestResendSeconds`); at most 32 of your results are being posted at
+  once (past that a result waits until you hand its request out again).
 
 Errors of the channel itself (`error`), besides each op's own:
 
@@ -1357,9 +1361,11 @@ Take an input as the person's own and nothing more: check it, and never let it n
 | Limit | Value | Past it |
 |---|---|---|
 | a binary message, module → viewer | 512 KiB with its type byte (`LiveMaxBinary`) | both closed with 4008 |
-| a text message, either way | 8 KiB (`LiveMaxText`) | both closed with 4008 |
-| a binary message, viewer → module | none is allowed | the viewer closed with 4008 |
+| a text message, module → viewer | 8 KiB (`LiveMaxText`) | both closed with 4008 |
+| a text message, viewer → module | 8 KiB (`LiveMaxText`) | the viewer closed with 4008; your WebSocket closed with 1000 |
+| a binary message, viewer → module | none is allowed | the viewer closed with 4008; your WebSocket closed with 1000 |
 | frames, module → viewer | 20 a second, burst 20 (`LiveMaxFPS`) | the frame is dropped |
+| text messages, module → viewer | 50 a second averaged over 5 s (`LiveMaxTextPerSecond`) | the message is dropped |
 | bytes, module → viewer | 2 MiB a second averaged over 5 s (`LiveMaxBytesPerSecond`) | the message is dropped |
 | input, viewer → module | 60 messages a second, burst 60 (`LiveMaxInputPerSecond`) | the message is dropped |
 | a flood | more than twice a rate's allowance refused within 5 s | closed with 4008 |

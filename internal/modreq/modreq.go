@@ -9,12 +9,18 @@
 //     nothing while the first one still runs, so an op runs once per id (within the hub's process). The memory ends
 //     with the process: a handler gets the id (RequestID), and an op with an effect that lasts is idempotent by it.
 //   - Per module at most contract.RequestsMaxInFlight requests run at once and contract.RequestsPerSecond are taken a
-//     second; past either a request is answered 429 rate_limited. Args longer than contract.RequestMaxArgs, or that
+//     second. Every request of an answer takes from that bucket, a repeat, a malformed one and a refusal too; past it
+//     a request is answered 429 rate_limited, and the module is polled again only once its bucket has refilled, so a
+//     module that floods costs the hub a bounded amount of work. Args longer than contract.RequestMaxArgs, or that
 //     are no JSON object, are 400 invalid; an op nobody registered is 400 unknown_op. A handler that panics is 500
 //     internal.
 //   - A result is posted again contract.RequestResultRetries times with backoff, then dropped: the module's own
-//     timeout then fails the call.
-//   - Logs hold the module, the op, the request id and the status, never args or results.
+//     timeout then fails the call. At most maxPosting posts of a module run at once (past it a result waits for the
+//     module to hand its request out again), and a stored result goes out again at most once per
+//     Options.RepostEvery.
+//   - A module's state remembers at most maxRemembered ids.
+//   - Logs hold the module, the op, the request id and the status, never args or results; a module's lines per
+//     request are rate limited, the rest counted.
 package modreq
 
 import (
@@ -90,6 +96,7 @@ type Options struct {
 	MinGap         time.Duration    // between two empty answers of a module that does not wait; 0 means 1 s
 	HandlerTimeout time.Duration    // a request's time to run; 0 means 50 s, inside the module's own 60 s
 	ResultBackoff  time.Duration    // the first wait before a result is posted again, doubled; 0 means 1 s
+	RepostEvery    time.Duration    // a stored result goes out again at most this often; 0 means contract.RequestResendSeconds
 	SweepEvery     time.Duration    // how often old request ids are forgotten; 0 means 1 min
 	Now            func() time.Time // nil: the system clock
 }
@@ -102,6 +109,7 @@ func (o Options) withDefaults() Options {
 	o.MinGap = cmp.Or(o.MinGap, time.Second)
 	o.HandlerTimeout = cmp.Or(o.HandlerTimeout, 50*time.Second)
 	o.ResultBackoff = cmp.Or(o.ResultBackoff, time.Second)
+	o.RepostEvery = cmp.Or(o.RepostEvery, contract.RequestResendSeconds*time.Second)
 	o.SweepEvery = cmp.Or(o.SweepEvery, time.Minute)
 	if o.Now == nil {
 		o.Now = time.Now
@@ -131,13 +139,28 @@ type Service struct {
 	wg     sync.WaitGroup
 }
 
+// The bounds of the hub's work for one module, besides the contract's own (a module that floods: SR1 H3).
+const (
+	// maxRemembered caps the ids a module's state remembers: what its rate lets in over the time an id is remembered.
+	maxRemembered = contract.RequestsPerSecond * contract.RequestRememberSeconds
+	// maxPosting caps a module's result posts in flight.
+	maxPosting = contract.RequestsMaxInFlight
+	// logBurst and logEvery bound a module's log lines per request: logBurst at once, then one every logEvery; the
+	// lines past that are counted, and the count is logged with the next line let through.
+	logBurst = 20
+	logEvery = 500 * time.Millisecond
+)
+
 // moduleState is what the service keeps of one module: its poll, its rate, its requests in flight and the ids it
 // remembers. It outlives the module's poll, so a module started again keeps its ids and its rate.
 type moduleState struct {
 	stop     context.CancelFunc // ends the poll; nil while there is none
 	limiter  *rate.Limiter
 	inFlight int
+	posting  int // result posts in flight
 	seen     map[string]*entry
+	lines    *rate.Limiter // the module's log lines per request
+	muted    int           // lines not logged since the last one that was
 }
 
 // entry is a remembered request id: the result once it ran.
@@ -145,6 +168,7 @@ type entry struct {
 	at     time.Time
 	done   bool
 	result contract.RequestResult
+	posted time.Time // when its result last went out; zero: not yet
 }
 
 // New returns a Service with ops. Two ops of one name, or a name that is not of the "word.word" form, are an error.
@@ -223,10 +247,40 @@ func (s *Service) state(m core.ModuleID) *moduleState {
 	st := s.mods[m]
 	if st == nil {
 		st = &moduleState{limiter: rate.NewLimiter(contract.RequestsPerSecond, contract.RequestsPerSecond),
-			seen: map[string]*entry{}}
+			seen: map[string]*entry{}, lines: rate.NewLimiter(rate.Every(logEvery), logBurst)}
 		s.mods[m] = st
 	}
 	return st
+}
+
+// line reports whether a log line of module m about one request may be written at now, and how many were not since
+// the last one that was; s.mu is held.
+func (st *moduleState) line(now time.Time) (bool, int) {
+	if !st.lines.AllowN(now, 1) {
+		st.muted++
+		return false, 0
+	}
+	muted := st.muted
+	st.muted = 0
+	return true, muted
+}
+
+// logged writes a log line of module m about one request through the module's rate (moduleState.line).
+func (s *Service) logged(m core.ModuleID, write func(muted int)) {
+	s.mu.Lock()
+	ok, muted := s.state(m).line(s.opts.Now())
+	s.mu.Unlock()
+	if ok {
+		write(muted)
+	}
+}
+
+// mutedField names the lines of the module that were not logged before this one, when there were any.
+func mutedField(muted int) []zap.Field {
+	if muted == 0 {
+		return nil
+	}
+	return []zap.Field{zap.Int("lines_not_logged", muted)}
 }
 
 // sync runs one poll per running module whose manifest declares requests, and stops the others.
@@ -278,7 +332,7 @@ func (s *Service) sweep(context.Context) {
 				delete(st.seen, rid)
 			}
 		}
-		if st.stop == nil && st.inFlight == 0 && len(st.seen) == 0 {
+		if st.stop == nil && st.inFlight == 0 && st.posting == 0 && len(st.seen) == 0 {
 			delete(s.mods, id)
 		}
 	}
@@ -333,10 +387,29 @@ func (s *Service) poll(ctx context.Context, m core.ModuleID) {
 			continue
 		}
 		ref, ok := s.ref(ctx, m, log)
+		over := false
 		for _, r := range reqs {
-			s.take(m, ref, ok, r)
+			if s.take(m, ref, ok, r) {
+				over = true
+			}
+		}
+		if over {
+			// Past the bucket: the module keeps its queue, and is asked again once the bucket has refilled.
+			delay = max(s.opts.MinGap, s.refill(m))
 		}
 	}
+}
+
+// refill is how long until module m's bucket is full again.
+func (s *Service) refill(m core.ModuleID) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lim := s.state(m).limiter
+	missing := float64(lim.Burst()) - lim.TokensAt(s.opts.Now())
+	if missing <= 0 {
+		return 0
+	}
+	return time.Duration(missing / float64(lim.Limit()) * float64(time.Second))
 }
 
 // ref is module m as its requests see it; ok is false when the registry cannot say.
@@ -356,42 +429,55 @@ func (s *Service) busy(m core.ModuleID) bool {
 	return s.state(m).inFlight >= contract.RequestsMaxInFlight
 }
 
-// take takes one request of module m: a remembered id gets its stored result again (or nothing while it runs), a
-// request past the module's rate or room is answered rate_limited, and any other runs in a goroutine of its own.
-// known is false when the module's manifest could not be read: the request is answered unavailable.
-func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request) {
-	if !contract.RequestIDPattern.MatchString(r.ID) {
-		s.log.Warn("modreq: dropped a request whose id is not of the contract's form: it cannot get a result",
-			zap.String("module", string(m)), zap.Int("id_bytes", len(r.ID)))
-		return
-	}
+// take takes one request of module m and reports whether it was past the module's bucket or room (the poll then slows
+// down). Every request takes a token of the bucket first, whatever it is. A malformed id is dropped. A remembered id
+// gets its stored result again, at most once per Options.RepostEvery and only within the bucket, or nothing while it
+// runs. A new request past the bucket, the room in flight or the memory of ids is answered rate_limited and not
+// remembered (it ran nothing); any other is remembered and runs in a goroutine of its own. known is false when the
+// module's manifest could not be read: the request is answered unavailable.
+func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request) (over bool) {
 	now := s.opts.Now()
 	s.mu.Lock()
 	st := s.state(m)
-	if e := st.seen[r.ID]; e != nil {
-		done, res := e.done, e.result
+	allowed := st.limiter.AllowN(now, 1)
+	if !contract.RequestIDPattern.MatchString(r.ID) {
 		s.mu.Unlock()
-		if done {
+		s.logged(m, func(muted int) {
+			s.log.Warn("modreq: dropped a request whose id is not of the contract's form: it cannot get a result",
+				append([]zap.Field{zap.String("module", string(m)), zap.Int("id_bytes", len(r.ID))},
+					mutedField(muted)...)...)
+		})
+		return !allowed
+	}
+	if e := st.seen[r.ID]; e != nil {
+		repost := e.done && allowed && !now.Before(e.posted.Add(s.opts.RepostEvery))
+		if repost {
+			e.posted = now
+		}
+		res := e.result
+		s.mu.Unlock()
+		if repost {
 			s.log.Debug("modreq: a request came again; it gets its result again", zap.String("module", string(m)),
 				zap.String("request", r.ID))
 			s.post(m, r.ID, res)
 		}
-		return
+		return !allowed
 	}
 	var refused *contract.RequestResult
 	switch {
 	case !known:
 		refused = &contract.RequestResult{Status: 503, Error: contract.RequestUnavailable}
-	case st.inFlight >= contract.RequestsMaxInFlight || !st.limiter.AllowN(now, 1):
+	case !allowed || st.inFlight >= contract.RequestsMaxInFlight || len(st.seen) >= maxRemembered:
 		refused = &contract.RequestResult{Status: 429, Error: contract.RequestRateLimited}
+		over = true
 	default:
 		st.inFlight++
+		st.seen[r.ID] = &entry{at: now}
 	}
-	st.seen[r.ID] = &entry{at: now}
 	s.mu.Unlock()
 	if refused != nil {
 		s.finish(m, r, *refused)
-		return
+		return over
 	}
 	s.wg.Go(func() {
 		defer func() {
@@ -401,6 +487,7 @@ func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request)
 		}()
 		s.finish(m, r, s.run(ref, r))
 	})
+	return false
 }
 
 // run runs request r of module ref through its op.
@@ -450,26 +537,50 @@ func isObject(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &v) == nil && v != nil
 }
 
-// finish remembers the result of request r of module m, logs it and posts it.
+// finish remembers the result of request r of module m (when the id is remembered), logs it and posts it.
 func (s *Service) finish(m core.ModuleID, r contract.Request, res contract.RequestResult) {
 	s.mu.Lock()
 	if e := s.state(m).seen[r.ID]; e != nil {
-		e.done, e.result = true, res
+		e.done, e.result, e.posted = true, res, s.opts.Now()
 	}
 	s.mu.Unlock()
 	op := r.Op
 	if !opName.MatchString(op) {
 		op = "(not an op name)"
 	}
-	s.log.Info("modreq: a module request", zap.String("module", string(m)), zap.String("op", op),
-		zap.String("request", r.ID), zap.Int("status", res.Status), zap.String("error", res.Error))
+	s.logged(m, func(muted int) {
+		s.log.Info("modreq: a module request", append([]zap.Field{zap.String("module", string(m)),
+			zap.String("op", op), zap.String("request", r.ID), zap.Int("status", res.Status),
+			zap.String("error", res.Error)}, mutedField(muted)...)...)
+	})
 	s.post(m, r.ID, res)
 }
 
 // post posts result res of request id to module m in the background: again after a failure, with a backoff that
-// doubles from ResultBackoff, contract.RequestResultRetries times; then it is dropped.
+// doubles from ResultBackoff, contract.RequestResultRetries times; then it is dropped. While maxPosting posts of the
+// module are in flight it posts nothing: a remembered result goes out when the module hands its request out again.
 func (s *Service) post(m core.ModuleID, id string, res contract.RequestResult) {
+	s.mu.Lock()
+	st := s.state(m)
+	full := st.posting >= maxPosting
+	if !full {
+		st.posting++
+	}
+	s.mu.Unlock()
+	if full {
+		s.logged(m, func(muted int) {
+			s.log.Warn("modreq: the module's result posts are full; a result waits for its request again",
+				append([]zap.Field{zap.String("module", string(m)), zap.String("request", id)},
+					mutedField(muted)...)...)
+		})
+		return
+	}
 	s.wg.Go(func() {
+		defer func() {
+			s.mu.Lock()
+			s.state(m).posting--
+			s.mu.Unlock()
+		}()
 		wait := s.opts.ResultBackoff
 		var err error
 		for attempt := 0; attempt <= contract.RequestResultRetries; attempt++ {
@@ -483,8 +594,10 @@ func (s *Service) post(m core.ModuleID, id string, res contract.RequestResult) {
 				return
 			}
 		}
-		s.log.Warn("modreq: the module took no result; it is dropped", zap.String("module", string(m)),
-			zap.String("request", id), zap.Error(err))
+		s.logged(m, func(muted int) {
+			s.log.Warn("modreq: the module took no result; it is dropped", append([]zap.Field{
+				zap.String("module", string(m)), zap.String("request", id), zap.Error(err)}, mutedField(muted)...)...)
+		})
 	})
 }
 

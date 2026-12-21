@@ -79,8 +79,8 @@ type relay struct {
 	frames, dropped, input atomic.Int64
 
 	// The meters of each direction, each used by its pump alone.
-	fps, bytes *meter
-	inputs     *meter
+	fps, texts, bytes *meter
+	inputs            *meter
 }
 
 func (s *Service) newRelay(sess Session, v core.Viewer, req *http.Request, vc *websocket.Conn) *relay {
@@ -88,7 +88,9 @@ func (s *Service) newRelay(sess Session, v core.Viewer, req *http.Request, vc *w
 		closed: make(chan struct{}),
 		log: s.log.With(zap.String("module", string(sess.Module)), zap.String("session", sess.ID),
 			zap.String("person", string(sess.Person))),
-		fps:    newMeter(contract.LiveMaxFPS, contract.LiveMaxFPS),
+		fps: newMeter(contract.LiveMaxFPS, contract.LiveMaxFPS),
+		texts: newMeter(contract.LiveMaxTextPerSecond,
+			contract.LiveMaxTextPerSecond*contract.LiveBytesWindowSeconds),
 		bytes:  newMeter(contract.LiveMaxBytesPerSecond, contract.LiveMaxBytesPerSecond*contract.LiveBytesWindowSeconds),
 		inputs: newMeter(contract.LiveMaxInputPerSecond, contract.LiveMaxInputPerSecond),
 	}
@@ -263,8 +265,8 @@ func (r *relay) ping() {
 }
 
 // moduleToViewer relays the module's messages to the viewer: binary messages (frames) of at most
-// contract.LiveMaxBinary bytes and text of at most contract.LiveMaxText, within the frame and byte rates. A frame past
-// a rate is dropped; a module that keeps far past them, or sends a message too big, is closed with
+// contract.LiveMaxBinary bytes and text of at most contract.LiveMaxText, within the frame, text and byte rates. A
+// message past a rate is dropped; a module that keeps far past them, or sends a message too big, is closed with
 // contract.LiveCloseLimits.
 func (r *relay) moduleToViewer() {
 	for {
@@ -312,20 +314,22 @@ func (r *relay) moduleToViewer() {
 	}
 }
 
-// admitOut takes room in the meters for a message of the module of n bytes: a frame needs a frame and its bytes, text
-// its bytes. ok is false when there is no room (the message is dropped); flood when the module keeps sending far past
-// the rates.
+// admitOut takes room in the meters for a message of the module of n bytes: a frame needs a frame and its bytes, a
+// text message a text and its bytes (contract.LiveMaxTextPerSecond: short texts would pass the byte rate by the
+// hundred thousand). ok is false when there is no room (the message is dropped); flood when the module keeps sending
+// far past the rates.
 func (r *relay) admitOut(now time.Time, typ websocket.MessageType, n int) (ok, flood bool) {
-	frame := typ == websocket.MessageBinary
+	count := r.texts
+	if typ == websocket.MessageBinary {
+		count = r.fps
+	}
 	switch {
-	case frame && !r.fps.room(now, 1):
-		return false, r.fps.refuse(now, 1) || r.bytes.refuse(now, float64(n))
+	case !count.room(now, 1):
+		return false, count.refuse(now, 1) || r.bytes.refuse(now, float64(n))
 	case !r.bytes.room(now, float64(n)):
 		return false, r.bytes.refuse(now, float64(n))
 	}
-	if frame {
-		r.fps.take(1)
-	}
+	count.take(1)
 	r.bytes.take(float64(n))
 	return true, false
 }
