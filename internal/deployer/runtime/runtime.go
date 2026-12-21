@@ -31,6 +31,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/sandbox"
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -50,6 +51,8 @@ type Runtime struct {
 	now func() time.Time // the supervisor's clock; tests move it
 
 	fwDown atomic.Bool // the firewall could not be applied again: the modules are paused (fwdown.go)
+
+	tun *tunnels // the hub's WireGuard tunnels (tunnels.go)
 }
 
 var (
@@ -63,11 +66,13 @@ func New(h *Host, log *zap.Logger) *Runtime {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	return &Runtime{
+	r := &Runtime{
 		h: h, log: log, sandbox: sandbox.New(h, log.Named("sandbox")),
 		locks: map[string]chan struct{}{}, want: map[string]jobs.Spec{},
 		sup: supervisor{backoff: map[string]*restarts{}, crashes: map[string]*crashes{}}, now: time.Now,
 	}
+	r.tun = newTunnels(r)
+	return r
 }
 
 // lock takes the module's slot, or gives up with ctx.
@@ -158,6 +163,7 @@ func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	if err := r.h.applyFirewall(ctx, false); err != nil {
 		return err
 	}
+	r.tun.boot(ctx)      // the persisted tunnels before any module starts; nothing without tunnels
 	r.resumeModules(ctx) // what a deployer before this one paused while the firewall was down
 	known := map[string]jobs.Spec{}
 	for _, m := range modules {
@@ -190,6 +196,9 @@ func (r *Runtime) cleanup(ctx context.Context, known map[string]jobs.Spec) error
 	var errs []error
 	for _, c := range cs {
 		l := c.Labels
+		if l[LabelRole] == RoleTunnel {
+			continue // the tunnel daemon is no module's: tunnels.go keeps it
+		}
 		m, isKnown := known[l[LabelModule]]
 		stale := l[LabelSandbox] != "" || l[LabelRole] == RoleFirewall || !isKnown ||
 			(l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit)
@@ -379,6 +388,9 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 	}
 	if err := r.h.attachHub(ctx, m.ID); err != nil {
 		return err
+	}
+	if err := r.tun.gate(ctx, tunnel.ModuleSource(m.ID)); err != nil {
+		return err // its network has its /24 now; with the kill switch on nothing starts before its rules
 	}
 	if db {
 		if err := r.upDatabase(ctx, m); err != nil {

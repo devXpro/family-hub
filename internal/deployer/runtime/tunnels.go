@@ -1,0 +1,730 @@
+package runtime
+
+// The host side of the hub's WireGuard tunnels (docs/SECURITY.md §5, "Tunnels").
+//
+// The hub sends a flat desired state (PUT /v1/tunnels, internal/deployer/tunnel). The runtime keeps it: the keys in
+// 0600 files under data/deployer/tunnel/keys, the rest in runtime.json. It resolves the peers' endpoints, turns every
+// route's source into an address (a module's /24, a worker's /32) and writes the tunnel daemon's config. The daemon
+// (cmd/fh-tunnel, internal/deployer/tunneld) runs in a container of its own in the host's network namespace with
+// NET_ADMIN and NET_RAW only, and keeps the interfaces, tables, rules and chains in place. The runtime starts it,
+// keeps it running and reads its status. A module whose route has the kill switch on starts only once the daemon
+// reports its route pinned, and one that runs is paused while it is not (tunnels_gate.go).
+//
+// Without any tunnel none of this runs: no container, no file, the firewall exactly as without tunnels.
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
+)
+
+// TunnelCommand is the tunnel daemon in the helpers' image.
+const TunnelCommand = "/usr/local/bin/fh-tunnel"
+
+// dirTunnel is the tunnel directory under the stack folder, which the daemon's container mounts.
+const dirTunnel = "data/deployer/tunnel"
+
+// RoleTunnel is the role of the tunnel daemon's container.
+const RoleTunnel = "tunnel"
+
+// defaultGateTimeout bounds how long a module's start waits for its route's rules.
+const defaultGateTimeout = 30 * time.Second
+
+// resolveTimeout bounds one resolution of a peer's hostname.
+const resolveTimeout = 5 * time.Second
+
+// TunnelOptions configures the tunnels; every field has a default.
+type TunnelOptions struct {
+	// Image runs the tunnel daemon (FD_TUNNEL_IMAGE); the helpers' image when empty (FD_FIREWALL_IMAGE or the
+	// deployer's own, which carries fh-tunnel).
+	Image string
+	// Every is the round of the runtime and of the daemon: status, fallback, repairs. tunnel.DefaultEvery when zero;
+	// when negative the runtime runs no loop of its own (tests run rounds themselves) and the daemon uses the default.
+	Every time.Duration
+	// Grace is how long a tunnel without a handshake since it was built counts as applying; tunnel.DefaultGrace
+	// when zero.
+	Grace time.Duration
+	// GateTimeout bounds how long a module's start waits for its route's rules; 30 s when zero.
+	GateTimeout time.Duration
+	// CheckURL is what the exit check asks; tunnel.DefaultCheckURL when empty.
+	CheckURL string
+	// Resolve returns a hostname's IPv4 addresses; the system's resolver when nil.
+	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// Module is the path that exists when the kernel has WireGuard; /sys/module/wireguard when empty (sysfs is the
+	// host's in the deployer's container).
+	Module string
+}
+
+func (o TunnelOptions) withDefaults() TunnelOptions {
+	if o.Every == 0 {
+		o.Every = tunnel.DefaultEvery
+	}
+	if o.Grace <= 0 {
+		o.Grace = tunnel.DefaultGrace
+	}
+	if o.GateTimeout <= 0 {
+		o.GateTimeout = defaultGateTimeout
+	}
+	if o.CheckURL == "" {
+		o.CheckURL = tunnel.DefaultCheckURL
+	}
+	if o.Resolve == nil {
+		o.Resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+		}
+	}
+	if o.Module == "" {
+		o.Module = "/sys/module/wireguard"
+	}
+	return o
+}
+
+// WorkerLookup finds a worker's fixed address on its module's network (P2-workers-interface.md). The workers code
+// implements it; until it is set, a route of a worker stays pending.
+type WorkerLookup interface {
+	WorkerIP(id string) (netip.Addr, bool)
+}
+
+// tunnels is the runtime's side of the tunnels.
+type tunnels struct {
+	r   *Runtime
+	h   *Host
+	o   TunnelOptions
+	log *zap.Logger
+
+	roundMu sync.Mutex // one round at a time: the loop's, a PUT's, a module start's
+
+	mu       sync.Mutex
+	written  *tunnel.Config       // the last config written, nil before the first
+	status   *tunnel.DaemonStatus // the last status read
+	instance string               // the token of the daemon container that runs; "" when none does
+	resolved map[string]*resolution
+	unpinned map[string]time.Time // module id -> since when its kill-switch route is seen unpinned while it runs
+	paused   map[string]bool      // modules whose containers the guard paused; nil until its first round
+	marks    map[string]routeMark // route key -> its state and since when, for the status
+	workers  WorkerLookup
+	checking map[string]bool // tunnels with an exit check running
+	daemon   restarts        // the backoff of the daemon's restarts
+	kick     chan struct{}
+}
+
+// resolution is what the runtime knows of one tunnel's endpoint.
+type resolution struct {
+	endpoint string     // host:port as the hub sent it
+	addr     netip.Addr // the last address that resolved; invalid while none did
+	err      string     // the last failure
+}
+
+// routeMark is a route's state as last shown, and since when.
+type routeMark struct {
+	state string
+	since time.Time
+}
+
+func newTunnels(r *Runtime) *tunnels {
+	return &tunnels{
+		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
+		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
+		checking: map[string]bool{}, kick: make(chan struct{}, 1),
+	}
+}
+
+// SetWorkerLookup gives the tunnels the workers' addresses (phase 2).
+func (r *Runtime) SetWorkerLookup(l WorkerLookup) {
+	r.tun.mu.Lock()
+	r.tun.workers = l
+	r.tun.mu.Unlock()
+	r.tun.poke()
+}
+
+// record is the stored record; nil when there is none or it cannot be read (which the store's next writer reports).
+func (t *tunnels) record() *tunnelRecord {
+	rec, err := t.h.store.tunnels()
+	if err != nil {
+		t.log.Error("read the tunnels' record", zap.Error(err))
+		return nil
+	}
+	return rec
+}
+
+// active tells whether the host has or may have tunnels: then the daemon runs and the firewall jumps to
+// FAMILY-HUB-TUN.
+func active(rec *tunnelRecord) bool {
+	return rec != nil && (len(rec.State.Tunnels) > 0 || rec.Active)
+}
+
+// tunnelsActive is active for the stored record (firewall.go).
+func (h *Host) tunnelsActive() bool {
+	rec, err := h.store.tunnels()
+	return err == nil && active(rec)
+}
+
+// fwTun tells whether the firewall last applied jumps to FAMILY-HUB-TUN.
+func (h *Host) fwTun() bool {
+	h.fwMu.Lock()
+	defer h.fwMu.Unlock()
+	return slices.Contains(h.fwArgs, "--tun")
+}
+
+func (t *tunnels) dir() string { return t.h.local(dirTunnel) }
+
+// available tells whether the host can run WireGuard tunnels, and if not, why.
+func (t *tunnels) available() (bool, string) {
+	if _, err := os.Stat(t.o.Module); err != nil {
+		return false, "the kernel has no wireguard module loaded: load it with `modprobe wireguard` (the installer " +
+			"loads it at boot; docs/INSTALL.md)"
+	}
+	return true, ""
+}
+
+// poke asks the loop for a round soon.
+func (t *tunnels) poke() {
+	select {
+	case t.kick <- struct{}{}:
+	default:
+	}
+}
+
+// loop runs a round every Every and whenever poked, until ctx ends (supervise.go).
+func (t *tunnels) loop(ctx context.Context) {
+	if t.o.Every < 0 {
+		return
+	}
+	tick := time.NewTicker(t.o.Every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-t.kick:
+		}
+		t.round(ctx)
+		t.guard(ctx)
+	}
+}
+
+// boot is Reconcile's step: a round before any module starts, so the persisted state is on its way to the host
+// (every start of a module with a route then waits for its own rules). It does nothing without tunnels.
+func (t *tunnels) boot(ctx context.Context) {
+	if !active(t.record()) {
+		return
+	}
+	t.round(ctx)
+}
+
+// round brings the host one step closer to the record: the firewall's jump, the daemon's config, the daemon
+// itself, its status, and after a state without tunnels the cleanup. Without a record it does nothing at all.
+func (t *tunnels) round(ctx context.Context) {
+	t.roundMu.Lock()
+	defer t.roundMu.Unlock()
+	rec := t.record()
+	if !active(rec) {
+		return
+	}
+	if ok, _ := t.available(); !ok && len(rec.State.Tunnels) > 0 {
+		return // nothing changes on a host without WireGuard; the status says so
+	}
+	if !t.h.fwTun() {
+		if err := t.h.applyFirewall(ctx, false); err != nil {
+			t.log.Error("apply the firewall with the tunnels' chain", zap.Error(err))
+			return
+		}
+	}
+	t.resolve(ctx, rec)
+	cfg, err := t.compile(ctx, rec)
+	if err != nil {
+		t.log.Error("compile the tunnels' config", zap.Error(err))
+		return
+	}
+	seq, err := t.write(cfg)
+	if err != nil {
+		t.log.Error("write the tunnels' config", zap.Error(err))
+		return
+	}
+	if !rec.Active && len(rec.State.Tunnels) > 0 {
+		rec.Active = true
+		if err := t.h.store.setTunnels(rec); err != nil {
+			t.log.Error("record the tunnels as active", zap.Error(err))
+			return
+		}
+	}
+	if err := t.ensureDaemon(ctx); err != nil {
+		t.log.Error("run the tunnel daemon", zap.Error(err))
+	}
+	st := t.readStatus()
+	if st == nil || st.Seq != seq {
+		return
+	}
+	if cfg.Empty() {
+		if st.Clean {
+			t.finishCleanup(ctx, rec)
+		}
+		return
+	}
+	if st.Error == "" && rec.Applied != st.Generation {
+		rec.Applied = st.Generation
+		if err := t.h.store.setTunnels(rec); err != nil {
+			t.log.Error("record the applied generation", zap.Error(err))
+		}
+	}
+}
+
+// finishCleanup runs once the daemon reported the host clean after a state without tunnels: the firewall loses its
+// jump and the chain, the daemon's container and the tunnel directory go, and the record keeps only the generation.
+func (t *tunnels) finishCleanup(ctx context.Context, rec *tunnelRecord) {
+	rec.Active = false
+	rec.Applied = rec.Generation
+	if err := t.h.store.setTunnels(rec); err != nil {
+		t.log.Error("record the tunnels as cleaned up", zap.Error(err))
+		return
+	}
+	if err := t.h.applyFirewall(ctx, false); err != nil {
+		t.log.Error("apply the firewall without the tunnels' chain", zap.Error(err))
+	}
+	if err := t.h.removeContainer(ctx, t.daemonName()); err != nil {
+		t.log.Error("remove the tunnel daemon", zap.Error(err))
+	}
+	if err := os.RemoveAll(t.dir()); err != nil {
+		t.log.Error("remove the tunnel directory", zap.Error(err))
+	}
+	t.mu.Lock()
+	t.written, t.status, t.instance = nil, nil, ""
+	t.resolved = map[string]*resolution{}
+	t.mu.Unlock()
+	t.log.Info("no tunnels any more: their interfaces, rules, routes and chains are gone")
+}
+
+// resolve resolves the endpoints that need it: a new or changed one, and every round one whose tunnel is neither up
+// nor applying (a dynamic home address may have changed). An address stays until another resolves.
+func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
+	t.mu.Lock()
+	st := t.status
+	t.mu.Unlock()
+	states := map[string]string{}
+	if st != nil {
+		for _, r := range st.Tunnels {
+			states[r.ID] = r.State
+		}
+	}
+	keep := map[string]bool{}
+	for _, tun := range rec.State.Tunnels {
+		keep[tun.ID] = true
+		ep, err := tunnel.ParseEndpoint(tun.WireGuard.Peer.Endpoint)
+		if err != nil {
+			continue // Validate refused it already
+		}
+		t.mu.Lock()
+		res := t.resolved[tun.ID]
+		if res == nil || res.endpoint != tun.WireGuard.Peer.Endpoint {
+			res = &resolution{endpoint: tun.WireGuard.Peer.Endpoint}
+			t.resolved[tun.ID] = res
+		}
+		t.mu.Unlock()
+		if ep.Host == "" {
+			t.mu.Lock()
+			res.addr, res.err = ep.Addr, ""
+			t.mu.Unlock()
+			continue
+		}
+		state := states[tun.ID]
+		if res.addr.IsValid() && (state == tunnel.StateUp || state == tunnel.StateApplying || state == "") {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, resolveTimeout)
+		addrs, err := t.o.Resolve(rctx, ep.Host)
+		cancel()
+		var v4 []netip.Addr
+		for _, a := range addrs {
+			if a = a.Unmap(); a.Is4() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsMulticast() {
+				v4 = append(v4, a)
+			}
+		}
+		t.mu.Lock()
+		switch {
+		case err != nil || len(v4) == 0:
+			msg := "no IPv4 address"
+			if err != nil {
+				msg = err.Error()
+			}
+			res.err = "cannot resolve " + ep.Host + ": " + cutText(msg)
+		case slices.Contains(v4, res.addr):
+			res.err = ""
+		default:
+			if res.addr.IsValid() {
+				t.log.Info("a peer's address changed", zap.String("tunnel", tun.ID), zap.String("host", ep.Host),
+					zap.String("from", res.addr.String()), zap.String("to", v4[0].String()))
+			}
+			res.addr, res.err = v4[0], ""
+		}
+		t.mu.Unlock()
+	}
+	t.mu.Lock()
+	for id := range t.resolved {
+		if !keep[id] {
+			delete(t.resolved, id)
+		}
+	}
+	t.mu.Unlock()
+}
+
+// compile turns the record into the daemon's config: the endpoints as resolved, the routes whose source has an
+// address now, and the exclusions.
+func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config, error) {
+	cfg := tunnel.Config{
+		Version: tunnel.FileVersion, Generation: rec.Generation, Pool: t.h.cfg.SubnetPool, CheckURL: t.o.CheckURL,
+		GraceMS: t.o.Grace.Milliseconds(),
+	}
+	if t.o.Every > 0 {
+		cfg.EveryMS = t.o.Every.Milliseconds()
+	}
+	if len(rec.State.Tunnels) == 0 {
+		return cfg, nil // the cleanup
+	}
+	subnets, err := t.h.store.Subnets()
+	if err != nil {
+		return cfg, err
+	}
+	nets, err := t.h.docker.NetworkList(ctx, client.NetworkListOptions{})
+	if err != nil {
+		return cfg, fmt.Errorf("list networks: %w", err)
+	}
+	type named struct {
+		name string
+		p    netip.Prefix
+	}
+	var docker []named
+	cfg.Exclude = []netip.Prefix{t.h.cfg.SubnetPool}
+	for _, n := range nets.Items {
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() && c.Subnet.Addr().Is4() {
+				docker = append(docker, named{n.Name, c.Subnet.Masked()})
+				cfg.Exclude = append(cfg.Exclude, c.Subnet.Masked())
+			}
+		}
+	}
+	for _, d := range t.h.selfInfo().DNS {
+		if p := netip.PrefixFrom(d, 32); tunnel.IsPrivate(p) {
+			cfg.Exclude = append(cfg.Exclude, p)
+		}
+	}
+	cfg.ExcludeFrom = t.hubAddrs(ctx)
+
+	ids := make([]tunnel.Tunnel, len(rec.State.Tunnels))
+	copy(ids, rec.State.Tunnels)
+	slices.SortFunc(ids, func(a, b tunnel.Tunnel) int { return cmp.Compare(rec.N[a.ID], rec.N[b.ID]) })
+	for _, tun := range ids {
+		w := tun.WireGuard
+		addr, _ := tunnel.ParseAddress(w.Address)
+		tc := tunnel.LinkConfig{ID: tun.ID, N: rec.N[tun.ID], Address: addr, MTU: cmp.Or(w.MTU, tunnel.DefaultMTU),
+			PublicKey: w.Peer.PublicKey, Keepalive: cmp.Or(w.Peer.Keepalive, tunnel.DefaultKeepalive)}
+		if t.h.inPool(netip.PrefixFrom(addr.Addr(), 32)) {
+			tc.Error = fmt.Sprintf("its address %s lies in the module pool %s", addr.Addr(), t.h.cfg.SubnetPool)
+		}
+		for _, d := range docker {
+			if tc.Error == "" && d.p.Contains(addr.Addr()) {
+				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", addr.Addr(), d.name, d.p)
+			}
+		}
+		t.mu.Lock()
+		if res := t.resolved[tun.ID]; res != nil && res.addr.IsValid() {
+			ep, _ := tunnel.ParseEndpoint(w.Peer.Endpoint)
+			tc.Endpoint = netip.AddrPortFrom(res.addr, ep.Port).String()
+		}
+		t.mu.Unlock()
+		cfg.Tunnels = append(cfg.Tunnels, tc)
+	}
+	for i, r := range rec.State.Routes {
+		if rec.State.RouteProblem(i) != "" {
+			continue
+		}
+		src, ok := t.source(r.Source, subnets)
+		if !ok {
+			continue
+		}
+		cfg.Routes = append(cfg.Routes, tunnel.RouteConfig{Source: src, Kind: r.Source.Kind(), Tunnel: r.Tunnel,
+			KillSwitch: r.KillSwitch, LAN: r.LAN})
+	}
+	return cfg, nil
+}
+
+// source is the address of a route's source now: a module's /24 once its network exists, a worker's /32 once the
+// workers know it.
+func (t *tunnels) source(s tunnel.Source, subnets map[string]netip.Prefix) (netip.Prefix, bool) {
+	switch s.Kind() {
+	case tunnel.KindModule:
+		p, ok := subnets[NetworkName(s.Module)]
+		return p, ok && t.h.inPool(p)
+	case tunnel.KindWorker:
+		t.mu.Lock()
+		l := t.workers
+		t.mu.Unlock()
+		if l == nil {
+			return netip.Prefix{}, false
+		}
+		a, ok := l.WorkerIP(s.Worker)
+		p := netip.PrefixFrom(a, 32)
+		return p, ok && a.Is4() && t.h.inPool(p)
+	}
+	return netip.Prefix{}, false
+}
+
+// hubAddrs are the hub's own addresses on the module networks: its traffic from them never enters a tunnel, even
+// if the hub lost its own default route.
+func (t *tunnels) hubAddrs(ctx context.Context) []netip.Addr {
+	if t.h.cfg.Hub == "" {
+		return nil
+	}
+	res, err := t.h.docker.ContainerInspect(ctx, t.h.cfg.Hub, client.ContainerInspectOptions{})
+	if err != nil || res.Container.NetworkSettings == nil {
+		return nil
+	}
+	var out []netip.Addr
+	for name, ep := range res.Container.NetworkSettings.Networks {
+		if ep != nil && strings.HasPrefix(name, "fh-mod-") && ep.IPAddress.Is4() && t.h.inPool(netip.PrefixFrom(ep.IPAddress, 32)) {
+			out = append(out, ep.IPAddress)
+		}
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return out
+}
+
+// write writes cfg as the daemon's config when it differs from the last one written, under the next seq, and
+// returns the seq of the config in place.
+func (t *tunnels) write(cfg tunnel.Config) (uint64, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.written == nil {
+		var last tunnel.Config
+		if err := tunnel.ReadJSON(filepath.Join(t.dir(), tunnel.ConfigFile), &last); err == nil {
+			t.written = &last // a deployer before this one wrote it: go on from its seq
+		}
+	}
+	if t.written != nil {
+		cfg.Seq = t.written.Seq
+		if reflect.DeepEqual(normalized(cfg), normalized(*t.written)) {
+			return t.written.Seq, nil
+		}
+		cfg.Seq = t.written.Seq + 1
+	} else {
+		cfg.Seq = 1
+	}
+	if err := tunnel.WriteJSON(filepath.Join(t.dir(), tunnel.ConfigFile), cfg); err != nil {
+		return 0, err
+	}
+	t.written = &cfg
+	return cfg.Seq, nil
+}
+
+// normalized is a config as it compares: JSON round trips turn empty lists into nil.
+func normalized(c tunnel.Config) tunnel.Config {
+	if len(c.Tunnels) == 0 {
+		c.Tunnels = nil
+	}
+	if len(c.Routes) == 0 {
+		c.Routes = nil
+	}
+	if len(c.Exclude) == 0 {
+		c.Exclude = nil
+	}
+	if len(c.ExcludeFrom) == 0 {
+		c.ExcludeFrom = nil
+	}
+	return c
+}
+
+// readStatus reads the daemon's status; nil when there is none of the daemon that runs.
+func (t *tunnels) readStatus() *tunnel.DaemonStatus {
+	var st tunnel.DaemonStatus
+	err := tunnel.ReadJSON(filepath.Join(t.dir(), tunnel.StatusFile), &st)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case err != nil && !tunnel.IsNotExist(err):
+		t.log.Warn("read the tunnel daemon's status", zap.Error(err))
+		return nil
+	case err != nil:
+		return nil
+	case t.instance == "" || st.Instance != t.instance:
+		return nil // an older container's, or one from before a reboot: it says nothing about the host now
+	}
+	t.status = &st
+	return &st
+}
+
+// current is the last status read of the daemon that runs; nil when none.
+func (t *tunnels) current() *tunnel.DaemonStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.status == nil || t.instance == "" || t.status.Instance != t.instance {
+		return nil
+	}
+	return t.status
+}
+
+func (t *tunnels) daemonName() string { return "fh-tunnel-" + t.h.stackID() }
+
+// daemonBox is the tunnel daemon's container: the host's network namespace, NET_ADMIN and NET_RAW, a read-only root
+// with tmpfs /run and /tmp, no new privileges, Docker's default seccomp and AppArmor, small limits, no restart policy
+// (the runtime supervises it) and one mount, the tunnel directory. No Docker socket, no stack folder.
+func daemonBox(name, image, stack, dir, instance string) client.ContainerCreateOptions {
+	pids := int64(128)
+	return client.ContainerCreateOptions{
+		Name: name,
+		Config: &container.Config{
+			Image:      image,
+			User:       "0:0",
+			Entrypoint: []string{TunnelCommand},
+			Cmd:        []string{"run", "--dir", tunnel.DaemonDir, "--instance", instance},
+			Labels:     map[string]string{LabelStack: stack, LabelRole: RoleTunnel},
+		},
+		HostConfig: &container.HostConfig{
+			NetworkMode:    network.NetworkHost,
+			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyDisabled},
+			ReadonlyRootfs: true,
+			Tmpfs:          map[string]string{"/run": "rw,noexec,nosuid,size=1m", mountTmp: "rw,noexec,nosuid,size=16m"},
+			CapDrop:        []string{"ALL"},
+			CapAdd:         []string{"NET_ADMIN", "NET_RAW"},
+			SecurityOpt:    []string{"no-new-privileges:true"},
+			Mounts:         []mount.Mount{bind(dir, tunnel.DaemonDir, false)},
+			Resources:      container.Resources{Memory: 128 << 20, MemorySwap: 128 << 20, NanoCPUs: 5e8, PidsLimit: &pids},
+			LogConfig:      container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "5m", "max-file": "2"}},
+		},
+	}
+}
+
+// instanceOf is the instance token in a daemon container's command.
+func instanceOf(cmd []string) string {
+	for i := 0; i+1 < len(cmd); i++ {
+		if cmd[i] == "--instance" {
+			return cmd[i+1]
+		}
+	}
+	return ""
+}
+
+// ensureDaemon keeps the daemon's container running from the helpers' image: made when missing, made again from a
+// new image, started again after it stopped (with the supervisor's backoff). A paused one is left as it is. While no
+// daemon runs, no status counts: a kill-switch route is pinned only while a daemon says so.
+func (t *tunnels) ensureDaemon(ctx context.Context) error {
+	image := t.o.Image
+	if image == "" {
+		image = t.h.helperImage(ctx)
+	}
+	if image == "" {
+		t.setInstance("")
+		return errors.New("no image for the tunnel daemon")
+	}
+	name := t.daemonName()
+	res, err := t.h.docker.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+	switch {
+	case cerrdefs.IsNotFound(err):
+		t.setInstance("")
+		return t.createDaemon(ctx, name, image)
+	case err != nil:
+		return fmt.Errorf("inspect %s: %w", name, err)
+	}
+	c := res.Container
+	if c.Config == nil || c.Config.Labels[LabelStack] != t.h.stackID() || c.Config.Labels[LabelRole] != RoleTunnel {
+		t.setInstance("")
+		return fmt.Errorf("a container named %s exists but is not this stack's tunnel daemon", name)
+	}
+	if c.Config.Image != image {
+		t.log.Info("the tunnel daemon's image changed: its container is made again")
+		t.setInstance("")
+		if err := t.h.removeContainer(ctx, c.ID); err != nil {
+			return err
+		}
+		return t.createDaemon(ctx, name, image)
+	}
+	if c.State != nil && (c.State.Running || c.State.Paused) {
+		t.setInstance(instanceOf(c.Config.Cmd))
+		return nil
+	}
+	t.setInstance("")
+	now := t.r.now()
+	t.mu.Lock()
+	if now.Before(t.daemon.next) {
+		t.mu.Unlock()
+		return nil
+	}
+	delay := min(time.Second<<min(t.daemon.count, 9), backoffMax)
+	t.daemon.count++
+	t.daemon.next = now.Add(delay)
+	t.mu.Unlock()
+	if _, err := t.h.docker.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+		return fmt.Errorf("start %s: %w", name, err)
+	}
+	t.setInstance(instanceOf(c.Config.Cmd))
+	t.log.Warn("started the tunnel daemon again")
+	return nil
+}
+
+func (t *tunnels) setInstance(s string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.instance != s {
+		t.instance, t.status = s, nil
+	}
+}
+
+func (t *tunnels) createDaemon(ctx context.Context, name, image string) error {
+	if err := ensureDir(t.dir(), rootUser); err != nil {
+		return err
+	}
+	instance := strings.ToLower(rand.Text())[:16]
+	box := daemonBox(name, image, t.h.stackID(), t.h.hostPath(dirTunnel), instance)
+	if err := t.h.run(ctx, box); err != nil {
+		_ = t.h.removeContainer(context.WithoutCancel(ctx), name)
+		return err
+	}
+	t.setInstance(instance)
+	t.mu.Lock()
+	t.daemon = restarts{}
+	t.mu.Unlock()
+	t.log.Info("started the tunnel daemon", zap.String("container", name))
+	return nil
+}
+
+// stop stops the daemon's container when the deployer stops: the host keeps its tunnels as they are, and the
+// modules are stopped already. The next start starts it again.
+func (t *tunnels) stop() {
+	if t.h.stackID() == "" || !active(t.record()) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := t.h.stopContainer(ctx, t.daemonName()); err != nil {
+		t.log.Warn("stop the tunnel daemon", zap.Error(err))
+	}
+}
+
+// keysDir is where the tunnels' keys are, as this process sees it.
+func (t *tunnels) keysDir() string { return filepath.Join(t.dir(), tunnel.KeysDir) }
+
+func cutText(s string) string {
+	if len(s) > 200 {
+		return s[:200] + "…"
+	}
+	return s
+}

@@ -138,6 +138,9 @@ func (h *Host) applyFirewall(ctx context.Context, recheck bool) error {
 	}
 	dns := h.selfInfo().DNS
 	args := firewallArgs(sources, ifaces, dns, h.bridgeDNS(ctx, dns))
+	if h.tunnelsActive() {
+		args = append(args, "--tun") // FAMILY-HUB jumps to FAMILY-HUB-TUN (tunnels.go)
+	}
 	out, err := h.runFirewall(ctx, args)
 	if err != nil {
 		return err

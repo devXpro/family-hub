@@ -1,0 +1,706 @@
+package tunneld
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
+)
+
+// fakeKernel is the host's networking in memory, with the semantics the daemon relies on.
+type fakeKernel struct {
+	mu        sync.Mutex
+	noWG      error
+	links     map[string]*Link
+	devs      map[string]*Device
+	routes    []Route
+	main      []netip.Prefix
+	rules     []tunnel.RuleSpec
+	chains    map[string][]string // table -> rules as -S lists them (the fingerprint rule first)
+	jumps     map[string]bool     // "table hook"
+	flushed   []netip.Prefix
+	calls     []string
+	check     tunnel.Check
+	failChain error
+}
+
+func newFakeKernel() *fakeKernel {
+	return &fakeKernel{links: map[string]*Link{}, devs: map[string]*Device{}, chains: map[string][]string{},
+		jumps: map[string]bool{}, main: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}}
+}
+
+func (f *fakeKernel) call(format string, args ...any) {
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+}
+
+func (f *fakeKernel) Calls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeKernel) resetCalls() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+func (f *fakeKernel) WireGuard() error { f.mu.Lock(); defer f.mu.Unlock(); return f.noWG }
+
+func (f *fakeKernel) Links() ([]Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Link
+	for _, l := range f.links {
+		c := *l
+		c.Addrs = slices.Clone(l.Addrs)
+		out = append(out, c)
+	}
+	slices.SortFunc(out, func(a, b Link) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+func (f *fakeKernel) AddLink(name string, mtu int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("add link %s mtu %d", name, mtu)
+	f.links[name] = &Link{Name: name, WireGuard: true, MTU: mtu}
+	f.devs[name] = &Device{}
+	return nil
+}
+
+func (f *fakeKernel) DeleteLink(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("delete link %s", name)
+	delete(f.links, name)
+	delete(f.devs, name)
+	// The kernel drops the routes through a deleted link.
+	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == name })
+	return nil
+}
+
+func (f *fakeKernel) withLink(name string, fn func(l *Link)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := f.links[name]
+	if l == nil {
+		return errors.New("no such link")
+	}
+	fn(l)
+	return nil
+}
+
+func (f *fakeKernel) SetMTU(name string, mtu int) error {
+	return f.withLink(name, func(l *Link) { f.call("mtu %s %d", name, mtu); l.MTU = mtu })
+}
+
+func (f *fakeKernel) SetAddress(name string, addr netip.Prefix) error {
+	return f.withLink(name, func(l *Link) { f.call("address %s %s", name, addr); l.Addrs = []netip.Prefix{addr} })
+}
+
+func (f *fakeKernel) SetUp(name string) error {
+	return f.withLink(name, func(l *Link) { f.call("up %s", name); l.Up = true })
+}
+
+func (f *fakeKernel) Device(name string) (Device, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := f.devs[name]
+	if d == nil {
+		return Device{}, errors.New("no such device")
+	}
+	c := *d
+	c.Peers = slices.Clone(d.Peers)
+	return c, nil
+}
+
+func (f *fakeKernel) Configure(name string, s Setup) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := f.devs[name]
+	if d == nil {
+		return errors.New("no such device")
+	}
+	var what []string
+	if s.PrivateKey != nil {
+		d.PrivateKey = *s.PrivateKey
+		what = append(what, "key")
+	}
+	if s.Peer {
+		if s.Replace {
+			d.Peers = []Peer{{PublicKey: s.PublicKey}}
+			what = append(what, "replace")
+		}
+		p := &d.Peers[0]
+		if s.PresharedKey != nil {
+			p.PresharedKey = *s.PresharedKey
+			what = append(what, "psk")
+		}
+		if s.Keepalive != nil {
+			p.Keepalive = *s.Keepalive
+			what = append(what, "keepalive")
+		}
+		if s.Endpoint != nil {
+			p.Endpoint = *s.Endpoint
+			what = append(what, "endpoint "+s.Endpoint.String())
+		}
+		if s.FullTunnel {
+			p.AllowedIPs = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}
+			what = append(what, "full")
+		}
+	}
+	f.call("configure %s %s", name, strings.Join(what, ","))
+	return nil
+}
+
+// handshake sets the peer's latest handshake.
+func (f *fakeKernel) handshake(at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.devs["fhwg-1"].Peers[0].LastHandshake = at
+}
+
+func (f *fakeKernel) Routes() ([]Route, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.routes), nil
+}
+
+func (f *fakeKernel) MainPrivate() ([]netip.Prefix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.main), nil
+}
+
+func (f *fakeKernel) AddRoute(r tunnel.RouteSpec) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Dev != "" && f.links[r.Dev] == nil {
+		return errors.New("no such device")
+	}
+	f.call("add route %d %q %d", r.Table, r.Dev, r.Metric)
+	f.routes = append(f.routes, Route{Table: r.Table, Dev: r.Dev, Metric: r.Metric, Dst: netip.MustParsePrefix("0.0.0.0/0")})
+	return nil
+}
+
+func (f *fakeKernel) DeleteRoute(r Route) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("delete route %d %q %d", r.Table, r.Dev, r.Metric)
+	f.routes = slices.DeleteFunc(f.routes, func(x Route) bool { return x == r })
+	return nil
+}
+
+func (f *fakeKernel) Rules() ([]tunnel.RuleSpec, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.rules), nil
+}
+
+func (f *fakeKernel) AddRule(r tunnel.RuleSpec) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("add rule %s", r)
+	f.rules = append(f.rules, r)
+	return nil
+}
+
+func (f *fakeKernel) DeleteRule(r tunnel.RuleSpec) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("delete rule %s", r)
+	i := slices.Index(f.rules, r)
+	if i < 0 {
+		return errors.New("no such rule")
+	}
+	f.rules = slices.Delete(f.rules, i, i+1)
+	return nil
+}
+
+func (f *fakeKernel) Chain(table string) ([]string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rules, ok := f.chains[table]
+	return slices.Clone(rules), ok, nil
+}
+
+func (f *fakeKernel) RestoreChain(table string, rules []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failChain != nil {
+		return f.failChain
+	}
+	f.call("restore %s %d", table, len(rules))
+	f.chains[table] = append([]string{tunnel.FingerprintRule(rules)}, rules...)
+	return nil
+}
+
+func (f *fakeKernel) Jump(table, hook string, on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jumps[table+" "+hook] != on {
+		f.call("jump %s %s %t", table, hook, on)
+	}
+	f.jumps[table+" "+hook] = on
+	return nil
+}
+
+func (f *fakeKernel) DropChain(table string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("drop %s", table)
+	delete(f.chains, table)
+	return nil
+}
+
+func (f *fakeKernel) FlushConntrack(src netip.Prefix) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.flushed = append(f.flushed, src)
+	return nil
+}
+
+func (f *fakeKernel) Check(_ context.Context, iface, _ string) tunnel.Check {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("check %s", iface)
+	return f.check
+}
+
+var _ Kernel = (*fakeKernel)(nil)
+
+// denv is one daemon over a fake kernel, with a clock the test moves.
+type denv struct {
+	t    *testing.T
+	dir  string
+	k    *fakeKernel
+	d    *Daemon
+	now  time.Time
+	logs *observer.ObservedLogs
+	priv wgtypes.Key
+	pub  wgtypes.Key
+	seq  uint64
+}
+
+var t0 = time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC)
+
+func newDenv(t *testing.T) *denv {
+	t.Helper()
+	priv, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	peer, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	core, logs := observer.New(zapcore.DebugLevel)
+	e := &denv{t: t, dir: t.TempDir(), k: newFakeKernel(), now: t0, logs: logs, priv: priv, pub: peer.PublicKey()}
+	e.d = New(e.dir, "inst-1", e.k, zap.New(core))
+	e.d.now = func() time.Time { return e.now }
+	e.writeKeys("hub", priv, wgtypes.Key{})
+	return e
+}
+
+func (e *denv) writeKeys(id string, priv, psk wgtypes.Key) {
+	e.t.Helper()
+	k := tunnel.Keys{PrivateKey: priv.String()}
+	if psk != (wgtypes.Key{}) {
+		k.PresharedKey = psk.String()
+	}
+	require.NoError(e.t, tunnel.WriteJSON(filepath.Join(e.dir, tunnel.KeysDir, id+".json"), k))
+}
+
+var (
+	srcA = netip.MustParsePrefix("10.231.3.0/24") // kill switch on
+	srcB = netip.MustParsePrefix("10.231.4.0/24") // kill switch off, lan
+)
+
+func (e *denv) config(edit ...func(c *tunnel.Config)) tunnel.Config {
+	e.seq++
+	c := tunnel.Config{
+		Version: tunnel.FileVersion, Seq: e.seq, Generation: 42, Pool: netip.MustParsePrefix("10.231.0.0/16"),
+		Tunnels: []tunnel.LinkConfig{{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/32"), MTU: 1420,
+			PublicKey: e.pub.String(), Endpoint: "198.51.100.7:51820", Keepalive: 25}},
+		Routes: []tunnel.RouteConfig{
+			{Source: srcA, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true},
+			{Source: srcB, Kind: tunnel.KindModule, Tunnel: "hub", LAN: true},
+		},
+		Exclude: []netip.Prefix{netip.MustParsePrefix("10.231.0.0/16")},
+	}
+	for _, ed := range edit {
+		ed(&c)
+	}
+	return c
+}
+
+// apply writes the config and runs one round, as the loop does when the file changed.
+func (e *denv) apply(c tunnel.Config) tunnel.DaemonStatus {
+	e.t.Helper()
+	require.NoError(e.t, tunnel.WriteJSON(filepath.Join(e.dir, tunnel.ConfigFile), c))
+	require.True(e.t, e.d.loadConfig(), "a new config is read")
+	return e.round()
+}
+
+func (e *denv) round() tunnel.DaemonStatus {
+	e.t.Helper()
+	e.d.round()
+	var st tunnel.DaemonStatus
+	require.NoError(e.t, tunnel.ReadJSON(filepath.Join(e.dir, tunnel.StatusFile), &st))
+	return st
+}
+
+func route(st tunnel.DaemonStatus, src netip.Prefix) tunnel.RouteReport {
+	for _, r := range st.Routes {
+		if r.Source == src {
+			return r
+		}
+	}
+	return tunnel.RouteReport{}
+}
+
+func TestApplyBuildsEverything(t *testing.T) {
+	e := newDenv(t)
+	st := e.apply(e.config())
+
+	assert.Equal(t, "inst-1", st.Instance)
+	assert.Equal(t, uint64(1), st.Seq)
+	assert.Equal(t, int64(42), st.Generation)
+	assert.True(t, st.Available)
+	assert.Empty(t, st.Error)
+	l := e.k.links["fhwg-1"]
+	require.NotNil(t, l)
+	assert.Equal(t, Link{Name: "fhwg-1", WireGuard: true, MTU: 1420, Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("10.5.5.2/32")}}, *l)
+	dev := e.k.devs["fhwg-1"]
+	assert.Equal(t, e.priv, dev.PrivateKey)
+	require.Len(t, dev.Peers, 1)
+	p := dev.Peers[0]
+	assert.Equal(t, e.pub, p.PublicKey)
+	assert.Equal(t, wgtypes.Key{}, p.PresharedKey)
+	assert.Equal(t, 25*time.Second, p.Keepalive)
+	assert.Equal(t, netip.MustParseAddrPort("198.51.100.7:51820"), p.Endpoint)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, p.AllowedIPs)
+
+	assert.ElementsMatch(t, []Route{
+		{Table: 47001, Dev: "fhwg-1", Dst: netip.MustParsePrefix("0.0.0.0/0")},
+		{Table: 47001, Metric: tunnel.UnreachableMetric, Dst: netip.MustParsePrefix("0.0.0.0/0")},
+	}, e.k.routes)
+	pool := netip.MustParsePrefix("10.231.0.0/16")
+	assert.ElementsMatch(t, []tunnel.RuleSpec{
+		{Priority: tunnel.PrioExclude, Src: pool, Dst: pool, Table: tunnel.MainTable},
+		{Priority: tunnel.PrioExclude, Src: pool, Dst: netip.MustParsePrefix("172.17.0.0/16"), Table: tunnel.MainTable},
+		{Priority: tunnel.PrioModule, Src: srcA, Table: 47001},
+		{Priority: tunnel.PrioModule, Src: srcB, Table: 47001}, // applying: in its tunnel
+	}, e.k.rules)
+	for _, table := range []string{"filter", "mangle", "nat"} {
+		assert.NotEmpty(t, e.k.chains[table], table)
+	}
+	assert.True(t, e.k.jumps["mangle PREROUTING"])
+	assert.True(t, e.k.jumps["nat POSTROUTING"])
+	assert.NotContains(t, e.k.jumps, "filter FORWARD", "fh-firewall jumps to the filter chain, never the daemon")
+	// The inbound drop is in place before the interface exists.
+	calls := e.k.Calls()
+	assert.Less(t, slices.Index(calls, "restore mangle 1"), slices.Index(calls, "add link fhwg-1 mtu 1420"))
+	// The rules come after the tables and the filter chain.
+	assert.Less(t, slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "restore filter") }),
+		slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "add rule") }))
+
+	require.Len(t, st.Tunnels, 1)
+	assert.Equal(t, tunnel.LinkReport{ID: "hub", Iface: "fhwg-1", State: tunnel.StateApplying, AppliedAt: t0,
+		SetEndpoint: "198.51.100.7:51820"}, st.Tunnels[0])
+	assert.Equal(t, tunnel.RouteReport{Source: srcA, Tunnel: "hub", Via: tunnel.ViaTunnel, Pinned: true, Since: t0}, route(st, srcA))
+	assert.Equal(t, tunnel.RouteReport{Source: srcB, Tunnel: "hub", Via: tunnel.ViaTunnel, Since: t0}, route(st, srcB),
+		"the kill switch off: never pinned")
+	entries := e.logs.FilterMessage("applied the config").All()
+	require.Len(t, entries, 1)
+	for _, entry := range e.logs.All() {
+		assert.NotContains(t, fmt.Sprint(entry.Message, entry.ContextMap()), e.priv.String(), "never a key in the log")
+	}
+
+	// Nothing changes when nothing has to: no churn that would reset a session.
+	e.k.resetCalls()
+	e.now = e.now.Add(15 * time.Second)
+	st = e.round()
+	assert.Empty(t, e.k.Calls())
+	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+}
+
+func TestFallbackAndReturn(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.now = t0.Add(30 * time.Second)
+	e.k.handshake(e.now)
+	st := e.round()
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+	require.NotNil(t, st.Tunnels[0].LatestHandshake)
+	assert.Equal(t, e.now, *st.Tunnels[0].LatestHandshake)
+
+	// 180 s without a handshake: down. The kill switch off goes direct, the kill switch on stays pinned.
+	e.now = t0.Add(30*time.Second + tunnel.HandshakeMaxAge + time.Second)
+	st = e.round()
+	assert.Equal(t, tunnel.StateDown, st.Tunnels[0].State)
+	require.NotNil(t, st.Tunnels[0].DownSince)
+	downAt := e.now
+	assert.Equal(t, downAt, *st.Tunnels[0].DownSince)
+	assert.Equal(t, tunnel.ViaDirect, route(st, srcB).Via)
+	assert.Equal(t, downAt, route(st, srcB).Since)
+	assert.Contains(t, e.k.rules, tunnel.RuleSpec{Priority: tunnel.PrioModule, Src: srcB, Table: tunnel.MainTable})
+	assert.NotContains(t, e.k.rules, tunnel.RuleSpec{Priority: tunnel.PrioModule, Src: srcB, Table: 47001})
+	assert.Equal(t, tunnel.ViaTunnel, route(st, srcA).Via)
+	assert.True(t, route(st, srcA).Pinned)
+	assert.Equal(t, []netip.Prefix{srcB}, e.k.flushed, "the connections of the route that moved are forgotten")
+	calls := e.k.Calls()
+	assert.Less(t, slices.Index(calls, "add rule 9200: from 10.231.4.0/24 to all lookup 254"),
+		slices.Index(calls, "delete rule 9200: from 10.231.4.0/24 to all lookup 47001"), "the new rule before the old one goes")
+
+	// Still down a round later: down_since stays.
+	e.now = e.now.Add(15 * time.Second)
+	st = e.round()
+	assert.Equal(t, downAt, *st.Tunnels[0].DownSince)
+
+	// A fresh handshake: up, and the route goes back into the tunnel.
+	e.now = e.now.Add(15 * time.Second)
+	e.k.handshake(e.now)
+	st = e.round()
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+	assert.Nil(t, st.Tunnels[0].DownSince)
+	assert.Equal(t, tunnel.ViaTunnel, route(st, srcB).Via)
+	assert.Equal(t, []netip.Prefix{srcB, srcB}, e.k.flushed)
+}
+
+func TestNoHandshakeWithinGrace(t *testing.T) {
+	e := newDenv(t)
+	st := e.apply(e.config(func(c *tunnel.Config) { c.GraceMS = 10_000 }))
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	e.now = t0.Add(10 * time.Second)
+	st = e.round()
+	assert.Equal(t, tunnel.StateDown, st.Tunnels[0].State, "none since the build plus the grace")
+	assert.Equal(t, tunnel.ViaDirect, route(st, srcB).Via)
+	assert.Equal(t, tunnel.ViaTunnel, route(st, srcA).Via)
+}
+
+func TestEndpointChangeKeepsTheSession(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.now = t0.Add(5 * time.Second)
+	e.k.handshake(e.now)
+	e.round()
+
+	// The kernel roamed: the deployer's endpoint is the same, so it is left alone.
+	e.k.mu.Lock()
+	e.k.devs["fhwg-1"].Peers[0].Endpoint = netip.MustParseAddrPort("198.51.100.9:51820")
+	e.k.mu.Unlock()
+	e.k.resetCalls()
+	e.round()
+	assert.Empty(t, e.k.Calls(), "roaming is not undone")
+
+	// The deployer re-resolved a new address: only the endpoint changes; the peer and its session stay.
+	e.k.resetCalls()
+	st := e.apply(e.config(func(c *tunnel.Config) { c.Tunnels[0].Endpoint = "198.51.100.8:51820" }))
+	assert.Equal(t, []string{"configure fhwg-1 endpoint 198.51.100.8:51820"}, e.k.Calls())
+	assert.Equal(t, t0, st.Tunnels[0].AppliedAt, "no new grace for a new endpoint")
+	assert.Equal(t, "198.51.100.8:51820", st.Tunnels[0].SetEndpoint)
+}
+
+func TestNewKeysRebuild(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	priv, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	psk, err := wgtypes.GenerateKey()
+	require.NoError(t, err)
+	e.writeKeys("hub", priv, psk)
+	e.now = t0.Add(time.Minute)
+	e.k.resetCalls()
+	st := e.apply(e.config())
+	assert.Equal(t, []string{"configure fhwg-1 key,psk"}, e.k.Calls())
+	assert.Equal(t, priv, e.k.devs["fhwg-1"].PrivateKey)
+	assert.Equal(t, psk, e.k.devs["fhwg-1"].Peers[0].PresharedKey)
+	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt, "a new private key starts the grace again")
+
+	// Another peer: the old one goes.
+	peer, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	e.k.resetCalls()
+	e.apply(e.config(func(c *tunnel.Config) { c.Tunnels[0].PublicKey = peer.PublicKey().String() }))
+	assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,endpoint 198.51.100.7:51820,full"}, e.k.Calls())
+}
+
+func TestRepairs(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	// Something on the host removes a rule, the mangle chain's rules, a route and the nat jump.
+	e.k.mu.Lock()
+	e.k.rules = slices.DeleteFunc(e.k.rules, func(r tunnel.RuleSpec) bool { return r.Src == srcA })
+	e.k.chains["mangle"] = nil
+	e.k.routes = e.k.routes[:1]
+	e.k.jumps["nat POSTROUTING"] = false
+	e.k.mu.Unlock()
+	e.now = t0.Add(15 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.rules, tunnel.RuleSpec{Priority: tunnel.PrioModule, Src: srcA, Table: 47001})
+	assert.Len(t, e.k.chains["mangle"], 2)
+	assert.Len(t, e.k.routes, 2)
+	assert.True(t, e.k.jumps["nat POSTROUTING"])
+	warns := e.logs.FilterMessage("put back what was removed or changed on the host").All()
+	require.Len(t, warns, 1)
+	assert.Equal(t, zapcore.WarnLevel, warns[0].Level)
+
+	// A deleted link is built again, with a new grace.
+	require.NoError(t, e.k.DeleteLink("fhwg-1"))
+	e.now = t0.Add(30 * time.Second)
+	st := e.round()
+	assert.NotNil(t, e.k.links["fhwg-1"])
+	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt)
+}
+
+func TestWithoutWireGuardNothingChanges(t *testing.T) {
+	e := newDenv(t)
+	e.k.noWG = errors.New("the kernel has no wireguard module loaded (modprobe wireguard)")
+	st := e.apply(e.config())
+	assert.False(t, st.Available)
+	assert.Contains(t, st.Reason, "modprobe wireguard")
+	assert.Empty(t, e.k.Calls(), "a host without WireGuard is never changed")
+	require.Len(t, st.Tunnels, 1)
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	for _, r := range st.Routes {
+		assert.Empty(t, r.Via)
+		assert.False(t, r.Pinned)
+	}
+}
+
+func TestBrokenTunnelStaysPinned(t *testing.T) {
+	e := newDenv(t)
+	st := e.apply(e.config(func(c *tunnel.Config) { c.Tunnels[0].Error = "the address lies in a Docker network" }))
+	assert.Nil(t, e.k.links["fhwg-1"], "no interface for a tunnel the deployer could not configure")
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Equal(t, "the address lies in a Docker network", st.Tunnels[0].Error)
+	assert.Equal(t, []Route{{Table: 47001, Metric: tunnel.UnreachableMetric, Dst: netip.MustParsePrefix("0.0.0.0/0")}}, e.k.routes)
+	a := route(st, srcA)
+	assert.Equal(t, tunnel.ViaTunnel, a.Via, "the kill switch on: pinned to an unreachable table")
+	assert.True(t, a.Pinned)
+	assert.Equal(t, tunnel.ViaDirect, route(st, srcB).Via)
+
+	// A link of the name that is not WireGuard is never touched.
+	e2 := newDenv(t)
+	e2.k.links["fhwg-1"] = &Link{Name: "fhwg-1", MTU: 1500}
+	st = e2.apply(e2.config())
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Contains(t, st.Tunnels[0].Error, "is not WireGuard")
+	assert.Equal(t, 1500, e2.k.links["fhwg-1"].MTU)
+}
+
+func TestChainFailureLeavesNoPin(t *testing.T) {
+	e := newDenv(t)
+	e.k.failChain = errors.New("iptables-restore: line 2 failed")
+	st := e.apply(e.config())
+	assert.Contains(t, st.Error, "not in place")
+	assert.Nil(t, e.k.links["fhwg-1"], "without the inbound drop no interface is built")
+	a := route(st, srcA)
+	assert.Equal(t, tunnel.ViaTunnel, a.Via, "the rule still pins it to an unreachable table")
+	assert.False(t, a.Pinned, "but without the backstop it does not count as pinned")
+}
+
+func TestCleanup(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.k.links["eth0"] = &Link{Name: "eth0"} // never listed by the real Links, never touched
+	st := e.apply(tunnel.Config{Version: tunnel.FileVersion, Seq: 99})
+	assert.True(t, st.Clean)
+	assert.Empty(t, st.Error)
+	assert.Empty(t, e.k.rules)
+	assert.Empty(t, e.k.routes)
+	assert.Equal(t, []string{"eth0"}, func() []string {
+		var names []string
+		for n := range e.k.links {
+			names = append(names, n)
+		}
+		return names
+	}())
+	assert.Empty(t, e.k.chains)
+	assert.False(t, e.k.jumps["mangle PREROUTING"])
+	assert.False(t, e.k.jumps["nat POSTROUTING"])
+	e.k.resetCalls()
+	st = e.round()
+	assert.True(t, st.Clean)
+	assert.Empty(t, e.k.Calls(), "a clean host stays as it is")
+}
+
+func TestChecks(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.k.check = tunnel.Check{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"}
+	dir := filepath.Join(e.dir, tunnel.ChecksDir)
+	require.NoError(t, tunnel.WriteJSON(filepath.Join(dir, "aaaaaaaaaaaaaaaa.json"), tunnel.CheckRequest{Tunnel: "hub"}))
+	require.NoError(t, tunnel.WriteJSON(filepath.Join(dir, "bbbbbbbbbbbbbbbb.json"), tunnel.CheckRequest{Tunnel: "f-0123456789abcdef"}))
+	require.NoError(t, tunnel.WriteJSON(filepath.Join(dir, "cccccccccccccccc.json"), tunnel.CheckRequest{Tunnel: "hub"}))
+	old := e.now.Add(-2 * time.Minute)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "cccccccccccccccc.json"), old, old))
+	e.now = time.Now()
+	e.d.serveChecks(context.Background())
+	e.d.wg.Wait()
+	var got tunnel.Check
+	require.NoError(t, tunnel.ReadJSON(filepath.Join(dir, "aaaaaaaaaaaaaaaa.result.json"), &got))
+	assert.Equal(t, e.k.check, got)
+	assert.Contains(t, e.k.Calls(), "check fhwg-1")
+	require.NoError(t, tunnel.ReadJSON(filepath.Join(dir, "bbbbbbbbbbbbbbbb.result.json"), &got))
+	assert.False(t, got.OK)
+	assert.Contains(t, got.Error, "no such tunnel")
+	_, err := os.Stat(filepath.Join(dir, "cccccccccccccccc.json"))
+	assert.True(t, os.IsNotExist(err), "a stale request is dropped")
+	_, err = os.Stat(filepath.Join(dir, "cccccccccccccccc.result.json"))
+	assert.True(t, os.IsNotExist(err))
+	// An answered request is not run again.
+	e.k.resetCalls()
+	e.d.serveChecks(context.Background())
+	e.d.wg.Wait()
+	assert.Empty(t, e.k.Calls())
+}
+
+func TestRestoreGoesOn(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.now = t0.Add(5 * time.Second)
+	e.k.handshake(e.now)
+	e.round()
+
+	// A new container of the daemon: it goes on from the last status, and changes nothing.
+	core, _ := observer.New(zapcore.DebugLevel)
+	d2 := New(e.dir, "inst-2", e.k, zap.New(core))
+	d2.now = func() time.Time { return e.now }
+	e.d = d2
+	d2.restore()
+	require.True(t, d2.loadConfig())
+	e.k.resetCalls()
+	st := e.round()
+	assert.Empty(t, e.k.Calls())
+	assert.Equal(t, "inst-2", st.Instance)
+	assert.Equal(t, t0, st.Tunnels[0].AppliedAt)
+	assert.Equal(t, t0, route(st, srcA).Since)
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+}
+
+func TestBadConfigKeepsTheLast(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	require.NoError(t, os.WriteFile(filepath.Join(e.dir, tunnel.ConfigFile), []byte(`{"version": 9}`), 0o600))
+	assert.False(t, e.d.loadConfig())
+	st := e.round()
+	assert.Contains(t, st.Error, "version 9")
+	assert.Equal(t, uint64(1), st.Seq, "the last good config stays applied")
+	assert.NotNil(t, e.k.links["fhwg-1"])
+}

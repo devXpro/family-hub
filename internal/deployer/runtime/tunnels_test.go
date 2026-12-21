@@ -1,0 +1,696 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/moby/moby/api/types/network"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployer/jobs"
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
+)
+
+// testHost is the peer's hostname in the tests' states.
+const testHost = "vpn.example.net"
+
+// resolver is a fake DNS for testHost: the test sets its answer.
+type resolver struct {
+	mu    sync.Mutex
+	hosts map[string][]netip.Addr
+	asked []string
+}
+
+// set makes testHost resolve to addrs; none: it does not resolve.
+func (r *resolver) set(addrs ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var as []netip.Addr
+	for _, a := range addrs {
+		as = append(as, netip.MustParseAddr(a))
+	}
+	if len(as) == 0 {
+		delete(r.hosts, testHost)
+		return
+	}
+	r.hosts[testHost] = as
+}
+
+func (r *resolver) resolve(_ context.Context, host string) ([]netip.Addr, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, host)
+	as, ok := r.hosts[host]
+	if !ok {
+		return nil, errors.New("no such host")
+	}
+	return as, nil
+}
+
+// times counts the lookups of testHost.
+func (r *resolver) times() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, h := range r.asked {
+		if h == testHost {
+			n++
+		}
+	}
+	return n
+}
+
+// tenv is a unit env with tunnels: a fake resolver, a WireGuard module that exists, short timeouts, and rounds the
+// test runs itself.
+type tenv struct {
+	*uenv
+	dns    *resolver
+	wgPath string // the path that says WireGuard is there
+	priv   wgtypes.Key
+}
+
+func newTunnelUnit(t *testing.T) *tenv {
+	t.Helper()
+	e := &tenv{dns: &resolver{hosts: map[string][]netip.Addr{}}, wgPath: filepath.Join(t.TempDir(), "wireguard")}
+	require.NoError(t, os.Mkdir(e.wgPath, 0o700))
+	e.uenv = newUnit(t, func(c *Config) {
+		c.Tunnels = TunnelOptions{Every: -1, GateTimeout: time.Second, Resolve: e.dns.resolve, Module: e.wgPath}
+	})
+	k, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	e.priv = k
+	e.dns.set("198.51.100.7")
+	return e
+}
+
+func peerKey(t *testing.T) string {
+	t.Helper()
+	k, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	return k.PublicKey().String()
+}
+
+// state is a desired state with the hub tunnel and the given routes.
+func (e *tenv) state(gen int64, routes ...tunnel.Route) tunnel.State {
+	return tunnel.State{Generation: gen,
+		Tunnels: []tunnel.Tunnel{{ID: "hub", Type: "wireguard", WireGuard: &tunnel.WireGuard{
+			PrivateKey: e.priv.String(), Address: "10.5.5.2/32",
+			Peer: tunnel.Peer{PublicKey: peerKey(e.t), Endpoint: "vpn.example.net:51820"},
+		}}},
+		Routes: routes}
+}
+
+func (e *tenv) put(s tunnel.State) {
+	e.t.Helper()
+	ack, err := e.rt.PutTunnels(e.t.Context(), s)
+	require.NoError(e.t, err)
+	assert.Equal(e.t, s.Generation, ack.Generation)
+}
+
+func (e *tenv) config() tunnel.Config {
+	e.t.Helper()
+	var c tunnel.Config
+	require.NoError(e.t, tunnel.ReadJSON(filepath.Join(e.stack, dirTunnel, tunnel.ConfigFile), &c))
+	return c
+}
+
+func (e *tenv) daemonBox() *fakeContainer { return e.d.byName("fh-tunnel-" + e.h.stackID()) }
+
+// answer writes the status the daemon would write for the config in place: every tunnel up, every route in its
+// tunnel and pinned with the kill switch on, as edit leaves it.
+func (e *tenv) answer(edit func(c tunnel.Config, st *tunnel.DaemonStatus)) {
+	e.t.Helper()
+	c := e.config()
+	box := e.daemonBox()
+	require.NotNil(e.t, box, "the daemon runs")
+	now := time.Now().UTC()
+	st := tunnel.DaemonStatus{Version: tunnel.FileVersion, Instance: instanceOf(box.cfg.Cmd), Seq: c.Seq,
+		Generation: c.Generation, At: now, Available: true, Clean: c.Empty()}
+	for _, tc := range c.Tunnels {
+		st.Tunnels = append(st.Tunnels, tunnel.LinkReport{ID: tc.ID, Iface: tunnel.Iface(tc.N), State: tunnel.StateUp,
+			AppliedAt: now, LatestHandshake: &now})
+	}
+	for _, r := range c.Routes {
+		st.Routes = append(st.Routes, tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel, Via: tunnel.ViaTunnel,
+			Pinned: r.KillSwitch, Since: now})
+	}
+	if edit != nil {
+		edit(c, &st)
+	}
+	require.NoError(e.t, tunnel.WriteJSON(filepath.Join(e.stack, dirTunnel, tunnel.StatusFile), st))
+}
+
+func (e *tenv) round() { e.rt.tun.round(e.t.Context()) }
+
+func (e *tenv) runtimeJSON() string {
+	e.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(e.stack, "data", "deployer", StoreFile))
+	require.NoError(e.t, err)
+	return string(raw)
+}
+
+// With no tunnel the host is exactly what it is without the feature: no daemon, no file, no --tun, nothing in
+// runtime.json; a state without tunnels keeps only its generation.
+func TestTunnelsNoOp(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	s := e.module("plain", "a", nil)
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	require.NoError(t, e.rt.Start(ctx, s))
+	e.round()
+	e.rt.tun.guard(ctx)
+	assert.NotContains(t, e.h.fwArgs, "--tun")
+	assert.Zero(t, e.countCalls("create fh-tunnel-"))
+	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
+	assert.NotContains(t, e.runtimeJSON(), "tunnels")
+	st := e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.Status{Available: true, Tunnels: []tunnel.LinkStatus{}, Routes: []tunnel.RouteStatus{}}, st)
+
+	e.put(tunnel.State{Generation: 3})
+	e.round()
+	require.NoError(t, e.h.applyFirewall(ctx, true))
+	assert.NotContains(t, e.h.fwArgs, "--tun")
+	assert.Zero(t, e.countCalls("create fh-tunnel-"))
+	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
+	assert.Equal(t, int64(3), e.rt.Tunnels(ctx).Generation, "the hub sees its generation kept")
+	require.NoError(t, e.rt.Stop(ctx, s))
+	require.NoError(t, e.rt.Start(ctx, s), "a start without a route waits for nothing")
+}
+
+func TestPutTunnels(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	s := e.state(42, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true})
+	psk, err := wgtypes.GenerateKey()
+	require.NoError(t, err)
+	s.Tunnels[0].WireGuard.Peer.PresharedKey = psk.String()
+	e.put(s)
+
+	keyFile := filepath.Join(e.stack, dirTunnel, tunnel.KeysDir, "hub.json")
+	fi, err := os.Stat(keyFile)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	var keys tunnel.Keys
+	require.NoError(t, tunnel.ReadJSON(keyFile, &keys))
+	assert.Equal(t, tunnel.Keys{PrivateKey: e.priv.String(), PresharedKey: psk.String()}, keys)
+	js := e.runtimeJSON()
+	assert.NotContains(t, js, e.priv.String(), "runtime.json never holds a key")
+	assert.NotContains(t, js, psk.String())
+	assert.Contains(t, js, `"generation": 42`)
+	rec := e.rt.tun.record()
+	assert.Equal(t, map[string]int{"hub": 1}, rec.N)
+	assert.Empty(t, rec.State.Tunnels[0].WireGuard.PrivateKey)
+
+	// The same state again: fine; another one under its generation, or an older one: a conflict.
+	_, err = e.rt.PutTunnels(ctx, s)
+	require.NoError(t, err)
+	other := s
+	other.Routes = nil
+	_, err = e.rt.PutTunnels(ctx, other)
+	require.ErrorIs(t, err, core.ErrConflict)
+	other.Generation = 41
+	_, err = e.rt.PutTunnels(ctx, other)
+	require.ErrorIs(t, err, core.ErrConflict)
+	assert.Equal(t, int64(42), e.rt.tun.record().Generation)
+
+	// Refused whole: a bad state, or an address inside the module pool.
+	bad := e.state(43)
+	bad.Tunnels[0].Type = "openvpn"
+	_, err = e.rt.PutTunnels(ctx, bad)
+	require.ErrorIs(t, err, tunnel.ErrInvalid)
+	bad = e.state(43)
+	bad.Tunnels[0].WireGuard.Address = "10.231.9.9/32"
+	_, err = e.rt.PutTunnels(ctx, bad)
+	require.ErrorIs(t, err, tunnel.ErrInvalid)
+	assert.Contains(t, err.Error(), "module pool")
+
+	// A second tunnel takes the next number; removing the first frees its key file and keeps the other's number.
+	two := e.state(44)
+	two.Tunnels = append(two.Tunnels, tunnel.Tunnel{ID: "f-0123456789abcdef", Type: "wireguard",
+		WireGuard: &tunnel.WireGuard{PrivateKey: e.priv.String(), Address: "10.5.5.3/32",
+			Peer: tunnel.Peer{PublicKey: peerKey(t), Endpoint: "198.51.100.8:51820"}}})
+	e.put(two)
+	assert.Equal(t, map[string]int{"hub": 1, "f-0123456789abcdef": 2}, e.rt.tun.record().N)
+	one := two
+	one.Generation = 45
+	one.Tunnels = two.Tunnels[1:]
+	e.put(one)
+	assert.Equal(t, map[string]int{"f-0123456789abcdef": 2}, e.rt.tun.record().N)
+	assert.NoFileExists(t, keyFile)
+	assert.FileExists(t, filepath.Join(e.stack, dirTunnel, tunnel.KeysDir, "f-0123456789abcdef.json"))
+
+	// A damaged record makes the store refuse runtime.json, as any damage does.
+	raw := strings.Replace(e.runtimeJSON(), `"f-0123456789abcdef": 2`, `"f-0123456789abcdef": 99`, 1)
+	path := filepath.Join(t.TempDir(), StoreFile)
+	require.NoError(t, os.WriteFile(path, []byte(raw), 0o600))
+	_, err = newStore(path).Stack(false)
+	assert.ErrorContains(t, err, "damaged")
+}
+
+// A round turns the record into the daemon's config, starts the daemon in its box, and the firewall jumps to the
+// tunnels' chain.
+func TestTunnelsRound(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.put(e.state(7,
+		tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true},
+		tunnel.Route{Source: tunnel.ModuleSource("school"), Tunnel: "hub", LAN: true},
+		tunnel.Route{Source: tunnel.WorkerSource("w-0123456789abcdef"), Tunnel: "hub"},
+	))
+	librus := e.module("librus", "a", nil)
+	require.NoError(t, e.h.ensureNetwork(ctx, moduleNetworks(librus.ID, false)[0]))
+	require.NoError(t, e.h.attachHub(ctx, librus.ID))
+	e.d.mu.Lock()
+	e.d.containerLocked("fh-hub").nets[NetworkName("librus")].IPAddress = netip.MustParseAddr("10.231.0.3")
+	e.d.mu.Unlock()
+	e.round()
+
+	assert.Contains(t, e.h.fwArgs, "--tun", "the firewall jumps to FAMILY-HUB-TUN")
+	c := e.config()
+	assert.Equal(t, uint64(1), c.Seq)
+	assert.Equal(t, int64(7), c.Generation)
+	assert.Equal(t, DefaultSubnetPool, c.Pool)
+	require.Len(t, c.Tunnels, 1)
+	assert.Equal(t, tunnel.LinkConfig{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/32"), MTU: 1420,
+		PublicKey: e.rt.tun.record().State.Tunnels[0].WireGuard.Peer.PublicKey, Endpoint: "198.51.100.7:51820",
+		Keepalive: 25}, c.Tunnels[0])
+	sub, err := e.h.store.Subnets()
+	require.NoError(t, err)
+	librusNet := sub[NetworkName("librus")]
+	assert.Equal(t, []tunnel.RouteConfig{{Source: librusNet, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true}},
+		c.Routes, "a module without a network and a worker the workers do not know are left out: pending")
+	assert.Contains(t, c.Exclude, DefaultSubnetPool)
+	assert.Contains(t, c.Exclude, netip.MustParsePrefix("172.17.0.0/16"), "Docker's networks")
+	assert.Contains(t, c.Exclude, netip.MustParsePrefix("192.168.65.7/32"), "a private resolver")
+	assert.Equal(t, []netip.Addr{netip.MustParseAddr("10.231.0.3")}, c.ExcludeFrom, "the hub's own address there")
+	assert.Equal(t, tunnel.DefaultCheckURL, c.CheckURL)
+
+	box := e.daemonBox()
+	require.NotNil(t, box)
+	assert.Equal(t, network.NetworkHost, string(box.host.NetworkMode))
+	assert.Equal(t, []string{"ALL"}, box.host.CapDrop)
+	assert.Equal(t, []string{"NET_ADMIN", "NET_RAW"}, box.host.CapAdd)
+	assert.False(t, box.host.Privileged)
+	assert.True(t, box.host.ReadonlyRootfs)
+	assert.Equal(t, []string{"no-new-privileges:true"}, box.host.SecurityOpt)
+	assert.Equal(t, "no", string(box.host.RestartPolicy.Name))
+	require.Len(t, box.host.Mounts, 1, "the tunnel directory only: no Docker socket, no stack folder")
+	assert.Equal(t, "/srv/stack/"+dirTunnel, box.host.Mounts[0].Source)
+	assert.Equal(t, tunnel.DaemonDir, box.host.Mounts[0].Target)
+	assert.Equal(t, "0:0", box.cfg.User)
+	assert.Equal(t, []string{TunnelCommand}, box.cfg.Entrypoint)
+	assert.Equal(t, "sha256:deployer-image", box.cfg.Image, "the helpers' image")
+	assert.Equal(t, RoleTunnel, box.cfg.Labels[LabelRole])
+	assert.Len(t, instanceOf(box.cfg.Cmd), 16)
+	assert.True(t, e.rt.tun.record().Active)
+
+	// Nothing changed: the config stays as it is, and so does the daemon.
+	e.round()
+	assert.Equal(t, uint64(1), e.config().Seq)
+	assert.Equal(t, 1, e.countCalls("create fh-tunnel-"))
+
+	// The workers know the worker now: its /32 comes in.
+	e.rt.SetWorkerLookup(workers{"w-0123456789abcdef": netip.MustParseAddr("10.231.0.130")})
+	e.round()
+	c = e.config()
+	assert.Equal(t, uint64(2), c.Seq)
+	assert.Contains(t, c.Routes, tunnel.RouteConfig{Source: netip.MustParsePrefix("10.231.0.130/32"),
+		Kind: tunnel.KindWorker, Tunnel: "hub"})
+
+	// Reconcile leaves the daemon alone.
+	require.NoError(t, e.rt.Reconcile(ctx, []jobs.Spec{librus}))
+	assert.NotNil(t, e.daemonBox())
+
+	// A new image of the deployer: the daemon's container is made again.
+	e.d.addImage("sha256:deployer-image-2", "0")
+	e.h.mu.Lock()
+	e.h.self.Image = "sha256:deployer-image-2"
+	e.h.mu.Unlock()
+	e.round()
+	assert.Equal(t, "sha256:deployer-image-2", e.daemonBox().cfg.Image)
+	assert.Equal(t, 2, e.countCalls("create fh-tunnel-"))
+
+	// It stopped: it starts again, with a backoff.
+	e.d.exit(e.daemonBox().name, 1)
+	e.round()
+	assert.True(t, e.daemonBox().running)
+	assert.Contains(t, e.logged(zapcore.WarnLevel), "started the tunnel daemon again")
+	e.d.exit(e.daemonBox().name, 1)
+	e.round()
+	assert.False(t, e.daemonBox().running, "not before its backoff")
+}
+
+// workers is a fake WorkerLookup.
+type workers map[string]netip.Addr
+
+func (w workers) WorkerIP(id string) (netip.Addr, bool) {
+	a, ok := w[id]
+	return a, ok
+}
+
+// startAsync runs Start in the background and returns its result channel.
+func (e *tenv) startAsync(s jobs.Spec) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- e.rt.Start(context.Background(), s) }()
+	return done
+}
+
+// waitRoute waits until the config holds a route for the module's network.
+func (e *tenv) waitRoute(id string) {
+	e.t.Helper()
+	require.Eventually(e.t, func() bool {
+		var c tunnel.Config
+		if err := tunnel.ReadJSON(filepath.Join(e.stack, dirTunnel, tunnel.ConfigFile), &c); err != nil {
+			return false
+		}
+		sub, err := e.h.store.Subnets()
+		if err != nil {
+			return false
+		}
+		for _, r := range c.Routes {
+			if r.Source == sub[NetworkName(id)] {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 20*time.Millisecond)
+}
+
+// A module whose route has the kill switch on starts only once the daemon reports its route pinned; without that it
+// does not start at all. With the kill switch off it waits as well, and starts direct after the timeout.
+func TestTunnelGate(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	ks := e.module("librus", "a", nil)
+	off := e.module("school", "b", nil)
+	e.put(e.state(1,
+		tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true},
+		tunnel.Route{Source: tunnel.ModuleSource("school"), Tunnel: "hub"}))
+
+	done := e.startAsync(ks)
+	e.waitRoute("librus")
+	select {
+	case err := <-done:
+		t.Fatalf("started before its route was pinned: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	assert.Nil(t, e.d.byName(MainName("librus")), "nothing of it runs yet")
+	e.answer(nil)
+	require.NoError(t, <-done)
+	assert.True(t, e.d.byName(MainName("librus")).running)
+
+	// The daemon reports it not pinned: the start fails, and creates nothing.
+	require.NoError(t, e.rt.Stop(ctx, ks))
+	require.NoError(t, e.rt.Remove(ctx, ks, false))
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		for i := range st.Routes {
+			st.Routes[i].Pinned = false
+		}
+	})
+	err := e.rt.Start(ctx, ks)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "module:librus does not start: its route's kill switch is on")
+	assert.Nil(t, e.d.byName(MainName("librus")))
+
+	// The kill switch off: no rules within the timeout, a warning, and it starts.
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Routes = nil })
+	require.NoError(t, e.rt.Start(ctx, off))
+	assert.Contains(t, e.logged(zapcore.WarnLevel), "starts without its tunnel: its route's kill switch is off and "+
+		"the tunnel daemon did not report its rules in place within 1s")
+
+	// Without WireGuard on the host the kill-switch route refuses at once.
+	require.NoError(t, os.Remove(e.wgPath))
+	err = e.rt.Start(ctx, ks)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "modprobe wireguard")
+}
+
+// A module that runs with a kill-switch route that stays unpinned is paused, and runs again once it is pinned. The
+// firewall's own resume leaves it paused meanwhile, and the supervisor restarts none of its containers.
+func TestTunnelGuard(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	now := time.Now()
+	e.rt.now = func() time.Time { return now }
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	ks := e.module("librus", "a", nil)
+	plain := e.module("plain", "b", nil)
+	require.NoError(t, e.rt.Start(ctx, ks))
+	require.NoError(t, e.rt.Start(ctx, plain))
+
+	// A new state puts the running module behind its tunnel, with the kill switch on, but nothing pins it.
+	e.put(e.state(2, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true}))
+	e.round()
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Routes[0].Pinned = false })
+	e.rt.tun.readStatus()
+	assert.True(t, e.rt.tun.holds("librus"))
+	assert.False(t, e.rt.tun.holds("plain"))
+	e.rt.tun.guard(ctx)
+	assert.True(t, e.d.byName(MainName("librus")).running, "not before GateTimeout")
+	now = now.Add(time.Second)
+	e.rt.tun.guard(ctx)
+	assert.True(t, e.d.byName(MainName("librus")).paused, "paused once it stayed unpinned")
+	assert.False(t, e.d.byName(MainName("plain")).paused)
+	assert.Contains(t, e.logged(zapcore.ErrorLevel), "a module's kill-switch route is not pinned: its containers are paused until it is")
+
+	// The firewall's resume does not unpause it, and a crashed container of it is not restarted.
+	e.rt.resumeModules(ctx)
+	assert.True(t, e.d.byName(MainName("librus")).paused)
+	before := e.countCalls("start " + MainName("librus"))
+	e.rt.revive(ctx, ks)
+	assert.Equal(t, before, e.countCalls("start "+MainName("librus")))
+
+	// Pinned: it runs again.
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	e.rt.tun.guard(ctx)
+	assert.False(t, e.d.byName(MainName("librus")).paused)
+	assert.False(t, e.rt.tun.holds("librus"))
+
+	// The daemon's container is gone: after GateTimeout the module is paused again (fail closed).
+	e.d.drop(e.daemonBox().name)
+	e.d.addImage("sha256:missing", "0")
+	e.rt.tun.o.Image = "no-such-image"
+	e.round()
+	e.rt.tun.readStatus()
+	e.rt.tun.guard(ctx)
+	now = now.Add(2 * time.Second)
+	e.rt.tun.guard(ctx)
+	assert.True(t, e.d.byName(MainName("librus")).paused)
+
+	// The hub turns the kill switch off: the guard lets it run again.
+	e.put(e.state(3, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub"}))
+	e.rt.tun.guard(ctx)
+	assert.False(t, e.d.byName(MainName("librus")).paused)
+}
+
+// The status the hub reads: per tunnel the daemon's report, per route its state from where its rule sends the
+// traffic and how its tunnel is, pending until its source runs, an error for a route that cannot be applied.
+func TestTunnelStatus(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	var unknown tunnel.Source
+	require.NoError(t, unknown.UnmarshalJSON([]byte(`{"family": "f-1"}`)))
+	e.put(e.state(5,
+		tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true},
+		tunnel.Route{Source: tunnel.ModuleSource("school"), Tunnel: "hub"},
+		tunnel.Route{Source: tunnel.ModuleSource("notes"), Tunnel: "hub"},
+		tunnel.Route{Source: unknown, Tunnel: "hub"},
+		tunnel.Route{Source: tunnel.ModuleSource("gone"), Tunnel: "f-0123456789abcdef"},
+	))
+	st := e.rt.Tunnels(ctx)
+	assert.Equal(t, int64(5), st.Generation)
+	assert.True(t, st.Available)
+	require.Len(t, st.Tunnels, 1)
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	assert.Equal(t, "fhwg-1", st.Tunnels[0].Interface)
+	assert.Contains(t, st.Tunnels[0].Error, "the tunnel daemon is not running yet")
+
+	for _, id := range []string{"librus", "school"} {
+		done := e.startAsync(e.module(id, "a", nil))
+		e.waitRoute(id)
+		e.answer(nil)
+		require.NoError(t, <-done)
+	}
+	hs := time.Date(2026, 12, 21, 20, 15, 2, 0, time.UTC)
+	down := hs.Add(4 * time.Minute)
+	e.answer(func(c tunnel.Config, st *tunnel.DaemonStatus) {
+		st.Tunnels[0].State, st.Tunnels[0].LatestHandshake, st.Tunnels[0].DownSince = tunnel.StateDown, &hs, &down
+		st.Tunnels[0].RxBytes, st.Tunnels[0].TxBytes = 123456, 65432
+		for i, r := range st.Routes {
+			if !c.Routes[i].KillSwitch {
+				st.Routes[i].Via = tunnel.ViaDirect
+			}
+			_ = r
+		}
+	})
+	e.rt.tun.readStatus()
+	st = e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.LinkStatus{ID: "hub", Interface: "fhwg-1", State: tunnel.StateDown, LatestHandshake: &hs,
+		DownSince: &down, RxBytes: 123456, TxBytes: 65432}, st.Tunnels[0])
+	states := []string{}
+	for _, r := range st.Routes {
+		states = append(states, r.State)
+	}
+	assert.Equal(t, []string{tunnel.RouteBlocked, tunnel.RouteDirect, tunnel.RoutePending, tunnel.RouteError,
+		tunnel.RouteError}, states)
+	assert.Contains(t, st.Routes[3].Error, "unknown source kind")
+	assert.Contains(t, st.Routes[4].Error, `no tunnel "f-0123456789abcdef"`)
+	raw, err := json.Marshal(st.Routes[3].Source)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"family": "f-1"}`, string(raw), "the source comes back as it was sent")
+	since := st.Routes[0].Since
+	assert.False(t, since.IsZero())
+	assert.Equal(t, since, e.rt.Tunnels(ctx).Routes[0].Since, "since stays while the state does")
+
+	// The endpoint cannot be resolved: the error says so, the last address stays in use.
+	e.dns.set()
+	e.round()
+	st = e.rt.Tunnels(ctx)
+	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[0].Endpoint)
+
+	// No WireGuard on the host: not available, with the reason, and every tunnel and route an error.
+	require.NoError(t, os.Remove(e.wgPath))
+	st = e.rt.Tunnels(ctx)
+	assert.False(t, st.Available)
+	assert.Contains(t, st.Reason, "modprobe wireguard")
+	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Equal(t, tunnel.RouteError, st.Routes[0].State)
+}
+
+// The endpoint is resolved when it is new and every round while its tunnel is down, never while it is up.
+func TestTunnelEndpointResolution(t *testing.T) {
+	e := newTunnelUnit(t)
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	e.put(e.state(1))
+	e.round()
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[0].Endpoint)
+	e.answer(nil)
+	e.dns.set("198.51.100.9")
+	e.round()
+	e.round()
+	assert.Equal(t, 1, e.dns.times(), "up: no lookups")
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[0].Endpoint)
+
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Tunnels[0].State = tunnel.StateDown })
+	e.round() // reads the status: down
+	e.round() // resolves again
+	assert.Equal(t, "198.51.100.9:51820", e.config().Tunnels[0].Endpoint, "the new home address")
+	assert.Contains(t, e.logged(zapcore.InfoLevel), "a peer's address changed")
+	n := e.dns.times()
+
+	// A multi-address answer that still holds the current one keeps it.
+	e.dns.set("198.51.100.1", "198.51.100.9")
+	e.round()
+	assert.Greater(t, e.dns.times(), n)
+	assert.Equal(t, "198.51.100.9:51820", e.config().Tunnels[0].Endpoint)
+
+	// An IPv4 literal is never looked up.
+	lit := e.state(2)
+	lit.Tunnels[0].WireGuard.Peer.Endpoint = "203.0.113.5:51820"
+	e.put(lit)
+	n = e.dns.times()
+	e.round()
+	assert.Equal(t, n, e.dns.times())
+	assert.Equal(t, "203.0.113.5:51820", e.config().Tunnels[0].Endpoint)
+}
+
+// Removing every tunnel: the daemon gets an empty config; once it reports the host clean the firewall loses its
+// jump, the daemon's container and the tunnel directory go, and only the generation stays.
+func TestTunnelCleanup(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.put(e.state(1))
+	e.round()
+	e.answer(nil)
+	e.round()
+	assert.Equal(t, int64(1), e.rt.tun.record().Applied)
+
+	e.put(tunnel.State{Generation: 2})
+	e.round()
+	assert.True(t, e.config().Empty())
+	assert.Contains(t, e.h.fwArgs, "--tun", "the jump stays until the daemon is done")
+	assert.NotNil(t, e.daemonBox())
+	assert.NoFileExists(t, filepath.Join(e.stack, dirTunnel, tunnel.KeysDir, "hub.json"), "the keys go at once")
+	e.answer(nil) // clean
+	e.round()
+	assert.NotContains(t, e.h.fwArgs, "--tun")
+	assert.Nil(t, e.daemonBox())
+	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
+	rec := e.rt.tun.record()
+	assert.False(t, rec.Active)
+	assert.Equal(t, int64(2), rec.Applied)
+	e.round()
+	assert.Equal(t, 1, e.countCalls("create fh-tunnel-"), "nothing more runs")
+	st := e.rt.Tunnels(ctx)
+	assert.Equal(t, int64(2), st.Generation)
+	assert.Empty(t, st.Tunnels)
+}
+
+// The exit check goes through the daemon: a request file in, its answer back.
+func TestTunnelCheck(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	_, err := e.rt.CheckTunnel(ctx, "hub")
+	require.ErrorIs(t, err, core.ErrNotFound)
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.put(e.state(1))
+	c, err := e.rt.CheckTunnel(ctx, "hub")
+	require.NoError(t, err)
+	assert.Equal(t, "the tunnel daemon is not running yet", c.Error)
+	e.round()
+	e.answer(nil)
+	e.rt.tun.readStatus()
+
+	dir := filepath.Join(e.stack, dirTunnel, tunnel.ChecksDir)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() { // the daemon: one answer per request
+		defer close(stopped)
+		answered := map[string]bool{}
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			entries, _ := os.ReadDir(dir)
+			for _, en := range entries {
+				name, ok := strings.CutSuffix(en.Name(), ".json")
+				if !ok || strings.HasSuffix(name, ".result") || !tunnel.ValidNonce(name) || answered[name] {
+					continue
+				}
+				var req tunnel.CheckRequest
+				if tunnel.ReadJSON(filepath.Join(dir, en.Name()), &req) == nil && req.Tunnel == "hub" {
+					answered[name] = true
+					_ = tunnel.WriteJSON(filepath.Join(dir, name+".result.json"),
+						tunnel.Check{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"})
+				}
+			}
+		}
+	}()
+	c, err = e.rt.CheckTunnel(ctx, "hub")
+	close(stop)
+	<-stopped
+	require.NoError(t, err)
+	assert.Equal(t, tunnel.Check{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"}, c)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the request and its answer go")
+}

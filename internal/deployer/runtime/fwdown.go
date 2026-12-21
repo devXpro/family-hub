@@ -49,6 +49,9 @@ func (r *Runtime) pauseModules(ctx context.Context) {
 // next successful apply.
 func (r *Runtime) resumeModules(ctx context.Context) {
 	for _, c := range r.fenced(ctx, container.StatePaused) {
+		if r.tun.holds(c.Labels[LabelModule]) {
+			continue // its kill-switch route is not pinned: the tunnels' guard unpauses it (tunnels_gate.go)
+		}
 		if _, err := r.h.docker.ContainerUnpause(ctx, c.ID, client.ContainerUnpauseOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
 			r.log.Error("unpause a container", zap.String("container", firstName(c.Names)), zap.Error(err))
 		}

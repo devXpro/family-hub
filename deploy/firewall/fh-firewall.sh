@@ -2,6 +2,7 @@
 # fh-firewall: the family hub's firewall for module and build traffic.
 #
 #   fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...] [--dns-from CIDR=IP ...]
+#                     [--tun]
 #   fh-firewall remove
 #   fh-firewall show
 #
@@ -22,6 +23,12 @@
 # internet. A connection a source opened is checked packet by packet, so one made while the firewall was gone ends
 # when it is applied again.
 #
+# With --tun (the hub has WireGuard tunnels, docs/SECURITY.md §5, "Tunnels") the IPv4 FAMILY-HUB jumps, right after
+# its replies, to FAMILY-HUB-TUN, whose rules belong to the deployer's tunnel daemon: it accepts private destinations
+# only out of a tunnel's own interface for the routes with lan: true, and drops what a kill-switch route would send
+# another way. apply makes that chain when it is missing (never emptying it); without --tun FAMILY-HUB has no jump
+# and apply deletes the chain, so without tunnels the rules are exactly what they are without this option.
+#
 # The rules live in two chains of their own per address family: FAMILY-HUB, the first rule of DOCKER-USER, and
 # FAMILY-HUB-INPUT, the first rule of INPUT. When FORWARD has lost Docker's jump to DOCKER-USER (after iptables -F),
 # FAMILY-HUB is hooked into FORWARD itself until the jump is back. Each chain starts with a comment that holds a
@@ -39,6 +46,7 @@ set -euo pipefail
 
 readonly FWD=FAMILY-HUB
 readonly IN=FAMILY-HUB-INPUT
+readonly TUN=FAMILY-HUB-TUN # the tunnel daemon's rules (--tun), IPv4 only
 readonly PRIVATE4=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 168.63.129.16/32 100.64.0.0/10)
 readonly PRIVATE6=(fc00::/7 fe80::/10 fec0::/10 ::ffff:0:0/96 64:ff9b::/96 64:ff9b:1::/48)
 # Azure's host agent endpoint is also the resolver of an Azure VM. Build steps on Docker's default bridge ask it
@@ -55,6 +63,7 @@ IFACES4=()
 IFACES6=()
 DNS=()
 DNSFROM=() # CIDR=IP: DNS from that source to that resolver only
+TUNNELS=0  # --tun: FAMILY-HUB jumps to FAMILY-HUB-TUN
 WROTE=0
 
 die() {
@@ -64,7 +73,7 @@ die() {
 
 usage() {
   printf 'usage:\n  fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...]' >&2
-  printf ' [--dns-from CIDR=IP ...]\n  fh-firewall remove\n  fh-firewall show\n' >&2
+  printf ' [--dns-from CIDR=IP ...] [--tun]\n  fh-firewall remove\n  fh-firewall show\n' >&2
   exit 2
 }
 
@@ -164,6 +173,10 @@ fwd_rules() {
   # Replies to what others opened pass at once. What a source opened itself is checked packet by packet, so a
   # connection made while the firewall was gone (a flush, a reload) ends as soon as it is applied again.
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -j RETURN\n' "$FWD"
+  if [[ $v == 4 ]] && ((TUNNELS)); then
+    # The tunnels' rules (the deployer's tunnel daemon) come before every source's drops of the private ranges.
+    printf -- '-A %s -j %s\n' "$FWD" "$TUN"
+  fi
   for s in "${srcs[@]}"; do
     # Bridged, not routed: both ends sit on the same bridge network, which is one module's /24.
     printf -- '-A %s -s %s -m physdev --physdev-is-bridged -j RETURN\n' "$FWD" "$s"
@@ -310,10 +323,28 @@ unhook() {
       "$ipt" -D "$chain" -j "$target"
     done
   done
-  for chain in "$FWD" "$IN"; do
+  for chain in "$FWD" "$IN" "$TUN"; do
     "$ipt" -F "$chain" 2>/dev/null || true
     "$ipt" -X "$chain" 2>/dev/null || true
   done
+}
+
+# tun_chain IPT, for IPv4: with --tun FAMILY-HUB-TUN exists before FAMILY-HUB jumps to it (made empty when missing,
+# never emptied: its rules are the tunnel daemon's); without, it goes once FAMILY-HUB no longer jumps to it.
+tun_chain() {
+  local ipt=$1
+  if ((TUNNELS)); then
+    if ! "$ipt" -S "$TUN" >/dev/null 2>&1; then
+      "$ipt" -N "$TUN"
+      WROTE=1
+      fact note "made the empty chain $TUN; the tunnel daemon fills it"
+    fi
+  elif "$ipt" -S "$TUN" >/dev/null 2>&1; then
+    "$ipt" -F "$TUN"
+    "$ipt" -X "$TUN"
+    WROTE=1
+    fact note "no tunnels any more: the chain $TUN is removed"
+  fi
 }
 
 # apply_family V IPT applies the firewall of address family V with backend IPT, writing only what is not in place.
@@ -328,6 +359,9 @@ apply_family() {
   state_in=$(chain_state "$ipt" "$IN" "$fp_in" $((${#inp[@]} + 1)))
   report "$name" "$FWD" "$state_fwd"
   report "$name" "$IN" "$state_in"
+  if [[ $v == 4 ]] && ((TUNNELS)); then
+    tun_chain "$ipt" # before FAMILY-HUB jumps to it
+  fi
   if [[ $state_fwd != ok || $state_in != ok ]]; then
     # With --noflush, declaring a chain creates it or empties it, and nothing else in the table is touched: both
     # chains are replaced in one transaction.
@@ -344,6 +378,9 @@ apply_family() {
   hook "$ipt" "$name" DOCKER-USER "$FWD"
   hook "$ipt" "$name" INPUT "$IN"
   hook_forward "$ipt" "$name"
+  if [[ $v == 4 ]] && ((!TUNNELS)); then
+    tun_chain "$ipt" # once FAMILY-HUB no longer jumps to it
+  fi
 }
 
 apply() {
@@ -391,6 +428,10 @@ apply() {
         DNSFROM+=("$entry")
         shift 2
         ;;
+      --tun)
+        TUNNELS=1
+        shift
+        ;;
       *) usage ;;
     esac
   done
@@ -423,6 +464,9 @@ apply() {
   for entry in "${DNSFROM[@]}"; do
     printf '; DNS from %s open to %s' "${entry%%=*}" "${entry#*=}"
   done
+  if ((TUNNELS)); then
+    printf '; with the tunnels chain %s' "$TUN"
+  fi
   printf '\n'
 }
 
@@ -461,6 +505,7 @@ show() {
     done
     rules "$b" "$FWD"
     rules "$b" "$IN"
+    rules "$b" "$TUN"
   done
 }
 

@@ -924,6 +924,36 @@ ensure_docker() {
 	say "Docker $v"
 }
 
+# --- the kernel ---
+
+# Where systemd-modules-load reads the modules to load at boot; the tests point it elsewhere.
+MODULES_LOAD=/etc/modules-load.d
+
+# load_wireguard has the kernel load WireGuard now and at every boot, for the hub's tunnels (docs/INSTALL.md,
+# "WireGuard for tunnels"): one line in modules-load.d and a modprobe. A kernel without the module changes nothing and
+# only says so: the hub then shows tunnels as not available on this server. A module built into the kernel needs no
+# line.
+load_wireguard() {
+	local conf=$MODULES_LOAD/family-hub-wireguard.conf info
+	if ! info=$(modinfo wireguard 2>/dev/null); then
+		say "WireGuard: this kernel has no wireguard module; the hub's tunnels will not be available on this server"
+		return 0
+	fi
+	if grep -q '^filename:[[:space:]]*(builtin)' <<<"$info"; then
+		say "WireGuard: built into the kernel"
+		return 0
+	fi
+	if [ ! -e "$conf" ]; then
+		mkdir -p "$MODULES_LOAD"
+		printf '# Family Hub: WireGuard for the tunnels (docs/INSTALL.md)\nwireguard\n' >"$conf"
+	fi
+	if ! modprobe wireguard 2>/dev/null; then
+		warn "modprobe wireguard failed; it is loaded at the next boot ($conf)"
+		return 0
+	fi
+	say "WireGuard: loaded, and at every boot ($conf)"
+}
+
 # --- the hub's code ---
 
 # remote_commit prints the commit REF names in REPO (a tag, peeled, or a branch), nothing when it names neither.
@@ -1644,6 +1674,7 @@ main() {
 	preflight_ports
 	check_dns
 	ensure_docker
+	load_wireguard
 	fetch_hub
 	run_install
 	open_firewall
