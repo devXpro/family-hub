@@ -88,7 +88,9 @@ func (e *env) module(id core.ModuleID, setUp bool) {
 	e.setUp(id, setUp)
 }
 
+// setUp changes what the module says and moves the clock past the status cache, so the next read asks it.
 func (e *env) setUp(id core.ModuleID, on bool) {
+	e.now = e.now.Add(time.Minute)
 	e.caller.SetStatus(id, "acc_a", contract.Status{Configured: on, Healthy: true})
 }
 
@@ -550,4 +552,197 @@ func TestDeleteModulePullsItFromChoices(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, ids("notes"), c.Modules)
 	assert.Equal(t, ids("notes"), c.Seen)
+}
+
+// TestUpdateChange: added and removed are measured against the bundle before, and the card is the one after.
+func TestUpdateChange(t *testing.T) {
+	e := newEnv(t)
+	e.module("calendar", true)
+	e.module("notes", true)
+	e.module("photos", true)
+
+	// Never saved: the bundle before is the default, everything set up.
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes", "photos"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids(), ch.Added)
+	assert.Equal(t, ids("calendar"), ch.Removed)
+	assert.True(t, ch.Card.Saved)
+	assert.Equal(t, e.card(e.alice), ch.Card, "the card of the save is the card read afterwards")
+
+	ch, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("calendar", "notes"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids("calendar"), ch.Added)
+	assert.Equal(t, ids("photos"), ch.Removed)
+
+	ch, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("calendar", "notes"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids(), ch.Added, "never nil")
+	assert.Equal(t, ids(), ch.Removed, "never nil")
+}
+
+// TestUpdateRefusesAddsWhenToldTo: with mayAdd false a change that adds fails with the ids and saves nothing; one that
+// only removes, or changes nothing, goes through.
+func TestUpdateRefusesAddsWhenToldTo(t *testing.T) {
+	e := newEnv(t)
+	e.module("calendar", true)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.save(e.alice, "notes")
+	before, _ := e.stored(e.alice)
+
+	_, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("photos", "notes", "calendar"), false)
+	var ae *bundle.AddsError
+	require.ErrorAs(t, err, &ae)
+	require.ErrorIs(t, err, bundle.ErrAdds)
+	assert.Equal(t, ids("calendar", "photos"), ae.Added)
+	after, _ := e.stored(e.alice)
+	assert.Equal(t, before, after, "nothing is saved")
+
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes"), false)
+	require.NoError(t, err, "the same ticks add nothing")
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids(), false)
+	require.NoError(t, err, "removing needs no permission to add")
+	assert.Equal(t, ids("notes"), ch.Removed)
+	assert.Equal(t, ids(), e.effective(e.alice))
+
+	// A refused id is the not-shown error, whatever mayAdd says.
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("nope"), false)
+	require.ErrorIs(t, err, bundle.ErrNotShown)
+}
+
+// TestUpdateDefaultAddsNothing: saving the default as it is, before any save, is no add.
+func TestUpdateDefaultAddsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.bob), ids("notes", "photos"), false)
+	require.NoError(t, err)
+	assert.Empty(t, ch.Added)
+	assert.Empty(t, ch.Removed)
+	_, ok := e.stored(e.bob)
+	assert.True(t, ok, "and the choice is stored")
+}
+
+// slowCaller answers the status of the modules in hang only when its context ends.
+type slowCaller struct {
+	bundle.StatusCaller
+	hang map[core.ModuleID]bool
+}
+
+func (c slowCaller) Status(ctx context.Context, m core.ModuleID, v core.Viewer) (contract.Status, error) {
+	if c.hang[m] {
+		<-ctx.Done()
+		return contract.Status{}, ctx.Err()
+	}
+	return c.StatusCaller.Status(ctx, m, v)
+}
+
+// TestCardProbeTimeout: a module that hangs counts as not set up on the card after the probe timeout, and the card
+// answers; the parent context ending is still an error.
+func TestCardProbeTimeout(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	sel := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, CardProbeTimeout: 20 * time.Millisecond,
+		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
+
+	card, err := sel.Card(t.Context(), e.viewer(e.alice))
+	require.NoError(t, err)
+	assert.Equal(t, ids("notes"), cardIDs(card), "photos hangs: not set up, so not shown")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	slow := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, CardProbeTimeout: time.Hour,
+		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
+	_, err = slow.Card(ctx, e.viewer(e.alice))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// TestStatusCache: the card does not ask a module again for 30 s, whatever it says now; then it does.
+func TestStatusCache(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", false)
+	e.card(e.alice)
+	assert.Equal(t, 2, e.statusCalls(), "every candidate once")
+
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: true}) // changes behind the cache
+	e.now = e.now.Add(29 * time.Second)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, 2, e.statusCalls(), "kept for 30 s")
+
+	e.now = e.now.Add(2 * time.Second)
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, 4, e.statusCalls(), "asked again after the TTL")
+
+	e.card(e.bob)
+	assert.Equal(t, 6, e.statusCalls(), "the cache is per person")
+}
+
+// TestStatusCacheFailures: a failed probe counts as not set up for 5 s at most, is never kept as set up, and a later
+// good answer replaces it.
+func TestStatusCacheFailures(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.caller.SetErr("Status", "photos", errors.New("module down"))
+	e.now = e.now.Add(time.Minute)
+
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)), "a failed probe is not set up")
+	calls := e.statusCalls()
+	e.caller.SetErr("Status", "photos", nil)
+	e.now = e.now.Add(4 * time.Second)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)), "the failure is kept for a moment")
+	assert.Equal(t, calls, e.statusCalls(), "so the module is not asked again")
+
+	e.now = e.now.Add(2 * time.Second)
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)), "5 s later it is asked, and answers")
+	assert.Equal(t, calls+1, e.statusCalls(), "only photos is asked: notes is still kept")
+}
+
+// TestStatusCacheIsNotKeptForACancelledCall: a call that ends because the caller's context did is nobody's answer.
+func TestStatusCacheIsNotKeptForACancelledCall(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := e.sel.Card(ctx, e.viewer(e.alice))
+	require.Error(t, err)
+	assert.Equal(t, ids("notes"), cardIDs(e.card(e.alice)))
+}
+
+// TestStatusCacheSharedWithTheDefault: the first bundle call of a person who never saved reads what the card just
+// asked, and asks no module again.
+func TestStatusCacheSharedWithTheDefault(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", false)
+	e.card(e.alice)
+	asked := e.statusCalls()
+	assert.Equal(t, ids("notes"), e.effective(e.alice))
+	assert.Equal(t, asked, e.statusCalls())
+}
+
+// TestUpdateAsksAfreshAndDropsTheCache: a save validates against fresh answers, and what it reads next is asked again.
+func TestUpdateAsksAfreshAndDropsTheCache(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.card(e.alice)
+	// Behind the cache: photos broke, notes is fine.
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: false})
+	asked := e.statusCalls()
+
+	_, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes", "photos"), true)
+	require.ErrorIs(t, err, bundle.ErrNotShown, "photos is not set up, whatever the cache kept")
+	assert.Equal(t, asked+2, e.statusCalls(), "the save asked every candidate")
+
+	e.caller.SetStatus("photos", "acc_a", contract.Status{Configured: true})
+	_, err = e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes"), true)
+	require.NoError(t, err)
+	asked = e.statusCalls()
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, asked+2, e.statusCalls(), "after a save the card asks again")
+	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
+	assert.Equal(t, asked+2, e.statusCalls(), "and then keeps it")
 }

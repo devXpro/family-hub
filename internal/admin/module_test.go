@@ -19,6 +19,7 @@ import (
 	"github.com/devXpro/family-hub/internal/admin"
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/bundle"
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
@@ -42,7 +43,7 @@ func TestModule(t *testing.T) {
 			func() core.Deployer { return admintest.NewDeployer() },
 			func() core.ModuleCaller { return admintest.NewCaller() },
 		),
-		gatekeeper.Module, modules.Module, people.Module, alerts.Module, admin.Module,
+		gatekeeper.Module, modules.Module, bundle.Module, people.Module, alerts.Module, admin.Module,
 		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
 	)
 	app.RequireStart()

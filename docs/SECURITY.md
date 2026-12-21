@@ -516,6 +516,14 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   every request, not at the consent: the person's ticks, intersected with the modules that run, are on for the
   account and that the person may use (`ModuleRegistry.May`). A tool of a module outside that set is an unknown
   tool, whatever list the assistant kept.
+- **The ticks widen a live connection, so adding one needs a step-up.** A grant of `all` is made once, but what it
+  reaches follows the person's ticks. Ticking a service into the bundle therefore gives every connected assistant a
+  new service with no new consent: `PUT /api/account/bundle` needs a fresh passkey assertion (403 `step_up_required`,
+  nothing saved) when the change adds a service to the bundle the person has now, so a stolen session cannot quietly
+  add one. A change that only removes needs none: it narrows access. One step-up covers the five minutes it lives,
+  as for every step-up. The check and the save read the bundle once, in one call (`Selection.Update`), so the
+  decision "this adds" is made on what is about to be replaced. Every change of services is audited as `bundle.update`
+  with the ids added and removed.
 - **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
   401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
 - **Every call is checked again.** The request passes mcpguard for resource `all` (token, live person, switch);
@@ -600,7 +608,7 @@ that module's person erase for them succeeds, and per module when the module is 
 `data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches, module access (it revokes
-connections) and setup writes (a setup
+connections), the bundle's ticks when one adds a service (each person's own, member or owner; "Bundle door" in section 3) and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
 

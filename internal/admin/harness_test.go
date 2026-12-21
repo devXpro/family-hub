@@ -26,6 +26,7 @@ import (
 	"github.com/devXpro/family-hub/internal/admin"
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/bundle"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
@@ -84,8 +85,9 @@ func newEnvWith(t *testing.T, o modules.Options) *env {
 	rev := &admintest.Revoker{Store: st}
 	tg := newTelegramFake(t)
 	watcher := alerts.New(st, caller, mods, alerts.NewTelegram(tg.srv.URL), log, nil, alerts.Options{})
+	sel := bundle.New(bundle.Deps{Registry: mods, Store: st, Caller: caller, Log: log})
 	h := admin.New(admin.Deps{Site: site, Sessions: a, Store: st, Modules: mods, Caller: caller, Alerts: watcher,
-		Log: log})
+		Log: log, Bundle: sel})
 	ppl, err := gkpeople.New(gkpeople.Options{Site: site, Brand: gatekeeper.Brand, Sessions: a, Store: st,
 		Inviter: gatekeeper.Inviter(a), Recovery: gatekeeper.Recovery(a), Revoker: rev, NormalizeName: auth.NormalizeName,
 		Eraser: people.New(st, caller, mods, log, nil), Fields: h, Summaries: h, SelfDelete: true,

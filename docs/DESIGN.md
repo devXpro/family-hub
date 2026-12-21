@@ -646,13 +646,67 @@ last saved, both sorted, with `updated_at`. A person who never chose has no docu
   module, as it is read on every MCP request. For a person who never saved, the default is worked out once (the
   candidates that are set up) and stored at once, with `modules` and `seen` both equal to it; of two calls racing for the
   first time the first stored choice wins, and a save is never overwritten by a default.
-- **Save** (`Selection.Save`) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
+- **Save** (`Selection.Save`, and `Selection.Update`, which the API calls) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
   changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
-  before); the API asks for a step-up when there are any. Ticks of services that are not candidates now (stopped for an
+  before) and the ones removed, and with `mayAdd` false it refuses a list that adds any (`bundle.ErrAdds`, nothing
+  saved): the API asks for a step-up that way. Ticks of services that are not candidates now (stopped for an
   update, switched off, the person left out) are not on the card; a save keeps them, so they come back with the service.
 
 Deleting the account or the person deletes their choice, in the same transaction; deleting a service with its data pulls
 it from every choice (`BundleStore.DeleteModule`), like its tab pins.
+
+**The account API of the card.** Any signed-in person of the family, a member as much as the owner, reads and writes
+only their own ticks; the routes take no person or account id. Both are `/api/account` routes, so a session (the
+browser's cookie or the app's `Authorization: Session`), the CSRF checks and the per-person and per-account write limits
+apply as to every other account write.
+
+- `GET /api/account/bundle` is the card. It is a route of its own and not part of `GET /api/account`: the card asks
+  the modules whether they are set up for the person, and the payload every screen loads must never wait for a module
+  (`GET /api/account` carries no `bundle` and makes no module call). A client facing a hub without the route gets a 404
+  and draws no card. The answer:
+
+  ```json
+  {
+    "name": "Family Hub",
+    "mcp_url": "https://hub.example.com/mcp/all",
+    "saved": true,
+    "modules": [
+      {"id": "notes", "name": "Notes", "icon": "3f9a1c2b7d4e5f60", "selected": true, "new": false, "needs_setup": false}
+    ]
+  }
+  ```
+
+  `name` is the connector's name in the assistant («Family Hub»); `mcp_url` is the hub's public URL and `/mcp/all`;
+  `saved` is `Card.Saved`. `modules` are the shown services (above), sorted by id, and `[]`, never `null`, when nothing is
+  shown: the card's own rules (at least two services, nothing ticked) are the UI's. Each row is `selected`, `new` and
+  `needs_setup` as defined above, with the module's `name`; `icon` is the content hash of its icon, the one
+  `GET /api/account/icons` gives, and is left out for a module without a valid icon (the picture is
+  `/api/account/icons/{id}?v=<icon>`, which a person who sees the row may fetch). A store failure is a 500 `internal`
+  (the client tries again); the answer is never cached (`no-store`).
+- **Status answers are kept** (`internal/bundle`, in memory): per (account, person, module), 30 s for what a module
+  answered, at most 5 s for a probe that failed or ran out (kept as "not set up", so a module that is down is not hammered
+  and a failure is never read as set up), at most 4096 entries. The card and the default of a person's first bundle call
+  read it; `Selection.Update` never does (what a save stores rests on fresh answers) and drops what is kept for the
+  person afterwards. Each probe of the card is bounded by 5 s (`Deps.CardProbeTimeout`; the caller's own 10 s status
+  timeout stays for everything that stores): a module that does not answer in time counts as not set up for that read.
+  So a person who sets a service up sees it on the card within 30 s, or at once after their own save.
+- `PUT /api/account/bundle` with `{"modules": ["notes", "photos"]}` replaces the person's ticks (`Selection.Update`) and
+  answers 200 with the new card, the same object as the GET. `modules` is required: `[]` unticks everything, a missing or
+  `null` list is 400 `invalid`, as is a malformed id, more than 100 ids, or an id that is not on the person's card:
+  unknown, stopped, off or hidden for the family, not one the person may use (the owner left them out), or not set up
+  and never ticked. The answer then is the hub's usual `{"error": "invalid", "message": ...}`, and nothing is saved. A
+  change that **adds** a service to the bundle they have now (`Selection.Effective`, which for a person who never saved
+  is the default, everything set up) needs a fresh step-up: without one it is 403 `step_up_required`, nothing is saved
+  and the client steps up and sends it again. A change that only removes, or changes nothing, needs none. Order does
+  not matter and duplicates are dropped. A person who never saved can save the default as it is with no step-up.
+- Every change of services is audited as `bundle.update` in the family's log: the actor and the target are the person,
+  and `detail` has `added` and/or `removed`, the module ids, comma-separated, sorted, and nothing else (and the actor's
+  name the audit stamps on every entry). A save that changes no service appends nothing.
+- A person's connections are the same as any other's: `GET /api/account/connections` lists a grant of the bundle with
+  `"resource": "all"`, and `DELETE /api/account/connections/{id}` revokes it. The server never names the resource: the
+  client shows «Family Hub» for `all`, as it shows a module's name for a module's id. A grant of `all` is never a missing
+  module: nothing in the hub joins grants to the module list. Removing a module, or leaving a person out of one, revokes
+  grants of that module only; the bundle's grant stays, and the door narrows what it reaches on the next request.
 
 ### 8.10 Notifications and calls — `/account/notifications`
 
