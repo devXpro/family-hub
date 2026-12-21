@@ -222,6 +222,45 @@ func TestAndroidConfirmEndToEnd(t *testing.T) {
 	require.NoError(t, confirm.VerifyAnswer(hubURL, string(vault), oi, res), "the module's own check")
 }
 
+// TestAndroidConfirmTrust: a trust confirmation goes to an Android phone only when its registration lists trust in
+// confirm_features, as for an iPhone; the phone's signed approval then passes the module's own check.
+func TestAndroidConfirmTrust(t *testing.T) {
+	e := newAndroidEnv(t)
+	e.cred = []byte("cred-alice")
+	e.hub.passkeys["cred-alice"] = core.Passkey{PersonID: alice, CredentialID: e.cred}
+	const id = "dAlice-Android-00001"
+	k := newPhone(t, id)
+	body := androidBody(make([]byte, 32))
+	body["keys"] = k.wire(t, hubURL, id)
+	require.Equal(t, http.StatusCreated, e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, body).code)
+	first, _ := e.trustItem("pair1", alice)
+	assert.Equal(t, "no_devices/no_keys", result(t, e.deliver(e.takeVault(first)[0])), "keys, but no trust")
+	require.Len(t, e.sendResults(), 1)
+
+	a := e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"confirm_features": []string{"trust"}})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	pair, _ := e.trustItem("pair2", alice)
+	nid := e.takeVault(pair)[0]
+	it := e.deliver(nid)
+	require.Len(t, it.Targets, 1)
+	assert.Equal(t, id, it.Targets[0].Device)
+	assert.Equal(t, TargetQuiet, it.Targets[0].Status)
+	assert.Empty(t, e.relay.pushes(), "no push")
+
+	a = e.do(aliceApp, http.MethodGet, "/api/me/confirms/"+nid+"?device="+id, nil)
+	require.Equal(t, http.StatusOK, a.code)
+	capability, _ := a.body["cap"].(string)
+	_, item := e.fetch(nid, capability)
+	a = e.answerConfirm(nid, k.answerBody(t, capability, item, "approved", "", ms(e.clk.now()), "", true))
+	require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
+	got := e.sendResults()
+	require.NotEmpty(t, got)
+	res := got[len(got)-1].Result
+	assert.Equal(t, contract.ResultApproved, res.State)
+	assert.Equal(t, DeviceAndroid, res.Device)
+	require.NoError(t, confirm.VerifyAnswer(hubURL, string(vault), pair, res), "the module's own check")
+}
+
 // TestAndroidHoldsAgreeKey: an Android phone's agree key is one a form's bundle may be sealed to, next to an iPhone's;
 // a watch's or a phone's without keys is not.
 func TestAndroidHoldsAgreeKey(t *testing.T) {
