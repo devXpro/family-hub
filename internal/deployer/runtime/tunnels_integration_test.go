@@ -389,8 +389,12 @@ func TestIntegrationTunnels(t *testing.T) {
 	st := f.status()
 	assert.False(t, st.Tunnels[0].LatestHandshake.IsZero())
 	assert.Equal(t, "fhwg-1", st.Tunnels[0].Interface)
-	require.NotNil(t, st.AppliedGeneration)
-	assert.Equal(t, int64(1), *st.AppliedGeneration)
+	// The applied generation follows at the deployer's next round that reads the daemon's status of it, which may be
+	// just after the routes show up in their tunnel.
+	assert.Eventually(t, func() bool {
+		g := f.status().AppliedGeneration
+		return g != nil && *g == 1
+	}, 10*time.Second, 200*time.Millisecond, "the applied generation")
 	assert.Contains(t, e.show(), "-A FAMILY-HUB -j FAMILY-HUB-TUN", "the firewall jumps to the tunnels' chain")
 
 	// The target behind the home sees the home's address, for both modules; neither reaches what only the direct
