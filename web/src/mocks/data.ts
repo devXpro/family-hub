@@ -31,6 +31,9 @@ export const SCENARIOS = [
   'tabs-pages',
   'tabs-polish',
   'confirms',
+  'bundle',
+  'bundle-member',
+  'bundle-old-hub',
   'demo',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
@@ -50,6 +53,17 @@ export interface MPerson {
   joined_at: string
   /** the notice "Access restored", until GET /api/me shows it once and it is acknowledged */
   notice?: { at: string; by: { id: string; name: string } }
+}
+
+/**
+ * MBundleChoice is one person's saved bundle (internal/bundle): the module ids they ticked, and the ones the Services
+ * card had shown them when they last saved (a shown module that is not in `seen` is "new").
+ */
+export interface MBundleChoice {
+  account: string
+  person: string
+  modules: string[]
+  seen: string[]
 }
 
 export interface MInvite {
@@ -251,6 +265,8 @@ export interface MockState {
   confirms?: MConfirm[]
   /** the chores module's tab: what was done to its rows */
   chores?: MChores
+  /** the people's saved bundle choices (GET and PUT /api/account/bundle); without it the hub has no bundle (an old hub) and both routes are 404 */
+  bundles?: MBundleChoice[]
   /** the viewer's "Show in tab bar" pins by module id; without it the hub knows no pins and sends none (an old hub) */
   pins?: Record<string, boolean>
   /** how many of the next pin changes fail with 500; a test sets it */
@@ -511,6 +527,8 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { grant_id: 'grt_bob_school', account: fam, person: 'per_bob', module: 'school', assistant: 'claude', client_name: 'Claude', created_at: ago(2 * D), last_used_at: ago(5 * H) },
       { grant_id: 'grt_alice_photos', account: fam, person: 'per_alice', module: 'photos', assistant: 'claude', client_name: 'Claude', created_at: ago(6 * D), last_used_at: ago(26 * H) },
     ],
+    // A hub that has the bundle: nobody has saved a choice, so everyone's card shows what is set up, all ticked.
+    bundles: [],
     passkeys: [
       { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000), app: 'Family Hub AI' },
       { id: 'pk_mac', person: 'per_alice', name: 'MacBook Pro', created_at: ago(38 * D), last_used_at: ago(2 * D) },
@@ -642,6 +660,23 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       if (scenario === 'personal-off-owner' || scenario === 'personal-hidden') {
         s.personal.push({ account: 'acc_family', person: 'per_alice', module: 'notes', set: { login: true }, configured: true })
       }
+      break
+    }
+    case 'bundle':
+    case 'bundle-member':
+    case 'bundle-old-hub': {
+      // The family's card shows three services: the school diary (set up, ticked), the photo album (ticked, but its login
+      // was lost, so it needs setting up) and the notes (running and set up since the last save: new, so unticked).
+      // "bundle-member" is Bob, who has never saved: his card shows what is set up, all ticked. "bundle-old-hub" has no bundle.
+      const fam = 'acc_family'
+      s.modules = s.modules.map((m) => (m.id === 'hello' ? { ...m, state: 'running', visibility: { all: false, accounts: [fam] } } : m))
+      s.switches = s.switches.map((x) => (x.account === fam && x.module === 'photos' ? { ...x, access: { mode: 'all' as const }, set: {} } : x))
+      s.switches.push({ account: fam, module: 'hello', enabled: true, set: {}, healthy: true })
+      if (scenario === 'bundle') s.bundles = [{ account: fam, person: 'per_alice', modules: ['photos', 'school'], seen: ['photos', 'school'] }]
+      // Alice's Claude is connected to the bundle (resource "all"); the connections list shows it as «Family Hub».
+      if (scenario === 'bundle') s.grants.push({ grant_id: 'grt_alice_all', account: fam, person: 'per_alice', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
+      if (scenario === 'bundle-member') s.session = 'per_bob'
+      if (scenario === 'bundle-old-hub') delete s.bundles
       break
     }
     case 'tabs':

@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess`, `TestEndToEndBundle` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -297,6 +297,27 @@ before access existed. No token, code, capability
 or secret reaches a log line. A confirmation of a person left out (404, `refused`/`no_access`) is covered by the notify
 package's tests, not here.
 
+`TestEndToEndBundle` walks the bundle, the one connector at `/mcp/all`, through the real hub with two modules running:
+examples/hello (a container, answering in event streams) and photos, a fixture served in the test process on the Go SDK
+that answers JSON, as fastmcp does, and records the identity and the tool name of every `tools/call`. Alice (the owner)
+and Bob (a member) are in one family, Carol in another. Bob's card (`GET /api/account/bundle`) shows both modules,
+ticked, nothing saved. He connects an assistant to `/mcp/all`: the 401 with `resource_metadata`, the metadata,
+registration, authorize, the consent screen whose tools are grouped by service (`group`) and whose approval answers
+`403 step_up_required` until his passkey step-up, then the token with PKCE. The SDK's client (2026-07-28:
+`server/discover`, `tools/list`) finds both modules' tools under their bundle names, with titles «Name · ...»,
+descriptions «[Name] ...» and the merged instructions; a call to each module reaches it with Bob's identity, the
+assistant (`clt`) and the module's own tool name (body and `Mcp-Name`). A raw-HTTP client of the handshake era does
+`initialize`, `tools/list` and `tools/call` the same way. Bob unticks photos (no step-up): the next list lacks its
+tools and a call is "unknown tool", also with a list the client kept; ticking it again is `403 step_up_required` until
+a step-up. Alice leaves Bob out of photos: its tools go from his bundle at once, his card stops showing it, his tick
+and his bundle grant stay, and restoring the access brings the tools back. A new version of photos that adds a write
+tool revokes no grant (the bundle's two, nor Bob's own connector of photos) and the tool shows in both eras' lists and
+in the consent of a new connector. Carol's bundle token reaches her family's modules only, a module's token on
+`/mcp/all` and the bundle's on a module door are `401`, removing photos (with its data) pulls it from every person's
+choice in the database, removing Bob deletes his choice and kills his token, and no secret reaches a log line. A client of
+the 2026-07-28 era keeps a `tools/list` for the hub's `ttlMs` (60 s), so the test opens a new session where an
+assistant would refresh.
+
 `TestEndToEndSelfDelete` is "Delete my account" through the real hub on MongoDB. Bob, a member, holds everything a
 person can leave behind: a browser session and the app's, an iPhone and an Apple Watch registered with ring (the fixture
 of the notifications, with `person_delete`) and a switch of his own, a call of ring ringing on them, hello's tab pinned,
@@ -491,7 +512,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-old-hub` (a hub that has no bundle: both routes are 404); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -502,7 +523,7 @@ npm --prefix web ci
 npx --prefix web playwright install chromium
 ```
 
-- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
+- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the mock's bundle routes (`src/mocks/bundle.test.ts`: the card before and after a save, new and needs-setup, the step-up for adding a service and none for removing, refused ids, one person's ticks apart from another's, a hub without a bundle), the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
