@@ -675,6 +675,93 @@ on the next read, and Approve or Deny on a card still shown reads "This request 
   Hub app.". Anything else shows the hub's words for its code.
 - On success the card leaves the list and a toast says "Approved" or "Denied".
 
+### 8.12 Tunnels — the API of the tunnel card (no screen yet)
+
+The tunnel card is one component for the superadmin's hub tunnel (Admin) and a family owner's own (Family); its screens
+wait for approved mockups. Both call the same routes under their prefix, `/api/admin/tunnel` (superadmin) and
+`/api/account/tunnel` (owner; a member gets 403 `forbidden`). What the hub checks and keeps is in SECURITY.md
+"Tunnels".
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET …` | | 200 the state below |
+| `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems` |
+| `DELETE …` (step-up) | | 204: the profile, switches, rows and events go |
+| `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
+| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before |
+| `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
+
+The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milliseconds; `null` where there is none):
+
+```json
+{
+  "scope": "hub",
+  "available": true,
+  "reason": "",
+  "profile": {
+    "type": "wireguard",
+    "address": "10.66.0.2/32",
+    "endpoint_host": "vpn.example.net",
+    "endpoint_port": 51820,
+    "peer_fingerprint": "xTIBA5rb",
+    "preshared_key": true,
+    "keepalive": 25,
+    "mtu": 0,
+    "warnings": [
+      {"code": "conf_ipv6_dropped", "line": 3, "message": "the IPv6 address is left out: the services reach the tunnel over IPv4 only", "warning": true},
+      {"code": "conf_dns_ignored", "line": 4, "message": "DNS is not used: the services keep the server's resolvers, and their queries go through the tunnel", "warning": true}
+    ],
+    "uploaded_at": "2026-12-21T20:00:00.000Z"
+  },
+  "kill_switch": false,
+  "lan": false,
+  "modules": [
+    {
+      "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": null,
+      "effective": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
+      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": ""}
+    },
+    {
+      "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
+      "effective": {"kill_switch": {"value": false, "source": "tunnel"}, "lan": {"value": true, "source": "override"}},
+      "route": null
+    }
+  ],
+  "status": {"state": "up", "latest_handshake": "2026-12-21T20:15:02.000Z", "down_since": null, "rx_bytes": 123456,
+    "tx_bytes": 65432, "error": ""},
+  "status_at": "2026-12-21T20:15:20.000Z",
+  "applied": true,
+  "incident": null,
+  "events": [{"kind": "restored", "at": "2026-12-21T20:31:00.000Z"}, {"kind": "down_blocked", "at": "2026-12-21T20:12:00.000Z"}, {"kind": "profile", "at": "2026-12-21T20:00:00.000Z"}],
+  "updated_at": "2026-12-21T20:10:00.000Z",
+  "updated_by": "per_..."
+}
+```
+
+- **`available`/`reason`**: whether this server can run tunnels at all (the deployer's word, e.g. the kernel has no
+  WireGuard); also false before the hub has read the deployer, or when this hub's deployer does not manage tunnels. A
+  card that is not available says so in one line and offers nothing else.
+- **`profile`** is `null` until one is uploaded; the keys are never in it. `profile_error: "unreadable"` (absent
+  otherwise) is a profile this hub cannot open any more: show the facts and ask for the profile again.
+- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route (none before
+  workers). `eligible: false` is a row kept from before (the module was removed): it can be turned off, not on. Each
+  switch's `effective.*.source` says where the value comes from: `override` (this row), `module` (the module's
+  default) or `tunnel` (the general switch). `route` is the deployer's view of an `on` module: `pending` (not running),
+  `tunnel`, `direct` (the tunnel is down, the kill switch off), `blocked` (down, kill switch on) or `error`.
+- **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
+  `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
+- **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
+  one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
+  minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
+- **The step-up of LAN**: a write that would open the home network answers 403 `step_up_required`; ask for the passkey
+  and send the same request again, as for an upload. Closing it never asks.
+- **`problems`** of a refused upload, and `profile.warnings`: `{code, line, message, warning}` (`line` 0 or absent: the
+  profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
+  `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,
+  `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address`, `conf_bad_key`, `conf_bad_value`; warnings
+  `conf_ipv6_dropped`, `conf_dns_ignored`, `conf_listen_port_ignored`. Messages are English for now; the codes are what
+  the apps translate.
+
 ## 9. Glossary: states → words
 
 | Thing | Value → RU / EN |

@@ -145,6 +145,9 @@ type Manifest struct {
 	SetupErrors map[string]map[string]string `yaml:"setup_errors,omitempty" json:"setup_errors,omitempty"`
 	Secrets     []string                     `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	Limits      Limits                       `yaml:"limits,omitempty" json:"limits,omitzero"`
+	// Tunnel is the module's default for when an admin of the hub routes it through a WireGuard tunnel
+	// (docs/CONTRACT.md, "Tunnel"); nil declares nothing.
+	Tunnel *Tunnel `yaml:"tunnel,omitempty" json:"tunnel,omitempty"`
 	// LegacyREST used to open /api/v1/* of the module to a REST client.
 	//
 	// Deprecated: ignored by the hub; kept so that old manifests parse. Nothing is served for it.
@@ -253,6 +256,13 @@ type Limits struct {
 	Memory string  `yaml:"memory,omitempty" json:"memory,omitempty"` // e.g. "512m", "1g"
 	CPUs   float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
 	PIDs   int     `yaml:"pids,omitempty" json:"pids,omitempty"`
+}
+
+// Tunnel is what a module declares for a WireGuard tunnel the hub may route it through. KillSwitch is required: true
+// keeps the module's traffic in the tunnel while the tunnel is down (it fails), false lets it fall back to the server's
+// own line. A tunnel's own setting for the module still wins over it.
+type Tunnel struct {
+	KillSwitch *bool `yaml:"kill_switch" json:"kill_switch"`
 }
 
 // IdentityClaims are the claims of the identity JWT.

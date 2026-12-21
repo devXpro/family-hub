@@ -46,6 +46,10 @@ func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
 			return err
 		}
 	}
+	// The family's tunnel (tunnels.go) goes too, its sealed profile with it.
+	if err := c.col(colTunnels).deleteMany(ctx, kv("account_id", string(a))); err != nil {
+		return err
+	}
 	return c.col(colModules).updateMany(ctx, kv("visibility.accounts", string(a)),
 		bson.D{{Key: "$pull", Value: kv("visibility.accounts", string(a))}})
 }

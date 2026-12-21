@@ -1,0 +1,855 @@
+package tunnels
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/devXpro/family-hub/internal/admin/admintest"
+	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+var bg = context.Background()
+
+func ptr(v bool) *bool { return &v }
+
+// fakeRegistry is core.ModuleRegistry over a map.
+type fakeRegistry struct {
+	mu      sync.Mutex
+	mods    map[core.ModuleID]core.Module
+	enabled map[string]bool // account|module
+}
+
+func newRegistry() *fakeRegistry {
+	return &fakeRegistry{mods: map[core.ModuleID]core.Module{}, enabled: map[string]bool{}}
+}
+
+// put adds a running module whose manifest declares the kill switch ks (nil: no tunnel section).
+func (f *fakeRegistry) put(t *testing.T, id core.ModuleID, ks *bool) {
+	t.Helper()
+	man := contract.Manifest{Contract: 1, ID: string(id), Name: strings.ToUpper(string(id[:1])) + string(id[1:])}
+	if ks != nil {
+		man.Tunnel = &contract.Tunnel{KillSwitch: ks}
+	}
+	raw, err := json.Marshal(man)
+	require.NoError(t, err)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mods[id] = core.Module{ID: id, Name: man.Name, Manifest: raw, State: core.ModuleRunning,
+		Visibility: core.Visibility{All: true}}
+}
+
+func (f *fakeRegistry) Get(_ context.Context, id core.ModuleID) (core.Module, contract.Manifest, error) {
+	f.mu.Lock()
+	m, ok := f.mods[id]
+	f.mu.Unlock()
+	if !ok {
+		return core.Module{}, contract.Manifest{}, core.ErrNotFound
+	}
+	man, err := modules.ManifestOf(m)
+	return m, man, err
+}
+
+func (f *fakeRegistry) List(context.Context) ([]core.Module, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []core.Module
+	for _, m := range f.mods {
+		out = append(out, m)
+	}
+	slices.SortFunc(out, func(a, b core.Module) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	return out, nil
+}
+
+func (f *fakeRegistry) Enabled(_ context.Context, a core.AccountID, m core.ModuleID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.enabled[string(a)+"|"+string(m)], nil
+}
+
+func (f *fakeRegistry) Allowed(context.Context, core.Person, core.ModuleID) (bool, error) {
+	return true, nil
+}
+
+func (f *fakeRegistry) May(ctx context.Context, p core.Person, m core.ModuleID) (bool, error) {
+	return f.Enabled(ctx, p.AccountID, m)
+}
+
+// testClock is a settable clock.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+type testEnv struct {
+	t    *testing.T
+	st   *MemStore
+	reg  *fakeRegistry
+	dep  *FakeDeployer
+	ntf  *FakeNotifier
+	adm  *FakeAdmin
+	hub  *admintest.Store
+	clk  *testClock
+	svc  *Service
+	logs *observer.ObservedLogs
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	e := &testEnv{t: t, st: NewMemStore(), reg: newRegistry(), dep: NewFakeDeployer(), ntf: &FakeNotifier{},
+		adm: &FakeAdmin{}, hub: admintest.NewStore(), clk: &testClock{t: time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC)}}
+	e.restart()
+	return e
+}
+
+// restart makes a new Service over the same store, deployer and fakes: what a restart of the hub keeps.
+func (e *testEnv) restart() {
+	obs, logs := observer.New(zapcore.DebugLevel)
+	e.logs = logs
+	e.svc = New(Deps{Store: e.st, Hub: e.hub, Registry: e.reg, Deployer: e.dep, Notifier: e.ntf, Admin: e.adm,
+		Log: zap.New(obs), Clock: e.clk.now}, Options{})
+}
+
+func (e *testEnv) hubProfile() Profile {
+	e.t.Helper()
+	p, problems := ParseProfile(fullConf(), ParseOptions{})
+	require.False(e.t, Refused(problems))
+	return p
+}
+
+func (e *testEnv) setProfile(key string, a core.AccountID) {
+	e.t.Helper()
+	p := e.hubProfile()
+	require.NoError(e.t, e.st.SetProfile(bg, key, a, p, FactsOf(p, nil), Change{By: "per_xaaaaaaaaaaaaaaa", At: e.clk.now()}))
+}
+
+func (e *testEnv) setRow(key string, row ModuleRow) {
+	e.t.Helper()
+	require.NoError(e.t, e.st.SetModule(bg, key, "", row, Change{At: e.clk.now()}))
+}
+
+func TestKillSwitchPrecedence(t *testing.T) {
+	on, off := ptr(true), ptr(false)
+	man := func(ks *bool) *contract.Manifest {
+		m := &contract.Manifest{ID: "m"}
+		if ks != nil {
+			m.Tunnel = &contract.Tunnel{KillSwitch: ks}
+		}
+		return m
+	}
+	tests := []struct {
+		name     string
+		override *bool
+		man      *contract.Manifest
+		general  bool
+		want     Value
+	}{
+		{"the override on wins", on, man(off), false, Value{true, SourceOverride}},
+		{"the override off wins", off, man(on), true, Value{false, SourceOverride}},
+		{"the module's default on", nil, man(on), false, Value{true, SourceModule}},
+		{"the module's default off beats the tunnel's on", nil, man(off), true, Value{false, SourceModule}},
+		{"a module that declares nothing takes the tunnel's", nil, man(nil), true, Value{true, SourceTunnel}},
+		{"the tunnel's default is off", nil, man(nil), false, Value{false, SourceTunnel}},
+		{"a module the hub does not know takes the tunnel's", nil, nil, true, Value{true, SourceTunnel}},
+		{"a tunnel section without its switch is nothing", nil, &contract.Manifest{Tunnel: &contract.Tunnel{}}, true,
+			Value{true, SourceTunnel}},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, KillSwitch(ModuleRow{KillSwitch: tt.override}, tt.man, tt.general), tt.name)
+	}
+}
+
+func TestLANPrecedence(t *testing.T) {
+	assert.Equal(t, Value{true, SourceOverride}, LAN(ModuleRow{LAN: ptr(true)}, false))
+	assert.Equal(t, Value{false, SourceOverride}, LAN(ModuleRow{LAN: ptr(false)}, true))
+	assert.Equal(t, Value{true, SourceTunnel}, LAN(ModuleRow{}, true))
+	assert.Equal(t, Value{false, SourceTunnel}, LAN(ModuleRow{}, false), "default deny")
+}
+
+func TestWireID(t *testing.T) {
+	assert.Equal(t, "hub", WireID(HubKey))
+	a, b := WireID(AccountKey("acc_aaaaaaaaaaaaaaaa")), WireID(AccountKey("acc_bbbbbbbbbbbbbbbb"))
+	assert.Regexp(t, `^f-[0-9a-f]{16}$`, a)
+	assert.NotEqual(t, a, b)
+	assert.Equal(t, a, WireID(AccountKey("acc_aaaaaaaaaaaaaaaa")), "stable")
+	assert.NotContains(t, a, "aaaa", "no account id lands on the host")
+}
+
+func TestEligibleForFamilyInPhase1(t *testing.T) {
+	assert.False(t, EligibleForFamily(contract.Manifest{ID: "browser", Tunnel: &contract.Tunnel{KillSwitch: ptr(true)}}),
+		"no module declares workers yet")
+}
+
+// TestDesired: the flat state the deployer gets, every precedence resolved.
+func TestDesired(t *testing.T) {
+	e := newTestEnv(t)
+	st, err := e.svc.desired(bg)
+	require.NoError(t, err)
+	raw, err := json.Marshal(st)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"generation":0,"tunnels":[],"routes":[]}`, string(raw), "no tunnels: an empty state")
+
+	e.reg.put(t, "portal", ptr(true))
+	e.reg.put(t, "school", nil)
+	e.reg.put(t, "photos", ptr(false))
+	e.setProfile(HubKey, "")
+	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", false, false, Change{At: e.clk.now()}))
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	e.setRow(HubKey, ModuleRow{ID: "school", On: true, LAN: ptr(true)})
+	e.setRow(HubKey, ModuleRow{ID: "photos", KillSwitch: ptr(true)}) // off: no route
+	e.setRow(HubKey, ModuleRow{ID: "gone", On: true})                // not deployed now: kept, the tunnel's switch
+	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
+	e.setProfile(AccountKey(fam), fam)
+	e.setRow(AccountKey(fam), ModuleRow{ID: "portal", On: true}) // a family's tunnel routes no module
+
+	st, err = e.svc.desired(bg)
+	require.NoError(t, err)
+	p := e.hubProfile()
+	wg := &deployclient.WireGuard{PrivateKey: p.PrivateKey, Address: "10.66.0.2/32", MTU: 1420,
+		Peer: deployclient.WireGuardPeer{PublicKey: p.PeerKey, PresharedKey: p.PresharedKey,
+			Endpoint: "vpn.example.net:51820", Keepalive: 25}}
+	famID := WireID(AccountKey(fam))
+	assert.Equal(t, []deployclient.TunnelSpec{{ID: famID, Type: "wireguard", WireGuard: wg},
+		{ID: "hub", Type: "wireguard", WireGuard: wg}}, st.Tunnels)
+	assert.Equal(t, []deployclient.TunnelRoute{
+		{Source: deployclient.RouteSource{Module: "gone"}, Tunnel: "hub"},
+		{Source: deployclient.RouteSource{Module: "portal"}, Tunnel: "hub", KillSwitch: true},
+		{Source: deployclient.RouteSource{Module: "school"}, Tunnel: "hub", LAN: true},
+	}, st.Routes)
+
+	// The tunnel's general kill switch reaches the modules that declare nothing, not one that says off.
+	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", true, false, Change{At: e.clk.now()}))
+	e.setRow(HubKey, ModuleRow{ID: "photos", On: true})
+	st, err = e.svc.desired(bg)
+	require.NoError(t, err)
+	ks := map[string]bool{}
+	for _, r := range st.Routes {
+		ks[r.Source.Module] = r.KillSwitch
+	}
+	assert.Equal(t, map[string]bool{"gone": true, "portal": true, "school": true, "photos": false}, ks)
+
+	// Phase 2's worker routes join, only to a tunnel the state holds.
+	e.svc.Extra = extraRoutes{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID, KillSwitch: true},
+		{Source: deployclient.RouteSource{Worker: "w-2"}, Tunnel: "f-ffffffffffffffff"}}
+	st, err = e.svc.desired(bg)
+	require.NoError(t, err)
+	assert.Equal(t, deployclient.TunnelRoute{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID,
+		KillSwitch: true}, st.Routes[0])
+	for _, r := range st.Routes {
+		assert.NotEqual(t, "w-2", r.Source.Worker)
+	}
+
+	// The content hash ignores the generation and nothing else.
+	h1, err := hashOf(st)
+	require.NoError(t, err)
+	st.Generation = 99
+	h2, _ := hashOf(st)
+	assert.Equal(t, h1, h2)
+	st.Routes[0].LAN = true
+	h3, _ := hashOf(st)
+	assert.NotEqual(t, h1, h3)
+
+	e.st.MarkUnreadable(AccountKey(fam))
+	_, err = e.svc.desired(bg)
+	assert.ErrorIs(t, err, ErrUnreadable)
+}
+
+type extraRoutes []deployclient.TunnelRoute
+
+func (x extraRoutes) TunnelRoutes(context.Context) ([]deployclient.TunnelRoute, error) { return x, nil }
+
+func TestDesiredCapsTunnels(t *testing.T) {
+	e := newTestEnv(t)
+	for i := range MaxTunnels + 1 {
+		a := core.AccountID(fmt.Sprintf("acc_%016d", i))
+		e.setProfile(AccountKey(a), a)
+	}
+	_, err := e.svc.desired(bg)
+	assert.ErrorIs(t, err, ErrTooManyTunnels)
+}
+
+func TestRouteForWorker(t *testing.T) {
+	e := newTestEnv(t)
+	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
+	e.reg.put(t, "browser", ptr(true))
+	e.reg.enabled[string(fam)+"|browser"] = true
+
+	r, err := e.svc.RouteForWorker(bg, fam, "browser")
+	require.NoError(t, err)
+	assert.True(t, r.Direct(), "no tunnel: direct")
+
+	// Phase 1: a family's own tunnel takes no module yet, so its row does not win.
+	e.setProfile(AccountKey(fam), fam)
+	e.setRow(AccountKey(fam), ModuleRow{ID: "browser", On: true})
+	r, err = e.svc.RouteForWorker(bg, fam, "browser")
+	require.NoError(t, err)
+	assert.True(t, r.Direct())
+
+	e.setProfile(HubKey, "")
+	e.setRow(HubKey, ModuleRow{ID: "browser", On: true, LAN: ptr(true)})
+	r, err = e.svc.RouteForWorker(bg, fam, "browser")
+	require.NoError(t, err)
+	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true, LAN: true}, r, "the hub's tunnel, the module's default")
+
+	e.setRow(HubKey, ModuleRow{ID: "browser", On: true, KillSwitch: ptr(false)})
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: "hub"}, r, "the override")
+
+	require.NoError(t, e.st.DeleteTunnel(bg, HubKey))
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.True(t, r.Direct(), "a row without a profile routes nothing")
+
+	_, err = e.svc.RouteForWorker(bg, fam, "nothing")
+	assert.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// TestSyncGenerations: the state goes to the deployer on start and on every change, never twice for nothing, again
+// when the deployer lost it (after a grace), above the deployer's generation when it is ahead, and with a new
+// generation after the deployer refused one (409).
+func TestSyncGenerations(t *testing.T) {
+	e := newTestEnv(t)
+	e.reg.put(t, "portal", ptr(true))
+
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 1, "on start, also with nothing to route")
+	assert.EqualValues(t, 1, e.dep.Last().Generation)
+	e.svc.Round(bg)
+	assert.False(t, e.svc.applied(), "kept, not applied yet")
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 1, "in step: nothing sent")
+	assert.True(t, e.svc.applied())
+
+	e.setProfile(HubKey, "")
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	require.NoError(t, e.svc.Sync(bg))
+	require.Len(t, e.dep.Puts(), 2)
+	assert.EqualValues(t, 2, e.dep.Last().Generation)
+	assert.Len(t, e.dep.Last().Routes, 1)
+	e.svc.Round(bg)
+	assert.False(t, e.svc.applied(), "kept, not applied yet")
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	assert.True(t, e.svc.applied())
+
+	// The deployer lost its state: within the grace nothing is sent again; after it the same state goes again.
+	e.dep.Forget()
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 2)
+	e.clk.add(3 * time.Minute)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 3)
+	assert.EqualValues(t, 2, e.dep.Last().Generation, "the same generation again")
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 3)
+
+	// The deployer is ahead (this hub's counter went back): the next state goes above it.
+	e.dep.Keep(10)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 4)
+	assert.EqualValues(t, 11, e.dep.Last().Generation)
+	e.dep.Apply(e.clk.now())
+
+	// Without a fresh status the hub may send a generation the deployer refuses: each try takes a new one, and once
+	// the status reads again the next goes above the deployer's.
+	e.dep.Keep(50)
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true, LAN: ptr(true)})
+	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
+	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 5)
+	assert.EqualValues(t, 51, e.dep.Last().Generation)
+	e.dep.Apply(e.clk.now())
+
+	// A send that fails is tried again with the same generation; a restart sends on start.
+	e.dep.PutErr = errors.New("deployer: dial unix: no such file")
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	require.Error(t, e.svc.Sync(bg))
+	require.Error(t, e.svc.Sync(bg))
+	e.dep.PutErr = nil
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 6)
+	assert.EqualValues(t, 52, e.dep.Last().Generation, "one generation for the failed tries")
+	e.dep.Apply(e.clk.now())
+	e.restart()
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 7, "a restart sends the state again")
+	assert.EqualValues(t, 53, e.dep.Last().Generation)
+
+	// A profile that does not open stops the sends: the host keeps what it has.
+	e.dep.Apply(e.clk.now())
+	e.st.MarkUnreadable(HubKey)
+	require.ErrorIs(t, e.svc.Sync(bg), ErrUnreadable)
+	e.svc.Round(bg)
+	require.Len(t, e.dep.Puts(), 7)
+	errorLogs := 0
+	for _, l := range e.logs.All() {
+		if l.Level == zapcore.ErrorLevel {
+			errorLogs++
+		}
+	}
+	assert.Equal(t, 1, errorLogs, "logged once")
+}
+
+func TestSyncWithoutDeployer(t *testing.T) {
+	svc := New(Deps{Store: NewMemStore(), Registry: newRegistry()}, Options{})
+	assert.ErrorIs(t, svc.Sync(bg), ErrUnavailable)
+	svc.Round(bg) // nothing to do
+	require.NoError(t, svc.OnStart(bg))
+	require.NoError(t, svc.OnStop(bg))
+}
+
+// --- incidents ---
+
+// downHub makes the deployer report the hub tunnel down since since, its routes in state.
+func (e *testEnv) downHub(since time.Time, state string) {
+	const id = HubKey
+	st := e.dep.Status()
+	for i := range st.Tunnels {
+		if st.Tunnels[i].ID == id {
+			st.Tunnels[i].State, st.Tunnels[i].DownSince = deployclient.TunnelDown, deployclient.NullTime{Time: since}
+		}
+	}
+	for i := range st.Routes {
+		if st.Routes[i].Tunnel == id {
+			st.Routes[i].State, st.Routes[i].Since = state, deployclient.NullTime{Time: since.Add(3 * time.Minute)}
+		}
+	}
+	e.dep.SetStatus(st)
+}
+
+// hubEvents are the kinds of the hub tunnel's events, the oldest first.
+func (e *testEnv) hubEvents() []string {
+	e.t.Helper()
+	rec, err := e.st.Tunnel(bg, HubKey)
+	require.NoError(e.t, err)
+	var out []string
+	for _, ev := range rec.Events {
+		out = append(out, ev.Kind)
+	}
+	return out
+}
+
+// hubTunnelUp sets up the hub's tunnel with portal and school on, sent and applied.
+func (e *testEnv) hubTunnelUp() {
+	e.t.Helper()
+	e.reg.put(e.t, "portal", ptr(true))
+	e.reg.put(e.t, "school", nil)
+	e.setProfile(HubKey, "")
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	e.setRow(HubKey, ModuleRow{ID: "school", On: true})
+	e.svc.Round(bg)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+}
+
+// hubIncident is one whole incident of the hub's tunnel: down now, back a minute later, settled RestoreAfter after
+// that, and a minute more.
+func (e *testEnv) hubIncident() {
+	e.t.Helper()
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	e.clk.add(time.Minute)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
+	e.clk.add(time.Minute)
+}
+
+func TestHubIncident(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	since := e.clk.now()
+	e.downHub(since, deployclient.RouteBlocked)
+	st := e.dep.Status()
+	st.Routes[1].State = deployclient.RouteDirect // school: the tunnel's kill switch is off for it
+	e.dep.SetStatus(st)
+	e.clk.add(4 * time.Minute)
+
+	e.svc.Round(bg)
+	texts, quiet := e.adm.Texts()
+	require.Len(t, texts, 1)
+	assert.Equal(t, "Family Hub: the hub tunnel is down since 2026-12-21 20:00 UTC; held back by the kill switch: "+
+		"portal; going over the server's own line: school", texts[0])
+	assert.Equal(t, []bool{false}, quiet)
+	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.hubEvents())
+
+	// One alert per incident, also across a restart of the hub.
+	e.svc.Round(bg)
+	e.restart()
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1)
+
+	// Back: the "restored" waits until the routes have been back for ten minutes, then comes quietly.
+	e.clk.add(10 * time.Minute)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1, "not settled yet")
+	e.clk.add(9 * time.Minute)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1, "nine minutes are not ten")
+	e.clk.add(time.Minute)
+	e.svc.Round(bg)
+	texts, quiet = e.adm.Texts()
+	require.Len(t, texts, 2)
+	assert.Equal(t, "Family Hub: the hub tunnel is back at 2026-12-21 20:14 UTC; its traffic goes through it again",
+		texts[1])
+	assert.Equal(t, []bool{false, true}, quiet)
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident)
+	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored}, e.hubEvents())
+
+	// Once its "restored" went out, a new incident alerts at once, however soon: the owner believes it works.
+	e.clk.add(time.Minute)
+	e.downHub(e.clk.now(), deployclient.RouteDirect)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 3)
+	assert.Contains(t, texts[2], "going over the server's own line: portal, school")
+	assert.NotContains(t, texts[2], "kill switch")
+}
+
+// TestRestoredIsDebounced: back for less than RestoreAfter and down again is the same incident, with no new alert and
+// no "restored"; the wait survives a restart, and one "restored" ends it.
+func TestRestoredIsDebounced(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	first := e.clk.now()
+	e.downHub(first, deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	for range 3 { // a flapping line: back for five minutes, down again
+		e.clk.add(time.Minute)
+		e.dep.Apply(e.clk.now())
+		e.svc.Round(bg)
+		e.clk.add(5 * time.Minute)
+		e.svc.Round(bg)
+		e.downHub(e.clk.now(), deployclient.RouteBlocked)
+		e.svc.Round(bg)
+	}
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, 1, "one alert for the whole flapping")
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	require.NotNil(t, rec.Incident)
+	assert.Equal(t, first, rec.Incident.Since, "the same incident")
+	assert.Equal(t, []string{EventProfile, EventDownBlocked}, e.hubEvents())
+
+	e.clk.add(time.Minute)
+	back := e.clk.now()
+	e.dep.Apply(back)
+	e.svc.Round(bg)
+	e.clk.add(6 * time.Minute)
+	e.restart()
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1)
+	e.clk.add(4 * time.Minute)
+	e.svc.Round(bg)
+	texts, quiet := e.adm.Texts()
+	require.Len(t, texts, 2)
+	assert.Equal(t, []bool{false, true}, quiet)
+	assert.Contains(t, texts[1], "back at "+msgTime(back))
+	assert.Equal(t, []string{EventProfile, EventDownBlocked, EventRestored}, e.hubEvents())
+}
+
+// TestDailyAlertCap: at most MaxAlertsPerDay alerts a tunnel a day of Europe/Warsaw, "restored" included, the last of
+// them saying that the rest of the day is muted; an incident past them sends nothing, its end neither; the count
+// survives a restart, and the day turns at midnight in Warsaw.
+func TestDailyAlertCap(t *testing.T) {
+	e := newTestEnv(t)
+	e.clk.set(time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)) // 09:00 in Warsaw
+	e.hubTunnelUp()
+	e.hubIncident() // alerts 1 and 2
+	e.hubIncident() // 3 and 4
+	e.restart()
+	e.hubIncident() // 5 and 6: the count survived the restart
+	texts, quiet := e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	assert.Equal(t, []bool{false, true, false, true, false, true}, quiet)
+	for _, text := range texts[:5] {
+		assert.NotContains(t, text, "muted")
+	}
+	assert.Contains(t, texts[5], "the hub tunnel is back at")
+	assert.True(t, strings.HasSuffix(texts[5], ". "+lastNote), texts[5])
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, AlertCount{Day: "2026-12-21", Sent: MaxAlertsPerDay}, rec.Alerts)
+
+	// A seventh alert's incident the same day: recorded, nothing sent, its end neither.
+	e.hubIncident()
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	ev := e.hubEvents()
+	assert.Equal(t, []string{EventDownBlocked, EventRestored}, ev[len(ev)-2:])
+	rec, _ = e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident)
+
+	// 23:30 UTC is already the next day in Warsaw: alerts again.
+	e.clk.set(time.Date(2026, 12, 21, 23, 30, 0, 0, time.UTC))
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay+1)
+	assert.NotContains(t, texts[MaxAlertsPerDay], "muted")
+	rec, _ = e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, AlertCount{Day: "2026-12-22", Sent: 1}, rec.Alerts)
+}
+
+// TestDailyAlertCapOnADown: when the day's last alert is an incident's alert, that one says so, and its end sends
+// nothing.
+func TestDailyAlertCapOnADown(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	// One incident whose routes went away while it was down: its alert counts, it has no "restored".
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	st := e.dep.Status()
+	routes := st.Routes
+	st.Routes = nil
+	e.dep.SetStatus(st)
+	e.svc.Round(bg)
+	st.Routes = routes
+	e.dep.SetStatus(st)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.hubIncident() // 2 and 3
+	e.hubIncident() // 4 and 5
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg) // 6: the incident's alert, the day's last
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, MaxAlertsPerDay)
+	assert.Contains(t, texts[5], "the hub tunnel is down since")
+	assert.True(t, strings.HasSuffix(texts[5], ". "+lastNote), texts[5])
+	e.clk.add(time.Minute)
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	assert.Len(t, texts, MaxAlertsPerDay, "its end is past the day's alerts")
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident, "ended without a word")
+}
+
+// TestHubIncidentWaitsForTelegram: without Telegram the alert waits, and goes once it is set up while the tunnel is
+// still down; a send that fails is tried again.
+func TestHubIncidentWaitsForTelegram(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.adm.Err = alerts.ErrNotConfigured
+	e.svc.Round(bg)
+	e.svc.Round(bg)
+	texts, _ := e.adm.Texts()
+	assert.Empty(t, texts)
+	for _, l := range e.logs.All() {
+		assert.NotEqual(t, zapcore.WarnLevel, l.Level, "nowhere to send is no failure: %s", l.Message)
+	}
+	e.adm.Err = errors.New("telegram: the Bot API answered 502")
+	e.svc.Round(bg)
+	e.adm.Err = nil
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	assert.Len(t, texts, 1)
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	assert.Equal(t, 1, rec.Alerts.Sent, "a send that failed does not count")
+}
+
+// TestIncidentEnds: a tunnel whose routes went away ends its incident without a word; one down again before its
+// "restored" went out is the same incident.
+func TestIncidentEnds(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, 1)
+
+	// Back for good, but the quiet message fails; down again before it went: the same incident, no new alert.
+	e.dep.Apply(e.clk.now())
+	e.svc.Round(bg)
+	e.clk.add(10 * time.Minute)
+	e.adm.Err = errors.New("telegram: down")
+	e.svc.Round(bg)
+	e.adm.Err = nil
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 1)
+	rec, _ := e.st.Tunnel(bg, HubKey)
+	require.NotNil(t, rec.Incident)
+	assert.Nil(t, rec.Incident.RecoveredAt)
+
+	// The routes go (the modules unticked): the incident ends without a word.
+	st := e.dep.Status()
+	st.Routes = nil
+	e.dep.SetStatus(st)
+	e.svc.Round(bg)
+	rec, _ = e.st.Tunnel(bg, HubKey)
+	assert.Nil(t, rec.Incident)
+	texts, _ = e.adm.Texts()
+	assert.Len(t, texts, 1)
+}
+
+func TestFamilyIncident(t *testing.T) {
+	e := newTestEnv(t)
+	acc := core.Account{ID: core.AccountID(core.NewID(core.PrefixAccount)), Name: "Family", CreatedAt: e.clk.now()}
+	require.NoError(t, e.hub.Accounts().Create(bg, acc))
+	person := func(name string, role core.Role, disabled bool) core.Person {
+		p := core.Person{ID: core.PersonID(core.NewID(core.PrefixPerson)), AccountID: acc.ID, Name: name, Role: role,
+			CreatedAt: e.clk.now()}
+		if disabled {
+			at := e.clk.now().Add(-time.Hour)
+			p.DisabledAt = &at
+		}
+		require.NoError(t, e.hub.People().Create(bg, p))
+		return p
+	}
+	owner, second := person("Owner", core.RoleOwner, false), person("Second", core.RoleOwner, false)
+	person("Member", core.RoleMember, false)
+	person("Gone", core.RoleOwner, true)
+
+	key := AccountKey(acc.ID)
+	id := WireID(key)
+	e.setProfile(key, acc.ID)
+	e.svc.Round(bg)
+	// Phase 2's worker route through the family's tunnel, as the deployer reports it.
+	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
+		Tunnels: []deployclient.TunnelStatus{{ID: id, State: deployclient.TunnelDown,
+			DownSince: deployclient.NullTime{Time: e.clk.now()}}},
+		Routes: []deployclient.RouteStatus{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: id,
+			State: deployclient.RouteBlocked}}})
+	e.clk.add(4 * time.Minute)
+	e.svc.Round(bg)
+
+	sent := e.ntf.Alerts()
+	require.Len(t, sent, 1)
+	a := sent[0]
+	assert.Equal(t, acc.ID, a.Account)
+	assert.ElementsMatch(t, []core.PersonID{owner.ID, second.ID}, a.People, "the active owners only")
+	assert.Equal(t, "tunnel|"+id+"|"+fmt.Sprint(time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC).UnixMilli())+"|down", a.Key)
+	assert.Equal(t, "Home tunnel is down", a.Title)
+	assert.Equal(t, "No handshake with your home router since 20:00 UTC. The kill switch holds back the traffic that "+
+		"goes through it until it is back.", a.Body)
+	assert.False(t, a.Quiet)
+	assert.Equal(t, 6*time.Hour, a.TTL)
+	texts, _ := e.adm.Texts()
+	assert.Empty(t, texts, "a family's tunnel never tells the superadmin")
+
+	e.svc.Round(bg)
+	assert.Len(t, e.ntf.Alerts(), 1)
+
+	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
+		Tunnels: []deployclient.TunnelStatus{{ID: id, State: deployclient.TunnelUp}},
+		Routes: []deployclient.RouteStatus{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: id,
+			State: deployclient.RouteTunnel}}})
+	e.svc.Round(bg)
+	assert.Len(t, e.ntf.Alerts(), 1, "back, not settled yet")
+	e.clk.add(10 * time.Minute)
+	e.svc.Round(bg)
+	sent = e.ntf.Alerts()
+	require.Len(t, sent, 2)
+	assert.True(t, sent[1].Quiet)
+	assert.Equal(t, "Home tunnel is back", sent[1].Title)
+	assert.Equal(t, "The traffic goes through your home connection again since 20:04 UTC.", sent[1].Body)
+	assert.True(t, strings.HasSuffix(sent[1].Key, "|restored"))
+	for _, s := range sent {
+		for _, text := range []string{s.Title, s.Body} {
+			assert.NotContains(t, text, string(acc.ID))
+			assert.NotContains(t, text, "Family")
+			assert.NotContains(t, text, "Owner")
+		}
+	}
+}
+
+// TestFamilyIncidentWithoutOwner: a family without an active owner gets nothing and nothing is logged as a failure.
+func TestFamilyIncidentWithoutOwner(t *testing.T) {
+	e := newTestEnv(t)
+	acc := core.AccountID("acc_lonelyaaaaaaaaaa")
+	key := AccountKey(acc)
+	id := WireID(key)
+	e.setProfile(key, acc)
+	e.dep.SetStatus(deployclient.TunnelsStatus{Available: true,
+		Routes: []deployclient.RouteStatus{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: id,
+			State: deployclient.RouteDirect}}})
+	e.svc.Round(bg)
+	assert.Empty(t, e.ntf.Alerts())
+	rec, _ := e.st.Tunnel(bg, key)
+	require.NotNil(t, rec.Incident)
+	assert.False(t, rec.Incident.Notified)
+	for _, l := range e.logs.All() {
+		assert.Less(t, l.Level, zapcore.WarnLevel, l.Message)
+	}
+}
+
+// TestNoSecretInLogs: a full run (upload, sync, incident, restart) leaves no key in the logs.
+func TestNoSecretInLogs(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	e.dep.PutErr = errors.New("deployer: refused")
+	e.setRow(HubKey, ModuleRow{ID: "school"})
+	_ = e.svc.Sync(bg)
+	p := e.hubProfile()
+	for _, l := range e.logs.All() {
+		line := l.Message
+		for k, v := range l.ContextMap() {
+			line += " " + k + "=" + fmt.Sprint(v)
+		}
+		assert.NotContains(t, line, p.PrivateKey)
+		assert.NotContains(t, line, p.PresharedKey)
+	}
+}
+
+// TestFamilyTextsFitAPush: every family push, the day's last with its note included, is an item notify takes.
+func TestFamilyTextsFitAPush(t *testing.T) {
+	back := time.Date(2026, 12, 21, 20, 30, 0, 0, time.UTC)
+	for _, inc := range []Incident{{Since: back, Blocked: true}, {Since: back}, {Since: back, RecoveredAt: &back}} {
+		for _, last := range []bool{false, true} {
+			title, body, _, _ := familyText(inc, inc.RecoveredAt != nil, last)
+			assert.LessOrEqual(t, utf8.RuneCountInString(title), contract.ItemMaxTitle)
+			assert.LessOrEqual(t, utf8.RuneCountInString(body), contract.ItemMaxBody)
+			assert.Equal(t, last, strings.HasSuffix(body, lastNote), body)
+		}
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/devXpro/family-hub/internal/people"
 	"github.com/devXpro/family-hub/internal/store"
 	"github.com/devXpro/family-hub/internal/tabs"
+	"github.com/devXpro/family-hub/internal/tunnels"
 	"github.com/devXpro/family-hub/internal/web"
 	"github.com/devXpro/family-hub/internal/wellknown"
 )
@@ -61,6 +62,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		live.Module,
 		// The admin API's change of module access reaches the live relay too, besides the notification service.
 		fx.Decorate(live.WithAccessWatcher),
+		tunnels.Module,
 		fx.Options(extra...),
 	)
 }

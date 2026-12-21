@@ -116,6 +116,10 @@ type Item struct {
 	ForgetAt time.Time
 	// Version counts the item's writes: UpdateItem writes only over the version it read.
 	Version int
+	// Hub is an alert of the hub's own (SendHubAlert): no Module, no switch, no result.
+	Hub bool
+	// Quiet is a hub alert that comes without a sound.
+	Quiet bool
 }
 
 // Target is one device of an item.

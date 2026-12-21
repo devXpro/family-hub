@@ -122,6 +122,15 @@
         "pids": { "type": "integer", "minimum": 0, "maximum": 1024, "description": "The default is 256." }
       }
     },
+    "tunnel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kill_switch"],
+      "description": "The module's default for when an admin routes it through a WireGuard tunnel of the hub; the tunnel's own setting for the module wins.",
+      "properties": {
+        "kill_switch": { "type": "boolean", "description": "true: while the tunnel is down the module's traffic fails; false: it falls back to the server's own line." }
+      }
+    },
     "legacy_rest": { "type": "boolean", "deprecated": true, "description": "Ignored. Accepted so that manifests that still carry it parse; leave it out." },
     "person_delete": {
       "type": "boolean",

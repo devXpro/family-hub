@@ -58,6 +58,8 @@ func collections() map[string][]mongo.IndexModel {
 			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "request_id", Value: 1}}, Options: options.Index().
 				SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "request_id", Value: bson.D{{Key: "$exists", Value: true}}}})},
 		},
+		// The tunnels' (tunnels.go), made on a database that lacks it: one document per tunnel.
+		colTunnels: {asc("account_id")},
 	}
 }
 

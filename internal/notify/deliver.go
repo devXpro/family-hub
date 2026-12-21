@@ -82,11 +82,16 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	if !first && !it.Test {
 		// A later round that sends again: the switches, the module, the membership and the access are checked again
 		// (SR1-19). One that sends nothing checks only that the owner did not leave the person out of the module, so a
-		// person left out ends a ringing call at once (AccessLost, and the call's own routes, make it due).
+		// person left out ends a ringing call at once (AccessLost, and the call's own routes, make it due). A hub alert
+		// has no module: a round that sends checks its person only.
 		var res *Result
-		if len(sendable) > 0 {
+		switch {
+		case it.Hub && len(sendable) > 0:
+			res, err = s.hubChecks(ctx, it, now, false)
+		case it.Hub:
+		case len(sendable) > 0:
 			res, err = s.checks(ctx, it, now, false)
-		} else {
+		default:
 			res, err = s.leftOutCheck(ctx, it, now)
 		}
 		if err != nil {
@@ -128,7 +133,7 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 // pushRound sends item it to its targets sendable at once, after the round was claimed, and merges the outcomes.
 func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now time.Time) error {
 	moduleName := string(it.Module)
-	if !it.Test {
+	if !it.Test && !it.Hub {
 		if m, _, err := s.Registry.Get(ctx, it.Module); err == nil {
 			moduleName = m.Name
 			if it.Kind == contract.NotifyConfirm {
@@ -162,7 +167,17 @@ func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now ti
 
 // start runs the checks of the first round and finds the devices; done means the item is finished.
 func (s *Service) start(ctx context.Context, it *Item, now time.Time) (done bool, err error) {
-	if !it.Test {
+	if it.Hub {
+		res, err := s.hubChecks(ctx, *it, now, true)
+		if err != nil {
+			return false, err
+		}
+		if res != nil {
+			s.finish(it, *res, now)
+			return true, nil
+		}
+	}
+	if !it.Test && !it.Hub {
 		res, err := s.admit(ctx, *it, now)
 		if err != nil {
 			return false, err
@@ -474,9 +489,12 @@ func (s *Service) dropToken(ctx context.Context, log *zap.Logger, d Device, push
 // plain is the sealed JSON of item it for target t.
 func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 	p := Plain{V: PayloadVersion, Hub: s.Site.PublicURL, Kind: it.Kind, ID: it.ID}
-	if it.Test {
+	switch {
+	case it.Test:
 		p.Kind = KindTest
-	} else {
+	case it.Hub:
+		p.Title, p.Body, p.quiet = it.Title, it.Body, it.Quiet // no module: the app names the hub as the sender
+	default:
 		p.Module, p.ModuleName = string(it.Module), moduleName
 		p.Title, p.Subtitle, p.Body, p.Speech, p.URL, p.Urgent = it.Title, it.Subtitle, it.Body, it.Speech, it.URL,
 			it.Urgent
@@ -600,7 +618,7 @@ func (s *Service) settle(it *Item, now, retryAt time.Time) {
 func (s *Service) finish(it *Item, r Result, now time.Time) {
 	r.At = now
 	it.State, it.Result, it.NextAt = StateDone, &r, now
-	it.ResultPending, it.ResultNextAt = !it.Test, now
+	it.ResultPending, it.ResultNextAt = !it.Test && !it.Hub, now
 	if c := it.Call; c != nil {
 		if c.State == CallRinging {
 			c.State = CallMissed
@@ -614,7 +632,7 @@ func (s *Service) finish(it *Item, r Result, now time.Time) {
 		c.Item = contract.OutboxItem{}
 	}
 	it.Title, it.Subtitle, it.Body, it.Speech, it.URL = "", "", "", "", ""
-	if !it.Test {
+	if !it.Test && !it.Hub {
 		s.kickResults(it.Module)
 	}
 }

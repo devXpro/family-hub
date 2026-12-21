@@ -327,6 +327,9 @@ type notifyItemDoc struct {
 	CapsUntil      *time.Time       `bson:"caps_until,omitempty"`
 	ForgetAt       time.Time        `bson:"forget_at"` // a TTL index removes the item then
 	Version        int              `bson:"version"`
+	// Hub and Quiet: an alert of the hub's own (notify.SendHubAlert), and one without a sound.
+	Hub   bool `bson:"hub,omitempty"`
+	Quiet bool `bson:"quiet,omitempty"`
 }
 
 type notifyTarget struct {
@@ -405,7 +408,7 @@ func itemDoc(it notify.Item) notifyItemDoc {
 		NextAt:   it.NextAt,
 		Attempts: it.Attempts, ResultPending: it.ResultPending, ResultNextAt: it.ResultNextAt,
 		ResultAttempts: it.ResultAttempts, CapsUntil: optTime(it.CapsUntil), ForgetAt: it.ForgetAt,
-		Version: it.Version, Confirm: confirmDoc(it.Confirm)}
+		Version: it.Version, Confirm: confirmDoc(it.Confirm), Hub: it.Hub, Quiet: it.Quiet}
 	for _, t := range it.Targets {
 		d.Targets = append(d.Targets, notifyTarget{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})
@@ -431,7 +434,7 @@ func (d notifyItemDoc) toItem() notify.Item {
 		State:  d.State,
 		NextAt: utc(d.NextAt), Attempts: d.Attempts, ResultPending: d.ResultPending,
 		ResultNextAt: utc(d.ResultNextAt), ResultAttempts: d.ResultAttempts, CapsUntil: optTime(d.CapsUntil),
-		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm()}
+		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm(), Hub: d.Hub, Quiet: d.Quiet}
 	for _, t := range d.Targets {
 		it.Targets = append(it.Targets, notify.Target{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})

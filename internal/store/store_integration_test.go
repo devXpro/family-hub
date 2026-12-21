@@ -76,7 +76,7 @@ func TestMigrationsAndIndexes(t *testing.T) {
 	assert.ElementsMatch(t, []string{"accounts", "people", "passkeys", "sessions", "invites", "oauth_clients",
 		"oauth_codes", "oauth_grants", "oauth_tokens", "modules", "account_modules", "person_erases", "module_alerts",
 		"hub_settings", "person_setups", "tab_pins", "notify_devices", "notify_switches", "notify_items", "audit",
-		"schema_migrations", "live_sessions"}, names, "no legacy_keys in a new database")
+		"schema_migrations", "live_sessions", "tunnels"}, names, "no legacy_keys in a new database")
 	specs, err := db.Collection("person_setups").Indexes().ListSpecifications(ctx)
 	require.NoError(t, err)
 	var keys []string

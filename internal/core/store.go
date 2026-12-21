@@ -19,6 +19,7 @@ type Store interface {
 	Settings() SettingsStore
 	PersonSetups() PersonSetupStore
 	TabPins() TabPinStore
+	Tunnels() TunnelStore
 }
 
 // The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
@@ -170,4 +171,12 @@ type SettingsStore interface {
 	Alerts(ctx context.Context) (AlertSettings, error)
 	// PutAlerts inserts or replaces the alert settings.
 	PutAlerts(ctx context.Context, a AlertSettings) error
+}
+
+// TunnelStore is what the rest of the hub needs of the tunnels' store (internal/tunnels keeps the rest of it).
+// Deleting an account deletes its tunnel; the caller deletes a module's rows when the module's data is wiped
+// (DeleteModule).
+type TunnelStore interface {
+	// DeleteModule removes module m's row from every tunnel.
+	DeleteModule(ctx context.Context, m ModuleID) error
 }

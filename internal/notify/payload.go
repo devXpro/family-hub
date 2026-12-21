@@ -32,6 +32,8 @@ type Plain struct {
 	Exp        int64  `json:"exp,omitempty"`  // calls: when it stops ringing; confirmations: their end
 	Cap        string `json:"cap,omitempty"`  // calls and confirmations: the device's own capability
 	API        string `json:"api,omitempty"`  // calls and confirmations: the public API
+	// quiet is a hub alert without a sound (Item.Quiet): it changes the outer payload only, never the sealed JSON.
+	quiet bool
 }
 
 // KindTest is the kind of a hub-originated test call or alert in a payload: no module, no title.
@@ -50,6 +52,7 @@ const (
 const (
 	levelActive        = "active"
 	levelTimeSensitive = "time-sensitive"
+	levelPassive       = "passive" // a quiet hub alert: no sound, no banner of its own
 )
 
 // ellipsis ends a text the hub shortened to fit the push.
@@ -80,7 +83,7 @@ type alertPayload struct {
 
 type aps struct {
 	Alert             apsAlert `json:"alert"`
-	Sound             string   `json:"sound"`
+	Sound             string   `json:"sound,omitempty"` // "default"; none for a quiet hub alert
 	MutableContent    int      `json:"mutable-content"`
 	InterruptionLevel string   `json:"interruption-level"`
 }
@@ -115,7 +118,8 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 		if err != nil {
 			return false, fmt.Errorf("notify: encode the payload: %w", err)
 		}
-		outer, err := outerPayload(pushType, timeSensitive(p), t.device, strings.Repeat("A", sealedSize(len(plain))))
+		outer, err := outerPayload(pushType, timeSensitive(p), p.quiet, t.device,
+			strings.Repeat("A", sealedSize(len(plain))))
 		if err != nil {
 			return false, err
 		}
@@ -133,7 +137,7 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return outerPayload(pushType, timeSensitive(p), t.device, s)
+	return outerPayload(pushType, timeSensitive(p), p.quiet, t.device, s)
 }
 
 // timeSensitive says whether the alert of p breaks through Focus: an urgent alert, and a confirmation the hub marked
@@ -141,14 +145,18 @@ func buildPayload(p Plain, pushType string, t sealTarget) ([]byte, error) {
 func timeSensitive(p Plain) bool { return p.Urgent }
 
 // outerPayload is the JSON Apple gets: the alert's aps with the app's fallback strings, or a VoIP push's r and s only.
-func outerPayload(pushType string, urgent bool, device, s string) ([]byte, error) {
+// A quiet alert has no sound and is passive.
+func outerPayload(pushType string, urgent, quiet bool, device, s string) ([]byte, error) {
 	var v any = voipPayload{R: device, S: s}
 	if pushType == pushrelay.PushAlert {
-		level := levelActive
-		if urgent {
+		level, sound := levelActive, "default"
+		switch {
+		case quiet:
+			level, sound = levelPassive, ""
+		case urgent:
 			level = levelTimeSensitive
 		}
-		v = alertPayload{APS: aps{Alert: apsAlert{TitleLocKey: locTitle, LocKey: locBody}, Sound: "default",
+		v = alertPayload{APS: aps{Alert: apsAlert{TitleLocKey: locTitle, LocKey: locBody}, Sound: sound,
 			MutableContent: 1, InterruptionLevel: level}, R: device, S: s}
 	}
 	b, err := marshal(v)

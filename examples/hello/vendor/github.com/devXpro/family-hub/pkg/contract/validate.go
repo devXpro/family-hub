@@ -94,6 +94,7 @@ func Validate(m Manifest) []Problem {
 			ps.add("egress", fmt.Sprintf("egress[%d]", i), "%q is not a host name or *.host name", h)
 		}
 	}
+	validateTunnel(&ps, m.Tunnel)
 	validateSetup(&ps, m)
 	validateSecrets(&ps, m.Secrets)
 	validateLimits(&ps, m.Limits)
@@ -375,6 +376,13 @@ func validEgressHost(h string) bool {
 	// A numeric last label means an IP address, which is not a host name.
 	_, err := strconv.Atoi(labels[len(labels)-1])
 	return err != nil
+}
+
+// validateTunnel checks the optional tunnel section: once declared, it says what the kill switch defaults to.
+func validateTunnel(ps *problems, t *Tunnel) {
+	if t != nil && t.KillSwitch == nil {
+		ps.add("tunnel.kill_switch", "tunnel.kill_switch", "must be true or false when tunnel is declared")
+	}
 }
 
 type problems struct{ list []Problem }

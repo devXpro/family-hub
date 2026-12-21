@@ -96,6 +96,7 @@ setup:                         # the per-family form the hub renders, e.g. a por
     autocomplete: current-password
 secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at deploy
 limits: {memory: 512m, cpus: 1, pids: 256}
+tunnel: {kill_switch: true}    # optional: the default when an admin puts the module in a tunnel, see Tunnel
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 notify: [alert, call]          # optional: pushes, calls and confirmations (confirm), see Notifications
 requests: true                 # optional: ask the hub for operations (live sessions), see Module requests
@@ -155,6 +156,7 @@ setup_errors:
 | `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
 | `secrets` | `^[A-Z][A-Z0-9_]{0,63}$`, unique; `HUB_KEK` and `HUB_DB_URL` are reserved. |
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
+| `tunnel` | Optional ([tunnel](#tunnel)): `kill_switch`, `true` or `false`, required once `tunnel` is there. It is the module's default for when an admin of the hub routes its traffic through a WireGuard tunnel; nothing else. |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
@@ -276,6 +278,30 @@ Extra `processes` run from the same image with the same profile, environment and
 `storage.database` the deployer starts them and the main container only once the database accepts connections (in
 the sandbox too), so a module may ask its database once at start; reconnecting after a restart of the database is
 still the module's job.
+
+## Tunnel
+
+The hub's superadmin may route a module's traffic to the internet through a WireGuard tunnel instead of the server's
+own line, e.g. so that a site sees an address of the family's country (docs/SECURITY.md, "Tunnels"); a family's own
+tunnel takes only work that serves that family alone, never a module's shared processes. The module does
+nothing for it and sees no difference but the address its requests come from: it keeps the server's resolvers (their
+queries go through the tunnel too), its own network and its database stay as they are, and the hub's calls to it are
+untouched. It cannot tell, or choose, whether it is in a tunnel.
+
+What it may declare is what should happen while such a tunnel is down:
+
+```yaml
+tunnel:
+  kill_switch: true   # true: while the tunnel is down the module's traffic fails, never leaving any other way
+                      # false: after 3 minutes without a handshake it goes over the server's own line, and back later
+```
+
+- Declare `true` when a request from another country or the datacenter would do harm (a login a bank flags, an account
+  the site locks); `false`, or nothing, when the module just needs the internet.
+- It is a default only: the tunnel's own setting for the module wins over it, and a module that declares nothing takes
+  the tunnel's general switch (off unless the admin turned it on).
+- Requests to the home network behind a tunnel (private addresses) are dropped unless the admin allows them for the
+  module; a module never reaches the server's own private networks either way.
 
 ## Endpoints
 
@@ -1913,4 +1939,5 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
 | `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
+| `tunnel.kill_switch` | the field (`tunnel` declared without it) |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |
