@@ -28,8 +28,6 @@ type storeData struct {
 	Version int               `json:"version"`
 	Stack   string            `json:"stack"`   // labels everything this stack's runtime creates
 	Subnets map[string]string `json:"subnets"` // network name -> its /24
-	// Tunnels is the hub's desired tunnel state without its keys (tunnels.go); absent while the hub never sent one.
-	Tunnels *tunnelRecord `json:"tunnels,omitempty"`
 }
 
 // store is runtime.json. It is read once and written atomically on every change.
@@ -74,9 +72,6 @@ func (s *store) load() error {
 		if p, err := netip.ParsePrefix(cidr); err != nil || !p.Addr().Is4() || !strings.HasPrefix(name, "fh-") {
 			return fmt.Errorf("runtime: %s is damaged at %q", s.path, name)
 		}
-	}
-	if err := d.Tunnels.check(); err != nil {
-		return fmt.Errorf("runtime: %s is damaged: %w", s.path, err)
 	}
 	s.data, s.loaded = d, true
 	return nil

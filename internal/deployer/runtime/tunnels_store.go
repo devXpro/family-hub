@@ -1,16 +1,29 @@
 package runtime
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
 
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
-// tunnelRecord is the runtime's record of the hub's tunnels in runtime.json: the desired state as the hub sent it,
-// without its keys (those are 0600 files in data/deployer/tunnel/keys), and what the host was given of it.
+// TunnelsFile is the runtime's record of the hub's tunnels in data/deployer, next to runtime.json but apart from it:
+// a deployer that knows nothing of tunnels never reads it, and one that does keeps its generation after the last
+// tunnel went (the tunnel directory goes then).
+const TunnelsFile = "tunnels.json"
+
+const tunnelsVersion = 1
+
+// tunnelRecord is tunnels.json: the desired state as the hub sent it, without its keys (those are 0600 files in
+// data/deployer/tunnel/keys), and what the host was given of it.
 type tunnelRecord struct {
+	Version int `json:"version"`
 	// Generation is the last state accepted; Applied the last one the tunnel daemon applied.
 	Generation int64 `json:"generation"`
 	Applied    int64 `json:"applied"`
@@ -26,10 +39,10 @@ type tunnelRecord struct {
 	Active bool `json:"active,omitempty"`
 }
 
-// check refuses a damaged record: a nil one is fine.
+// check refuses a damaged record.
 func (r *tunnelRecord) check() error {
-	if r == nil {
-		return nil
+	if r.Version != tunnelsVersion {
+		return fmt.Errorf("version %d, this deployer reads %d", r.Version, tunnelsVersion)
 	}
 	if r.Generation < 0 || r.Applied < 0 {
 		return errors.New("a tunnel generation is negative")
@@ -45,51 +58,59 @@ func (r *tunnelRecord) check() error {
 	return nil
 }
 
-// tunnels is a copy of the record; nil when the hub never sent a state.
-func (s *store) tunnels() (*tunnelRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.load(); err != nil {
-		return nil, err
-	}
-	return cloneRecord(s.data.Tunnels)
-}
+// tunnelsPath is tunnels.json as this process sees it.
+func (h *Host) tunnelsPath() string { return h.local(rel("data/deployer", TunnelsFile)) }
 
-// setTunnels replaces the record.
-func (s *store) setTunnels(r *tunnelRecord) error {
-	if err := r.check(); err != nil {
-		return err
-	}
-	c, err := cloneRecord(r)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.load(); err != nil {
-		return err
-	}
-	old := s.data.Tunnels
-	s.data.Tunnels = c
-	if err := s.save(); err != nil {
-		s.data.Tunnels = old
-		return err
-	}
-	return nil
-}
-
-// cloneRecord copies a record through its JSON, as it is kept.
-func cloneRecord(r *tunnelRecord) (*tunnelRecord, error) {
-	if r == nil {
+// readTunnels reads tunnels.json strictly: nil when it does not exist (the hub never sent a state), an error when it
+// is damaged. Writers replace it by a rename, so a reader never sees half of it and needs no lock.
+func readTunnels(path string) (*tunnelRecord, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the runtime's own file in data/deployer
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	raw, err := json.Marshal(r)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read %s: %w", TunnelsFile, err)
 	}
-	var c tunnelRecord
-	if err := json.Unmarshal(raw, &c); err != nil {
-		return nil, err
+	var r tunnelRecord
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %w", TunnelsFile, err)
 	}
-	return &c, nil
+	if err := r.check(); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %w", TunnelsFile, err)
+	}
+	return &r, nil
+}
+
+// tunnelFile is tunnels.json for its writers: every change reads the record, changes it and writes it in one go,
+// under one lock, so a PUT and a round never write over each other's change.
+type tunnelFile struct {
+	path string
+	mu   sync.Mutex
+}
+
+func (f *tunnelFile) get() (*tunnelRecord, error) { return readTunnels(f.path) }
+
+// update hands fn the record (nil when there is none, damaged when err is set) and writes what fn returns; fn
+// returning nil writes nothing. It returns fn's error, else the write's.
+func (f *tunnelFile) update(fn func(cur *tunnelRecord, err error) (*tunnelRecord, error)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	next, err := fn(readTunnels(f.path))
+	if err != nil || next == nil {
+		return err
+	}
+	next.Version = tunnelsVersion
+	if err := next.check(); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
+		return err
+	}
+	return writeAtomic(f.path, append(raw, '\n'), 0o600)
 }

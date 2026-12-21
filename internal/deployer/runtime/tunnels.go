@@ -3,8 +3,9 @@ package runtime
 // The host side of the hub's WireGuard tunnels (docs/SECURITY.md §5, "Tunnels").
 //
 // The hub sends a flat desired state (PUT /v1/tunnels, internal/deployer/tunnel). The runtime keeps it: the keys in
-// 0600 files under data/deployer/tunnel/keys, the rest in runtime.json. It resolves the peers' endpoints, turns every
-// route's source into an address (a module's /24, a worker's /32) and writes the tunnel daemon's config. The daemon
+// 0600 files under data/deployer/tunnel/keys, the rest in data/deployer/tunnels.json (tunnels_store.go). It resolves
+// the peers' endpoints, turns every route's source into an address (a module's /24, a worker's /32) and writes the
+// tunnel daemon's config. The daemon
 // (cmd/fh-tunnel, internal/deployer/tunneld) runs in a container of its own in the host's network namespace with
 // NET_ADMIN and NET_RAW only, and keeps the interfaces, tables, rules and chains in place. The runtime starts it,
 // keeps it running and reads its status. A module whose route has the kill switch on starts only once the daemon
@@ -112,7 +113,8 @@ type tunnels struct {
 	o   TunnelOptions
 	log *zap.Logger
 
-	roundMu sync.Mutex // one round at a time: the loop's, a PUT's, a module start's
+	roundMu sync.Mutex  // one round at a time: the loop's, a PUT's, a module start's
+	file    *tunnelFile // tunnels.json
 
 	mu       sync.Mutex
 	written  *tunnel.Config       // the last config written, nil before the first
@@ -131,8 +133,11 @@ type tunnels struct {
 // resolution is what the runtime knows of one tunnel's endpoint.
 type resolution struct {
 	endpoint string     // host:port as the hub sent it
-	addr     netip.Addr // the last address that resolved; invalid while none did
-	err      string     // the last failure
+	addr     netip.Addr // the last address that resolved and the tunnel may use; invalid while none did
+	err      string     // the last failure or refusal
+	// refused says that the last answer had addresses, but none the tunnel may use (tunnel.EndpointProblem): with no
+	// address before it, the tunnel is in error.
+	refused bool
 }
 
 // routeMark is a route's state as last shown, and since when.
@@ -144,6 +149,7 @@ type routeMark struct {
 func newTunnels(r *Runtime) *tunnels {
 	return &tunnels{
 		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
+		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
 		checking: map[string]bool{}, kick: make(chan struct{}, 1),
 	}
@@ -157,15 +163,9 @@ func (r *Runtime) SetWorkerLookup(l WorkerLookup) {
 	r.tun.poke()
 }
 
-// record is the stored record; nil when there is none or it cannot be read (which the store's next writer reports).
-func (t *tunnels) record() *tunnelRecord {
-	rec, err := t.h.store.tunnels()
-	if err != nil {
-		t.log.Error("read the tunnels' record", zap.Error(err))
-		return nil
-	}
-	return rec
-}
+// record is tunnels.json: nil when the hub never sent a state. A damaged one is an error, and every caller fails
+// closed on it: no module starts, none is revived or unpaused, the status says the tunnels are not available.
+func (t *tunnels) record() (*tunnelRecord, error) { return t.file.get() }
 
 // active tells whether the host has or may have tunnels: then the daemon runs and the firewall jumps to
 // FAMILY-HUB-TUN.
@@ -173,10 +173,10 @@ func active(rec *tunnelRecord) bool {
 	return rec != nil && (len(rec.State.Tunnels) > 0 || rec.Active)
 }
 
-// tunnelsActive is active for the stored record (firewall.go).
+// tunnelsActive is active for tunnels.json (firewall.go); a damaged file keeps the jump to the tunnels' chain.
 func (h *Host) tunnelsActive() bool {
-	rec, err := h.store.tunnels()
-	return err == nil && active(rec)
+	rec, err := readTunnels(h.tunnelsPath())
+	return err != nil || active(rec)
 }
 
 // fwTun tells whether the firewall last applied jumps to FAMILY-HUB-TUN.
@@ -228,10 +228,14 @@ func (t *tunnels) loop(ctx context.Context) {
 // boot is Reconcile's step: a round before any module starts, so the persisted state is on its way to the host
 // (every start of a module with a route then waits for its own rules). It does nothing without tunnels.
 func (t *tunnels) boot(ctx context.Context) {
-	if !active(t.record()) {
+	rec, err := t.record()
+	if err != nil {
+		t.log.Error("the tunnels' record cannot be read: no module starts until it can", zap.Error(err))
 		return
 	}
-	t.round(ctx)
+	if active(rec) {
+		t.round(ctx)
+	}
 }
 
 // round brings the host one step closer to the record: the firewall's jump, the daemon's config, the daemon
@@ -239,7 +243,11 @@ func (t *tunnels) boot(ctx context.Context) {
 func (t *tunnels) round(ctx context.Context) {
 	t.roundMu.Lock()
 	defer t.roundMu.Unlock()
-	rec := t.record()
+	rec, err := t.record()
+	if err != nil {
+		t.log.Error("read the tunnels' record", zap.Error(err))
+		return
+	}
 	if !active(rec) {
 		return
 	}
@@ -264,8 +272,15 @@ func (t *tunnels) round(ctx context.Context) {
 		return
 	}
 	if !rec.Active && len(rec.State.Tunnels) > 0 {
-		rec.Active = true
-		if err := t.h.store.setTunnels(rec); err != nil {
+		// Before the daemon starts: from here on the host may hold tunnels until a daemon reports it clean.
+		err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+			if err != nil || cur == nil || cur.Active {
+				return nil, err
+			}
+			cur.Active = true
+			return cur, nil
+		})
+		if err != nil {
 			t.log.Error("record the tunnels as active", zap.Error(err))
 			return
 		}
@@ -279,13 +294,19 @@ func (t *tunnels) round(ctx context.Context) {
 	}
 	if cfg.Empty() {
 		if st.Clean {
-			t.finishCleanup(ctx, rec)
+			t.finishCleanup(ctx)
 		}
 		return
 	}
-	if st.Error == "" && rec.Applied != st.Generation {
-		rec.Applied = st.Generation
-		if err := t.h.store.setTunnels(rec); err != nil {
+	if st.Error == "" && st.Generation > rec.Applied {
+		err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+			if err != nil || cur == nil || st.Generation <= cur.Applied {
+				return nil, err
+			}
+			cur.Applied = st.Generation
+			return cur, nil
+		})
+		if err != nil {
 			t.log.Error("record the applied generation", zap.Error(err))
 		}
 	}
@@ -293,11 +314,20 @@ func (t *tunnels) round(ctx context.Context) {
 
 // finishCleanup runs once the daemon reported the host clean after a state without tunnels: the firewall loses its
 // jump and the chain, the daemon's container and the tunnel directory go, and the record keeps only the generation.
-func (t *tunnels) finishCleanup(ctx context.Context, rec *tunnelRecord) {
-	rec.Active = false
-	rec.Applied = rec.Generation
-	if err := t.h.store.setTunnels(rec); err != nil {
-		t.log.Error("record the tunnels as cleaned up", zap.Error(err))
+// A state with tunnels that came meanwhile cancels it.
+func (t *tunnels) finishCleanup(ctx context.Context) {
+	cleared := false
+	err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
+		if err != nil || cur == nil || len(cur.State.Tunnels) > 0 {
+			return nil, err
+		}
+		cur.Active, cur.Applied, cleared = false, cur.Generation, true
+		return cur, nil
+	})
+	if err != nil || !cleared {
+		if err != nil {
+			t.log.Error("record the tunnels as cleaned up", zap.Error(err))
+		}
 		return
 	}
 	if err := t.h.applyFirewall(ctx, false); err != nil {
@@ -317,7 +347,9 @@ func (t *tunnels) finishCleanup(ctx context.Context, rec *tunnelRecord) {
 }
 
 // resolve resolves the endpoints that need it: a new or changed one, and every round one whose tunnel is neither up
-// nor applying (a dynamic home address may have changed). An address stays until another resolves.
+// nor applying (a dynamic home address may have changed). An address stays until another resolves. Every answer is
+// checked again: a family's peer must be a public address (tunnel.EndpointProblem), so a name that gives only
+// private, loopback, link-local, shared or metadata addresses is refused, and the address before it stays.
 func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 	t.mu.Lock()
 	st := t.status
@@ -344,7 +376,11 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		t.mu.Unlock()
 		if ep.Host == "" {
 			t.mu.Lock()
-			res.addr, res.err = ep.Addr, ""
+			if p := tunnel.EndpointProblem(tun.ID, ep.Addr); p != "" {
+				res.addr, res.err, res.refused = netip.Addr{}, p, true
+			} else {
+				res.addr, res.err, res.refused = ep.Addr, "", false
+			}
 			t.mu.Unlock()
 			continue
 		}
@@ -356,27 +392,35 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		addrs, err := t.o.Resolve(rctx, ep.Host)
 		cancel()
 		var v4 []netip.Addr
+		refused := ""
 		for _, a := range addrs {
-			if a = a.Unmap(); a.Is4() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsMulticast() {
-				v4 = append(v4, a)
+			if a = a.Unmap(); !a.Is4() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() {
+				continue
 			}
+			if p := tunnel.EndpointProblem(tun.ID, a); p != "" {
+				refused = cmp.Or(refused, p)
+				continue
+			}
+			v4 = append(v4, a)
 		}
 		t.mu.Lock()
 		switch {
-		case err != nil || len(v4) == 0:
+		case err != nil || (len(v4) == 0 && refused == ""):
 			msg := "no IPv4 address"
 			if err != nil {
 				msg = err.Error()
 			}
-			res.err = "cannot resolve " + ep.Host + ": " + cutText(msg)
+			res.err, res.refused = "cannot resolve "+ep.Host+": "+cutText(msg), false
+		case len(v4) == 0:
+			res.err, res.refused = ep.Host+" gives no address this tunnel may use: "+refused, true
 		case slices.Contains(v4, res.addr):
-			res.err = ""
+			res.err, res.refused = "", false
 		default:
 			if res.addr.IsValid() {
 				t.log.Info("a peer's address changed", zap.String("tunnel", tun.ID), zap.String("host", ep.Host),
 					zap.String("from", res.addr.String()), zap.String("to", v4[0].String()))
 			}
-			res.addr, res.err = v4[0], ""
+			res.addr, res.err, res.refused = v4[0], "", false
 		}
 		t.mu.Unlock()
 	}
@@ -424,7 +468,8 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 			}
 		}
 	}
-	for _, d := range t.h.selfInfo().DNS {
+	dns := t.h.selfInfo().DNS
+	for _, d := range dns {
 		if p := netip.PrefixFrom(d, 32); tunnel.IsPrivate(p) {
 			cfg.Exclude = append(cfg.Exclude, p)
 		}
@@ -438,23 +483,38 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 	ids := make([]tunnel.Tunnel, len(rec.State.Tunnels))
 	copy(ids, rec.State.Tunnels)
 	slices.SortFunc(ids, func(a, b tunnel.Tunnel) int { return cmp.Compare(rec.N[a.ID], rec.N[b.ID]) })
+	// A tunnel whose address the host may not take is in error, alone (the daemon checks the host's own networks
+	// too): the address must be a private one and none the host or its containers use, and the tunnel numbered first
+	// keeps an address two tunnels name.
+	held := map[netip.Addr]bool{}
 	for _, tun := range ids {
 		w := tun.WireGuard
 		addr, _ := tunnel.ParseAddress(w.Address)
+		a := addr.Addr()
 		tc := tunnel.LinkConfig{ID: tun.ID, N: rec.N[tun.ID], Address: addr, MTU: cmp.Or(w.MTU, tunnel.DefaultMTU),
 			PublicKey: w.Peer.PublicKey, Keepalive: cmp.Or(w.Peer.Keepalive, tunnel.DefaultKeepalive)}
-		if t.h.inPool(netip.PrefixFrom(addr.Addr(), 32)) {
-			tc.Error = fmt.Sprintf("its address %s lies in the module pool %s", addr.Addr(), t.h.cfg.SubnetPool)
+		tc.Error = tunnel.AddressProblem(addr)
+		switch {
+		case tc.Error != "":
+		case t.h.inPool(netip.PrefixFrom(a, 32)):
+			tc.Error = fmt.Sprintf("its address %s lies in the module pool %s", a, t.h.cfg.SubnetPool)
+		case slices.Contains(dns, a):
+			tc.Error = fmt.Sprintf("its address %s is a resolver of the host's", a)
+		case held[a]:
+			tc.Error = fmt.Sprintf("its address %s is another tunnel's already", a)
 		}
+		held[a] = true
 		for _, d := range docker {
-			if tc.Error == "" && d.p.Contains(addr.Addr()) {
-				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", addr.Addr(), d.name, d.p)
+			if tc.Error == "" && d.p.Contains(a) {
+				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", a, d.name, d.p)
 			}
 		}
 		t.mu.Lock()
 		if res := t.resolved[tun.ID]; res != nil && res.addr.IsValid() {
 			ep, _ := tunnel.ParseEndpoint(w.Peer.Endpoint)
 			tc.Endpoint = netip.AddrPortFrom(res.addr, ep.Port).String()
+		} else if res != nil && res.refused && tc.Error == "" {
+			tc.Error = res.err // a family's peer that is no public address, and none before it
 		}
 		t.mu.Unlock()
 		cfg.Tunnels = append(cfg.Tunnels, tc)
@@ -734,7 +794,7 @@ func (t *tunnels) createDaemon(ctx context.Context, name, image string) error {
 // stop stops the daemon's container when the deployer stops: the host keeps its tunnels as they are, and the
 // modules are stopped already. The next start starts it again.
 func (t *tunnels) stop() {
-	if t.h.stackID() == "" || !active(t.record()) {
+	if rec, err := t.record(); t.h.stackID() == "" || (err == nil && !active(rec)) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

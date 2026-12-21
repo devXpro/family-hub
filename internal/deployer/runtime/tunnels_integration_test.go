@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -477,26 +478,113 @@ func TestIntegrationTunnels(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tunnel.Check{OK: true, ExitIP: far1GW, Country: "PL", Colo: "WAW"}, c)
 
-	// The kill switch with the peer away: a family tunnel whose home is not there yet.
+	// The kill switch with the peer away: a family tunnel whose home is not there yet. Next to it, tunnels this host
+	// may not take, each in error alone: an address in a network of the host's (a dummy link of the VM's), the family
+	// tunnel's address again, a family's peer whose name gives a private address, and an address that is not private.
+	if o, err := hostTool(ctx, "ip link add fht42dum type dummy && ip addr add 10.99.77.1/24 dev fht42dum && "+
+		"ip link set fht42dum up"); err != nil {
+		t.Fatalf("add the dummy link: %v %s", err, o)
+	}
+	t.Cleanup(func() { _, _ = hostTool(context.Background(), "ip link del fht42dum 2>/dev/null || true") })
+	f.dns.mu.Lock()
+	f.dns.hosts["lan.t42.invalid"] = []netip.Addr{netip.MustParseAddr(lanIP)}
+	f.dns.mu.Unlock()
+	refused := map[string]string{
+		"f-1111111111111111": "its address 10.99.77.5 is taken on the host",
+		"f-2222222222222222": "its address 10.5.5.3 is another tunnel's already",
+		"f-3333333333333333": "the peer's address " + lanIP + " is not public",
+		"f-4444444444444444": "the address 203.0.113.99 is not a private one",
+	}
+	extra := func(id, addr, endpoint string) tunnel.Tunnel {
+		return tunnel.Tunnel{ID: id, Type: "wireguard", WireGuard: &tunnel.WireGuard{PrivateKey: key(t).String(),
+			Address: addr, Peer: tunnel.Peer{PublicKey: key(t).PublicKey().String(), Endpoint: endpoint}}}
+	}
 	routesFam := []tunnel.Route{
 		{Source: tunnel.ModuleSource(a.ID), Tunnel: familyID, KillSwitch: true},
 		{Source: tunnel.ModuleSource(b.ID), Tunnel: familyID, LAN: true},
 	}
 	s2 := f.state(2, home1IP+":51820", routesFam...)
-	s2.Tunnels = append(s2.Tunnels, f.family())
+	s2.Tunnels = append(s2.Tunnels, f.family(),
+		extra("f-1111111111111111", "10.99.77.5/32", "198.51.100.9:51820"),
+		extra("f-2222222222222222", "10.5.5.3/32", "198.51.100.9:51820"),
+		extra("f-3333333333333333", "10.6.6.3/32", "lan.t42.invalid:51820"),
+		extra("f-4444444444444444", "203.0.113.99/32", "198.51.100.9:51820"))
 	f.put(s2)
 	f.waitTunnel(familyID, tunnel.StateDown, 40*time.Second)
 	f.waitRoutes(20*time.Second, tunnel.RouteBlocked, tunnel.RouteDirect)
 	assert.Equal(t, "", f.sees(ma, farIP), "the kill switch on: blocked")
 	assert.False(t, e.reach(ma, directIP+":8080"), "and never direct")
 	assert.Equal(t, directGW, f.sees(mb, directIP), "the kill switch off: direct while the tunnel is down")
-	assert.False(t, f.status().Tunnels[1].DownSince.IsZero())
+	st = f.status()
+	assert.False(t, st.Tunnels[1].DownSince.IsZero())
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State, "the hub's tunnel goes on")
+	for _, ts := range st.Tunnels[2:] {
+		assert.Equal(t, tunnel.StateError, ts.State, ts.ID)
+		assert.Contains(t, ts.Error, refused[ts.ID], ts.ID)
+	}
+	addrs, err := hostTool(ctx, "ip -o -4 addr show")
+	require.NoError(t, err, addrs)
+	assert.Contains(t, addrs, "10.99.77.1/24")
+	assert.NotContains(t, addrs, "10.99.77.5", "a network of the host's never gets a tunnel's address")
+	host := f.hostState()
+	for _, n := range []string{"fhwg-3", "fhwg-4", "fhwg-5", "fhwg-6"} {
+		assert.NotContains(t, host, "\n"+n+"\n", "no interface for a refused tunnel")
+	}
 	home2 := f.home("home2", home2IP, f.home2Key, f.famKey, "10.5.5.3", far2GW, nil)
 	f.waitTunnel(familyID, tunnel.StateUp, 60*time.Second)
 	f.waitRoutes(20*time.Second, tunnel.RouteTunnel, tunnel.RouteTunnel)
 	assert.Equal(t, far2GW, f.sees(mb, farIP), "back in the tunnel after a fresh handshake: the second home's exit")
 	assert.False(t, e.reach(mb, directIP+":8080"))
 	assert.Equal(t, far2GW, f.sees(ma, farIP))
+
+	// Each interface takes in replies to its own address only: the hub tunnel's home cannot reach into the
+	// connections of the family tunnel's, though conntrack matches a reply whatever interface it comes in by. B opens
+	// a UDP "connection" through the family tunnel (masqueraded to 10.5.5.3:40000), and the first home sends a reply
+	// to it, from the far end's address and port, into the hub's tunnel. The reverse path filter is loose on fhwg-1,
+	// as systemd sets it on most hosts, so only the chain stands in the way.
+	mangle, _ := hostTool(ctx, "iptables -t mangle -S FAMILY-HUB-TUN")
+	for iface, addr := range map[string]string{"fhwg-1": "10.5.5.2", "fhwg-2": "10.5.5.3"} {
+		assert.True(t, slices.ContainsFunc(strings.Split(mangle, "\n"), func(l string) bool {
+			return strings.Contains(l, "-i "+iface+" ") && strings.Contains(l, "-d "+addr+"/32") && strings.HasSuffix(l, "-j RETURN")
+		}), "%s takes replies to %s only: %s", iface, addr, mangle)
+	}
+	assert.Contains(t, mangle, "-A FAMILY-HUB-TUN -i fhwg-+ -j DROP")
+	assert.NotContains(t, mangle, "10.99.77.5")
+	assert.NotContains(t, mangle, "10.6.6.3")
+	out, ok = e.exec(home1, "sh", "-c", `wg set wg0 peer "$(cat /keys/peer.pub)" allowed-ips 10.5.5.2/32,10.5.5.3/32`)
+	require.True(t, ok, out)
+	if o, err := hostTool(ctx, "sysctl -qw net.ipv4.conf.fhwg-1.rp_filter=2"); err != nil {
+		t.Fatalf("loose reverse path on fhwg-1: %v %s", err, o)
+	}
+	inject := func() string {
+		got := make(chan string, 1)
+		go func() {
+			o, _ := dockerCLI("exec", mb, "/probe", "udp", ":40000", farIP+":40000", "5s")
+			got <- o
+		}()
+		time.Sleep(2 * time.Second)
+		for range 3 {
+			_, _ = e.exec(home1, "ip", "netns", "exec", "far", "/probe", "spoof", farIP, "10.5.5.3:40000", "injected")
+			time.Sleep(200 * time.Millisecond)
+		}
+		return <-got
+	}
+	seen := inject()
+	assert.Contains(t, seen, "sent", "B's datagram left: %s", seen)
+	assert.NotContains(t, seen, "injected", "a reply into another tunnel's connection is dropped")
+	// Without the chain's last rule (the daemon paused, so it cannot put it back meanwhile) it gets through: the test
+	// sees what it says it sees.
+	e.cli("pause", daemon)
+	if o, err := hostTool(ctx, "iptables -t mangle -D FAMILY-HUB-TUN -i fhwg-+ -j DROP"); err != nil {
+		t.Fatalf("remove the drop: %v %s", err, o)
+	}
+	seen = inject()
+	e.cli("unpause", daemon)
+	assert.Contains(t, seen, `got "injected" from `+farIP+":40000", "without the binding the reply gets in")
+	require.Eventually(t, func() bool {
+		o, _ := hostTool(ctx, "iptables -t mangle -S FAMILY-HUB-TUN")
+		return strings.Contains(o, "-A FAMILY-HUB-TUN -i fhwg-+ -j DROP")
+	}, 20*time.Second, time.Second, "the daemon puts the drop back")
 	e.cli("rm", "-f", home2)
 
 	// The endpoint again after the home's address changed: the hub tunnel by a hostname; the home moves, the tunnel
@@ -574,6 +662,10 @@ func TestIntegrationTunnels(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
 	raw, err := os.ReadFile(filepath.Join(e.stack, "data", "deployer", StoreFile))
 	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "tunnels", "runtime.json never holds the tunnels")
+	raw, err = os.ReadFile(filepath.Join(e.stack, "data", "deployer", TunnelsFile))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"generation": 4`, "tunnels.json keeps the generation")
 	assert.NotContains(t, string(raw), f.hubKey.String())
 	assert.Equal(t, directGW, f.sees(mb, directIP), "the modules go direct again")
 	assert.Equal(t, directGW, f.sees(ma, directIP))

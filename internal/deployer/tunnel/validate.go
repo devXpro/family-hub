@@ -30,14 +30,6 @@ const (
 	maxMTU = 9000
 )
 
-// The addresses a tunnel's own address may not be in: nothing a host could route as its own.
-var reservedAddrs = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("224.0.0.0/3"), // multicast and the reserved 240/4
-}
-
 // Validate checks the state as a whole: anything wrong here refuses it (ErrInvalid, 400). Routes are checked one by
 // one (RouteProblem): a bad route fails alone.
 func (s State) Validate() error {
@@ -145,20 +137,13 @@ func ParseKey(s string) (wgtypes.Key, error) {
 	return k, nil
 }
 
-// ParseAddress reads a tunnel's own address: an IPv4 CIDR whose address is one a host may hold. The interface gets
-// it as a /32 (no route to the rest of the prefix ever goes into the main table).
+// ParseAddress reads a tunnel's own address as the hub sends it: an IPv4 CIDR. Whether the host may take it is
+// AddressProblem's to say, for that tunnel alone. The interface gets it as a /32 (no route to the rest of the prefix
+// ever goes into the main table).
 func ParseAddress(s string) (netip.Prefix, error) {
 	p, err := netip.ParsePrefix(s)
 	if err != nil || !p.Addr().Is4() || p.Bits() == 0 {
 		return netip.Prefix{}, fmt.Errorf("%q is not an IPv4 CIDR such as 10.5.5.2/32", cut(s))
-	}
-	for _, r := range reservedAddrs {
-		if r.Contains(p.Addr()) {
-			return netip.Prefix{}, fmt.Errorf("%s is not an address a tunnel may have", p.Addr())
-		}
-	}
-	if p.Bits() < 31 && (p.Addr() == p.Masked().Addr() || p.Addr() == lastAddr(p)) {
-		return netip.Prefix{}, fmt.Errorf("%s is the network or broadcast address of %s", p.Addr(), p.Masked())
 	}
 	return p, nil
 }

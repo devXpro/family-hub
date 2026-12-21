@@ -148,18 +148,26 @@ Packages worth knowing:
 - The tunnels (docs/SECURITY.md §5, "Tunnels"): `internal/deployer/tunnel` holds the pure parts: the wire types (a
   source of an unknown kind decodes and fails alone), the validation and its refusals (no key in a message), the
   rules a config turns into (`TestBuildPlan`: the exclusions, a worker's /32 before its module's /24, the kill
-  switch's pin and backstop, LAN only out of the tunnel's own interface), a tunnel's health and the fallback
-  (`TestHealth`, `TestNextVia`) and the trace's parser. `internal/deployer/tunneld` runs the daemon over a fake kernel:
-  the order (the inbound drop before the interface, the rules last), no change and no session reset when nothing
-  changed, the fallback to direct and back, a new endpoint without a new grace, repairs logged as warnings, a host
-  without WireGuard left alone, the cleanup and the exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
-  deployer's side with the test acting as the daemon: the strict no-op without tunnels, the keys' files and
-  `runtime.json`, conflicts, the compiled config and the daemon's container, the gate and the guard of the kill
-  switch, the status, the endpoints resolved again, the cleanup and the check. `deploy/firewall_test.go` checks
-  `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, `deploy/firewall_both_test.go` both chains
-  together (the replies, then the workers' jump, then the tunnels', then the sources; neither option changes the
-  other's rules; the tunnels' chain made before the one transaction, never declared in it), and
-  `deploy/get_flow_test.go` the installer's `load_wireguard`.
+  switch's pin and backstop, LAN only out of the tunnel's own interface, each interface taking replies to its own
+  address only), the addresses and peers a host may not take (`TestAddressProblem`, `TestEndpointProblem`), a
+  tunnel's health and the fallback (`TestHealth`, `TestNextVia`) and the trace's parser. `internal/deployer/tunneld`
+  runs the daemon over a fake kernel: the order (the inbound drop before the interface, the rules last), no change and
+  no session reset when nothing changed, the fallback to direct and back, a new endpoint without a new grace, repairs
+  logged as warnings, a host without WireGuard left alone, the tunnels it refuses each alone (an address the host has
+  or reaches, another tunnel's, one not private, a family's private peer; `TestRefusedTunnels`), a host network that
+  comes to hold a tunnel's address, the host's networks unreadable, a family's peer never roaming to a private address,
+  the cleanup and the exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
+  deployer's side with the test acting as the daemon: the strict no-op without tunnels (`runtime.json` untouched), the
+  keys' files and `tunnels.json`, conflicts, a damaged `tunnels.json` failing closed, a PUT and a round never writing
+  over each other, the compiled config and the daemon's container, the gate and the guard of the kill switch, a status
+  of another daemon process, the status, the endpoints resolved again, the deployer's own refusals of a tunnel (the
+  module pool, a Docker network, a resolver, another tunnel's address, a family's peer whose literal or name is not
+  public, checked again on every resolution), the cleanup and the check.
+  `deploy/firewall_test.go` checks `fh-firewall --tun` (one jump, the chain's life) with a stub iptables,
+  `deploy/firewall_both_test.go` both chains together (the replies, then the workers' jump, then the tunnels', then
+  the sources; neither option changes the other's rules; the tunnels' chain made before the one transaction, never
+  declared in it), and `deploy/get_flow_test.go` the installer's `load_wireguard` and `networkd_keep_foreign` (the
+  networkd drop-in, by systemd version).
 - Workers through the tunnels: `internal/deployer/runtime/tunnels_workers_test.go` (`TestWorkersThroughTunnels`, the
   test acting as the daemon): a worker's /32 in the daemon's config before its container exists, with the kill switch
   on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route
@@ -255,11 +263,21 @@ has it built in) and `apk` to reach Alpine's mirrors once (`wireguard-tools-wg`)
 address, the hub's and the deployer's traffic going direct, LAN denied and allowed per route (only through the
 tunnel, never to the VM's own networks, with positive controls), the MSS clamp (a 4 MB download over the black hole
 works, and stalls with the clamp removed while the daemon is paused), the exit check, the kill switch on a tunnel
-whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), the endpoint
+whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), tunnels the host
+may not take each in error while the others work (an address in a network of the VM's, another tunnel's address, a
+family's peer whose name gives a private address, a public address), one home's reply into the other tunnel's
+connection dropped (and let in with the chain's last rule removed while the daemon is paused), the endpoint
 resolved again after the home's address changed (180 s until the tunnel counts as down), a restart after a wiped
 host (a kill-switch module does not start without its rules), and no trace once the tunnels are gone. The harness
 builds `cmd/fh-tunnel` next to the probe (`FH_T42_TUNNEL` for the run as root). CI skips this one test
-(`GITHUB_ACTIONS`): most of its time is spent waiting for WireGuard's timers, so it runs on a Mac or a Linux box.
+(`GITHUB_ACTIONS`, passed on to the run as root) to stay light: most of its time is spent waiting for WireGuard's
+timers. It runs on the Mac before every release:
+
+```sh
+go test -race -tags integration -run TestIntegrationTunnels -timeout 30m ./internal/deployer/runtime/
+```
+
+It skips itself, saying so, when the daemon's kernel has no WireGuard.
 
 `TestIntegrationWorkerTunnels` (`workers_tunnels_integration_test.go`, under a minute, on the same fake homes and the
 workers' probe image, skipped on CI as well) puts workers of one module through a family's tunnel and its module

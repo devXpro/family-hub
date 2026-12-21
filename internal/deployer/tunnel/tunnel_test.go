@@ -89,8 +89,6 @@ func TestValidate(t *testing.T) {
 		"zero private key":  func(s *State) { s.Tunnels[0].WireGuard.PrivateKey = wgtypes.Key{}.String() },
 		"ipv6 address":      func(s *State) { s.Tunnels[0].WireGuard.Address = "fd00::2/128" },
 		"no mask":           func(s *State) { s.Tunnels[0].WireGuard.Address = "10.5.5.2" },
-		"loopback address":  func(s *State) { s.Tunnels[0].WireGuard.Address = "127.0.0.2/32" },
-		"network address":   func(s *State) { s.Tunnels[0].WireGuard.Address = "10.5.5.0/24" },
 		"small mtu":         func(s *State) { s.Tunnels[0].WireGuard.MTU = 500 },
 		"bad peer key":      func(s *State) { s.Tunnels[0].WireGuard.Peer.PublicKey = "x" },
 		"bad psk":           func(s *State) { s.Tunnels[0].WireGuard.Peer.PresharedKey = "x" },
@@ -116,6 +114,51 @@ func TestValidate(t *testing.T) {
 		if pk != nil {
 			assert.NotContains(t, err.Error(), pk.PrivateKey, "%s: never a key in a message", name)
 		}
+	}
+
+	// An address or a peer the host may not take is that tunnel's error alone, never a reason to refuse the state.
+	s := goodState(t)
+	s.Tunnels[0].WireGuard.Address = "1.1.1.1/32"
+	s.Tunnels[0].ID = "f-0123456789abcdef"
+	s.Tunnels[0].WireGuard.Peer.Endpoint = "192.168.1.1:51820"
+	s.Routes = nil
+	require.NoError(t, s.Validate())
+}
+
+func TestAddressProblem(t *testing.T) {
+	for _, a := range []string{"10.5.5.2/32", "172.16.0.2/32", "172.31.255.254/32", "192.168.7.2/24", "100.64.0.2/32",
+		"100.127.255.254/32", "10.5.5.0/32", "10.5.5.1/31"} {
+		assert.Empty(t, AddressProblem(netip.MustParsePrefix(a)), a)
+	}
+	for a, want := range map[string]string{
+		"1.1.1.1/32":         "not a private one",
+		"198.51.100.7/32":    "not a private one",
+		"127.0.0.2/32":       "not a private one",
+		"169.254.169.254/32": "not a private one",
+		"0.0.0.1/32":         "not a private one",
+		"224.0.0.1/32":       "not a private one",
+		"172.32.0.1/32":      "not a private one",
+		"100.128.0.1/32":     "not a private one",
+		"10.5.5.0/24":        "network or broadcast address of 10.5.5.0/24",
+		"10.5.5.255/24":      "network or broadcast address",
+		"100.100.100.200/32": "metadata",
+	} {
+		assert.Contains(t, AddressProblem(netip.MustParsePrefix(a)), want, a)
+	}
+}
+
+func TestEndpointProblem(t *testing.T) {
+	const fam = "f-0123456789abcdef"
+	for _, a := range []string{"10.0.0.1", "192.168.1.1", "169.254.169.254", "100.100.100.200"} {
+		assert.Empty(t, EndpointProblem("hub", netip.MustParseAddr(a)), "the hub's tunnel may have a private peer: %s", a)
+	}
+	for _, a := range []string{"198.51.100.7", "203.0.113.9", "8.8.8.8", "172.32.0.1", "100.128.0.1"} {
+		assert.Empty(t, EndpointProblem(fam, netip.MustParseAddr(a)), a)
+	}
+	for _, a := range []string{"10.0.0.1", "172.16.5.5", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+		"100.100.100.200", "168.63.129.16", "127.0.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "::ffff:10.0.0.1",
+		"2001:db8::1"} {
+		assert.Contains(t, EndpointProblem(fam, netip.MustParseAddr(a)), "is not public", a)
 	}
 }
 
@@ -208,8 +251,8 @@ func planConfig() Config {
 	return Config{
 		Pool: netip.MustParsePrefix("10.231.0.0/16"),
 		Tunnels: []LinkConfig{
-			{ID: "f-0123456789abcdef", N: 2},
-			{ID: "hub", N: 1},
+			{ID: "f-0123456789abcdef", N: 2, Address: netip.MustParsePrefix("10.5.6.2/32")},
+			{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/24")},
 		},
 		Routes: []RouteConfig{
 			{Source: netip.MustParsePrefix("10.231.3.0/24"), Kind: KindModule, Tunnel: "hub", KillSwitch: true},
@@ -279,9 +322,21 @@ func TestBuildPlan(t *testing.T) {
 		"-A FAMILY-HUB-TUN -s 10.231.4.0/24 -o fhwg-1 -d 192.168.0.0/16 -j ACCEPT",
 		"-A FAMILY-HUB-TUN -s 10.231.4.0/24 -j RETURN",
 	}, p.Filter)
-	assert.Equal(t, []string{mangleDrop}, p.Mangle)
+	assert.Equal(t, []string{
+		mangleDrop,
+		"-A FAMILY-HUB-TUN -i fhwg-1 -d 10.5.5.2/32 -j RETURN", // the interface's own /32, whatever the prefix
+		"-A FAMILY-HUB-TUN -i fhwg-2 -d 10.5.6.2/32 -j RETURN",
+		"-A FAMILY-HUB-TUN -i fhwg-+ -j DROP",
+	}, p.Mangle, "each interface takes replies to its own address only")
 	assert.Equal(t, []string{natMasq}, p.Nat)
 	assert.Equal(t, p, BuildPlan(c, in), "the same inputs, the same plan")
+
+	// A tunnel in error takes nothing in, should its interface be left.
+	broken := planConfig()
+	broken.Tunnels[0].Error = "its address is another tunnel's already"
+	assert.Equal(t, []string{mangleDrop, "-A FAMILY-HUB-TUN -i fhwg-1 -d 10.5.5.2/32 -j RETURN", mangleOther},
+		BuildPlan(broken, in).Mangle)
+	assert.Equal(t, []string{mangleDrop, mangleOther}, BuildPlan(Config{}, PlanInput{}).Mangle)
 
 	// The kill switch off and the tunnel up: the route's rule names the tunnel's table.
 	in.Via[netip.MustParsePrefix("10.231.4.0/24")] = ViaTunnel

@@ -24,9 +24,16 @@ type tunnelEgress struct{ t *tunnels }
 //   - a worker the hub sent through a tunnel whose route the state does not hold does not start: nothing here would
 //     keep its traffic in that tunnel;
 //   - a worker without a route goes direct, once no rule of an earlier worker's route is left on its address.
+//
+// A record that cannot be read refuses every worker, as it refuses every module's start: it might hold a kill-switch
+// route for the worker.
 func (e tunnelEgress) Prepare(ctx context.Context, w WorkerNet) error {
 	src := tunnel.WorkerSource(w.ID)
-	rec := e.t.record()
+	rec, err := e.t.record()
+	if err != nil {
+		return fmt.Errorf("%w: worker %s does not start while the tunnels' record cannot be read (%w)", core.ErrConflict,
+			w.ID, err)
+	}
 	if _, _, ok := firstRoute(rec, src); ok {
 		if err := e.t.gate(ctx, src); err != nil {
 			return fmt.Errorf("%w: %w", core.ErrConflict, err) // the hub tells the module why
@@ -41,7 +48,7 @@ func (e tunnelEgress) Prepare(ctx context.Context, w WorkerNet) error {
 		return fmt.Errorf("%w: worker %s is to go through the tunnel %s, and %s", core.ErrConflict, w.ID,
 			w.Route.Tunnel, why)
 	}
-	return e.t.unrouted(ctx, netip.PrefixFrom(w.IP, 32))
+	return e.t.unrouted(ctx, rec, netip.PrefixFrom(w.IP, 32))
 }
 
 // Release runs once the worker's container is gone: its address no longer resolves, so the next round drops the
@@ -55,9 +62,9 @@ func (e tunnelEgress) Release(context.Context, string) error {
 // that went leaves its route's rule until the daemon's next round, and its address is free at once: a new worker
 // there must not leave through the tunnel of the old one (another family's, perhaps). It returns at once when neither
 // the config last written nor the daemon's last status names p; else it runs a round and waits up to GateTimeout for
-// the daemon that runs to report the config now written, without p and without an error.
-func (t *tunnels) unrouted(ctx context.Context, p netip.Prefix) error {
-	if !active(t.record()) {
+// the daemon that runs to report the config now written, without p and without an error. rec is the tunnels' record.
+func (t *tunnels) unrouted(ctx context.Context, rec *tunnelRecord, p netip.Prefix) error {
+	if !active(rec) {
 		return nil
 	}
 	t.mu.Lock()

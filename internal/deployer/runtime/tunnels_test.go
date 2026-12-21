@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -134,9 +135,13 @@ func (e *tenv) daemonBox() *fakeContainer { return e.d.byName("fh-tunnel-" + e.h
 // tunnel and pinned with the kill switch on, as edit leaves it.
 func (e *tenv) answer(edit func(c tunnel.Config, st *tunnel.DaemonStatus)) {
 	e.t.Helper()
+	// The round that wrote the config may still be starting the daemon (a start moves the old status aside first).
+	require.Eventually(e.t, func() bool {
+		b := e.daemonBox()
+		return b != nil && e.d.isRunning(b.name)
+	}, 5*time.Second, 10*time.Millisecond, "the daemon runs")
 	c := e.config()
 	box := e.daemonBox()
-	require.NotNil(e.t, box, "the daemon runs")
 	now := time.Now().UTC()
 	st := tunnel.DaemonStatus{Version: tunnel.FileVersion, Instance: instanceOf(box.cfg.Cmd), Seq: c.Seq,
 		Generation: c.Generation, At: now, Available: true, Clean: c.Empty()}
@@ -163,8 +168,22 @@ func (e *tenv) runtimeJSON() string {
 	return string(raw)
 }
 
+func (e *tenv) tunnelsJSON() string {
+	e.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(e.stack, "data", "deployer", TunnelsFile))
+	require.NoError(e.t, err)
+	return string(raw)
+}
+
+func (e *tenv) record() *tunnelRecord {
+	e.t.Helper()
+	rec, err := e.rt.tun.record()
+	require.NoError(e.t, err)
+	return rec
+}
+
 // With no tunnel the host is exactly what it is without the feature: no daemon, no file, no --tun, nothing in
-// runtime.json; a state without tunnels keeps only its generation.
+// runtime.json; a state without tunnels keeps only its generation, in tunnels.json.
 func TestTunnelsNoOp(t *testing.T) {
 	e := newTunnelUnit(t)
 	ctx := t.Context()
@@ -176,7 +195,9 @@ func TestTunnelsNoOp(t *testing.T) {
 	assert.NotContains(t, e.h.fwArgs, "--tun")
 	assert.Zero(t, e.countCalls("create fh-tunnel-"))
 	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
-	assert.NotContains(t, e.runtimeJSON(), "tunnels")
+	assert.NoFileExists(t, filepath.Join(e.stack, "data", "deployer", TunnelsFile))
+	before := e.runtimeJSON()
+	assert.NotContains(t, before, "tunnels")
 	st := e.rt.Tunnels(ctx)
 	assert.Equal(t, tunnel.Status{AppliedGeneration: new(int64), Available: true, Tunnels: []tunnel.LinkStatus{},
 		Routes: []tunnel.RouteStatus{}}, st)
@@ -188,6 +209,8 @@ func TestTunnelsNoOp(t *testing.T) {
 	assert.Zero(t, e.countCalls("create fh-tunnel-"))
 	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
 	assert.Equal(t, int64(3), e.rt.Tunnels(ctx).Generation, "the hub sees its generation kept")
+	assert.Contains(t, e.tunnelsJSON(), `"generation": 3`)
+	assert.Equal(t, before, e.runtimeJSON(), "runtime.json never holds the tunnels: an older deployer reads it as before")
 	require.NoError(t, e.rt.Stop(ctx, s))
 	require.NoError(t, e.rt.Start(ctx, s), "a start without a route waits for nothing")
 }
@@ -208,11 +231,15 @@ func TestPutTunnels(t *testing.T) {
 	var keys tunnel.Keys
 	require.NoError(t, tunnel.ReadJSON(keyFile, &keys))
 	assert.Equal(t, tunnel.Keys{PrivateKey: e.priv.String(), PresharedKey: psk.String()}, keys)
-	js := e.runtimeJSON()
-	assert.NotContains(t, js, e.priv.String(), "runtime.json never holds a key")
+	js := e.tunnelsJSON()
+	assert.NotContains(t, js, e.priv.String(), "tunnels.json never holds a key")
 	assert.NotContains(t, js, psk.String())
 	assert.Contains(t, js, `"generation": 42`)
-	rec := e.rt.tun.record()
+	fi, err = os.Stat(filepath.Join(e.stack, "data", "deployer", TunnelsFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	assert.NoFileExists(t, filepath.Join(e.stack, "data", "deployer", StoreFile), "a PUT never writes runtime.json")
+	rec := e.record()
 	assert.Equal(t, map[string]int{"hub": 1}, rec.N)
 	assert.Empty(t, rec.State.Tunnels[0].WireGuard.PrivateKey)
 
@@ -226,18 +253,14 @@ func TestPutTunnels(t *testing.T) {
 	other.Generation = 41
 	_, err = e.rt.PutTunnels(ctx, other)
 	require.ErrorIs(t, err, core.ErrConflict)
-	assert.Equal(t, int64(42), e.rt.tun.record().Generation)
+	assert.Equal(t, int64(42), e.record().Generation)
 
-	// Refused whole: a bad state, or an address inside the module pool.
+	// Refused whole: a bad state. An address this host may not take is no such thing: that tunnel alone is in error
+	// (TestTunnelRefusals).
 	bad := e.state(43)
 	bad.Tunnels[0].Type = "openvpn"
 	_, err = e.rt.PutTunnels(ctx, bad)
 	require.ErrorIs(t, err, tunnel.ErrInvalid)
-	bad = e.state(43)
-	bad.Tunnels[0].WireGuard.Address = "10.231.9.9/32"
-	_, err = e.rt.PutTunnels(ctx, bad)
-	require.ErrorIs(t, err, tunnel.ErrInvalid)
-	assert.Contains(t, err.Error(), "module pool")
 
 	// A second tunnel takes the next number; removing the first frees its key file and keeps the other's number.
 	two := e.state(44)
@@ -245,21 +268,72 @@ func TestPutTunnels(t *testing.T) {
 		WireGuard: &tunnel.WireGuard{PrivateKey: e.priv.String(), Address: "10.5.5.3/32",
 			Peer: tunnel.Peer{PublicKey: peerKey(t), Endpoint: "198.51.100.8:51820"}}})
 	e.put(two)
-	assert.Equal(t, map[string]int{"hub": 1, "f-0123456789abcdef": 2}, e.rt.tun.record().N)
+	assert.Equal(t, map[string]int{"hub": 1, "f-0123456789abcdef": 2}, e.record().N)
 	one := two
 	one.Generation = 45
 	one.Tunnels = two.Tunnels[1:]
 	e.put(one)
-	assert.Equal(t, map[string]int{"f-0123456789abcdef": 2}, e.rt.tun.record().N)
+	assert.Equal(t, map[string]int{"f-0123456789abcdef": 2}, e.record().N)
 	assert.NoFileExists(t, keyFile)
 	assert.FileExists(t, filepath.Join(e.stack, dirTunnel, tunnel.KeysDir, "f-0123456789abcdef.json"))
 
-	// A damaged record makes the store refuse runtime.json, as any damage does.
-	raw := strings.Replace(e.runtimeJSON(), `"f-0123456789abcdef": 2`, `"f-0123456789abcdef": 99`, 1)
-	path := filepath.Join(t.TempDir(), StoreFile)
-	require.NoError(t, os.WriteFile(path, []byte(raw), 0o600))
-	_, err = newStore(path).Stack(false)
-	assert.ErrorContains(t, err, "damaged")
+	// A number out of range, another version, a field this deployer does not know: damaged.
+	for _, damage := range [][2]string{
+		{`"f-0123456789abcdef": 2`, `"f-0123456789abcdef": 99`},
+		{`"version": 1`, `"version": 2`},
+		{`"version": 1`, `"version": 1, "extra": true`},
+	} {
+		path := filepath.Join(t.TempDir(), TunnelsFile)
+		require.NoError(t, os.WriteFile(path, []byte(strings.Replace(e.tunnelsJSON(), damage[0], damage[1], 1)), 0o600))
+		_, err = readTunnels(path)
+		assert.ErrorContains(t, err, "damaged", damage[1])
+	}
+}
+
+// A damaged tunnels.json fails closed: it might hold a kill-switch route for any module, so none starts, is revived or
+// unpaused, the firewall keeps its jump and the hub reads "not available"; the hub's next state replaces it.
+func TestTunnelsDamagedRecord(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	s := e.module("plain", "a", nil)
+	path := filepath.Join(e.stack, "data", "deployer", TunnelsFile)
+	require.NoError(t, os.WriteFile(path, []byte(`{"version": 1, "generation": `), 0o600))
+
+	err := e.rt.Start(ctx, s)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "module:plain does not start while the tunnels' record cannot be read")
+	assert.Nil(t, e.d.byName(MainName("plain")))
+	assert.True(t, e.rt.tun.holds("plain"))
+	assert.True(t, e.h.tunnelsActive(), "the firewall keeps its jump to the tunnels' chain")
+	st := e.rt.Tunnels(ctx)
+	assert.False(t, st.Available)
+	assert.Contains(t, st.Reason, "cannot be read")
+	_, err = e.rt.CheckTunnel(ctx, "hub")
+	require.Error(t, err)
+
+	e.put(e.state(7))
+	rec := e.record()
+	assert.Equal(t, int64(7), rec.Generation)
+	assert.True(t, rec.Active, "the host may hold tunnels the damaged record named")
+	require.NoError(t, e.rt.Start(ctx, s), "a module without a route starts again")
+}
+
+// A PUT and a round each change their own part of the record: neither writes the other's back.
+func TestTunnelRecordUpdates(t *testing.T) {
+	e := newTunnelUnit(t)
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	e.put(e.state(1))
+	e.round()
+	e.answer(nil)
+	// A new state arrives while a round has the old one in hand: the round's write of the applied generation must not
+	// bring the old state back.
+	e.put(e.state(2, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub"}))
+	e.round()
+	rec := e.record()
+	assert.Equal(t, int64(2), rec.Generation)
+	assert.Len(t, rec.State.Routes, 1)
+	assert.True(t, rec.Active)
 }
 
 // A round turns the record into the daemon's config, starts the daemon in its box, and the firewall jumps to the
@@ -288,7 +362,7 @@ func TestTunnelsRound(t *testing.T) {
 	assert.Equal(t, DefaultSubnetPool, c.Pool)
 	require.Len(t, c.Tunnels, 1)
 	assert.Equal(t, tunnel.LinkConfig{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/32"), MTU: 1420,
-		PublicKey: e.rt.tun.record().State.Tunnels[0].WireGuard.Peer.PublicKey, Endpoint: "198.51.100.7:51820",
+		PublicKey: e.record().State.Tunnels[0].WireGuard.Peer.PublicKey, Endpoint: "198.51.100.7:51820",
 		Keepalive: 25}, c.Tunnels[0])
 	sub, err := e.h.store.Subnets()
 	require.NoError(t, err)
@@ -320,7 +394,7 @@ func TestTunnelsRound(t *testing.T) {
 	assert.Equal(t, "sha256:deployer-image", box.cfg.Image, "the helpers' image")
 	assert.Equal(t, RoleTunnel, box.cfg.Labels[LabelRole])
 	assert.Len(t, instanceOf(box.cfg.Cmd), 16)
-	assert.True(t, e.rt.tun.record().Active)
+	assert.True(t, e.record().Active)
 
 	// Nothing changed: the config stays as it is, and so does the daemon.
 	e.round()
@@ -617,6 +691,113 @@ func TestTunnelEndpointResolution(t *testing.T) {
 	assert.Equal(t, "203.0.113.5:51820", e.config().Tunnels[0].Endpoint)
 }
 
+// familyTunnel is a family's tunnel numbered n by its id.
+func (e *tenv) familyTunnel(n int, addr, endpoint string) tunnel.Tunnel {
+	return tunnel.Tunnel{ID: fmt.Sprintf("f-%016x", n), Type: "wireguard", WireGuard: &tunnel.WireGuard{
+		PrivateKey: e.priv.String(), Address: addr, Peer: tunnel.Peer{PublicKey: peerKey(e.t), Endpoint: endpoint}}}
+}
+
+// The deployer is the authority on its host: a tunnel whose address the host may not take, or a family's whose peer
+// is no public address, is in error alone; the state is accepted and every other tunnel is built.
+func TestTunnelRefusals(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.dns.mu.Lock()
+	e.dns.hosts["lan.example.net"] = []netip.Addr{netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("127.0.0.1")}
+	e.dns.mu.Unlock()
+	s := e.state(3)
+	s.Tunnels = append(s.Tunnels,
+		e.familyTunnel(1, "10.231.9.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(2, "172.17.0.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(3, "192.168.65.7/32", "198.51.100.8:51820"),
+		e.familyTunnel(4, "10.5.5.2/24", "198.51.100.8:51820"),
+		e.familyTunnel(5, "203.0.113.9/32", "198.51.100.8:51820"),
+		e.familyTunnel(6, "10.6.6.3/32", "192.168.1.1:51820"),
+		e.familyTunnel(7, "10.6.6.4/32", "lan.example.net:51820"),
+		e.familyTunnel(8, "10.6.6.5/32", "198.51.100.8:51820"),
+	)
+	e.put(s)
+	e.round()
+	want := map[string]string{
+		"hub":                "",
+		"f-0000000000000001": "its address 10.231.9.9 lies in the module pool 10.231.0.0/16",
+		"f-0000000000000002": "lies in the Docker network bridge (172.17.0.0/16)",
+		"f-0000000000000003": "its address 192.168.65.7 is a resolver of the host's",
+		"f-0000000000000004": "its address 10.5.5.2 is another tunnel's already",
+		"f-0000000000000005": "the address 203.0.113.9 is not a private one",
+		"f-0000000000000006": "the peer's address 192.168.1.1 is not public",
+		"f-0000000000000007": "lan.example.net gives no address this tunnel may use: the peer's address 10.0.0.9 is not public",
+		"f-0000000000000008": "",
+	}
+	c := e.config()
+	require.Len(t, c.Tunnels, len(want))
+	for _, tc := range c.Tunnels {
+		if want[tc.ID] == "" {
+			assert.Empty(t, tc.Error, tc.ID)
+		} else {
+			assert.Contains(t, tc.Error, want[tc.ID], tc.ID)
+		}
+	}
+	assert.Empty(t, c.Tunnels[6].Endpoint, "a refused peer is never the daemon's")
+	assert.Empty(t, c.Tunnels[7].Endpoint)
+
+	// The hub reads each refusal as that tunnel's error, once.
+	e.answer(func(c tunnel.Config, st *tunnel.DaemonStatus) {
+		for i, tc := range c.Tunnels {
+			if tc.Error != "" {
+				st.Tunnels[i].State, st.Tunnels[i].Error = tunnel.StateError, tc.Error
+			}
+		}
+	})
+	e.rt.tun.readStatus()
+	st := e.rt.Tunnels(ctx)
+	for _, ts := range st.Tunnels {
+		if want[ts.ID] == "" {
+			assert.Equal(t, tunnel.StateUp, ts.State, ts.ID)
+			continue
+		}
+		assert.Equal(t, tunnel.StateError, ts.State, ts.ID)
+		assert.Equal(t, 1, strings.Count(ts.Error, want[ts.ID]), "%s: %s", ts.ID, ts.Error)
+	}
+}
+
+// A family's peer is checked again on every resolution: an answer with no public address is refused, and the address
+// before it stays; the hub's tunnel may have a private peer.
+func TestTunnelFamilyEndpointResolution(t *testing.T) {
+	e := newTunnelUnit(t)
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	s := e.state(1)
+	s.Tunnels = append(s.Tunnels, e.familyTunnel(1, "10.5.5.3/32", testHost+":51820"))
+	e.put(s)
+	e.round()
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[1].Endpoint)
+
+	down := func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		for i := range st.Tunnels {
+			st.Tunnels[i].State = tunnel.StateDown
+		}
+	}
+	for _, private := range []string{"10.0.0.9", "100.100.100.200", "169.254.169.254", "192.168.1.1"} {
+		e.dns.set(private)
+		e.answer(down)
+		e.round() // reads the status: down
+		e.round() // resolves again
+		c := e.config()
+		assert.Equal(t, private+":51820", c.Tunnels[0].Endpoint, "the hub's tunnel takes a private peer")
+		assert.Equal(t, "198.51.100.7:51820", c.Tunnels[1].Endpoint, "a family's keeps the public one before it")
+		assert.Empty(t, c.Tunnels[1].Error, "with an address before it, no error for the daemon")
+		ts := e.rt.Tunnels(t.Context()).Tunnels[1]
+		assert.Contains(t, ts.Error, "the peer's address "+private+" is not public", private)
+	}
+
+	// An answer that holds a public address too: that one.
+	e.dns.set("10.0.0.9", "203.0.113.7")
+	e.round()
+	assert.Equal(t, "203.0.113.7:51820", e.config().Tunnels[1].Endpoint)
+	assert.NotContains(t, e.rt.Tunnels(t.Context()).Tunnels[1].Error, "not public")
+}
+
 // Removing every tunnel: the daemon gets an empty config; once it reports the host clean the firewall loses its
 // jump, the daemon's container and the tunnel directory go, and only the generation stays.
 func TestTunnelCleanup(t *testing.T) {
@@ -627,7 +808,7 @@ func TestTunnelCleanup(t *testing.T) {
 	e.round()
 	e.answer(nil)
 	e.round()
-	assert.Equal(t, int64(1), e.rt.tun.record().Applied)
+	assert.Equal(t, int64(1), e.record().Applied)
 
 	e.put(tunnel.State{Generation: 2})
 	e.round()
@@ -640,7 +821,7 @@ func TestTunnelCleanup(t *testing.T) {
 	assert.NotContains(t, e.h.fwArgs, "--tun")
 	assert.Nil(t, e.daemonBox())
 	assert.NoDirExists(t, filepath.Join(e.stack, dirTunnel))
-	rec := e.rt.tun.record()
+	rec := e.record()
 	assert.False(t, rec.Active)
 	assert.Equal(t, int64(2), rec.Applied)
 	e.round()

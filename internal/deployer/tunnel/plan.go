@@ -89,7 +89,10 @@ const (
 	// mangleDrop: nothing may start from a tunnel; only replies and what relates to them come in (to the host and to
 	// the containers alike). A peer may send any source address: AllowedIPs is 0.0.0.0/0.
 	mangleDrop = "-A " + Chain + " -i " + IfacePrefix + "+ -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
-	natMasq    = "-A " + Chain + " -o " + IfacePrefix + "+ -j MASQUERADE"
+	// mangleOther drops what comes in from a tunnel to anything but that tunnel's own address (BuildPlan puts each
+	// tunnel's RETURN before it).
+	mangleOther = "-A " + Chain + " -i " + IfacePrefix + "+ -j DROP"
+	natMasq     = "-A " + Chain + " -o " + IfacePrefix + "+ -j MASQUERADE"
 	// filterMSS clamps the MSS of connections that leave through a tunnel to its MTU, so that a far server never
 	// sends segments the tunnel cannot carry when path MTU discovery is broken on the way.
 	filterMSS = "-A " + Chain + " -o " + IfacePrefix + "+ -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"
@@ -133,9 +136,27 @@ func BuildPlan(c Config, in PlanInput) Plan {
 		p.Rules = append(p.Rules, RuleSpec{Priority: prio, Src: r.Source, Table: table})
 		p.Filter = append(p.Filter, filterRules(r, Iface(n[r.Tunnel]))...)
 	}
-	p.Mangle = []string{mangleDrop}
+	p.Mangle = mangleRules(c.Tunnels)
 	p.Nat = []string{natMasq}
 	return p
+}
+
+// mangleRules bind every tunnel's replies to its own interface. Conntrack matches a reply by its addresses and ports
+// alone, whatever interface it comes in by, so without them the router of one tunnel could send replies into the
+// connections of another. Every connection out of a tunnel is masqueraded to that tunnel's address, which no other
+// tunnel has (the deployer and the daemon refuse a second one), and mangle comes before the nat that turns a reply's
+// destination back: a reply in by fhwg-N to anything but fhwg-N's address is dropped, and so the connections of
+// fhwg-N are the only ones its replies can reach. An ICMP error relates to a connection only when its outer
+// destination is that connection's own (the kernel checks it since Linux 5.2; WireGuard needs 5.6), so the same holds
+// for what is RELATED. A tunnel in error has no RETURN: nothing of its interface, should one be left, comes in.
+func mangleRules(tunnels []LinkConfig) []string {
+	out := []string{mangleDrop}
+	for _, t := range sortedTunnels(tunnels) {
+		if t.Error == "" && t.Address.IsValid() {
+			out = append(out, fmt.Sprintf("-A %s -i %s -d %s/32 -j RETURN", Chain, Iface(t.N), t.Address.Addr()))
+		}
+	}
+	return append(out, mangleOther)
 }
 
 // filterRules are a route's rules in the filter chain, which FAMILY-HUB jumps to before its drops of private ranges:

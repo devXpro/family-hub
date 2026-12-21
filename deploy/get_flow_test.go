@@ -977,3 +977,49 @@ modinfo() { printf 'name: wireguard\nfilename:       (builtin)\n'; }; load_wireg
 	assert.Empty(t, out)
 	assert.Contains(t, errOut, "modprobe wireguard failed; it is loaded at the next boot")
 }
+
+// Where systemd-networkd manages the network, the installer keeps it from deleting the tunnel daemon's ip rules and
+// routes: a drop-in with the keys this systemd knows, written once.
+func TestNetworkdKeepForeign(t *testing.T) {
+	stub := func(dir, version, active string) string {
+		return `NETWORKD_CONF=` + dir + `
+systemctl() {
+  case $1 in
+    is-active) [ "` + active + `" = yes ] ;;
+    --version) printf 'systemd ` + version + `\n+PAM +AUDIT -APPARMOR\n' ;;
+  esac
+}
+networkd_keep_foreign`
+	}
+	dir := filepath.Join(t.TempDir(), "networkd.conf.d")
+	conf := filepath.Join(dir, "family-hub.conf")
+	out, errOut, code := sh(t, stub(dir, "255 (255.4-1ubuntu8)", "yes"))
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "systemd-networkd: keeps the tunnels' rules and routes from its next start ("+conf+")")
+	raw, err := os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "# Family Hub: the tunnel daemon's ip rules and routes are not networkd's to delete (docs/INSTALL.md)\n"+
+		"[Network]\nManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no\n", string(raw))
+
+	// Run again: nothing to write, nothing said.
+	out, _, code = sh(t, stub(dir, "255 (255.4-1ubuntu8)", "yes"))
+	assert.Equal(t, 0, code)
+	assert.Empty(t, out)
+
+	// systemd 246 to 248 knows only ManageForeignRoutes=.
+	old := filepath.Join(t.TempDir(), "d")
+	_, _, code = sh(t, stub(old, "247 (247.3-7+deb11u4)", "yes"))
+	assert.Equal(t, 0, code)
+	raw, err = os.ReadFile(filepath.Join(old, "family-hub.conf")) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "[Network]\nManageForeignRoutes=no\n")
+	assert.NotContains(t, string(raw), "RoutingPolicyRules")
+
+	// Older still, or networkd not running: no drop-in.
+	for _, c := range []struct{ version, active string }{{"245 (245.4)", "yes"}, {"255 (255.4)", "no"}} {
+		none := filepath.Join(t.TempDir(), "d")
+		_, _, code = sh(t, stub(none, c.version, c.active))
+		assert.Equal(t, 0, code)
+		assert.NoDirExists(t, none, "%v", c)
+	}
+}
