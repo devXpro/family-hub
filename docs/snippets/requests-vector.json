@@ -1,0 +1,65 @@
+{
+  "comment": "Shapes of the request channel for requests.py and requests.rb, written by pkg/contract's Go types; TestRequestsVector makes this file and checks it.",
+  "created": {
+    "status": 201,
+    "result": {
+      "session": "l-0123456789abcdef",
+      "expires_at": "2026-12-21T21:15:00Z",
+      "path": "/live/browser/l-0123456789abcdef"
+    }
+  },
+  "ids": {
+    "invalid": [
+      "r-0123456789ABCDEF",
+      "r-0123",
+      "x-0123456789abcdef",
+      "r-0123456789abcdef0",
+      "../status"
+    ],
+    "valid": [
+      "r-0123456789abcdef",
+      "r-ffffffffffffffff"
+    ]
+  },
+  "poll": {
+    "requests": [
+      {
+        "id": "r-0123456789abcdef",
+        "op": "live.create",
+        "args": {
+          "account": "acc_aaaaaaaaaaaaaaaa",
+          "person": "per_aaaaaaaaaaaaaaaa",
+          "ttl_s": 900,
+          "title": "Shop: captcha"
+        }
+      },
+      {
+        "id": "r-ffffffffffffffff",
+        "op": "live.delete",
+        "args": {
+          "session": "l-0123456789abcdef"
+        }
+      }
+    ]
+  },
+  "request": {
+    "args": {
+      "account": "acc_aaaaaaaaaaaaaaaa",
+      "person": "per_aaaaaaaaaaaaaaaa",
+      "ttl_s": 900,
+      "title": "Shop: captcha"
+    },
+    "op": "live.create"
+  },
+  "too_many": {
+    "status": 429,
+    "error": "too_many",
+    "result": {
+      "limit": 4
+    }
+  },
+  "unknown_op": {
+    "status": 400,
+    "error": "unknown_op"
+  }
+}

@@ -493,6 +493,89 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
   would let junk stop every family; the cost is that the lookup still happens for junk (a shape check, one indexed
   find). Buckets are capped at 4096.
 
+### Module requests and live sessions
+
+`internal/modreq`, `internal/live`, `internal/gateway` (`requests.go`, `live.go`), `internal/live/livetest` (a test
+viewer, no part of the hub). The protocol is in CONTRACT.md, "Module requests" and "Live sessions".
+
+**The request channel keeps "modules never call the hub" true.** A module that declares `requests` asks for an
+operation by answering a long poll the hub opens (`GET /hub/v1/requests`, scope `requests`, naming nobody) and gets the
+result as a call of the hub (`POST /hub/v1/requests/{id}/result`). The peer guard still answers 403 to every module
+peer at the hub's listener, and no module credential exists that a container could steal.
+
+- The module that asks is always the module the hub polled: no op takes a module id from a request. An account and a
+  person named in the args pass the op's own checks, as an outbox item's do (live: the person is an active member of
+  that account, the module is on for it and visible to it, and the person may use it).
+- Limits per module: 16 requests an answer, args of at most 64 KiB, 32 running at once (the module is not polled
+  while it has 32) and 20 a second (429 `rate_limited` past either), 50 s for an op to run, answers of the poll capped
+  at about 1 MiB. An unknown op is 400 `unknown_op`; a request whose id is not of the contract's form is dropped (it
+  cannot get a result). Logs hold the module, the op (when it has the form of one), the request id and the status:
+  never args or results.
+- A request id is remembered for 10 minutes, so an op runs once per id; a result is posted again 3 times, then
+  dropped (the module's own 60 s timeout ends the call).
+
+**A live session is bound to one person of one account and expires.** `live.create` makes it for a person who may use
+the module now; it lives at most an hour (`ttl_s`), is kept in the hub's database (`live_sessions`, a TTL index on
+`expires_at`, deleted with the person, the account or the module) and counts against 4 open sessions per person and
+64 per module. The session id (64 random bits) is no capability: the viewer's route finds a session only for the
+signed-in person of its own account and module, and answers anything else, another family's sessions included, with
+the 4004 of an unknown session, so it tells nobody which sessions exist.
+
+**The viewer's route** is an account route: the browser's cookie or the app's session header (`RequireViewer`), then
+an origin check before the upgrade: an `Origin` must be the hub's public URL exactly and a `Sec-Fetch-Site`
+`same-origin` (the session cookie is `SameSite=Strict` too), so no other site's page can open a person's session
+(cross-site WebSocket hijacking). A person has 30 connects a minute (burst 10).
+
+**Access ends a viewer.** The viewer's sign-in and access are checked again every minute: the session still signed in
+(not signed out, not past its end, the person active), the module visible to the family and on, the person not left
+out. The owner's change of access (`core.AccessWatcher`) and a person's erase (`people.HubEraser`, which also deletes
+their sessions) close the person's viewers at once. Then 4003. **One viewer per session**: a second viewer of the same
+person (another device) replaces the first (4002); nobody else's viewer gets in.
+
+**Input reaches only the module**, unchanged, over the connection the hub opened for that viewer: scope `live`, `acc`
+and `sub` the session's person. The module checks the identity and that it made the session for that person. The
+viewer's input is text only, at most 8 KiB a message and 60 a second; the module's messages at most 512 KiB (frames)
+and 8 KiB (text), 20 frames and 2 MiB a second. Past a rate a message is dropped; a peer that floods (more than twice a
+rate's allowance refused within 5 s), or sends a message past its size, is closed with 4008. 120 s without a frame and
+without input close the viewer (the session lives on). A relay costs two goroutines and at most one message in memory
+per direction; a module has at most 64 sessions with one viewer each.
+
+**What a compromised module can do through it:**
+
+- show the person any picture and text it likes in the viewer, as it can in a tab or a push: phishing inside the
+  hub's frame. The viewers (UI phase) must draw a frame as an image and the module's texts as plain text, never as
+  markup, and keep the hub's own controls and the module's name outside the frame; the hub never asks for a passkey or
+  a hub password inside a live view;
+- get what the person types into it, a fake form of its own included;
+- open sessions only for people of families that have the module on and who may use it, 4 per person and 64 at a
+  time, each over within an hour; push the person up to 2 MiB a second for that hour (the phone's bandwidth;
+  accepted), and learn who watches (`name` and `role` in the identity, as for a tab).
+
+It cannot open a session for a family without the module, reach another module's sessions (each op and the viewer's
+route check the module), make the hub connect anywhere but the module's own upstream, or send the viewer anything past
+the caps.
+
+**What a stolen sign-in can do:** watch and drive that person's sessions while the sign-in lives, as the person can.
+The sign-in is the boundary; nobody else's session is reachable with it.
+
+**The HTTP stack.** The upgrade passes every middleware of the engine (the request log's and the recovery's recorders,
+the peer guard, the body limit, proxy mode's client address, the write limit, the gatekeeper's middlewares run through
+`httpx.Middleware`): each writer hands the connection over (`http.Hijacker`, directly or through `Unwrap`), the request
+log records the 101, and nothing of the HTTP and event-stream paths changed (`TestServerUpgrades`). The server's
+shutdown does not wait for hijacked connections: the relay closes its viewers and the modules' connections with 1001.
+
+**Logs** hold ids, counts, durations and close codes, never a frame, an input, a title or an address the module sent
+(`TestRelay`, `TestEndToEndLive`).
+
+Accepted or open:
+
+- A sign-in that ends elsewhere (sign out on another device) keeps its viewer for up to a minute, the next re-check.
+- Frames are not end-to-end encrypted: the hub, and the TLS terminator in front of it (Cloudflare in tunnel mode), see
+  them. A module that streams a bank's page streams it through them.
+- The hub remembers request ids in memory: after a restart of the hub, a request the module hands out again may run
+  again (`live.create` then makes a second session, which ends at its TTL).
+- The relay's rates and the connect limit live in memory and refill on a restart.
+
 ### Logs and the hub's own calls
 
 - One line per call: door, request id, module, account, person, client, HTTP method, JSON-RPC method (only when it
@@ -501,7 +584,7 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -1471,7 +1554,8 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 - **The peer decides what a request may claim**: `httpx.peerGuard` runs first on every route. A
   peer outside `FH_TRUSTED_PROXIES` (default `10.230.0.0/24`, the `fh-edge` subnet) loses `CF-Connecting-IP` and
   `X-Forwarded-For`, so the client address is the TCP peer; a peer inside `FH_MODULE_POOL` (default `10.231.0.0/16`)
-  gets 403, since modules never call the hub. Config refuses a trusted range that overlaps the pool and values that
+  gets 403, since modules never call the hub (what a module asks for, it answers to the hub's own long poll: section 3,
+  "Module requests and live sessions"). Config refuses a trusted range that overlaps the pool and values that
   are not CIDRs. Residual: a module reaching the hub from an address outside the pool is not refused but is a
   stranger (headers deleted); a wrong `FH_MODULE_POOL` loses the refusal.
 - **Proxy mode** (`FH_CLIENT_IP=x-forwarded-for`): after the peer guard, `httpx.forwardedFor` keeps only the

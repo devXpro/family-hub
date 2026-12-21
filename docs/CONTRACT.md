@@ -17,15 +17,20 @@ anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <ht
 hub ──X-Hub-Identity (scp outbox)──▶ module /hub/v1/outbox: pushes and calls the module asks for       (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp tab)──▶ module /hub/v1/tab         (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp form)──▶ module /hub/v1/forms/{form} (optional)
+hub ──X-Hub-Identity (scp requests)──▶ module /hub/v1/requests: operations the module asks for       (optional)
+person's viewer ══WebSocket, session══▶ hub ══X-Hub-Identity (scp live), WebSocket══▶ module /hub/v1/live/{session} (optional)
 ```
 
 A module never calls the hub. What it wants from the hub, it leaves where the hub picks it up: notifications in its
-[outbox](#notifications), a [tab](#tabs) as a document the hub asks for, [forms](#forms) the hub draws.
+[outbox](#notifications), a [tab](#tabs) as a document the hub asks for, [forms](#forms) the hub draws, and
+operations such as a [live session](#live-sessions) as [requests](#module-requests) the hub polls for and answers with
+a call of its own.
 
 Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [icon](#icon-iconpng) ·
 [releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
-[app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) · [tabs](#tabs) ·
+[app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) ·
+[module requests](#module-requests) · [live sessions](#live-sessions) · [tabs](#tabs) ·
 [forms](#forms) · [tools](#tools) ·
 [isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
@@ -93,6 +98,7 @@ secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at depl
 limits: {memory: 512m, cpus: 1, pids: 256}
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 notify: [alert, call]          # optional: pushes, calls and confirmations (confirm), see Notifications
+requests: true                 # optional: ask the hub for operations (live sessions), see Module requests
 tab:                           # optional: a tab of its own in the hub's apps, see Tabs
   title: {en: Notes, ru: Заметки}
   icon: list
@@ -152,6 +158,7 @@ setup_errors:
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
+| `requests` | Optional: `true` makes the hub keep a long poll open to the module's [`GET /hub/v1/requests`](#module-requests), so the module can ask for operations such as a [live session](#live-sessions). Without it the hub never polls the module. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
 
@@ -286,6 +293,9 @@ still the module's job.
 | `GET /hub/v1/outbox?wait=<s>` | `outbox` | Only with `notify`: `contract.Outbox`, the items not yet acknowledged, see [notifications](#notifications). |
 | `POST /hub/v1/outbox/ack` | `outbox` | Only with `notify`: body `contract.OutboxAck` → 204. |
 | `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` (with `confirm` for a [confirmation](#confirmations)) → 2xx. |
+| `GET /hub/v1/requests?wait_s=<s>` | `requests` | Only with `requests`: `contract.Requests`, what the module asks the hub to do, see [module requests](#module-requests). |
+| `POST /hub/v1/requests/{id}/result` | `requests` | Only with `requests`: body `contract.RequestResult` → 2xx, also for an id the module no longer knows. |
+| `GET /hub/v1/live/{session}` | `live` | Only for a module with [live sessions](#live-sessions): a WebSocket upgrade for the session's viewer; 404 for a session the module did not make for `acc` and `sub`. |
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
 | `GET /hub/v1/tab/page?section=&row=` | `tab` | Only with `tab`, when a row says `page: true`: `contract.TabPage`, or 404 `gone`, see [row pages](#row-pages). |
 | `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
@@ -373,7 +383,8 @@ Rules:
   (on or off).
 - **Requests from the hub** carry only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`,
   `Last-Event-ID`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (the app API passes `Content-Type` and `Accept` only; the
-  tab's and the forms' calls add `Accept-Language`), `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`)
+  tab's and the forms' calls add `Accept-Language`; a [live session](#live-sessions)'s WebSocket handshake has its own
+  `Connection`, `Upgrade` and `Sec-WebSocket-*`), `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`)
   and `X-Request-Id`; never cookies or `Authorization`. Bodies are at most 1 MiB (`contract.MaxBodyBytes`). The hub passes back only `Content-Type` and
   `Mcp-Session-Id`.
   - `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` are MCP's routing headers. The caller sets them and the hub passes
@@ -402,8 +413,8 @@ Header: `{"alg":"EdDSA","typ":"JWT","kid":"<kid>"}`. Claims (`contract.IdentityC
 | `iss` | the hub's public URL (`$HUB_ISSUER`) |
 | `aud` | the module id (`$HUB_MODULE_ID`) |
 | `sub`, `acc`, `name`, `role` | the person id, the account (family) id, the display name, `owner` or `member` |
-| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, outbox, notify, tab, form, and the public sub-path's `X-Hub-Public`) |
-| `scp` | `mcp`, `status`, `setup`, `delete`, `app`, `outbox`, `notify`, `tab` or `form`, and `public` only in `X-Hub-Public` |
+| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, outbox, notify, tab, form, requests, live, and the public sub-path's `X-Hub-Public`) |
+| `scp` | `mcp`, `status`, `setup`, `delete`, `app`, `outbox`, `notify`, `tab`, `form`, `requests` or `live`, and `public` only in `X-Hub-Public` |
 | `app` | only with `clt` `app` (and then always): the native app's id, e.g. `memoapp` |
 | `iat`, `exp` | issued now, expires 60 s later |
 | `jti` | a unique id, 16 random bytes in base64url |
@@ -419,8 +430,9 @@ A module accepts a request only when all of these hold, and otherwise answers **
 5. `htm` and `htu` match the request, `bh` matches the body, `scp` is the scope of the endpoint.
 6. `scp` `app` comes with `clt` `app` and an `app` claim, and no other scope does; `scp` `public` never comes in
    `X-Hub-Identity`.
-7. `acc` and `sub` are set, except for `scp` `outbox`, which names neither (nor `name`, `role` or `app`) and comes
-   with `clt` `hub` only: an outbox call is about the module as a whole.
+7. `acc` and `sub` are set, except for `scp` `outbox` and `scp` `requests`, which name neither (nor `name`, `role` or
+   `app`) and come with `clt` `hub` only: an outbox call, or one of the request channel, is about the module as a
+   whole.
 
 Bodies above 1 MiB get 413. The account is **only** ever `acc` of a verified identity, never a parameter, a header,
 a session or a cookie.
@@ -475,9 +487,10 @@ Outside this repository, `go get github.com/devXpro/family-hub@<release tag>` fo
 checks: `verify` for `X-Hub-Identity` with the endpoint's scope (`app` included, with its `clt` and `app` rules), and
 `verify_public` for the public sub-path's `X-Hub-Public`. Each has its run instructions at the top and a self-test
 against [`docs/snippets/vector.json`](snippets/vector.json): tokens signed by the Go signer for an MCP call, an app
-call, an outbox call (`outbox` scope: `clt` hub, naming nobody) and a public call, and nineteen that break one rule
-each (`verify` takes an `outbox` token only when it names no account, person, name, role or app). A test of `pkg/contract` makes the file and checks it
-against the Go verifier.
+call, an outbox call (`outbox` scope: `clt` hub, naming nobody), a call of the request channel (`requests` scope,
+naming nobody too), a live session's WebSocket (`live` scope, naming its viewer) and a public call, and twenty-four
+that break one rule each (`verify` takes an `outbox` or `requests` token only when it names no account, person, name,
+role or app). A test of `pkg/contract` makes the file and checks it against the Go verifier.
 
 ## App API (`http.api`)
 
@@ -583,6 +596,7 @@ connection retried), with the same notification id, which the app uses to show, 
 | `body` | up to 500 characters: an alert's text (the hub may shorten it to fit Apple's push size, ending it with "…") |
 | `speech` | calls only, up to 500 characters: what is read aloud on answer; default `title`, then `body` |
 | `url` | alerts only: `https://`, up to 1024 bytes, without control or format characters, `"` or `\`; a tap opens it. Without it, a tap opens the module's [tab](#tabs) when it has one |
+| `live` | alerts only, never with `url`: `{"session": "l-<16 hex>"}`, a [live session](#live-sessions) of the module for the same person; a tap opens its viewer. The hub checks the id's form; the viewer checks the session when it opens |
 | `urgent` | alerts only: a time-sensitive alert, which breaks through Focus; at most 10 per person in an hour, then the hub sends them as ordinary alerts |
 | `ring_for` | calls only: seconds of ringing, 15–60; `0` or absent: 45 |
 | `expires_at` | RFC 3339, optional: after it the item is not delivered. Absent: an alert lives a day, a call 10 minutes after `created_at` |
@@ -1166,6 +1180,182 @@ key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing:
 
 `hub` is always the hub's public URL, the identity's `iss` (`$HUB_ISSUER`), and `module` its id.
 
+## Module requests
+
+A module that declares `requests: true` can ask the hub for an operation, such as a [live session](#live-sessions),
+and get its result, without ever calling the hub. Every connection stays the hub's: it keeps one long poll open to the
+module and posts each result back.
+
+```
+hub ──GET /hub/v1/requests?wait_s=25──▶ module    {"requests":[{"id":"r-…","op":"live.create","args":{…}}]}
+hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"result":{…}}
+```
+
+- **The poll**, `GET /hub/v1/requests?wait_s=<s>` (scope `requests`), answers `contract.Requests`: at most 16
+  requests (`contract.RequestsMaxBatch`), oldest first. With nothing to ask, the module holds the request open for up
+  to `wait_s` seconds (at most 25, `contract.RequestsMaxWait`; `0` or absent: answer at once) and answers as soon as it
+  has a request, or `{"requests":[]}` when the time is up. The hub asks again at once after every answer, keeps exactly
+  one poll open per running module that declares `requests` (it starts within seconds of the module's start or swap),
+  and backs off from 1 s to 30 s while the module does not answer.
+- **A request** (`contract.Request`): `id`, `^r-[0-9a-f]{16}$`, random, made by the module and unique per module;
+  `op`, the operation (e.g. `live.create`); `args`, an optional JSON object of at most 64 KiB
+  (`contract.RequestMaxArgs`). The hub drops a request whose id is not of that form: it could not answer it.
+- **The result**, `POST /hub/v1/requests/{id}/result` (scope `requests`, body `contract.RequestResult`): `status`,
+  and apart from it `error` and `result`, exactly the HTTP status, error code and body the op's definition gives.
+  Answer 2xx, also for an id you no longer know. The hub posts a result again 3 times with backoff after a failed post,
+  then drops it.
+- **The identity** of both calls has `clt` `hub`, `scp` `requests` and no `acc`, `sub`, `name`, `role` or `app`. The
+  module that asks is always the module the hub polled, never a value of the request: an account and a person named in
+  `args` pass the op's own checks.
+- **An op runs once per id.** The hub remembers a request id for 10 minutes (`contract.RequestRememberSeconds`): the
+  same id again gets the stored result again, or nothing while the first run is still going. So hand out a request
+  that got no result again after a while (15 s, `requests.DefaultResendAfter`): a poll answer the hub never read loses
+  nothing. The hub keeps the ids in memory: after a restart of the hub a request handed out again may run again.
+- **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
+  then fail the call yourself as `unavailable`.
+- **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that
+  has 32 running) and 20 are taken a second (`contract.RequestsPerSecond`); past either, a request is answered
+  429 `rate_limited`.
+
+Errors of the channel itself (`error`), besides each op's own:
+
+| `status` | `error` | When |
+|---|---|---|
+| 400 | `unknown_op` | the hub has no such op |
+| 400 | `invalid` | `args` that are not one JSON object, or longer than 64 KiB |
+| 429 | `rate_limited` | past the module's rate, or its requests in flight |
+| 500 | `internal` | the hub failed while it ran the op |
+| 503 | `unavailable` | the hub cannot run it now (it could not read the module's manifest) |
+
+The ops of the hub: `live.create` and `live.delete` ([live sessions](#live-sessions)).
+
+In Go, [`pkg/contract/requests`](../pkg/contract/requests/requests.go) serves both endpoints and gives `Do`:
+
+```go
+rq := requests.New()
+rq.Register(mux, v) // GET /hub/v1/requests and POST /hub/v1/requests/{id}/result, scope requests
+res, err := rq.Do(ctx, contract.OpLiveCreate, contract.LiveCreate{Account: claims.Account, Person: claims.Subject,
+	TTL: 900, Title: "Shop: captcha"})
+// err: requests.ErrUnavailable after 60 s without a result. A refusal is a result: res.OK(), res.Error.
+var created contract.LiveCreated
+_ = requests.Decode(res, &created)
+```
+
+[`docs/snippets/requests.py`](snippets/requests.py) and [`docs/snippets/requests.rb`](snippets/requests.rb) are the
+same queue in Python and Ruby (standard library only), each with a self-test against
+[`docs/snippets/requests-vector.json`](snippets/requests-vector.json), which a test of `pkg/contract` keeps equal to the
+Go types.
+
+## Live sessions
+
+A live session streams a module's screen, one JPEG frame after another, to **one person's** viewer (the hub's web
+page or the iPhone app), and sends that person's pointer, keys and text back: a person solves a captcha or types a code
+in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged and enforces the
+limits below; it never reads a frame or an input. The wire types are `pkg/contract`'s `Live…` (`live.go`).
+
+```
+module ──request live.create──▶ hub      {"session":"l-…","expires_at":"…","path":"/live/<module>/<session>"}
+module ──outbox: an alert with "live"──▶ hub ──push──▶ the person's phone
+viewer ══WebSocket, signed in══▶ hub /api/account/modules/<module>/live/<session>
+hub ══WebSocket, X-Hub-Identity (scp live)══▶ module /hub/v1/live/<session>
+```
+
+**Start and end**, over the [request channel](#module-requests) (`requests: true`):
+
+- `live.create`, args `contract.LiveCreate`
+  `{"account":"acc_…","person":"per_…","ttl_s":900,"title":"Shop: captcha"}` → 201 `contract.LiveCreated`
+  `{"session":"l-<16 hex>","expires_at":"<RFC 3339>","path":"/live/<module>/<session>"}`. `ttl_s` is 1–3600 (`0` or
+  absent: 900); `title` at most 100 characters, control characters cleaned out. The session is bound to that person of
+  that account: only they can open it. Errors:
+  - 400 `invalid`: args that break these rules;
+  - 403 `no_access`: the person is no active member of the account, the module is off for it, or the owner left the
+    person out of the module;
+  - 429 `too_many` with `{"limit":4}` (4 open sessions of the module for the person) or `{"limit":64}` (64 of the
+    module);
+  - 503 `unavailable`.
+- `live.delete`, args `contract.LiveDelete` `{"session":"l-…"}` → 204, also for a session that is unknown, over, or
+  another module's (which stays as it is). The session ends, and its viewer is closed with 4000.
+- A session ends by itself at its `expires_at`; its viewer is closed with 4001. The hub keeps sessions in its
+  database: a restart of the hub loses none (their viewers connect again).
+
+**Tell the person**: an [alert](#notifications) item may carry `"live": {"session": "l-…"}`, a session of the same
+module for the same person (and then no `url`). A tap on the push opens the session's viewer.
+
+**The viewer** opens `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade, signed in as for every
+account route: the browser's session cookie, from the hub's own pages (an `Origin` must be the hub's public URL and a
+`Sec-Fetch-Site` `same-origin`), or the app's `Authorization: Session <token>`. Refused before the upgrade: 401
+`no_session`, 403 `forbidden` (another origin), 426 `upgrade_required` (a plain GET), 429 `rate_limited` (30 connects a
+minute per person, burst 10). After the upgrade a refusal is a close code, so a viewer can tell them apart: 4004 for a
+session that is not this person's (unknown, another person's, another family's, another module's), 4001 when it is
+over, 4003 when the module is off or hidden for the family or the person is left out, 4009 when the module does not run
+or cannot be reached. **One viewer per session**: a new one closes the old one with 4002. The viewer's sign-in and access
+are checked again every minute, and at once when the owner leaves people out of the module or the person is erased:
+once they no longer hold (signed out, disabled, removed, the module off, the person left out), the viewer is closed
+with 4003. The hub pings the viewer every 25 s.
+
+**Your WebSocket.** For each viewer the hub opens `GET /hub/v1/live/{session}` to your HTTP port, a WebSocket upgrade
+with the usual identity: `clt` `hub`, `scp` `live`, `acc`, `sub`, `name` and `role` of the viewer (the session's person),
+`htm` `GET`, `htu` `/hub/v1/live/<session>`, `bh` of the empty body (`v.Middleware(contract.ScopeLive)`). Check that you
+made `{session}` for that `acc` and `sub`, else answer 404 before the upgrade (the hub closes the viewer with 4004).
+Then send a `meta` and a `state`, and frames. The hub closes your WebSocket when the viewer leaves (1000), is replaced,
+the session ends or a limit is broken. Your normal close (1000, or 4000) ends the viewer with 4000; any other end of the
+connection with 4009. End a session with `live.delete` (or let it expire), not by closing the WebSocket: the viewer
+could connect again.
+
+**Messages.** Module → viewer:
+
+- binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…;
+- text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
+  `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
+
+Viewer → module, text JSON only:
+
+- `{"t":"pointer","phase":"down|move|up","x":0.53,"y":0.21,"button":"left|right"}`: x and y normalised 0..1 over the
+  frame;
+- `{"t":"wheel","x":0.5,"y":0.5,"dx":0,"dy":120}`;
+- `{"t":"key","phase":"down|up","key":"Enter","code":"Enter","mods":["shift","ctrl","alt","meta"]}`;
+- `{"t":"text","text":"…"}`: at most 4 KiB (`contract.LiveMaxTextInput`, yours to enforce), typed as it is;
+- `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);
+- `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional.
+
+Take an input as the person's own and nothing more: check it, and never let it name another session, page or person.
+
+**Limits**, enforced by the hub (constants of `pkg/contract`):
+
+| Limit | Value | Past it |
+|---|---|---|
+| a binary message, module → viewer | 512 KiB with its type byte (`LiveMaxBinary`) | both closed with 4008 |
+| a text message, either way | 8 KiB (`LiveMaxText`) | both closed with 4008 |
+| a binary message, viewer → module | none is allowed | the viewer closed with 4008 |
+| frames, module → viewer | 20 a second, burst 20 (`LiveMaxFPS`) | the frame is dropped |
+| bytes, module → viewer | 2 MiB a second averaged over 5 s (`LiveMaxBytesPerSecond`) | the message is dropped |
+| input, viewer → module | 60 messages a second, burst 60 (`LiveMaxInputPerSecond`) | the message is dropped |
+| a flood | more than twice a rate's allowance refused within 5 s | closed with 4008 |
+| idle | 120 s without a frame and without input (`LiveIdleSeconds`) | the viewer closed with 4008 `idle`; the session lives on |
+| a session's life | its `expires_at`, at most 1 h | the viewer closed with 4001 |
+| viewers | 1 per session | the old one closed with 4002 |
+| open sessions | 4 of a module per person, 64 per module | `live.create` 429 `too_many` |
+
+Pace your frames (15 a second is plenty) and adapt the JPEG quality to the byte rate: a frame past a rate is dropped,
+not queued.
+
+**Close codes** of the viewer's WebSocket:
+
+| Code | Meaning |
+|---|---|
+| 4000 | ended by the module (`live.delete`, or its WebSocket closed normally) |
+| 4001 | expired |
+| 4002 | replaced by another viewer |
+| 4003 | access ended |
+| 4004 | unknown session |
+| 4008 | limits exceeded (reason `idle` after 120 s without a frame or input; the session lives on) |
+| 4009 | module unavailable |
+| 1001 | the hub stops |
+
+A test viewer, for checks by hand and the e2e tests, is in `internal/live/livetest` (`go run
+./internal/live/livetest/cmd/livetest`): it signs a test person in with a passkey of its own, connects to a session,
+saves frames and sends input. It is no part of the hub.
+
 ## Tabs
 
 A module that declares `tab` gets a tab of its own in the hub's web app and in the official iPhone app, before the
@@ -1679,6 +1869,9 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
 | `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem` and, against the suite's clock, `confirm.CheckClock`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
+| `refuse: unsigned requests`, `refuse: wrong scope on requests`, `refuse: requests with a person` | only with `requests`: `GET /hub/v1/requests` without identity, with `scp` `outbox`, with `scp` `requests` and an `acc` and `sub` → 401 |
+| `requests: poll` | only with `requests`: `GET /hub/v1/requests?wait_s=0` → 200 with a JSON `Requests`: a list (never `null`) of at most 16 requests, each with an id of the contract's form (once per answer), an op, and args that are absent or one JSON object of at most 64 KiB |
+| `refuse: unsigned request result`, `requests: result` | only with `requests`: `POST /hub/v1/requests/r-0000000000000000/result` without identity → 401; with it, an id the module does not know → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
