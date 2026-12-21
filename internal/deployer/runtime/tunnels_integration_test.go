@@ -83,7 +83,8 @@ ip netns exec lan ip link set lan1 up
 ip netns exec lan ip link set lo up
 ip netns exec lan ip route add default via 192.168.77.1
 ip netns exec lan /probe serve ` + lanIP + `:8080 --version lan &
-exec ip netns exec far /probe serve ` + farIP + `:8080 --version far`
+ip netns exec far /probe serve ` + farIP + `:8080 --version far &
+wait # PID 1 stays in the home's own namespace, where docker exec runs`
 
 // directScript is the target only the direct way reaches: a namespace of the VM behind a veth.
 const directScript = `set -e
@@ -321,7 +322,7 @@ func (f *tunnelFixture) hostState() string {
 // leaves no trace.
 func TestIntegrationTunnels(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
-		t.Skip("eight minutes of real tunnels, most of it waiting for WireGuard's timers: run it on a Mac or a Linux " +
+		t.Skip("five minutes of real tunnels, most of it waiting for WireGuard's timers: run it on a Mac or a Linux " +
 			"box (docs/TESTING.md)")
 	}
 	e := newEnv(t)

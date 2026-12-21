@@ -184,7 +184,7 @@ and the base images of `examples/hello`.
 To exercise a real Linux daemon from a Mac, run the suite inside a privileged Docker-in-Docker container (with `--ipv6`
 so the IPv6 tests run). Copy the working tree into the container rather than bind-mounting it.
 
-`TestIntegrationTunnels` (`tunnels_integration_test.go`, about eight minutes) runs the real tunnel daemon against fake
+`TestIntegrationTunnels` (`tunnels_integration_test.go`, about five minutes) runs the real tunnel daemon against fake
 home routers: privileged containers with WireGuard on a "wan" network, and behind each, in namespaces of their own, a
 target (whose link drops ICMP "fragmentation needed": a path MTU black hole) and a home LAN server; besides, a target
 only the direct way reaches, behind a veth of the VM. It needs WireGuard in the daemon's kernel (Docker Desktop's

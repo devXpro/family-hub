@@ -221,6 +221,7 @@ func (t *tunnels) loop(ctx context.Context) {
 		}
 		t.round(ctx)
 		t.guard(ctx)
+		t.statusOf() // the routes' "since" follows each round, not only the hub's reads
 	}
 }
 
