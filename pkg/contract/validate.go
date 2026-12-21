@@ -61,11 +61,12 @@ func Validate(m Manifest) []Problem {
 	if m.Contract != Version {
 		ps.add("contract", "contract", "must be %d, got %d", Version, m.Contract)
 	}
-	if !reID.MatchString(m.ID) {
+	switch {
+	case !reID.MatchString(m.ID):
 		ps.add("id", "id", "must match %s", reID)
-	} else if strings.HasSuffix(m.ID, "-db") {
+	case strings.HasSuffix(m.ID, "-db"):
 		ps.add("id", "id", "must not end in -db: that suffix is reserved for the database network of a module")
-	} else if m.ID == BundleID {
+	case m.ID == BundleID:
 		ps.add("id", "id", "must not be %q: that id is the hub's bundle, the one connector for every module", BundleID)
 	}
 	if n := utf8.RuneCountInString(m.Name); strings.TrimSpace(m.Name) == "" || n > 40 {
