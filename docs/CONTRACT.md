@@ -1618,7 +1618,8 @@ which saved entries a browser or a password manager offers is theirs to decide.
   of the version the person saw, and the admin who installs the module vets each update). The tools the person's
   assistant already knows keep working; the new ones appear when the person refreshes the tool list in their
   assistant. Only removing the module (with or without its data), or the deployer no longer reporting it, revokes the
-  module's grants.
+  module's grants; it also takes the module out of every person's [bundle](#the-bundle), so a module deployed again
+  under the same id comes back unticked.
 - The hub refuses an MCP body that is not one JSON value (400, `-32700`), or that holds `jsonrpc`, `id`, `method`
   or `params` (or `name` in `params`) twice or in another letter case (400, `-32600`). Act on the body: the routing
   headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` come from the caller unchecked (see "Requests from the hub").

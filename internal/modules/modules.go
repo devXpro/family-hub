@@ -560,10 +560,14 @@ func (s *Service) codeNotices(ctx context.Context, prev core.Module, had bool, m
 	return out, nil
 }
 
-// forget drops a module the deployer no longer reports and revokes its grants.
+// forget drops a module the deployer no longer reports, revokes its grants and takes it out of every bundle choice;
+// the record goes last, so a failure leaves it for the next sync to try again.
 func (s *Service) forget(ctx context.Context, id core.ModuleID, now time.Time) error {
 	if err := s.st.OAuth().RevokeGrantsByResource(ctx, id, now); err != nil {
 		return fmt.Errorf("modules: revoke the grants of %s: %w", id, err)
+	}
+	if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+		return fmt.Errorf("modules: pull %s from the bundle choices: %w", id, err)
 	}
 	if err := s.st.Modules().Delete(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return fmt.Errorf("modules: delete %s: %w", id, err)

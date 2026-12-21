@@ -1031,7 +1031,11 @@ so no message of one kind reads as another.
   that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant and
   writes no audit entry for it (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). Tools the assistant
   already knows keep working; new ones show when the person refreshes the tool list. Only the module going away
-  revokes its grants: a removal and a module the deployer forgot (above). Old `module.consent.reset` entries (written
+  revokes its grants: a removal (data kept or wiped) and a module the deployer forgot (above). Both also take it out
+  of every person's bundle choice (`BundleStore.DeleteModule`), so a module deployed again under the same id, which
+  may be other code, is in nobody's bundle until they tick it again (with a step-up); it comes back unticked and
+  "new" (`TestRemovalPullsTheModuleFromEveryBundle`). A stop, a switch-off or a person left out keep the tick: the
+  module comes back with the same code. Old `module.consent.reset` entries (written
   by hubs before this rule) stay readable in the log.
 - **Module icons** (CONTRACT.md "Icon"). The deployer keeps a module's `icon.png` only when `contract.ValidateIcon`
   passes (a PNG decoded in full, square, 64 to 512 px, at most 128 KiB, the header's size checked before the pixels
