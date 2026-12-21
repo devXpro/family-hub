@@ -182,6 +182,21 @@ const (
 	TunnelError    = "error"    // it could not be configured
 )
 
+// The codes of a tunnel's error in the status (TunnelStatus.Code), next to its words (Error), which a deployer may
+// change: what refused or failed it. A hub shows a family the code's own text, never the deployer's words.
+const (
+	TunnelCodeAddressRefused     = "address_refused"     // the host may not take the tunnel's address
+	TunnelCodeEndpointRefused    = "endpoint_refused"    // a family's peer is no public address
+	TunnelCodeEndpointUnresolved = "endpoint_unresolved" // the peer's host name does not resolve
+	TunnelCodeError              = "tunnel_error"        // anything else: the kernel, the daemon, the host
+)
+
+// The codes of a route's error in the status (RouteStatus.Code), next to its words.
+const (
+	RouteCodeRefused = "route_refused" // the deployer cannot use the route: its source, or its tunnel is not in the state
+	RouteCodeError   = "route_error"   // anything else
+)
+
 // The states of a route in the status.
 const (
 	RoutePending = "pending" // the module (or worker) does not run yet, or its rules are not applied yet
@@ -215,6 +230,9 @@ type TunnelStatus struct {
 	RxBytes         int64    `json:"rx_bytes"`
 	TxBytes         int64    `json:"tx_bytes"`
 	Error           string   `json:"error"`
+	// Code is what Error is, one of the TunnelCode* values; "" without an error, and absent from a deployer before
+	// the codes (a hub sorts the words then).
+	Code string `json:"code,omitempty"`
 }
 
 // RouteStatus is one route's state.
@@ -224,6 +242,7 @@ type RouteStatus struct {
 	State  string      `json:"state"`
 	Since  NullTime    `json:"since"` // when its state last changed
 	Error  string      `json:"error"`
+	Code   string      `json:"code,omitempty"` // what Error is: RouteCodeRefused or RouteCodeError; "" without one
 }
 
 // TunnelCheck answers POST /v1/tunnels/{id}/check: what Cloudflare's trace saw of one request through the tunnel.

@@ -1300,8 +1300,9 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   cut to 200 bytes; a family gets fixed texts instead, since the deployer's words may name the server's internals
   (a resolver, an interface, a network of the host). The deployer accepts a state with a tunnel it may not build
   (an address the host or Docker uses, a family's peer with no public address) and puts that tunnel alone in
-  `error`; the hub sorts its words into a fixed `error_code` (`address_refused`, `endpoint_refused`,
-  `endpoint_unresolved`, else `tunnel_error`) and a family gets only the code's text. So a family learns, by trying
+  `error`, with a machine `code` next to its words (`address_refused`, `endpoint_refused`, `endpoint_unresolved`,
+  else `tunnel_error`); the hub takes that code as its `error_code` (sorting the words only for a deployer that says
+  no code) and a family gets only the code's text. So a family learns, by trying
   (one upload with step-up at a time), that an address is the server's or another tunnel's (`conf_address_taken`),
   never which network or which family has it.
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
@@ -1697,7 +1698,11 @@ sends the deployer a flat desired state; the deployer only applies it and report
   must be a public address: a literal, or a name whose answer holds no public address (only private, loopback,
   link-local, shared, metadata, multicast or reserved ones), is refused; a name is checked on every resolution, and an
   answer without one keeps the address before it. The daemon also puts the endpoint back if such a peer roams to an
-  address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network).
+  address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network). The
+  status says each refusal's `code` next to its words: `address_refused` for an address, `endpoint_refused` for a
+  family's peer, `endpoint_unresolved` for a peer's name that does not resolve, `tunnel_error` for everything else
+  (the kernel, the daemon, the host); of several, the first of that order. A route's error has its own:
+  `route_refused` (a route of the state the deployer cannot use) or `route_error`.
 - **Replies stay with their tunnel.** Conntrack matches a reply by its addresses and ports alone, whatever interface
   it comes in by, so the router of one tunnel could otherwise send replies into another tunnel's connections. Every
   connection out of `fhwg-n` is masqueraded to its address, which no other tunnel has (above), and the mangle chain,

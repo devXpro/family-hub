@@ -42,9 +42,14 @@ func (f *fakeTunnels) Tunnels(context.Context) tunnel.Status {
 	applied := int64(42)
 	return tunnel.Status{Generation: 42, AppliedGeneration: &applied, Available: true,
 		Tunnels: []tunnel.LinkStatus{{ID: "hub", Interface: "fhwg-1", State: tunnel.StateUp,
-			LatestHandshake: deployapi.NullTime{Time: hs}, RxBytes: 123456, TxBytes: 65432}},
+			LatestHandshake: deployapi.NullTime{Time: hs}, RxBytes: 123456, TxBytes: 65432},
+			{ID: "f-0123456789abcdef", Interface: "fhwg-2", State: tunnel.StateError,
+				Error: "its address 10.5.5.2 is another tunnel's already", Code: deployapi.TunnelCodeAddressRefused}},
 		Routes: []tunnel.RouteStatus{{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", State: tunnel.RouteTunnel,
-			Since: deployapi.NullTime{Time: since}}}}
+			Since: deployapi.NullTime{Time: since}},
+			{Source: tunnel.ModuleSource("school"), Tunnel: "f-0000000000000009", State: tunnel.RouteError,
+				Since: deployapi.NullTime{Time: since}, Error: `no tunnel "f-0000000000000009" in this state`,
+				Code: deployapi.RouteCodeRefused}}}
 }
 
 func (f *fakeTunnels) CheckTunnel(_ context.Context, id string) (tunnel.Check, error) {
@@ -79,9 +84,15 @@ func TestTunnelEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"generation": 42, "applied_generation": 42, "available": true, "reason": "",
 		"tunnels": [{"id": "hub", "interface": "fhwg-1", "state": "up", "latest_handshake": "2026-12-21T20:15:02Z",
-			"down_since": null, "rx_bytes": 123456, "tx_bytes": 65432, "error": ""}],
+			"down_since": null, "rx_bytes": 123456, "tx_bytes": 65432, "error": ""},
+			{"id": "f-0123456789abcdef", "interface": "fhwg-2", "state": "error", "latest_handshake": null,
+			"down_since": null, "rx_bytes": 0, "tx_bytes": 0, "error": "its address 10.5.5.2 is another tunnel's already",
+			"code": "address_refused"}],
 		"routes": [{"source": {"module": "librus"}, "tunnel": "hub", "state": "tunnel", "since": "2026-12-21T20:10:00Z",
-			"error": ""}]}`, w.Body.String())
+			"error": ""},
+			{"source": {"module": "school"}, "tunnel": "f-0000000000000009", "state": "error",
+			"since": "2026-12-21T20:10:00Z", "error": "no tunnel \"f-0000000000000009\" in this state",
+			"code": "route_refused"}]}`, w.Body.String())
 
 	w = e.serve(e.signed(t, http.MethodPost, "/v1/tunnels/hub/check", ""))
 	require.Equal(t, http.StatusOK, w.Code)

@@ -81,6 +81,8 @@ type LinkConfig struct {
 	// Error is set when the deployer cannot configure the tunnel: the daemon builds no interface for it and reports
 	// the error, and its routes stay pinned (kill switch on) or go direct.
 	Error string `json:"error,omitempty"`
+	// Code is what Error is (deployapi's TunnelCode*), reported back with it.
+	Code string `json:"code,omitempty"`
 }
 
 // RouteConfig is one route as the daemon applies it.
@@ -130,6 +132,7 @@ type LinkReport struct {
 	// SetEndpoint is the endpoint the daemon last gave the kernel; the kernel's own may differ after roaming.
 	SetEndpoint string `json:"set_endpoint,omitempty"`
 	Error       string `json:"error,omitempty"`
+	Code        string `json:"code,omitempty"` // what Error is (deployapi's TunnelCode*)
 }
 
 // RouteReport is one route as the daemon applied it.

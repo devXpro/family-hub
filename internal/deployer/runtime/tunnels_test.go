@@ -599,6 +599,7 @@ func TestTunnelStatus(t *testing.T) {
 	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
 	assert.Equal(t, "fhwg-1", st.Tunnels[0].Interface)
 	assert.Contains(t, st.Tunnels[0].Error, "the tunnel daemon is not running yet")
+	assert.Equal(t, deployapi.TunnelCodeError, st.Tunnels[0].Code)
 
 	for _, id := range []string{"librus", "school"} {
 		done := e.startAsync(e.module(id, "a", nil))
@@ -631,6 +632,13 @@ func TestTunnelStatus(t *testing.T) {
 		tunnel.RouteError}, states)
 	assert.Contains(t, st.Routes[3].Error, "unknown source kind")
 	assert.Contains(t, st.Routes[4].Error, `no tunnel "f-0123456789abcdef"`)
+	for i, r := range st.Routes {
+		want := ""
+		if r.Error != "" {
+			want = deployapi.RouteCodeRefused
+		}
+		assert.Equal(t, want, r.Code, i)
+	}
 	raw, err := json.Marshal(st.Routes[3].Source)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"family": "f-1"}`, string(raw), "the source comes back as it was sent")
@@ -643,6 +651,7 @@ func TestTunnelStatus(t *testing.T) {
 	e.round()
 	st = e.rt.Tunnels(ctx)
 	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
+	assert.Equal(t, deployapi.TunnelCodeEndpointUnresolved, st.Tunnels[0].Code)
 	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[0].Endpoint)
 
 	// No WireGuard on the host: not available, with the reason, and every tunnel and route an error.
@@ -651,7 +660,10 @@ func TestTunnelStatus(t *testing.T) {
 	assert.False(t, st.Available)
 	assert.Contains(t, st.Reason, "modprobe wireguard")
 	assert.Equal(t, tunnel.StateError, st.Tunnels[0].State)
+	assert.Equal(t, deployapi.TunnelCodeEndpointUnresolved, st.Tunnels[0].Code,
+		"its name still does not resolve, which a person can do something about: that code comes first")
 	assert.Equal(t, tunnel.RouteError, st.Routes[0].State)
+	assert.Equal(t, deployapi.RouteCodeError, st.Routes[0].Code)
 }
 
 // The endpoint is resolved when it is new and every round while its tunnel is down, never while it is up.
@@ -730,6 +742,13 @@ func TestTunnelRefusals(t *testing.T) {
 		"f-0000000000000007": "lan.example.net gives no address this tunnel may use: the peer's address 10.0.0.9 is not public",
 		"f-0000000000000008": "",
 	}
+	// The code of each refusal, which the hub shows a family instead of the words.
+	codes := map[string]string{
+		"f-0000000000000001": deployapi.TunnelCodeAddressRefused, "f-0000000000000002": deployapi.TunnelCodeAddressRefused,
+		"f-0000000000000003": deployapi.TunnelCodeAddressRefused, "f-0000000000000004": deployapi.TunnelCodeAddressRefused,
+		"f-0000000000000005": deployapi.TunnelCodeAddressRefused, "f-0000000000000006": deployapi.TunnelCodeEndpointRefused,
+		"f-0000000000000007": deployapi.TunnelCodeEndpointRefused,
+	}
 	c := e.config()
 	require.Len(t, c.Tunnels, len(want))
 	for _, tc := range c.Tunnels {
@@ -738,21 +757,23 @@ func TestTunnelRefusals(t *testing.T) {
 		} else {
 			assert.Contains(t, tc.Error, want[tc.ID], tc.ID)
 		}
+		assert.Equal(t, codes[tc.ID], tc.Code, tc.ID)
 	}
 	assert.Empty(t, c.Tunnels[6].Endpoint, "a refused peer is never the daemon's")
 	assert.Empty(t, c.Tunnels[7].Endpoint)
 
-	// The hub reads each refusal as that tunnel's error, once.
+	// The hub reads each refusal as that tunnel's error, once, with its code.
 	e.answer(func(c tunnel.Config, st *tunnel.DaemonStatus) {
 		for i, tc := range c.Tunnels {
 			if tc.Error != "" {
-				st.Tunnels[i].State, st.Tunnels[i].Error = tunnel.StateError, tc.Error
+				st.Tunnels[i].State, st.Tunnels[i].Error, st.Tunnels[i].Code = tunnel.StateError, tc.Error, tc.Code
 			}
 		}
 	})
 	e.rt.tun.readStatus()
 	st := e.rt.Tunnels(ctx)
 	for _, ts := range st.Tunnels {
+		assert.Equal(t, codes[ts.ID], ts.Code, ts.ID)
 		if want[ts.ID] == "" {
 			assert.Equal(t, tunnel.StateUp, ts.State, ts.ID)
 			continue
@@ -760,6 +781,15 @@ func TestTunnelRefusals(t *testing.T) {
 		assert.Equal(t, tunnel.StateError, ts.State, ts.ID)
 		assert.Equal(t, 1, strings.Count(ts.Error, want[ts.ID]), "%s: %s", ts.ID, ts.Error)
 	}
+
+	// A daemon that says no code (one before the codes): its error is the general one.
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		st.Tunnels[len(st.Tunnels)-1].State, st.Tunnels[len(st.Tunnels)-1].Error = tunnel.StateError, "set the address"
+	})
+	e.rt.tun.readStatus()
+	last := e.rt.Tunnels(ctx).Tunnels[len(c.Tunnels)-1]
+	assert.Equal(t, "f-0000000000000008", last.ID)
+	assert.Equal(t, deployapi.TunnelCodeError, last.Code)
 }
 
 // A family's peer is checked again on every resolution: an answer with no public address is refused, and the address

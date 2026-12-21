@@ -915,6 +915,15 @@ func TestFamilyTextsAreFixed(t *testing.T) {
 	require.NotNil(t, s.Status)
 	assert.Empty(t, s.Status.Error+s.Status.ErrorCode, "the hub's own tunnel is up")
 
+	// A deployer that says its code: the code decides, not the words.
+	st.Tunnels[0].Code = deployclient.TunnelCodeEndpointUnresolved
+	e.dep.SetStatus(st)
+	e.svc.Round(t.Context())
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	require.NotNil(t, s.Status)
+	assert.Equal(t, tunnels.TunnelErrorUnresolved, s.Status.ErrorCode)
+	assert.Contains(t, s.Status.Error, "does not resolve")
+
 	e.dep.SetCheck(deployclient.TunnelCheck{OK: false, Error: "dial tcp 192.0.2.80:443: i/o timeout"}, nil)
 	w = e.do(http.MethodPost, "/api/account/tunnel/check", nil, tok)
 	require.Equal(t, http.StatusOK, w.Code)

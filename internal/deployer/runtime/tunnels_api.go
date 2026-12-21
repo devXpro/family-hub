@@ -188,16 +188,29 @@ func (t *tunnels) statusOf() tunnel.Status {
 				if rep.ID == tun.ID {
 					ts.State = rep.State
 					ts.LatestHandshake, ts.DownSince = deployapi.NullTimeOf(rep.LatestHandshake), deployapi.NullTimeOf(rep.DownSince)
-					ts.RxBytes, ts.TxBytes, ts.Error = rep.RxBytes, rep.TxBytes, rep.Error
+					ts.RxBytes, ts.TxBytes, ts.Error, ts.Code = rep.RxBytes, rep.TxBytes, rep.Error, rep.Code
 				}
 			}
 		}
 		t.mu.Lock()
-		if res := t.resolved[tun.ID]; res != nil && res.err != "" && !strings.Contains(ts.Error, res.err) {
-			ts.Error = joinText(ts.Error, res.err) // a refusal may be the daemon's report already
+		if res := t.resolved[tun.ID]; res != nil && res.err != "" {
+			code := deployapi.TunnelCodeEndpointUnresolved
+			if res.refused {
+				code = deployapi.TunnelCodeEndpointRefused
+			}
+			if !strings.Contains(ts.Error, res.err) {
+				ts.Error = joinText(ts.Error, res.err) // a refusal may be the daemon's report already
+			}
+			ts.Code = strongerCode(ts.Code, code)
 		}
 		t.mu.Unlock()
 		ts.Error = joinText(ts.Error, stale)
+		switch {
+		case ts.Error == "":
+			ts.Code = ""
+		case ts.Code == "":
+			ts.Code = deployapi.TunnelCodeError // the host, a stale daemon, or a daemon that says no code
+		}
 		states[tun.ID] = ts.State
 		st.Tunnels = append(st.Tunnels, ts)
 	}
@@ -206,9 +219,9 @@ func (t *tunnels) statusOf() tunnel.Status {
 		key := r.Source.Key() + ">" + r.Tunnel
 		switch p := rec.State.RouteProblem(i); {
 		case p != "":
-			rs.State, rs.Error, key = tunnel.RouteError, p, "#"+strconv.Itoa(i)
+			rs.State, rs.Error, rs.Code, key = tunnel.RouteError, p, deployapi.RouteCodeRefused, "#"+strconv.Itoa(i)
 		case !st.Available:
-			rs.State, rs.Error = tunnel.RouteError, st.Reason
+			rs.State, rs.Error, rs.Code = tunnel.RouteError, st.Reason, deployapi.RouteCodeError
 		case !t.runs(r.Source):
 			rs.State = tunnel.RoutePending
 		default:
@@ -217,7 +230,7 @@ func (t *tunnels) statusOf() tunnel.Status {
 			case !ok:
 				rs.State = tunnel.RoutePending
 			case rep.Error != "":
-				rs.State, rs.Error = tunnel.RouteError, rep.Error
+				rs.State, rs.Error, rs.Code = tunnel.RouteError, rep.Error, deployapi.RouteCodeError
 			default:
 				rs.State = tunnel.RouteState(rep.Via, cmpOr(state, states[r.Tunnel]))
 			}
@@ -226,6 +239,19 @@ func (t *tunnels) statusOf() tunnel.Status {
 		st.Routes = append(st.Routes, rs)
 	}
 	return st
+}
+
+// codeRank orders the codes of a tunnel's error: of several, the status says the one a person can act on first, as a
+// hub that sorts the words does (an address before a peer, a peer refused before one that does not resolve).
+var codeRank = map[string]int{deployapi.TunnelCodeError: 1, deployapi.TunnelCodeEndpointUnresolved: 2,
+	deployapi.TunnelCodeEndpointRefused: 3, deployapi.TunnelCodeAddressRefused: 4}
+
+// strongerCode is the one of a and b that codeRank puts first.
+func strongerCode(a, b string) string {
+	if codeRank[b] > codeRank[a] {
+		return b
+	}
+	return a
 }
 
 func cmpOr(a, b string) string {

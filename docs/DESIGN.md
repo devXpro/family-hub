@@ -768,8 +768,9 @@ there is none):
   The server puts one tunnel in `error` alone, the others going on, for what only it can check; `error_code` says
   why: `address_refused` (it may not take the tunnel's address, e.g. one of its own networks uses it: give the
   tunnel another private address on the router), `endpoint_refused` (a family's router is no public address),
-  `endpoint_unresolved` (the router's host name does not resolve) or `tunnel_error`. A family's `error` is a fixed
-  text of the code, never the server's words.
+  `endpoint_unresolved` (the router's host name does not resolve) or `tunnel_error`. The code is the deployer's own
+  (its status's `code`); only from a deployer before the codes does the hub sort the server's words into one. A
+  family's `error` is a fixed text of the code, never the server's words.
 - **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
   one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
   minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.

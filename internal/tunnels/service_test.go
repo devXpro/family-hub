@@ -1056,9 +1056,33 @@ func TestSaid(t *testing.T) {
 	assert.Empty(t, said(hub, "", familyRouteError))
 }
 
-// TestTunnelErrorCode: the deployer's refusals of one tunnel, alone or joined, sort into their codes by their words;
-// anything else, a kernel's failure that names an address among them, is the general code.
+// TestTunnelErrorCode: the deployer's code of a tunnel's error is the hub's error_code, whatever its words say; a code
+// this hub does not know is the general one; only a deployer that says no code (one before the codes) has its words
+// sorted. Every code the deployer says has a family's text.
 func TestTunnelErrorCode(t *testing.T) {
+	pool := "its address 10.231.4.4 lies in the module pool 10.231.0.0/16"
+	for _, tc := range []struct{ code, text, want string }{
+		{"", "", ""},
+		{deployclient.TunnelCodeAddressRefused, "words of a newer deployer", TunnelErrorAddress},
+		{deployclient.TunnelCodeEndpointRefused, pool, TunnelErrorEndpoint},
+		{deployclient.TunnelCodeEndpointUnresolved, pool, TunnelErrorUnresolved},
+		{deployclient.TunnelCodeError, pool, TunnelErrorOther},
+		{"a_code_of_tomorrow", pool, TunnelErrorOther},
+		{"", pool, TunnelErrorAddress},
+		{"", "cannot resolve home.example.net: no IPv4 address", TunnelErrorUnresolved},
+	} {
+		assert.Equal(t, tc.want, tunnelErrorCode(deployclient.TunnelStatus{Code: tc.code, Error: tc.text}),
+			"%q %q", tc.code, tc.text)
+	}
+	for _, code := range []string{deployclient.TunnelCodeAddressRefused, deployclient.TunnelCodeEndpointRefused,
+		deployclient.TunnelCodeEndpointUnresolved, deployclient.TunnelCodeError} {
+		assert.NotEmpty(t, familyTunnelErrors[code], code)
+	}
+}
+
+// TestTunnelErrorCodeOf: the words of the deployer's refusals of one tunnel, alone or joined, sort into their codes;
+// anything else, a kernel's failure that names an address among them, is the general code.
+func TestTunnelErrorCodeOf(t *testing.T) {
 	for text, want := range map[string]string{
 		"": "",
 		"the address 198.51.100.7 is not a private one (10/8, 172.16/12, 192.168/16 or 100.64/10): the host would " +
@@ -1079,7 +1103,7 @@ func TestTunnelErrorCode(t *testing.T) {
 		"the tunnel daemon is not running yet":                                                       TunnelErrorOther,
 		"configure the WireGuard device fhwg-2: the address 10.66.0.2 of the peer could not be read": TunnelErrorOther,
 	} {
-		assert.Equal(t, want, tunnelErrorCode(text), text)
+		assert.Equal(t, want, tunnelErrorCodeOf(text), text)
 		if want != "" {
 			assert.NotEmpty(t, familyTunnelErrors[want], want)
 		}

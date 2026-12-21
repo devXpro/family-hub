@@ -1,6 +1,7 @@
 package tunneld
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -778,6 +780,7 @@ func TestRefusedTunnels(t *testing.T) {
 		8: "is the network or broadcast address", // of its own prefix
 		9: "is not public",                       // a family's peer in a private network
 	}
+	codes := map[int]string{9: deployapi.TunnelCodeEndpointRefused} // every other one: its address
 	st := e.apply(e.config(func(c *tunnel.Config) {
 		c.Tunnels = append(c.Tunnels,
 			e.family(2, "10.0.0.5/32", "198.51.100.9:51820"),
@@ -798,6 +801,7 @@ func TestRefusedTunnels(t *testing.T) {
 		rep := linkReport(st, id)
 		assert.Equal(t, tunnel.StateError, rep.State, id)
 		assert.Contains(t, rep.Error, want, id)
+		assert.Equal(t, cmp.Or(codes[n], deployapi.TunnelCodeAddressRefused), rep.Code, id)
 		assert.Nil(t, e.k.links[tunnel.Iface(n)], "no interface for %s", id)
 	}
 	for _, id := range []string{"hub", "f-000000000000000a"} {

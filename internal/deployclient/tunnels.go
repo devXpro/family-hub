@@ -45,6 +45,14 @@ const (
 	TunnelError    = deployapi.TunnelError
 )
 
+// Codes of a tunnel's error in the status (TunnelStatus.Code), next to the deployer's words.
+const (
+	TunnelCodeAddressRefused     = deployapi.TunnelCodeAddressRefused
+	TunnelCodeEndpointRefused    = deployapi.TunnelCodeEndpointRefused
+	TunnelCodeEndpointUnresolved = deployapi.TunnelCodeEndpointUnresolved
+	TunnelCodeError              = deployapi.TunnelCodeError
+)
+
 // Route states of the status.
 const (
 	RoutePending = deployapi.RoutePending

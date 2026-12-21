@@ -11,6 +11,7 @@
 package tunneld
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"go.uber.org/zap"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -264,7 +266,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		// Nothing changes on a host without WireGuard: every tunnel is an error and no route has a rule.
 		for _, t := range sortedTunnels(cfg.Tunnels) {
 			st.Tunnels = append(st.Tunnels, tunnel.LinkReport{ID: t.ID, Iface: tunnel.Iface(t.N), State: tunnel.StateError,
-				Error: "WireGuard is not available: " + wgErr.Error()})
+				Error: "WireGuard is not available: " + wgErr.Error(), Code: deployapi.TunnelCodeError})
 		}
 		for _, r := range cfg.Routes {
 			st.Routes = append(st.Routes, tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel, Since: now.UTC()})
@@ -299,6 +301,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		byName[l.Name] = l
 	}
 	tunErr := map[string]string{}
+	tunCode := map[string]string{} // what each error of tunErr is; deployapi.TunnelCodeError when not said
 	up := map[string]bool{}
 	want := map[string]bool{}
 	for _, t := range sortedTunnels(cfg.Tunnels) {
@@ -307,7 +310,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		ts := d.tunState(t.ID, now)
 		switch {
 		case t.Error != "":
-			tunErr[t.ID] = t.Error
+			tunErr[t.ID], tunCode[t.ID] = t.Error, t.Code
 			d.dropLink(byName, name, &ch)
 		case fixedErr != nil:
 			tunErr[t.ID] = "not built: the netfilter chains are not in place"
@@ -336,9 +339,9 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		rep := &tunnel.LinkReport{ID: t.ID, Iface: tunnel.Iface(t.N), AppliedAt: ts.appliedAt.UTC(), SetEndpoint: ts.setEndpoint}
 		state := tunnel.StateError
 		if e, bad := tunErr[t.ID]; bad {
-			rep.Error = e
+			rep.Error, rep.Code = e, cmp.Or(tunCode[t.ID], deployapi.TunnelCodeError)
 		} else if dev, e := d.k.Device(tunnel.Iface(t.N)); e != nil || len(dev.Peers) != 1 {
-			rep.Error = "read the WireGuard device"
+			rep.Error, rep.Code = "read the WireGuard device", deployapi.TunnelCodeError
 			if e != nil {
 				rep.Error += ": " + e.Error()
 			}
@@ -521,6 +524,7 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
 			continue
 		}
 		if t.Error = tunnel.AddressProblem(t.Address); t.Error != "" {
+			t.Code = deployapi.TunnelCodeAddressRefused
 			continue
 		}
 		for _, p := range nets {
@@ -533,8 +537,14 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
 		if t.Error == "" && dup {
 			t.Error = fmt.Sprintf("its address %s is another tunnel's already", a)
 		}
-		if ap, err := netip.ParseAddrPort(t.Endpoint); t.Error == "" && err == nil {
-			t.Error = tunnel.EndpointProblem(t.ID, ap.Addr())
+		if t.Error != "" {
+			t.Code = deployapi.TunnelCodeAddressRefused
+			continue
+		}
+		if ap, err := netip.ParseAddrPort(t.Endpoint); err == nil {
+			if t.Error = tunnel.EndpointProblem(t.ID, ap.Addr()); t.Error != "" {
+				t.Code = deployapi.TunnelCodeEndpointRefused
+			}
 		}
 	}
 	return out

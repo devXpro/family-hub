@@ -313,11 +313,12 @@ const (
 // Codes of a tunnel's error on the server (status.error_code), in both scopes. The deployer checks what only it sees
 // (the host's networks, Docker's, its resolvers, what a family's peer resolves to) and puts that one tunnel in error
 // with words of its own; a family gets the code and its fixed text, never those words.
+// They are the deployer's own codes (deployclient.TunnelCode*, its status's code).
 const (
-	TunnelErrorAddress    = "address_refused"     // the server may not take the tunnel's address
-	TunnelErrorEndpoint   = "endpoint_refused"    // a family's peer is no public address
-	TunnelErrorUnresolved = "endpoint_unresolved" // the peer's host name does not resolve
-	TunnelErrorOther      = "tunnel_error"
+	TunnelErrorAddress    = deployclient.TunnelCodeAddressRefused     // the server may not take the tunnel's address
+	TunnelErrorEndpoint   = deployclient.TunnelCodeEndpointRefused    // a family's peer is no public address
+	TunnelErrorUnresolved = deployclient.TunnelCodeEndpointUnresolved // the peer's host name does not resolve
+	TunnelErrorOther      = deployclient.TunnelCodeError
 )
 
 // familyTunnelErrors are a family's texts of the codes.
@@ -340,9 +341,22 @@ var (
 	endpointUnresolve = regexp.MustCompile(`(?:^|; )cannot resolve `)
 )
 
-// tunnelErrorCode sorts the deployer's error text of a tunnel into a code; "" for none, TunnelErrorOther for words it
-// does not know.
-func tunnelErrorCode(text string) string {
+// tunnelErrorCode is the code of a tunnel's error in the deployer's status: the deployer's own code, TunnelErrorOther
+// for one this hub does not know, and from a deployer that says none (one before the codes) its words sorted
+// (tunnelErrorCodeOf); "" without an error.
+func tunnelErrorCode(t deployclient.TunnelStatus) string {
+	switch t.Code {
+	case "":
+		return tunnelErrorCodeOf(t.Error)
+	case TunnelErrorAddress, TunnelErrorEndpoint, TunnelErrorUnresolved, TunnelErrorOther:
+		return t.Code
+	}
+	return TunnelErrorOther
+}
+
+// tunnelErrorCodeOf sorts the deployer's error text of a tunnel into a code; "" for none, TunnelErrorOther for words
+// it does not know.
+func tunnelErrorCodeOf(text string) string {
 	switch {
 	case text == "":
 		return ""
@@ -401,7 +415,7 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 	if rec.hasProfile() && !st.at.IsZero() {
 		for _, t := range st.status.Tunnels {
 			if t.ID == id {
-				code := tunnelErrorCode(t.Error)
+				code := tunnelErrorCode(t)
 				out.Status = &tunnelStatusJSON{State: t.State, LatestHandshake: optTime(t.LatestHandshake.Time),
 					DownSince: optTime(t.DownSince.Time), RxBytes: t.RxBytes, TxBytes: t.TxBytes,
 					Error: said(sc, t.Error, familyTunnelErrors[code]), ErrorCode: code}

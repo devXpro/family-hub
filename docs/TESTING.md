@@ -168,6 +168,12 @@ Packages worth knowing:
   the sources; neither option changes the other's rules; the tunnels' chain made before the one transaction, never
   declared in it), and `deploy/get_flow_test.go` the installer's `load_wireguard` and `networkd_keep_foreign` (the
   networkd drop-in, by systemd version).
+- The codes of the tunnels' errors, pinned on both sides: the daemon's refusals (`TestRefusedTunnels`), the
+  deployer's (`TestTunnelRefusals`, `TestTunnelStatus`: each refusal's code in the config and the status, a daemon
+  that says none, a name that does not resolve, a route refused), the JSON of `GET /v1/tunnels`
+  (`TestTunnelEndpoints`), and the hub (`TestTunnelErrorCode`: the deployer's code decides, an unknown one is
+  `tunnel_error`, the words only without a code; `TestTunnelErrorCodeOf`: the words of an older deployer;
+  `TestFamilyTextsAreFixed`: the family's fixed text follows the code).
 - Workers through the tunnels: `internal/deployer/runtime/tunnels_workers_test.go` (`TestWorkersThroughTunnels`, the
   test acting as the daemon): a worker's /32 in the daemon's config before its container exists, with the kill switch
   on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route

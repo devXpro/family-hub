@@ -36,6 +36,7 @@ import (
 	"github.com/moby/moby/client"
 	"go.uber.org/zap"
 
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -509,12 +510,16 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 				tc.Error = fmt.Sprintf("its address %s lies in the Docker network %s (%s)", a, d.name, d.p)
 			}
 		}
+		if tc.Error != "" {
+			tc.Code = deployapi.TunnelCodeAddressRefused
+		}
 		t.mu.Lock()
 		if res := t.resolved[tun.ID]; res != nil && res.addr.IsValid() {
 			ep, _ := tunnel.ParseEndpoint(w.Peer.Endpoint)
 			tc.Endpoint = netip.AddrPortFrom(res.addr, ep.Port).String()
 		} else if res != nil && res.refused && tc.Error == "" {
-			tc.Error = res.err // a family's peer that is no public address, and none before it
+			// a family's peer that is no public address, and none before it
+			tc.Error, tc.Code = res.err, deployapi.TunnelCodeEndpointRefused
 		}
 		t.mu.Unlock()
 		cfg.Tunnels = append(cfg.Tunnels, tc)
