@@ -203,7 +203,7 @@ func moduleText(s string) string {
 	if s == "" {
 		return s
 	}
-	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", " ", "\n", " ", "\n", "\u0085", "\n").Replace(s)
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n", "\u0085", "\n").Replace(s)
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		body := strings.TrimLeft(l, " \t")

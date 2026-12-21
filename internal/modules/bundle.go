@@ -51,10 +51,9 @@ func (m BundleMember) Description() string { return OneLine(m.Manifest.Descripti
 // and none is left at either end. A module's name or description put into the bundle's texts cannot start a line
 // there, so it cannot open a section or write a rule of its own.
 func OneLine(s string) string {
-	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r) ||
-			r == ' ' || r == ' '
-	}), " ")
+	// unicode.IsSpace holds for the line and paragraph separators (U+2028, U+2029) and NEL too.
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }),
+		" ")
 }
 
 // Bundle is a person's bundle now: its members, in the bundle's order, and its tools under their bundle names. The
