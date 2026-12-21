@@ -226,6 +226,8 @@ titled "Connecting to Family Hub"; then the transaction loads. The screen:
 2. **Title** "ChatGPT wants access to “School diary”", subtitle "Family “X” · Alice", the module's description.
 3. **"ChatGPT will be able to see"**: the read tools, each marked "Reads".
 4. **"ChatGPT will be able to act for you"**: the write tools, marked "Changes" in orange, with a footnote.
+   The lists are the module's tools as of this moment. The consent covers the module, not these lists: a later version
+   that adds tools does not ask again and disconnects nobody (SECURITY.md §4, "Updates keep consent").
 5. **Facts**: the app (client name), the family, "Returns to" the redirect host in monospace; the footer says
    "You can revoke access at any time…" or, when `already_granted`, "You've allowed this before…".
 6. **Allow** (filled) and **Deny** (plain) in a solid bottom bar, under one line that is always there: "Allow only if you just pressed Connect in ChatGPT or Claude yourself. If someone sent you this link, press Deny."

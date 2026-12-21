@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -49,8 +48,6 @@ const (
 	ActionSecrets    = "module.secrets"
 	ActionVisibility = "module.visibility"
 	ActionVanished   = "module.vanished" // the deployer stopped reporting a module the hub had
-	// ActionConsentReset: a new version of a module gained write tools, so its grants were revoked.
-	ActionConsentReset = "module.consent.reset"
 )
 
 // idPattern is a manifest id (§5.3).
@@ -486,17 +483,7 @@ func (s *Service) sync(ctx context.Context) error {
 		if had && same(prev, m) {
 			continue
 		}
-		// Grants were given for the tools a person saw on the consent screen. A version that can now write where the
-		// old one could not loses them before it is stored, so a failed put revokes again on the next sync.
-		var added []string
-		if had {
-			added = newWriteTools(prev, info.Manifest)
-		}
-		if len(added) > 0 {
-			if err := s.st.OAuth().RevokeGrantsByResource(ctx, id, now); err != nil {
-				return fmt.Errorf("modules: revoke the grants of %s: %w", id, err)
-			}
-		}
+		// A new version never revokes anyone's grants: consent covers the module, and the admin vets its updates.
 		notices, err := s.codeNotices(ctx, prev, had, m)
 		if err != nil {
 			return err
@@ -513,13 +500,6 @@ func (s *Service) sync(ctx context.Context) error {
 			return nil
 		}); err != nil {
 			return err
-		}
-		if len(added) > 0 {
-			s.log.Info("modules: a module gained write tools; its grants were revoked", zap.String("module", info.ID))
-			if err := s.st.Audit().Append(ctx, core.AuditEntry{At: now, Action: ActionConsentReset, Target: string(id),
-				Detail: map[string]string{"tools": strings.Join(added, ",")}}); err != nil {
-				s.log.Warn("modules: cannot audit", zap.Error(err))
-			}
 		}
 	}
 	for id := range old {
@@ -593,27 +573,6 @@ func (s *Service) forget(ctx context.Context, id core.ModuleID, now time.Time) e
 		s.log.Warn("modules: cannot audit", zap.Error(err))
 	}
 	return nil
-}
-
-// newWriteTools returns, sorted, the write tools of man that the stored module prev did not have as write tools
-// (new ones, or read tools turned into write tools). A stored manifest that does not parse counts as having none.
-func newWriteTools(prev core.Module, man contract.Manifest) []string {
-	old := map[string]bool{}
-	if pm, err := ManifestOf(prev); err == nil {
-		for _, t := range pm.Tools {
-			if t.Access != contract.AccessRead {
-				old[t.Name] = true
-			}
-		}
-	}
-	var added []string
-	for _, t := range man.Tools {
-		if t.Access != contract.AccessRead && !old[t.Name] {
-			added = append(added, t.Name)
-		}
-	}
-	slices.Sort(added)
-	return slices.Compact(added)
 }
 
 var knownStates = []core.ModuleState{core.ModuleDeploying, core.ModuleRunning, core.ModuleStopped, core.ModuleFailed}
