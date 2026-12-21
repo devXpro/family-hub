@@ -3,8 +3,14 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
+	"io"
+	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -12,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
@@ -179,6 +186,11 @@ func TestServeAnswersTheHub(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, plan.Allowed, "a repo outside the allowlist is refused without a fetch")
 
+	// The runtime serves the tunnels' endpoints: the graph wires it to the API.
+	status, body := signedGet(t, sock, priv, "/v1/tunnels")
+	assert.Equal(t, 200, status, body)
+	assert.Contains(t, body, `"tunnels":[]`)
+
 	_, otherKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
 	_, err = deployclient.New(sock, otherKey, "kid").Modules(t.Context())
@@ -191,4 +203,32 @@ func TestServeAnswersTheHub(t *testing.T) {
 	assert.True(t, os.IsNotExist(err))
 	_, err = os.Stat(filepath.Join(stack, "data", "deployer", "state.json"))
 	assert.NoError(t, err, "the state is saved on stop")
+}
+
+// signedGet sends a GET over the deployer's socket, signed as the hub signs (deployclient has no call for every
+// endpoint), and returns the status and the body.
+func signedGet(t *testing.T, sock string, key ed25519.PrivateKey, target string) (int, string) {
+	t.Helper()
+	jti := make([]byte, 16)
+	_, _ = rand.Read(jti)
+	sum := sha256.Sum256(nil)
+	now := time.Now()
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
+		"aud": deployapi.Audience, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(),
+		"jti": base64.RawURLEncoding.EncodeToString(jti), "htm": http.MethodGet, "htu": target,
+		"bh": base64.RawURLEncoding.EncodeToString(sum[:]),
+	}).SignedString(key)
+	require.NoError(t, err)
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://deployer"+target, nil)
+	require.NoError(t, err)
+	req.Header.Set(deployapi.AuthHeader, tok)
+	resp, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(raw)
 }
