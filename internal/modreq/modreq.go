@@ -6,7 +6,8 @@
 // Rules:
 //   - The requesting module is the module the hub polled (Ref), never a value of the request.
 //   - A request id is remembered for contract.RequestRememberSeconds: the same id again gets the stored result, or
-//     nothing while the first one still runs, so an op runs once per id (within the hub's process).
+//     nothing while the first one still runs, so an op runs once per id (within the hub's process). The memory ends
+//     with the process: a handler gets the id (RequestID), and an op with an effect that lasts is idempotent by it.
 //   - Per module at most contract.RequestsMaxInFlight requests run at once and contract.RequestsPerSecond are taken a
 //     second; past either a request is answered 429 rate_limited. Args longer than contract.RequestMaxArgs, or that
 //     are no JSON object, are 400 invalid; an op nobody registered is 400 unknown_op. A handler that panics is 500
@@ -42,8 +43,8 @@ type Ref struct {
 
 // Handler runs one request of module m with its raw args, a JSON object of at most contract.RequestMaxArgs bytes (nil
 // when the request has none), and returns what the op's definition says: the status, an error code (empty for a 2xx)
-// and the result body, any value json.Marshal takes (nil for none). ctx ends when the hub stops or after
-// Options.HandlerTimeout.
+// and the result body, any value json.Marshal takes (nil for none). ctx carries the request's id (RequestID) and ends
+// when the hub stops or after Options.HandlerTimeout.
 type Handler func(ctx context.Context, m Ref, args json.RawMessage) (status int, code string, result any)
 
 // Op is one operation modules may request, by its Name (e.g. contract.OpLiveCreate). Give ops to New, or provide them
@@ -51,6 +52,22 @@ type Handler func(ctx context.Context, m Ref, args json.RawMessage) (status int,
 type Op struct {
 	Name    string
 	Handler Handler
+}
+
+// requestKey is the context key of the request id a handler runs for.
+type requestKey struct{}
+
+// RequestID is the id of the request a Handler runs for (contract.RequestIDPattern), "" outside one. The hub remembers
+// ids in memory only, so a request the module hands out again after a restart of the hub runs again: an op with an
+// effect that lasts makes itself idempotent by this id (live.create answers the session it made for the id).
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestKey{}).(string)
+	return id
+}
+
+// WithRequestID returns ctx carrying request id id, as the service gives it to a Handler (for tests and adapters).
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestKey{}, id)
 }
 
 // opName is the form of an op's name: dot-separated lowercase words, e.g. "live.create".
@@ -401,7 +418,7 @@ func (s *Service) run(ref Ref, r contract.Request) (res contract.RequestResult) 
 	if h == nil {
 		return contract.RequestResult{Status: 400, Error: contract.RequestUnknownOp}
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, s.opts.HandlerTimeout)
+	ctx, cancel := context.WithTimeout(WithRequestID(s.ctx, r.ID), s.opts.HandlerTimeout)
 	defer cancel()
 	defer func() {
 		if v := recover(); v != nil {

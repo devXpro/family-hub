@@ -116,7 +116,9 @@ Packages worth knowing:
 - `pkg/contract/requests`: a module's queue behind the real verifier (refusals, `Do`, a refusal as a result, hand-outs
   again after `ResendAfter`, the timeout, batches of 16).
 - `internal/live`: the live relay behind the hub's real HTTP engine (`httpx.NewEngine`, every middleware) with a fake
-  module, registry, people and sign-ins: `live.create` and its refusals and limits, the relay both ways unchanged, the
+  module, registry, people and sign-ins: `live.create` and its refusals and limits, its idempotency by the request id
+  (the same session again, past its end and at the limit too; another request or module gets its own; an id reused
+  for another person is 400), the relay both ways unchanged, the
   refusals before the upgrade (no sign-in, another origin, a cross-site page, a plain GET, the connect limit), every
   close code after it, the replacement, `live.delete`, the module's own closes, the expiry and the idle close, access
   ending mid-stream (switch, sign-out, the owner's change, the erase), the message caps, the rate caps (frames, bytes,
@@ -167,7 +169,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
 (`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, the notification
 service's `notify_devices`, `notify_switches`, `notify_items`, and the live relay's `live_sessions`: open counts, the
-TTL index, a session another store reads after a restart) and their cascades.
+TTL index, one session per module's request id, a session another store reads after a restart) and their cascades.
 
 ### Deployer runtime and sandbox
 

@@ -54,8 +54,27 @@ func (m *memStore) InsertSession(_ context.Context, s Session) error {
 	if _, ok := m.rows[s.ID]; ok {
 		return core.ErrConflict
 	}
+	for _, x := range m.rows {
+		if s.Request != "" && x.Module == s.Module && x.Request == s.Request {
+			return core.ErrConflict
+		}
+	}
 	m.rows[s.ID] = s
 	return nil
+}
+
+func (m *memStore) FindSessionByRequest(_ context.Context, mod core.ModuleID, request string) (Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return Session{}, m.fail
+	}
+	for _, x := range m.rows {
+		if request != "" && x.Module == mod && x.Request == request {
+			return x, nil
+		}
+	}
+	return Session{}, core.ErrNotFound
 }
 
 func (m *memStore) GetSession(_ context.Context, id string) (Session, error) {

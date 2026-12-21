@@ -24,19 +24,27 @@ type liveStore struct{ s *Store }
 var _ live.Store = liveStore{}
 
 type liveSessionDoc struct {
-	ID        string    `bson:"_id"`
-	Module    string    `bson:"module_id"`
-	Account   string    `bson:"account_id"`
-	Person    string    `bson:"person_id"`
-	Title     string    `bson:"title,omitempty"`
+	ID      string `bson:"_id"`
+	Module  string `bson:"module_id"`
+	Account string `bson:"account_id"`
+	Person  string `bson:"person_id"`
+	Title   string `bson:"title,omitempty"`
+	// Request is the module's request id that made the session; unique per module where it is set.
+	Request   string    `bson:"request_id,omitempty"`
 	CreatedAt time.Time `bson:"created_at"`
 	ExpiresAt time.Time `bson:"expires_at"`
+}
+
+func (d liveSessionDoc) toSession() live.Session {
+	return live.Session{ID: d.ID, Module: core.ModuleID(d.Module), Account: core.AccountID(d.Account),
+		Person: core.PersonID(d.Person), Title: d.Title, Request: d.Request, CreatedAt: utc(d.CreatedAt),
+		ExpiresAt: utc(d.ExpiresAt)}
 }
 
 func (l liveStore) InsertSession(ctx context.Context, x live.Session) error {
 	c := l.s.c(colLiveSessions)
 	doc := liveSessionDoc{ID: x.ID, Module: string(x.Module), Account: string(x.Account), Person: string(x.Person),
-		Title: x.Title, CreatedAt: utc(x.CreatedAt), ExpiresAt: utc(x.ExpiresAt)}
+		Title: x.Title, Request: x.Request, CreatedAt: utc(x.CreatedAt), ExpiresAt: utc(x.ExpiresAt)}
 	if _, err := c.c.InsertOne(ctx, doc); err != nil {
 		if mongo.IsDuplicateKeyError(err) {
 			return c.wrap("insert", core.ErrConflict)
@@ -51,8 +59,19 @@ func (l liveStore) GetSession(ctx context.Context, id string) (live.Session, err
 	if err != nil {
 		return live.Session{}, err
 	}
-	return live.Session{ID: d.ID, Module: core.ModuleID(d.Module), Account: core.AccountID(d.Account),
-		Person: core.PersonID(d.Person), Title: d.Title, CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt)}, nil
+	return d.toSession(), nil
+}
+
+func (l liveStore) FindSessionByRequest(ctx context.Context, m core.ModuleID, request string) (live.Session, error) {
+	if request == "" {
+		return live.Session{}, l.s.c(colLiveSessions).notFound("get")
+	}
+	d, err := findOne[liveSessionDoc](ctx, l.s.c(colLiveSessions), bson.D{{Key: "module_id", Value: string(m)},
+		{Key: "request_id", Value: request}})
+	if err != nil {
+		return live.Session{}, err
+	}
+	return d.toSession(), nil
 }
 
 func (l liveStore) DeleteSession(ctx context.Context, m core.ModuleID, id string) error {

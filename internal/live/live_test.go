@@ -101,6 +101,64 @@ func TestCreateRefusals(t *testing.T) {
 	assert.Equal(t, []any{503, contract.LiveErrUnavailable}, []any{status, code})
 }
 
+// TestCreateIsIdempotentByRequest: the same request of a module again (handed out again after a restart of the hub)
+// answers the session it made, as it was, past its end too, and never makes a second one, also when the person is at
+// the limit; another request, or another module's request of the same id, makes its own; a request id reused for
+// another person is 400 invalid.
+func TestCreateIsIdempotentByRequest(t *testing.T) {
+	e := newEnv(t, Options{})
+	alices := contract.LiveCreate{Account: string(accA), Person: string(alice), TTL: 60}
+	raw, _ := json.Marshal(alices)
+	ctx := modreq.WithRequestID(context.Background(), "r-00000000000000a1")
+	status, _, first := e.svc.create(ctx, modreq.Ref{ID: "browser"}, raw)
+	require.Equal(t, 201, status)
+	status, _, again := e.svc.create(ctx, modreq.Ref{ID: "browser"}, raw)
+	assert.Equal(t, 201, status)
+	assert.Equal(t, first, again, "the same session, not a second one")
+	n, err := e.store.CountSessions(context.Background(), "browser", alice, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	s, err := e.store.GetSession(context.Background(), first.(contract.LiveCreated).Session)
+	require.NoError(t, err)
+	assert.Equal(t, "r-00000000000000a1", s.Request)
+
+	status, _, other := e.svc.create(modreq.WithRequestID(context.Background(), "r-00000000000000a2"),
+		modreq.Ref{ID: "browser"}, raw)
+	require.Equal(t, 201, status)
+	assert.NotEqual(t, first, other, "another request: another session")
+	status, _, camera := e.svc.create(ctx, modreq.Ref{ID: "camera"}, raw)
+	require.Equal(t, 201, status)
+	assert.NotEqual(t, first, camera, "another module's request of the same id")
+
+	bobs, _ := json.Marshal(contract.LiveCreate{Account: string(accA), Person: string(bob)})
+	status, code, _ := e.svc.create(ctx, modreq.Ref{ID: "browser"}, bobs)
+	assert.Equal(t, []any{400, contract.LiveErrInvalid}, []any{status, code}, "the id names Alice's session")
+
+	// At the limit, the request that made a session still gets it.
+	for i := range contract.LivePerPerson - 2 {
+		status, _, _ := e.svc.create(modreq.WithRequestID(context.Background(), fmt.Sprintf("r-%016x", 0xb0+i)),
+			modreq.Ref{ID: "browser"}, raw)
+		require.Equal(t, 201, status)
+	}
+	status, code, _ = e.svc.create(modreq.WithRequestID(context.Background(), "r-00000000000000ff"),
+		modreq.Ref{ID: "browser"}, raw)
+	assert.Equal(t, []any{429, contract.LiveErrTooMany}, []any{status, code})
+	status, _, again = e.svc.create(ctx, modreq.Ref{ID: "browser"}, raw)
+	assert.Equal(t, 201, status)
+	assert.Equal(t, first, again)
+
+	// Past its end the session is answered as it was, never replaced.
+	e.store.mu.Lock()
+	old := e.store.rows[first.(contract.LiveCreated).Session]
+	old.ExpiresAt = time.Now().Add(-time.Minute).Truncate(time.Second).UTC()
+	e.store.rows[old.ID] = old
+	e.store.mu.Unlock()
+	status, _, again = e.svc.create(ctx, modreq.Ref{ID: "browser"}, raw)
+	assert.Equal(t, 201, status)
+	assert.Equal(t, old.ID, again.(contract.LiveCreated).Session)
+	assert.Equal(t, old.ExpiresAt.Format(time.RFC3339), again.(contract.LiveCreated).ExpiresAt)
+}
+
 // TestCreateLimits: at most contract.LivePerPerson open sessions of a module per person and contract.LivePerModule per
 // module; an expired one does not count.
 func TestCreateLimits(t *testing.T) {

@@ -72,6 +72,33 @@ func TestLiveSessions(t *testing.T) {
 	}
 }
 
+// TestLiveSessionsByRequest: a module's request id names one session at most: a second session of the same request
+// is a conflict, the same id of another module or no id at all is not; the request's session is found again.
+func TestLiveSessionsByRequest(t *testing.T) {
+	l := newStore(t).Live()
+	now := ms()
+	first := liveSession("l-00000000000000d1", "browser", "acc_a", "per_alice", now, time.Hour)
+	first.Request = "r-00000000000000d1"
+	require.NoError(t, l.InsertSession(ctx, first))
+	again := liveSession("l-00000000000000d2", "browser", "acc_a", "per_alice", now, time.Hour)
+	again.Request = first.Request
+	require.ErrorIs(t, l.InsertSession(ctx, again), core.ErrConflict, "one session per request")
+	camera := again
+	camera.Module = "camera"
+	require.NoError(t, l.InsertSession(ctx, camera), "another module's request of the same id")
+	for _, id := range []string{"l-00000000000000d3", "l-00000000000000d4"} {
+		require.NoError(t, l.InsertSession(ctx, liveSession(id, "browser", "acc_a", "per_alice", now, time.Hour)),
+			"sessions without a request id")
+	}
+	got, err := l.FindSessionByRequest(ctx, "browser", first.Request)
+	require.NoError(t, err)
+	assert.Equal(t, first, got)
+	_, err = l.FindSessionByRequest(ctx, "browser", "r-ffffffffffffffff")
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = l.FindSessionByRequest(ctx, "browser", "")
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
 // TestLiveSessionsSurviveANewStore: what one store wrote, another one on the same database reads (a restart of the
 // hub within a session's life).
 func TestLiveSessionsSurviveANewStore(t *testing.T) {
@@ -104,7 +131,8 @@ func TestLiveIndexes(t *testing.T) {
 			assert.EqualValues(t, 0, *sp.ExpireAfterSeconds)
 		}
 	}
-	assert.True(t, byName["expires_at_1"] && byName["module_id_1_person_id_1_expires_at_1"], "%v", byName)
+	assert.True(t, byName["expires_at_1"] && byName["module_id_1_person_id_1_expires_at_1"] &&
+		byName["module_id_1_request_id_1"], "%v", byName)
 }
 
 // TestLiveCascades: deleting a person, an account or a module deletes their sessions and nothing else.

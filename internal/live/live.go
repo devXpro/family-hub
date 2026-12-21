@@ -39,11 +39,14 @@ import (
 
 // Session is a live session: one module's, for one person of one account, until ExpiresAt.
 type Session struct {
-	ID        string
-	Module    core.ModuleID
-	Account   core.AccountID
-	Person    core.PersonID
-	Title     string
+	ID      string
+	Module  core.ModuleID
+	Account core.AccountID
+	Person  core.PersonID
+	Title   string
+	// Request is the id of the module's request that made it (modreq.RequestID): the same request again answers this
+	// session, never a second one. Empty for a session made outside a request.
+	Request   string
 	CreatedAt time.Time
 	ExpiresAt time.Time
 }
@@ -56,6 +59,9 @@ type Store interface {
 	// GetSession returns session id, or core.ErrNotFound. A session past its ExpiresAt may still be found for a
 	// while (documents expire in the background): the caller checks ExpiresAt.
 	GetSession(ctx context.Context, id string) (Session, error)
+	// FindSessionByRequest returns the session module m made for its request id, or core.ErrNotFound. A module's
+	// request id names at most one session (InsertSession answers core.ErrConflict for a second one).
+	FindSessionByRequest(ctx context.Context, m core.ModuleID, request string) (Session, error)
 	// DeleteSession deletes session id if it is module m's; none is no error.
 	DeleteSession(ctx context.Context, m core.ModuleID, id string) error
 	// CountSessions counts the sessions of module m that are open at now: of person p, or of everyone when p is "".
@@ -176,7 +182,10 @@ var (
 )
 
 // create is contract.OpLiveCreate for module m: a session for one person of one account who may use the module, at
-// most contract.LivePerPerson of them per person and contract.LivePerModule per module.
+// most contract.LivePerPerson of them per person and contract.LivePerModule per module. It is idempotent by the
+// request's id: the same request again (handed out again after a restart of the hub, whose own memory of ids is gone)
+// answers the session it made, as it was, never a second one; a request id the module used for another account or
+// person is 400 invalid.
 func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage) (int, string, any) {
 	var a contract.LiveCreate
 	if args == nil || json.Unmarshal(args, &a) != nil {
@@ -214,6 +223,13 @@ func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage
 
 	s.createMu.Lock()
 	defer s.createMu.Unlock()
+	request := modreq.RequestID(ctx)
+	if request != "" {
+		status, code, res, done := s.again(ctx, m.ID, request, account, person, log)
+		if done {
+			return status, code, res
+		}
+	}
 	for _, c := range []struct {
 		person core.PersonID
 		limit  int
@@ -228,7 +244,7 @@ func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage
 			return 429, contract.LiveErrTooMany, contract.LiveLimit{Limit: c.limit}
 		}
 	}
-	sess := Session{Module: m.ID, Account: account, Person: person, Title: title, CreatedAt: now,
+	sess := Session{Module: m.ID, Account: account, Person: person, Title: title, Request: request, CreatedAt: now,
 		ExpiresAt: now.Add(ttl).Truncate(time.Second)}
 	for range 3 {
 		sess.ID = newSessionID()
@@ -236,14 +252,44 @@ func (s *Service) create(ctx context.Context, m modreq.Ref, args json.RawMessage
 		if !errors.Is(err, core.ErrConflict) {
 			break
 		}
+		if request != "" { // the request's session, stored meanwhile; else the id was taken: another one
+			if status, code, res, done := s.again(ctx, m.ID, request, account, person, log); done {
+				return status, code, res
+			}
+		}
 	}
 	if err != nil {
 		log.Warn("live: cannot store a session", zap.Error(err))
 		return 503, contract.LiveErrUnavailable, nil
 	}
 	log.Info("live: a session started", zap.String("session", sess.ID), zap.Duration("ttl", ttl))
-	return 201, "", contract.LiveCreated{Session: sess.ID, ExpiresAt: sess.ExpiresAt.Format(time.RFC3339),
-		Path: contract.LiveViewerPath(string(m.ID), sess.ID)}
+	return 201, "", createdOf(sess)
+}
+
+// again answers a request of module m that made a session before (done), or says there is none: that session as it
+// was (201, even past its end), or 400 invalid when the module used the request id for another account or person.
+func (s *Service) again(ctx context.Context, m core.ModuleID, request string, a core.AccountID, p core.PersonID,
+	log *zap.Logger) (status int, code string, res any, done bool) {
+	old, err := s.deps.Store.FindSessionByRequest(ctx, m, request)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return 0, "", nil, false
+	case err != nil:
+		log.Warn("live: cannot look a request's session up", zap.Error(err))
+		return 503, contract.LiveErrUnavailable, nil, true
+	case old.Account != a || old.Person != p:
+		log.Warn("live: the module used a request id for another session", zap.String("request", request))
+		return 400, contract.LiveErrInvalid, nil, true
+	}
+	log.Info("live: a request came again; it gets its session again", zap.String("session", old.ID),
+		zap.String("request", request))
+	return 201, "", createdOf(old), true
+}
+
+// createdOf is the result of contract.OpLiveCreate for session x.
+func createdOf(x Session) contract.LiveCreated {
+	return contract.LiveCreated{Session: x.ID, ExpiresAt: x.ExpiresAt.UTC().Format(time.RFC3339),
+		Path: contract.LiveViewerPath(string(x.Module), x.ID)}
 }
 
 // delete is contract.OpLiveDelete for module m: the session ends and its viewer, if any, is closed with

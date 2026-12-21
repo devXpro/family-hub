@@ -512,7 +512,8 @@ peer at the hub's listener, and no module credential exists that a container cou
   cannot get a result). Logs hold the module, the op (when it has the form of one), the request id and the status:
   never args or results.
 - A request id is remembered for 10 minutes, so an op runs once per id; a result is posted again 3 times, then
-  dropped (the module's own 60 s timeout ends the call).
+  dropped (the module's own 60 s timeout ends the call). The handler gets the id (`modreq.RequestID`): an op with an
+  effect that lasts is idempotent by it, since the hub's own memory of ids ends with its process.
 
 **A live session is bound to one person of one account and expires.** `live.create` makes it for a person who may use
 the module now; it lives at most an hour (`ttl_s`), is kept in the hub's database (`live_sessions`, a TTL index on
@@ -572,8 +573,10 @@ Accepted or open:
 - A sign-in that ends elsewhere (sign out on another device) keeps its viewer for up to a minute, the next re-check.
 - Frames are not end-to-end encrypted: the hub, and the TLS terminator in front of it (Cloudflare in tunnel mode), see
   them. A module that streams a bank's page streams it through them.
-- The hub remembers request ids in memory: after a restart of the hub, a request the module hands out again may run
-  again (`live.create` then makes a second session, which ends at its TTL).
+- The hub remembers request ids in memory only, so each op is idempotent by the request id itself: `live.create`
+  keeps the id on the session (`request_id`, unique per module) and answers a request handed out again after a
+  restart of the hub with the session it made, never a second one; a module that reuses an id for another person gets
+  400.
 - The relay's rates and the connect limit live in memory and refill on a restart.
 
 ### Logs and the hub's own calls

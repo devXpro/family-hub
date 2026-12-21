@@ -1372,9 +1372,15 @@ Your reverse proxy on this server serves $origin and forwards everything to the 
   - it sets X-Forwarded-For to the client's own address, replacing whatever the client sent, and
     X-Forwarded-Proto to https;
   - it neither buffers nor compresses /mcp/ (the assistants' event streams);
+  - it passes WebSocket upgrades through (the Upgrade and Connection headers: live sessions' viewers);
   - it allows a request and its answer to run for up to 1 hour (tools may stream for minutes), and bodies of 2 MB.
 
-nginx: a server block of its own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
+nginx: a map and a server block of their own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
+
+map \$http_upgrade \$connection_upgrade {
+    default upgrade;
+    ''      close;
+}
 
 server {
     listen $pport ssl;
@@ -1388,6 +1394,8 @@ server {
         proxy_pass http://127.0.0.1:$port;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$connection_upgrade;
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_buffering off;

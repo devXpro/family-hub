@@ -1210,7 +1210,9 @@ hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"resul
 - **An op runs once per id.** The hub remembers a request id for 10 minutes (`contract.RequestRememberSeconds`): the
   same id again gets the stored result again, or nothing while the first run is still going. So hand out a request
   that got no result again after a while (15 s, `requests.DefaultResendAfter`): a poll answer the hub never read loses
-  nothing. The hub keeps the ids in memory: after a restart of the hub a request handed out again may run again.
+  nothing. The hub keeps these ids in memory only, so **every op is idempotent by the request id** besides: the same
+  id after a restart of the hub gets the effect of the first run, never a second one (`live.create` answers the
+  session it made for the id). Keep the id and the args of a request together, and make a new id for a new request.
 - **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
   then fail the call yourself as `unavailable`.
 - **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that
@@ -1266,8 +1268,10 @@ hub ══WebSocket, X-Hub-Identity (scp live)══▶ module /hub/v1/live/<ses
   `{"account":"acc_…","person":"per_…","ttl_s":900,"title":"Shop: captcha"}` → 201 `contract.LiveCreated`
   `{"session":"l-<16 hex>","expires_at":"<RFC 3339>","path":"/live/<module>/<session>"}`. `ttl_s` is 1–3600 (`0` or
   absent: 900); `title` at most 100 characters, control characters cleaned out. The session is bound to that person of
-  that account: only they can open it. Errors:
-  - 400 `invalid`: args that break these rules;
+  that account: only they can open it. It is idempotent by the request's id: the same request again (after a restart
+  of the hub, whose memory of ids is gone) answers the session it made, as it was (its `expires_at` past too), never a
+  second one. Errors:
+  - 400 `invalid`: args that break these rules, or a request id that made a session for another account or person;
   - 403 `no_access`: the person is no active member of the account, the module is off for it, or the owner left the
     person out of the module;
   - 429 `too_many` with `{"limit":4}` (4 open sessions of the module for the person) or `{"limit":64}` (64 of the

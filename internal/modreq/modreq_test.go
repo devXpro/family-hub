@@ -223,11 +223,12 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// echo is an op that answers 201 with its args and the module it came from.
+// echo is an op that answers 201 with its args, the module it came from and the request's id.
 func echo(calls *atomic.Int32) Op {
-	return Op{Name: "test.echo", Handler: func(_ context.Context, m Ref, args json.RawMessage) (int, string, any) {
+	return Op{Name: "test.echo", Handler: func(ctx context.Context, m Ref, args json.RawMessage) (int, string, any) {
 		calls.Add(1)
-		return 201, "", map[string]any{"module": m.ID, "requests": m.Manifest.Requests, "args": args}
+		return 201, "", map[string]any{"module": m.ID, "requests": m.Manifest.Requests, "args": args,
+			"id": RequestID(ctx)}
 	}}
 }
 
@@ -240,7 +241,10 @@ func TestRunsAndPosts(t *testing.T) {
 	got := e.results(t, 1)[id(1)]
 	assert.Equal(t, 201, got.Status)
 	assert.Empty(t, got.Error)
-	assert.JSONEq(t, `{"module":"photos","requests":true,"args":{"marker":"Args-marker-1"}}`, string(got.Result))
+	assert.JSONEq(t, `{"module":"photos","requests":true,"args":{"marker":"Args-marker-1"},"id":"`+id(1)+`"}`,
+		string(got.Result), "the handler knows the request's id")
+	assert.Empty(t, RequestID(context.Background()))
+	assert.Equal(t, "r-0123456789abcdef", RequestID(WithRequestID(context.Background(), "r-0123456789abcdef")))
 	assert.Equal(t, int32(1), calls.Load())
 	e.client.mu.Lock()
 	assert.Equal(t, contract.RequestsMaxWait, e.client.waits[0])
