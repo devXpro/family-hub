@@ -142,6 +142,8 @@ Packages worth knowing:
   the schema descriptions, the tool mapping, duplicates, names over 64 characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
   consent tools and the catalog's resource `all`. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+- The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
+  `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module).
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

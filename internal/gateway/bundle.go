@@ -81,6 +81,11 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 		if !ok {
 			return
 		}
+		if isBatch(body) {
+			e.rpc = "batch"
+			writeInvalidRequest(c.Writer, "the Family Hub connector takes one JSON-RPC message per request")
+			return
+		}
 		ctx, cut := context.WithCancelCause(r.Context())
 		defer cut(nil)
 		bc := &bundleCall{e: e, info: info, person: person, watch: accessOf(r, info), ctx: ctx, cut: cut,
@@ -195,6 +200,23 @@ func bundleRPCSummary(body []byte, view bundleView) (method, tool string) {
 		return method, msg.Params.Name
 	}
 	return method, "unknown"
+}
+
+// isBatch reports whether body is a JSON-RPC batch: a JSON array. The bundle refuses batches: every call of one would
+// run at once on the request's one place in "all" (the SDK takes them from a client of 2025-03-26), and protocol
+// 2025-06-18 and later have none.
+func isBatch(body []byte) bool {
+	b := bytes.TrimLeft(body, " \t\r\n")
+	return len(b) > 0 && b[0] == '['
+}
+
+// writeInvalidRequest answers 400 with the JSON-RPC error -32600 (invalid request) and a null id, as the SDK answers
+// a body it cannot take.
+func writeInvalidRequest(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil,
+		"error": &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: message}})
 }
 
 // onlyTools refuses what the bundle does not serve, prompts and resources, with -32601 (the SDK would answer their

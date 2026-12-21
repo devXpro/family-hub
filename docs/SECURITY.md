@@ -530,6 +530,10 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   each tool call then holds an in-flight place in its module beside the module door's own calls, carries a fresh
   identity of the person with `clt` the bundle token's assistant, and is re-checked every minute while it runs (the
   bundle's token and grant, the person, the person's access to that module), and cut when any of them ends.
+- **One message per request.** A JSON-RPC batch (a body that is an array) is refused with 400 and the JSON-RPC error
+  -32600 before the SDK reads it, and no module is called: the SDK takes batches from a client that names no
+  protocol version (2025-03-26) and runs their calls at once, so one request's one place in `all` would have reached
+  every module's places at once. Protocol 2025-06-18 and later have no batches.
 - **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
   (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
   person's to another.
