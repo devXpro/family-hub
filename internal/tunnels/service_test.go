@@ -275,7 +275,7 @@ func TestDesired(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"gone": true, "portal": true, "school": true, "photos": false}, ks)
 
-	// Phase 2's worker routes join, only to a tunnel the state holds.
+	// The workers' routes join, only to a tunnel the state holds.
 	e.svc.Extra = extraRoutes{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID, KillSwitch: true},
 		{Source: deployclient.RouteSource{Worker: "w-2"}, Tunnel: "f-ffffffffffffffff"}}
 	st, _, err = e.svc.desired(bg)
@@ -855,7 +855,7 @@ func TestFamilyIncident(t *testing.T) {
 	id := WireID(key)
 	e.setProfile(key, acc.ID)
 	e.svc.Round(bg)
-	// Phase 2's worker route through the family's tunnel, as the deployer reports it.
+	// A worker's route through the family's tunnel, as the deployer reports it.
 	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
 		Tunnels: []deployclient.TunnelStatus{{ID: id, State: deployclient.TunnelDown,
 			DownSince: deployclient.NullTime{Time: e.clk.now()}}},

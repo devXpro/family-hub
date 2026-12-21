@@ -65,7 +65,7 @@ const stateBody = `{"generation": 42,
  "routes": [{"source": {"module": "librus"}, "tunnel": "hub", "kill_switch": true, "lan": false},
   {"source": {"family": "f-1"}, "tunnel": "hub", "kill_switch": false, "lan": false}]}`
 
-// The tunnels' endpoints (P1-interface.md) with the API's conventions: signed requests, strict bodies, the error shape.
+// The tunnels' endpoints with the API's conventions: signed requests, strict bodies, the error shape.
 func TestTunnelEndpoints(t *testing.T) {
 	e := newEnv(t)
 	ft := &fakeTunnels{check: tunnel.Check{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"}}

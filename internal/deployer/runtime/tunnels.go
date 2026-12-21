@@ -101,7 +101,7 @@ func (o TunnelOptions) withDefaults() TunnelOptions {
 	return o
 }
 
-// WorkerLookup finds a worker's fixed address on its module's network (P2-workers-interface.md). The workers code
+// WorkerLookup finds a worker's fixed address on its module's network (docs/CONTRACT.md, "Workers"). The workers code
 // implements it (*Host, workers.go); until it is set (SetWorkerLookup), a route of a worker stays pending.
 type WorkerLookup interface {
 	WorkerIP(id string) (netip.Addr, bool)
@@ -156,7 +156,7 @@ func newTunnels(r *Runtime) *tunnels {
 	}
 }
 
-// SetWorkerLookup gives the tunnels the workers' addresses (phase 2).
+// SetWorkerLookup gives the tunnels the workers' addresses (New gives them the Host's).
 func (r *Runtime) SetWorkerLookup(l WorkerLookup) {
 	r.tun.mu.Lock()
 	r.tun.workers = l

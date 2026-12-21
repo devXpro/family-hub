@@ -17,7 +17,7 @@ import (
 	"github.com/devXpro/family-hub/internal/deployapi"
 )
 
-// Limits and defaults of P1-interface.md.
+// Limits and defaults of the tunnels' API.
 const (
 	MaxTunnels       = 64
 	MaxRoutes        = 4096

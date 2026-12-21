@@ -20,7 +20,7 @@ var ErrInvalid = errors.New("invalid tunnel state")
 var (
 	reTunnelID = regexp.MustCompile(`^(hub|f-[0-9a-f]{16})$`)
 	reModuleID = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`) // as the manifest's id (pkg/contract)
-	reWorkerID = regexp.MustCompile(`^w-[0-9a-f]{16}$`)       // P2-workers-interface.md
+	reWorkerID = regexp.MustCompile(`^w-[0-9a-f]{16}$`)       // a worker's id (docs/CONTRACT.md, "Workers")
 	reLabel    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 

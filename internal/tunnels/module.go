@@ -14,7 +14,7 @@ import (
 
 // Params is what the fx module needs. The deployer client must make the tunnel calls too (Deployer:
 // internal/deployclient's Client does); a deployer that does not (a test's fake) leaves tunnels unavailable. Extra
-// (phase 2's worker routes) and a Clock are optional.
+// (the workers' routes) and a Clock are optional.
 type Params struct {
 	fx.In
 
@@ -33,7 +33,8 @@ type Params struct {
 	Extra     ExtraRoutes `optional:"true"`
 }
 
-// Results are the service (for phase 2: RouteForWorker, EligibleForFamily, Sync) and its routes (group "routes").
+// Results are the service (for the workers too: RouteForWorker, EligibleForFamily, Sync) and its routes (group
+// "routes").
 type Results struct {
 	fx.Out
 

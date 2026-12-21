@@ -1,6 +1,6 @@
 // Package tunnels is the hub's side of the WireGuard tunnels the services' traffic can leave the server through
 // (docs/SECURITY.md, "Tunnels"): the superadmin's hub tunnel routes whole shared modules, a family's own tunnel (its
-// home router) routes that family's workers (phase 2). The hub is the policy brain: it parses and checks the profiles
+// home router) routes that family's workers. The hub is the policy brain: it parses and checks the profiles
 // with its own strict parser, keeps them sealed (tunnels, internal/store), resolves every precedence rule, and sends
 // the deployer one flat desired state (internal/deployclient) on every change, on start and whenever the deployer is
 // behind. It polls the deployer's status, and a route that goes blocked or direct because its tunnel is down is one
@@ -50,7 +50,7 @@ type AdminNotifier interface {
 	Send(ctx context.Context, text string, quiet bool) error
 }
 
-// ExtraRoutes adds routes to the desired state. Phase 2's workers (source {worker: id}) come through it; a route to a
+// ExtraRoutes adds routes to the desired state. The workers' (source {worker: id}) come through it; a route to a
 // tunnel the state does not hold is left out.
 type ExtraRoutes interface {
 	TunnelRoutes(ctx context.Context) ([]deployclient.TunnelRoute, error)
@@ -228,7 +228,7 @@ func (s *Service) Round(ctx context.Context) {
 }
 
 // Sync compiles the desired state and sends it to the deployer when it changed: the API calls it after every change,
-// and phase 2 before it starts a worker whose route it added (ExtraRoutes).
+// and the workers before one whose route it added (ExtraRoutes) starts.
 func (s *Service) Sync(ctx context.Context) error {
 	if s.Deployer == nil {
 		return ErrUnavailable

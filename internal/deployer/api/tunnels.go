@@ -12,7 +12,7 @@ import (
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
-// TunnelService serves the hub's WireGuard tunnels (P1-interface.md); *runtime.Runtime is one.
+// TunnelService serves the hub's WireGuard tunnels (docs/SECURITY.md §5, "Tunnels"); *runtime.Runtime is one.
 type TunnelService interface {
 	// PutTunnels keeps a desired state: tunnel.ErrInvalid for one refused whole, core.ErrConflict for one older than
 	// the state kept or another state under its generation.

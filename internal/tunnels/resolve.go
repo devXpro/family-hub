@@ -164,7 +164,7 @@ func (s *Service) manifests(ctx context.Context) (map[core.ModuleID]*contract.Ma
 
 // desired compiles the desired state from the tunnels and the registry, without its generation, tunnel by tunnel:
 // every tunnel with a profile, and a route for every module the hub's tunnel has on. A family's tunnel routes no module
-// (only its workers, in phase 2, through Extra), but it is brought up all the same.
+// (only the workers of the modules it has on, through Extra), but it is brought up all the same.
 //
 // A tunnel that cannot go (unreadable, invalid, refused by the deployer, past MaxTunnels) is left out and named in
 // broken by key; the others go as they are. Its routes stay: the deployer holds a kill-switch route to a tunnel the
