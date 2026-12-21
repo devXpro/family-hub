@@ -8,14 +8,17 @@ import (
 	"github.com/caarlos0/env/v11"
 	"go.uber.org/fx"
 
+	"github.com/devXpro/family-hub/internal/deployer/api"
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/runtime"
 )
 
-// runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment.
+// runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment, and
+// its workers to the API.
 var runtimeModule = fx.Options(
 	fx.Provide(func(jc jobs.Config) (runtime.Config, error) { return runtimeConfig(jc, nil) }),
 	runtime.Module,
+	fx.Provide(func(r *runtime.Runtime) api.Workers { return r }),
 )
 
 // runtimeEnv is the runtime's part of the deployer's environment, prefix FD_.

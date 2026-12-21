@@ -559,7 +559,11 @@ func (f *fakeDocker) NetworkInspect(_ context.Context, ref string, _ client.Netw
 	}
 	eps := map[string]network.EndpointResource{}
 	for id := range n.containers {
-		eps[id] = network.EndpointResource{Name: f.containers[id].name}
+		ep := network.EndpointResource{Name: f.containers[id].name}
+		if es := f.containers[id].nets[n.name]; es != nil && es.IPAMConfig != nil && es.IPAMConfig.IPv4Address.IsValid() {
+			ep.IPv4Address = netip.PrefixFrom(es.IPAMConfig.IPv4Address, n.subnet.Bits()) // a fixed address
+		}
+		eps[id] = ep
 	}
 	return client.NetworkInspectResult{Network: network.Inspect{Network: f.netLocked(n), Containers: eps}}, nil
 }

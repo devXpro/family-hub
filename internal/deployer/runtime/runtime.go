@@ -50,6 +50,8 @@ type Runtime struct {
 	now func() time.Time // the supervisor's clock; tests move it
 
 	fwDown atomic.Bool // the firewall could not be applied again: the modules are paused (fwdown.go)
+
+	egress WorkerEgress // the tunnel code's part in the workers' lives (workers.go); direct only without tunnels
 }
 
 var (
@@ -67,6 +69,7 @@ func New(h *Host, log *zap.Logger) *Runtime {
 		h: h, log: log, sandbox: sandbox.New(h, log.Named("sandbox")),
 		locks: map[string]chan struct{}{}, want: map[string]jobs.Spec{},
 		sup: supervisor{backoff: map[string]*restarts{}, crashes: map[string]*crashes{}}, now: time.Now,
+		egress: directOnly{},
 	}
 }
 
@@ -191,7 +194,9 @@ func (r *Runtime) cleanup(ctx context.Context, known map[string]jobs.Spec) error
 	for _, c := range cs {
 		l := c.Labels
 		m, isKnown := known[l[LabelModule]]
+		_, ownWorker := r.h.workers.get(l[LabelWorkerID])
 		stale := l[LabelSandbox] != "" || l[LabelRole] == RoleFirewall || !isKnown ||
+			(l[LabelRole] == RoleWorker && !ownWorker) || // at the deployer's start: every worker
 			(l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit)
 		if !stale {
 			continue
@@ -401,9 +406,17 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 		wanted[b.name] = true
 	}
 	var stale []string
+	var staleWorkers []container.Summary
 	for _, c := range have {
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		if c.Labels[LabelRole] == RoleDB || c.Labels[LabelSandbox] != "" {
+			continue
+		}
+		if c.Labels[LabelRole] == RoleWorker {
+			// A worker always runs the module's current image: one of another version goes, one of this stays.
+			if c.Labels[LabelCommit] != m.Commit {
+				staleWorkers = append(staleWorkers, c)
+			}
 			continue
 		}
 		if wanted[name] && c.Labels[LabelCommit] == m.Commit && c.State == container.StateRunning && mountsHubDir(c) {
@@ -411,6 +424,9 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 			continue
 		}
 		stale = append(stale, c.ID)
+	}
+	if err := r.retireWorkers(ctx, staleWorkers, WorkerStopGrace); err != nil {
+		return err
 	}
 	if err := r.h.retire(ctx, stale); err != nil {
 		return err
@@ -514,16 +530,24 @@ func (r *Runtime) down(ctx context.Context, id string, withDB bool) error {
 		return err
 	}
 	var apps, dbs []string
+	var workers []container.Summary
 	paused := map[string]bool{}
 	for _, c := range cs {
 		switch {
 		case c.Labels[LabelSandbox] != "":
 		case c.Labels[LabelRole] == RoleDB:
 			dbs = append(dbs, c.ID)
+		case c.Labels[LabelRole] == RoleWorker:
+			workers = append(workers, c)
 		default:
 			apps = append(apps, c.ID)
 			paused[c.ID] = c.State == container.StatePaused
 		}
+	}
+	// The workers go first, each with its grace, while the main process still runs and can take what it needs from
+	// them; a worker is never kept, stopped or not.
+	if err := r.retireWorkers(ctx, workers, WorkerStopGrace); err != nil {
+		return err
 	}
 	for _, c := range apps {
 		if paused[c] {

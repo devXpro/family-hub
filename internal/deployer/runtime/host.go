@@ -11,6 +11,7 @@ import (
 	goruntime "runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -45,8 +46,10 @@ type Host struct {
 	joinMu sync.Mutex
 	joined map[string]int
 
-	fwMu   sync.Mutex // one firewall helper at a time: their iptables calls do not share the host's lock
-	fwArgs []string   // the arguments of the last helper that succeeded
+	fwMu      sync.Mutex  // one firewall helper at a time: their iptables calls do not share the host's lock
+	fwArgs    []string    // the arguments of the last helper that succeeded
+	fwWorkers []string    // their --worker part (workers.go)
+	bridged   atomic.Bool // the last helper found bridged traffic passing iptables (workers.go)
 	// Under fwMu: what the last DNS probe of Docker's default bridge read (bridgedns.go), and when.
 	bridgeSubs      []netip.Prefix
 	bridgeResolvers []netip.Addr
@@ -58,6 +61,8 @@ type Host struct {
 
 	jwksMu  sync.Mutex // one copy of the hub's keys at a time (jwks.go)
 	jwksErr string     // the last error of the supervisor's copy, logged once
+
+	workers workerSet // the workers this deployer started (workers.go)
 
 	// needRoot: on Linux the containers see the stack folder's real owners and modes, so only a deployer that is
 	// root can give them their files. Docker Desktop on a Mac maps every bind-mounted file to

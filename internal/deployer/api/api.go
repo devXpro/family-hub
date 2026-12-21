@@ -61,6 +61,7 @@ type Config struct {
 type Server struct {
 	cfg     Config
 	svc     Service
+	workers Workers // nil: no worker routes (workers.go)
 	log     *zap.Logger
 	auth    *verifier
 	handler http.Handler
@@ -68,17 +69,34 @@ type Server struct {
 }
 
 // New returns a Server; Start listens.
-func New(cfg Config, svc Service, log *zap.Logger) *Server {
+func New(cfg Config, svc Service, log *zap.Logger, opts ...Option) *Server {
 	s := &Server{cfg: cfg, svc: svc, log: log, auth: newVerifier(cfg.DeployPub, time.Now)}
+	for _, o := range opts {
+		o(s)
+	}
 	s.handler = s.engine()
 	return s
 }
 
-// Module provides *Server and runs it with the app.
+// moduleParams are what Module needs; Workers is optional.
+type moduleParams struct {
+	fx.In
+	Config    Config
+	Runner    *jobs.Runner
+	Log       *zap.Logger
+	Lifecycle fx.Lifecycle
+	Workers   Workers `optional:"true"`
+}
+
+// Module provides *Server and runs it with the app; with a Workers in the graph it serves the worker routes too.
 var Module = fx.Module("api",
-	fx.Provide(func(cfg Config, r *jobs.Runner, log *zap.Logger, lc fx.Lifecycle) *Server {
-		s := New(cfg, r, log.Named("api"))
-		lc.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
+	fx.Provide(func(p moduleParams) *Server {
+		var opts []Option
+		if p.Workers != nil {
+			opts = append(opts, WithWorkers(p.Workers))
+		}
+		s := New(p.Config, p.Runner, p.Log.Named("api"), opts...)
+		p.Lifecycle.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
 		return s
 	}),
 	fx.Invoke(func(*Server) {}),
@@ -166,6 +184,7 @@ func (s *Server) engine() *gin.Engine {
 		patterns, err := s.svc.Allowlist()
 		s.reply(c, http.StatusOK, deployapi.Allowlist{Patterns: patterns}, err)
 	})
+	s.workerRoutes(e)
 	e.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, deployapi.Error{Error: "not_found", Message: "no such endpoint"})
 	})
