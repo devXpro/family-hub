@@ -561,7 +561,9 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   every module's places at once. Protocol 2025-06-18 and later have no batches.
 - **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
   (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
-  person's to another.
+  person's to another. Each entry is bounded: only the tools the manifest declares, a `tools/list` of at most 512 KiB
+  and 10 pages, instructions of at most 32 KiB (a module over them is left out of the bundle), so a module cannot grow
+  the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`).
 - **Injection across services.** In one connector a message, a file or a web page that one module returns sits next
   to the write tools of every other module. Mitigations: every tool's title and description name its module; the
   merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in

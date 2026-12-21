@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -407,5 +409,119 @@ func TestBundleWriteDeadlineFreesAnUnreadAnswer(t *testing.T) {
 		defer r.resp.Body.Close()
 		n, _ := io.Copy(io.Discard, r.resp.Body)
 		assert.Less(t, n, int64(18<<20), "the answer was cut")
+	}
+}
+
+// keptTools are the tools the definitions cache keeps of module m for person p, and how many entries it has of it.
+func (c *defsCache) keptTools(m core.ModuleID, p core.PersonID) (tools []string, entries int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.entries {
+		if k.module == m && k.person == p {
+			entries++
+			for _, t := range e.defs.tools {
+				tools = append(tools, t.Name)
+			}
+		}
+	}
+	return tools, entries
+}
+
+// listPhotos makes photos answer tools/list with pages (the page after cursor, and the next cursor) and
+// server/discover with instructions.
+func (b *bundleHarness) listPhotos(pages func(cursor string) (tools []any, next string), instructions string) {
+	b.photos.handle(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var msg struct {
+			Method string `json:"method"`
+			Params struct {
+				Cursor string `json:"cursor"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(body, &msg)
+		answer := func(result any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
+		}
+		switch msg.Method {
+		case "server/discover":
+			answer(map[string]any{"supportedVersions": []string{"2026-07-28"}, "instructions": instructions,
+				"capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "p"}})
+		case "tools/list":
+			tools, next := pages(msg.Params.Cursor)
+			page := map[string]any{"tools": tools}
+			if next != "" {
+				page["nextCursor"] = next
+			}
+			answer(page)
+		default:
+			answer(map[string]any{})
+		}
+	})
+}
+
+// TestBundleDefinitionsAreBounded: the bundle keeps, of a module's tools/list, only the tools its manifest declares,
+// and leaves out of the bundle (with a warning) a module whose definitions are larger than it takes: a tools/list of
+// more than 512 KiB over all its pages or more than 10 pages, or instructions of more than 32 KiB. The other modules
+// stay.
+func TestBundleDefinitionsAreBounded(t *testing.T) {
+	declared := []any{map[string]any{"name": "album_list", "inputSchema": map[string]any{"type": "object"}}}
+	many := func(n int) []any {
+		out := slices.Clone(declared)
+		for i := range n {
+			out = append(out, map[string]any{"name": fmt.Sprintf("undeclared_%d", i)})
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name         string
+		pages        func(cursor string) ([]any, string)
+		instructions string
+		kept         bool
+	}{
+		{name: "undeclared tools are dropped", pages: func(string) ([]any, string) { return many(5000), "" }, kept: true},
+		{name: "a page of more than 512 KiB", pages: func(string) ([]any, string) { return many(40000), "" }},
+		{name: "more than 512 KiB over the pages", pages: func(c string) ([]any, string) {
+			n, _ := strconv.Atoi(c)
+			if n == 5 {
+				return declared, ""
+			}
+			return many(6000), strconv.Itoa(n + 1) // 160 KiB a page
+		}},
+		{name: "ten pages", pages: func(c string) ([]any, string) {
+			n, _ := strconv.Atoi(c)
+			if n == 9 {
+				return declared, ""
+			}
+			return nil, strconv.Itoa(n + 1)
+		}, kept: true},
+		{name: "eleven pages", pages: func(c string) ([]any, string) {
+			n, _ := strconv.Atoi(c)
+			if n == 10 {
+				return declared, ""
+			}
+			return nil, strconv.Itoa(n + 1)
+		}},
+		{name: "instructions of 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
+			instructions: strings.Repeat("a", 32<<10), kept: true},
+		{name: "instructions of more than 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
+			instructions: strings.Repeat("a", 32<<10+1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.listPhotos(tc.pages, tc.instructions)
+			names := b.bundleNames(t, "tok-all-alice")
+			assert.Contains(t, names, "notes_list", "the other modules stay")
+			kept, _ := b.gw.defs.keptTools("photos", "per_alice")
+			if tc.kept {
+				assert.Contains(t, names, "photos_album_list")
+				assert.Equal(t, []string{"album_list"}, kept, "only the declared tool is kept")
+				return
+			}
+			assert.NotContains(t, names, "photos_album_list", "photos is left out")
+			assert.Empty(t, kept)
+			assert.NotEmpty(t, b.logs.FilterMessage(
+				"bundle: a module is left out: its definitions are larger than the bundle takes").All())
+		})
 	}
 }

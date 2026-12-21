@@ -25,7 +25,12 @@ const (
 	defsFailureTTL = 30 * time.Second
 	defsMaxEntries = 1024
 	defsTimeout    = 15 * time.Second
-	defsMaxPages   = 20
+	// The most the bundle takes of one module's definitions, about ten times the largest of today's modules (a
+	// tools/list of some 40 KiB in one page, instructions of 2.6 KiB; docs/CONTRACT.md, "The bundle"): a module over
+	// them is left out of the bundle, so its definitions cannot grow the hub's memory, once per person.
+	defsMaxPages        = 10
+	defsMaxBytes        = 512 << 10 // a tools/list over all its pages, and a server/discover answer
+	defsMaxInstructions = 32 << 10
 )
 
 // defsKey is one cached definition: a module version as one person of one account saw it.
@@ -161,13 +166,16 @@ func (g *Gateway) memberDefs(ctx context.Context, m modules.BundleMember, p core
 }
 
 // fetchDefs asks module r.member for its instructions and every page of its tools: server/discover first, and, when
-// the module does not answer that, a legacy initialize, after which the bundle speaks the legacy era to it.
+// the module does not answer that, a legacy initialize, after which the bundle speaks the legacy era to it. It keeps
+// only the tools the manifest declares (the module door would refuse any other), and fails with errDefsTooLarge for
+// a module whose tools/list is longer than defsMaxBytes over all its pages or defsMaxPages pages, or whose
+// instructions are longer than defsMaxInstructions.
 func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, error) {
 	defs := moduleDefs{era: eraCurrent}
-	r.era, r.method, r.params = eraCurrent, "server/discover", map[string]any{}
+	r.era, r.method, r.params, r.limit = eraCurrent, "server/discover", map[string]any{}, defsMaxBytes
 	a, err := g.moduleRPC(ctx, r)
 	if err != nil {
-		return moduleDefs{}, err
+		return moduleDefs{}, defsError(err)
 	}
 	if a.result == nil || a.status >= 300 {
 		defs.era = eraLegacy
@@ -175,7 +183,7 @@ func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, e
 		r.params = map[string]any{"protocolVersion": eraLegacy, "capabilities": map[string]any{},
 			"clientInfo": bundleClientInfo}
 		if a, err = g.moduleRPC(ctx, r); err != nil {
-			return moduleDefs{}, err
+			return moduleDefs{}, defsError(err)
 		}
 		if err := answerError(a); err != nil {
 			return moduleDefs{}, fmt.Errorf("initialize: %w", err)
@@ -187,21 +195,32 @@ func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, e
 	if err := json.Unmarshal(a.result, &info); err != nil {
 		return moduleDefs{}, fmt.Errorf("%s: %w", r.method, err)
 	}
+	if len(info.Instructions) > defsMaxInstructions {
+		return moduleDefs{}, fmt.Errorf("%s: instructions of %d bytes: %w", r.method, len(info.Instructions),
+			errDefsTooLarge)
+	}
 	defs.instructions = info.Instructions
 
+	declared := make(map[string]bool, len(r.member.Manifest.Tools))
+	for _, t := range r.member.Manifest.Tools {
+		declared[t.Name] = true
+	}
 	r.era, r.method = defs.era, "tools/list"
-	cursor := ""
+	cursor, left := "", defsMaxBytes
 	for range defsMaxPages {
-		r.params = map[string]any{}
+		r.params, r.limit = map[string]any{}, left
 		if cursor != "" {
 			r.params["cursor"] = cursor
 		}
 		a, err := g.moduleRPC(ctx, r)
 		if err != nil {
-			return moduleDefs{}, err
+			return moduleDefs{}, defsError(err)
 		}
 		if err := answerError(a); err != nil {
 			return moduleDefs{}, fmt.Errorf("tools/list: %w", err)
+		}
+		if left -= len(a.result); left <= 0 {
+			return moduleDefs{}, fmt.Errorf("tools/list: more than %d bytes: %w", defsMaxBytes, errDefsTooLarge)
 		}
 		var page struct {
 			Tools      []moduleTool `json:"tools"`
@@ -210,12 +229,27 @@ func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, e
 		if err := json.Unmarshal(a.result, &page); err != nil {
 			return moduleDefs{}, fmt.Errorf("tools/list: %w", err)
 		}
-		defs.tools = append(defs.tools, page.Tools...)
+		for _, t := range page.Tools {
+			if declared[t.Name] {
+				defs.tools = append(defs.tools, t)
+			}
+		}
 		if cursor = page.NextCursor; cursor == "" {
 			return defs, nil
 		}
 	}
-	return moduleDefs{}, fmt.Errorf("tools/list: more than %d pages", defsMaxPages)
+	return moduleDefs{}, fmt.Errorf("tools/list: more than %d pages: %w", defsMaxPages, errDefsTooLarge)
+}
+
+// errDefsTooLarge is a module whose definitions are larger than the bundle takes (fetchDefs).
+var errDefsTooLarge = errors.New("the module's definitions are larger than the bundle takes")
+
+// defsError is err of a definitions request, errDefsTooLarge for an answer past its limit.
+func defsError(err error) error {
+	if errors.Is(err, errAnswerTooLarge) {
+		return fmt.Errorf("%w: %w", errDefsTooLarge, err)
+	}
+	return err
 }
 
 // answerError is the failure of an answer that holds no result.

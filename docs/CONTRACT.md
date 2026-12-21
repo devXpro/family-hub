@@ -1669,7 +1669,10 @@ needs no change to be in the bundle.
 - **Your definitions are fetched per person.** The hub asks your `server/discover` (a legacy `initialize` when you
   do not answer it) and every page of your `tools/list` with the person's identity, keeps them per (module version,
   commit, person), and fetches them again for a new version. You may tailor them to the person; they never reach
-  another person.
+  another person. It keeps only the tools your manifest declares. **Size limits**, about ten times today's largest
+  module's: a `tools/list` of at most 512 KiB over all its pages and at most 10 pages, a `server/discover` answer of
+  at most 512 KiB, and instructions of at most 32 KiB. A module over any of them is left out of the bundle (a warning in
+  the hub's log) and stays on its own connector.
 - **Calls**: one stateless `POST` to your `http.mcp` per tool call, `tools/call` with your own tool name and the
   caller's arguments, `Mcp-Protocol-Version: 2026-07-28` with `Mcp-Method`, `Mcp-Name` (your name) and the
   `Mcp-Param-*` your schema asks for (`x-mcp-header`), and `_meta` holding the protocol version, the hub's client

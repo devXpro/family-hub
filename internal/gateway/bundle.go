@@ -141,7 +141,11 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 		if failed[i] != nil {
 			listed[i] = nil
 			if ctx.Err() == nil {
-				g.log.Warn("bundle: a module is left out: its tools cannot be listed",
+				msg := "bundle: a module is left out: its tools cannot be listed"
+				if errors.Is(failed[i], errDefsTooLarge) {
+					msg = "bundle: a module is left out: its definitions are larger than the bundle takes"
+				}
+				g.log.Warn(msg,
 					zap.String("request_id", bc.e.requestID), zap.String("module", string(m.Module.ID)),
 					zap.Error(withoutURL(failed[i])))
 			}

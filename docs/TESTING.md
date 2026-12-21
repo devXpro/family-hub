@@ -155,7 +155,8 @@ Packages worth knowing:
   structure-like lines of a module's instructions escaped, the rule repeated), `TestBundleCapsAnAnswer` (4 MiB in JSON
   with a length, chunked JSON and an event stream; a 2 MB attachment passes), `TestBundleAnswerBudget` (the hub's and
   an account's share, busy answers give their bytes back, an answer of HTML characters counts at its written size),
-  `TestBundleWriteDeadlineFreesAnUnreadAnswer`. The bundle's memory under big answers is a measurement, not a
+  `TestBundleWriteDeadlineFreesAnUnreadAnswer`, `TestBundleDefinitionsAreBounded` (only declared tools are kept; 512 KiB,
+  10 pages and 32 KiB of instructions, a module over them left out). The bundle's memory under big answers is a measurement, not a
   check (`bundle_memory_test.go`: the scenarios of the security review, the heap's peak printed): run it alone and
   without `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
