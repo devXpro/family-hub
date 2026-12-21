@@ -83,7 +83,12 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 	status = a.status
 	switch {
 	case err != nil && bc.ctx.Err() != nil:
-		sub.clientGone = true
+		var ended accessEnded
+		if errors.As(context.Cause(bc.ctx), &ended) {
+			sub.streamCut = ended.what // the minute re-check ended the access
+		} else {
+			sub.clientGone = true
+		}
 		return nil, bc.ctx.Err()
 	case errors.Is(err, errBundleBusy):
 		bc.lease.release() // the answer is dropped: its bytes go back at once
@@ -148,7 +153,10 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 		zap.Int("status", status),
 		zap.Duration("duration", time.Since(e.start)),
 	}
-	if e.clientGone {
+	switch {
+	case e.streamCut != "":
+		fields = append(fields, zap.String("stream_cut", e.streamCut))
+	case e.clientGone:
 		fields = append(fields, zap.Bool("client_gone", true))
 	}
 	g.log.Info("module call", fields...)

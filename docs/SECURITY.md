@@ -613,6 +613,17 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   bundle request that finds the module's places full gets a tool error, not a 429 the assistant would retry.
 - A change of a person's ticks or access shows in the bundle's answers at once; the assistant sees the new tool list
   only after its own refresh (the lists carry `ttlMs` 60000, `cacheScope` private).
+- Unticking a service does not cut its tool call that is already running: the minute re-check covers the bundle's
+  token and grant, the person and their access to the module (`May`), not the ticks, so such a call runs on to its
+  end, at most the 3-minute call timeout. A call the re-check cuts is logged `stream_cut` on its sub-call line too.
+- Leaving a person out of a module (module access) keeps their bundle tick and their bundle grant: the module only
+  leaves their bundle while they are out. Letting them back in brings it back into their live bundle connection
+  without a step-up of their own, by design (the owner's change, which needed the owner's step-up). The module's own
+  connector of that person is revoked on exclusion, as always.
+- The bundle door and the module door take an in-flight place in a module for the account (`Admit`, `TryAdmit`
+  under `PerAccount`, the hub's setting), so the two doors share a module's places. Under a gatekeeper setting of
+  `PerPerson` the bundle's `TryAdmit` would count per person while the module door's `Admit` still counts per
+  account; the hub does not use that setting.
 
 ## 4. Accounts and the superadmin
 

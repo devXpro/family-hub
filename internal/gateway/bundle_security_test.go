@@ -839,3 +839,37 @@ func TestBundleAnswersNonPOSTBeforeTheBuild(t *testing.T) {
 	req := b.request(t, http.MethodGet, "/mcp/all", "", nil)
 	assert.Equal(t, http.StatusUnauthorized, b.do(t, req).status, "the access check still comes first")
 }
+
+// TestBundleRecheckCutIsLoggedOnTheSubCall: a call that the minute re-check cut (the person lost the module) is
+// logged as cut on its sub-call line too, not as a client that went away.
+func TestBundleRecheckCutIsLoggedOnTheSubCall(t *testing.T) {
+	b := newBundleHarness(t, Options{AccessRecheck: 20 * time.Millisecond, PingInterval: time.Hour})
+	started := make(chan struct{})
+	b.notes.handle(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), `"notes_wait"`) {
+			close(started)
+			<-r.Context().Done()
+			return
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		b.notesSDK(t)(w, r)
+	})
+	done := make(chan answer, 1)
+	go func() {
+		done <- b.rpc(t, "tok-all-bob", "2025-06-18",
+			`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes_wait"}}`)
+	}()
+	wait(t, started, "the module call")
+	b.registry.selectPeople("notes") // Bob is left out
+	wait(t, done, "the cut answer")
+	require.Eventually(t, func() bool {
+		for _, e := range b.moduleCalls() {
+			if m := e.ContextMap(); m["module"] == "notes" && m["stream_cut"] == endedModule {
+				_, gone := m["client_gone"]
+				return !gone
+			}
+		}
+		return false
+	}, failsafe, 10*time.Millisecond)
+}
