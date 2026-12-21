@@ -1,0 +1,842 @@
+// Package tunneld is the tunnel daemon of cmd/fh-tunnel: a small long-running process in the host's network
+// namespace, with NET_ADMIN and NET_RAW only, no Docker socket and a read-only root. It reads the config the deployer
+// writes into the tunnel directory, keeps the WireGuard interfaces, their routing tables, the ip rules and the
+// netfilter chain FAMILY-HUB-TUN in place, every Config.Every and whenever the config changes, and writes the status
+// back: handshakes, bytes, each tunnel's state and where each route's rule sends its traffic. With the kill switch
+// off it moves a route to the main table while its tunnel is down and back after a fresh handshake. It also runs the
+// exit checks the deployer asks for.
+//
+// It never tears anything down on its own: stopping it leaves the host as it is, so a pinned route stays pinned.
+// Only an empty config makes it remove everything of its own.
+package tunneld
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"go.uber.org/zap"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
+)
+
+// maxChecks bounds the exit checks that run at once.
+const maxChecks = 4
+
+// checkTTL is how long a request without an answer stays before it is dropped as stale.
+const checkTTL = time.Minute
+
+// Daemon keeps one host's tunnels.
+type Daemon struct {
+	dir      string
+	instance string
+	k        Kernel
+	log      *zap.Logger
+	now      func() time.Time
+
+	mu    sync.Mutex // guards cfg: the exit checks read it
+	cfg   *tunnel.Config
+	stamp stamp
+	// cfgErr says why the last config could not be read; the status carries it.
+	cfgErr string
+
+	tuns   map[string]*tunState
+	routes map[netip.Prefix]*routeState
+	last   time.Time // the last round
+	// applied is the seq of the config the last round applied: a change found while it stays is a repair.
+	applied uint64
+
+	checks   chan struct{} // a slot per running check
+	checking sync.Map      // nonce -> true while it runs
+	wg       sync.WaitGroup
+}
+
+type tunState struct {
+	appliedAt   time.Time
+	downSince   *time.Time
+	state       string
+	setEndpoint string
+}
+
+type routeState struct {
+	via   string
+	since time.Time
+}
+
+// New returns a Daemon over the tunnel directory dir. instance is the token the deployer gave the container; the
+// status carries it.
+func New(dir, instance string, k Kernel, log *zap.Logger) *Daemon {
+	if log == nil {
+		log = zap.NewNop()
+	}
+	return &Daemon{
+		dir: dir, instance: instance, k: k, log: log, now: time.Now,
+		tuns: map[string]*tunState{}, routes: map[netip.Prefix]*routeState{},
+		checks: make(chan struct{}, maxChecks),
+	}
+}
+
+// Run keeps the tunnels until ctx ends. It reads the config every second and runs a round when it changed or
+// Config.Every has passed; it also answers the exit checks.
+func (d *Daemon) Run(ctx context.Context) error {
+	d.restore()
+	d.loadConfig()
+	d.round()
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			d.wg.Wait()
+			return nil
+		case <-t.C:
+		}
+		changed := d.loadConfig()
+		d.serveChecks(ctx)
+		if changed || d.now().Sub(d.last) >= d.config().Every() {
+			d.round()
+		}
+	}
+}
+
+func (d *Daemon) config() tunnel.Config {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg == nil {
+		return tunnel.Config{}
+	}
+	return *d.cfg
+}
+
+// restore takes up what the last process's status said (the deployer moved it aside, tunnel.StatusPrevFile): since
+// when each tunnel was built and down, the endpoint last set and where each route went. A new process goes on from
+// there instead of starting every grace again; whatever the kernel lost meanwhile (a reboot) is built again anyway.
+func (d *Daemon) restore() {
+	var st tunnel.DaemonStatus
+	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusPrevFile), &st); err != nil {
+		if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusFile), &st); err != nil {
+			return
+		}
+	}
+	for _, t := range st.Tunnels {
+		d.tuns[t.ID] = &tunState{appliedAt: t.AppliedAt, downSince: t.DownSince, state: t.State, setEndpoint: t.SetEndpoint}
+	}
+	for _, r := range st.Routes {
+		if r.Via != "" {
+			d.routes[r.Source] = &routeState{via: r.Via, since: r.Since}
+		}
+	}
+}
+
+// stamp identifies a version of the config file: the deployer replaces it by a rename.
+type stamp struct {
+	size  int64
+	mtime time.Time
+	ino   uint64
+}
+
+func stampOf(fi os.FileInfo) stamp {
+	s := stamp{size: fi.Size(), mtime: fi.ModTime()}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		s.ino = st.Ino
+	}
+	return s
+}
+
+// normalize fills in the defaults the deployer may leave out.
+func normalize(c *tunnel.Config) {
+	for i := range c.Tunnels {
+		if c.Tunnels[i].MTU == 0 {
+			c.Tunnels[i].MTU = tunnel.DefaultMTU
+		}
+		if c.Tunnels[i].Keepalive == 0 {
+			c.Tunnels[i].Keepalive = tunnel.DefaultKeepalive
+		}
+	}
+}
+
+// loadConfig reads config.json when it changed and tells whether there is a new config.
+func (d *Daemon) loadConfig() bool {
+	path := filepath.Join(d.dir, tunnel.ConfigFile)
+	fi, err := os.Stat(path)
+	if err != nil {
+		if d.cfgErr == "" {
+			d.log.Warn("no config to apply yet", zap.Error(err))
+		}
+		d.cfgErr = "no config: " + err.Error()
+		return false
+	}
+	s := stampOf(fi)
+	if s == d.stamp {
+		return false
+	}
+	d.stamp = s
+	var c tunnel.Config
+	if err := tunnel.ReadJSON(path, &c); err != nil {
+		d.cfgErr = "the config cannot be read: " + err.Error()
+		d.log.Error("the config cannot be read; the last one stays", zap.Error(err))
+		return false
+	}
+	if c.Version != tunnel.FileVersion {
+		d.cfgErr = fmt.Sprintf("the config is version %d, this daemon reads %d", c.Version, tunnel.FileVersion)
+		d.log.Error(d.cfgErr)
+		return false
+	}
+	normalize(&c)
+	d.mu.Lock()
+	d.cfg = &c
+	d.mu.Unlock()
+	d.cfgErr = ""
+	d.log.Info("read the config", zap.Uint64("seq", c.Seq), zap.Int64("generation", c.Generation),
+		zap.Int("tunnels", len(c.Tunnels)), zap.Int("routes", len(c.Routes)))
+	return true
+}
+
+// round applies the config and writes the status.
+func (d *Daemon) round() {
+	d.last = d.now()
+	st := d.apply()
+	if err := tunnel.WriteJSON(filepath.Join(d.dir, tunnel.StatusFile), st); err != nil {
+		d.log.Error("write the status", zap.Error(err))
+	}
+}
+
+// changes collects what a round had to change on the host, for its log line.
+type changes struct{ list []string }
+
+func (c *changes) add(format string, args ...any) {
+	c.list = append(c.list, fmt.Sprintf(format, args...))
+}
+
+// apply makes the host what the config says and reports it.
+func (d *Daemon) apply() tunnel.DaemonStatus {
+	now := d.now()
+	st := tunnel.DaemonStatus{Version: tunnel.FileVersion, Instance: d.instance, At: now.UTC(), Error: d.cfgErr}
+	d.mu.Lock()
+	cfgp := d.cfg
+	d.mu.Unlock()
+	if cfgp == nil {
+		return st
+	}
+	cfg := *cfgp
+	st.Seq, st.Generation = cfg.Seq, cfg.Generation
+	wgErr := d.k.WireGuard()
+	st.Available = wgErr == nil
+	if wgErr != nil {
+		st.Reason = wgErr.Error()
+	}
+	var ch changes
+	repair := cfg.Seq == d.applied
+	defer func() {
+		d.applied = cfg.Seq
+		if len(ch.list) == 0 {
+			return
+		}
+		if repair {
+			d.log.Warn("put back what was removed or changed on the host", zap.Strings("changes", ch.list))
+		} else {
+			d.log.Info("applied the config", zap.Uint64("seq", cfg.Seq), zap.Strings("changes", ch.list))
+		}
+	}()
+
+	if cfg.Empty() {
+		err := d.cleanup(&ch)
+		st.Clean = err == nil
+		if err != nil {
+			st.Error = join(st.Error, err.Error())
+		}
+		d.tuns, d.routes = map[string]*tunState{}, map[netip.Prefix]*routeState{}
+		return st
+	}
+	if wgErr != nil {
+		// Nothing changes on a host without WireGuard: every tunnel is an error and no route has a rule.
+		for _, t := range sortedTunnels(cfg.Tunnels) {
+			st.Tunnels = append(st.Tunnels, tunnel.LinkReport{ID: t.ID, Iface: tunnel.Iface(t.N), State: tunnel.StateError,
+				Error: "WireGuard is not available: " + wgErr.Error()})
+		}
+		for _, r := range cfg.Routes {
+			st.Routes = append(st.Routes, tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel, Since: now.UTC()})
+		}
+		return st
+	}
+
+	// 1. The fixed chains come first: nothing may come in from a tunnel before its interface exists. Without them no
+	// interface is built; the routes are still pinned.
+	fixedErr := d.fixedChains(&ch)
+	if fixedErr != nil {
+		st.Error = join(st.Error, fixedErr.Error())
+	}
+
+	// 2. The interfaces.
+	links, err := d.k.Links()
+	if err != nil {
+		st.Error = join(st.Error, "list the links: "+err.Error())
+	}
+	byName := map[string]Link{}
+	for _, l := range links {
+		byName[l.Name] = l
+	}
+	tunErr := map[string]string{}
+	up := map[string]bool{}
+	want := map[string]bool{}
+	for _, t := range sortedTunnels(cfg.Tunnels) {
+		name := tunnel.Iface(t.N)
+		want[name] = true
+		ts := d.tunState(t.ID, now)
+		switch {
+		case t.Error != "":
+			tunErr[t.ID] = t.Error
+			d.dropLink(byName, name, &ch)
+		case fixedErr != nil:
+			tunErr[t.ID] = "not built: the netfilter chains are not in place"
+		case err != nil:
+			tunErr[t.ID] = "the links cannot be listed"
+		default:
+			if e := d.ensureTunnel(t, byName, ts, now, &ch); e != nil {
+				tunErr[t.ID] = e.Error()
+			} else {
+				up[t.ID] = true
+			}
+		}
+	}
+	for _, l := range links {
+		if !want[l.Name] && l.WireGuard {
+			d.dropLink(byName, l.Name, &ch)
+		}
+	}
+
+	// 3. Each tunnel's health, and where its routes go.
+	reports := map[string]*tunnel.LinkReport{}
+	for _, t := range sortedTunnels(cfg.Tunnels) {
+		ts := d.tunState(t.ID, now)
+		rep := &tunnel.LinkReport{ID: t.ID, Iface: tunnel.Iface(t.N), AppliedAt: ts.appliedAt.UTC(), SetEndpoint: ts.setEndpoint}
+		state := tunnel.StateError
+		if e, bad := tunErr[t.ID]; bad {
+			rep.Error = e
+		} else if dev, e := d.k.Device(tunnel.Iface(t.N)); e != nil || len(dev.Peers) != 1 {
+			rep.Error = "read the WireGuard device"
+			if e != nil {
+				rep.Error += ": " + e.Error()
+			}
+		} else {
+			p := dev.Peers[0]
+			state = tunnel.Health(now, ts.appliedAt, p.LastHandshake, cfg.Grace())
+			if !p.LastHandshake.IsZero() {
+				hs := p.LastHandshake.UTC()
+				rep.LatestHandshake = &hs
+			}
+			rep.RxBytes, rep.TxBytes = p.RxBytes, p.TxBytes
+		}
+		if state != ts.state {
+			d.log.Info("a tunnel changed its state", zap.String("tunnel", t.ID), zap.String("from", ts.state),
+				zap.String("to", state))
+		}
+		switch {
+		case state == tunnel.StateDown && ts.downSince == nil:
+			at := now.UTC()
+			ts.downSince = &at
+		case state != tunnel.StateDown:
+			ts.downSince = nil
+		}
+		ts.state = state
+		rep.State, rep.DownSince = state, ts.downSince
+		reports[t.ID] = rep
+		st.Tunnels = append(st.Tunnels, *rep)
+	}
+	via := map[netip.Prefix]string{}
+	moved := map[netip.Prefix]bool{}
+	for _, r := range cfg.Routes {
+		rep, ok := reports[r.Tunnel]
+		if !ok || !r.Source.IsValid() {
+			continue
+		}
+		rs := d.routes[r.Source]
+		cur := ""
+		if rs != nil {
+			cur = rs.via
+		}
+		next := tunnel.NextVia(r.KillSwitch, rep.State, cur)
+		via[r.Source] = next
+		if next != cur {
+			moved[r.Source] = cur != ""
+			if cur != "" {
+				d.log.Info("a route moved", zap.String("source", r.Source.String()), zap.String("tunnel", r.Tunnel),
+					zap.String("from", cur), zap.String("to", next))
+			}
+		}
+	}
+
+	// 4. The plan: the filter chain, then the tables, then the rules, so that traffic is steered only once its
+	// way is ready.
+	mainPrivate, err := d.k.MainPrivate()
+	if err != nil {
+		st.Error = join(st.Error, "list the main table: "+err.Error())
+	}
+	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{Via: via, Links: up, MainPrivate: mainPrivate})
+	filterOK := d.syncChain("filter", plan.Filter, &ch) == nil
+	if !filterOK {
+		st.Error = join(st.Error, "the filter chain "+tunnel.Chain+" is not in place")
+	}
+	if e := d.syncRoutes(plan.Routes, &ch); e != nil {
+		st.Error = join(st.Error, e.Error())
+	}
+	if e := d.syncRules(plan.Rules, &ch); e != nil {
+		st.Error = join(st.Error, e.Error())
+	}
+	for src, again := range moved {
+		if !again {
+			continue
+		}
+		if e := d.k.FlushConntrack(src); e != nil {
+			d.log.Warn("forget the connections of a route that moved", zap.String("source", src.String()), zap.Error(e))
+		}
+	}
+
+	// 5. The routes as the kernel has them now.
+	rules, rerr := d.k.Rules()
+	tables, terr := d.k.Routes()
+	unreachable := map[int]bool{}
+	for _, r := range tables {
+		if r.Dev == "" && r.Dst.Bits() == 0 {
+			unreachable[r.Table] = true
+		}
+	}
+	n := map[string]int{}
+	for _, t := range cfg.Tunnels {
+		n[t.ID] = t.N
+	}
+	for _, r := range cfg.Routes {
+		rep := tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel}
+		tn, known := n[r.Tunnel]
+		switch {
+		case !known || !r.Source.IsValid():
+			rep.Error = "no such tunnel in the config"
+		case rerr != nil || terr != nil:
+			rep.Error = "the rules cannot be read"
+		default:
+			rep.Via = ruleVia(rules, r, tunnel.Table(tn))
+			rep.Pinned = r.KillSwitch && rep.Via == tunnel.ViaTunnel && filterOK && unreachable[tunnel.Table(tn)]
+		}
+		rs := d.routes[r.Source]
+		if rs == nil || rs.via != rep.Via {
+			rs = &routeState{via: rep.Via, since: now.UTC()}
+			d.routes[r.Source] = rs
+		}
+		rep.Since = rs.since
+		st.Routes = append(st.Routes, rep)
+	}
+	for src := range d.routes {
+		if _, ok := via[src]; !ok {
+			delete(d.routes, src)
+		}
+	}
+	for id := range d.tuns {
+		if _, ok := n[id]; !ok {
+			delete(d.tuns, id)
+		}
+	}
+	return st
+}
+
+// ruleVia is where the kernel's rule for a route sends it: its tunnel's table, the main table or nowhere.
+func ruleVia(rules []tunnel.RuleSpec, r tunnel.RouteConfig, table int) string {
+	prio := tunnel.PrioModule
+	if r.Kind == tunnel.KindWorker {
+		prio = tunnel.PrioWorker
+	}
+	for _, x := range rules {
+		if x.Priority != prio || x.Src != r.Source || x.Dst.IsValid() {
+			continue
+		}
+		switch x.Table {
+		case table:
+			return tunnel.ViaTunnel
+		case tunnel.MainTable:
+			return tunnel.ViaDirect
+		}
+	}
+	return ""
+}
+
+func (d *Daemon) tunState(id string, now time.Time) *tunState {
+	ts := d.tuns[id]
+	if ts == nil {
+		ts = &tunState{appliedAt: now}
+		d.tuns[id] = ts
+	}
+	return ts
+}
+
+func sortedTunnels(ts []tunnel.LinkConfig) []tunnel.LinkConfig {
+	out := slices.Clone(ts)
+	slices.SortFunc(out, func(a, b tunnel.LinkConfig) int { return a.N - b.N })
+	return out
+}
+
+// fixedChains puts the mangle and nat chains in place, with their jumps: replies only from a tunnel, and every
+// connection out of one masqueraded to its address.
+func (d *Daemon) fixedChains(ch *changes) error {
+	plan := tunnel.BuildPlan(tunnel.Config{}, tunnel.PlanInput{})
+	var errs []error
+	for _, x := range []struct {
+		table, hook string
+		rules       []string
+	}{{"mangle", "PREROUTING", plan.Mangle}, {"nat", "POSTROUTING", plan.Nat}} {
+		if err := d.syncChain(x.table, x.rules, ch); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := d.k.Jump(x.table, x.hook, true); err != nil {
+			errs = append(errs, fmt.Errorf("the jump from %s %s to %s: %w", x.table, x.hook, tunnel.Chain, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// syncChain makes the chain of table hold rules, writing only when it does not.
+func (d *Daemon) syncChain(table string, rules []string, ch *changes) error {
+	got, ok, err := d.k.Chain(table)
+	if err == nil && ok && tunnel.ChainInPlace(got, rules) {
+		return nil
+	}
+	if err := d.k.RestoreChain(table, rules); err != nil {
+		d.log.Error("write a netfilter chain", zap.String("table", table), zap.Error(err))
+		return fmt.Errorf("write the %s chain %s: %w", table, tunnel.Chain, err)
+	}
+	if ok {
+		ch.add("the %s chain %s", table, tunnel.Chain)
+	} else {
+		ch.add("the %s chain %s (it was missing)", table, tunnel.Chain)
+	}
+	return nil
+}
+
+// ensureTunnel builds or corrects one tunnel's link and WireGuard device. A link of the name that is not WireGuard
+// is never touched.
+func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tunState, now time.Time, ch *changes) error {
+	name := tunnel.Iface(t.N)
+	keys, err := d.keys(t.ID)
+	if err != nil {
+		return err
+	}
+	pub, err := tunnel.ParseKey(t.PublicKey)
+	if err != nil {
+		return fmt.Errorf("the peer's public key: %w", err)
+	}
+	rebuilt := false
+	l, ok := links[name]
+	switch {
+	case ok && !l.WireGuard:
+		return fmt.Errorf("a link named %s exists and is not WireGuard: it is left alone", name)
+	case !ok:
+		if err := d.k.AddLink(name, t.MTU); err != nil {
+			return fmt.Errorf("add the link %s: %w", name, err)
+		}
+		ch.add("the link %s", name)
+		l = Link{Name: name, WireGuard: true, MTU: t.MTU}
+		rebuilt = true
+	}
+	if l.MTU != t.MTU {
+		if err := d.k.SetMTU(name, t.MTU); err != nil {
+			return fmt.Errorf("set the MTU of %s: %w", name, err)
+		}
+		ch.add("the MTU of %s", name)
+	}
+	addr := netip.PrefixFrom(t.Address.Addr(), 32)
+	if !slices.Equal(l.Addrs, []netip.Prefix{addr}) {
+		if err := d.k.SetAddress(name, addr); err != nil {
+			return fmt.Errorf("set the address of %s: %w", name, err)
+		}
+		ch.add("the address of %s", name)
+	}
+	dev, err := d.k.Device(name)
+	if err != nil {
+		return fmt.Errorf("read the WireGuard device %s: %w", name, err)
+	}
+	s := Setup{PublicKey: pub}
+	if dev.PrivateKey != keys.priv {
+		s.PrivateKey = &keys.priv
+		rebuilt = true
+	}
+	keepalive := time.Duration(t.Keepalive) * time.Second
+	var peer *Peer
+	if len(dev.Peers) == 1 && dev.Peers[0].PublicKey == pub {
+		peer = &dev.Peers[0]
+	}
+	if peer == nil {
+		s.Peer, s.Replace, s.FullTunnel = true, true, true
+		s.PresharedKey, s.Keepalive = &keys.psk, &keepalive
+		rebuilt = true
+	} else {
+		if peer.PresharedKey != keys.psk {
+			s.Peer, s.PresharedKey = true, &keys.psk
+		}
+		if peer.Keepalive != keepalive {
+			s.Peer, s.Keepalive = true, &keepalive
+		}
+		if !slices.Equal(peer.AllowedIPs, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}) {
+			s.Peer, s.FullTunnel = true, true
+		}
+	}
+	// The endpoint is set when the deployer names a new one, or with a new peer; never to undo the kernel's own
+	// roaming otherwise.
+	if t.Endpoint != "" && (t.Endpoint != ts.setEndpoint || s.Replace) {
+		ap, err := netip.ParseAddrPort(t.Endpoint)
+		if err != nil || !ap.Addr().Is4() {
+			return fmt.Errorf("the endpoint %q is not ip:port", t.Endpoint)
+		}
+		s.Peer, s.Endpoint = true, &ap
+	}
+	if s.PrivateKey != nil || s.Peer {
+		if err := d.k.Configure(name, s); err != nil {
+			return fmt.Errorf("configure the WireGuard device %s: %w", name, err)
+		}
+		ch.add("the WireGuard device %s", name)
+		if s.Endpoint != nil {
+			ts.setEndpoint = t.Endpoint
+		}
+	}
+	if !l.Up {
+		if err := d.k.SetUp(name); err != nil {
+			return fmt.Errorf("bring %s up: %w", name, err)
+		}
+		ch.add("%s up", name)
+	}
+	if rebuilt {
+		ts.appliedAt = now
+		ts.downSince = nil
+	}
+	return nil
+}
+
+type keyPair struct{ priv, psk wgtypes.Key }
+
+// keys reads a tunnel's keys from its file. Errors never hold a key.
+func (d *Daemon) keys(id string) (keyPair, error) {
+	var k tunnel.Keys
+	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.KeysDir, id+".json"), &k); err != nil {
+		return keyPair{}, errors.New("the tunnel's keys cannot be read")
+	}
+	priv, err := tunnel.ParseKey(k.PrivateKey)
+	if err != nil {
+		return keyPair{}, fmt.Errorf("the tunnel's private key: %w", err)
+	}
+	var out keyPair
+	out.priv = priv
+	if k.PresharedKey != "" {
+		if out.psk, err = tunnel.ParseKey(k.PresharedKey); err != nil {
+			return keyPair{}, fmt.Errorf("the tunnel's preshared key: %w", err)
+		}
+	}
+	return out, nil
+}
+
+func (d *Daemon) dropLink(links map[string]Link, name string, ch *changes) {
+	l, ok := links[name]
+	if !ok || !l.WireGuard {
+		return
+	}
+	if err := d.k.DeleteLink(name); err != nil {
+		d.log.Error("delete a link", zap.String("link", name), zap.Error(err))
+		return
+	}
+	ch.add("deleted the link %s", name)
+}
+
+// syncRoutes makes the tunnels' tables hold exactly want.
+func (d *Daemon) syncRoutes(want []tunnel.RouteSpec, ch *changes) error {
+	have, err := d.k.Routes()
+	if err != nil {
+		return fmt.Errorf("list the tunnels' tables: %w", err)
+	}
+	var errs []error
+	got := map[tunnel.RouteSpec]bool{}
+	for _, r := range have {
+		if s, ok := r.spec(); ok {
+			got[s] = true
+		}
+	}
+	for _, r := range want {
+		if got[r] {
+			continue
+		}
+		if err := d.k.AddRoute(r); err != nil {
+			errs = append(errs, fmt.Errorf("add a route to table %d: %w", r.Table, err))
+			continue
+		}
+		ch.add("a route of table %d", r.Table)
+	}
+	for _, r := range have {
+		if s, ok := r.spec(); ok && slices.Contains(want, s) {
+			continue
+		}
+		if err := d.k.DeleteRoute(r); err != nil {
+			errs = append(errs, fmt.Errorf("delete a route of table %d: %w", r.Table, err))
+			continue
+		}
+		ch.add("deleted a route of table %d", r.Table)
+	}
+	return errors.Join(errs...)
+}
+
+// syncRules makes the daemon's ip rules exactly want: the missing ones first, then the extra ones go, so that a
+// route that changes its table never loses its rule in between.
+func (d *Daemon) syncRules(want []tunnel.RuleSpec, ch *changes) error {
+	have, err := d.k.Rules()
+	if err != nil {
+		return fmt.Errorf("list the ip rules: %w", err)
+	}
+	var errs []error
+	for _, r := range want {
+		if slices.Contains(have, r) {
+			continue
+		}
+		if err := d.k.AddRule(r); err != nil {
+			errs = append(errs, fmt.Errorf("add the ip rule %s: %w", r, err))
+			continue
+		}
+		ch.add("the ip rule %s", r)
+	}
+	for _, r := range have {
+		if slices.Contains(want, r) {
+			continue
+		}
+		if err := d.k.DeleteRule(r); err != nil {
+			errs = append(errs, fmt.Errorf("delete the ip rule %s: %w", r, err))
+			continue
+		}
+		ch.add("deleted the ip rule %s", r)
+	}
+	return errors.Join(errs...)
+}
+
+// cleanup removes everything of the daemon's from the host: rules, routes, links and chains.
+func (d *Daemon) cleanup(ch *changes) error {
+	var errs []error
+	if err := d.syncRules(nil, ch); err != nil {
+		errs = append(errs, err)
+	}
+	if err := d.syncRoutes(nil, ch); err != nil {
+		errs = append(errs, err)
+	}
+	links, err := d.k.Links()
+	if err != nil {
+		errs = append(errs, fmt.Errorf("list the links: %w", err))
+	}
+	for _, l := range links {
+		if !l.WireGuard {
+			continue
+		}
+		if err := d.k.DeleteLink(l.Name); err != nil {
+			errs = append(errs, fmt.Errorf("delete the link %s: %w", l.Name, err))
+			continue
+		}
+		ch.add("deleted the link %s", l.Name)
+	}
+	for _, x := range []struct{ table, hook string }{{"mangle", "PREROUTING"}, {"nat", "POSTROUTING"}, {"filter", ""}} {
+		if x.hook != "" {
+			if err := d.k.Jump(x.table, x.hook, false); err != nil {
+				errs = append(errs, fmt.Errorf("remove the jump from %s %s: %w", x.table, x.hook, err))
+				continue
+			}
+		}
+		_, ok, err := d.k.Chain(x.table)
+		if err != nil || !ok {
+			continue
+		}
+		if err := d.k.DropChain(x.table); err != nil {
+			errs = append(errs, fmt.Errorf("remove the %s chain %s: %w", x.table, tunnel.Chain, err))
+			continue
+		}
+		ch.add("removed the %s chain %s", x.table, tunnel.Chain)
+	}
+	return errors.Join(errs...)
+}
+
+// serveChecks starts the exit checks the deployer asked for and drops stale requests.
+func (d *Daemon) serveChecks(ctx context.Context) {
+	dir := filepath.Join(d.dir, tunnel.ChecksDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	names := map[string]bool{}
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
+	for _, e := range entries {
+		nonce, ok := strings.CutSuffix(e.Name(), ".json")
+		if base, isResult := strings.CutSuffix(nonce, ".result"); ok && isResult && tunnel.ValidNonce(base) {
+			// An answer the deployer never took (it gave up): dropped once it is stale.
+			if fi, err := e.Info(); err == nil && d.now().Sub(fi.ModTime()) > checkTTL {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+			continue
+		}
+		if !ok || !tunnel.ValidNonce(nonce) || names[nonce+".result.json"] {
+			continue
+		}
+		if _, busy := d.checking.Load(nonce); busy {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		if fi, err := e.Info(); err == nil && d.now().Sub(fi.ModTime()) > checkTTL {
+			_ = os.Remove(path)
+			continue
+		}
+		select {
+		case d.checks <- struct{}{}:
+		default:
+			return // all slots busy: the next second
+		}
+		d.checking.Store(nonce, true)
+		d.wg.Go(func() {
+			defer func() {
+				<-d.checks
+				d.checking.Delete(nonce)
+			}()
+			res := d.check(ctx, path)
+			if err := tunnel.WriteJSON(filepath.Join(dir, nonce+".result.json"), res); err != nil {
+				d.log.Error("write a check's result", zap.Error(err))
+			}
+		})
+	}
+}
+
+// check runs one exit check request.
+func (d *Daemon) check(ctx context.Context, path string) tunnel.Check {
+	var req tunnel.CheckRequest
+	if err := tunnel.ReadJSON(path, &req); err != nil {
+		return tunnel.Check{Error: "the request cannot be read"}
+	}
+	cfg := d.config()
+	for _, t := range cfg.Tunnels {
+		if t.ID != req.Tunnel {
+			continue
+		}
+		url := cfg.CheckURL
+		if url == "" {
+			url = tunnel.DefaultCheckURL
+		}
+		c := d.k.Check(ctx, tunnel.Iface(t.N), url)
+		d.log.Info("an exit check", zap.String("tunnel", t.ID), zap.Bool("ok", c.OK), zap.String("error", c.Error))
+		return c
+	}
+	return tunnel.Check{Error: "no such tunnel in the config"}
+}
+
+func join(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
+}

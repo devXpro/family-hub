@@ -927,3 +927,53 @@ echo "read returned"`
 		"Cloudflare Tunnel of hub.example.com is not connected.")
 	assert.Contains(t, out.String(), "  curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash\n")
 }
+
+// The installer has the kernel load WireGuard now and at every boot when the module exists, for the hub's tunnels;
+// a kernel without it, or with it built in, gets no line, and a failed modprobe is only a warning.
+func TestLoadWireGuard(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "modules-load.d", "family-hub-wireguard.conf")
+	stub := `MODULES_LOAD=` + filepath.Join(dir, "modules-load.d") + `
+modprobe() { echo "MODPROBE $*"; }
+`
+	out, errOut, code := sh(t, stub+`modinfo() { printf 'filename: /lib/modules/6.8.0/kernel/drivers/net/wireguard/wireguard.ko.zst\n'; }
+load_wireguard`)
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "MODPROBE wireguard")
+	assert.Contains(t, out, "WireGuard: loaded, and at every boot ("+conf+")")
+	raw, err := os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "# Family Hub: WireGuard for the tunnels (docs/INSTALL.md)\nwireguard\n", string(raw))
+
+	// Again: the line stays as it is.
+	require.NoError(t, os.WriteFile(conf, []byte("wireguard\n"), 0o600))
+	out, _, code = sh(t, stub+`modinfo() { echo "filename: /x/wireguard.ko"; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, out, "MODPROBE wireguard")
+	raw, err = os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "wireguard\n", string(raw))
+
+	// No module: nothing is written or loaded.
+	none := t.TempDir()
+	out, _, code = sh(t, `MODULES_LOAD=`+none+`; modprobe() { echo "MODPROBE $*"; }; modinfo() { return 1; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, out, "MODPROBE")
+	assert.Contains(t, out, "the hub's tunnels will not be available on this server")
+	entries, err := os.ReadDir(none)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+
+	// Built in: nothing to load.
+	out, _, code = sh(t, `MODULES_LOAD=`+none+`; modprobe() { echo "MODPROBE $*"; }
+modinfo() { printf 'name: wireguard\nfilename:       (builtin)\n'; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, out, "MODPROBE")
+	assert.Contains(t, out, "WireGuard: built into the kernel")
+
+	// modprobe fails: a warning, and the boot loads it.
+	out, errOut, code = sh(t, `MODULES_LOAD=`+t.TempDir()+`; modprobe() { return 1; }; modinfo() { echo ok; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, out)
+	assert.Contains(t, errOut, "modprobe wireguard failed; it is loaded at the next boot")
+}

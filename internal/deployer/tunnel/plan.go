@@ -1,0 +1,237 @@
+package tunnel
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// Private4 are the ranges the firewall (deploy/firewall/fh-firewall.sh) drops for module sources: RFC 1918,
+// link-local (the metadata service of most clouds), Azure's host agent and the shared address space. A kill-switch
+// backstop leaves traffic to them to the firewall.
+var Private4 = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("168.63.129.16/32"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+}
+
+// LAN4 are the private ranges a route with lan: true may reach, only out of its tunnel's interface. Link-local, the
+// shared address space and metadata stay dropped always.
+var LAN4 = Private4[:3]
+
+// IsPrivate tells whether all of p lies in one of Private4.
+func IsPrivate(p netip.Prefix) bool {
+	for _, r := range Private4 {
+		if r.Contains(p.Addr()) && p.Bits() >= r.Bits() {
+			return true
+		}
+	}
+	return false
+}
+
+// RuleSpec is one ip rule of the daemon's: from Src (all when invalid) to Dst (all when invalid), look up Table.
+type RuleSpec struct {
+	Priority int
+	Src, Dst netip.Prefix
+	Table    int
+}
+
+func (r RuleSpec) String() string {
+	from, to := "all", "all"
+	if r.Src.IsValid() {
+		from = r.Src.String()
+	}
+	if r.Dst.IsValid() {
+		to = r.Dst.String()
+	}
+	return fmt.Sprintf("%d: from %s to %s lookup %d", r.Priority, from, to, r.Table)
+}
+
+// RouteSpec is one route of a tunnel's table: the default route out of Dev with metric 0, or, with Dev empty, the
+// unreachable default route behind it, which keeps a pinned route from falling through to the main table when the
+// interface is gone.
+type RouteSpec struct {
+	Table  int
+	Dev    string
+	Metric int
+}
+
+// UnreachableMetric is the metric of a table's unreachable default route: behind any real one.
+const UnreachableMetric = 1<<31 - 1
+
+// PlanInput is what a plan needs besides the config, as the daemon found it this round.
+type PlanInput struct {
+	// Via is where each route's rule sends its traffic (ViaTunnel or ViaDirect), by source.
+	Via map[netip.Prefix]string
+	// Links are the tunnels, by id, whose interface is in place.
+	Links map[string]bool
+	// MainPrivate are the main table's private destinations: the host's own networks.
+	MainPrivate []netip.Prefix
+}
+
+// Plan is everything the daemon keeps in place for a config.
+type Plan struct {
+	Rules  []RuleSpec
+	Routes []RouteSpec
+	// Filter, Mangle and Nat are the rules of Chain in each table, without the fingerprint (ChainRules adds it).
+	Filter, Mangle, Nat []string
+}
+
+// The fixed rules of the mangle and nat chains.
+const (
+	// mangleDrop: nothing may start from a tunnel; only replies and what relates to them come in (to the host and to
+	// the containers alike). A peer may send any source address: AllowedIPs is 0.0.0.0/0.
+	mangleDrop = "-A " + Chain + " -i " + IfacePrefix + "+ -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
+	natMasq    = "-A " + Chain + " -o " + IfacePrefix + "+ -j MASQUERADE"
+	// filterMSS clamps the MSS of connections that leave through a tunnel to its MTU, so that a far server never
+	// sends segments the tunnel cannot carry when path MTU discovery is broken on the way.
+	filterMSS = "-A " + Chain + " -o " + IfacePrefix + "+ -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"
+)
+
+// BuildPlan turns a config into the rules, routes and chains that make it, a pure function of its inputs: the same
+// inputs give the same plan, in the same order.
+func BuildPlan(c Config, in PlanInput) Plan {
+	n := map[string]int{}
+	for _, t := range c.Tunnels {
+		n[t.ID] = t.N
+	}
+	var p Plan
+	for _, t := range sortedTunnels(c.Tunnels) {
+		if in.Links[t.ID] {
+			p.Routes = append(p.Routes, RouteSpec{Table: Table(t.N), Dev: Iface(t.N)})
+		}
+		p.Routes = append(p.Routes, RouteSpec{Table: Table(t.N), Metric: UnreachableMetric})
+	}
+	routes := sortedRoutes(c.Routes, n)
+	if len(routes) > 0 {
+		for _, x := range mergePrefixes(append(slices.Clone(c.Exclude), in.MainPrivate...)) {
+			p.Rules = append(p.Rules, RuleSpec{Priority: PrioExclude, Src: c.Pool, Dst: x, Table: MainTable})
+		}
+		from := slices.Clone(c.ExcludeFrom)
+		slices.SortFunc(from, netip.Addr.Compare)
+		for _, a := range slices.Compact(from) {
+			p.Rules = append(p.Rules, RuleSpec{Priority: PrioExclude, Src: netip.PrefixFrom(a, a.BitLen()), Table: MainTable})
+		}
+	}
+	p.Filter = []string{filterMSS}
+	for _, r := range routes {
+		table := MainTable
+		if in.Via[r.Source] == ViaTunnel || r.KillSwitch {
+			table = Table(n[r.Tunnel])
+		}
+		prio := PrioModule
+		if r.Kind == KindWorker {
+			prio = PrioWorker
+		}
+		p.Rules = append(p.Rules, RuleSpec{Priority: prio, Src: r.Source, Table: table})
+		p.Filter = append(p.Filter, filterRules(r, Iface(n[r.Tunnel]))...)
+	}
+	p.Mangle = []string{mangleDrop}
+	p.Nat = []string{natMasq}
+	return p
+}
+
+// filterRules are a route's rules in the filter chain, which FAMILY-HUB jumps to before its drops of private ranges:
+// with lan, RFC 1918 out of its own tunnel's interface is accepted; with the kill switch on, what does not leave by
+// its tunnel and is no private destination (which FAMILY-HUB decides) is dropped, even if its ip rule were gone. Every
+// route's rules end in a decision for its source, so a worker's /32 is never judged by its module's /24 below it.
+func filterRules(r RouteConfig, dev string) []string {
+	s := r.Source.String()
+	var out []string
+	if r.LAN {
+		for _, d := range LAN4 {
+			out = append(out, fmt.Sprintf("-A %s -s %s -o %s -d %s -j ACCEPT", Chain, s, dev, d))
+		}
+	}
+	if !r.KillSwitch {
+		return append(out, fmt.Sprintf("-A %s -s %s -j RETURN", Chain, s))
+	}
+	out = append(out, fmt.Sprintf("-A %s -s %s -o %s -j RETURN", Chain, s, dev))
+	for _, d := range Private4 {
+		out = append(out, fmt.Sprintf("-A %s -s %s -d %s -j RETURN", Chain, s, d))
+	}
+	return append(out, fmt.Sprintf("-A %s -s %s -j DROP", Chain, s))
+}
+
+func sortedTunnels(ts []LinkConfig) []LinkConfig {
+	out := slices.Clone(ts)
+	slices.SortFunc(out, func(a, b LinkConfig) int { return cmp.Compare(a.N, b.N) })
+	return out
+}
+
+// sortedRoutes are the routes with a source and a known tunnel: workers first, then modules, each by source.
+func sortedRoutes(rs []RouteConfig, n map[string]int) []RouteConfig {
+	var out []RouteConfig
+	for _, r := range rs {
+		if _, ok := n[r.Tunnel]; ok && r.Source.IsValid() && r.Source.Addr().Is4() {
+			out = append(out, r)
+		}
+	}
+	rank := func(k string) int {
+		if k == KindWorker {
+			return 0
+		}
+		return 1
+	}
+	slices.SortFunc(out, func(a, b RouteConfig) int {
+		return cmp.Or(cmp.Compare(rank(a.Kind), rank(b.Kind)), comparePrefix(a.Source, b.Source))
+	})
+	return out
+}
+
+func comparePrefix(a, b netip.Prefix) int {
+	return cmp.Or(a.Addr().Compare(b.Addr()), cmp.Compare(a.Bits(), b.Bits()))
+}
+
+// mergePrefixes sorts IPv4 prefixes, masks them and drops every one that a broader one of the list covers.
+func mergePrefixes(ps []netip.Prefix) []netip.Prefix {
+	var in []netip.Prefix
+	for _, p := range ps {
+		if p.IsValid() && p.Addr().Is4() {
+			in = append(in, p.Masked())
+		}
+	}
+	slices.SortFunc(in, func(a, b netip.Prefix) int {
+		return cmp.Or(cmp.Compare(a.Bits(), b.Bits()), a.Addr().Compare(b.Addr()))
+	})
+	var out []netip.Prefix
+	for _, p := range in {
+		covered := false
+		for _, q := range out {
+			covered = covered || (q.Bits() <= p.Bits() && q.Contains(p.Addr()))
+		}
+		if !covered {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, comparePrefix)
+	return out
+}
+
+// Fingerprint is the first 16 hex characters of the rules' sha256.
+func Fingerprint(rules []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(rules, "\n") + "\n"))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// FingerprintRule is the comment rule that starts a chain and names the fingerprint of the rules after it.
+func FingerprintRule(rules []string) string {
+	return fmt.Sprintf("-A %s -m comment --comment \"fh-tunnel:%s\"", Chain, Fingerprint(rules))
+}
+
+// ChainInPlace tells whether got, the chain's rules as `iptables -S` lists them, is rules as written: the same count
+// after the fingerprint rule, which comes first. Some iptables versions print the comment without quotes.
+func ChainInPlace(got, rules []string) bool {
+	if len(got) != len(rules)+1 {
+		return false
+	}
+	want := FingerprintRule(rules)
+	return got[0] == want || got[0] == strings.ReplaceAll(want, `"`, "")
+}

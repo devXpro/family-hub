@@ -73,6 +73,7 @@ func (r *Runtime) startSupervisor() {
 			var wg sync.WaitGroup
 			wg.Go(func() { r.watchHub(ctx) })
 			wg.Go(func() { r.guardFirewall(ctx) })
+			wg.Go(func() { r.tun.loop(ctx) }) // tunnels.go: a no-op without tunnels
 			t := time.NewTicker(r.h.cfg.SuperviseEvery)
 			defer t.Stop()
 			for {
@@ -189,6 +190,7 @@ func (r *Runtime) Close() {
 		cancel()
 		<-done
 	}
+	r.tun.stop()
 }
 
 // supervise is one round: the hub's keys copied for the modules again, the hub on every module network, and the
@@ -221,8 +223,8 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	r.wantMu.Lock()
 	cur, still := r.want[m.ID]
 	r.wantMu.Unlock()
-	if !still || cur.Commit != m.Commit {
-		return
+	if !still || cur.Commit != m.Commit || r.tun.holds(m.ID) {
+		return // a kill-switch route that is not pinned: nothing of it starts (tunnels_gate.go)
 	}
 	cs, err := r.h.owned(ctx, map[string]string{LabelModule: m.ID})
 	if err != nil {

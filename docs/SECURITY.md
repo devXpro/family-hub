@@ -1335,8 +1335,8 @@ Accepted or open:
 
 ## 5. The deployer: builds, source, jobs, runtime, firewall
 
-`cmd/deployer`, `internal/deployer/{api,allow,source,build,check,jobs,runtime,sandbox}`, `deploy/firewall`, the hub's
-`internal/deployclient`.
+`cmd/deployer`, `cmd/fh-tunnel`, `internal/deployer/{api,allow,source,build,check,jobs,runtime,sandbox,tunnel,tunneld}`,
+`deploy/firewall`, the hub's `internal/deployclient`.
 The deployer holds the Docker socket, so it is root on the host; everything here keeps
 what reaches it narrow: who may command it, which code it fetches, how it builds and what a module may do.
 
@@ -1345,6 +1345,7 @@ what reaches it narrow: who may command it, which code it fetches, how it builds
 | The hub's deploy key `data/hub/keys/deploy.key` | the hub, 0600; the deployer reads only `deploy.pub` | every deployer endpoint |
 | The GitHub token `data/deployer/github-token` | the deployer only (root, 0600) | reading the allowlisted private repos |
 | Module secrets | the deploy request or `PUT .../secrets`, then files in `/run/secrets` | whatever the module uses them for; never returned by the API |
+| A tunnel's private and preshared key | `PUT /v1/tunnels`, then `data/deployer/tunnel/keys/<id>.json` (root, 0600), read by the tunnel daemon | being that end of the tunnel; never returned, logged or kept in `runtime.json` |
 | `state.json`, `jobs/*.json` | the deployer, 0600 | the modules' records and job logs; no secret values |
 
 ### Who may command it
@@ -1562,6 +1563,82 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
 - The backend is the one whose filter table holds Docker's `DOCKER-USER`; Docker's opt-in nftables backend has none
   and the helper then fails. Integration tests prove every rule with positive controls (every blocked target is first
   reached with the firewall removed).
+- With the hub's tunnels (below), `--tun` adds one rule to the IPv4 `FAMILY-HUB`, right after the replies: a jump to
+  `FAMILY-HUB-TUN`, the tunnel daemon's chain. The helper makes that chain, empty, when it is missing and never
+  empties it; without `--tun` there is no jump and it deletes the chain, so without tunnels the rules are exactly the
+  ones above.
+
+### Tunnels
+
+`internal/deployer/tunnel`, `internal/deployer/tunneld`, `cmd/fh-tunnel`, `internal/deployer/runtime/tunnels*.go`. The
+hub decides which module's traffic leaves through which WireGuard tunnel (a family's home line, or the hub's own) and
+sends the deployer a flat desired state; the deployer only applies it and reports.
+
+- **The API.** `PUT /v1/tunnels` (a full replace), `GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`, signed and
+  strict like every request. A state is refused whole (400) for a bad tunnel: an id other than `hub` or
+  `f-<16 hex>`, a type other than `wireguard`, a key that is not 32 bytes, an address that is not IPv4 or lies in the
+  module pool or a reserved range, an endpoint that is not `host:port` with a hostname or an IPv4 literal. A route the
+  deployer cannot use (an unknown source kind, an unknown tunnel, a second route for one source) fails alone. The
+  generation only grows: an older one, or another state under the same generation, is 409. The keys are write-only:
+  0600 files, never in `runtime.json` (which keeps the state without them, and a sha256 of the whole state to know a
+  repeat), a response, a log line or an error.
+- **The daemon, and why a daemon.** The status every 15 s and the kill switch's fallback would cost a one-shot
+  container every 15 s, so the deployer runs one small long-running container, `fh-tunnel-<stack id>`, from its own
+  image, and only while the hub has tunnels: the host's network namespace (it must create interfaces and routes
+  there), `cap_drop: ALL` plus `NET_ADMIN` and `NET_RAW` (iptables' legacy backend opens raw sockets), no new
+  privileges, Docker's default seccomp and AppArmor, a read-only root with tmpfs `/run` and `/tmp`, 128 MiB, 128 pids,
+  half a CPU, no restart policy (the deployer restarts it, with the supervisor's backoff) and exactly one mount,
+  `data/deployer/tunnel`. No Docker socket, no stack folder, no listener. It speaks netlink (rtnetlink and WireGuard's
+  generic netlink, through `wgctrl`), runs the iptables of the backend that holds `DOCKER-USER`, reads its config and
+  the keys from the mount, writes its status there, and runs the exit checks the deployer asks for there. It parses no
+  profile and resolves no name. Stopping it changes nothing on the host; only an empty config makes it remove
+  everything of its own.
+- **What it keeps on the host**, for tunnel n: the interface `fhwg-n` (WireGuard; the address as a /32 without a
+  route to its prefix, so nothing enters the main table; AllowedIPs 0.0.0.0/0; a keepalive, 25 s by default; a random
+  listen port); routing table 47000+n with `default dev fhwg-n` and an unreachable default route behind it; ip rules
+  of protocol 70: at priority 9000 the exclusions, from the module pool to the pool, every Docker network, the private
+  resolvers and the main table's private routes (the host's own networks), and from the hub's own addresses on module
+  networks, all to the main table; at 9100 a worker's /32 and at 9200 a module's /24 (main, process containers; not
+  its database), each to its tunnel's table. The netfilter chains `FAMILY-HUB-TUN`: in mangle (from `PREROUTING`)
+  only replies come in from `fhwg-+` (a peer may send any source address, since AllowedIPs is 0.0.0.0/0, so nothing it
+  starts reaches the host or a container); in nat (from `POSTROUTING`) a masquerade out of `fhwg-+`; in filter (from
+  `FAMILY-HUB`, above) the TCP MSS of a connection out of `fhwg-+` clamped to the path MTU, the LAN rules and the kill
+  switch's backstop. Every round it puts back what is missing or changed and logs it as a warning.
+- **The hub's and the deployer's own traffic never enter a tunnel.** The rules match module sources only. The hub
+  and the deployer route through their own networks (they join module networks with `GwPriority` -1), the hub's
+  addresses on module networks are excluded besides, and WireGuard's own packets leave from the host's address. Module
+  ↔ hub traffic is bridged and never routed.
+- **Kill switch on: pinned.** The rule names the tunnel's table; with the interface gone the unreachable route
+  fails the traffic instead of letting it fall through to the main table, and the backstop drops what would leave a
+  pinned source another way (not out of its own interface and not to a private destination, which `FAMILY-HUB`
+  judges), so a flushed rule alone leaks nothing either. Such a module starts only once the daemon that runs reports
+  its route pinned (the start waits up to 30 s and fails otherwise, and so does the start after a reboot or a deployer
+  restart: the persisted state is applied before the modules start); the supervisor restarts none of its crashed
+  containers meanwhile; one that runs is paused after 30 s unpinned (a new route the daemon cannot apply, the daemon
+  gone) and unpaused once pinned, and the firewall's own resume (`fwdown.go`) leaves it paused. A status of another
+  daemon container (an older one, one from before a reboot) never counts.
+- **Kill switch off.** After 180 s without a handshake, or none within 60 s of building the tunnel, the route's rule
+  moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
+  (conntrack), so none keeps the translation of the old way. Keepalives keep trying meanwhile, and the deployer
+  resolves a hostname endpoint again every round while its tunnel is down (a home's dynamic address), and at once when
+  the hub sends another endpoint. The daemon never undoes WireGuard's own roaming otherwise.
+- **LAN.** Off (the default): private destinations through a tunnel are dropped by `FAMILY-HUB`, as for every
+  module. On: 10/8, 172.16/12 and 192.168/16 are accepted only out of that tunnel's own interface, never towards the
+  server's own networks, which the exclusions keep on the main table, where `FAMILY-HUB` drops them; 169.254/16,
+  100.64/10 and 168.63.129.16 stay dropped always.
+- **DNS.** Containers keep the server's resolvers: a query to a public resolver follows its source's route into the
+  tunnel, one to a private resolver (excluded) goes directly. A resolver Docker reaches from the host's own namespace
+  (`host(...)` in the embedded DNS) is never asked through a tunnel.
+- **The exit check.** One GET of `https://1.1.1.1/cdn-cgi/trace` from a socket bound to the tunnel's interface
+  (`SO_BINDTODEVICE`), 10 s, no proxy, no redirect, at most 4 KiB read, only when a person asks and one at a time per
+  tunnel.
+- **Availability.** The deployer looks for `/sys/module/wireguard` (sysfs is the host's in its container); without it
+  no daemon starts and the status says `available: false` with the reason. The daemon checks WireGuard's netlink
+  family as well and changes nothing without it. The installer loads the module at boot (INSTALL.md).
+- **No tunnels, no trace.** Without a tunnel no daemon runs and no file, rule, route or chain exists. When the last
+  tunnel goes, the daemon removes its interfaces, rules, routes and chains and reports the host clean; then the
+  firewall loses its jump and the chain, and the daemon's container and `data/deployer/tunnel` go. `runtime.json`
+  keeps only the generation.
 
 ### Accepted or open
 
@@ -1589,6 +1666,14 @@ Accepted:
 - The static ADD rule is closed: both Dockerfile checks refuse an ADD source containing `$`, a quote or a
   backslash, in shell and JSON form, so a source written through a variable no longer slips past. The real
   protection stays the builder's network isolation; the static rule is the first line.
+- Tunnels: the daemon is root with `NET_ADMIN` and `NET_RAW` in the host's network namespace, so a bug or an exploit
+  in it can rewrite the host's networking (not its files: one mount, no other capability, no listener; its only input
+  is the config the deployer writes). A tunnel's far end (a family's router, the hub's VPN) sees what its routes send,
+  as an ISP would (TLS protects the contents), and may answer anything, but nothing it starts gets in. With the kill
+  switch off a down tunnel fails the traffic for up to 180 s and a round before the fallback, and then sites see the
+  server's address. On a host with iptables' legacy backend the daemon's writes and Docker's share no lock (as the
+  firewall helper's). The numbers on the host are fixed (interfaces `fhwg-1` to `fhwg-64`, tables 47001 to 47064, rule
+  priorities 9000, 9100 and 9200, protocol 70): another VPN that uses them conflicts.
 
 Open:
 - **Refs must be protected on GitHub**: the deployer trusts the history of the listed refs, so
@@ -1608,6 +1693,10 @@ Open:
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).
+- Tunnels: systemd-networkd's `ManageForeignRoutingPolicyRules` (on by default) deletes the daemon's ip rules when
+  networkd starts or reloads; the daemon puts them back within a round, and meanwhile a pinned source stays closed (its
+  backstop) while a kill-switch-off one goes direct. A module's /24 also holds the deployer's own address there during
+  a health wait, which is not excluded (the deployer's default route is `fh-deploy`, so it never sends from it).
 
 ## 6. The stack and install
 

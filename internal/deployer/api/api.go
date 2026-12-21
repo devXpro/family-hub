@@ -65,6 +65,7 @@ type Server struct {
 	auth    *verifier
 	handler http.Handler
 	srv     *http.Server
+	tunnels TunnelService // tunnels.go; nil: the tunnels' endpoints answer 404
 }
 
 // New returns a Server; Start listens.
@@ -82,6 +83,7 @@ var Module = fx.Module("api",
 		return s
 	}),
 	fx.Invoke(func(*Server) {}),
+	withTunnels,
 )
 
 // Handler is the API without the socket, for tests.
@@ -166,6 +168,7 @@ func (s *Server) engine() *gin.Engine {
 		patterns, err := s.svc.Allowlist()
 		s.reply(c, http.StatusOK, deployapi.Allowlist{Patterns: patterns}, err)
 	})
+	s.tunnelRoutes(e)
 	e.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, deployapi.Error{Error: "not_found", Message: "no such endpoint"})
 	})
