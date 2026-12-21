@@ -521,29 +521,70 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   new service with no new consent: `PUT /api/account/bundle` needs a fresh passkey assertion (403 `step_up_required`,
   nothing saved) when the change adds a service to the bundle the person has now, so a stolen session cannot quietly
   add one. A change that only removes needs none: it narrows access. One step-up covers the five minutes it lives,
-  as for every step-up. The check and the save read the bundle once, in one call (`Selection.Update`), so the
-  decision "this adds" is made on what is about to be replaced. Every change of services is audited as `bundle.update`
+  as for every step-up. The check and the save read the bundle once, in one transaction after the modules' status
+  calls (`Selection.Update`), so the decision "this adds" is made on what is about to be replaced: a PUT that started
+  before the person's own removal cannot write the removed service back without a step-up
+  (`TestUpdateDecidesOnTheStateItReplaces`). Every change of services is audited as `bundle.update`
   with the ids added and removed.
+- **One module cannot take another's names.** In one connector, a tool name that two modules claim could route the
+  person's calls (their arguments and identity) to the wrong module. The hub owns the names: two modules with one
+  service word, and two tools with one bundle name, are all left out of the bundle, decided over every module the hub
+  knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
+  module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle); a warning in the log names them). The consent screen and
+  the door are built from the same table (`modules.MakeBundle`), so the consent never shows a tool under a name the
+  door serves from another module, and its groups are per module (two modules with one name show their ids).
 - **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
   401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
 - **Every call is checked again.** The request passes mcpguard for resource `all` (token, live person, switch);
   each tool call then holds an in-flight place in its module beside the module door's own calls, carries a fresh
   identity of the person with `clt` the bundle token's assistant, and is re-checked every minute while it runs (the
-  bundle's token and grant, the person, the person's access to that module), and cut when any of them ends.
+  bundle's token and grant, the person, the person's access to that module), and cut when any of them ends. Like
+  the module door, the bundle never calls a manifest's `http.mcp` in the module's `/hub` tree, in any letter case and
+  after collapsing slashes (`TestBundleRefusesAnMCPPathInTheHubTree`).
+- **Memory: an answer budget.** Unlike a module door, which streams an answer through, the bundle holds a module's
+  whole answer to a tool call and the SDK writes it again, several times its size on the heap until the assistant
+  has read it. So one person's script, a stolen bundle token or a module answering near its cap could OOM-kill the hub
+  (256 MiB) for every family. Bounds:
+  - a tool call's answer is at most 4 MiB (a 2 MB attachment is about 2.7 MB of JSON), read once into one buffer
+    (sized by `Content-Length` when the module sends one) and decoded once, into the result the SDK writes;
+  - the bytes of all bundle answers in flight count against a budget of 16 MiB for the hub and 8 MiB per account
+    (`bundle_budget.go`), from the first byte read until the answer is written; an answer the SDK writes larger
+    (it escapes `<`, `>`, `&` and U+2028/2029 as six bytes) counts at that size. A call whose answer finds no room is
+    the tool error «The Family Hub is busy …» and gives its bytes back at once;
+  - once a result is ready, the rest of the answer has one minute to be written (a write deadline on the
+    connection), so an assistant that does not read cannot hold its share longer;
+  - `GOMEMLIMIT: 200MiB` in `deploy/compose.yml` makes the Go runtime collect harder before the container's limit.
+  - Measured (`bundle_memory_test.go`, `FH_BUNDLE_MEMORY=1`): 8 concurrent answers of 3.9 MiB from two families,
+    the heap's peak +200 MiB before, about +90 to +130 MiB now (4 pass, 4 are busy); 16 of 2 MiB, +183 MiB before,
+    +75 to +93 MiB now. The heap's peak, mostly the SDK's garbage, stays under about eight times the budget.
+- **One message per request.** A JSON-RPC batch (a body that is an array) is refused with 400 and the JSON-RPC error
+  -32600 before the SDK reads it, and no module is called: the SDK takes batches from a client that names no
+  protocol version (2025-03-26) and runs their calls at once, so one request's one place in `all` would have reached
+  every module's places at once. Protocol 2025-06-18 and later have no batches.
 - **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
-  (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
-  person's to another.
+  (module version, commit, account, person, assistant), at most 1024 entries, so a module that tailors them never
+  shows one person's to another. Each entry is bounded: only the tools the manifest declares, a `tools/list` of at
+  most 512 KiB and 10 pages, instructions of at most 32 KiB (a module over them is left out of the bundle), so a
+  module cannot grow the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`). They
+  expire after 10 minutes, even for the same version, and are fetched again in the background while the old ones
+  serve (and keep serving while that fails), so a short list a module answered once does not last
+  (`TestBundleDefinitionsExpire`).
+  A fetch has 5 s: a module that hangs costs a request at most that, once per 30 s, and the other modules' tools are
+  in that answer (`TestBundleHangingModuleCostsOneShortWait`).
 - **Injection across services.** In one connector a message, a file or a web page that one module returns sits next
   to the write tools of every other module. Mitigations: every tool's title and description name its module; the
   merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in
   another service only when the person asks in their own words; write tools keep `readOnlyHint` false, so the
   assistants confirm them per call as at module doors; the person chooses what is in the bundle, and a module may
-  keep its own confirmations (a passkey or the phone) for what matters. The hub cannot tell an injected request from
+  keep its own confirmations (a passkey or the phone) for what matters. A module's own texts cannot forge the
+  structure of the merged instructions: its name and description are put on one line, a line of its instructions
+  that would read as a heading or as one of the hub's lines is escaped, and the rule is repeated after the last
+  module's section (`TestBundleModuleTextsCannotForgeTheInstructions`). The hub cannot tell an injected request from
   the person's own; a person who wants a module kept apart leaves it out of the bundle and connects it alone.
 - **Not relayed**: `listChanged` and `subscriptions/listen` (acknowledged with nothing and closed, so a stream never
   holds a place), MRTR `input_required` (a tool error), requests from a module to the client, prompts and resources
   (-32601). A module's result passes as it is, but `io.modelcontextprotocol/*` keys of its `_meta`; the bundle reads
-  at most 8 MiB of it.
+  at most 4 MiB of it (a tool error beyond).
 - **Logs**: the bundle request's own line (`door=bundle`, module `all`, the bundle tool name when it is in the
   person's bundle, else "unknown") and one "module call" line per call to a module (`door=bundle`, the module, its
   own tool name, the bundle name, status, duration). No arguments or results.
@@ -573,6 +614,17 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   bundle request that finds the module's places full gets a tool error, not a 429 the assistant would retry.
 - A change of a person's ticks or access shows in the bundle's answers at once; the assistant sees the new tool list
   only after its own refresh (the lists carry `ttlMs` 60000, `cacheScope` private).
+- Unticking a service does not cut its tool call that is already running: the minute re-check covers the bundle's
+  token and grant, the person and their access to the module (`May`), not the ticks, so such a call runs on to its
+  end, at most the 3-minute call timeout. A call the re-check cuts is logged `stream_cut` on its sub-call line too.
+- Leaving a person out of a module (module access) keeps their bundle tick and their bundle grant: the module only
+  leaves their bundle while they are out. Letting them back in brings it back into their live bundle connection
+  without a step-up of their own, by design (the owner's change, which needed the owner's step-up). The module's own
+  connector of that person is revoked on exclusion, as always.
+- The bundle door and the module door take an in-flight place in a module for the account (`Admit`, `TryAdmit`
+  under `PerAccount`, the hub's setting), so the two doors share a module's places. Under a gatekeeper setting of
+  `PerPerson` the bundle's `TryAdmit` would count per person while the module door's `Admit` still counts per
+  account; the hub does not use that setting.
 
 ## 4. Accounts and the superadmin
 
@@ -1027,7 +1079,11 @@ so no message of one kind reads as another.
   that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant and
   writes no audit entry for it (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). Tools the assistant
   already knows keep working; new ones show when the person refreshes the tool list. Only the module going away
-  revokes its grants: a removal and a module the deployer forgot (above). Old `module.consent.reset` entries (written
+  revokes its grants: a removal (data kept or wiped) and a module the deployer forgot (above). Both also take it out
+  of every person's bundle choice (`BundleStore.DeleteModule`), so a module deployed again under the same id, which
+  may be other code, is in nobody's bundle until they tick it again (with a step-up); it comes back unticked and
+  "new" (`TestRemovalPullsTheModuleFromEveryBundle`). A stop, a switch-off or a person left out keep the tick: the
+  module comes back with the same code. Old `module.consent.reset` entries (written
   by hubs before this rule) stay readable in the log.
 - **Module icons** (CONTRACT.md "Icon"). The deployer keeps a module's `icon.png` only when `contract.ValidateIcon`
   passes (a PNG decoded in full, square, 64 to 512 px, at most 128 KiB, the header's size checked before the pixels

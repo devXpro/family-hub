@@ -8,9 +8,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
@@ -69,7 +66,6 @@ func testMember(id, name, desc string, tools ...contract.Tool) modules.BundleMem
 }
 
 func TestBuildBundle(t *testing.T) {
-	observed, logs := observer.New(zapcore.DebugLevel)
 	notes := testMember("notes", "Notes", "The family notebook.",
 		contract.Tool{Name: "list", Title: "List", Description: "Lists the notes.", Access: contract.AccessRead},
 		contract.Tool{Name: "note_add", Title: "Add a note", Access: contract.AccessWrite},
@@ -80,26 +76,25 @@ func TestBuildBundle(t *testing.T) {
 	shop.Module.Name = "Shop"
 	other := testMember("other", "Other", "Other things.",
 		contract.Tool{Name: "list", Access: contract.AccessRead}) // other_list
-	dup := testMember("dup", "Dup", "", contract.Tool{Name: "list", Access: contract.AccessRead})
-	dup.Manifest.Namespace = "notes" // notes_list again: an earlier module has it
 
 	ro := true
-	view := buildBundle([]memberDefs{
-		{member: notes, defs: moduleDefs{era: eraCurrent, instructions: "Use note_add after list.", tools: []moduleTool{
+	b := modules.MakeBundle([]modules.BundleMember{notes, shop, other}, nil)
+	view := buildBundle(b, []*moduleDefs{
+		{era: eraCurrent, instructions: "Use note_add after list.", tools: []moduleTool{
 			{Name: "list", Title: "Notes list", InputSchema: json.RawMessage(`{"type":"object","description":"see note_add"}`),
 				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, OpenWorldHint: &ro, Title: "kept"}},
 			{Name: "note_add", Description: "Adds; then call notes_find or note_add again.",
 				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 			{Name: "notes_find"},
+			{Name: "notes_find", Description: "listed twice: the first counts"},
 			{Name: "undeclared"},
-		}}},
-		{member: shop, defs: moduleDefs{era: eraLegacy, tools: []moduleTool{
+		}},
+		{era: eraLegacy, tools: []moduleTool{
 			{Name: "notes_list", OutputSchema: json.RawMessage(`{"type":"object"}`)},
 			{Name: "cart_" + strings.Repeat("x", 55)},
-		}}},
-		{member: other, defs: moduleDefs{era: eraCurrent, instructions: "  ", tools: []moduleTool{{Name: "list"}}}},
-		{member: dup, defs: moduleDefs{era: eraCurrent, tools: []moduleTool{{Name: "list"}}}},
-	}, zap.New(observed))
+		}},
+		{era: eraCurrent, instructions: "  ", tools: []moduleTool{{Name: "list"}}},
+	})
 
 	var names []string
 	for _, bt := range view.tools {
@@ -135,13 +130,15 @@ func TestBuildBundle(t *testing.T) {
 
 	assert.Equal(t, "Family Hub: one connector for several services of this person. Every tool belongs to one "+
 		"service: its title starts with the service's name, its description with that name in brackets.\n\n"+
-		"The services:\n- Notes: The family notebook.\n- Shop\n- Other: Other things.\n- Dup\n\n"+bundleRule+
-		"\n\n## Notes\n\nUse notes_note_add after list.", view.instructions)
+		"The services:\n- Notes: The family notebook.\n- Shop\n- Other: Other things.\n\n"+bundleRule+
+		"\n\n## Notes\n\nUse notes_note_add after list.\n\n"+bundleRuleAfter, view.instructions)
 
-	assert.Equal(t, 1, logs.FilterMessage("a tool is left out of the bundle: its bundle name is too long").Len())
-	dupLog := logs.FilterMessage("a tool is left out of the bundle: an earlier module has its bundle name").All()
-	require.Len(t, dupLog, 1)
-	assert.Equal(t, "dup", dupLog[0].ContextMap()["module"])
-	assert.Equal(t, "notes", dupLog[0].ContextMap()["kept"])
+	assert.Equal(t, []modules.LeftOut{{Module: "shop", Tool: "cart_" + strings.Repeat("x", 55),
+		Name: "shop_cart_" + strings.Repeat("x", 55), Reason: modules.LeftOutNameTooLong}}, b.LeftOut)
 	assert.False(t, view.has("undeclared"))
+
+	view = buildBundle(b, []*moduleDefs{nil, {era: eraCurrent, tools: []moduleTool{{Name: "notes_list"}}}, nil})
+	require.Len(t, view.tools, 1, "a member that could not list is left out of this request")
+	assert.Equal(t, "shop_notes_list", view.tools[0].def.Name)
+	assert.NotContains(t, view.instructions, "Notes", "and of the instructions")
 }

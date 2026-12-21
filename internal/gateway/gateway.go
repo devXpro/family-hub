@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -73,7 +74,7 @@ type Options struct {
 	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
 	Version string
 	// BundleCallTimeout bounds one call of the bundle to a module, from the request to the last byte of the answer;
-	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 15 s.
+	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 5 s.
 	BundleCallTimeout time.Duration
 }
 
@@ -109,10 +110,13 @@ type Gateway struct {
 	recheck  time.Duration
 
 	// the bundle (bundle.go)
-	defs          *defsCache
-	bundleTimeout time.Duration
-	pingInterval  time.Duration
-	version       string
+	defs               *defsCache
+	leftOutLogged      sync.Map // what warnLeftOut logged
+	budget             *answerBudget
+	bundleWriteTimeout time.Duration
+	bundleTimeout      time.Duration
+	pingInterval       time.Duration
+	version            string
 }
 
 var _ core.RouteRegistrar = (*Gateway)(nil)
@@ -145,7 +149,7 @@ func New(d Deps, o Options) *Gateway {
 	if err != nil {
 		panic(fmt.Sprintf("gateway: %v", err))
 	}
-	return &Gateway{
+	g := &Gateway{
 		deps:     d,
 		log:      d.Log,
 		mint:     newMinter(d),
@@ -155,11 +159,15 @@ func New(d Deps, o Options) *Gateway {
 		public:   newPublicLimits(),
 		recheck:  o.AccessRecheck,
 
-		defs:          newDefsCache(time.Now, defsMaxEntries),
-		bundleTimeout: cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
-		pingInterval:  cmp.Or(o.PingInterval, defaultPingInterval),
-		version:       cmp.Or(o.Version, "dev"),
+		defs:               newDefsCache(time.Now, defsMaxEntries),
+		budget:             newAnswerBudget(defaultAnswerBudget, defaultAccountAnswerBudget),
+		bundleWriteTimeout: defaultBundleWriteTimeout,
+		bundleTimeout:      cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
+		pingInterval:       cmp.Or(o.PingInterval, defaultPingInterval),
+		version:            cmp.Or(o.Version, "dev"),
 	}
+	g.defs.warn = g.warnRefresh
+	return g
 }
 
 func (d Deps) withDefaults() Deps {

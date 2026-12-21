@@ -746,3 +746,41 @@ func TestUpdateAsksAfreshAndDropsTheCache(t *testing.T) {
 	assert.Equal(t, ids("notes", "photos"), cardIDs(e.card(e.alice)))
 	assert.Equal(t, asked+2, e.statusCalls(), "and then keeps it")
 }
+
+// TestUpdateDecidesOnTheStateItReplaces: Update asks the modules (seconds), then decides and saves on the choice as
+// it is at the save. A PUT without a step-up that read the ticks before the person's own removal landed, and writes
+// after it, would put the removed service back with no step-up; it is refused as an add instead, and the removal
+// stays.
+func TestUpdateDecidesOnTheStateItReplaces(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("vault", true)
+	e.save(e.alice, "notes", "vault")
+	require.Equal(t, ids("notes", "vault"), e.effective(e.alice))
+
+	g := &gate{StatusCaller: e.caller, entered: make(chan struct{}), release: make(chan struct{})}
+	stolen := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, Caller: g, Now: func() time.Time { return e.now }})
+	done := make(chan error, 1)
+	go func() {
+		_, err := stolen.Update(context.Background(), e.viewer(e.alice), ids("notes", "vault"), false)
+		done <- err
+	}()
+	<-g.entered // the stolen session's PUT has started and is asking the modules
+
+	ch, err := e.sel.Update(t.Context(), e.viewer(e.alice), ids("notes"), false)
+	require.NoError(t, err, "Alice takes the vault out; removing needs no step-up")
+	assert.Equal(t, ids("vault"), ch.Removed)
+
+	close(g.release)
+	err = <-done
+	require.ErrorIs(t, err, bundle.ErrAdds, "against the choice it replaces, the PUT adds the vault")
+	var adds *bundle.AddsError
+	require.ErrorAs(t, err, &adds)
+	assert.Equal(t, ids("vault"), adds.Added)
+	assert.Equal(t, ids("notes"), e.effective(e.alice), "the vault stays out")
+
+	// With the step-up, the same PUT is an add the person confirmed.
+	ch, err = stolen.Update(t.Context(), e.viewer(e.alice), ids("notes", "vault"), true)
+	require.NoError(t, err)
+	assert.Equal(t, ids("vault"), ch.Added)
+}

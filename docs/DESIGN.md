@@ -649,11 +649,14 @@ last saved, both sorted, with `updated_at`. A person who never chose has no docu
 - **Save** (`Selection.Save`, and `Selection.Update`, which the API calls) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
   changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
   before) and the ones removed, and with `mayAdd` false it refuses a list that adds any (`bundle.ErrAdds`, nothing
-  saved): the API asks for a step-up that way. Ticks of services that are not candidates now (stopped for an
-  update, switched off, the person left out) are not on the card; a save keeps them, so they come back with the service.
+  saved): the API asks for a step-up that way. The modules' status calls come first; the choice is then read again,
+  decided on and saved in one transaction, so the refusal is measured against the choice the save replaces. Ticks of
+  services that are not candidates now (stopped for an update, switched off, the person left out) are not on the
+  card; a save keeps them, so they come back with the service.
 
-Deleting the account or the person deletes their choice, in the same transaction; deleting a service with its data pulls
-it from every choice (`BundleStore.DeleteModule`), like its tab pins.
+Deleting the account or the person deletes their choice, in the same transaction; removing a service (its data kept
+or wiped) and a service the deployer forgot pull it from every choice (`BundleStore.DeleteModule`), so a service that
+comes back under the same id comes unticked and new. A wipe also pulls its tab pins.
 
 **The account API of the card.** Any signed-in person of the family, a member as much as the owner, reads and writes
 only their own ticks; the routes take no person or account id. Both are `/api/account` routes, so a session (the

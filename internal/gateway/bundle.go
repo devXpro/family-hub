@@ -47,6 +47,8 @@ const (
 const (
 	defaultBundleCallTimeout = 3 * time.Minute
 	defaultPingInterval      = 25 * time.Second // mcpguard's default
+	// defaultBundleWriteTimeout is how long the rest of a bundle answer may take to be written once it is ready.
+	defaultBundleWriteTimeout = time.Minute
 )
 
 // serveBundle is /mcp/all.
@@ -72,6 +74,11 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			writeError(c, http.StatusForbidden, codeForbidden, "a native app's token is for /api/<module> only")
 			return
 		}
+		if r.Method != http.MethodPost { // the SDK's answer of a stateless server, before the bundle is built
+			c.Writer.Header().Set("Allow", http.MethodPost)
+			http.Error(c.Writer, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		release, ok := g.guard.Admit(c.Writer, info.AccountID, contract.BundleID)
 		if !ok {
 			return
@@ -81,16 +88,26 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 		if !ok {
 			return
 		}
+		if isBatch(body) {
+			e.rpc = "batch"
+			writeInvalidRequest(c.Writer, "the Family Hub connector takes one JSON-RPC message per request")
+			return
+		}
 		ctx, cut := context.WithCancelCause(r.Context())
 		defer cut(nil)
+		lease := g.budget.lease(info.AccountID)
+		defer lease.release() // after the answer is written, or the deadline cut it
 		bc := &bundleCall{e: e, info: info, person: person, watch: accessOf(r, info), ctx: ctx, cut: cut,
-			ping: newPingWriter(c.Writer, g.pingInterval)}
+			ping: newPingWriter(c.Writer, g.pingInterval), lease: lease}
 		srv, view, err := g.bundleServer(ctx, bc)
 		if err != nil {
 			g.internal(c, e, "list the bundle", err)
 			return
 		}
 		e.rpc, e.tool = bundleRPCSummary(body, view)
+		if e.rpc != "tools/call" {
+			bc.ping.deadline(g.bundleWriteTimeout) // the answer is ready now; a tool call's once it has the result
+		}
 		req := r.WithContext(ctx)
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
@@ -110,33 +127,36 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 // bundleServer is the MCP server of bc's caller: the tools and the merged instructions of the modules of their bundle.
 // A module whose definitions cannot be fetched now is left out of this request (logged).
 func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server, bundleView, error) {
-	members, err := modules.BundleMembers(ctx, g.deps.Modules, g.deps.Bundle, bc.person)
+	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, bc.person)
 	if err != nil {
 		return nil, bundleView{}, err
 	}
-	defs := make([]memberDefs, len(members))
-	failed := make([]error, len(members))
+	g.warnLeftOut(b.LeftOut)
+	listed := make([]*moduleDefs, len(b.Members))
+	failed := make([]error, len(b.Members))
 	var wg sync.WaitGroup
-	for i, m := range members {
+	for i, m := range b.Members {
 		wg.Go(func() {
-			defs[i].member = m
-			defs[i].defs, failed[i] = g.memberDefs(ctx, m, bc.person, string(bc.info.Assistant), bc.e.requestID)
+			d, err := g.memberDefs(ctx, m, bc.person, string(bc.info.Assistant), bc.e.requestID)
+			listed[i], failed[i] = &d, err
 		})
 	}
 	wg.Wait()
-	ok := defs[:0]
-	for i, d := range defs {
+	for i, m := range b.Members {
 		if failed[i] != nil {
+			listed[i] = nil
 			if ctx.Err() == nil {
-				g.log.Warn("bundle: a module is left out: its tools cannot be listed",
-					zap.String("request_id", bc.e.requestID), zap.String("module", string(d.member.Module.ID)),
+				msg := "bundle: a module is left out: its tools cannot be listed"
+				if errors.Is(failed[i], errDefsTooLarge) {
+					msg = "bundle: a module is left out: its definitions are larger than the bundle takes"
+				}
+				g.log.Warn(msg,
+					zap.String("request_id", bc.e.requestID), zap.String("module", string(m.Module.ID)),
 					zap.Error(withoutURL(failed[i])))
 			}
-			continue
 		}
-		ok = append(ok, d)
 	}
-	view := buildBundle(ok, g.log)
+	view := buildBundle(b, listed)
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: bundleServerName, Title: bundleTitle, Version: g.version},
 		&mcp.ServerOptions{
@@ -155,6 +175,34 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 	}
 	view.tools = added
 	return srv, view, nil
+}
+
+// warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'
+// manifests (modules.MakeBundle): two modules with one service word, two tools with one bundle name, a name that is
+// too long. Every bundle request finds the same ones; the admin needs to hear of each once.
+func (g *Gateway) warnLeftOut(out []modules.LeftOut) {
+	for _, l := range out {
+		key := fmt.Sprintf("%s|%s|%s|%v", l.Module, l.Tool, l.Reason, l.Others)
+		if _, logged := g.leftOutLogged.LoadOrStore(key, true); logged {
+			continue
+		}
+		fields := []zap.Field{zap.String("module", string(l.Module)), zap.String("reason", l.Reason)}
+		if l.Tool != "" {
+			fields = append(fields, zap.String("tool", l.Tool), zap.String("bundle_name", l.Name))
+		}
+		if len(l.Others) > 0 {
+			others := make([]string, len(l.Others))
+			for i, o := range l.Others {
+				others[i] = string(o)
+			}
+			fields = append(fields, zap.Strings("with", others))
+		}
+		msg := "a tool is left out of the bundle"
+		if l.Tool == "" {
+			msg = "a module is left out of the bundle: another module has its service word"
+		}
+		g.log.Warn(msg, fields...)
+	}
 }
 
 // addBundleTool adds t to srv, reporting false when the SDK refuses its definition (a schema it cannot take), which
@@ -195,6 +243,23 @@ func bundleRPCSummary(body []byte, view bundleView) (method, tool string) {
 		return method, msg.Params.Name
 	}
 	return method, "unknown"
+}
+
+// isBatch reports whether body is a JSON-RPC batch: a JSON array. The bundle refuses batches: every call of one would
+// run at once on the request's one place in "all" (the SDK takes them from a client of 2025-03-26), and protocol
+// 2025-06-18 and later have none.
+func isBatch(body []byte) bool {
+	b := bytes.TrimLeft(body, " \t\r\n")
+	return len(b) > 0 && b[0] == '['
+}
+
+// writeInvalidRequest answers 400 with the JSON-RPC error -32600 (invalid request) and a null id, as the SDK answers
+// a body it cannot take.
+func writeInvalidRequest(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil,
+		"error": &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: message}})
 }
 
 // onlyTools refuses what the bundle does not serve, prompts and resources, with -32601 (the SDK would answer their

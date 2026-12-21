@@ -115,7 +115,8 @@ Packages worth knowing:
   but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
   of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
   `Selection.Update` has its own tests there too (what a save adds and removes, the refusal of an add, the card's probe
-  timeout for a module that hangs), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
+  timeout for a module that hangs; `TestUpdateDecidesOnTheStateItReplaces`: a save decides on the choice it replaces,
+  read again in its transaction), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
   per person, shared with the default, bypassed and dropped by a save, bounded in size: `cache_test.go`).
 - The bundle's account API (`internal/admin/bundle_test.go`), over the harness of the account API with the real
   `Selection`: `GET /api/account/bundle` before a save, after a save (new, needs_setup, a service not set up), empty
@@ -139,9 +140,31 @@ Packages worth knowing:
   `TestBundlePromptsAndResources` (-32601), `TestBundleDefinitionsArePerPerson` (no definitions shared between people
   or families), `TestBundleNewVersionReplacesTheDefinitions`, `TestBundleSpeaksTheLegacyEraToALegacyModule`,
   `TestBundleSelectorFailure`; `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
-  the schema descriptions, the tool mapping, duplicates, names over 64 characters and the merged instructions.
+  the schema descriptions, the tool mapping (a tool listed twice, a member that could not list), names over 64
+  characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
-  consent tools and the catalog's resource `all`. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
+  module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
+  `all`; `bundle_removal_test.go`: a removal (data kept) and a module the
+  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+- The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
+  `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
+  `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
+  deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
+  groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
+  structure-like lines of a module's instructions escaped, the rule repeated), `TestBundleCapsAnAnswer` (4 MiB in JSON
+  with a length, chunked JSON and an event stream; a 2 MB attachment passes), `TestBundleAnswerBudget` (the hub's and
+  an account's share, busy answers give their bytes back, an answer of HTML characters counts at its written size),
+  `TestBundleWriteDeadlineFreesAnUnreadAnswer`, `TestBundleDefinitionsAreBounded` (only declared tools are kept;
+  512 KiB, 10 pages and 32 KiB of instructions, a module over them left out), `TestBundleDefinitionsExpire`
+  (10 minutes, served old while asked again in the background, also while that fails),
+  `TestBundleHangingModuleCostsOneShortWait`, `TestBundleModuleErrorAfterAPing` (a JSON-RPC error after a ping is a
+  tool error in the stream, before one it stays a JSON-RPC error), `TestBundleDefinitionsArePerAssistant`,
+  `TestBundleJSONAnswerMustBeTheResponse`, `TestBundleParamHeaderLooksEncoded` (a value that looks like the base64
+  wrapper is wrapped), `TestBundleRefusesAnMCPPathInTheHubTree`, `TestBundleAnswersNonPOSTBeforeTheBuild`,
+  `TestBundleRecheckCutIsLoggedOnTheSubCall`. The bundle's memory under big answers is a measurement, not a check
+  (`bundle_memory_test.go`: the scenarios of the security review, the heap's peak printed): run it alone and without
+  `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

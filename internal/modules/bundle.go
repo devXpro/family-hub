@@ -3,9 +3,12 @@ package modules
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode"
 
 	gk "github.com/devXpro/mcp-gatekeeper/core"
 
@@ -15,8 +18,9 @@ import (
 
 // The bundle is one more MCP resource, contract.BundleID ("all", at /mcp/all): one connector that carries the tools
 // of every module a person put in it, for an assistant plan that allows a single custom connector. What a person put
-// in it is the BundleSelector's to say; this file re-checks it against the registry, for the gateway's bundle door and
-// for the consent screen alike.
+// in it is the BundleSelector's to say; this file re-checks it against the registry and names the bundle's tools, for
+// the gateway's bundle door and for the consent screen alike: both are built from one Bundle, so the consent never
+// shows a tool under a name the door gives another.
 
 // BundleSelector says which modules are in person p's bundle now (package bundle's Selection). The registry
 // re-checks every one of them (BundleMembers), so a selector may name a module that stopped or that p lost.
@@ -28,17 +32,110 @@ type BundleSelector interface {
 type BundleMember struct {
 	Module   core.Module
 	Manifest contract.Manifest
+
+	label string // the name the bundle shows (MakeBundle): Name, with the id when another member has that name
 }
 
-// Name is the module's name as the bundle shows it: the manifest's, else the record's, else the id.
+// Name is the module's name as the bundle shows it: the manifest's, else the record's, else the id, on one line
+// (OneLine); in a Bundle, followed by the id in brackets when another module of the bundle has the same name.
 func (m BundleMember) Name() string {
-	return cmp.Or(m.Manifest.Name, m.Module.Name, string(m.Module.ID))
+	if m.label != "" {
+		return m.label
+	}
+	return OneLine(cmp.Or(m.Manifest.Name, m.Module.Name, string(m.Module.ID)))
+}
+
+// Description is the manifest's description as the bundle shows it, on one line (OneLine).
+func (m BundleMember) Description() string { return OneLine(m.Manifest.Description) }
+
+// OneLine is s as one line of text: every run of white space, line breaks and other control characters is one space,
+// and none is left at either end. A module's name or description put into the bundle's texts cannot start a line
+// there, so it cannot open a section or write a rule of its own.
+func OneLine(s string) string {
+	// unicode.IsSpace holds for the line and paragraph separators (U+2028, U+2029) and NEL too.
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }),
+		" ")
+}
+
+// Bundle is a person's bundle now: its members, in the bundle's order, and its tools under their bundle names. The
+// door serves, of these tools, the ones each module lists; the consent screen shows them all.
+type Bundle struct {
+	Members []BundleMember
+	Tools   []BundleTool
+	// LeftOut is what the bundle leaves out of the members' manifests, and why, for the log.
+	LeftOut []LeftOut
+}
+
+// BundleTool is one tool of a bundle: Members[Member]'s manifest tool Tool, named Name in the bundle.
+type BundleTool struct {
+	Member int
+	Name   string
+	Tool   contract.Tool
+}
+
+// LeftOut is a module, or one tool of it (Tool set), that a bundle leaves out, and why.
+type LeftOut struct {
+	Module core.ModuleID
+	Tool   string
+	Name   string          // the bundle name the tool would have had
+	Reason string          // LeftOutServiceWord, LeftOutNameTaken or LeftOutNameTooLong
+	Others []core.ModuleID // the other modules of the same service word or bundle name, sorted
+}
+
+// Why a bundle leaves something out.
+const (
+	// LeftOutServiceWord: another module the hub knows has the module's service word.
+	LeftOutServiceWord = "service_word"
+	// LeftOutNameTaken: another tool, of this module or another one the hub knows, has the same bundle name.
+	LeftOutNameTaken = "name_taken"
+	// LeftOutNameTooLong: the bundle name is longer than MCP allows.
+	LeftOutNameTooLong = "name_too_long"
+)
+
+// BundleOf returns p's bundle now: BundleMembers, with its tools named by MakeBundle against every module the
+// registry knows.
+func BundleOf(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, p core.Person) (Bundle, error) {
+	members, err := BundleMembers(ctx, reg, sel, p)
+	if err != nil {
+		return Bundle{}, err
+	}
+	all, err := reg.List(ctx)
+	if err != nil {
+		return Bundle{}, fmt.Errorf("modules: list the modules of the bundle: %w", err)
+	}
+	known := make([]contract.Manifest, 0, len(all))
+	for _, m := range all {
+		if man, ok := namesOf(m); ok {
+			known = append(known, man)
+		}
+	}
+	return MakeBundle(members, known), nil
+}
+
+// namesOf is what MakeBundle reads of module m's manifest, its id, namespace and tool names, without the rest (an
+// icon is up to 128 KiB): every bundle request reads every module's.
+func namesOf(m core.Module) (contract.Manifest, bool) {
+	var man struct {
+		ID        string `json:"id"`
+		Namespace string `json:"namespace"`
+		Tools     []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(m.Manifest, &man) != nil || man.ID == "" {
+		return contract.Manifest{}, false
+	}
+	out := contract.Manifest{ID: man.ID, Namespace: man.Namespace, Tools: make([]contract.Tool, len(man.Tools))}
+	for i, t := range man.Tools {
+		out.Tools[i].Name = t.Name
+	}
+	return out, true
 }
 
 // BundleMembers returns the modules of p's bundle that run and that p may use now (ModuleRegistry.May): sel's
 // modules, re-checked one by one, each once, ordered by when their running version was deployed, the earlier first,
-// then by id. That order is the bundle's: it lists the tools in it, and of two tools with one bundle name the earlier
-// module's wins. A module the registry no longer knows is left out; any other failure is an error.
+// then by id. That order is the bundle's: it lists the modules in the merged instructions. A module the registry no
+// longer knows is left out; any other failure is an error.
 func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, p core.Person) ([]BundleMember,
 	error) {
 	ids, err := sel.Effective(ctx, p)
@@ -76,22 +173,98 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 	return out, nil
 }
 
-// BundleTools are the tools of members as the consent screen of the bundle lists them: each manifest tool under its
-// bundle name (contract.Manifest.BundleName), its title, access and, as its group, the module's name. A name that is
-// longer than MCP allows, or that an earlier member has already, is left out, as the bundle door leaves it out.
-func BundleTools(members []BundleMember) []gk.ToolInfo {
-	var out []gk.ToolInfo
-	taken := map[string]bool{}
+// MakeBundle names the tools of members, which are in the bundle's order, against known, the manifests of every
+// module the hub knows, in any state (the members' own manifests count too). No order, deploy time or tick decides
+// between two modules, so no update can move a name from one module to another:
+//   - a module whose service word (contract.Manifest.ServiceWord) another known module has is left out whole, and so
+//     is that other one wherever it is a member;
+//   - a tool whose bundle name (contract.Manifest.BundleName) another tool has, of this module or of another known
+//     one, is left out, and so is that other tool;
+//   - a tool whose bundle name is longer than MCP allows is left out.
+//
+// Two members with the same name are shown with their id: "Photos (photos)", "Photos (evil)".
+func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
+	mans := map[string]contract.Manifest{}
+	for _, m := range known {
+		mans[m.ID] = m
+	}
 	for _, m := range members {
-		for _, t := range m.Manifest.Tools {
-			name := m.Manifest.BundleName(t.Name)
-			if taken[name] || len(name) > contract.MaxToolNameBytes {
-				continue
-			}
-			taken[name] = true
-			out = append(out, gk.ToolInfo{Name: name, Title: cmp.Or(t.Title, t.Name), Access: t.Access,
-				Group: m.Name()})
+		mans[m.Manifest.ID] = m.Manifest
+	}
+	words := map[string][]core.ModuleID{} // service word -> the modules that have it
+	for id, m := range mans {
+		words[m.ServiceWord()] = append(words[m.ServiceWord()], core.ModuleID(id))
+	}
+	type claim struct {
+		module core.ModuleID
+		tool   string
+	}
+	names := map[string][]claim{} // bundle name -> the tools that would have it
+	for id, m := range mans {
+		if len(words[m.ServiceWord()]) > 1 {
+			continue // left out whole: its names are nobody's
 		}
+		for _, t := range m.Tools {
+			if n := m.BundleName(t.Name); len(n) <= contract.MaxToolNameBytes {
+				names[n] = append(names[n], claim{module: core.ModuleID(id), tool: t.Name})
+			}
+		}
+	}
+	others := func(ids []core.ModuleID, self core.ModuleID) []core.ModuleID {
+		out := []core.ModuleID{}
+		for _, id := range ids {
+			if id != self && !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	b := Bundle{Members: slices.Clone(members)}
+	byName := map[string]int{}
+	for _, m := range members {
+		byName[m.Name()]++
+	}
+	for i, m := range b.Members {
+		name := m.Name()
+		if byName[name] > 1 {
+			b.Members[i].label = name + " (" + string(m.Module.ID) + ")"
+		}
+		man := m.Manifest
+		if ids := words[man.ServiceWord()]; len(ids) > 1 {
+			b.LeftOut = append(b.LeftOut, LeftOut{Module: m.Module.ID, Reason: LeftOutServiceWord,
+				Others: others(ids, m.Module.ID)})
+			continue
+		}
+		for _, t := range man.Tools {
+			n := man.BundleName(t.Name)
+			switch claims := names[n]; {
+			case len(n) > contract.MaxToolNameBytes:
+				b.LeftOut = append(b.LeftOut, LeftOut{Module: m.Module.ID, Tool: t.Name, Name: n,
+					Reason: LeftOutNameTooLong})
+			case len(claims) > 1:
+				ids := make([]core.ModuleID, len(claims))
+				for k, c := range claims {
+					ids[k] = c.module
+				}
+				b.LeftOut = append(b.LeftOut, LeftOut{Module: m.Module.ID, Tool: t.Name, Name: n,
+					Reason: LeftOutNameTaken, Others: others(ids, m.Module.ID)})
+			default:
+				b.Tools = append(b.Tools, BundleTool{Member: i, Name: n, Tool: t})
+			}
+		}
+	}
+	return b
+}
+
+// ConsentTools are the tools of b as the consent screen of the bundle lists them: each under its bundle name, its
+// title, its access and, as its group, its module's name in the bundle, which is unique to the module.
+func (b Bundle) ConsentTools() []gk.ToolInfo {
+	var out []gk.ToolInfo
+	for _, t := range b.Tools {
+		out = append(out, gk.ToolInfo{Name: t.Name, Title: cmp.Or(t.Tool.Title, t.Tool.Name), Access: t.Tool.Access,
+			Group: b.Members[t.Member].Name()})
 	}
 	return out
 }
