@@ -65,6 +65,11 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		// The admin API's change of module access reaches the live relay too, besides the notification service.
 		fx.Decorate(live.WithAccessWatcher),
 		tunnels.Module,
+		// The workers' ops on the request channel; the routes of the workers that go through a tunnel join its desired
+		// state, and new workers take their routes from the tunnels (set here: an fx edge both ways would be a cycle).
+		workers.ModreqOps,
+		fx.Provide(func(w *workers.Service) tunnels.ExtraRoutes { return w }),
+		fx.Invoke(func(w *workers.Service, t *tunnels.Service) { w.SetRouting(t, t) }),
 		fx.Options(extra...),
 	)
 }

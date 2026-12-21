@@ -130,14 +130,21 @@ func (e *env) session(p core.Person, stepUp bool) string {
 	return token
 }
 
-// module deploys module id (its manifest's kill switch ks, nil: none) and syncs the registry.
-func (e *env) module(id string, ks *bool) {
+// module deploys module id (its manifest's kill switch ks, nil: none; workers of the given kinds) and syncs the
+// registry.
+func (e *env) module(id string, ks *bool, workers ...string) {
 	e.t.Helper()
 	man := contract.Manifest{Contract: 1, ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Version: "1.0.0",
 		HTTP:  contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
 		Tools: []contract.Tool{{Name: "read", Title: "Read", Access: "read"}}}
 	if ks != nil {
 		man.Tunnel = &contract.Tunnel{KillSwitch: ks}
+	}
+	for _, w := range workers {
+		if man.Workers == nil {
+			man.Workers, man.Requests = map[string]contract.Worker{}, true
+		}
+		man.Workers[w] = contract.Worker{Command: []string{"/app/worker"}, Max: 2}
 	}
 	e.mdep.SetInfo(deployapi.ModuleInfo{ID: id, Repo: "github.com/example/" + id, Commit: strings.Repeat("a", 40),
 		State: string(core.ModuleRunning), Upstream: "http://fh-mod-" + id + ":8080", Manifest: man,
@@ -510,7 +517,7 @@ func TestFamilyTunnel(t *testing.T) {
 
 	s := decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
 	assert.Equal(t, "family", s.Scope)
-	assert.Empty(t, s.Modules, "phase 1: no module a family can put through its tunnel")
+	assert.Empty(t, s.Modules, "a shared module is no family's to put through its tunnel")
 
 	w := e.do(http.MethodPut, "/api/account/tunnel/profile", map[string]string{"conf": conf("192.168.1.1:51820")}, tok)
 	require.Equal(t, http.StatusBadRequest, w.Code)
@@ -528,6 +535,25 @@ func TestFamilyTunnel(t *testing.T) {
 
 	w = e.do(http.MethodPut, "/api/account/tunnel/modules/portal", map[string]any{"on": true}, tok)
 	assert.Equal(t, http.StatusNotFound, w.Code, "a shared module goes through the hub's tunnel only")
+
+	// A module with workers, on for the family: the family may tick it, and its workers will go through the family's
+	// tunnel (its module's processes never do: the state has no route of the module).
+	e.module("browser", ptr(true), "browser")
+	w = e.do(http.MethodPut, "/api/account/tunnel/modules/browser", map[string]any{"on": true}, tok)
+	assert.Equal(t, http.StatusNotFound, w.Code, "not while the family has it off")
+	_, err := e.mods.SetVisibility(t.Context(), "browser", core.Visibility{All: true}, super.ID, "")
+	require.NoError(t, err)
+	require.NoError(t, e.mods.SetEnabled(t.Context(), acc.ID, "browser", true, owner.ID, ""))
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	require.Len(t, s.Modules, 1)
+	assert.Equal(t, "browser", s.Modules[0].ID)
+	assert.True(t, s.Modules[0].Eligible)
+	w = e.do(http.MethodPut, "/api/account/tunnel/modules/browser", map[string]any{"on": true}, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	r, err := e.svc.RouteForWorker(t.Context(), acc.ID, "browser")
+	require.NoError(t, err)
+	assert.Equal(t, tunnels.WorkerRoute{Tunnel: tunnels.WireID(key), KillSwitch: true}, r, "the manifest's default")
+	assert.Empty(t, e.dep.Last().Routes, "no route of the module itself")
 
 	e.dep.SetCheck(deployclient.TunnelCheck{OK: true, ExitIP: "198.51.100.9", Country: "PL", Colo: "WAW"}, nil)
 	require.Equal(t, http.StatusOK, e.do(http.MethodPost, "/api/account/tunnel/check", nil, tok).Code)

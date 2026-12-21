@@ -27,6 +27,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/tunnels"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -83,14 +84,9 @@ type ReleaseCaller interface {
 	ReleaseWorker(ctx context.Context, m core.ModuleID, a core.AccountID, p core.PersonID, id, reason string) error
 }
 
-// Route is where a new worker's traffic goes (P1): a tunnel's id, "hub" or "f-<16 hex>", or "" for the server's own
-// line (direct), with the route's kill switch and LAN switch as the tunnels resolve them. Its fields are those of the
-// tunnels' WorkerRoute, so their resolver drops in: at integration Route becomes an alias of tunnels.WorkerRoute.
-type Route struct {
-	Tunnel     string
-	KillSwitch bool
-	LAN        bool
-}
+// Route is where a new worker's traffic goes: a tunnel's id, "hub" or "f-<16 hex>", or "" for the server's own line
+// (direct), with the route's kill switch and LAN switch as the tunnels resolve them (tunnels.Service.RouteForWorker).
+type Route = tunnels.WorkerRoute
 
 // Router resolves a new worker's route: through the family's tunnel when the family put the module there, else
 // through the hub tunnel when it holds the module, else direct. The tunnels' Service implements it; DirectRoutes is

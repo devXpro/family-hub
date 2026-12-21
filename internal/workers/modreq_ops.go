@@ -1,13 +1,7 @@
-//go:build modreq
-
 package workers
 
-// INTEGRATION ADAPTER: the workers' ops in internal/modreq's registry (browser/live). It is written against that
-// package's API and builds only with the tag modreq while internal/modreq is not on this branch. At integration:
-//
-//  1. delete the build line above;
-//  2. append workers.ModreqOps to the hub's fx graph (cmd/hub/app/app.go), next to modreq.Module;
-//  3. modreq.RequestID(ctx) is the id of the request being run, as P3 exposes it to handlers ("" if none).
+// The workers' ops in internal/modreq's registry: the hub's fx graph (cmd/hub/app/app.go) appends ModreqOps, and
+// modreq.RequestID(ctx) is the id of the request being run ("" if none).
 
 import (
 	"context"

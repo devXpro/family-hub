@@ -41,12 +41,19 @@ func newRegistry() *fakeRegistry {
 	return &fakeRegistry{mods: map[core.ModuleID]core.Module{}, enabled: map[string]bool{}}
 }
 
-// put adds a running module whose manifest declares the kill switch ks (nil: no tunnel section).
-func (f *fakeRegistry) put(t *testing.T, id core.ModuleID, ks *bool) {
+// put adds a running module whose manifest declares the kill switch ks (nil: no tunnel section), and workers when
+// asked.
+func (f *fakeRegistry) put(t *testing.T, id core.ModuleID, ks *bool, workers ...string) {
 	t.Helper()
 	man := contract.Manifest{Contract: 1, ID: string(id), Name: strings.ToUpper(string(id[:1])) + string(id[1:])}
 	if ks != nil {
 		man.Tunnel = &contract.Tunnel{KillSwitch: ks}
+	}
+	for _, w := range workers {
+		if man.Workers == nil {
+			man.Workers = map[string]contract.Worker{}
+		}
+		man.Workers[w] = contract.Worker{Command: []string{"/app/worker"}, Max: 2}
 	}
 	raw, err := json.Marshal(man)
 	require.NoError(t, err)
@@ -210,9 +217,12 @@ func TestWireID(t *testing.T) {
 	assert.NotContains(t, a, "aaaa", "no account id lands on the host")
 }
 
-func TestEligibleForFamilyInPhase1(t *testing.T) {
+func TestEligibleForFamily(t *testing.T) {
 	assert.False(t, EligibleForFamily(contract.Manifest{ID: "browser", Tunnel: &contract.Tunnel{KillSwitch: ptr(true)}}),
-		"no module declares workers yet")
+		"a module without workers serves every family at once")
+	assert.True(t, EligibleForFamily(contract.Manifest{ID: "browser",
+		Workers: map[string]contract.Worker{"browser": {Command: []string{"/app/worker"}, Max: 2}}}),
+		"its workers serve one family each")
 }
 
 // TestDesired: the flat state the deployer gets, every precedence resolved.
@@ -313,7 +323,7 @@ func TestRouteForWorker(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, r.Direct(), "no tunnel: direct")
 
-	// Phase 1: a family's own tunnel takes no module yet, so its row does not win.
+	// A module without workers is no family's to route, so the family's row does not win.
 	e.setProfile(AccountKey(fam), fam)
 	e.setRow(AccountKey(fam), ModuleRow{ID: "browser", On: true})
 	r, err = e.svc.RouteForWorker(bg, fam, "browser")
@@ -336,6 +346,29 @@ func TestRouteForWorker(t *testing.T) {
 
 	_, err = e.svc.RouteForWorker(bg, fam, "nothing")
 	assert.ErrorIs(t, err, core.ErrNotFound)
+
+	// A module with workers: the family's own tunnel beats the hub's, with the family's switches; a family that
+	// has the module off, or did not tick it, gets the hub's; another family too.
+	e.reg.put(t, "browser", ptr(true), "browser")
+	e.setProfile(HubKey, "")
+	e.setRow(HubKey, ModuleRow{ID: "browser", On: true})
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: WireID(AccountKey(fam)), KillSwitch: true}, r, "the family's tunnel wins")
+	require.NoError(t, e.st.SetSwitches(bg, AccountKey(fam), fam, false, true, Change{At: e.clk.now()}))
+	e.setRow(AccountKey(fam), ModuleRow{ID: "browser", On: true, KillSwitch: ptr(false)})
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: WireID(AccountKey(fam)), LAN: true}, r, "its override and its LAN switch")
+	e.reg.enabled[string(fam)+"|browser"] = false
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true}, r, "the module off for the family: the hub's tunnel")
+	e.reg.enabled[string(fam)+"|browser"] = true
+	e.setRow(AccountKey(fam), ModuleRow{ID: "browser"})
+	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true}, r, "not ticked: the hub's tunnel")
+	other := core.AccountID("acc_othaaaaaaaaaaaaa")
+	e.reg.enabled[string(other)+"|browser"] = true
+	r, _ = e.svc.RouteForWorker(bg, other, "browser")
+	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true}, r, "another family: never this family's tunnel")
 }
 
 // TestSyncGenerations: the state goes to the deployer on start and on every change, never twice for nothing, again

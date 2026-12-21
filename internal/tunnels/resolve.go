@@ -65,9 +65,9 @@ func LAN(row ModuleRow, general bool) Value {
 }
 
 // EligibleForFamily reports whether a family may put a module through its own tunnel: only a module whose traffic
-// serves one family at a time, which is its workers (a shared process serves every family and cannot be split). Phase
-// 1 has no workers, so no module is eligible yet; phase 2 makes it the modules that declare workers.
-func EligibleForFamily(_ contract.Manifest) bool { return false }
+// serves one family at a time, which is its workers (a shared process serves every family and cannot be split), so
+// the modules that declare workers. A family's tunnel routes those workers, never the module's shared processes.
+func EligibleForFamily(man contract.Manifest) bool { return len(man.Workers) > 0 }
 
 // WorkerRoute is where one worker's traffic goes: a tunnel's WireID, or "" for the server's own line, with its
 // switches.

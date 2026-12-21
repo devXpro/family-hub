@@ -1,9 +1,9 @@
 package workers
 
-// The workers' ops of the hub-opened requests channel (briefs/P5-requests-channel.md, internal/modreq of
-// browser/live). Ops gives them in a shape of this package's own; modreq_ops.go, behind the build tag modreq until that
-// package is on this branch, registers them with modreq's registry. The module is always the module the hub polled,
-// never a value from the args, and the request's id makes a re-offered workers.create idempotent (Create).
+// The workers' ops of the hub-opened requests channel (docs/CONTRACT.md, "Module requests"; internal/modreq). Ops
+// gives them in a shape of this package's own; modreq_ops.go registers them with modreq's registry. The module is
+// always the module the hub polled, never a value from the args, and the request's id makes a re-offered
+// workers.create idempotent (Create).
 
 import (
 	"bytes"
