@@ -372,8 +372,10 @@ func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID
 // Update replaces v's ticks with ids. It refuses an id that is not shown to the person with a *NotShownError, and
 // then changes nothing. With mayAdd false it also refuses, with an *AddsError and no change, a list that would put a
 // service into the bundle that is not in it now (Effective); a list that only takes services out passes. Which
-// services are in the bundle now is read once, for both the refusal and the save. What the card showed is kept as
-// Seen, so nothing it showed is new next time.
+// services are in the bundle now is read once, for both the refusal and the save, in one transaction with the save
+// and after the status calls: a change that landed while the modules were asked (the person's own removal) is what
+// the decision is made against, so a PUT that read the ticks before it cannot write a removed service back without a
+// step-up. What the card showed is kept as Seen, so nothing it showed is new next time.
 //
 // Update never reads the status cache (what it stores must rest on fresh answers), and after a save it drops what the
 // cache kept for the person.
@@ -382,10 +384,35 @@ func (s *Selection) Save(ctx context.Context, v core.Viewer, ids []core.ModuleID
 // the card and so not in ids; Update keeps them as they were, so they come back with the module.
 func (s *Selection) Update(ctx context.Context, v core.Viewer, ids []core.ModuleID, mayAdd bool) (Change, error) {
 	p := v.Person
-	st, err := s.read(ctx, p, true, 0, false)
+	st, err := s.read(ctx, p, true, 0, false) // the status calls, outside the transaction
 	if err != nil {
 		return Change{}, err
 	}
+	var ch Change
+	err = s.store.Tx(ctx, func(ctx context.Context) error {
+		choice, saved, err := s.store.Bundles().Get(ctx, p.AccountID, p.ID)
+		if err != nil {
+			return fmt.Errorf("bundle: read the choice of %s: %w", p.ID, err)
+		}
+		st.choice, st.saved = choice, saved
+		if ch, err = st.update(ids, mayAdd, s.now().UTC()); err != nil {
+			return err
+		}
+		if err := s.store.Bundles().Put(ctx, p.AccountID, p.ID, st.choice); err != nil {
+			return fmt.Errorf("bundle: save the choice of %s: %w", p.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Change{}, err
+	}
+	s.cache.forget(p.AccountID, p.ID) // the person changed their ticks: what they read next is asked afresh
+	ch.Card = st.card()
+	return ch, nil
+}
+
+// update works out the change of st to ids, refusing it as Update does, and leaves the new choice in st, made at now.
+func (st *state) update(ids []core.ModuleID, mayAdd bool, now time.Time) (Change, error) {
 	shown := st.shown()
 	want := make([]core.ModuleID, 0, len(ids))
 	for _, id := range ids {
@@ -427,12 +454,6 @@ func (s *Selection) Update(ctx context.Context, v core.Viewer, ids []core.Module
 			seen = append(seen, id) // they ticked it once, so it is not new when it comes back
 		}
 	}
-	choice := core.BundleChoice{Modules: keep, Seen: seen, UpdatedAt: s.now().UTC()}
-	if err := s.store.Bundles().Put(ctx, p.AccountID, p.ID, choice); err != nil {
-		return Change{}, fmt.Errorf("bundle: save the choice of %s: %w", p.ID, err)
-	}
-	s.cache.forget(p.AccountID, p.ID) // the person changed their ticks: what they read next is asked afresh
-	st.choice, st.saved = choice, true
-	ch.Card = st.card()
+	st.choice, st.saved = core.BundleChoice{Modules: keep, Seen: seen, UpdatedAt: now}, true
 	return ch, nil
 }

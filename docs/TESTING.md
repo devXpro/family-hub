@@ -115,7 +115,8 @@ Packages worth knowing:
   but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
   of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
   `Selection.Update` has its own tests there too (what a save adds and removes, the refusal of an add, the card's probe
-  timeout for a module that hangs), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
+  timeout for a module that hangs; `TestUpdateDecidesOnTheStateItReplaces`: a save decides on the choice it replaces,
+  read again in its transaction), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
   per person, shared with the default, bypassed and dropped by a save, bounded in size: `cache_test.go`).
 - The bundle's account API (`internal/admin/bundle_test.go`), over the harness of the account API with the real
   `Selection`: `GET /api/account/bundle` before a save, after a save (new, needs_setup, a service not set up), empty

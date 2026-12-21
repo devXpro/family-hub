@@ -521,8 +521,10 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   new service with no new consent: `PUT /api/account/bundle` needs a fresh passkey assertion (403 `step_up_required`,
   nothing saved) when the change adds a service to the bundle the person has now, so a stolen session cannot quietly
   add one. A change that only removes needs none: it narrows access. One step-up covers the five minutes it lives,
-  as for every step-up. The check and the save read the bundle once, in one call (`Selection.Update`), so the
-  decision "this adds" is made on what is about to be replaced. Every change of services is audited as `bundle.update`
+  as for every step-up. The check and the save read the bundle once, in one transaction after the modules' status
+  calls (`Selection.Update`), so the decision "this adds" is made on what is about to be replaced: a PUT that started
+  before the person's own removal cannot write the removed service back without a step-up
+  (`TestUpdateDecidesOnTheStateItReplaces`). Every change of services is audited as `bundle.update`
   with the ids added and removed.
 - **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
   401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
