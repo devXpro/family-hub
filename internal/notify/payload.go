@@ -25,6 +25,7 @@ type Plain struct {
 	Body       string `json:"body,omitempty"`
 	Speech     string `json:"speech,omitempty"`
 	URL        string `json:"url,omitempty"`
+	Live       string `json:"live,omitempty"` // alerts: a live session of module (docs/CONTRACT.md, "Live sessions")
 	Urgent     bool   `json:"urgent,omitempty"`
 	Code       string `json:"code,omitempty"` // confirmations: the code the sheet shows
 	T0         int64  `json:"t0,omitempty"`   // calls: when the hub sent the push, Unix milliseconds

@@ -262,6 +262,9 @@ func checkItem(it contract.OutboxItem, kinds []string) error {
 			return fmt.Errorf("expires_at is not RFC 3339")
 		}
 	}
+	if err := checkLive(it); err != nil {
+		return err
+	}
 	switch it.Kind {
 	case contract.NotifyAlert:
 		if it.Speech != "" || it.RingFor != 0 {
@@ -279,6 +282,22 @@ func checkItem(it contract.OutboxItem, kinds []string) error {
 		if it.RingFor != 0 && (it.RingFor < contract.ItemRingMin || it.RingFor > contract.ItemRingMax) {
 			return fmt.Errorf("ring_for must be 0 or %d..%d", contract.ItemRingMin, contract.ItemRingMax)
 		}
+	}
+	return nil
+}
+
+// checkLive reports the rule of OutboxItem.Live that it breaks: live is an alert's, never with a url, and names a
+// session id of the contract's form.
+func checkLive(it contract.OutboxItem) error {
+	switch {
+	case it.Live == nil:
+		return nil
+	case it.Kind != contract.NotifyAlert:
+		return fmt.Errorf("live is for alerts only")
+	case it.URL != "":
+		return fmt.Errorf("an alert has a url or live, not both")
+	case !contract.LiveSessionPattern.MatchString(it.Live.Session):
+		return fmt.Errorf("live.session does not match %s", contract.LiveSessionPattern)
 	}
 	return nil
 }

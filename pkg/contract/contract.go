@@ -156,6 +156,10 @@ type Manifest struct {
 	// Notify lists what the module may send to people's devices, NotifyAlert and/or NotifyCall (notify.go): the module
 	// serves the outbox, and the people get a switch per kind. Empty: the module sends nothing.
 	Notify []string `yaml:"notify,omitempty" json:"notify,omitempty"`
+	// Requests lets the module ask the hub for operations, such as a live session (live.go), over the request channel
+	// (requests.go): the hub keeps a long poll open to GET /hub/v1/requests and posts each result back. Without it the
+	// hub never polls the module.
+	Requests bool `yaml:"requests,omitempty" json:"requests,omitempty"`
 	// Tab gives the module a tab of its own in the hub's apps (tab.go): the module serves GET /hub/v1/tab.
 	Tab *Tab `yaml:"tab,omitempty" json:"tab,omitempty"`
 	// Forms are the module's own forms (form.go), form id -> form: an action of its tab names one (TabAction.Form) and
@@ -255,8 +259,8 @@ type Limits struct {
 type IdentityClaims struct {
 	Issuer    string `json:"iss"`
 	Audience  string `json:"aud"`           // the module id
-	Subject   string `json:"sub,omitempty"` // the person id; never empty but in an X-Hub-Public or an outbox token
-	Account   string `json:"acc,omitempty"` // the account id; never empty but in an X-Hub-Public or an outbox token
+	Subject   string `json:"sub,omitempty"` // the person id; empty only in an X-Hub-Public, an outbox or a requests token
+	Account   string `json:"acc,omitempty"` // the account id; empty only in an X-Hub-Public, an outbox or a requests token
 	Name      string `json:"name"`          // the person's display name
 	Role      string `json:"role"`          // "owner" or "member"
 	Client    string `json:"clt"`           // ClientChatGPT, ClientClaude, ClientApp or ClientHub

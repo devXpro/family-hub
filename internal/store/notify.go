@@ -308,6 +308,7 @@ type notifyItemDoc struct {
 	Body           string           `bson:"body,omitempty"`
 	Speech         string           `bson:"speech,omitempty"`
 	URL            string           `bson:"url,omitempty"`
+	Live           string           `bson:"live,omitempty"`
 	Urgent         bool             `bson:"urgent,omitempty"`
 	RingFor        int              `bson:"ring_for,omitempty"`
 	CreatedAt      time.Time        `bson:"created_at"`
@@ -399,8 +400,9 @@ func (d *notifyConfirm) toConfirm() *notify.Confirm {
 func itemDoc(it notify.Item) notifyItemDoc {
 	d := notifyItemDoc{ID: it.ID, Module: string(it.Module), ItemID: it.ItemID, Account: string(it.Account),
 		Person: string(it.Person), Kind: it.Kind, Test: it.Test, Device: it.Device, Title: it.Title,
-		Subtitle: it.Subtitle, Body: it.Body, Speech: it.Speech, URL: it.URL, Urgent: it.Urgent, RingFor: it.RingFor,
-		CreatedAt: it.CreatedAt, ExpiresAt: it.ExpiresAt, TakenAt: it.TakenAt, State: it.State, NextAt: it.NextAt,
+		Subtitle: it.Subtitle, Body: it.Body, Speech: it.Speech, URL: it.URL, Live: it.Live, Urgent: it.Urgent,
+		RingFor: it.RingFor, CreatedAt: it.CreatedAt, ExpiresAt: it.ExpiresAt, TakenAt: it.TakenAt, State: it.State,
+		NextAt:   it.NextAt,
 		Attempts: it.Attempts, ResultPending: it.ResultPending, ResultNextAt: it.ResultNextAt,
 		ResultAttempts: it.ResultAttempts, CapsUntil: optTime(it.CapsUntil), ForgetAt: it.ForgetAt,
 		Version: it.Version, Confirm: confirmDoc(it.Confirm)}
@@ -424,8 +426,9 @@ func itemDoc(it notify.Item) notifyItemDoc {
 func (d notifyItemDoc) toItem() notify.Item {
 	it := notify.Item{ID: d.ID, Module: core.ModuleID(d.Module), ItemID: d.ItemID, Account: core.AccountID(d.Account),
 		Person: core.PersonID(d.Person), Kind: d.Kind, Test: d.Test, Device: d.Device, Title: d.Title,
-		Subtitle: d.Subtitle, Body: d.Body, Speech: d.Speech, URL: d.URL, Urgent: d.Urgent, RingFor: d.RingFor,
-		CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt), TakenAt: utc(d.TakenAt), State: d.State,
+		Subtitle: d.Subtitle, Body: d.Body, Speech: d.Speech, URL: d.URL, Live: d.Live, Urgent: d.Urgent,
+		RingFor: d.RingFor, CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt), TakenAt: utc(d.TakenAt),
+		State:  d.State,
 		NextAt: utc(d.NextAt), Attempts: d.Attempts, ResultPending: d.ResultPending,
 		ResultNextAt: utc(d.ResultNextAt), ResultAttempts: d.ResultAttempts, CapsUntil: optTime(d.CapsUntil),
 		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm()}

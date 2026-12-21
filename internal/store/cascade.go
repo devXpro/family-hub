@@ -22,12 +22,12 @@ var _ gkstore.Cascade = cascade{}
 
 func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
 
-// DeletePerson deletes the person's person setups, tab pins and their devices and switches of the notification service,
-// and pulls the person from every module's access list (account_modules.access_people). A removed person's erase from
+// DeletePerson deletes the person's person setups, tab pins, live sessions and their devices and switches of the
+// notification service, and pulls the person from every module's access list (account_modules.access_people). A removed person's erase from
 // the modules (person_erases) must outlive them: People().Delete queues it in the same transaction; their
 // notifications still open end at its first round (notify.Service.ErasePerson).
 func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
-	for _, name := range []string{colPersonSetups, colTabPins, colNotifyDevices, colNotifySwitches} {
+	for _, name := range []string{colPersonSetups, colTabPins, colNotifyDevices, colNotifySwitches, colLiveSessions} {
 		if err := c.col(name).deleteMany(ctx, kv("person_id", string(p))); err != nil {
 			return err
 		}
@@ -36,12 +36,12 @@ func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
 		bson.D{{Key: "$pull", Value: kv("access_people", string(p))}})
 }
 
-// DeleteAccount removes the account's module switches, person erases, module alerts, person setups and everything of
-// it in the notification service (the modules erased the whole account before), and pulls the account from the
-// visibility lists of the modules.
+// DeleteAccount removes the account's module switches, person erases, module alerts, person setups, live sessions and
+// everything of it in the notification service (the modules erased the whole account before), and pulls the account
+// from the visibility lists of the modules.
 func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
 	for _, name := range []string{colAccountModules, colPersonErases, colModuleAlerts, colPersonSetups,
-		colTabPins, colNotifyDevices, colNotifySwitches, colNotifyItems} {
+		colTabPins, colNotifyDevices, colNotifySwitches, colNotifyItems, colLiveSessions} {
 		if err := c.col(name).deleteMany(ctx, kv("account_id", string(a))); err != nil {
 			return err
 		}

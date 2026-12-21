@@ -17,6 +17,8 @@ import (
 	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/identity"
+	"github.com/devXpro/family-hub/internal/live"
+	"github.com/devXpro/family-hub/internal/modreq"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/internal/people"
@@ -55,6 +57,10 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		wellknown.Module,
 		httpx.Module,
 		fx.Invoke(addCommands),
+		modreq.Module,
+		live.Module,
+		// The admin API's change of module access reaches the live relay too, besides the notification service.
+		fx.Decorate(live.WithAccessWatcher),
 		fx.Options(extra...),
 	)
 }

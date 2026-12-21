@@ -69,6 +69,24 @@ func TestAlertIsDelivered(t *testing.T) {
 	assert.False(t, e.st.item(t, ids[0]).ResultPending)
 }
 
+// TestLiveAlert: an alert's live session reaches the device in the sealed payload, and only there.
+func TestLiveAlert(t *testing.T) {
+	e := newEnv(t)
+	e.device("dAlice-iPhone-000001", alice, false)
+	oi := e.item("r1", contract.NotifyAlert, alice)
+	oi.Live = &contract.LiveRef{Session: "l-0123456789abcdef"}
+	ids := e.take(oi)
+	assert.Equal(t, "l-0123456789abcdef", e.st.item(t, ids[0]).Live)
+	assert.Equal(t, contract.ResultDelivered, result(t, e.deliver(ids[0])))
+	pushes := e.relay.pushes()
+	require.Len(t, pushes, 1)
+	assert.NotContains(t, string(pushes[0].Payload), "l-0123456789abcdef", "sealed, never in clear")
+	p, _ := e.open(pushes[0])
+	assert.Equal(t, "l-0123456789abcdef", p.Live)
+	assert.Equal(t, "notes", p.Module, "the session is the module's")
+	assert.Empty(t, p.URL)
+}
+
 // TestAlertGoesToThePhoneAndTheWatch: an alert reaches every device with an alert token, each on its own bundle, sealed
 // for it alone, and the same collapse id lets the system show one notification at the best destination.
 func TestAlertGoesToThePhoneAndTheWatch(t *testing.T) {
@@ -416,6 +434,11 @@ func TestTake(t *testing.T) {
 		"bad created_at":    func(oi *contract.OutboxItem) { oi.CreatedAt = "yesterday" },
 		"bad expires_at":    func(oi *contract.OutboxItem) { oi.ExpiresAt = "tomorrow" },
 		"bad utf-8":         func(oi *contract.OutboxItem) { oi.Body = "\xff" },
+		"live and a url": func(oi *contract.OutboxItem) {
+			oi.URL, oi.Live = "https://example.com", &contract.LiveRef{Session: "l-0123456789abcdef"}
+		},
+		"live of no session": func(oi *contract.OutboxItem) { oi.Live = &contract.LiveRef{Session: "l-xyz"} },
+		"live empty":         func(oi *contract.OutboxItem) { oi.Live = &contract.LiveRef{} },
 	}
 	var items []contract.OutboxItem
 	for name, change := range bad {
@@ -427,11 +450,13 @@ func TestTake(t *testing.T) {
 	callBad.RingFor = 10
 	urgentCall := e.item("bad-call-urgent", contract.NotifyCall, alice)
 	urgentCall.Urgent = true
+	liveCall := e.item("bad-call-live", contract.NotifyCall, alice)
+	liveCall.Live = &contract.LiveRef{Session: "l-0123456789abcdef"}
 	kind := e.item("bad-kind", "sms", alice)
 	noAcc := e.item("no-acc", contract.NotifyAlert, alice)
 	noAcc.Account = "family"
 	noID := e.item("", contract.NotifyAlert, alice)
-	items = append(items, callBad, urgentCall, kind, noAcc, noID)
+	items = append(items, callBad, urgentCall, liveCall, kind, noAcc, noID)
 
 	ids, err := e.svc.Take(ctx, "notes", items)
 	require.NoError(t, err)
@@ -443,15 +468,16 @@ func TestTake(t *testing.T) {
 	}
 	assert.Equal(t, "refused/invalid", result(t, e.st.byItemID(t, "notes", "bad-call-ring")))
 	assert.Equal(t, "refused/invalid", result(t, e.st.byItemID(t, "notes", "bad-call-urgent")))
+	assert.Equal(t, "refused/invalid", result(t, e.st.byItemID(t, "notes", "bad-call-live")), "live is an alert's")
 	assert.Equal(t, "refused/kind", result(t, e.st.byItemID(t, "notes", "bad-kind")))
-	assert.Len(t, e.st.items, len(bad)+3, "the unreportable ones are dropped")
+	assert.Len(t, e.st.items, len(bad)+4, "the unreportable ones are dropped")
 
 	// Taken before: acknowledged again, stored once.
 	good := e.item("good", contract.NotifyAlert, alice)
 	ids, err = e.svc.Take(ctx, "notes", []contract.OutboxItem{good, good})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"good", "good"}, ids)
-	assert.Len(t, e.st.items, len(bad)+4)
+	assert.Len(t, e.st.items, len(bad)+5)
 
 	// A store failure returns the ids taken so far.
 	e.st.failNext = errBoom

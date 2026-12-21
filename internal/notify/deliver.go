@@ -480,6 +480,7 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 		p.Module, p.ModuleName = string(it.Module), moduleName
 		p.Title, p.Subtitle, p.Body, p.Speech, p.URL, p.Urgent = it.Title, it.Subtitle, it.Body, it.Speech, it.URL,
 			it.Urgent
+		p.Live = it.Live
 	}
 	if it.Call != nil {
 		p.T0, p.Exp = it.Call.T0.UnixMilli(), it.Call.Exp.UnixMilli()

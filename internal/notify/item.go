@@ -44,7 +44,7 @@ func refusal(it contract.OutboxItem, kinds []string) string {
 		return ""
 	}
 	call := it.Kind == contract.NotifyCall
-	ok := text(it.Title, 1, contract.ItemMaxTitle) && text(it.Subtitle, 0, contract.ItemMaxSubtitle) &&
+	ok := liveRef(it) && text(it.Title, 1, contract.ItemMaxTitle) && text(it.Subtitle, 0, contract.ItemMaxSubtitle) &&
 		text(it.Body, 0, contract.ItemMaxBody) && text(it.Speech, 0, contract.ItemMaxSpeech) &&
 		(it.Speech == "" || call) && (it.URL == "" || !call && httpsURL(it.URL)) && (!it.Urgent || !call) &&
 		(it.RingFor == 0 || call && it.RingFor >= contract.ItemRingMin && it.RingFor <= contract.ItemRingMax)
@@ -60,6 +60,16 @@ func refusal(it contract.OutboxItem, kinds []string) string {
 		return contract.RefusedInvalid
 	}
 	return ""
+}
+
+// liveRef reports whether the live field of it, if any, keeps the contract (OutboxItem.Live): an alert's, without a
+// url, naming a session id of the contract's form. Whether the session exists, and is the person's, is the viewer's
+// check when it opens.
+func liveRef(it contract.OutboxItem) bool {
+	if it.Live == nil {
+		return true
+	}
+	return it.Kind == contract.NotifyAlert && it.URL == "" && contract.LiveSessionPattern.MatchString(it.Live.Session)
 }
 
 // text reports whether s is UTF-8 of min to max characters.

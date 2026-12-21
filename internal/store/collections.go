@@ -48,6 +48,13 @@ func collections() map[string][]mongo.IndexModel {
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},
+		// The live sessions (live.go), made on a database that lacks them: the open ones of a module and of a
+		// person, and the expiry.
+		colLiveSessions: {
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "person_id", Value: 1}, {Key: "expires_at", Value: 1}}},
+			asc("account_id"), asc("person_id"),
+			{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+		},
 	}
 }
 
