@@ -735,3 +735,50 @@ func TestBundleModuleErrorAfterAPing(t *testing.T) {
 	assert.Contains(t, body, `"code":-32602`)
 	assert.Contains(t, body, "year must be a number")
 }
+
+// TestBundleDefinitionsArePerAssistant: a module may tailor its tools to the assistant (clt) as well as to the person,
+// so each of a person's assistants gets definitions fetched with its own clt, never another one's.
+func TestBundleDefinitionsArePerAssistant(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	bobClaude := core.AccessInfo{GrantID: "grt_all_bob_claude", PersonID: "per_bob", AccountID: "acc_a",
+		ResourceID: contract.BundleID, ClientID: "cli_claude", Assistant: core.AssistantClaude, Scope: contract.ScopeMCP}
+	b.tokens.set(func(f *fakeTokens) { f.tokens["tok-all-bob-claude"] = bobClaude })
+	b.grants.add("tok-all-bob-claude", bobClaude.GrantID)
+	for _, token := range []string{"tok-all-bob", "tok-all-bob-claude", "tok-all-bob", "tok-all-bob-claude"} {
+		b.bundleNames(t, token)
+	}
+	var clients []string
+	for _, r := range b.photos.requests() {
+		if strings.Contains(string(r.body), `"tools/list"`) && !strings.Contains(string(r.body), "page2") {
+			clients = append(clients, r.claims.Client)
+		}
+	}
+	assert.Equal(t, []string{"chatgpt", "claude"}, clients, "one fetch per assistant, each with its own clt")
+	_, entries := b.gw.defs.keptTools("photos", "per_bob")
+	assert.Equal(t, 2, entries)
+}
+
+// TestBundleJSONAnswerMustBeTheResponse: a JSON answer is taken only when it is the response to the bundle's request
+// (its id, no method), as in an event stream; a notification or a response to another id is no answer.
+func TestBundleJSONAnswerMustBeTheResponse(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"another request's"}]}}`,
+		`{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"sampling/createMessage","result":{"content":[]}}`,
+	} {
+		b.photosMu.Lock()
+		b.onPhotos = func(w http.ResponseWriter, method, tool string, _ map[string]any) bool {
+			if method != "tools/call" || tool != "album_list" {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+			return true
+		}
+		b.photosMu.Unlock()
+		text, isError := b.callAlbumsText(t, "tok-all-alice")
+		assert.True(t, isError, body)
+		assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text, body)
+	}
+}

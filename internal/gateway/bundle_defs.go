@@ -42,18 +42,20 @@ const (
 	defsMaxInstructions = 32 << 10
 )
 
-// defsKey is one cached definition: a module version as one person of one account saw it.
+// defsKey is one cached definition: a module version as one person of one account saw it through one assistant (the
+// clt of the requests), as a module may tailor its tools to the assistant too.
 type defsKey struct {
 	module  core.ModuleID
 	version string
 	commit  string
 	account core.AccountID
 	person  core.PersonID
+	client  string
 }
 
 // holder is who a key belongs to, whatever the version: a new version replaces the holder's entry.
 func (k defsKey) holder() defsKey {
-	return defsKey{module: k.module, account: k.account, person: k.person}
+	return defsKey{module: k.module, account: k.account, person: k.person, client: k.client}
 }
 
 type defsEntry struct {
@@ -209,7 +211,7 @@ func (c *defsCache) len() int {
 func (g *Gateway) memberDefs(ctx context.Context, m modules.BundleMember, p core.Person, client,
 	requestID string) (moduleDefs, error) {
 	k := defsKey{module: m.Module.ID, version: m.Module.Version, commit: m.Module.Commit, account: p.AccountID,
-		person: p.ID}
+		person: p.ID, client: client}
 	return g.defs.get(ctx, k, func(ctx context.Context) (moduleDefs, error) {
 		return g.fetchDefs(ctx, moduleRequest{member: m, person: p, client: client, requestID: requestID})
 	})

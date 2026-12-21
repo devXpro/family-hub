@@ -560,7 +560,7 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   protocol version (2025-03-26) and runs their calls at once, so one request's one place in `all` would have reached
   every module's places at once. Protocol 2025-06-18 and later have no batches.
 - **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
-  (module version, commit, account, person), at most 1024 entries, so a module that tailors them never shows one
+  (module version, commit, account, person, assistant), at most 1024 entries, so a module that tailors them never shows one
   person's to another. Each entry is bounded: only the tools the manifest declares, a `tools/list` of at most 512 KiB
   and 10 pages, instructions of at most 32 KiB (a module over them is left out of the bundle), so a module cannot grow
   the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`). They expire after 10
