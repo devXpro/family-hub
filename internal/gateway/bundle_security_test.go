@@ -801,3 +801,23 @@ func TestBundleParamHeaderLooksEncoded(t *testing.T) {
 		assert.Equal(t, want, got["Mcp-Param-Q"], value)
 	}
 }
+
+// TestBundleRefusesAnMCPPathInTheHubTree: the module door never calls a module's /hub tree (the hub's own routes of
+// the module, whose scopes the module alone would guard), in any letter case and after collapsing slashes; neither
+// does the bundle, whatever the manifest's http.mcp says.
+func TestBundleRefusesAnMCPPathInTheHubTree(t *testing.T) {
+	for _, path := range []string{"/HUB/v1/status", "//hub/x", "/Hub"} {
+		t.Run(path, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			man := photosManifest()
+			man.HTTP.MCP = path
+			b.registry.put(core.Module{ID: "photos", Name: "Photos", State: core.ModuleRunning,
+				Upstream: b.photos.srv.URL, Version: "2.0.0", Commit: "c2",
+				DeployedAt: time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)}, man)
+			names := b.bundleNames(t, "tok-all-alice")
+			assert.NotContains(t, names, "photos_album_list")
+			assert.Contains(t, names, "notes_list")
+			assert.Empty(t, b.photos.requests(), "nothing reaches the module")
+		})
+	}
+}

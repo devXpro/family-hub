@@ -75,6 +75,9 @@ var errModuleRefusedIdentity = errors.New("the module refused the hub's identity
 // errAnswerTooLarge is an answer past its limit (moduleRequest.limit).
 var errAnswerTooLarge = errors.New("the module's answer is larger than the bundle passes on")
 
+// errMCPPathInHubTree is a manifest whose MCP path is in the hub's own tree (/hub), which the module door refuses too.
+var errMCPPathInHubTree = errors.New("the module's MCP path is in the hub's tree")
+
 // moduleRPC sends r to its module and reads the answer to it: JSON, or an event stream in which it skips everything
 // but the message with the request's id. An error is a failure to get an answer at all: the module is unreachable,
 // timed out, refused the identity, or answered something that is no answer, more than r's limit, or more than the
@@ -83,6 +86,9 @@ func (g *Gateway) moduleRPC(ctx context.Context, r moduleRequest) (moduleAnswer,
 	body, err := moduleRequestBody(r)
 	if err != nil {
 		return moduleAnswer{}, err
+	}
+	if inHubTree(r.member.Manifest.HTTP.MCP) {
+		return moduleAnswer{}, errMCPPathInHubTree
 	}
 	u, err := upstreamURL(r.member.Module, r.member.Manifest.HTTP.MCP, "")
 	if err != nil {

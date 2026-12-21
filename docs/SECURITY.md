@@ -538,7 +538,9 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
 - **Every call is checked again.** The request passes mcpguard for resource `all` (token, live person, switch);
   each tool call then holds an in-flight place in its module beside the module door's own calls, carries a fresh
   identity of the person with `clt` the bundle token's assistant, and is re-checked every minute while it runs (the
-  bundle's token and grant, the person, the person's access to that module), and cut when any of them ends.
+  bundle's token and grant, the person, the person's access to that module), and cut when any of them ends. Like
+  the module door, the bundle never calls a manifest's `http.mcp` in the module's `/hub` tree, in any letter case and
+  after collapsing slashes (`TestBundleRefusesAnMCPPathInTheHubTree`).
 - **Memory: an answer budget.** Unlike a module door, which streams an answer through, the bundle holds a module's
   whole answer to a tool call and the SDK writes it again, several times its size on the heap until the assistant
   has read it. So one person's script, a stolen bundle token or a module answering near its cap could OOM-kill the hub
