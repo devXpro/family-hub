@@ -820,7 +820,10 @@ func TestEndToEndBundle(t *testing.T) {
 		return !slices.Contains(fresh(bobClaude), "photos_album_list")
 	})
 	assert.Equal(t, wantHello, fresh(bobClaude))
-	assert.Equal(t, []string{"hello"}, bob.bundle().shown())
+	// The ticks go at the removal itself; the card stops showing the module once the wipe ended (its switch rows go).
+	poll(t, "the removed module is still on Bob's card", func() bool {
+		return slices.Equal([]string{"hello"}, bob.bundle().shown())
+	})
 
 	alice.stepUp()
 	alice.b.json(http.MethodDelete, "/api/account/members/"+string(bob.id), nil, http.StatusNoContent, nil)
