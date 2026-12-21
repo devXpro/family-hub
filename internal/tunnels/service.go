@@ -16,7 +16,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
+	"net/http"
 	"net/netip"
+	"regexp"
+	"strconv"
 	"sync"
 	"time"
 	_ "time/tzdata" // the alert days are Europe/Warsaw's, also in an image without a zone database
@@ -64,7 +68,7 @@ type Options struct {
 	// ResendAfter: a state the deployer lost is sent again this long after the last send at the earliest; 0 means 2
 	// minutes.
 	ResendAfter time.Duration
-	// Reserved are ranges no profile's address may be in: the module networks.
+	// Reserved are ranges no profile's address may be in: the module networks and the edge network (fh-edge).
 	Reserved []netip.Prefix
 }
 
@@ -111,6 +115,8 @@ type Service struct {
 	pendingHash string    // a state that did not go through yet, and the generation it was given
 	pendingGen  int64     //
 	syncErr     string    // the last failure, so it is logged once
+	refused     map[string]refusal
+	broken      map[string]brokenMark // the tunnels the last compile left out, by key (logged when it changes)
 
 	// pub is what the answers show of the sync, so that a read never waits for a send in flight.
 	pubMu sync.Mutex
@@ -144,7 +150,8 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{Deps: d, opts: o.withDefaults(), log: d.Log, zone: zone,
-		now:    func() time.Time { return clock().UTC().Truncate(time.Millisecond) },
+		now:     func() time.Time { return clock().UTC().Truncate(time.Millisecond) },
+		refused: map[string]refusal{}, broken: map[string]brokenMark{},
 		checks: newLimiter(checksPerMinute, time.Minute), kick: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 }
 
@@ -211,9 +218,7 @@ func (s *Service) Round(ctx context.Context) {
 	if err == nil {
 		gen = st.Generation
 	}
-	s.syncMu.Lock()
-	_ = s.syncLocked(ctx, gen)
-	s.syncMu.Unlock()
+	_ = s.sync(ctx, gen)
 	if err != nil {
 		return
 	}
@@ -228,20 +233,71 @@ func (s *Service) Sync(ctx context.Context) error {
 	if s.Deployer == nil {
 		return ErrUnavailable
 	}
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-	return s.syncLocked(ctx, s.deployerGeneration())
+	return s.sync(ctx, s.deployerGeneration())
 }
 
-// syncLocked is Sync with syncMu held; deployerGen is the generation the deployer reported, -1 when unknown.
-func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
-	st, err := s.desired(ctx)
-	if err != nil {
-		return s.noteSync(err)
+// sync is Sync under syncMu; deployerGen is the generation the deployer reported, -1 when unknown. A state the
+// deployer refuses because of one tunnel (it names it) goes again at once without that tunnel, which stays out for
+// refusedFor or until it changes.
+func (s *Service) sync(ctx context.Context, deployerGen int64) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	for range MaxTunnels + 1 {
+		st, err := s.syncOnce(ctx, deployerGen)
+		id := refusedTunnel(err, st)
+		if id == "" {
+			return s.noteSync(err)
+		}
+		for _, t := range st.Tunnels {
+			if t.ID == id {
+				s.refused[id] = refusal{hash: specHash(t), at: s.now()}
+			}
+		}
+		s.log.Warn("tunnels: the deployer refused one tunnel; it is left out and the rest goes again",
+			zap.String("tunnel", id))
 	}
+	return s.noteSync(errors.New("tunnels: the deployer keeps refusing the state"))
+}
+
+// Messages of the deployer that name the one tunnel it refuses (internal/deployer/tunnel's State.Validate).
+var (
+	refusedID    = regexp.MustCompile(`the tunnel (hub|f-[0-9a-f]{16})\b`)
+	refusedIndex = regexp.MustCompile(`tunnels\[([0-9]{1,3})\]`)
+)
+
+// refusedTunnel is the tunnel of st a 400 of the deployer names, or "".
+func refusedTunnel(err error, st deployclient.TunnelState) string {
+	var de *deployclient.Error
+	if !errors.As(err, &de) || de.Status != http.StatusBadRequest {
+		return ""
+	}
+	id := ""
+	if m := refusedID.FindStringSubmatch(de.Message); m != nil {
+		id = m[1]
+	} else if m := refusedIndex.FindStringSubmatch(de.Message); m != nil {
+		if i, err := strconv.Atoi(m[1]); err == nil && i < len(st.Tunnels) {
+			id = st.Tunnels[i].ID
+		}
+	}
+	for _, t := range st.Tunnels {
+		if t.ID == id {
+			return id
+		}
+	}
+	return ""
+}
+
+// syncOnce compiles the state and sends it when it changed or the deployer is behind; syncMu is held. It returns the
+// state it sent or meant to send.
+func (s *Service) syncOnce(ctx context.Context, deployerGen int64) (deployclient.TunnelState, error) {
+	st, broken, err := s.desired(ctx)
+	if err != nil {
+		return st, err
+	}
+	s.noteBroken(broken)
 	hash, err := hashOf(st)
 	if err != nil {
-		return s.noteSync(err)
+		return st, err
 	}
 	known := deployerGen >= 0
 	var gen int64
@@ -250,7 +306,7 @@ func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
 		// The deployer is ahead of this hub (its counter went back, e.g. a restored database): go above it.
 		gen, err = s.Store.NextGeneration(ctx, deployerGen)
 	case hash == s.lastHash && (!known || deployerGen >= s.lastGen || s.now().Sub(s.lastPutAt) < s.opts.ResendAfter):
-		return s.noteSync(nil)
+		return st, nil
 	case hash == s.lastHash:
 		gen = s.lastGen // the deployer took it but is behind: the same state again
 	case hash == s.pendingHash:
@@ -259,7 +315,7 @@ func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
 		gen, err = s.Store.NextGeneration(ctx, max(s.lastGen, s.pendingGen))
 	}
 	if err != nil {
-		return s.noteSync(err)
+		return st, err
 	}
 	st.Generation = gen
 	s.pendingHash, s.pendingGen = hash, gen
@@ -268,41 +324,66 @@ func (s *Service) syncLocked(ctx context.Context, deployerGen int64) error {
 			// The deployer keeps a later generation, or another state under this one: the next try takes a new one.
 			s.pendingHash, s.pendingGen, s.lastHash = "", 0, ""
 		}
-		return s.noteSync(err)
+		return st, err
 	}
 	s.lastHash, s.lastGen, s.lastPutAt = hash, gen, s.now()
 	s.pendingHash, s.pendingGen = "", 0
 	s.log.Info("tunnels: the desired state went to the deployer", zap.Int64("generation", gen),
 		zap.Int("tunnels", len(st.Tunnels)), zap.Int("routes", len(st.Routes)))
 	s.wake()
-	return s.noteSync(nil)
+	return st, nil
+}
+
+// noteBroken keeps what the compile left out, for the answers, and logs a tunnel once when it goes out and when it is
+// back; syncMu is held.
+func (s *Service) noteBroken(broken map[string]brokenMark) {
+	for key, m := range broken {
+		if s.broken[key].why != m.why {
+			s.log.Warn("tunnels: a tunnel is left out of the desired state; the others go on", zap.String("tunnel", key),
+				zap.String("why", m.why))
+		}
+	}
+	for key := range s.broken {
+		if _, still := broken[key]; !still {
+			s.log.Info("tunnels: a tunnel left out is back in the desired state, or gone", zap.String("tunnel", key))
+		}
+	}
+	s.broken = broken
 }
 
 // syncView is the state of the sync as the answers show it.
 type syncView struct {
-	sent    bool  // the deployer took a state of this run
-	gen     int64 // the generation it took last
-	pending bool  // a state waits to go (a change, or a send that failed)
+	sent    bool                  // the deployer took a state of this run
+	gen     int64                 // the generation it took last
+	pending bool                  // a state waits to go (a change, or a send that failed)
+	broken  map[string]brokenMark // the tunnels the last compile left out, by key
 }
 
-// noteSync publishes the state of the sync, logs a failure once and its end once, and returns err.
+// noteSync publishes the state of the sync, logs a failure once and its end once, and returns err; syncMu is held.
 func (s *Service) noteSync(err error) error {
-	s.pubMu.Lock()
-	s.pub = syncView{sent: s.lastHash != "", gen: s.lastGen, pending: s.pendingHash != "" || err != nil}
-	s.pubMu.Unlock()
+	s.publish(syncView{sent: s.lastHash != "", gen: s.lastGen, pending: s.pendingHash != "" || err != nil,
+		broken: maps.Clone(s.broken)})
 	switch {
 	case err != nil && err.Error() != s.syncErr:
 		s.syncErr = err.Error()
-		lvl := s.log.Warn
-		if errors.Is(err, ErrUnreadable) {
-			lvl = s.log.Error
-		}
-		lvl("tunnels: the desired state cannot go to the deployer; tried again every round", zap.Error(err))
+		s.log.Warn("tunnels: the desired state cannot go to the deployer; tried again every round", zap.Error(err))
 	case err == nil && s.syncErr != "":
 		s.syncErr = ""
 		s.log.Info("tunnels: the desired state reaches the deployer again")
 	}
 	return err
+}
+
+func (s *Service) publish(v syncView) {
+	s.pubMu.Lock()
+	defer s.pubMu.Unlock()
+	s.pub = v
+}
+
+func (s *Service) published() syncView {
+	s.pubMu.Lock()
+	defer s.pubMu.Unlock()
+	return s.pub
 }
 
 // setStatus keeps the status the deployer answered, or notes that it did not (the last good one stays).
@@ -348,10 +429,7 @@ func (s *Service) deployerGeneration() int64 {
 // applied reports whether the deployer has applied the latest state the hub made: its tunnel daemon's generation when
 // the deployer says it (applied_generation), else the one it keeps.
 func (s *Service) applied() bool {
-	v := s.snapshot()
-	s.pubMu.Lock()
-	p := s.pub
-	s.pubMu.Unlock()
+	v, p := s.snapshot(), s.published()
 	gen := v.status.Generation
 	if v.status.AppliedGeneration != nil {
 		gen = *v.status.AppliedGeneration

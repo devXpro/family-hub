@@ -227,6 +227,9 @@ func pushEvent(ev tunnels.Event) bson.E {
 
 func (t tunnelStore) SetProfile(ctx context.Context, key string, a core.AccountID, p tunnels.Profile, f tunnels.Facts,
 	ch tunnels.Change) error {
+	if err := p.Check(); err != nil {
+		return fmt.Errorf("store: a tunnel profile is not kept: %w", err) // no part of the profile in the text
+	}
 	sealed, err := t.sealProfile(key, p)
 	if err != nil {
 		return err

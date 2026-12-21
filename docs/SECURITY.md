@@ -1149,22 +1149,38 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   `PUT …/settings` that turns the general LAN switch on, and a `PUT …/modules/{id}` after which that module's route
   reaches the home network where it did not before (its override on, or the module turned on under the general switch
   on), are 403 `step_up_required` without a fresh passkey, checked after the module's 404; closing it, and every other
-  switch, needs none. No route takes an account id: a family's tunnel is reached
-  only from its own owner's session, and **the superadmin has no read or write of any family's tunnel** (their own
-  family's, like anyone's, through their own `/api/account/tunnel`). The hub tunnel may route every deployed module; a
+  switch, needs none. No route takes an account id but one: a family's tunnel is reached only from its own owner's
+  session, and **the superadmin has no read of any family's tunnel** (their own family's, like anyone's, through their
+  own `/api/account/tunnel`). Their one write is a removal: the superadmin's `GET` lists the families' tunnels the hub
+  leaves out of the desired state (`broken`: the account id and why, nothing of the tunnel, below), and
+  `DELETE /api/admin/tunnel/families/{account}` (step-up) removes one of them unread; a tunnel that goes, none and an
+  id that is no account's are the same 404. A deployer's refusal counts for the very profile it was about: one
+  uploaded since is not removable until a compile judges it. The hub tunnel may route every deployed module; a
   family tunnel only a module the family has on that serves one family at a time (`tunnels.EligibleForFamily`, none in
   phase 1), so a shared module goes through the hub tunnel only. A module a tunnel may not route answers 404, as one
   that does not exist. The audit says `tunnel.profile` (with the first 8 characters of the peer's public key),
   `tunnel.remove`, `tunnel.settings` and `tunnel.module` (the names and values of the switches): system entries for the
-  hub tunnel, the family's own entries for theirs; never a key or an address.
+  hub tunnel, the family's own entries for theirs; never a key or an address. The superadmin's removal of a family's
+  tunnel is two entries, with ids and the reason only: `tunnel.remove` in the family's own (`by: superadmin`, `why`)
+  and a system entry whose target is the account id.
 - **The profile** is read by the hub's own strict parser, never wg-quick: one `[Interface]` (`PrivateKey`, `Address`,
   optional `MTU`, `DNS` and `ListenPort` ignored with a warning) and one `[Peer]` (`PublicKey`, optional
   `PresharedKey`, `Endpoint`, `AllowedIPs` that must hold `0.0.0.0/0`, optional `PersistentKeepalive`). Every other key
   is refused with a problem code and its line: `PostUp`, `PreUp`, `PostDown` and `PreDown` (commands), `Table` and
-  `FwMark` (the host's routing), `SaveConfig` and the rest. IPv6 entries are dropped with a warning; the address is
-  kept as a /32 and may not be loopback, link-local, multicast or in the module pool; a family's `Endpoint` given as an
-  address must be a public one (not 10/8, 100.64/10, 172.16/12, 192.168/16, loopback or link-local), so a family
-  cannot make the server send to the networks around it. A profile is at most 8 KiB; an uploaded file and a scanned QR
+  `FwMark` (the host's routing), `SaveConfig` and the rest. IPv6 entries are dropped with a warning (once per key,
+  however many lines repeat it). One refusal refuses the profile: the answer lists at most 20 refusals, but every one
+  counts, listed or not. The profile is then checked as a whole (`Profile.Check`: the keys 32 non-zero bytes in
+  canonical base64, one IPv4 /32, an endpoint host and a port from 1 to 65535, the MTU 1280–1500, the keepalive up to
+  65535); the store keeps no profile that fails it, and one that fails it when it is opened is left out (below), so
+  nothing malformed reaches the facts, Mongo or the deployer. **The address** of every tunnel, the hub's own too, is a
+  private one (10/8, 172.16/12, 192.168/16 or 100.64/10), outside the module pool and the edge network
+  (`TRUSTED_PROXIES`), and no other tunnel's (`conf_address_taken`): the host takes an interface's address for its
+  own, before every routing rule, so a public one would take every packet to it (a resolver, Cloudflare's edge, a push
+  service) from the whole server, and two tunnels with one address would mix their replies. The host's own networks
+  are the deployer's to check (§5): it puts a tunnel whose address the host uses in error, alone. A family's
+  `Endpoint` given as an address must be a public one (not 10/8, 100.64/10, 172.16/12, 192.168/16, loopback or
+  link-local), so a family cannot make the server send to the networks around it; a name is resolved on the host, and
+  its answer is the deployer's to check the same way (§5). A profile is at most 8 KiB; an uploaded file and a scanned QR
   code are the same text.
 - **Sealing.** A taken profile is kept in `tunnels` sealed with `settings.key` (AES-256-GCM, bound to the tunnel's id,
   so a sealed profile copied into another tunnel does not open). The private and preshared keys are **write-only**:
@@ -1173,10 +1189,22 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   `PUT /v1/tunnels` to the deployer over its socket. The deployer knows a tunnel as `hub` or `f-<16 hex>`, a hash of
   the family's key, never by an account id. Deleting a family deletes its tunnel (the cascade); a module whose data is
   wiped leaves every tunnel.
-- **A profile that does not open** (the settings key was lost and made again) reads as `profile_error: unreadable` with
-  its facts. While one does, the hub sends the deployer no new state, and the host keeps running the one it has, keys
-  included: a module whose kill switch is on never falls to the server's line because the hub forgot a key. It ends
-  once that profile is uploaded again or removed.
+- **A tunnel that cannot go is left out, alone.** The desired state is compiled tunnel by tunnel: one whose profile
+  does not open (the settings key was lost and made again: `profile_error: unreadable`, with its facts), fails the
+  check (`invalid`), was refused by the deployer (`refused`: a 400 that names it; the rest goes again at once without
+  it, and it is offered again after 30 minutes or once it changes) or is past 64 (`too_many`) is left out, and every
+  other tunnel goes on. Its routes stay in the state, so the deployer holds a kill-switch route (the module does not
+  run: it never falls to the server's line because the hub forgot a key) and lets one without a kill switch go direct,
+  as for a tunnel that is down. It ends once its profile is uploaded again or removed (a family's also by the
+  superadmin, above). A refusal that names no tunnel holds the state back, retried every round.
+- **What the deployer says** (its `reason`, a tunnel's or a route's `error`, a check's `error`) reaches the superadmin
+  cut to 200 bytes; a family gets fixed texts instead, since the deployer's words may name the server's internals
+  (a resolver, an interface, a network of the host). The deployer accepts a state with a tunnel it may not build
+  (an address the host or Docker uses, a family's peer with no public address) and puts that tunnel alone in
+  `error`; the hub sorts its words into a fixed `error_code` (`address_refused`, `endpoint_refused`,
+  `endpoint_unresolved`, else `tunnel_error`) and a family gets only the code's text. So a family learns, by trying
+  (one upload with step-up at a time), that an address is the server's or another tunnel's (`conf_address_taken`),
+  never which network or which family has it.
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
   module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access
   the override, else the general switch (off by default: the home network is dropped).
@@ -1186,20 +1214,23 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   flapping line is one alert. Once a "restored" went out, the next incident alerts at once. A tunnel sends at most 6
   alerts a calendar day of Europe/Warsaw, "restored" included; the 6th says that interruptions are frequent and the
   rest of the day is muted, and an incident past them sends nothing, its end neither. A family tunnel's go to the
-  family's active owners as a push of the hub's own (docs/PUSH.md, "Hub alerts"); the hub tunnel's to the superadmin's
-  Telegram chat (the admin alerts' settings), with the module ids and the times only. The incident, its wait and the
-  day's count are kept in the tunnel's record, so a restart of the hub sends nothing twice and forgets nothing. Nothing
-  about a family's tunnel ever reaches the superadmin.
+  family's active owners as a push of the hub's own (docs/PUSH.md, "Hub alerts"), checked again at every delivery
+  round: a person who is no longer an active owner of the family then gets nothing. The hub tunnel's go to the
+  superadmin's Telegram chat (the admin alerts' settings), with the module ids and the times only. The incident, its
+  wait and the day's count are kept in the tunnel's record, so a restart of the hub sends nothing twice and forgets
+  nothing; an alert is decided and recorded under the tunnels' write lock but sent without it, so a slow Telegram or
+  push holds back no other write. Nothing about a family's tunnel ever reaches the superadmin, but the `broken` list
+  above.
 
 Accepted or open:
 - A family tunnel's traffic leaves through the family's own home line: what the routed work does is seen as coming
   from that home (the family chose it), and the family's router sees its destinations.
 - LAN access on lets the routed traffic reach every private address behind the tunnel (the family's home network), not
   only chosen ones; the step-up above is the guard against a session alone opening it.
-- A family's DDNS host name is a public fact kept in clear; a host name that resolves to a private address is the
-  deployer's to refuse.
-- After the settings key is lost every profile must be uploaded again, and until all are, no new tunnel state reaches
-  the host; the superadmin cannot remove a family's profile for it.
+- A family's DDNS host name is a public fact kept in clear. The hub checks only an `Endpoint` given as an address; a
+  name's answers are checked by the deployer when it resolves it (§5), not by the hub.
+- After the settings key is lost every profile must be uploaded again; until one is, its tunnel is left out (its
+  kill-switch modules held). The superadmin may remove a family's for it (above), never read it.
 - A module removed with its data kept keeps its rows, so a deploy brings it up in its tunnel again; until the hub has
   its manifest again (the next sync, about a minute) its route takes the tunnel's own kill switch.
 

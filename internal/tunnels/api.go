@@ -84,7 +84,8 @@ func (sc scope) hub() bool { return sc.key == HubKey }
 
 func hubScope(*gin.Context) scope { return scope{key: HubKey} }
 
-// familyScope is the viewer's own family: no route takes an account id from the client.
+// familyScope is the viewer's own family: no route takes an account id from the client but the superadmin's removal
+// of a broken one (removeBroken).
 func familyScope(c *gin.Context) scope {
 	v := viewer(c)
 	return scope{key: AccountKey(v.Account.ID), account: v.Account.ID}
@@ -93,8 +94,8 @@ func familyScope(c *gin.Context) scope {
 // RegisterRoutes implements core.RouteRegistrar: the same routes for the superadmin's hub tunnel (/api/admin/tunnel)
 // and for a family owner's own (/api/account/tunnel). Every route runs RequireViewer, which runs the CSRF checks on
 // writes, then the role check, then step-up for an upload and a removal (and, inside the handler, for a write that opens
-// the home network: stepUp), so a member is told "forbidden" rather than asked for a passkey. The superadmin has no
-// route to a family's tunnel.
+// the home network: stepUp), so a member is told "forbidden" rather than asked for a passkey. The superadmin's one
+// route to a family's tunnel removes one that cannot go to the deployer, without reading it (removeBroken).
 func (s *Service) RegisterRoutes(r *gin.Engine) {
 	step := httpx.Middleware(s.Sessions.RequireStepUp)
 	for _, g := range []struct {
@@ -113,6 +114,10 @@ func (s *Service) RegisterRoutes(r *gin.Engine) {
 		grp.PUT("/settings", s.handle(g.scope, s.putSettings))
 		grp.PUT("/modules/:id", s.handle(g.scope, s.putModule))
 		grp.POST("/check", s.handle(g.scope, s.check))
+		if g.path == "/api/admin/tunnel" {
+			// The superadmin's one action on a family's tunnel: removing one that cannot go, never reading it.
+			grp.DELETE("/families/:account", step, s.handle(g.scope, s.removeBroken))
+		}
 	}
 }
 
@@ -204,7 +209,10 @@ type stateJSON struct {
 	Scope     string `json:"scope"` // "hub" or "family"
 	Available bool   `json:"available"`
 	Reason    string `json:"reason"`
-	// Profile is null without one; ProfileError is "unreadable" for a profile this hub cannot open (upload it again).
+	// Profile is null without one. ProfileError says why the tunnel cannot go to the deployer and is left out of the
+	// desired state (its kill-switch modules then stay held): "unreadable" (this hub cannot open the profile),
+	// "invalid" (the stored profile breaks a rule), "refused" (the deployer refused it), "too_many" (past the cap).
+	// Uploading the profile again or removing it clears it.
 	Profile      *profileJSON      `json:"profile"`
 	ProfileError string            `json:"profile_error,omitempty"`
 	KillSwitch   bool              `json:"kill_switch"`
@@ -217,6 +225,8 @@ type stateJSON struct {
 	Events       []eventJSON       `json:"events"` // the newest first
 	UpdatedAt    *string           `json:"updated_at"`
 	UpdatedBy    core.PersonID     `json:"updated_by,omitempty"`
+	// Broken lists, for the superadmin only, the families' tunnels that cannot go to the deployer.
+	Broken []brokenJSON `json:"broken,omitzero"` // [] for the superadmin, left out for a family
 }
 
 type profileJSON struct {
@@ -266,6 +276,7 @@ type tunnelStatusJSON struct {
 	RxBytes         int64   `json:"rx_bytes"`
 	TxBytes         int64   `json:"tx_bytes"`
 	Error           string  `json:"error"`
+	ErrorCode       string  `json:"error_code"` // TunnelError*, "" without an error
 }
 
 type incidentJSON struct {
@@ -290,12 +301,79 @@ func cut(s string) string {
 	return s
 }
 
+// Fixed texts a family sees instead of the deployer's own words, which may name the server's internals (its resolvers,
+// interfaces, addresses). The superadmin sees the deployer's words, cut short.
+const (
+	familyUnavailable = "this server cannot run tunnels"
+	familyTunnelError = "the server could not set up this tunnel"
+	familyRouteError  = "the server could not set up this route"
+	familyCheckError  = "the check through the tunnel failed"
+)
+
+// Codes of a tunnel's error on the server (status.error_code), in both scopes. The deployer checks what only it sees
+// (the host's networks, Docker's, its resolvers, what a family's peer resolves to) and puts that one tunnel in error
+// with words of its own; a family gets the code and its fixed text, never those words.
+const (
+	TunnelErrorAddress    = "address_refused"     // the server may not take the tunnel's address
+	TunnelErrorEndpoint   = "endpoint_refused"    // a family's peer is no public address
+	TunnelErrorUnresolved = "endpoint_unresolved" // the peer's host name does not resolve
+	TunnelErrorOther      = "tunnel_error"
+)
+
+// familyTunnelErrors are a family's texts of the codes.
+var familyTunnelErrors = map[string]string{
+	TunnelErrorAddress: "the server cannot use this tunnel's address: give the tunnel another private address on " +
+		"the router and upload the profile again",
+	TunnelErrorEndpoint: "the router's address is not a public one: Endpoint must be an address or a name on " +
+		"the internet",
+	TunnelErrorUnresolved: "the router's host name does not resolve: check Endpoint, or the router's dynamic DNS",
+	TunnelErrorOther:      familyTunnelError,
+}
+
+// The words of the deployer's refusals of one tunnel (internal/deployer/tunnel's AddressProblem and EndpointProblem,
+// and its resolver): "the address 10.0.0.1 is not a private one …", "its address 10.0.0.1 lies in …", "… gives no
+// address this tunnel may use: …", "cannot resolve …". Several may come joined with "; ".
+var (
+	addressRefusal = regexp.MustCompile(
+		`\b(?:the|its) address [0-9]{1,3}(?:\.[0-9]{1,3}){3}(?:/[0-9]{1,2})? (?:is|lies) `)
+	endpointRefusal   = regexp.MustCompile(`gives no address this tunnel may use|\bthe peer's address \S+ is not public`)
+	endpointUnresolve = regexp.MustCompile(`(?:^|; )cannot resolve `)
+)
+
+// tunnelErrorCode sorts the deployer's error text of a tunnel into a code; "" for none, TunnelErrorOther for words it
+// does not know.
+func tunnelErrorCode(text string) string {
+	switch {
+	case text == "":
+		return ""
+	case addressRefusal.MatchString(text):
+		return TunnelErrorAddress
+	case endpointRefusal.MatchString(text):
+		return TunnelErrorEndpoint
+	case endpointUnresolve.MatchString(text):
+		return TunnelErrorUnresolved
+	}
+	return TunnelErrorOther
+}
+
+// said is a free text of the deployer as the answer of sc carries it: the deployer's words for the superadmin, the
+// fixed text fixed for a family, nothing for nothing.
+func said(sc scope, text, fixed string) string {
+	switch {
+	case text == "":
+		return ""
+	case sc.hub():
+		return cut(text)
+	}
+	return fixed
+}
+
 // view is the answer of rec.
 func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, error) {
 	st := s.snapshot()
 	out := stateJSON{Scope: "family", KillSwitch: rec.KillSwitch, LAN: rec.LAN, Modules: []moduleJSON{},
 		Events: []eventJSON{}, UpdatedAt: optTime(rec.UpdatedAt), UpdatedBy: rec.UpdatedBy, StatusAt: optTime(st.at),
-		Applied: s.Deployer != nil && s.applied()}
+		Applied: s.Deployer != nil && s.applied(), ProfileError: s.brokenReason(rec)}
 	if sc.hub() {
 		out.Scope = "hub"
 	}
@@ -307,7 +385,7 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 	case st.at.IsZero():
 		out.Reason = "the deployer was not asked yet"
 	default:
-		out.Available, out.Reason = st.status.Available, cut(st.status.Reason)
+		out.Available, out.Reason = st.status.Available, said(sc, st.status.Reason, familyUnavailable)
 	}
 	if f := rec.Facts; f != nil && rec.hasProfile() {
 		warnings := f.Warnings
@@ -319,15 +397,14 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 			PresharedKey: f.PresharedKey, Keepalive: f.Keepalive, MTU: f.MTU, Warnings: warnings,
 			UploadedAt: optTime(rec.ProfileAt)}
 	}
-	if rec.Unreadable {
-		out.ProfileError = "unreadable"
-	}
 	id := WireID(rec.Key)
 	if rec.hasProfile() && !st.at.IsZero() {
 		for _, t := range st.status.Tunnels {
 			if t.ID == id {
+				code := tunnelErrorCode(t.Error)
 				out.Status = &tunnelStatusJSON{State: t.State, LatestHandshake: optTime(t.LatestHandshake.Time),
-					DownSince: optTime(t.DownSince.Time), RxBytes: t.RxBytes, TxBytes: t.TxBytes, Error: cut(t.Error)}
+					DownSince: optTime(t.DownSince.Time), RxBytes: t.RxBytes, TxBytes: t.TxBytes,
+					Error: said(sc, t.Error, familyTunnelErrors[code]), ErrorCode: code}
 			}
 		}
 	}
@@ -342,6 +419,33 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 		return stateJSON{}, err
 	}
 	out.Modules = mods
+	if sc.hub() {
+		if out.Broken, err = s.brokenFamilies(ctx); err != nil {
+			return stateJSON{}, err
+		}
+	}
+	return out, nil
+}
+
+// brokenJSON is a family's tunnel that cannot go to the deployer, as the superadmin sees it: the account id and why,
+// nothing of its content. DELETE /api/admin/tunnel/families/{account} removes it.
+type brokenJSON struct {
+	Account core.AccountID `json:"account"`
+	Error   string         `json:"error"` // Broken*
+}
+
+// brokenFamilies lists the families' tunnels that cannot go, by account.
+func (s *Service) brokenFamilies(ctx context.Context) ([]brokenJSON, error) {
+	recs, err := s.Store.Tunnels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []brokenJSON{}
+	for _, rec := range recs {
+		if why := s.brokenReason(rec); why != "" && rec.Key != HubKey {
+			out = append(out, brokenJSON{Account: rec.Account, Error: why})
+		}
+	}
 	return out, nil
 }
 
@@ -408,7 +512,8 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 		if row.On && !st.at.IsZero() {
 			for _, r := range st.status.Routes {
 				if r.Tunnel == id && r.Source.Module == string(m) {
-					mj.Route = &routeJSON{State: r.State, Since: optTime(r.Since.Time), Error: cut(r.Error)}
+					mj.Route = &routeJSON{State: r.State, Since: optTime(r.Since.Time),
+						Error: said(sc, r.Error, familyRouteError)}
 				}
 			}
 		}
@@ -441,7 +546,8 @@ type profileBody struct {
 }
 
 // putProfile is PUT …/tunnel/profile (step-up) {"conf": "<text>"}: the profile is checked (400 invalid_profile with
-// every problem), sealed and stored, replacing the one before; the private key is never answered again.
+// its problems), sealed and stored, replacing the one before; the private key is never answered again. Every tunnel's
+// address is a private one, outside the server's own networks, and its own on the server.
 func (s *Service) putProfile(c *gin.Context, sc scope) error {
 	var body profileBody
 	if err := decode(c, &body); err != nil {
@@ -450,32 +556,56 @@ func (s *Service) putProfile(c *gin.Context, sc scope) error {
 	if body.Conf == nil {
 		return invalid("conf is required: the profile's text")
 	}
-	p, problems := ParseProfile(*body.Conf, ParseOptions{PublicEndpoint: !sc.hub(), Reserved: s.opts.Reserved})
-	if Refused(problems) {
-		return &apiError{status: http.StatusBadRequest, code: codeInvalidProfile, message: "the profile was refused",
-			problems: problems}
-	}
 	ctx, v := c.Request.Context(), viewer(c)
-	s.writeMu.Lock()
-	err := s.roomFor(ctx, sc)
-	if err == nil {
-		err = s.Store.SetProfile(ctx, sc.key, sc.account, p, FactsOf(p, problems), Change{By: v.Person.ID, At: s.now()})
-	}
-	s.writeMu.Unlock()
+	p, err := s.storeProfile(ctx, sc, *body.Conf, Change{By: v.Person.ID, At: s.now()})
 	if err != nil {
 		return err
 	}
-	s.audit(c, sc, ActionProfile, map[string]string{"peer": p.PeerKey[:fingerprintLen]})
+	s.audit(c, sc, ActionProfile, map[string]string{"peer": fingerprint(p.PeerKey)})
 	s.syncAfterChange(ctx)
 	return s.answer(c, sc)
 }
 
-// roomFor refuses a new tunnel past MaxTunnels; replacing a profile is always fine. writeMu is held.
-func (s *Service) roomFor(ctx context.Context, sc scope) error {
+// storeProfile parses conf against the tunnels as they are and stores it, all under writeMu, so two uploads cannot
+// take one address.
+func (s *Service) storeProfile(ctx context.Context, sc scope, conf string, ch Change) (Profile, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	recs, err := s.Store.Tunnels(ctx)
 	if err != nil {
-		return err
+		return Profile{}, err
 	}
+	if err := roomFor(recs, sc); err != nil {
+		return Profile{}, err
+	}
+	p, problems, ok := ParseProfile(conf, ParseOptions{PublicEndpoint: !sc.hub(), PrivateAddress: true,
+		Reserved: s.opts.Reserved, Taken: addressesBut(recs, sc.key)})
+	if !ok {
+		return Profile{}, &apiError{status: http.StatusBadRequest, code: codeInvalidProfile,
+			message: "the profile was refused", problems: problems}
+	}
+	return p, s.Store.SetProfile(ctx, sc.key, sc.account, p, FactsOf(p, problems), ch)
+}
+
+// addressesBut are the addresses of every tunnel but the one of key, readable or not (its facts say it).
+func addressesBut(recs []Record, key string) []netip.Addr {
+	var out []netip.Addr
+	for _, r := range recs {
+		switch {
+		case r.Key == key:
+		case r.Profile != nil:
+			out = append(out, r.Profile.Address.Addr())
+		case r.Facts != nil:
+			if pf, err := netip.ParsePrefix(r.Facts.Address); err == nil {
+				out = append(out, pf.Addr())
+			}
+		}
+	}
+	return out
+}
+
+// roomFor refuses a new tunnel past MaxTunnels; replacing a profile is always fine.
+func roomFor(recs []Record, sc scope) error {
 	n := 0
 	for _, r := range recs {
 		if r.Key == sc.key && r.hasProfile() {
@@ -495,16 +625,84 @@ func (s *Service) roomFor(ctx context.Context, sc scope) error {
 // through the tunnel takes the server's own line.
 func (s *Service) remove(c *gin.Context, sc scope) error {
 	ctx := c.Request.Context()
-	s.writeMu.Lock()
-	err := s.Store.DeleteTunnel(ctx, sc.key)
-	s.writeMu.Unlock()
-	if err != nil {
+	if err := s.deleteTunnel(ctx, sc.key); err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionRemove, nil)
 	s.syncAfterChange(ctx)
 	c.Status(http.StatusNoContent)
 	return nil
+}
+
+func (s *Service) deleteTunnel(ctx context.Context, key string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.Store.DeleteTunnel(ctx, key)
+}
+
+// accountPattern is an account id as the hub makes one (core.NewID).
+var accountPattern = regexp.MustCompile(`^` + core.PrefixAccount + `_[a-z2-7]{16}$`)
+
+// errNoBroken answers the superadmin's removal of a family's tunnel that is not broken, or does not exist: the same
+// 404 for both.
+var errNoBroken = &apiError{status: http.StatusNotFound, code: codeNotFound, message: "no broken tunnel of that family"}
+
+// removeBroken is DELETE /api/admin/tunnel/families/{account} (superadmin, step-up): the removal of a family's tunnel
+// that cannot go to the deployer (brokenReason: its profile does not open or is invalid, the deployer refuses it, or it
+// is past the cap), without reading anything of it. A tunnel that works, or none, is 404. The family's own audit and
+// the system audit say so, with ids and the reason only.
+func (s *Service) removeBroken(c *gin.Context, _ scope) error {
+	acc := core.AccountID(c.Param("account"))
+	if !accountPattern.MatchString(string(acc)) {
+		return errNoBroken
+	}
+	ctx := c.Request.Context()
+	fam := scope{key: AccountKey(acc), account: acc}
+	why, err := s.deleteBroken(ctx, fam.key)
+	if err != nil {
+		return err
+	}
+	s.audit(c, fam, ActionRemove, map[string]string{"by": "superadmin", "why": why})
+	s.appendAudit(c, core.AuditEntry{Action: ActionRemove, Target: string(acc), Detail: map[string]string{"why": why}})
+	s.syncAfterChange(ctx)
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// deleteBroken removes the tunnel of key if it is broken, under writeMu, and says why it was.
+func (s *Service) deleteBroken(ctx context.Context, key string) (string, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rec, err := s.Store.Tunnel(ctx, key)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", errNoBroken
+	}
+	if err != nil {
+		return "", err
+	}
+	why := s.brokenReason(rec)
+	if why == "" {
+		return "", errNoBroken
+	}
+	return why, s.Store.DeleteTunnel(ctx, key)
+}
+
+// brokenReason is why the tunnel of rec cannot go to the deployer (Broken*), or "" for one that can, or has no profile.
+func (s *Service) brokenReason(rec Record) string {
+	switch {
+	case rec.Unreadable:
+		return BrokenUnreadable
+	case rec.Profile == nil:
+		return ""
+	case rec.Profile.Check() != nil:
+		return BrokenInvalid
+	}
+	// The last compile's word (refused, too many), if it was about this very profile: one uploaded since waits for the
+	// next compile, so the superadmin's removal never takes a profile nobody judged yet.
+	if m, ok := s.published().broken[rec.Key]; ok && m.hash == profileHash(rec) {
+		return m.why
+	}
+	return ""
 }
 
 type settingsBody struct {
@@ -521,32 +719,40 @@ func (s *Service) putSettings(c *gin.Context, sc scope) error {
 	if body.KillSwitch == nil && body.LAN == nil {
 		return invalid("set kill_switch, lan or both")
 	}
-	ctx, v := c.Request.Context(), viewer(c)
-	detail := map[string]string{}
-	s.writeMu.Lock()
-	rec, err := s.record(ctx, sc.key)
-	if err == nil {
-		ks, lan := rec.KillSwitch, rec.LAN
-		if body.KillSwitch != nil {
-			ks, detail["kill_switch"] = *body.KillSwitch, onOff(*body.KillSwitch)
-		}
-		if body.LAN != nil {
-			lan, detail["lan"] = *body.LAN, onOff(*body.LAN)
-		}
-		if lan && !rec.LAN {
-			err = s.stepUp(c) // the home network opens: a fresh passkey first
-		}
-		if err == nil {
-			err = s.Store.SetSwitches(ctx, sc.key, sc.account, ks, lan, Change{By: v.Person.ID, At: s.now()})
-		}
-	}
-	s.writeMu.Unlock()
+	ctx := c.Request.Context()
+	detail, err := s.setSwitches(c, sc, body)
 	if err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionSettings, detail)
 	s.syncAfterChange(ctx)
 	return s.answer(c, sc)
+}
+
+// setSwitches stores the switches of body over the tunnel's, under writeMu, and returns the audit's detail. Turning
+// LAN on needs a fresh step-up.
+func (s *Service) setSwitches(c *gin.Context, sc scope, body settingsBody) (map[string]string, error) {
+	ctx, v := c.Request.Context(), viewer(c)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rec, err := s.record(ctx, sc.key)
+	if err != nil {
+		return nil, err
+	}
+	detail := map[string]string{}
+	ks, lan := rec.KillSwitch, rec.LAN
+	if body.KillSwitch != nil {
+		ks, detail["kill_switch"] = *body.KillSwitch, onOff(*body.KillSwitch)
+	}
+	if body.LAN != nil {
+		lan, detail["lan"] = *body.LAN, onOff(*body.LAN)
+	}
+	if lan && !rec.LAN {
+		if err := s.stepUp(c); err != nil { // the home network opens: a fresh passkey first
+			return nil, err
+		}
+	}
+	return detail, s.Store.SetSwitches(ctx, sc.key, sc.account, ks, lan, Change{By: v.Person.ID, At: s.now()})
 }
 
 type moduleBody struct {
@@ -571,10 +777,8 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 		return invalid("on is required")
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	s.writeMu.Lock()
 	err := s.setModule(c, sc, ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN},
 		Change{By: v.Person.ID, At: s.now()})
-	s.writeMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -584,10 +788,12 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 	return s.answer(c, sc)
 }
 
-// setModule checks that the tunnel may hold row and stores it; a row that lets the module's route reach the home
-// network where it could not before needs a fresh step-up. writeMu is held.
+// setModule checks, under writeMu, that the tunnel may hold row and stores it; a row that lets the module's route reach
+// the home network where it could not before needs a fresh step-up.
 func (s *Service) setModule(c *gin.Context, sc scope, row ModuleRow, ch Change) error {
 	ctx := c.Request.Context()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	rec, err := s.record(ctx, sc.key)
 	if err != nil {
 		return err
@@ -686,7 +892,7 @@ func (s *Service) check(c *gin.Context, sc scope) error {
 		s.log.Warn("tunnels: an exit check failed", zap.String("tunnel", sc.key), zap.Error(err))
 		return &apiError{status: http.StatusBadGateway, code: codeUpstream, message: "the deployer did not answer"}
 	}
-	out := checkJSON{OK: res.OK, Error: cut(res.Error)}
+	out := checkJSON{OK: res.OK, Error: said(sc, res.Error, familyCheckError)}
 	if a, err := netip.ParseAddr(res.ExitIP); err == nil {
 		out.ExitIP = a.String()
 	}
@@ -713,13 +919,16 @@ func (s *Service) syncAfterChange(ctx context.Context) {
 
 // audit writes an entry of a change of the tunnel of sc: a system entry for the hub's own, the family's for theirs.
 func (s *Service) audit(c *gin.Context, sc scope, action string, detail map[string]string) {
-	v := viewer(c)
 	target := "family"
 	if sc.hub() {
 		target = HubKey
 	}
-	e := core.AuditEntry{At: s.now(), AccountID: sc.account, Actor: v.Person.ID, Action: action, Target: target,
-		IP: core.ClientIP(c.Request, s.Site.ClientIP), Detail: detail}
+	s.appendAudit(c, core.AuditEntry{AccountID: sc.account, Action: action, Target: target, Detail: detail})
+}
+
+// appendAudit writes e as the viewer's, now, from the client's address.
+func (s *Service) appendAudit(c *gin.Context, e core.AuditEntry) {
+	e.At, e.Actor, e.IP = s.now(), viewer(c).Person.ID, core.ClientIP(c.Request, s.Site.ClientIP)
 	e = actorname.Stamp(c.Request.Context(), s.Hub.People(), e)
 	if err := s.Hub.Audit().Append(c.Request.Context(), e); err != nil {
 		s.log.Error("tunnels: cannot audit", zap.Error(err))

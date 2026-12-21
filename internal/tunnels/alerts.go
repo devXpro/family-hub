@@ -48,18 +48,42 @@ func (s *Service) watch(ctx context.Context, st deployclient.TunnelsStatus) erro
 	return errors.Join(errs...)
 }
 
-// watchOne updates the incident of the tunnel of key and sends what is due. It reads the tunnel again under writeMu,
-// so a profile replaced or a tunnel removed meanwhile is what it decides on.
+// watchOne updates the incident of the tunnel of key and sends what is due. It decides under writeMu, on the tunnel
+// read again (a profile replaced or a tunnel removed meanwhile is what it decides on), sends with writeMu released, so
+// a slow Telegram or push holds back no upload and no switch, and records what went out under writeMu again.
 func (s *Service) watchOne(ctx context.Context, key string, ts deployclient.TunnelStatus,
 	routes []deployclient.RouteStatus) error {
+	d, ok, err := s.decide(ctx, key, ts, routes)
+	if err != nil || !ok {
+		return err
+	}
+	if err := s.send(ctx, d.rec, d.inc, d.restored, d.last, d.blocked, d.direct); err != nil {
+		return s.sendFailed(d.rec, err)
+	}
+	return s.sent(ctx, d)
+}
+
+// alertDue is an alert watchOne decided on: the tunnel and its incident as they were then, the tunnel's alert count
+// with this alert, and what it says.
+type alertDue struct {
+	rec             Record
+	inc             Incident
+	count           AlertCount
+	restored, last  bool
+	blocked, direct []deployclient.RouteStatus
+}
+
+// decide is the part of watchOne under writeMu: it records the incident's changes and says the alert that is due.
+func (s *Service) decide(ctx context.Context, key string, ts deployclient.TunnelStatus,
+	routes []deployclient.RouteStatus) (alertDue, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	rec, err := s.Store.Tunnel(ctx, key)
 	if errors.Is(err, core.ErrNotFound) {
-		return nil
+		return alertDue{}, false, nil
 	}
 	if err != nil {
-		return err
+		return alertDue{}, false, err
 	}
 	now := s.now()
 	var blocked, direct []deployclient.RouteStatus
@@ -80,9 +104,9 @@ func (s *Service) watchOne(ctx context.Context, key string, ts deployclient.Tunn
 	case !rec.hasProfile() || !down && len(routes) == 0:
 		// No tunnel any more, or nothing goes through it: whatever was open ends without a word.
 		if inc != nil {
-			return s.Store.SetIncident(ctx, rec.Key, nil, nil, nil)
+			return alertDue{}, false, s.Store.SetIncident(ctx, rec.Key, nil, nil, nil)
 		}
-		return nil
+		return alertDue{}, false, nil
 	case down && inc == nil:
 		inc = &Incident{Since: downSince(now, ts, slices.Concat(blocked, direct)), Blocked: len(blocked) > 0}
 		kind := EventDownDirect
@@ -90,7 +114,7 @@ func (s *Service) watchOne(ctx context.Context, key string, ts deployclient.Tunn
 			kind = EventDownBlocked
 		}
 		if err := s.Store.SetIncident(ctx, rec.Key, inc, nil, &Event{Kind: kind, At: inc.Since}); err != nil {
-			return err
+			return alertDue{}, false, err
 		}
 		s.log.Info("tunnels: a tunnel is down while traffic should go through it", zap.String("tunnel", rec.Key),
 			zap.Bool("blocked", inc.Blocked))
@@ -99,18 +123,18 @@ func (s *Service) watchOne(ctx context.Context, key string, ts deployclient.Tunn
 		// new alert and no "restored".
 		inc.RecoveredAt, inc.Blocked = nil, len(blocked) > 0
 		if err := s.Store.SetIncident(ctx, rec.Key, inc, nil, nil); err != nil {
-			return err
+			return alertDue{}, false, err
 		}
 	case !down && inc != nil && back > 0 && inc.RecoveredAt == nil:
 		inc.RecoveredAt = &now
 		if err := s.Store.SetIncident(ctx, rec.Key, inc, nil, nil); err != nil {
-			return err
+			return alertDue{}, false, err
 		}
 	}
 	if inc == nil {
-		return nil
+		return alertDue{}, false, nil
 	}
-	return s.deliver(ctx, rec, *inc, now, down, blocked, direct)
+	return s.due(ctx, rec, *inc, now, down, blocked, direct)
 }
 
 // downSince is when the tunnel went down: its own down_since, else the earliest change of an affected route, else
@@ -128,44 +152,61 @@ func downSince(now time.Time, ts deployclient.TunnelStatus, affected []deploycli
 	return since.Truncate(time.Millisecond)
 }
 
-// deliver sends the incident's alert (while the tunnel is down) or, once the routes have been back for RestoreAfter,
-// its "restored", and records it. Every alert counts against the tunnel's MaxAlertsPerDay: past them an incident
-// sends nothing (Muted), and a "restored" past them ends its incident without a word. A send that fails is tried again
-// on the next round.
-func (s *Service) deliver(ctx context.Context, rec Record, inc Incident, now time.Time, down bool, blocked,
-	direct []deployclient.RouteStatus) error {
+// due is the alert the incident inc of rec has at now: while the tunnel is down its alert, once the routes have been
+// back for RestoreAfter its "restored". Every alert counts against the tunnel's MaxAlertsPerDay: past them an incident
+// sends nothing (Muted, recorded here), and a "restored" past them, or of an incident that sent nothing, ends its
+// incident here without a word.
+func (s *Service) due(ctx context.Context, rec Record, inc Incident, now time.Time, down bool, blocked,
+	direct []deployclient.RouteStatus) (alertDue, bool, error) {
 	switch {
 	case inc.RecoveredAt != nil:
 		if now.Sub(*inc.RecoveredAt) < s.opts.RestoreAfter {
-			return nil // not settled yet: down again meanwhile, the incident goes on
+			return alertDue{}, false, nil // not settled yet: down again meanwhile, the incident goes on
 		}
 		done := &Event{Kind: EventRestored, At: *inc.RecoveredAt}
 		if !inc.Notified || inc.Muted {
-			return s.Store.SetIncident(ctx, rec.Key, nil, nil, done)
+			return alertDue{}, false, s.Store.SetIncident(ctx, rec.Key, nil, nil, done)
 		}
 		count, last, ok := s.nextAlert(rec, now)
 		if !ok {
-			return s.Store.SetIncident(ctx, rec.Key, nil, nil, done)
+			return alertDue{}, false, s.Store.SetIncident(ctx, rec.Key, nil, nil, done)
 		}
-		if err := s.send(ctx, rec, inc, true, last, nil, nil); err != nil {
-			return s.sendFailed(rec, err)
-		}
-		return s.Store.SetIncident(ctx, rec.Key, nil, &count, done)
+		return alertDue{rec: rec, inc: inc, count: count, restored: true, last: last}, true, nil
 	case down && !inc.Notified && !inc.Muted:
 		count, last, ok := s.nextAlert(rec, now)
 		if !ok {
 			inc.Muted = true
 			s.log.Info("tunnels: the day's alerts of a tunnel are used up; this incident sends nothing",
 				zap.String("tunnel", rec.Key))
-			return s.Store.SetIncident(ctx, rec.Key, &inc, nil, nil)
+			return alertDue{}, false, s.Store.SetIncident(ctx, rec.Key, &inc, nil, nil)
 		}
-		if err := s.send(ctx, rec, inc, false, last, blocked, direct); err != nil {
-			return s.sendFailed(rec, err)
-		}
-		inc.Notified = true
-		return s.Store.SetIncident(ctx, rec.Key, &inc, &count, nil)
+		return alertDue{rec: rec, inc: inc, count: count, last: last, blocked: blocked, direct: direct}, true, nil
 	}
-	return nil
+	return alertDue{}, false, nil
+}
+
+// sent records, under writeMu, the alert d that went out: the tunnel's alert count, and its incident notified or, for
+// a "restored", ended. A send that failed records nothing and is tried again on the next round. When the incident
+// ended meanwhile (a new profile ends it) only the count is kept; a tunnel removed meanwhile keeps nothing.
+func (s *Service) sent(ctx context.Context, d alertDue) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rec, err := s.Store.Tunnel(ctx, d.rec.Key)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	inc := rec.Incident
+	switch {
+	case inc == nil || !inc.Since.Equal(d.inc.Since):
+		return s.Store.SetIncident(ctx, rec.Key, inc, &d.count, nil)
+	case d.restored:
+		return s.Store.SetIncident(ctx, rec.Key, nil, &d.count, &Event{Kind: EventRestored, At: *d.inc.RecoveredAt})
+	}
+	inc.Notified = true
+	return s.Store.SetIncident(ctx, rec.Key, inc, &d.count, nil)
 }
 
 // nextAlert is the tunnel's alert count with one more alert at now, on its day of Europe/Warsaw, and whether that one
@@ -196,7 +237,8 @@ func (s *Service) sendFailed(rec Record, err error) error {
 var errNoOwner = errors.New("tunnels: the family has no active owner")
 
 // send sends the incident's alert (restored: its quiet end; last: the day's last, which says so): to the family's
-// owners for a family's tunnel, to the superadmin's Telegram chat for the hub's own.
+// active owners for a family's tunnel (notify checks each again when the push goes out), to the superadmin's Telegram
+// chat for the hub's own.
 func (s *Service) send(ctx context.Context, rec Record, inc Incident, restored, last bool, blocked,
 	direct []deployclient.RouteStatus) error {
 	if rec.Key == HubKey {
@@ -224,7 +266,7 @@ func (s *Service) send(ctx context.Context, rec Record, inc Incident, restored, 
 	title, body, kind, ttl := familyText(inc, restored, last)
 	return s.Notifier.SendHubAlert(ctx, notify.HubAlert{Account: rec.Account, People: owners,
 		Key:   "tunnel|" + WireID(rec.Key) + "|" + strconv.FormatInt(inc.Since.UnixMilli(), 10) + "|" + kind,
-		Title: title, Body: body, Quiet: restored, TTL: ttl})
+		Title: title, Body: body, Quiet: restored, TTL: ttl, OwnersOnly: true})
 }
 
 // msgTime is a time in a message: UTC, to the minute, as the admin alerts write it.

@@ -11,6 +11,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployclient"
@@ -21,13 +22,37 @@ import (
 // MaxTunnels is the most tunnels the deployer takes; the hub's tunnel counts.
 const MaxTunnels = 64
 
-var (
-	// ErrUnreadable is a stored profile that does not open with this hub's settings key. The hub then sends the
-	// deployer no new state (the host keeps the one it has) until the profile is uploaded again or removed.
-	ErrUnreadable = errors.New("tunnels: a stored profile does not open; upload it again")
-	// ErrTooManyTunnels is more profiles than the deployer takes.
-	ErrTooManyTunnels = errors.New("tunnels: more tunnels than the deployer takes")
+// Why a tunnel with a profile is left out of the desired state (Service.broken, the answers' profile_error). The others
+// go on as they are: one tunnel never holds back another's.
+const (
+	BrokenUnreadable = "unreadable" // its sealed profile does not open with this hub's settings key
+	BrokenInvalid    = "invalid"    // its stored profile fails Profile.Check
+	BrokenRefused    = "refused"    // the deployer refused it (e.g. its address is one of the server's own)
+	BrokenTooMany    = "too_many"   // past MaxTunnels
 )
+
+// refusedFor is how long a tunnel the deployer refused stays out before it is offered again, unless it changes.
+const refusedFor = 30 * time.Minute
+
+// refusal is a tunnel the deployer refused: the content it refused, and when.
+type refusal struct {
+	hash string
+	at   time.Time
+}
+
+// brokenMark is a tunnel a compile left out: why (Broken*), and the content hash of the profile it judged ("" for one
+// that does not open), so its word about one profile is never taken for the next.
+type brokenMark struct {
+	why, hash string
+}
+
+// profileHash is the content hash of rec's profile as the state carries it, "" without one.
+func profileHash(rec Record) string {
+	if rec.Profile == nil {
+		return ""
+	}
+	return specHash(spec(WireID(rec.Key), *rec.Profile))
+}
 
 // Sources of a resolved switch: where the effective value of a module's switch comes from.
 const (
@@ -137,30 +162,41 @@ func (s *Service) manifests(ctx context.Context) (map[core.ModuleID]*contract.Ma
 	return out, nil
 }
 
-// desired compiles the desired state from the tunnels and the registry, without its generation: every tunnel with a
-// profile, and a route for every module the hub's tunnel has on. A family's tunnel routes no module (only its workers,
-// in phase 2, through Extra), but it is brought up all the same.
-func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, error) {
+// desired compiles the desired state from the tunnels and the registry, without its generation, tunnel by tunnel:
+// every tunnel with a profile, and a route for every module the hub's tunnel has on. A family's tunnel routes no module
+// (only its workers, in phase 2, through Extra), but it is brought up all the same.
+//
+// A tunnel that cannot go (unreadable, invalid, refused by the deployer, past MaxTunnels) is left out and named in
+// broken by key; the others go as they are. Its routes stay: the deployer holds a kill-switch route to a tunnel the
+// state does not have (its module does not run), and lets one without a kill switch go direct, as a tunnel that is
+// down would. An error is the store's or the registry's.
+func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[string]brokenMark, error) {
 	st := deployclient.TunnelState{Tunnels: []deployclient.TunnelSpec{}, Routes: []deployclient.TunnelRoute{}}
+	broken := map[string]brokenMark{}
 	recs, err := s.Store.Tunnels(ctx)
 	if err != nil {
-		return st, err
+		return st, nil, err
 	}
 	mans, err := s.manifests(ctx)
 	if err != nil {
-		return st, err
+		return st, nil, err
 	}
-	ids := map[string]bool{}
+	// The hub's tunnel first, so past MaxTunnels it is a family's that waits.
+	slices.SortStableFunc(recs, func(a, b Record) int {
+		return cmp.Compare(hubFirst(a), hubFirst(b))
+	})
+	known := map[string]bool{}
 	for _, rec := range recs {
-		if rec.Unreadable {
-			return st, fmt.Errorf("%w (%s)", ErrUnreadable, rec.Key)
-		}
-		if rec.Profile == nil {
+		if !rec.hasProfile() {
 			continue
 		}
 		id := WireID(rec.Key)
-		ids[id] = true
-		st.Tunnels = append(st.Tunnels, spec(id, *rec.Profile))
+		known[id] = true
+		if why := s.brokenNow(rec, len(st.Tunnels)); why != "" {
+			broken[rec.Key] = brokenMark{why: why, hash: profileHash(rec)}
+		} else {
+			st.Tunnels = append(st.Tunnels, spec(id, *rec.Profile))
+		}
 		if rec.Key != HubKey {
 			continue
 		}
@@ -173,16 +209,13 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, error)
 				Tunnel: id, KillSwitch: KillSwitch(row, mans[m], rec.KillSwitch).On, LAN: LAN(row, rec.LAN).On})
 		}
 	}
-	if len(st.Tunnels) > MaxTunnels {
-		return st, ErrTooManyTunnels
-	}
 	if s.Extra != nil {
 		more, err := s.Extra.TunnelRoutes(ctx)
 		if err != nil {
-			return st, fmt.Errorf("tunnels: the extra routes: %w", err)
+			return st, nil, fmt.Errorf("tunnels: the extra routes: %w", err)
 		}
 		for _, r := range more {
-			if ids[r.Tunnel] {
+			if known[r.Tunnel] {
 				st.Routes = append(st.Routes, r)
 			}
 		}
@@ -192,7 +225,34 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, error)
 		return cmp.Or(cmp.Compare(a.Tunnel, b.Tunnel), cmp.Compare(a.Source.Module, b.Source.Module),
 			cmp.Compare(a.Source.Worker, b.Source.Worker))
 	})
-	return st, nil
+	return st, broken, nil
+}
+
+// brokenNow is why rec cannot go into a state that has n tunnels already, or "". syncMu is held (s.refused).
+func (s *Service) brokenNow(rec Record, n int) string {
+	switch {
+	case rec.Unreadable:
+		return BrokenUnreadable
+	case rec.Profile.Check() != nil:
+		return BrokenInvalid
+	case n >= MaxTunnels:
+		return BrokenTooMany
+	}
+	id := WireID(rec.Key)
+	if r, ok := s.refused[id]; ok {
+		if r.hash == specHash(spec(id, *rec.Profile)) && s.now().Sub(r.at) < refusedFor {
+			return BrokenRefused
+		}
+		delete(s.refused, id) // changed, or time to offer it again
+	}
+	return ""
+}
+
+// specHash is the content hash of one tunnel of the state.
+func specHash(t deployclient.TunnelSpec) string {
+	b, _ := json.Marshal(t) //nolint:errchkjson // plain strings and ints: it cannot fail
+	sum := sha256.Sum256(b)
+	return string(sum[:])
 }
 
 // spec is the deployer's form of profile p as tunnel id.
@@ -212,4 +272,12 @@ func hashOf(st deployclient.TunnelState) (string, error) {
 	}
 	sum := sha256.Sum256(b)
 	return string(sum[:]), nil
+}
+
+// hubFirst orders the hub's tunnel before the families'.
+func hubFirst(r Record) int {
+	if r.Key == HubKey {
+		return 0
+	}
+	return 1
 }

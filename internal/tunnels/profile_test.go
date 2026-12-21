@@ -59,8 +59,8 @@ func codes(ps []Problem) []string {
 }
 
 func TestParseProfileFull(t *testing.T) {
-	p, problems := ParseProfile(fullConf(), ParseOptions{PublicEndpoint: true})
-	require.False(t, Refused(problems), "%v", problems)
+	p, problems, ok := ParseProfile(fullConf(), ParseOptions{PublicEndpoint: true})
+	require.True(t, ok, "%v", problems)
 	assert.Equal(t, Profile{PrivateKey: privKey, Address: netip.MustParsePrefix("10.66.0.2/32"), MTU: 1420,
 		PeerKey: peerKey, PresharedKey: pskKey, EndpointHost: "vpn.example.net", EndpointPort: 51820, Keepalive: 25}, p)
 	assert.Equal(t, []string{"conf_ipv6_dropped@3", "conf_dns_ignored@4", "conf_ipv6_dropped@10"}, codes(problems))
@@ -75,7 +75,7 @@ func TestParseProfileFull(t *testing.T) {
 }
 
 func TestParseProfileMinimalAndForms(t *testing.T) {
-	p, problems := ParseProfile(minimalConf(), ParseOptions{})
+	p, problems, _ := ParseProfile(minimalConf(), ParseOptions{})
 	require.Empty(t, problems)
 	assert.Equal(t, netip.MustParsePrefix("10.66.0.3/32"), p.Address, "a bare address is a /32")
 	assert.Equal(t, "198.51.100.20", p.EndpointHost)
@@ -93,7 +93,7 @@ func TestParseProfileMinimalAndForms(t *testing.T) {
 		"endpoint = VPN.Example.NET.:443\r\n" +
 		"allowedips = 0.0.0.0/0\r\n" +
 		"PersistentKeepalive = off\r\n"
-	p, problems = ParseProfile(qr, ParseOptions{})
+	p, problems, _ = ParseProfile(qr, ParseOptions{})
 	require.Empty(t, problems)
 	assert.Equal(t, "vpn.example.net", p.EndpointHost)
 	assert.Equal(t, 443, p.EndpointPort)
@@ -101,12 +101,12 @@ func TestParseProfileMinimalAndForms(t *testing.T) {
 
 	// 0.0.0.0/0 written with host bits, and next to narrower prefixes, is a full tunnel too.
 	conf := strings.Replace(minimalConf(), "AllowedIPs = 0.0.0.0/0", "AllowedIPs = 10.0.0.0/8, 0.0.0.1/0", 1)
-	_, problems = ParseProfile(conf, ParseOptions{})
+	_, problems, _ = ParseProfile(conf, ParseOptions{})
 	assert.Empty(t, problems)
 
 	// AllowedIPs and Address may come on several lines.
 	conf = strings.Replace(minimalConf(), "AllowedIPs = 0.0.0.0/0", "AllowedIPs = ::/0\nAllowedIPs = 0.0.0.0/0", 1)
-	_, problems = ParseProfile(conf, ParseOptions{})
+	_, problems, _ = ParseProfile(conf, ParseOptions{})
 	assert.Equal(t, []string{"conf_ipv6_dropped@7"}, codes(problems))
 }
 
@@ -227,8 +227,8 @@ func TestParseProfileRefusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, problems := ParseProfile(tt.conf, tt.opts)
-			require.True(t, Refused(problems), "%v", problems)
+			p, problems, ok := ParseProfile(tt.conf, tt.opts)
+			require.False(t, ok, "%v", problems)
 			assert.Equal(t, Profile{}, p, "a refused profile gives nothing")
 			got := codes(problems)
 			for _, w := range tt.want {
@@ -262,13 +262,13 @@ func TestParseProfileRefusals(t *testing.T) {
 // whatever it says; the keys that act on the host stay refused.
 func TestParseProfileListenPort(t *testing.T) {
 	conf := strings.Replace(fullConf(), "MTU = 1420", "ListenPort = 51820\nlistenport = auto", 1)
-	p, problems := ParseProfile(conf, ParseOptions{})
-	require.False(t, Refused(problems), "%v", problems)
+	p, problems, ok := ParseProfile(conf, ParseOptions{})
+	require.True(t, ok, "%v", problems)
 	assert.Zero(t, p.MTU, "the MTU line made way for it")
 	assert.Equal(t, []string{"conf_ipv6_dropped@3", "conf_dns_ignored@4", "conf_listen_port_ignored@5",
 		"conf_ipv6_dropped@11"}, codes(problems))
 	for _, key := range []string{"PostUp", "PreUp", "PostDown", "PreDown", "Table", "FwMark", "SaveConfig"} {
-		_, problems := ParseProfile(strings.Replace(fullConf(), "MTU = 1420", key+" = x", 1), ParseOptions{})
+		_, problems, _ := ParseProfile(strings.Replace(fullConf(), "MTU = 1420", key+" = x", 1), ParseOptions{})
 		assert.Equal(t, []string{"conf_unknown_key@5"}, slicesWithout(codes(problems), "conf_ipv6_dropped@3",
 			"conf_dns_ignored@4", "conf_ipv6_dropped@10"), key)
 	}
@@ -289,22 +289,164 @@ func TestParseProfileHubEndpoints(t *testing.T) {
 	// The superadmin's own profile may point at a private address (a gateway in the server's own network); a family's
 	// may not. Neither may point at loopback or link-local.
 	conf := strings.Replace(minimalConf(), "198.51.100.20:51820", "10.0.0.5:51820", 1)
-	_, problems := ParseProfile(conf, ParseOptions{})
+	_, problems, _ := ParseProfile(conf, ParseOptions{})
 	assert.Empty(t, problems)
-	_, problems = ParseProfile(conf, ParseOptions{PublicEndpoint: true})
+	_, problems, _ = ParseProfile(conf, ParseOptions{PublicEndpoint: true})
 	assert.Equal(t, []string{"conf_bad_endpoint@6"}, codes(problems))
 }
 
+// TestParseProfileCapsProblems: at most maxProblems refusals are listed, and one warning of each kind and key.
 func TestParseProfileCapsProblems(t *testing.T) {
 	conf := fullConf() + strings.Repeat("junk\n", 60)
-	_, problems := ParseProfile(conf, ParseOptions{})
-	assert.Len(t, problems, maxProblems)
+	_, problems, ok := ParseProfile(conf, ParseOptions{})
+	assert.False(t, ok)
+	refusals, warnings := 0, 0
+	for _, p := range problems {
+		if p.Warning {
+			warnings++
+		} else {
+			refusals++
+		}
+	}
+	assert.Equal(t, maxProblems, refusals)
+	assert.Equal(t, 3, warnings, "IPv6 of Address, IPv6 of AllowedIPs, DNS")
+}
+
+// TestParseProfileRefusalsPastTheList (SR1 H1): warnings that once filled the list let a later refusal through, with
+// the parser's empty defaults as the profile. Now any refusal refuses, listed or not, and many lines of one warning
+// are one warning.
+func TestParseProfileRefusalsPastTheList(t *testing.T) {
+	base := "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.66.0.2/32\n" +
+		strings.Repeat("Address = fd00::2/128\n", 25) +
+		"[Peer]\nPublicKey = " + peerKey + "\nEndpoint = vpn.example.net:51820\nAllowedIPs = 0.0.0.0/0\n" +
+		strings.Repeat("AllowedIPs = ::/0\n", 25)
+	_, problems, ok := ParseProfile(base, ParseOptions{})
+	require.True(t, ok, "the flood alone is warnings: %v", problems)
+	require.Len(t, problems, 2, "one warning per key, however many lines")
+
+	pool := []netip.Prefix{netip.MustParsePrefix("10.231.0.0/16")}
+	for name, tt := range map[string]struct {
+		conf string
+		opts ParseOptions
+		code string
+	}{
+		"a bad public key": {conf: strings.Replace(base, "PublicKey = "+peerKey, "PublicKey = AAAA", 1),
+			code: CodeBadKey},
+		"IPv6 addresses only": {conf: strings.Replace(base, "Address = 10.66.0.2/32\n", "", 1),
+			code: CodeBadAddress},
+		"an empty private key": {conf: strings.Replace(base, "PrivateKey = "+privKey, "PrivateKey =", 1),
+			code: CodeBadKey},
+		"a private endpoint of a family": {conf: strings.Replace(base, "vpn.example.net:51820", "192.168.1.1:51820", 1),
+			opts: ParseOptions{PublicEndpoint: true}, code: CodeBadEndpoint},
+		"an address in the module pool": {conf: strings.Replace(base, "10.66.0.2/32", "10.231.0.9/32", 1),
+			opts: ParseOptions{Reserved: pool}, code: CodeBadAddress},
+		"a split tunnel": {conf: strings.Replace(base, "AllowedIPs = 0.0.0.0/0\n", "AllowedIPs = 10.0.0.0/8\n", 1),
+			code: CodeNotFullTunnel},
+		"a second interface": {conf: base + "[Interface]\n", code: CodeMultipleInterfaces},
+		"PostUp in the interface": {conf: strings.Replace(base, "Address = 10.66.0.2/32\n",
+			"Address = 10.66.0.2/32\nPostUp = iptables -F\n", 1), code: CodeUnknownKey},
+	} {
+		p, problems, ok := ParseProfile(tt.conf, tt.opts)
+		assert.False(t, ok, name)
+		assert.Equal(t, Profile{}, p, name)
+		assert.Contains(t, codes(problems), tt.code+"@"+fmt.Sprint(lineOf(problems, tt.code)), name)
+	}
+
+	// More refusals than the list holds still refuse, the listed ones first.
+	many := base + strings.Repeat("junk\n", 3*maxProblems)
+	_, problems, ok = ParseProfile(many, ParseOptions{})
+	assert.False(t, ok)
+	assert.Len(t, problems, maxProblems+2)
+}
+
+// lineOf is the line of the first problem of code, for the test's messages.
+func lineOf(ps []Problem, code string) int {
+	for _, p := range ps {
+		if p.Code == code {
+			return p.Line
+		}
+	}
+	return -1
+}
+
+// TestProfileCheck: every invariant of a profile, so nothing malformed is stored, opened or sent.
+func TestProfileCheck(t *testing.T) {
+	good, _, ok := ParseProfile(fullConf(), ParseOptions{})
+	require.True(t, ok)
+	require.NoError(t, good.Check())
+	assert.Error(t, Profile{}.Check(), "the zero profile")
+	bad := func(edit func(*Profile)) Profile {
+		p := good
+		edit(&p)
+		return p
+	}
+	for name, p := range map[string]Profile{
+		"no private key":        bad(func(p *Profile) { p.PrivateKey = "" }),
+		"a short private key":   bad(func(p *Profile) { p.PrivateKey = "AAAA" }),
+		"a non-canonical key":   bad(func(p *Profile) { p.PeerKey = strings.TrimRight(p.PeerKey, "=") }),
+		"no peer key":           bad(func(p *Profile) { p.PeerKey = "" }),
+		"a zero preshared key":  bad(func(p *Profile) { p.PresharedKey = base64.StdEncoding.EncodeToString(make([]byte, 32)) }),
+		"no address":            bad(func(p *Profile) { p.Address = netip.Prefix{} }),
+		"an IPv6 address":       bad(func(p *Profile) { p.Address = netip.MustParsePrefix("fd00::2/128") }),
+		"a /24":                 bad(func(p *Profile) { p.Address = netip.MustParsePrefix("10.66.0.2/24") }),
+		"a loopback address":    bad(func(p *Profile) { p.Address = netip.MustParsePrefix("127.0.0.2/32") }),
+		"no endpoint host":      bad(func(p *Profile) { p.EndpointHost = "" }),
+		"a bad endpoint host":   bad(func(p *Profile) { p.EndpointHost = "vpn_1.example.net" }),
+		"a loopback endpoint":   bad(func(p *Profile) { p.EndpointHost = "127.0.0.1" }),
+		"no port":               bad(func(p *Profile) { p.EndpointPort = 0 }),
+		"a port out of range":   bad(func(p *Profile) { p.EndpointPort = 70000 }),
+		"an MTU out of range":   bad(func(p *Profile) { p.MTU = 9000 }),
+		"a negative keepalive":  bad(func(p *Profile) { p.Keepalive = -1 }),
+		"a keepalive too large": bad(func(p *Profile) { p.Keepalive = 70000 }),
+	} {
+		assert.Error(t, p.Check(), name)
+	}
+	// FactsOf never slices past a key's end, whatever it is handed.
+	assert.NotPanics(t, func() { _ = FactsOf(Profile{}, nil) })
+	assert.Equal(t, peerKey[:8], FactsOf(good, nil).PeerFingerprint)
+}
+
+// TestParseProfileAddressRules (SR1 H2): a tunnel's address is a private one (the server makes it its own), never the
+// module pool's, and every tunnel's is its own on the server.
+func TestParseProfileAddressRules(t *testing.T) {
+	family := ParseOptions{PublicEndpoint: true, PrivateAddress: true,
+		Reserved: []netip.Prefix{netip.MustParsePrefix("10.231.0.0/16")},
+		Taken:    []netip.Addr{netip.MustParseAddr("10.66.0.7")}}
+	with := func(addr string) string {
+		return strings.Replace(fullConf(), "10.66.0.2/24, fd00:5::2/128", addr, 1)
+	}
+	for addr, want := range map[string]string{
+		"198.51.100.20/32": "conf_bad_address@3",
+		"203.0.113.5/32":   "conf_bad_address@3",
+		"192.0.2.8":        "conf_bad_address@3",
+		"10.231.4.4/32":    "conf_bad_address@3",
+		"10.66.0.7/32":     "conf_address_taken@3",
+		"10.66.0.8/32":     "",
+		"172.16.9.2/32":    "",
+		"192.168.200.2":    "",
+		"100.64.0.2/32":    "",
+		"100.127.255.1/32": "",
+	} {
+		_, problems, ok := ParseProfile(with(addr), family)
+		if want == "" {
+			assert.True(t, ok, "%s: %v", addr, problems)
+			continue
+		}
+		assert.False(t, ok, addr)
+		assert.Contains(t, codes(problems), want, addr)
+	}
+	// Without PrivateAddress (a profile read for anything but storing it) a public address passes; a taken one never.
+	_, _, ok := ParseProfile(with("198.51.100.20/32"), ParseOptions{})
+	assert.True(t, ok)
+	_, problems, ok := ParseProfile(with("10.66.0.7/32"), ParseOptions{Taken: family.Taken})
+	assert.False(t, ok)
+	assert.Contains(t, codes(problems), "conf_address_taken@3")
 }
 
 // TestProfileNeverPrints: a Profile carries the private key, and no print or JSON of it shows the key.
 func TestProfileNeverPrints(t *testing.T) {
-	p, problems := ParseProfile(fullConf(), ParseOptions{})
-	require.False(t, Refused(problems))
+	p, problems, ok := ParseProfile(fullConf(), ParseOptions{})
+	require.True(t, ok, "%v", problems)
 	raw, err := json.Marshal(struct{ P Profile }{p})
 	require.NoError(t, err)
 	for _, s := range []string{fmt.Sprint(p), fmt.Sprintf("%v %+v %#v %s", p, p, p, p), string(raw)} {

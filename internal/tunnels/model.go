@@ -118,7 +118,7 @@ type Store interface {
 	// Tunnels returns every tunnel, by key.
 	Tunnels(ctx context.Context) ([]Record, error)
 	// SetProfile stores p sealed, with its facts f, clears the incident and adds an EventProfile; it makes the tunnel of
-	// key (of account a) when there is none.
+	// key (of account a) when there is none. It keeps no p that fails Profile.Check.
 	SetProfile(ctx context.Context, key string, a core.AccountID, p Profile, f Facts, ch Change) error
 	// SetSwitches sets the general switches, making the tunnel when there is none.
 	SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool, ch Change) error

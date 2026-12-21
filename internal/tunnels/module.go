@@ -1,6 +1,8 @@
 package tunnels
 
 import (
+	"slices"
+
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -25,7 +27,7 @@ type Params struct {
 	Alerts    *alerts.Watcher
 	Sessions  core.Sessions
 	Site      core.Site
-	HTTP      httpx.Config // its ModulePool: no profile's address may be in it
+	HTTP      httpx.Config // its ModulePool and TrustedProxies (fh-edge): no profile's address may be in them
 	Log       *zap.Logger
 	Clock     core.Clock  `optional:"true"`
 	Extra     ExtraRoutes `optional:"true"`
@@ -46,7 +48,7 @@ func newFx(p Params) Results {
 	dep, _ := p.Deployer.(Deployer)
 	s := New(Deps{Store: p.Store, Hub: p.Hub, Registry: p.Registry, Deployer: dep, Notifier: p.Notify,
 		Admin: p.Alerts, Extra: p.Extra, Sessions: p.Sessions, Site: p.Site, Log: p.Log.Named("tunnels"),
-		Clock: p.Clock}, Options{Reserved: p.HTTP.ModulePool})
+		Clock: p.Clock}, Options{Reserved: slices.Concat(p.HTTP.ModulePool, p.HTTP.TrustedProxies)})
 	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
 	return Results{Service: s, Routes: s}
 }

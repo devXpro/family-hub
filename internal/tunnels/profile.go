@@ -3,6 +3,7 @@ package tunnels
 import (
 	"cmp"
 	"encoding/base64"
+	"errors"
 	"net"
 	"net/netip"
 	"regexp"
@@ -25,6 +26,7 @@ const (
 	CodeNotFullTunnel      = "conf_not_full_tunnel"     // AllowedIPs without 0.0.0.0/0
 	CodeBadEndpoint        = "conf_bad_endpoint"        // Endpoint is not host:port of a usable host
 	CodeBadAddress         = "conf_bad_address"         // Address is not one usable IPv4 address
+	CodeAddressTaken       = "conf_address_taken"       // Address is another tunnel's already
 	CodeBadKey             = "conf_bad_key"             // a key that is not base64 of 32 bytes
 	CodeBadValue           = "conf_bad_value"           // MTU or PersistentKeepalive out of range
 
@@ -50,11 +52,6 @@ type Problem struct {
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`
 	Warning bool   `json:"warning,omitempty"`
-}
-
-// Refused reports whether ps holds a problem that is not a warning.
-func Refused(ps []Problem) bool {
-	return slices.ContainsFunc(ps, func(p Problem) bool { return !p.Warning })
 }
 
 // Profile is the hub's own reading of a WireGuard profile (a .conf, uploaded or scanned from a QR code): what the
@@ -95,8 +92,47 @@ type Facts struct {
 // FactsOf returns the public facts of p, with the warnings of its upload.
 func FactsOf(p Profile, warnings []Problem) Facts {
 	return Facts{Address: p.Address.String(), EndpointHost: p.EndpointHost, EndpointPort: p.EndpointPort,
-		PeerFingerprint: p.PeerKey[:fingerprintLen], PresharedKey: p.PresharedKey != "", Keepalive: p.Keepalive,
+		PeerFingerprint: fingerprint(p.PeerKey), PresharedKey: p.PresharedKey != "", Keepalive: p.Keepalive,
 		MTU: p.MTU, Warnings: warnings}
+}
+
+// fingerprint is the first characters of a public key, to compare with the router's; never a slice past its end.
+func fingerprint(key string) string { return key[:min(len(key), fingerprintLen)] }
+
+// Check reports whether p is a profile the deployer can take: its keys WireGuard keys in canonical standard base64,
+// one IPv4 address a tunnel may have as a /32, an endpoint host (an IPv4 literal or a host name) and port, the MTU and
+// the keepalive in range. ParseProfile returns no profile that fails it, the store keeps none, and one that fails it
+// anyway when it is opened is left out of the desired state (BrokenInvalid).
+func (p Profile) Check() error {
+	a := p.Address.Addr()
+	switch {
+	case !validKey(p.PrivateKey) || !validKey(p.PeerKey) || p.PresharedKey != "" && !validKey(p.PresharedKey):
+		return errors.New("tunnels: a key of the profile is not a WireGuard key")
+	case !p.Address.IsValid() || !a.Is4() || p.Address.Bits() != 32 || inAny(a, unusable):
+		return errors.New("tunnels: the profile's address is not one IPv4 /32 a tunnel may have")
+	case p.EndpointPort < 1 || p.EndpointPort > 65535 || !validHost(p.EndpointHost):
+		return errors.New("tunnels: the profile's endpoint is not a host and a port")
+	case p.MTU != 0 && (p.MTU < minMTU || p.MTU > maxMTU) || p.Keepalive < 0 || p.Keepalive > maxKeepalive:
+		return errors.New("tunnels: the profile's MTU or keepalive is out of range")
+	}
+	return nil
+}
+
+// validKey reports whether s is a WireGuard key as the hub keeps one: 32 bytes, not all zero, in canonical standard
+// base64.
+func validKey(s string) bool {
+	b, err := base64.StdEncoding.Strict().DecodeString(s)
+	return err == nil && len(b) == keyBytes && slices.ContainsFunc(b, func(c byte) bool { return c != 0 }) &&
+		base64.StdEncoding.EncodeToString(b) == s
+}
+
+// validHost reports whether h is an endpoint host as the hub keeps one: an IPv4 literal a router can have, in its
+// canonical form, or a host name (hostName).
+func validHost(h string) bool {
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Is4() && !inAny(a, unusable) && a.String() == h
+	}
+	return hostName(h)
 }
 
 // ParseOptions say what a profile may point at.
@@ -104,8 +140,14 @@ type ParseOptions struct {
 	// PublicEndpoint refuses an Endpoint that is an IPv4 literal outside the public internet. A family's profile has
 	// it: its owner must not make the server send to the server's own private networks.
 	PublicEndpoint bool
-	// Reserved are ranges the interface address must not be in: the server's module networks.
+	// PrivateAddress keeps the interface address inside 10/8, 172.16/12, 192.168/16 or 100.64/10. Every profile the hub
+	// stores has it, the hub's own too: the server makes the address its own, so an address of the internet would take
+	// that address from everything on the server (and the deployer refuses one).
+	PrivateAddress bool
+	// Reserved are ranges the interface address must not be in: the server's module networks and edge network.
 	Reserved []netip.Prefix
+	// Taken are the addresses the other tunnels have: an address is one tunnel's only.
+	Taken []netip.Addr
 }
 
 // The keys the hub takes, lower case → as written in the messages; DNS and ListenPort are taken and ignored. Anything
@@ -124,20 +166,28 @@ var (
 var keyNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,31}$`)
 
 // ParseProfile reads a WireGuard profile strictly, with its own code (never wg-quick): one [Interface] with
-// PrivateKey, Address (IPv4 kept, IPv6 dropped with a warning) and optionally MTU and DNS (ignored, with a warning);
-// one [Peer] with PublicKey, optionally PresharedKey, Endpoint host:port, AllowedIPs including 0.0.0.0/0 (a full
-// tunnel) and optionally PersistentKeepalive. Every other key is refused. Section and key names are case-insensitive,
-// "#" starts a comment. The profile is usable only when Refused(problems) is false.
-func ParseProfile(text string, o ParseOptions) (Profile, []Problem) {
-	p := &parser{o: o}
+// PrivateKey, Address (IPv4 kept, IPv6 dropped with a warning) and optionally MTU, DNS and ListenPort (both ignored,
+// with a warning); one [Peer] with PublicKey, optionally PresharedKey, Endpoint host:port, AllowedIPs including
+// 0.0.0.0/0 (a full tunnel) and optionally PersistentKeepalive. Every other key is refused. Section and key names are
+// case-insensitive, "#" starts a comment.
+//
+// ok says whether the profile is taken, and only ok does: problems lists at most maxProblems refusals and one warning
+// of each kind and key, so a refusal past the list's end still refuses. A profile that is taken passes Check.
+func ParseProfile(text string, o ParseOptions) (prof Profile, problems []Problem, ok bool) {
+	p := &parser{o: o, warned: map[string]bool{}}
 	if p.read(text) {
 		p.finish()
 	}
-	slices.SortStableFunc(p.problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
-	if Refused(p.problems) {
-		return Profile{}, p.problems
+	if !p.refused {
+		if err := p.out.Check(); err != nil {
+			p.add(CodeParse, 0, "the profile is incomplete") // a guard: every gap is a refusal above already
+		}
 	}
-	return p.out, p.problems
+	slices.SortStableFunc(p.problems, func(a, b Problem) int { return cmp.Compare(a.Line, b.Line) })
+	if p.refused {
+		return Profile{}, p.problems, false
+	}
+	return p.out, p.problems, true
 }
 
 // section is one section of the profile as read.
@@ -150,6 +200,9 @@ type section struct {
 type parser struct {
 	o        ParseOptions
 	problems []Problem
+	refused  bool            // a refusal was found, listed or not
+	listed   int             // the refusals listed
+	warned   map[string]bool // the warnings listed, by kind and key
 	out      Profile
 
 	iface, peer   *section
@@ -163,18 +216,21 @@ type parser struct {
 	allowedAll bool // AllowedIPs holds 0.0.0.0/0
 	allowedAt  int  // the last AllowedIPs line
 	allowedBad bool
-	dnsWarned  bool
-	portWarned bool
 }
 
+// add refuses the profile, and lists the refusal while fewer than maxProblems are.
 func (p *parser) add(code string, line int, msg string) {
-	if len(p.problems) < maxProblems {
+	p.refused = true
+	if p.listed < maxProblems {
+		p.listed++
 		p.problems = append(p.problems, Problem{Code: code, Line: line, Message: msg})
 	}
 }
 
-func (p *parser) warn(code string, line int, msg string) {
-	if len(p.problems) < maxProblems {
+// warn lists a warning of code about key once, at its first line: a profile of many such lines has one.
+func (p *parser) warn(code, key string, line int, msg string) {
+	if !p.warned[code+"|"+key] {
+		p.warned[code+"|"+key] = true
 		p.problems = append(p.problems, Problem{Code: code, Line: line, Message: msg, Warning: true})
 	}
 }
@@ -281,16 +337,10 @@ func (p *parser) key(n int, key, value string) {
 	case "mtu":
 		p.out.MTU = p.number(n, value, minMTU, maxMTU, "MTU must be a number from 1280 to 1500")
 	case "dns":
-		if !p.dnsWarned {
-			p.dnsWarned = true
-			p.warn(CodeDNSIgnored, n, "DNS is not used: the services keep the server's resolvers, and their queries go "+
-				"through the tunnel")
-		}
+		p.warn(CodeDNSIgnored, lk, n, "DNS is not used: the services keep the server's resolvers, and their queries go "+
+			"through the tunnel")
 	case "listenport":
-		if !p.portWarned {
-			p.portWarned = true
-			p.warn(CodeListenPortIgnored, n, "ListenPort is not used: the server's end of the tunnel picks its own port")
-		}
+		p.warn(CodeListenPortIgnored, lk, n, "ListenPort is not used: the server's end of the tunnel picks its own port")
 	case "endpoint":
 		p.endpoint(n, value)
 	case "allowedips":
@@ -315,12 +365,11 @@ func keyName(key string) string {
 
 // wgKey checks a WireGuard key: standard base64 of 32 bytes that are not all zero.
 func (p *parser) wgKey(n int, name, value string) string {
-	b, err := base64.StdEncoding.Strict().DecodeString(value)
-	if err != nil || len(b) != keyBytes || !slices.ContainsFunc(b, func(c byte) bool { return c != 0 }) {
+	if !validKey(value) {
 		p.add(CodeBadKey, n, name+" must be a WireGuard key: base64 of 32 bytes")
 		return ""
 	}
-	return base64.StdEncoding.EncodeToString(b)
+	return value
 }
 
 func (p *parser) number(n int, value string, lo, hi int, msg string) int {
@@ -363,7 +412,7 @@ func (p *parser) address(n int, value string) {
 		}
 	}
 	if dropped {
-		p.warn(CodeIPv6Dropped, n, "the IPv6 address is left out: the services reach the tunnel over IPv4 only")
+		p.warn(CodeIPv6Dropped, "address", n, "the IPv6 address is left out: the services reach the tunnel over IPv4 only")
 	}
 }
 
@@ -386,7 +435,7 @@ func (p *parser) allowedIPs(n int, value string) {
 		}
 	}
 	if dropped {
-		p.warn(CodeIPv6Dropped, n, "the IPv6 prefixes of AllowedIPs are left out: the tunnel carries IPv4 only")
+		p.warn(CodeIPv6Dropped, "allowedips", n, "the IPv6 prefixes of AllowedIPs are left out: the tunnel carries IPv4 only")
 	}
 }
 
@@ -506,8 +555,13 @@ func (p *parser) checkAddress() {
 		p.add(CodeBadAddress, p.addrLine, "Address has more than one IPv4 address: the tunnel takes one")
 	case inAny(p.addrs[0], unusable):
 		p.add(CodeBadAddress, p.addrLine, "Address must be a unicast address outside loopback, link-local and multicast")
+	case p.o.PrivateAddress && !inAny(p.addrs[0], private):
+		p.add(CodeBadAddress, p.addrLine, "Address must be a private address: in 10.0.0.0/8, 172.16.0.0/12, "+
+			"192.168.0.0/16 or 100.64.0.0/10")
 	case inAny(p.addrs[0], p.o.Reserved):
-		p.add(CodeBadAddress, p.addrLine, "Address is inside the server's own module networks")
+		p.add(CodeBadAddress, p.addrLine, "Address is inside the server's own networks")
+	case slices.Contains(p.o.Taken, p.addrs[0]):
+		p.add(CodeAddressTaken, p.addrLine, "Address is another tunnel's on this server: give this one its own")
 	default:
 		p.out.Address = netip.PrefixFrom(p.addrs[0], 32)
 	}

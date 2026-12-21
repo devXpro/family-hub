@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/devXpro/mcp-gatekeeper/auth"
+	"github.com/devXpro/mcp-gatekeeper/people/actorname"
 
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/core"
@@ -52,8 +54,11 @@ var (
 )
 
 // conf is a profile with endpoint; it has a DNS line and an IPv6 address, which the hub drops.
-func conf(endpoint string) string {
-	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.66.0.2/32, fd00::2/128\nDNS = 10.66.0.1\n\n" +
+func conf(endpoint string) string { return confWith("10.66.0.2/32", endpoint) }
+
+// confWith is conf with the IPv4 address addr.
+func confWith(addr, endpoint string) string {
+	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = " + addr + ", fd00::2/128\nDNS = 10.66.0.1\n\n" +
 		"[Peer]\nPublicKey = " + peerKey + "\nPresharedKey = " + pskKey + "\nEndpoint = " + endpoint +
 		"\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
 }
@@ -229,10 +234,13 @@ type state struct {
 		} `json:"effective"`
 		Route *struct {
 			State string `json:"state"`
+			Error string `json:"error"`
 		} `json:"route"`
 	} `json:"modules"`
 	Status *struct {
-		State string `json:"state"`
+		State     string `json:"state"`
+		Error     string `json:"error"`
+		ErrorCode string `json:"error_code"`
 	} `json:"status"`
 	StatusAt *string `json:"status_at"`
 	Applied  bool    `json:"applied"`
@@ -240,6 +248,10 @@ type state struct {
 		Kind string `json:"kind"`
 	} `json:"events"`
 	UpdatedBy string `json:"updated_by"`
+	Broken    []struct {
+		Account string `json:"account"`
+		Error   string `json:"error"`
+	} `json:"broken"`
 }
 
 func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
@@ -623,10 +635,11 @@ func TestTooManyTunnels(t *testing.T) {
 	tok := e.session(owner, true)
 	body := map[string]string{"conf": conf("home.example.net:51820")}
 	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile", body, tok).Code)
-	p, problems := tunnels.ParseProfile(conf("home.example.net:51820"), tunnels.ParseOptions{})
-	require.False(t, tunnels.Refused(problems))
+	p, problems, ok := tunnels.ParseProfile(conf("home.example.net:51820"), tunnels.ParseOptions{})
+	require.True(t, ok, "%v", problems)
 	for i := range tunnels.MaxTunnels - 1 {
 		a := core.AccountID(fmt.Sprintf("acc_%016d", i))
+		p.Address = netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 67, 0, byte(i + 1)}), 32) // each its own
 		require.NoError(t, e.tst.SetProfile(t.Context(), tunnels.AccountKey(a), a, p, tunnels.FactsOf(p, nil),
 			tunnels.Change{At: time.Now()}))
 	}
@@ -693,4 +706,196 @@ func TestOlderDeployer(t *testing.T) {
 	assert.False(t, s.Available)
 	assert.Equal(t, "this server's deployer does not run tunnels", s.Reason)
 	assert.NotNil(t, s.StatusAt)
+}
+
+// TestAddressRules: a tunnel's address is a private one, the hub's own too, and no other tunnel's. Replacing a profile
+// keeps its own address.
+func TestAddressRules(t *testing.T) {
+	e := newEnv(t)
+	_, owner := e.account("Family", false)
+	_, other := e.account("Other", false)
+	_, super := e.account("Admins", true)
+	tok, otherTok, superTok := e.session(owner, true), e.session(other, true), e.session(super, true)
+	upload := func(path, tok, addr string) *httptest.ResponseRecorder {
+		return e.do(http.MethodPut, path, map[string]string{"conf": confWith(addr, "home.example.net:51820")}, tok)
+	}
+
+	for path, tok := range map[string]string{"/api/account/tunnel/profile": tok, "/api/admin/tunnel/profile": superTok} {
+		w := upload(path, tok, "198.51.100.20/32")
+		require.Equal(t, http.StatusBadRequest, w.Code, path)
+		assert.Contains(t, w.Body.String(), "conf_bad_address", path)
+		assert.Contains(t, w.Body.String(), "must be a private address", path)
+	}
+	assert.Empty(t, e.dep.Puts(), "nothing went to the deployer")
+
+	require.Equal(t, http.StatusOK, upload("/api/account/tunnel/profile", tok, "10.66.0.2/32").Code)
+	require.Equal(t, http.StatusOK, upload("/api/account/tunnel/profile", tok, "10.66.0.2/32").Code,
+		"its own address again")
+	w := upload("/api/account/tunnel/profile", otherTok, "10.66.0.2/32")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "conf_address_taken")
+	require.Equal(t, http.StatusOK, upload("/api/account/tunnel/profile", otherTok, "100.64.7.2/32").Code)
+
+	w = upload("/api/admin/tunnel/profile", superTok, "100.64.7.2/32")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "conf_address_taken", "the hub's own tunnel too")
+	require.Equal(t, http.StatusOK, upload("/api/admin/tunnel/profile", superTok, "172.16.0.2/32").Code)
+	w = upload("/api/account/tunnel/profile", tok, "172.16.0.2/32")
+	assert.Contains(t, w.Body.String(), "conf_address_taken", "nor a family the hub's")
+	require.Len(t, e.dep.Last().Tunnels, 3)
+}
+
+// TestBrokenFamilyTunnel: a family's tunnel that cannot go is left out while the others go on, the superadmin sees it
+// by account id only and may remove it (step-up), never one that works; the family's audit and the system audit say
+// so, with ids and the reason only.
+func TestBrokenFamilyTunnel(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Family", false)
+	fine, fineOwner := e.account("Fine", false)
+	_, super := e.account("Admins", true)
+	tok, superTok, superPlain := e.session(owner, true), e.session(super, true), e.session(super, false)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": conf("home.example.net:51820")}, tok).Code)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": confWith("10.66.0.3/32", "fine.example.net:51820")}, e.session(fineOwner, true)).Code)
+	s := decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok))
+	assert.NotNil(t, s.Broken, "the superadmin always gets the list")
+	assert.Empty(t, s.Broken)
+
+	key, fineKey := tunnels.AccountKey(acc.ID), tunnels.AccountKey(fine.ID)
+	e.tst.MarkUnreadable(key)
+	require.NoError(t, e.svc.Sync(t.Context()))
+	last := e.dep.Last()
+	require.Len(t, last.Tunnels, 1, "the other family's tunnel still goes")
+	assert.Equal(t, tunnels.WireID(fineKey), last.Tunnels[0].ID)
+
+	w := e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok)
+	s = decode[state](t, w)
+	require.Len(t, s.Broken, 1)
+	assert.Equal(t, string(acc.ID), s.Broken[0].Account)
+	assert.Equal(t, "unreadable", s.Broken[0].Error)
+	assert.NotContains(t, w.Body.String(), "example.net", "nothing of a family's tunnel but its account id")
+	assert.NotContains(t, w.Body.String(), "Family")
+	w = e.do(http.MethodGet, "/api/account/tunnel", nil, tok)
+	assert.Equal(t, "unreadable", decode[state](t, w).ProfileError)
+	assert.NotContains(t, w.Body.String(), `"broken"`, "a family never gets the list")
+
+	path := "/api/admin/tunnel/families/" + string(acc.ID)
+	assert.Equal(t, "step_up_required", errCode(t, e.do(http.MethodDelete, path, nil, superPlain)))
+	assert.Equal(t, http.StatusForbidden, e.do(http.MethodDelete, path, nil, tok).Code, "an owner is not the superadmin")
+	for _, p := range []string{"/api/admin/tunnel/families/" + string(fine.ID), "/api/admin/tunnel/families/acc_",
+		"/api/admin/tunnel/families/hub", "/api/admin/tunnel/families/" + core.NewID(core.PrefixAccount)} {
+		w := e.do(http.MethodDelete, p, nil, superTok)
+		assert.Equal(t, http.StatusNotFound, w.Code, p)
+		assert.Equal(t, "not_found", errCode(t, w), p)
+	}
+	_, err := e.tst.Tunnel(t.Context(), fineKey)
+	require.NoError(t, err, "a tunnel that works stays")
+	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, path, nil, superTok).Code)
+	_, err = e.tst.Tunnel(t.Context(), key)
+	require.ErrorIs(t, err, core.ErrNotFound)
+	assert.Equal(t, http.StatusNotFound, e.do(http.MethodDelete, path, nil, superTok).Code, "gone")
+
+	var family, system int
+	for _, en := range e.st.AuditEntries() {
+		if en.Action != tunnels.ActionRemove {
+			continue
+		}
+		_, detail := actorname.Split(en)
+		assert.Equal(t, super.ID, en.Actor)
+		switch en.AccountID {
+		case acc.ID:
+			family++
+			assert.Equal(t, "family", en.Target)
+			assert.Equal(t, map[string]string{"by": "superadmin", "why": "unreadable"}, detail)
+		case "":
+			system++
+			assert.Equal(t, string(acc.ID), en.Target)
+			assert.Equal(t, map[string]string{"why": "unreadable"}, detail)
+		default:
+			t.Errorf("an entry in another account: %s", en.AccountID)
+		}
+	}
+	assert.Equal(t, 1, family)
+	assert.Equal(t, 1, system)
+
+	// A tunnel the deployer refuses is left out the same way, and may go the same way.
+	e.dep.Refuse(tunnels.WireID(fineKey), "invalid tunnel state: the tunnel "+tunnels.WireID(fineKey)+
+		": its address is on a network of the server")
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": confWith("10.66.0.4/32", "fine.example.net:51820")}, e.session(fineOwner, true)).Code)
+	s = decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok))
+	require.Len(t, s.Broken, 1)
+	assert.Equal(t, "refused", s.Broken[0].Error)
+	assert.Equal(t, "refused", decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil,
+		e.session(fineOwner, false))).ProfileError)
+	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, "/api/admin/tunnel/families/"+string(fine.ID), nil,
+		superTok).Code)
+	assert.Empty(t, decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok)).Broken)
+}
+
+// TestFamilyTextsAreFixed: a family gets fixed texts for what the deployer says, never its words, which may name the
+// server's internals; the superadmin gets the deployer's words.
+func TestFamilyTextsAreFixed(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Family", false)
+	_, super := e.account("Admins", true)
+	tok, superTok := e.session(owner, true), e.session(super, true)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": conf("home.example.net:51820")}, tok).Code)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/profile",
+		map[string]string{"conf": confWith("10.66.0.3/32", "vpn.example.net:51820")}, superTok).Code)
+	internals := "lookup home.example.net on 192.0.2.53:53: no such host"
+	st := deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: false, Reason: internals}
+	for _, id := range []string{tunnels.WireID(tunnels.AccountKey(acc.ID)), "hub"} {
+		st.Tunnels = append(st.Tunnels, deployclient.TunnelStatus{ID: id, State: deployclient.TunnelDown,
+			Error: internals})
+	}
+	e.dep.SetStatus(st)
+	e.svc.Round(t.Context())
+
+	w := e.do(http.MethodGet, "/api/account/tunnel", nil, tok)
+	s := decode[state](t, w)
+	assert.Equal(t, "this server cannot run tunnels", s.Reason)
+	require.NotNil(t, s.Status)
+	assert.Equal(t, "the server could not set up this tunnel", s.Status.Error)
+	assert.Equal(t, tunnels.TunnelErrorOther, s.Status.ErrorCode)
+	assert.NotContains(t, w.Body.String(), "192.0.2.53")
+	s = decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok))
+	assert.Equal(t, internals, s.Reason)
+	require.NotNil(t, s.Status)
+	assert.Equal(t, internals, s.Status.Error)
+
+	// The deployer puts one tunnel in error for an address the host uses (it names the host's network): the family
+	// gets the code and what to do, never the network.
+	taken := "its address 10.66.0.2 is taken on the host: one of its addresses, gateways, resolvers or routes " +
+		"(192.0.2.0/24 on eth0)"
+	st = deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
+		Tunnels: []deployclient.TunnelStatus{
+			{ID: tunnels.WireID(tunnels.AccountKey(acc.ID)), State: deployclient.TunnelError, Error: taken},
+			{ID: "hub", State: deployclient.TunnelUp}}}
+	e.dep.SetStatus(st)
+	e.svc.Round(t.Context())
+	w = e.do(http.MethodGet, "/api/account/tunnel", nil, tok)
+	s = decode[state](t, w)
+	require.NotNil(t, s.Status)
+	assert.Equal(t, deployclient.TunnelError, s.Status.State)
+	assert.Equal(t, tunnels.TunnelErrorAddress, s.Status.ErrorCode)
+	assert.Contains(t, s.Status.Error, "another private address")
+	assert.NotContains(t, w.Body.String(), "192.0.2.0")
+	assert.NotContains(t, w.Body.String(), "eth0")
+	assert.Empty(t, s.ProfileError, "the hub sent it: the deployer's error is the tunnel's status")
+	s = decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, superTok))
+	require.NotNil(t, s.Status)
+	assert.Empty(t, s.Status.Error+s.Status.ErrorCode, "the hub's own tunnel is up")
+
+	e.dep.SetCheck(deployclient.TunnelCheck{OK: false, Error: "dial tcp 192.0.2.80:443: i/o timeout"}, nil)
+	w = e.do(http.MethodPost, "/api/account/tunnel/check", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "the check through the tunnel failed", decode[map[string]any](t, w)["error"])
+	w = e.do(http.MethodPost, "/api/admin/tunnel/check", nil, superTok)
+	assert.Equal(t, "dial tcp 192.0.2.80:443: i/o timeout", decode[map[string]any](t, w)["error"])
+	e.dep.SetCheck(deployclient.TunnelCheck{OK: true, ExitIP: "198.51.100.9"}, nil)
+	w = e.do(http.MethodPost, "/api/account/tunnel/check", nil, tok)
+	assert.Empty(t, decode[map[string]any](t, w)["error"], "no error, no text")
 }
