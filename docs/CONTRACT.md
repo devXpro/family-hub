@@ -1689,7 +1689,9 @@ needs no change to be in the bundle.
 - **What the bundle does not relay**: `listChanged` and `subscriptions/listen` (the bundle declares tools without
   `listChanged`; a person refreshes the list in the assistant), a result with `resultType: input_required` (MRTR:
   the assistant gets a tool error naming your own connector), requests from your server to the client (sampling,
-  elicitation, roots), progress and logging notifications, prompts and resources. A JSON-RPC error goes back as one;
+  elicitation, roots), progress and logging notifications, prompts and resources. A JSON-RPC error goes back as one,
+  but once the hub has pinged a long call (25 s) as the tool error «<name> refused the call: <message> (JSON-RPC
+  error <code>).», since the answer is an event stream already: prefer tool errors (`isError`) for a tool's failures;
   a module that is down, times out (3 minutes) or answers 5xx is a tool error «<name> cannot be reached right now;
   try again in a minute.».
 

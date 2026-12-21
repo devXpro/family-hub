@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -667,4 +668,70 @@ func TestBundleHangingModuleCostsOneShortWait(t *testing.T) {
 	}
 	assert.Equal(t, 1, lists.count())
 	assert.Equal(t, 5*time.Second, defsTimeout, "the production timeout")
+}
+
+// TestBundleModuleErrorAfterAPing: in the current era the SDK writes some JSON-RPC errors (-32602, -32601) as a plain
+// application/json answer after the handler returned. Once the bundle has pinged a long call, the status and the
+// event-stream headers are gone, so such an error would land as raw JSON in the stream. Instead, a module's JSON-RPC
+// error after a ping is a tool error with its code and message, sent as an event of the stream; before any ping it
+// stays a JSON-RPC error.
+func TestBundleModuleErrorAfterAPing(t *testing.T) {
+	b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+	var wait atomic.Int64
+	wait.Store(int64(150 * time.Millisecond))
+	b.photosMu.Lock()
+	b.onPhotos = func(w http.ResponseWriter, method, tool string, _ map[string]any) bool {
+		if method != "tools/call" || tool != "album_slow" {
+			return false
+		}
+		time.Sleep(time.Duration(wait.Load()))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"year must be a number"}}`)
+		return true
+	}
+	b.photosMu.Unlock()
+	call := func() (int, http.Header, string) {
+		meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+			`"io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(
+			`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_slow","arguments":{},`+meta+`}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", "tools/call")
+		req.Header.Set("Mcp-Name", "photos_album_slow")
+		a := b.do(t, req)
+		return a.status, a.header, string(a.body)
+	}
+
+	status, header, body := call()
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "text/event-stream", header.Get("Content-Type"))
+	require.True(t, strings.HasPrefix(body, ": ping\n\n"), "%q", body)
+	events := strings.Split(strings.TrimSpace(strings.ReplaceAll(body, ": ping\n\n", "")), "\n")
+	require.Len(t, events, 2, "one event after the pings: %q", body)
+	assert.Equal(t, "event: message", events[0])
+	data, ok := strings.CutPrefix(events[1], "data: ")
+	require.True(t, ok, "%q", body)
+	var msg struct {
+		ID     int `json:"id"`
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(data), &msg))
+	assert.Equal(t, 7, msg.ID)
+	assert.True(t, msg.Result.IsError)
+	require.Len(t, msg.Result.Content, 1)
+	assert.Equal(t, "Photos refused the call: year must be a number (JSON-RPC error -32602).", msg.Result.Content[0].Text)
+
+	wait.Store(0) // no ping before the answer: the JSON-RPC error as the module sent it
+	status, header, body = call()
+	assert.Equal(t, http.StatusBadRequest, status, "%s", body)
+	assert.Equal(t, "application/json", header.Get("Content-Type"))
+	assert.Contains(t, body, `"code":-32602`)
+	assert.Contains(t, body, "year must be a number")
 }

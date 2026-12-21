@@ -78,10 +78,17 @@ func (p *pingWriter) deadline(d time.Duration) {
 	_ = p.rc.SetWriteDeadline(time.Now().Add(d)) // a writer without deadlines (a test's recorder) has none
 }
 
-// keepAlive pings the answer while a tool call runs; the call stops it when it returns.
+// keepAlive pings the answer while a tool call runs; the call stops it when it has its result. stop returns once the
+// pings have ended, so whether one went out (pinged) is settled then, and nothing of the answer is touched by the
+// pings after it. Whether the answer is an event stream is read here, once: the SDK set the headers before it called
+// the tool.
 func (p *pingWriter) keepAlive() (stop func()) {
-	done := make(chan struct{})
+	p.mu.Lock()
+	stream := isEventStream(p.w.Header().Get("Content-Type"))
+	p.mu.Unlock()
+	done, ended := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(ended)
 		t := time.NewTimer(p.interval)
 		defer t.Stop()
 		for {
@@ -90,22 +97,34 @@ func (p *pingWriter) keepAlive() (stop func()) {
 				return
 			case <-t.C:
 			}
-			t.Reset(p.ping())
+			t.Reset(p.ping(stream))
 		}
 	}()
 	var once sync.Once
-	return func() { once.Do(func() { close(done) }) }
+	return func() {
+		once.Do(func() {
+			close(done)
+			<-ended
+		})
+	}
+}
+
+// pinged reports whether the answer went out already: a ping sent the status and the event stream's headers.
+func (p *pingWriter) pinged() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.started
 }
 
 // ping writes ": ping" when the answer has been silent for the interval, and returns how long to wait for the next
-// look. Only an event stream at an event boundary is pinged.
-func (p *pingWriter) ping() time.Duration {
+// look. Only an event stream (stream) at an event boundary is pinged.
+func (p *pingWriter) ping(stream bool) time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if wait := p.interval - time.Since(p.last); wait > 0 {
 		return wait
 	}
-	if !p.open || !isEventStream(p.w.Header().Get("Content-Type")) {
+	if !p.open || !stream {
 		return p.interval
 	}
 	p.writeHeaderLocked(http.StatusOK)

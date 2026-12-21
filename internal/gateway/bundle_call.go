@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -65,7 +66,8 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 	defer g.watchAccess(ctx, func(cause error) { bc.cut(cause); cancel() }, &watch, []zap.Field{
 		zap.String("request_id", bc.e.requestID), zap.String("door", doorBundle),
 		zap.String("module", string(t.member.Module.ID))})()
-	defer bc.ping.keepAlive()()
+	stopPings := bc.ping.keepAlive()
+	defer stopPings()
 
 	params := map[string]any{"name": t.original}
 	if arguments != nil {
@@ -77,6 +79,7 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 		requestID: bc.e.requestID, method: "tools/call", params: params, tool: t.def, arguments: arguments,
 		into: &res, lease: bc.lease,
 	})
+	stopPings() // settled now: whether a ping went out decides how a JSON-RPC error goes back
 	status = a.status
 	switch {
 	case err != nil && bc.ctx.Err() != nil:
@@ -107,6 +110,11 @@ func (g *Gateway) callTool(ctx context.Context, bc *bundleCall, t bundleTool, ar
 				"'s own connector for this."), nil
 		}
 		return unreachable(name), nil
+	case a.rpcErr != nil && bc.ping.pinged():
+		// The answer is an event stream that said 200 already; the SDK would write some errors as plain JSON with
+		// another status after it. As a tool error, it is an event of the stream.
+		return toolError(fmt.Sprintf("%s refused the call: %s (JSON-RPC error %d).", name, a.rpcErr.Message,
+			a.rpcErr.Code)), nil
 	case a.rpcErr != nil:
 		return nil, &jsonrpc.Error{Code: a.rpcErr.Code, Message: a.rpcErr.Message}
 	case a.status >= 300 || !a.hasResult:
