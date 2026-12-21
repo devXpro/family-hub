@@ -182,8 +182,8 @@ What happens to it:
 - An invalid icon (not a PNG, not square, out of size, too large, a symlink) is a **warning**, `icon.invalid`, in the
   plan and in the deploy's log: the module is deployed without it and shows the hub's tile. A bad icon never stops a
   deploy. `hubctl module check` fails on it, so that a module's CI catches it.
-- A new icon is no consent matter: the people's connections stay (only a version that gains a write tool revokes
-  them, see [tools](#tools)).
+- A new icon is no consent matter: the people's connections stay (so does a version that gains tools, see
+  [tools](#tools)).
 - The hub serves the icon to the signed-in people whose family sees the module, and to the superadmin, at
   `/api/account/icons/<id>` (SECURITY.md §4), and checks the bytes again before it does.
 - A module deployed before the hub knew icons gets its icon with its next deploy.
@@ -1613,6 +1613,12 @@ which saved entries a browser or a password manager offers is theirs to decide.
 - The hub passes on a `tools/call` only for a tool your manifest declares. Any other gets the JSON-RPC error
   `-32602` (`Unknown tool: <name>`) from the hub and never reaches you. A tool new in a version works once the hub has
   synced that version's manifest: right after a deploy the hub started, else within a minute.
+- **An update never disconnects anyone.** Consent covers the module, not a list of tools: a version that adds tools,
+  or turns a read tool into a write tool, keeps every connection and every grant (the consent screen showed the list
+  of the version the person saw, and the admin who installs the module vets each update). The tools the person's
+  assistant already knows keep working; the new ones appear when the person refreshes the tool list in their
+  assistant. Only removing the module (with or without its data), or the deployer no longer reporting it, revokes the
+  module's grants.
 - The hub refuses an MCP body that is not one JSON value (400, `-32700`), or that holds `jsonrpc`, `id`, `method`
   or `params` (or `name` in `params`) twice or in another letter case (400, `-32600`). Act on the body: the routing
   headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` come from the caller unchecked (see "Requests from the hub").

@@ -19,6 +19,7 @@ type Store interface {
 	Settings() SettingsStore
 	PersonSetups() PersonSetupStore
 	TabPins() TabPinStore
+	Bundles() BundleStore
 }
 
 // The gatekeeper's sub-stores (store.Store of MCP Gatekeeper documents each). Deleting an account also deletes the
@@ -91,6 +92,26 @@ type TabPinStore interface {
 	// Set pins or unpins module m for person p of account a; unpinning a tab that is not pinned is not an error.
 	Set(ctx context.Context, a AccountID, p PersonID, m ModuleID, pinned bool) error
 	// DeleteModule removes every pin of module m.
+	DeleteModule(ctx context.Context, m ModuleID) error
+}
+
+// BundleChoice is what person p ticked for their bundle: Modules, and Seen, the modules the card showed when p last
+// saved (a module shown now but not in Seen is new to p). Both are sorted by id and hold no duplicates.
+type BundleChoice struct {
+	Modules   []ModuleID
+	Seen      []ModuleID
+	UpdatedAt time.Time
+}
+
+// BundleStore keeps each person's bundle choice, one per (account, person) (docs/DESIGN.md, "Bundle choices"). A
+// person who never chose has none. Deleting an account deletes its choices, deleting a person (People().Delete)
+// theirs; the caller deletes a module from the choices when the module is removed (DeleteModule).
+type BundleStore interface {
+	// Get returns the choice of person p of account a; false: p never chose.
+	Get(ctx context.Context, a AccountID, p PersonID) (BundleChoice, bool, error)
+	// Put inserts or replaces the choice of p. It stores the ids sorted and without duplicates, and UpdatedAt in UTC.
+	Put(ctx context.Context, a AccountID, p PersonID, c BundleChoice) error
+	// DeleteModule pulls module m from Modules and Seen of every choice.
 	DeleteModule(ctx context.Context, m ModuleID) error
 }
 

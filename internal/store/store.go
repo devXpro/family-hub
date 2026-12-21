@@ -39,6 +39,7 @@ const (
 	colHubSettings    = "hub_settings"
 	colPersonSetups   = "person_setups"
 	colTabPins        = "tab_pins"
+	colBundleChoices  = "bundle_choices"
 	// colNotifyDevices, colNotifySwitches and colNotifyItems are in notify.go.
 )
 
@@ -75,6 +76,9 @@ func (s *Store) PersonSetups() core.PersonSetupStore { return personSetupStore{s
 
 // TabPins returns the people's pinned module tabs.
 func (s *Store) TabPins() core.TabPinStore { return tabPinStore{s} }
+
+// Bundles returns the people's bundle choices.
+func (s *Store) Bundles() core.BundleStore { return bundleStore{s} }
 
 // Settings returns the hub's own settings.
 func (s *Store) Settings() core.SettingsStore { return settingsStore{s} }

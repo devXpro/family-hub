@@ -516,7 +516,7 @@ plain (404); a Bearer credential is there (401 `unauthorized`); the token is liv
   on an open stream.
 - In the window between a deployer starting a new module version and the hub's next sync (right after a deploy the
   hub watched, else within a minute), the hub still holds the old manifest: a new tool is refused as undeclared until
-  the sync, which then resets consent for new write tools (see section 4, "New write tools reset consent").
+  the sync (a new tool does not touch anyone's connections, see section 4, "Updates keep consent").
 - The doors have no rate limit of their own beyond those above, but the public sub-path's. A grant's last use is
   written at most once a minute.
 - The public sub-path's limits live in the hub's memory: a restart refills them. The table holds 4096 client
@@ -869,7 +869,7 @@ so no message of one kind reads as another.
   - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
     every session (the app's too), their grants with their tokens and codes (every assistant is cut off), their
     one-time links (device links, app-connect grants, recovery links for them or made by them), and the
-    hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
+    hub's rows of them (the cascade: personal setups, tab pins, bundle choice, the notification service's devices and switches, their
     place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
     modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
     apart; their open notifications end `refused`/`person` at its first round.
@@ -976,10 +976,13 @@ so no message of one kind reads as another.
   (`module.remove.fail`), so families can still reach the module that holds their data. It survives a restart
   (`resumeWipes` reads the system audit back 30 days) and fails closed: an unknown job, a timeout or a failed row
   deletion leaves the rows.
-- **New write tools reset consent**: a sync that stores a new version whose manifest has a tool
-  with `access` other than `read` that the stored one lacked (new, read turned write, unknown) revokes every grant
-  of the module before storing the record, and audits `module.consent.reset` with the tool names.
-  Nothing else does: a version whose only change is its icon keeps every grant (`TestSyncIconChangeKeepsGrants`).
+- **Updates keep consent**: a person's consent covers the module, not a list of tools, and the admin who installs
+  modules on their own hub vets every update (the plan and the deploy show the manifest and the new commit). A sync
+  that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant and
+  writes no audit entry for it (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). Tools the assistant
+  already knows keep working; new ones show when the person refreshes the tool list. Only the module going away
+  revokes its grants: a removal and a module the deployer forgot (above). Old `module.consent.reset` entries (written
+  by hubs before this rule) stay readable in the log.
 - **Module icons** (CONTRACT.md "Icon"). The deployer keeps a module's `icon.png` only when `contract.ValidateIcon`
   passes (a PNG decoded in full, square, 64 to 512 px, at most 128 KiB, the header's size checked before the pixels
   are decoded) and passes it to the hub in the version's manifest (`Manifest.Icon`, never read from the YAML). Any

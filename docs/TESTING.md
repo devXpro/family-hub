@@ -102,12 +102,18 @@ Packages worth knowing:
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
-  full flows to prove that no secret reaches them.
+  full flows to prove that no secret reaches them. `internal/modules` also pins the consent rule: a sync that stores a
+  version with new write tools (or a read tool turned write) keeps every grant and audits nothing
+  (`TestSyncUpdateKeepsGrants`), while a removal and a module the deployer forgot revoke theirs (`TestRemove`,
+  `TestSync`).
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
   dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
+- `internal/bundle`: the bundle choices of a person (the default and its one-time storage, new, needs setup, a service ticked
+  but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
+  of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -150,7 +156,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `bundle_choices`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
 service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
 
 ### Deployer runtime and sandbox
