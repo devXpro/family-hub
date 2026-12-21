@@ -155,6 +155,17 @@ Packages worth knowing:
   switch, the status, the endpoints resolved again, the cleanup and the check. `deploy/firewall_test.go` checks
   `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, and `deploy/get_flow_test.go` the
   installer's `load_wireguard`.
+- Workers: `pkg/contract` (`validate_workers_test.go`: every rule of the manifest's `workers` and the sizes with their
+  defaults), `pkg/conformance` (`TestRunWithWorkers`: the release's refusals and its answer to an unknown worker),
+  `deploy` (`firewall_workers_test.go`: the `FAMILY-HUB-WRK` rules, the one jump, the `--worker` arguments refused,
+  the bridged report), `internal/deployer/runtime` (`workers_test.go` over the in-memory daemon: the worker box, the
+  order address → rules → route → container, the addresses from `.128` past those in use, every refusal and its
+  undo, delete, the reaper, a swap, the leftovers at start, the pause with the firewall), `internal/deployer/api` (the
+  routes over the real socket with the hub's client), `internal/workers` (the ops with the access checks, the cap
+  under concurrent creates, the route, the release and the forced removal at 30 s on a settable clock, the drain, the
+  reconcile, the requests-channel adapter, the superadmin routes with step-up), `internal/modules`
+  (`TestJobsDrainTheWorkers`) and `internal/gateway` (`TestCallerReleaseWorker`: the release's identity through both
+  verifiers).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -195,6 +206,8 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 (`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, the notification
 service's `notify_devices`, `notify_switches`, `notify_items`, and the live relay's `live_sessions`: open counts, the
 TTL index, one session per module's request id, a session another store reads after a restart) and their cascades.
+`TestWorkers` covers the workers' `workers` and `worker_limits`: the states a record may move between, and its cascade
+with its person and account.
 
 ### Deployer runtime and sandbox
 
@@ -203,7 +216,13 @@ container on a "core" network, a probe module and privileged host-network helper
 on disk, the sandbox profile seen from inside a module, isolation with positive controls (a module cannot reach another
 module, the hub's database, the host, the cloud metadata address or the LAN; it reaches the hub's front door, DNS and
 public HTTPS), the firewall's idempotence, fail-closed behaviour and IPv6 rules, swap with rollback, the managed
-databases, reconcile and the supervisor's backoff.
+databases, reconcile and the supervisor's backoff. `workers_integration_test.go` proves a worker's box from inside a
+real one: none of the module's secrets, KEK, hub keys, `/data` or database; of its module's /24 only the main process
+on `http.port` (not the hub, a process, another worker, another port of main; each target reached first from the
+module, and the worker's own blocks shown to be the firewall's by removing it); DNS and the internet open; the fixed
+address and its rules in place before the container existed; the sizes of `/work`, `/tmp` and `/dev/shm`; and the
+reaping of a deleted, a stopped, an ended worker and of every worker at a deployer's restart. It needs a daemon that
+passes bridged traffic through iptables (Docker Desktop does).
 
 On Linux the suite must run as root, as the deployer does in the stack: a test binary started by another user builds the
 probe as that user and re-runs itself with `sudo -n` and a minimal environment (`PATH`, `DOCKER_HOST`, `FH_T42_KEEP`, a

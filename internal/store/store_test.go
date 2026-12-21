@@ -171,6 +171,8 @@ func TestCollections(t *testing.T) {
 			"account_id_1", "person_id_1", "caps_until_1", "forget_at_1"},
 		"live_sessions": {"module_id_1", "person_id_1", "expires_at_1", "account_id_1", "person_id_1", "expires_at_1",
 			"module_id_1", "request_id_1"},
-		"tunnels": {"account_id_1"},
+		"tunnels":       {"account_id_1"},
+		"workers":       {"module_id_1", "account_id_1", "person_id_1"},
+		"worker_limits": {"module_id_1"},
 	}, names)
 }

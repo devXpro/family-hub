@@ -60,6 +60,9 @@ func collections() map[string][]mongo.IndexModel {
 		},
 		// The tunnels' (tunnels.go), made on a database that lacks it: one document per tunnel.
 		colTunnels: {asc("account_id")},
+		// The workers' (workers.go), also made on a database that lacks them.
+		colWorkers:      {asc("module_id"), asc("account_id"), asc("person_id")},
+		colWorkerLimits: {asc("module_id")},
 	}
 }
 

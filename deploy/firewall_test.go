@@ -82,8 +82,8 @@ func TestFirewallDNSFromArgs(t *testing.T) {
 	}
 }
 
-// --tun adds exactly one jump to FAMILY-HUB-TUN, the tunnel daemon's chain, after the replies and before every
-// source's rules, in IPv4 only; without it the rules are exactly what they are without tunnels.
+// --tun adds exactly one jump to FAMILY-HUB-TUN, the tunnel daemon's chain, after the replies and the workers' jump and
+// before every source's rules, in IPv4 only; without it the rules are exactly what they are without tunnels.
 func TestFirewallTunJump(t *testing.T) {
 	const setup = `SOURCES4=(10.231.0.0/16 172.17.0.0/16); SOURCES6=(fd00::/64); DNS=(192.168.65.7)
 IFACES4=(docker0=172.17.0.0/16); IFACES6=(docker0=fd00::/64)
@@ -98,7 +98,9 @@ IFACES4=(docker0=172.17.0.0/16); IFACES6=(docker0=fd00::/64)
 	assert.Equal(t, 1, strings.Count(tun, jump), "one jump, and none in IPv6")
 	assert.Equal(t, plain, strings.Replace(tun, jump, "", 1), "nothing else changes")
 	replies := "-A FAMILY-HUB -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -j RETURN\n"
-	assert.Equal(t, strings.Index(tun, replies)+len(replies), strings.Index(tun, jump), "right after the replies")
+	workers := "-A FAMILY-HUB -j FAMILY-HUB-WRK\n"
+	assert.Equal(t, strings.Index(tun, replies)+len(replies), strings.Index(tun, workers), "the workers' jump first")
+	assert.Equal(t, strings.Index(tun, workers)+len(workers), strings.Index(tun, jump), "right after the workers' jump")
 	assert.Less(t, strings.Index(tun, jump), strings.Index(tun, "-A FAMILY-HUB -s 10.231.0.0/16"))
 }
 

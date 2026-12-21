@@ -15,7 +15,7 @@ import (
 )
 
 // runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment, and
-// the runtime as the API's tunnel service.
+// the runtime as the API's tunnel service and its workers to the API.
 var runtimeModule = fx.Options(
 	fx.Provide(func(jc jobs.Config) (runtime.Config, error) { return runtimeConfig(jc, nil) }),
 	runtime.Module,
@@ -26,6 +26,7 @@ var runtimeModule = fx.Options(
 		}
 		return ts, nil
 	}),
+	fx.Provide(func(r *runtime.Runtime) api.Workers { return r }),
 )
 
 // runtimeEnv is the runtime's part of the deployer's environment, prefix FD_.

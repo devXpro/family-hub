@@ -32,6 +32,10 @@ func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
 			return err
 		}
 	}
+	// The records of the person's workers go too; the workers' reconcile removes what of them still runs.
+	if err := c.col(colWorkers).deleteMany(ctx, kv("person_id", string(p))); err != nil {
+		return err
+	}
 	return c.col(colAccountModules).updateMany(ctx, kv("access_people", string(p)),
 		bson.D{{Key: "$pull", Value: kv("access_people", string(p))}})
 }
@@ -48,6 +52,10 @@ func (c cascade) DeleteAccount(ctx context.Context, a core.AccountID) error {
 	}
 	// The family's tunnel (tunnels.go) goes too, its sealed profile with it.
 	if err := c.col(colTunnels).deleteMany(ctx, kv("account_id", string(a))); err != nil {
+		return err
+	}
+	// The records of the account's workers go too; the workers' reconcile removes what of them still runs.
+	if err := c.col(colWorkers).deleteMany(ctx, kv("account_id", string(a))); err != nil {
 		return err
 	}
 	return c.col(colModules).updateMany(ctx, kv("visibility.accounts", string(a)),

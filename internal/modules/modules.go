@@ -108,6 +108,8 @@ type Service struct {
 	stopped bool
 	wg      sync.WaitGroup
 	kicked  bool // a sync is queued
+
+	drainer Drainer // the workers' part in a job (drain.go); nil: none
 }
 
 var _ core.ModuleRegistry = (*Service)(nil)

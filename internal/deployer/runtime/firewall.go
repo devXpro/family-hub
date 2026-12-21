@@ -137,7 +137,8 @@ func (h *Host) applyFirewall(ctx context.Context, recheck bool) error {
 		return err
 	}
 	dns := h.selfInfo().DNS
-	args := firewallArgs(sources, ifaces, dns, h.bridgeDNS(ctx, dns))
+	workers := h.workerArgs(ctx)
+	args := append(firewallArgs(sources, ifaces, dns, h.bridgeDNS(ctx, dns)), workers...)
 	if h.tunnelsActive() {
 		args = append(args, "--tun") // FAMILY-HUB jumps to FAMILY-HUB-TUN (tunnels.go)
 	}
@@ -147,7 +148,8 @@ func (h *Host) applyFirewall(ctx context.Context, recheck bool) error {
 	}
 	r := parseFirewall(out)
 	same := slices.Equal(args, h.fwArgs)
-	h.fwArgs = args
+	h.fwArgs, h.fwWorkers = args, workers
+	h.bridged.Store(r.bridged == "on")
 	fields := []zap.Field{zap.Strings("missing", r.missing), zap.Strings("changed", r.changed), zap.Strings("notes", r.notes)}
 	switch {
 	case recheck && (len(r.missing) > 0 || same && len(r.changed) > 0):
@@ -163,11 +165,12 @@ func (h *Host) applyFirewall(ctx context.Context, recheck bool) error {
 // fwReport is what one run of the helper said.
 type fwReport struct {
 	missing, changed, notes []string
+	bridged                 string // "on" when bridged traffic passes iptables (the workers' rules need it), else "off"
 	summary                 string // its last line: "fh-firewall: in place …" or "fh-firewall: applied …"
 }
 
-// parseFirewall reads the helper's report: "fh-firewall: missing: …", "changed: …" and "note: …" lines, then the
-// summary.
+// parseFirewall reads the helper's report: "fh-firewall: missing: …", "changed: …", "note: …" and "bridged: …"
+// lines, then the summary.
 func parseFirewall(out string) fwReport {
 	var r fwReport
 	for line := range strings.Lines(out) {
@@ -182,11 +185,24 @@ func parseFirewall(out string) fwReport {
 			r.changed = append(r.changed, what)
 		} else if what, ok := strings.CutPrefix(rest, "note: "); ok {
 			r.notes = append(r.notes, what)
+		} else if what, ok := strings.CutPrefix(rest, "bridged: "); ok {
+			r.bridged = what
 		} else {
 			r.summary = line
 		}
 	}
 	return r
+}
+
+// bridgeFiltered reports whether the last apply found bridged traffic passing iptables: without it the workers'
+// rules see nothing of a worker's traffic inside its module's network.
+func (h *Host) bridgeFiltered() bool { return h.bridged.Load() }
+
+// lastWorkerArgs are the --worker arguments of the last apply that succeeded.
+func (h *Host) lastWorkerArgs() []string {
+	h.fwMu.Lock()
+	defer h.fwMu.Unlock()
+	return h.fwWorkers
 }
 
 // ownImage is the image the firewall helper runs from when FD_FIREWALL_IMAGE is empty: the deployer's own, by the id

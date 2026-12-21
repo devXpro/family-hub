@@ -13,12 +13,13 @@ import (
 // The firewall fails closed. When the supervisor cannot apply it again, the modules must not run on
 // without it, so their containers are paused: Docker freezes every process of a paused container, which then sends
 // nothing, yet keeps its memory, files and networks, so unpausing it loses nothing. This holds whatever broke the
-// host's tables, needs no iptables, and is undone by one call. Paused are the stack's running main and process
-// containers and the containers on the build network (the modules' BuildKit); databases and sandboxes keep running,
-// their networks are internal. Every failed recheck pauses again what runs meanwhile; the first successful apply,
-// and the deployer's next start, unpause them. Until then the supervisor restarts nothing, Start and Swap refuse,
-// and the jobs runner (jobs.FirewallGuard) starts no deploy, rollback or start and shows running modules as failed,
-// which the hub's module list and its alerts see. A module stopped meanwhile is killed at once (Runtime.down).
+// host's tables, needs no iptables, and is undone by one call. Paused are the stack's running main, process and
+// worker containers and the containers on the build network (the modules' BuildKit); databases and sandboxes keep
+// running, their networks are internal. Every failed recheck pauses again what runs meanwhile; the first successful
+// apply, and the deployer's next start, unpause them. Until then the supervisor restarts nothing, Start and Swap
+// refuse, no worker starts, and the jobs runner (jobs.FirewallGuard) starts no deploy, rollback or start and shows
+// running modules as failed, which the hub's module list and its alerts see. A module stopped meanwhile is killed at
+// once (Runtime.down).
 
 // errFirewallDown is FirewallDown's answer while the modules are paused.
 var errFirewallDown = errors.New("the firewall could not be applied again: the modules are paused until it is " +
@@ -61,8 +62,8 @@ func (r *Runtime) resumeModules(ctx context.Context) {
 	}
 }
 
-// fenced lists, in the given state, the containers a missing firewall would leave unfiltered: this stack's main
-// and process containers (not the sandboxes' or the databases') and those on the build network.
+// fenced lists, in the given state, the containers a missing firewall would leave unfiltered: this stack's main,
+// process and worker containers (not the sandboxes' or the databases') and those on the build network.
 func (r *Runtime) fenced(ctx context.Context, state container.ContainerState) []container.Summary {
 	var out []container.Summary
 	seen := map[string]bool{}
@@ -79,7 +80,7 @@ func (r *Runtime) fenced(ctx context.Context, state container.ContainerState) []
 		}
 		for _, c := range cs {
 			role := c.Labels[LabelRole]
-			if c.Labels[LabelSandbox] == "" && (role == RoleMain || role == RoleProcess) {
+			if c.Labels[LabelSandbox] == "" && (role == RoleMain || role == RoleProcess || role == RoleWorker) {
 				add(c)
 			}
 		}

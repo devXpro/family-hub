@@ -199,6 +199,7 @@ func (r *Runtime) Close() {
 func (r *Runtime) supervise(ctx context.Context) {
 	r.h.refreshJWKS()
 	r.joinHub(ctx)
+	r.reapWorkers(ctx)
 	if r.fwDown.Load() {
 		return
 	}
@@ -236,8 +237,8 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	dbReady, checked := m.Manifest.Storage.Database == "", false
 	for _, c := range cs {
 		l := c.Labels
-		if l[LabelSandbox] != "" || (l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit) {
-			continue
+		if l[LabelSandbox] != "" || l[LabelRole] == RoleWorker || (l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit) {
+			continue // a worker is never restarted: reapWorkers removes one that ended
 		}
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		if c.State == container.StateRunning {

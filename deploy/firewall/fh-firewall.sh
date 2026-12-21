@@ -2,7 +2,7 @@
 # fh-firewall: the family hub's firewall for module and build traffic.
 #
 #   fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...] [--dns-from CIDR=IP ...]
-#                     [--tun]
+#                     [--worker IP=CIDR[,IP:PORT] ...] [--tun]
 #   fh-firewall remove
 #   fh-firewall show
 #
@@ -23,14 +23,25 @@
 # internet. A connection a source opened is checked packet by packet, so one made while the firewall was gone ends
 # when it is applied again.
 #
-# With --tun (the hub has WireGuard tunnels, docs/SECURITY.md §5, "Tunnels") the IPv4 FAMILY-HUB jumps, right after
-# its replies, to FAMILY-HUB-TUN, whose rules belong to the deployer's tunnel daemon: it accepts private destinations
-# only out of a tunnel's own interface for the routes with lan: true, and drops what a kill-switch route would send
-# another way. apply makes that chain when it is missing (never emptying it); without --tun FAMILY-HUB has no jump
-# and apply deletes the chain, so without tunnels the rules are exactly what they are without this option.
+# A worker (--worker IP=CIDR,MAIN:PORT: the worker's address, its module's /24 and the module's main process) is one
+# person's throw-away container on its module's bridge. Inside that /24 it reaches the main process on its port and
+# nothing else: not the hub's address there, the module's processes or the other workers. Outside the /24 the rules
+# above hold for it as for its module. Traffic inside one bridge reaches these rules only through the kernel's bridge
+# netfilter (br_netfilter with net.bridge.bridge-nf-call-iptables=1); apply reports whether it is on
+# ("fh-firewall: bridged: on" or "off"), and the deployer starts no worker while it is off.
 #
-# The rules live in two chains of their own per address family: FAMILY-HUB, the first rule of DOCKER-USER, and
-# FAMILY-HUB-INPUT, the first rule of INPUT. When FORWARD has lost Docker's jump to DOCKER-USER (after iptables -F),
+# With --tun (the hub has WireGuard tunnels, docs/SECURITY.md §5, "Tunnels") the IPv4 FAMILY-HUB jumps, right after
+# its jump to FAMILY-HUB-WRK, to FAMILY-HUB-TUN, whose rules belong to the deployer's tunnel daemon: it accepts
+# private destinations only out of a tunnel's own interface for the routes with lan: true, and drops what a
+# kill-switch route would send another way. apply makes that chain when it is missing (never emptying it); without
+# --tun FAMILY-HUB has no jump and apply deletes the chain, so without tunnels the rules are exactly what they are
+# without this option.
+#
+# The rules live in chains of their own per address family: FAMILY-HUB, the first rule of DOCKER-USER, and
+# FAMILY-HUB-INPUT, the first rule of INPUT; for IPv4 also FAMILY-HUB-WRK, the workers' chain, which FAMILY-HUB jumps
+# to once, after the replies and before the rules of the sources (and before FAMILY-HUB-TUN: no accept of the
+# tunnels' passes over a worker's limits inside its /24). When FORWARD has lost Docker's jump to DOCKER-USER (after
+# iptables -F),
 # FAMILY-HUB is hooked into FORWARD itself until the jump is back. Each chain starts with a comment that holds a
 # fingerprint of its rules, so apply writes only what is not in place: running it again changes nothing and writes
 # nothing. It prints a line for everything it did not find as it should be,
@@ -46,7 +57,10 @@ set -euo pipefail
 
 readonly FWD=FAMILY-HUB
 readonly IN=FAMILY-HUB-INPUT
+readonly WRK=FAMILY-HUB-WRK
 readonly TUN=FAMILY-HUB-TUN # the tunnel daemon's rules (--tun), IPv4 only
+# Where the kernel says whether bridged IPv4 traffic passes iptables; missing without br_netfilter.
+BRIDGE_NF=/proc/sys/net/bridge/bridge-nf-call-iptables
 readonly PRIVATE4=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 168.63.129.16/32 100.64.0.0/10)
 readonly PRIVATE6=(fc00::/7 fe80::/10 fec0::/10 ::ffff:0:0/96 64:ff9b::/96 64:ff9b:1::/48)
 # Azure's host agent endpoint is also the resolver of an Azure VM. Build steps on Docker's default bridge ask it
@@ -63,6 +77,7 @@ IFACES4=()
 IFACES6=()
 DNS=()
 DNSFROM=() # CIDR=IP: DNS from that source to that resolver only
+WORKERS=() # IP=CIDR[,IP:PORT]: a worker, its module's /24 and, while it runs, the module's main process
 TUNNELS=0  # --tun: FAMILY-HUB jumps to FAMILY-HUB-TUN
 WROTE=0
 
@@ -73,7 +88,8 @@ die() {
 
 usage() {
   printf 'usage:\n  fh-firewall apply --source CIDR [--source CIDR ...] [--iface NAME=CIDR ...] [--dns IP ...]' >&2
-  printf ' [--dns-from CIDR=IP ...] [--tun]\n  fh-firewall remove\n  fh-firewall show\n' >&2
+  printf ' [--dns-from CIDR=IP ...] [--worker IP=CIDR[,IP:PORT] ...] [--tun]\n  fh-firewall remove\n' >&2
+  printf '  fh-firewall show\n' >&2
   exit 2
 }
 
@@ -119,6 +135,32 @@ is_cidr6() {
 
 is_iface() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]]
+}
+
+# is_worker checks a --worker entry: IP=CIDR or IP=CIDR,IP:PORT, all IPv4, the port 1 to 65535.
+is_worker() {
+  local entry=$1 rest dst port
+  [[ $entry == *=* ]] || return 1
+  rest=${entry#*=}
+  is_ipv4 "${entry%%=*}" || return 1
+  is_cidr4 "${rest%%,*}" || return 1
+  [[ $rest == *,* ]] || return 0
+  dst=${rest#*,}
+  [[ $dst == *:* ]] || return 1
+  port=${dst##*:}
+  is_ipv4 "${dst%:*}" || return 1
+  [[ $port =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535))
+}
+
+# bridged prints on when the kernel passes bridged IPv4 traffic through iptables, else off.
+bridged() {
+  local v=""
+  v=$(cat "$BRIDGE_NF" 2>/dev/null) || v=""
+  if [[ $v == 1 ]]; then
+    printf 'on\n'
+  else
+    printf 'off\n'
+  fi
 }
 
 # has_docker_user tells whether the filter table of a backend holds DOCKER-USER. The dump is read whole: with
@@ -173,9 +215,14 @@ fwd_rules() {
   # Replies to what others opened pass at once. What a source opened itself is checked packet by packet, so a
   # connection made while the firewall was gone (a flush, a reload) ends as soon as it is applied again.
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -j RETURN\n' "$FWD"
-  if [[ $v == 4 ]] && ((TUNNELS)); then
-    # The tunnels' rules (the deployer's tunnel daemon) come before every source's drops of the private ranges.
-    printf -- '-A %s -j %s\n' "$FWD" "$TUN"
+  if [[ $v == 4 ]]; then
+    # A worker's traffic inside its module's /24 is the workers' chain's to decide; the rest comes back here.
+    printf -- '-A %s -j %s\n' "$FWD" "$WRK"
+    if ((TUNNELS)); then
+      # The tunnels' rules (the deployer's tunnel daemon) come before every source's drops of the private ranges,
+      # and after the workers' chain, so that none of their accepts passes over a worker's limits.
+      printf -- '-A %s -j %s\n' "$FWD" "$TUN"
+    fi
   fi
   for s in "${srcs[@]}"; do
     # Bridged, not routed: both ends sit on the same bridge network, which is one module's /24.
@@ -191,6 +238,23 @@ fwd_rules() {
     for d in "${private[@]}"; do
       printf -- '-A %s -s %s -d %s -j DROP\n' "$FWD" "$s" "$d"
     done
+  done
+}
+
+# wrk_rules prints the rules of FAMILY-HUB-WRK (IPv4), its fingerprint aside: each worker reaches its module's main
+# process on its port, when given, and nothing else of its module's /24. Its traffic out of the /24 returns to
+# FAMILY-HUB, whose rules for the module pool decide it (DNS, the private ranges, the internet), and the host stays
+# FAMILY-HUB-INPUT's.
+wrk_rules() {
+  local entry rest dst
+  for entry in "${WORKERS[@]}"; do
+    rest=${entry#*=}
+    if [[ $rest == *,* ]]; then
+      dst=${rest#*,}
+      printf -- '-A %s -s %s/32 -d %s/32 -p tcp -m tcp --dport %s -j RETURN\n' "$WRK" "${entry%%=*}" "${dst%:*}" \
+        "${dst##*:}"
+    fi
+    printf -- '-A %s -s %s/32 -d %s -j DROP\n' "$WRK" "${entry%%=*}" "${rest%%,*}"
   done
 }
 
@@ -323,7 +387,9 @@ unhook() {
       "$ipt" -D "$chain" -j "$target"
     done
   done
-  for chain in "$FWD" "$IN" "$TUN"; do
+  # FAMILY-HUB goes first: flushing it drops its jumps to FAMILY-HUB-WRK and FAMILY-HUB-TUN, which can then be
+  # deleted.
+  for chain in "$FWD" "$IN" "$WRK" "$TUN"; do
     "$ipt" -F "$chain" 2>/dev/null || true
     "$ipt" -X "$chain" 2>/dev/null || true
   done
@@ -349,8 +415,8 @@ tun_chain() {
 
 # apply_family V IPT applies the firewall of address family V with backend IPT, writing only what is not in place.
 apply_family() {
-  local v=$1 ipt=$2 name=IPv$1 fp_fwd fp_in state_fwd state_in
-  local -a fwd=() inp=()
+  local v=$1 ipt=$2 name=IPv$1 fp_fwd fp_in fp_wrk="" state_fwd state_in state_wrk=ok
+  local -a fwd=() inp=() wrk=()
   mapfile -t fwd < <(fwd_rules "$v")
   mapfile -t inp < <(in_rules "$v")
   fp_fwd=$(fingerprint "${fwd[@]}")
@@ -359,14 +425,27 @@ apply_family() {
   state_in=$(chain_state "$ipt" "$IN" "$fp_in" $((${#inp[@]} + 1)))
   report "$name" "$FWD" "$state_fwd"
   report "$name" "$IN" "$state_in"
-  if [[ $v == 4 ]] && ((TUNNELS)); then
-    tun_chain "$ipt" # before FAMILY-HUB jumps to it
+  if [[ $v == 4 ]]; then
+    mapfile -t wrk < <(wrk_rules)
+    fp_wrk=$(fingerprint "${wrk[@]}")
+    state_wrk=$(chain_state "$ipt" "$WRK" "$fp_wrk" $((${#wrk[@]} + 1)))
+    report "$name" "$WRK" "$state_wrk"
+    if ((TUNNELS)); then
+      tun_chain "$ipt" # before FAMILY-HUB jumps to it
+    fi
   fi
-  if [[ $state_fwd != ok || $state_in != ok ]]; then
-    # With --noflush, declaring a chain creates it or empties it, and nothing else in the table is touched: both
-    # chains are replaced in one transaction.
+  if [[ $state_fwd != ok || $state_in != ok || $state_wrk != ok ]]; then
+    # With --noflush, declaring a chain creates it or empties it, and nothing else in the table is touched: the
+    # chains are replaced in one transaction. FAMILY-HUB-WRK is declared before FAMILY-HUB's jump to it.
     {
       printf '*filter\n:%s - [0:0]\n:%s - [0:0]\n' "$FWD" "$IN"
+      if [[ $v == 4 ]]; then
+        printf ':%s - [0:0]\n' "$WRK"
+        printf -- '-A %s -m comment --comment "fh-firewall:%s"\n' "$WRK" "$fp_wrk"
+        if ((${#wrk[@]} > 0)); then
+          printf '%s\n' "${wrk[@]}"
+        fi
+      fi
       printf -- '-A %s -m comment --comment "fh-firewall:%s"\n' "$FWD" "$fp_fwd"
       printf '%s\n' "${fwd[@]}"
       printf -- '-A %s -m comment --comment "fh-firewall:%s"\n' "$IN" "$fp_in"
@@ -428,6 +507,12 @@ apply() {
         DNSFROM+=("$entry")
         shift 2
         ;;
+      --worker)
+        (($# >= 2)) || usage
+        is_worker "$2" || die "not IP=CIDR[,IP:PORT] (IPv4): $2"
+        WORKERS+=("$2")
+        shift 2
+        ;;
       --tun)
         TUNNELS=1
         shift
@@ -457,6 +542,7 @@ apply() {
   if ((WROTE)); then
     verb=applied
   fi
+  printf 'fh-firewall: bridged: %s\n' "$(bridged)"
   printf 'fh-firewall: %s (%s) for %s' "$verb" "$used" "${SOURCES4[*]}${SOURCES6[*]:+ ${SOURCES6[*]}}"
   if ((${#DNS[@]} > 0)); then
     printf '; DNS open to %s' "${DNS[*]}"
@@ -464,6 +550,9 @@ apply() {
   for entry in "${DNSFROM[@]}"; do
     printf '; DNS from %s open to %s' "${entry%%=*}" "${entry#*=}"
   done
+  if ((${#WORKERS[@]} > 0)); then
+    printf '; %d worker(s)' "${#WORKERS[@]}"
+  fi
   if ((TUNNELS)); then
     printf '; with the tunnels chain %s' "$TUN"
   fi
@@ -505,6 +594,9 @@ show() {
     done
     rules "$b" "$FWD"
     rules "$b" "$IN"
+    if [[ $v == 4 ]]; then
+      rules "$b" "$WRK"
+    fi
     rules "$b" "$TUN"
   done
 }

@@ -190,6 +190,32 @@
           }
         }
       }
+    },
+    "workers": {
+      "type": "object",
+      "maxProperties": 4,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,20}$" },
+      "description": "On-demand worker containers, kind -> worker, one per person, from the module's image without its secrets, /data or database; serve POST /hub/v1/workers/{id}/release.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "max"],
+        "properties": {
+          "command": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "max": { "type": "integer", "minimum": 1, "maximum": 16, "description": "The ceiling of workers of this kind running on the server." },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "memory": { "type": "string", "pattern": "^[0-9]{1,12}[kmgKMG]?$", "description": "At most 4g; the default is 512m." },
+              "cpus": { "type": "number", "minimum": 0, "maximum": 2, "description": "The default is 1." },
+              "pids": { "type": "integer", "minimum": 0, "maximum": 2048, "description": "The default is 256." }
+            }
+          },
+          "shm": { "type": "string", "pattern": "^[0-9]{1,12}[kmgKMG]?$", "description": "The size of /dev/shm, 64m to 2g; the default is 64m." },
+          "tmpfs": { "type": "string", "pattern": "^[0-9]{1,12}[kmgKMG]?$", "description": "The size of the writable /work, 64m to 8g; the default is 256m." }
+        }
+      }
     }
   },
   "$defs": {

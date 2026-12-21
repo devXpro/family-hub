@@ -129,7 +129,7 @@ type env struct {
 }
 
 // newEnv makes a server with a fresh deploy key, in a short directory (macOS caps socket paths at 104 bytes).
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...api.Option) *env {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "fh-api-")
 	require.NoError(t, err)
@@ -142,7 +142,7 @@ func newEnv(t *testing.T) *env {
 	require.NoError(t, os.WriteFile(pubFile, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600))
 	zc, logs := observer.New(zap.DebugLevel)
 	e := &env{svc: &fakeService{}, priv: priv, sock: filepath.Join(dir, "run", "deployer.sock"), logs: logs}
-	e.srv = api.New(api.Config{Socket: e.sock, SocketGID: -1, DeployPub: pubFile}, e.svc, zap.New(zc))
+	e.srv = api.New(api.Config{Socket: e.sock, SocketGID: -1, DeployPub: pubFile}, e.svc, zap.New(zc), opts...)
 	return e
 }
 

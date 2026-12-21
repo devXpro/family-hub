@@ -457,8 +457,10 @@ func (s *Service) job(ctx context.Context, action string, id core.ModuleID, acto
 	detail map[string]string, start func(context.Context) (deployapi.Job, error),
 	onEnd func(context.Context, deployapi.Job)) (deployapi.Job, error) {
 	ctx = context.WithoutCancel(ctx)
+	drained := s.drain(ctx, action, id) // the module's workers go first (drain.go)
 	j, err := start(ctx)
 	if err != nil && j.ID == "" {
+		drained()
 		return deployapi.Job{}, fmt.Errorf("modules: %s %s: %w", action, id, err)
 	}
 	if detail == nil {
@@ -466,7 +468,7 @@ func (s *Service) job(ctx context.Context, action string, id core.ModuleID, acto
 	}
 	detail["job"] = j.ID
 	s.audit(ctx, core.AuditEntry{At: s.now(), Actor: actor, Action: action, Target: string(id), Detail: detail, IP: ip})
-	s.watch(j, onEnd)
+	s.watch(j, onEnd, drained)
 	if err != nil {
 		return deployapi.Job{}, err
 	}
@@ -487,12 +489,21 @@ func finished(j deployapi.Job) bool {
 
 // watch syncs now, then polls job j until it ends, runs onEnd (when set) with the finished job and syncs again. A
 // job that does not end within JobTimeout, or that the deployer no longer knows, is left: onEnd never runs for it.
-func (s *Service) watch(j deployapi.Job, onEnd func(context.Context, deployapi.Job)) {
+// after runs once the watch is over, however it ended.
+func (s *Service) watch(j deployapi.Job, onEnd func(context.Context, deployapi.Job), after ...func()) {
 	s.Kick()
 	if finished(j) && onEnd == nil {
+		for _, fn := range after {
+			fn()
+		}
 		return
 	}
 	s.goBackground(func(ctx context.Context) {
+		defer func() {
+			for _, fn := range after {
+				fn()
+			}
+		}()
 		end, ok := j, finished(j)
 		if !ok {
 			end, ok = s.poll(ctx, j.ID)
