@@ -869,7 +869,7 @@ so no message of one kind reads as another.
   - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
     every session (the app's too), their grants with their tokens and codes (every assistant is cut off), their
     one-time links (device links, app-connect grants, recovery links for them or made by them), and the
-    hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
+    hub's rows of them (the cascade: personal setups, tab pins, bundle choice, the notification service's devices and switches, their
     place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
     modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
     apart; their open notifications end `refused`/`person` at its first round.

@@ -126,6 +126,8 @@ func TestWipeOfKeptData(t *testing.T) {
 	_, err = e.st.Modules().GetAccountModule(t.Context(), friends.ID, "school")
 	require.NoError(t, err, "the rows wait for the job")
 	require.NoError(t, e.st.TabPins().Set(t.Context(), friends.ID, owner.ID, "school", true))
+	require.NoError(t, e.st.Bundles().Put(t.Context(), friends.ID, owner.ID,
+		core.BundleChoice{Modules: []core.ModuleID{"notes", "school"}, Seen: []core.ModuleID{"notes", "school"}}))
 
 	e.dep.Finish(j.ID, deployapi.JobSucceeded)
 	waitJob(t, ended)
@@ -134,6 +136,11 @@ func TestWipeOfKeptData(t *testing.T) {
 	pinned, err := e.st.TabPins().Pinned(t.Context(), friends.ID, owner.ID)
 	require.NoError(t, err)
 	assert.Empty(t, pinned, "the pins of a wiped module go with its switch rows")
+	choice, ok, err := e.st.Bundles().Get(t.Context(), friends.ID, owner.ID)
+	require.NoError(t, err)
+	require.True(t, ok, "the choice stays")
+	assert.Equal(t, []core.ModuleID{"notes"}, choice.Modules, "a wiped module leaves the bundle choices")
+	assert.Equal(t, []core.ModuleID{"notes"}, choice.Seen)
 	w = e.do(http.MethodGet, "/api/admin/modules/kept", nil, rootTok)
 	assert.Equal(t, "[]", strings.TrimSpace(w.Body.String()))
 	var removes, dones int
