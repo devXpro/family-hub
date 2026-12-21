@@ -33,8 +33,10 @@ module's image for one person each, and go through their family's tunnel when th
   `fhwg-n`, their routing tables, the ip rules (a worker's /32 before its module's /24) and the chain `FAMILY-HUB-TUN`
   (the MSS clamp, LAN only out of a tunnel, the kill switch's backstop). The kill switch fails closed: a module or a
   worker whose route has it on starts only once its route is pinned, and a running module is paused once its route
-  stays unpinned. Nothing of it runs, and the firewall is as before, while the hub has no tunnel. The installer loads
-  the kernel's `wireguard` module at boot.
+  stays unpinned. The deployer keeps the state in `data/deployer/tunnels.json` and refuses, per tunnel, an address
+  the host or another tunnel uses and a family's peer that is not public. Nothing of it runs, and the firewall is as
+  before, while the hub has no tunnel. The installer loads the kernel's `wireguard` module at boot and keeps
+  systemd-networkd from deleting the daemon's rules (a drop-in).
 - **Workers** (CONTRACT.md, "Workers"; SECURITY.md "Workers"): a module that declares `workers` (and `requests: true`)
   asks for `workers.create`, `workers.list` and `workers.delete`; a worker is its module's current image for one
   person, without the module's secrets, key, `/data`, database or hub keys, with a fixed address and its own chain
