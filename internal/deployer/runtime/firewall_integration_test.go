@@ -336,6 +336,19 @@ func TestIntegrationFirewallIsIdempotent(t *testing.T) {
 	for _, d := range e.h.selfInfo().DNS {
 		assert.Contains(t, first, "-A FAMILY-HUB -s "+pool+" -d "+d.String()+"/32 -p udp -m udp --dport 53 -j RETURN\n")
 	}
+	// The resolvers the default bridge's containers ask that the deployer does not (systemd-resolved's upstream
+	// servers): DNS to them passes from the default bridge only.
+	e.h.fwMu.Lock()
+	own := e.h.bridgeDNS(ctx, e.h.selfInfo().DNS) // what the apply above read
+	e.h.fwMu.Unlock()
+	for _, f := range own {
+		d := f.resolver.String()
+		assert.Equal(t, bridgeNet, f.source.String())
+		assert.Contains(t, first, "-A FAMILY-HUB -s "+bridgeNet+" -d "+d+"/32 -p udp -m udp --dport 53 -j RETURN\n")
+		if d != "168.63.129.16" { // open to every source anyway
+			assert.NotContains(t, first, "-A FAMILY-HUB -s "+pool+" -d "+d+"/32 -p udp -m udp --dport 53 -j RETURN\n")
+		}
+	}
 	if e.gatewayOf("bridge", true) != "" {
 		assert.Contains(t, first, "# ip6tables-", "the default bridge has IPv6: so has the firewall")
 		assert.Contains(t, first, "-A FAMILY-HUB-INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 135 -j RETURN\n")

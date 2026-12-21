@@ -256,7 +256,7 @@ func removeLabeled(ctx context.Context, labels ...string) {
 		f := make(client.Filters).Add("label", l)
 		if cs, err := dockerAPI.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f}); err == nil {
 			for _, c := range cs.Items {
-				_, _ = dockerAPI.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
+				_, _ = dockerAPI.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 			}
 		}
 	}
@@ -478,7 +478,7 @@ func (e *env) moduleBuilder() *build.Builder {
 	name := e.builderName()
 	e.t.Cleanup(func() {
 		_, _ = dockerCLI("buildx", "rm", "--force", name)
-		_, _ = dockerAPI.ContainerRemove(context.Background(), name, client.ContainerRemoveOptions{Force: true})
+		_, _ = dockerAPI.ContainerRemove(context.Background(), name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = dockerCLI("volume", "rm", "-f", name+"-state")
 	})
 	return build.New(build.Config{Builder: name, Network: e.h.cfg.BuildNetwork, Pool: e.h.cfg.SubnetPool}, dockerAPI)

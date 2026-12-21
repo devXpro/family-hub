@@ -67,6 +67,52 @@ func (c *Caller) Tab(ctx context.Context, m core.ModuleID, v core.Viewer, lang s
 	return doc, nil
 }
 
+// ErrPageGone is what TabPage returns when the module answers 404 {"error":"gone"}: the row has no page for the person
+// any more. It is no upstream failure; the tab route answers 404 gone.
+var ErrPageGone = errors.New("gateway: the row's page is gone")
+
+// TabPage asks module m for the page of a row of the viewer's tab: GET /hub/v1/tab/page?section=&row= with scope tab,
+// like Tab (lang in Accept-Language). The ids must be contract.ValidTabID. The answer is checked with
+// contract.ParseTabPage, then contract.CheckTabPageForms against the manifest's forms. A 404 with {"error":"gone"} is
+// ErrPageGone; a module that is down, slow, answers anything else but 200 or breaks a rule of the page is an
+// *UpstreamError whose cause names the rule broken, never the content.
+func (c *Caller) TabPage(ctx context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (contract.TabPage,
+	error) {
+	who, err := viewerSubject(v)
+	if err != nil {
+		return contract.TabPage{}, err
+	}
+	if !contract.ValidTabID(section) || !contract.ValidTabID(row) {
+		return contract.TabPage{}, errors.New("gateway: not the ids of a row")
+	}
+	// The ids match ^[A-Za-z0-9._:-]{1,128}$, so they need no escaping in a query.
+	hc := hubCall{lvl: zapcore.DebugLevel, scope: contract.ScopeTab, method: http.MethodGet, path: contract.PathTabPage,
+		query: "section=" + section + "&row=" + row, lang: lang, limit: contract.TabMaxDocumentBytes}
+	a, err := c.tabCall(ctx, m, who, hc)
+	if err != nil {
+		return contract.TabPage{}, err
+	}
+	if a.status == http.StatusNotFound {
+		var gone struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(a.body, &gone) == nil && gone.Error == "gone" {
+			return contract.TabPage{}, ErrPageGone
+		}
+	}
+	if a.status != http.StatusOK {
+		return contract.TabPage{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status})
+	}
+	page, err := contract.ParseTabPage(a.body)
+	if err == nil {
+		err = contract.CheckTabPageForms(page, a.forms)
+	}
+	if err != nil {
+		return contract.TabPage{}, c.failTab(m, who, hc.scope, &UpstreamError{Module: m, Status: a.status, Err: err})
+	}
+	return page, nil
+}
+
 // TabAction runs an action of the viewer's tab, of a row or of the whole document (Section and Row empty): POST
 // /hub/v1/tab/action with scope tab, and lang in Accept-Language like Tab (the toast and the new document come back
 // in it). A request that is not contract.ValidTabActionRequest is refused before the module is asked. A 200 answer is

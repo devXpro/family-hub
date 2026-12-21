@@ -2,6 +2,7 @@ package wellknown
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/httpx"
 )
@@ -137,6 +139,8 @@ func TestDiscovery(t *testing.T) {
 		"push": true,
 		"watch_alerts": true,
 		"tab_pins": true,
+		"tab_pages": true,
+		"form_fields": ["textarea", "emoji", "choice", "people"],
 		"confirm": true
 	}`, rec.Body.String())
 
@@ -165,6 +169,38 @@ func TestDiscoveryApp(t *testing.T) {
 			assert.JSONEq(t, tt.app, string(doc["app"]))
 		})
 	}
+}
+
+// TestDiscoveryAppFromSettings: the discovery answer's "app" for the settings as an operator writes them. A hub
+// nobody configured names the official app's scheme (so the App Store app connects); FH_APP_SCHEME=off names none.
+func TestDiscoveryAppFromSettings(t *testing.T) {
+	for name, tt := range map[string]struct {
+		env map[string]string
+		app string
+	}{
+		"unset":    {nil, `{"scheme":"familyhub","app_store_url":null}`},
+		"blank":    {map[string]string{"FH_APP_SCHEME": "", "FH_APP_STORE_URL": ""}, `{"scheme":"familyhub","app_store_url":null}`},
+		"explicit": {map[string]string{"FH_APP_SCHEME": "com.example.hub"}, `{"scheme":"com.example.hub","app_store_url":null}`},
+		"off":      {map[string]string{"FH_APP_SCHEME": "off"}, `null`},
+		"off with a store page": {map[string]string{"FH_APP_SCHEME": "off",
+			"FH_APP_STORE_URL": "https://apps.apple.com/app/id1"}, `{"scheme":null,"app_store_url":"https://apps.apple.com/app/id1"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := map[string]string{"FH_PUBLIC_URL": "https://hub.example.com", "FH_MONGO_URI_FILE": "/data/mongo.uri"}
+			maps.Copy(env, tt.env)
+			cfg, err := config.Load(env)
+			require.NoError(t, err)
+			rec := do(routes(t, Options{Name: "Family Hub", Links: cfg.AppLinks(), Gatekeeper: gkPart}), http.MethodGet,
+				DiscoveryPath)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var doc map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+			assert.JSONEq(t, tt.app, string(doc["app"]))
+		})
+	}
+	_, err := config.Load(map[string]string{"FH_PUBLIC_URL": "https://hub.example.com",
+		"FH_MONGO_URI_FILE": "/data/mongo.uri", "FH_APP_SCHEME": "https"})
+	require.ErrorContains(t, err, "FH_APP_SCHEME", "an invalid scheme stops the start")
 }
 
 // TestModule wires the package the way cmd/hub does. Without the gatekeeper's part (an application that gives none)
@@ -224,6 +260,19 @@ func TestDiscoveryTabPins(t *testing.T) {
 		var doc map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		assert.JSONEq(t, `true`, string(doc["tab_pins"]))
+	}
+}
+
+// TestDiscoveryTabPagesAndFormFields: the hub says it serves a row's page and which form field types it validates,
+// whether it sends pushes or not.
+func TestDiscoveryTabPagesAndFormFields(t *testing.T) {
+	for _, push := range []bool{true, false} {
+		rec := do(routes(t, Options{Name: "Family Hub", Gatekeeper: gkPart, Push: push}), http.MethodGet, DiscoveryPath)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var doc map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+		assert.JSONEq(t, `true`, string(doc["tab_pages"]))
+		assert.JSONEq(t, `["textarea","emoji","choice","people"]`, string(doc["form_fields"]))
 	}
 }
 

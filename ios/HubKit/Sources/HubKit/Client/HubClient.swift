@@ -360,6 +360,11 @@ public actor HubClient: HubAPI {
         forgetSession()
     }
 
+    public func deleteMe(confirm: String) async throws {
+        try await perform("DELETE", "/api/me", body: ["confirm": confirm])
+        forgetSession()
+    }
+
     public func createInvite(_ request: InviteRequest) async throws -> CreatedLink {
         try await call(CreatedLink.self, "POST", "/api/account/invites", body: request)
     }
@@ -520,6 +525,13 @@ public actor HubClient: HubAPI {
         -> TabActionResult {
         try await call(TabActionResult.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/action",
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        try await call(TabPage.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab/page",
+                       query: [URLQueryItem(name: "lang", value: language),
+                               URLQueryItem(name: "section", value: section),
+                               URLQueryItem(name: "row", value: row)])
     }
 
     // MARK: Forms

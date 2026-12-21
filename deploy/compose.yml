@@ -48,20 +48,24 @@ services:
       FH_OAUTH_TXN_BINDING: ${FH_OAUTH_TXN_BINDING:-on}
       FH_OAUTH_CONNECTOR_CALLBACK: ${FH_OAUTH_CONNECTOR_CALLBACK:-refuse}
       FH_NATIVE_APPS: ${FH_NATIVE_APPS:-} # none by default (docs/INSTALL.md, "Native apps")
-      # The iPhone app's links, none by default (docs/INSTALL.md, "The iPhone app").
+      # The iPhone app's links (docs/INSTALL.md, "The iPhone app"). Unset passes "", which the hub reads as the
+      # official app's scheme and name (no App Store page yet); "off" sets none, and FH_APP_SCHEME=off turns the app off.
       FH_APPLE_APP_IDS: ${FH_APPLE_APP_IDS:-}
       FH_APP_SCHEME: ${FH_APP_SCHEME:-}
       FH_APP_STORE_URL: ${FH_APP_STORE_URL:-}
       FH_APP_NAME: ${FH_APP_NAME:-}
       FH_OPERATOR_LINKS: ${FH_OPERATOR_LINKS:-off} # on only for a demo server
+      FH_APP_CONNECT: ${FH_APP_CONNECT:-on} # off only for a demo server (docs/INSTALL.md, "The iPhone app")
       # App Attest at the app's connect: empty is the official app (docs/INSTALL.md, "App Attest").
       FH_APP_ATTEST_APP_IDS: ${FH_APP_ATTEST_APP_IDS:-}
       FH_APP_ATTEST_DEVELOPMENT: ${FH_APP_ATTEST_DEVELOPMENT:-off}
-      # Pushes (docs/INSTALL.md, "Pushes and calls"): the relay, and the apps whose devices may register.
-      FH_PUSH_RELAY: ${FH_PUSH_RELAY:-https://push.devxpro.net}
-      FH_APP_BUNDLES: ${FH_APP_BUNDLES:-ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp}
+      # Pushes and calls (docs/PUSH.md, "Configuration"): unset passes "", which the hub reads as the default relay and
+      # the official app's bundles; FH_PUSH_RELAY=off turns pushes off.
+      FH_PUSH_RELAY: ${FH_PUSH_RELAY:-}
+      FH_APP_BUNDLES: ${FH_APP_BUNDLES:-}
       FH_TUNNEL_DIR: /etc/cloudflared
       FH_TUNNEL_SERVICE: http://fh-hub:8080
+      FH_EDGE: tunnel # what serves the hub, for the words of `hub admin status`: proxy and Caddy mode override it
     volumes:
       - ../../data/hub:/data
       - ../../data/tunnel:/etc/cloudflared

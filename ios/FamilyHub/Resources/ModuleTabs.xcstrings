@@ -181,6 +181,186 @@
         }
       }
     },
+    "ios.tabs.field.scan.denied" : {
+      "comment" : "The camera sheet of a form's field when the camera is not allowed or there is none: text under the title \"No access to the camera\".",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسمح بالوصول إلى الكاميرا في الإعدادات لمسح الرمز، أو اكتب الرمز في الحقل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube die Kamera in den Einstellungen, um den Code zu scannen, oder gib den Code im Feld ein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow the camera in Settings to scan the code, or type the code in the field."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite el acceso a la cámara en Ajustes para escanear el código o escribe el código en el campo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez l’appareil photo dans Réglages pour scanner le code, ou saisissez le code dans le champ."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti l’accesso alla fotocamera in Impostazioni per scansionare il codice oppure inserisci il codice nel campo."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sta de camera toe in Instellingen om de code te scannen, of typ de code in het veld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zezwól na dostęp do aparatu w Ustawieniach, aby zeskanować kod, lub wpisz kod w polu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita o acesso à câmera em Ajustes para escanear o código ou digite o código no campo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешите доступ к камере в Настройках, чтобы сканировать код, или введите код в поле."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodu taramak için Ayarlar’da kameraya izin verin ya da kodu alana yazın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозвольте доступ до камери в Параметрах, щоб сканувати код, або введіть код у поле."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“设置”中允许使用相机以扫描代码，或在输入框中输入代码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在「設定」中允許使用相機以掃描代碼，或在欄位中輸入代碼。"
+          }
+        }
+      }
+    },
+    "ios.tabs.field.scan.hint" : {
+      "comment" : "The camera sheet that fills a form's field from a QR code (for example the code a computer shows to pair with the iPhone), under the viewfinder.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وجّه الكاميرا نحو رمز QR."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte die Kamera auf den QR-Code."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Point the camera at the QR code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apunta la cámara al código QR."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pointez l’appareil photo vers le code QR."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inquadra il codice QR con la fotocamera."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richt de camera op de QR-code."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skieruj aparat na kod QR."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aponte a câmera para o código QR."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Наведите камеру на QR-код."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamerayı QR koduna doğrultun."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Наведіть камеру на QR-код."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将相机对准二维码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將相機對準 QR 碼。"
+          }
+        }
+      }
+    },
     "ios.tabs.form.datetime.choose" : {
       "comment" : "Button in a module's form for a date-and-time field that is still empty: it shows a date and time picker. Short.",
       "extractionState" : "extracted_with_value",
@@ -368,7 +548,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone. ولذلك يحتاج المركز إلى تشغيل الإشعارات وإلى إصدار أحدث. اسأل من يدير المركز."
+            "value" : "يحفظ هذا النموذج كلمة مرور لا يفتحها إلا هذا الـ iPhone. ولذلك يحتاج المركز إلى تشغيل الإشعارات وإلى إصدار أحدث. اسأل من يدير المركز."
           }
         },
         "de" : {
@@ -410,7 +590,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone. Do tego hub potrzebuje włączonych powiadomień i nowszej wersji. Zapytaj osobę, która zarządza hubem."
+            "value" : "Ten formularz przechowuje hasło, które może otworzyć tylko ten iPhone. Do tego hub potrzebuje włączonych powiadomień i nowszej wersji. Zapytaj osobę, która zarządza hubem."
           }
         },
         "pt-BR" : {
@@ -422,7 +602,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эта форма хранит пароль, который откроет только этот iPhone. Для этого хабу нужны включённые уведомления и более новая версия. Спросите того, кто управляет хабом."
+            "value" : "Эта форма хранит пароль, который откроет только этот iPhone. Для этого хабу нужны включённые уведомления и более новая версия. Спросите того, кто управляет хабом."
           }
         },
         "tr" : {
@@ -434,7 +614,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone. Для цього хабу потрібні ввімкнені сповіщення й новіша версія. Запитайте того, хто керує хабом."
+            "value" : "Ця форма зберігає пароль, який відкриє лише цей iPhone. Для цього хабу потрібні ввімкнені сповіщення й новіша версія. Запитайте того, хто керує хабом."
           }
         },
         "zh-Hans" : {
@@ -710,13 +890,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表单保存的密码只有这部 iPhone 在通过面容 ID 后才能打开。请在“通知与来电”中开启“在这部 iPhone 上确认”，然后回到这里。"
+            "value" : "此表单保存的密码只有这部 iPhone 在通过面容 ID 后才能打开。请在“通知与来电”中开启“在这部 iPhone 上确认”，然后回到这里。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此表單儲存的密碼只有這部 iPhone 在通過 Face ID 後才能打開。請在「通知與來電」中開啟「在這部 iPhone 上確認」，然後回到這裡。"
+            "value" : "此表單儲存的密碼只有這部 iPhone 在通過 Face ID 後才能打開。請在「通知與來電」中開啟「在這部 iPhone 上確認」，然後回到這裡。"
           }
         }
       }
@@ -728,61 +908,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فعّل التأكيدات على هذا الـ iPhone أولاً"
+            "value" : "فعّل التأكيدات على هذا الـ iPhone أولاً"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schalte zuerst Bestätigungen auf diesem iPhone ein"
+            "value" : "Schalte zuerst Bestätigungen auf diesem iPhone ein"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on Confirmations on this iPhone first"
+            "value" : "Turn on Confirmations on this iPhone first"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa primero las confirmaciones en este iPhone"
+            "value" : "Activa primero las confirmaciones en este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activez d'abord les confirmations sur cet iPhone"
+            "value" : "Activez d'abord les confirmations sur cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attiva prima le conferme su questo iPhone"
+            "value" : "Attiva prima le conferme su questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zet eerst bevestigingen aan op deze iPhone"
+            "value" : "Zet eerst bevestigingen aan op deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Najpierw włącz potwierdzenia na tym iPhonie"
+            "value" : "Najpierw włącz potwierdzenia na tym iPhonie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ative primeiro as confirmações neste iPhone"
+            "value" : "Ative primeiro as confirmações neste iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сначала включите подтверждения на этом iPhone"
+            "value" : "Сначала включите подтверждения на этом iPhone"
           }
         },
         "tr" : {
@@ -794,19 +974,109 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спершу ввімкніть підтвердження на цьому iPhone"
+            "value" : "Спершу ввімкніть підтвердження на цьому iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先在这部 iPhone 上开启确认"
+            "value" : "请先在这部 iPhone 上开启确认"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請先在這部 iPhone 上開啟確認"
+            "value" : "請先在這部 iPhone 上開啟確認"
+          }
+        }
+      }
+    },
+    "ios.tabs.form.emoji.change" : {
+      "comment" : "VoiceOver label of the square button at the top of a form that shows an emoji: it opens the emoji keyboard to pick another one. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختيار إيموجي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji wählen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Choose emoji"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir emoji"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir un emoji"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli emoji"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji kiezen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz emoji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher emoji"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать эмодзи"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji seç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обрати емодзі"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择表情符号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇表情符號"
           }
         }
       }
@@ -901,6 +1171,96 @@
         }
       }
     },
+    "ios.tabs.form.pins.dropped.text" : {
+      "comment" : "Under the title «This form changed». A pairing form (where the person scans or types the code a computer shows, to pair it with this iPhone) came back without the check this iPhone saw before; the app refuses the form. Nothing was sent.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This form no longer checks the code you scan, so another device could be paired in its place. Nothing was sent. Contact whoever runs the hub."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта форма больше не проверяет код, который вы сканируете, поэтому вместо нужного устройства в пару могло бы попасть другое. Ничего не отправлено. Свяжитесь с тем, кто управляет хабом."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця форма більше не перевіряє код, який ви скануєте, тому замість потрібного пристрою в пару міг би потрапити інший. Нічого не надіслано. Зв'яжіться з тим, хто керує хабом."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Formular prüft den gescannten Code nicht mehr, daher könnte an seiner Stelle ein anderes Gerät gekoppelt werden. Es wurde nichts gesendet. Wende dich an die Person, die den Hub betreibt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten formularz nie sprawdza już skanowanego kodu, więc w jego miejsce mogłoby zostać sparowane inne urządzenie. Nic nie wysłano. Skontaktuj się z osobą, która zarządza hubem."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulario ya no comprueba el código que escaneas, así que podría enlazarse otro dispositivo en su lugar. No se envió nada. Contacta con quien administra el hub."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce formulaire ne vérifie plus le code que vous scannez : un autre appareil pourrait donc être jumelé à sa place. Rien n'a été envoyé. Contactez la personne qui gère le hub."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo modulo non controlla più il codice che scansioni, quindi al suo posto potrebbe essere abbinato un altro dispositivo. Non è stato inviato nulla. Contatta chi gestisce l'hub."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este formulário não confere mais o código que você escaneia, então outro dispositivo poderia ser pareado no lugar dele. Nada foi enviado. Fale com quem administra o hub."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit formulier controleert de code die je scant niet meer, dus er zou een ander apparaat in plaats daarvan gekoppeld kunnen worden. Er is niets verzonden. Neem contact op met wie de hub beheert."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu form artık taradığınız kodu kontrol etmiyor; bu yüzden onun yerine başka bir cihaz eşleştirilebilir. Hiçbir şey gönderilmedi. Hub'ı yöneten kişiyle iletişime geçin."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يعد هذا النموذج يتحقق من الرمز الذي تمسحه، لذلك قد يُقرن جهاز آخر بدلًا منه. لم يُرسل شيء. تواصل مع من يدير المركز."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表单不再核对您扫描的代码，因此可能会有其他设备代替它完成配对。未发送任何内容。请联系中枢的管理者。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表單不再核對你掃描的代碼，因此可能會有其他裝置代替它完成配對。未傳送任何內容。請聯絡中樞的管理者。"
+          }
+        }
+      }
+    },
     "ios.tabs.form.sealed.device.label" : {
       "comment" : "Spoken by VoiceOver for the small lock beside the label of a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it. Short.",
       "extractionState" : "extracted_with_value",
@@ -908,61 +1268,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مُشفّر لهذا الـ iPhone"
+            "value" : "مُشفّر لهذا الـ iPhone"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für dieses iPhone versiegelt"
+            "value" : "Für dieses iPhone versiegelt"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Sealed to this iPhone"
+            "value" : "Sealed to this iPhone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sellado para este iPhone"
+            "value" : "Sellado para este iPhone"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scellé pour cet iPhone"
+            "value" : "Scellé pour cet iPhone"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sigillato per questo iPhone"
+            "value" : "Sigillato per questo iPhone"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verzegeld voor deze iPhone"
+            "value" : "Verzegeld voor deze iPhone"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zapieczętowane dla tego iPhone'a"
+            "value" : "Zapieczętowane dla tego iPhone'a"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selado para este iPhone"
+            "value" : "Selado para este iPhone"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для этого iPhone"
+            "value" : "Запечатано для этого iPhone"
           }
         },
         "tr" : {
@@ -974,19 +1334,19 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запечатано для цього iPhone"
+            "value" : "Запечатано для цього iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已为这部 iPhone 加密"
+            "value" : "已为这部 iPhone 加密"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已為這部 iPhone 加密"
+            "value" : "已為這部 iPhone 加密"
           }
         }
       }
@@ -1707,6 +2067,636 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要打開此連結嗎？"
+          }
+        }
+      }
+    },
+    "ios.tabs.people.word" : {
+      "comment" : "The word after a number on a list row when three or more people share it, e.g. \"3 people\". A short noun or abbreviation that does not change with the number (like \"чел.\" in Russian). Lower case where the language does that.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أشخاص"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pers."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "people"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pers."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pers."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pers."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pers."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "os."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pessoas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "чел."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kişi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ос."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人"
+          }
+        }
+      }
+    },
+    "ios.tabs.row.for" : {
+      "comment" : "VoiceOver, spoken at the end of a list row: who the row is for. The placeholder is a list of names such as \"Alice and Bella\"; keep it as it is. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لـ %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "For %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voor %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "給 %@"
+          }
+        }
+      }
+    },
+    "ios.tabs.row.menu.hint" : {
+      "comment" : "VoiceOver hint of a list row of a module's screen whose tap opens a menu of what can be done with it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعرض الإجراءات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt die Aktionen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Shows its actions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra sus acciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche ses actions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra le azioni"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont de acties"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje działania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra as ações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает действия"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eylemlerini gösterir"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показує дії"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示其操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示其操作"
+          }
+        }
+      }
+    },
+    "ios.tabs.row.more" : {
+      "comment" : "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المزيد من الإجراءات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Aktionen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "More actions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más acciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus d’actions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altre azioni"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meer acties"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Więcej akcji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais ações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другие действия"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer işlemler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Інші дії"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
+    "ios.tabs.row.page.hint" : {
+      "comment" : "VoiceOver hint of a list row that opens a page of its own with its details and actions. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يفتح التفاصيل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet die Details"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens the details"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre los detalles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre les détails"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apre i dettagli"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent de details"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwiera szczegóły"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre os detalhes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывает подробности"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntıları açar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відкриває подробиці"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开详情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟詳情"
+          }
+        }
+      }
+    },
+    "ios.tabs.section.search.none" : {
+      "comment" : "A section's own page of a module's screen, searched: no row has the words typed in the search field. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُعثر على شيء"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing found"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró nada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun risultato"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niets gevonden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie znaleziono"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada encontrado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не найдено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey bulunamadı"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не знайдено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到任何内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到任何內容"
+          }
+        }
+      }
+    },
+    "ios.tabs.section.show.all" : {
+      "comment" : "The last row of a section of a module's screen that shows only its first rows: it opens the section's own page with all of them. The placeholder is the number of all the rows; keep it and the brackets. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض الكل (%lld)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle zeigen (%lld)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Show all (%lld)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar todo (%lld)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout afficher (%lld)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra tutti (%lld)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles tonen (%lld)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż wszystkie (%lld)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar tudo (%lld)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать все (%lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü göster (%lld)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати всі (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部（%lld）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示全部（%lld）"
           }
         }
       }

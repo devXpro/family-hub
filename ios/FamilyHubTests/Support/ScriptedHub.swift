@@ -220,6 +220,7 @@ actor ScriptedHub: HubAPI {
     func tab(moduleID: String, language: String) async throws -> TabDocument {
         intercept("tab")
         tabLanguages.append(language)
+        await gate("tab")
         try check("tab")
         return try await base.tab(moduleID: moduleID, language: language)
     }
@@ -260,6 +261,12 @@ actor ScriptedHub: HubAPI {
         intercept("deleteAccount")
         try check("deleteAccount")
         return try await base.deleteAccount(confirm: confirm)
+    }
+
+    func deleteMe(confirm: String) async throws {
+        intercept("deleteMe")
+        try check("deleteMe")
+        return try await base.deleteMe(confirm: confirm)
     }
 
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink {

@@ -32,7 +32,7 @@ Sources, read as of hub v1.4.0 and gatekeeper v0.4.3:
 - **Form:** `tab root`, `pushed` (a page pushed on the tab's stack, «‹ Back» with the parent's title), `sheet` (a
   focused task; its own navigation bar with Cancel/Done), `full screen` (outside the tabs), `dialog` (a confirmation
   dialog attached to the tapped control), `alert` (errors and events the person did not start), `in-app browser`
-  (SFSafariViewController or WKWebView: spike S0 decides; this file says "in-app browser").
+  (an early idea, dropped: the app has no embedded browser; see §1.6).
 - **Calls:** method and path as the hub answers them, `/api` included. `{id}` is a path segment. The calls new in
   gatekeeper v0.5.0 are as the gatekeeper's `docs/NATIVE.md` gives them; **N "<section>"** points to the section of
   NATIVE.md with the full JSON and rules.
@@ -153,17 +153,21 @@ Discovery does carry three switches of the gatekeeper (`gatekeeper.*` of `GET /.
 
 ### 1.6 Where the assistants open (ChatGPT, Claude)
 
-«Подключить в ChatGPT» / «Подключить в Claude» copy the service's address first (`connect.copied` for ChatGPT), then
-open the assistant's page.
+The app has no embedded browser (no SFSafariViewController, no WKWebView).
 
-- **ChatGPT** opens `https://chatgpt.com/plugins` in the in-app browser (SFSafariViewController): the ChatGPT app grabs
-  chatgpt.com links but cannot add custom connectors, so the page has to stay in the browser.
-- **Claude** hands Claude's add-connector link (`claudeConnectorLink(name, mcp_url)`, the address filled in) to the
-  system. iOS opens the Claude app (the link is its universal link) on its "Add custom connector" dialog, already signed
-  in; without the app it opens in Safari. When the app becomes active again after the hand-off, the service's
-  connections are read once, so a connection made in Claude shows without pull-to-refresh.
-- The browser-key step (C4) still runs in the in-app browser before the Claude hand-off: a passkey added there lives in
-  the iCloud Keychain and serves Claude's sign-in too.
+- **«Подключить в ChatGPT»** opens a sheet and no link. ChatGPT adds custom connectors only on its website, and a link
+  to chatgpt.com would open the ChatGPT app, which cannot. The sheet has the title, one lead sentence, three numbered
+  steps (on a computer open chatgpt.com, add a custom MCP server and paste the address, approve with the passkey), the
+  address in a monospaced, selectable box with Copy and Share, and Done; the same words as the web's
+  `connect.chatgpt.sheet.*`. Nothing is copied by the tap that opens it. The demo shows it with its sample address.
+- **«Подключить в Claude»** copies the address silently and hands Claude's add-connector link
+  (`claudeConnectorLink(name, mcp_url)`, the address filled in) to the system. iOS opens the Claude app (the link is its
+  universal link) on its "Add custom connector" dialog, already signed in; without the app it opens in Safari. When the
+  app becomes active again after the hand-off, the service's connections are read once, so a connection made in Claude
+  shows without pull-to-refresh.
+- The browser-key step (C4) runs first where it applies, in the system's authentication sheet
+  (`ASWebAuthenticationSession`): a passkey added there lives in the iCloud Keychain and serves the assistants' sign-in
+  too. When the sheet closes (Cancel, or «Open in the app» on the /join done screen), the connect section opens.
 
 ### 1.7 Several hubs
 
@@ -202,6 +206,7 @@ ONBOARDING (no hub, or a link opened)                          full screen
 ├─ Язык и оформление: Язык [Русский] (F9) · Оформление [Как в системе] (F10)
 ├─ Журнал семьи / Мой журнал                                   → F11 → entry (sheet)
 ├─ Выйти
+├─ Delete my account (when `self_delete` is on the account)    → F14 (sheet) → F13 Farewell (full screen)
 └─ Удалить всё (O)                                             → F12 → F13 Farewell (full screen)
 
 УПРАВЛЕНИЕ (A1, SA)                                            tab root
@@ -281,6 +286,7 @@ A link opened while the app runs is handled at once:
 | «Сканировать QR» | filled button → O2 | `ios.scan.title` |
 | «Вставить» | the system paste control (`PasteButton`, its own label, no paste prompt), for a link copied on a hub's page → O3 with the pasted link; a wrong paste says `ios.paste.not_link` | (system label), `ios.paste.not_link` |
 | «У меня уже есть вход» | plain button → O1a (the typed address) | `ios.welcome.signin` |
+| «Try the demo» | accent plain button under the real ways in, only on the root welcome (not in «Добавить хаб»): opens the app on a sample family (FakeHub in memory, nothing leaves the device); a «Demo» badge in the top bar of every tab offers «Leave the demo», which returns here | `demo.start`, `demo.badge`, `demo.leave` (table `Demo`) |
 | «Ваши хабы» | a section, only when the iCloud Keychain holds app-held keys: one row per hub (name, address) → O7 for it | `ios.welcome.found` |
 | Footnote | "a link someone sent you? Just tap it" | `ios.welcome.footnote` |
 
@@ -490,7 +496,7 @@ Errors of the ceremony map as the web's `ceremonyError`: the person cancelled �
 | Page | When the app meets it | What it does |
 |---|---|---|
 | `/setup#t=` (a setup link) | the scanner reads one; the parser never accepts it (N: "web only; never handled by an app") | O2's note: `ios.link.setup.text`, «Открыть в Safari» (`ios.link.open_safari`) hands the URL to Safari unchanged; afterwards the new superadmin connects the app with a device link (F7 on the web) |
-| `/consent?txn=` | never in the app's own navigation: it opens inside the in-app browser as part of an assistant's connector flow (C4), and the AASA does not claim it | nothing; the page runs in the browser |
+| `/consent?txn=` | never in the app's own navigation: it opens in the person's browser (on a computer) as part of an assistant's connector flow (C4), and the AASA does not claim it | nothing; the page runs in the browser |
 
 ### O10 «Доступ восстановлен: кем и когда»
 
@@ -598,8 +604,8 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
   there with a passkey the browser can use (Claude's own app or Safari signs in with the iCloud Keychain's). Open question Q1 (§11): a person whose only key is the app's own has none.
   The recommended answer, if the owner picks it: before the first connection on a hub that is not built in, C2 offers
   «Подготовить браузер» once; it issues a device link (`POST /api/me/device-links`, step-up) and opens its `url` in the
-  same in-app browser, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then
-  on `/consent` signs in with that passkey, in the in-app browser, in Safari and on the person's Mac.
+  the system's authentication sheet, where `/join` registers a Passwords passkey for this person (O5's flow, in the web). From then
+  on `/consent` signs in with that passkey, in Safari and on the person's Mac.
 
 ## 5. Семья
 
@@ -623,6 +629,7 @@ States: loading (two redacted fields), error (compact `ErrorState` + «Повт�
 | Язык и оформление | Оформление | `paintpalette.fill` purple tile, value → F10 | | `appearance.title`, `appearance.{dark,light,system}` | everyone |
 | (log) | Журнал семьи / Мой журнал | `clock.arrow.circlepath` teal tile → F11 | | `audit.account.title` (`O`), `audit.mine.title` (`M`) | everyone |
 | | Выйти | red centred row → `POST /api/auth/logout`, forget the session and the caches → O7 for this hub | `POST /api/auth/logout` | `account.logout` | everyone |
+| | Delete my account | own section after «Выйти»: `person.crop.circle.badge.minus` red tile, red title → F14 (sheet); footer (only for `allowed`) | `GET /api/account` (`self_delete`: absent = no row) | `leave.row`, `leave.footer` | everyone, while the hub offers it |
 | | Удалить всё | `trash.fill` red tile, red title → F12; footer | | `account.delete`, `account.delete.footer` | `O` |
 
 Revoke an invite: dialog `account.invite.revoke.confirm` / `account.invite.revoke.text` / `account.invite.revoke` →
@@ -799,10 +806,29 @@ link, recovery, session end) get `audit.action.*` keys from G2.
 | «Удалить всё» | destructive filled button, on only when the name matches → step-up → `DELETE /api/account {confirm}` → F13 | `DELETE /api/account` | `delete.button`, `delete.footnote`, `stepup.action.delete_all` |
 | A service fails | `502 upstream` naming the module: a card with its words, the button becomes «Повторить» | | `delete.upstream`, `delete.not_deployed`, `common.retry` |
 
+### F14 Delete my account
+
+- **Web:** `LeaveSheet` on `/account` (gatekeeper v0.10). **Who:** everyone, while `GET /api/account` carries `self_delete`
+  (the hub's word for the viewer: `allowed`, `last_owner`, `superadmin`; absent means the hub does not offer it: no
+  row). **Form:** sheet over F1.
+
+| State | Native | Calls | Copy keys |
+|---|---|---|---|
+| `allowed` | warning card (what goes: passkeys, sign-ins on every device, ChatGPT and Claude connections; what stays: the family and its data), a field for the person's own name, destructive filled button on only when it matches (trimmed, case sensitive) → step-up (`hub.call(stepUp:)`) → `DELETE /api/me {confirm}` → F13 in its own words | `DELETE /api/me` | `leave.headline`, `leave.text`, `leave.type`, `leave.button`, `delete.footnote`, `stepup.action.leave` |
+| `last_owner` | the explanation, «Удалить всё» (an owner) → the sheet closes and F12 is pushed, «Закрыть» | | `leave.last_owner`, `delete.button` |
+| `superadmin` | the explanation (the operator manages it on the server), «Закрыть» | | `leave.superadmin` |
+| a 409 in answer | `409 last_owner` / `409 superadmin` (they come before any step-up) switch the open sheet to the right explanation; the account is read again | | `error.last_owner`, `error.superadmin` |
+| Face ID cancelled | nothing: the sheet and what was typed stay | | |
+
+After `204` the app forgets the hub as after F12 (its session and app key, the snapshot cache, the push registration,
+the saved hub); other saved hubs are untouched. In the demo it is a fake deletion on the in-memory hub, then the demo
+ends.
+
 ### F13 Farewell
 
 - **Web:** `/account/deleted` (`Farewell.tsx`), outside the shell. **Form:** full screen.
-- `heart.slash` glyph, `delete.done.title`, `delete.done.text`, tinted «Закрыть» (`common.close`).
+- `heart.slash` glyph, `delete.done.title`, `delete.done.text`, tinted «Закрыть» (`common.close`). After F14 the words
+  are `leave.done.title` and `leave.done.text`.
 - The app forgets every cached answer, removes the hub from its list, and deletes its own key for that hub from the
   iCloud Keychain (it opens nothing any more). «Закрыть» → the next saved hub's O7, else O1.
 
@@ -1029,6 +1055,8 @@ Order when several apply: G2 → G3 → G4/G4b/G4c → G5 → the screen's own s
 | `conflict` | 409 | the hub's message says what: a passkey already registered (`onboarding.passkey.exists`, `passkeys.exists`), the last passkey, five device links pending (`device.link.too_many`) | O4–O6, F5, F6, F7 | `error.conflict` and those |
 | `invalid` | 400 | for a ceremony: start it again from `begin`; otherwise the message names the field | O4–O7, F5, forms | `onboarding.passkey.failed`, `login.failed`, `error.invalid` |
 | `rate_limited` | 429 | wait `Retry-After` seconds (the button stays off, 60 s without the header) | O3, O7, step-ups, ceremonies | `error.rate_limited` |
+| `last_owner` | 409 | `DELETE /api/me` by the family's last active owner: the sheet explains and offers «Удалить всё» | F14 | `error.last_owner`, `leave.last_owner` |
+| `superadmin` | 409 | `DELETE /api/me` by the hub's superadmin: the sheet explains | F14 | `error.superadmin`, `leave.superadmin` |
 | `upstream` | 502 | a module failed; the body may name `module` and `reason` (F12's `delete.upstream`, `delete.not_deployed`) | C2, C3, F12, A5–A10 | `error.upstream` |
 | `internal` | 500 | "something went wrong" | everywhere | `error.internal` |
 | not JSON, or no answer | any | the hub is unreachable (a proxy's error page counts): G3 | everywhere | `offline.*` |
@@ -1200,7 +1228,7 @@ Every route of `DESIGN.md` §2.2 and every route the web's router has (`gatekeep
 | `/login?next=` | yes | yes | anyone | O7 (full screen); `next` = return to the same screen | §3 O7, G5 |
 | `/setup#t=` | yes | yes | the first superadmin | **web only**: Safari | §3 O9 |
 | `/join#t=` | yes | yes | invitees (member, owner, co-owner); device and recovery links (G2: the same path for every one-time link) | O3 → the hub's page in the sheet (app connect) or O4 / O5 / O6, reached by the QR scanner or a paste (O2b, O1a) | §3 |
-| `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs inside the in-app browser of C4 | §3 O9, §4 C4 |
+| `/consent?txn=` | yes | yes | anyone connecting an assistant | **web only**: runs in the assistant's own browser page (C4) | §3 O9, §4 C4 |
 | `/` | yes | yes (→ `/connect`) | everyone | C1 | §4 |
 | `/connect` | yes | yes | everyone | C1 | §4 C1 |
 | `/connect#<id>` (a hash, not a route) | no | yes (opens one card) | everyone | C2 of that service | §4 C1 |
@@ -1284,6 +1312,7 @@ Every call the web makes, and the native screens that make it.
 | `POST /api/me/sessions/revoke` (answers a new token) | F8 |
 | `GET /api/account` | C1, C2, F1, F3, F12, badges |
 | `DELETE /api/account` | F12 |
+| `DELETE /api/me` | F14 |
 | `POST /api/account/invites` | F2 |
 | `DELETE /api/account/invites/{id}` | F1 |
 | `DELETE /api/account/members/{id}` | F3 |
@@ -1363,8 +1392,8 @@ Open:
   (without app connect) may have only the app's own key, which Safari and
   SFSafariViewController cannot use, so they cannot finish connecting ChatGPT or Claude (on the phone or on a
   computer). Options:
-  - **recommended:** a one-time browser passkey through a device link opened in the in-app browser (C4's
-    «Подготовить браузер»: `POST /api/me/device-links` with step-up, then the link's `url` in the in-app browser,
+  - **recommended:** a one-time browser passkey through a device link opened in the system's authentication sheet (C4's
+    «Подготовить браузер»: `POST /api/me/device-links` with step-up, then the link's `url` in that sheet,
     where `/join` saves a Passwords passkey for the same person). It needs nothing new on the hub, works whichever
     browser S0 picks, and the passkey then also serves Safari and the person's Mac;
   - make the app a passkey provider (a Credential Provider Extension, as password managers are), so Safari and nearby

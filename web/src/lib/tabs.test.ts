@@ -6,7 +6,7 @@ import * as lucide from 'lucide-react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { badgeClass, canPin, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
+import { badgeClass, canPin, filterRows, leadColumn, leadOf, menuActions, monogramOf, previewOf, sectionPagePath, tapActionOf, isStatusIcon, STATUS_ICONS, hasAnyPage, hasPage, knownBlocks, rowPagePath, splitHeaderActions, tintsFirstAction, hasTab, hostOf, isEmptyDocument, isPinned, moduleScreenPath, refreshMs, registerTabLabels, tabDefs, tabIcon, TAB_ICONS, tabLabel, withPinned, type TabDocument } from './tabs'
 import type { AccountModule } from './types'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
@@ -31,8 +31,43 @@ describe('the icon map', () => {
     icons: Record<string, { sf_symbol: string; lucide: string }>
   }
 
-  it('has exactly the names of the contract', () => {
-    expect(Object.keys(TAB_ICONS).sort()).toEqual(Object.keys(file.icons).sort())
+  it('has every name of the contract', () => {
+    // The snippet may be older than this app (a name added to the contract draws here first), never newer.
+    expect(Object.keys(TAB_ICONS)).toEqual(expect.arrayContaining(Object.keys(file.icons)))
+  })
+
+  it('has the names of the polish round, with the status ones marked', () => {
+    const lucideOf = (name: string) => TAB_ICONS[name]
+    const expected: Record<string, string> = {
+      done: 'CircleCheck',
+      failed: 'CircleX',
+      skipped: 'CircleMinus',
+      attention: 'TriangleAlert',
+      waiting: 'Hourglass',
+      laptop: 'Laptop',
+      server: 'Server',
+      link: 'Link',
+      key: 'KeyRound',
+      faceid: 'ScanFace',
+      pencil: 'Pencil',
+      trash: 'Trash2',
+      eye: 'Eye',
+      checkmark: 'Check',
+      pause: 'Pause',
+      play: 'Play',
+      pin: 'Pin',
+      qrcode: 'ScanQrCode',
+      reset: 'RotateCcw',
+      disconnect: 'CircleX',
+    }
+    for (const [name, icon] of Object.entries(expected)) expect(lucideOf(name), name).toBe((lucide as unknown as Record<string, unknown>)[icon])
+    expect(STATUS_ICONS).toEqual(['done', 'failed', 'skipped', 'attention', 'waiting'])
+    expect(isStatusIcon('done')).toBe(true)
+    expect(isStatusIcon('laptop')).toBe(false)
+  })
+
+  it('draws the new "plus" as lucide Plus', () => {
+    expect(TAB_ICONS.plus).toBe(lucide.Plus)
   })
 
   it.each(Object.entries(file.icons))('%s draws lucide %s', (name, icon) => {
@@ -163,5 +198,119 @@ describe('the document', () => {
     expect(badgeClass('accent')).toContain('bg-accent-tint')
     expect(badgeClass('neutral')).toBe(badgeClass(undefined))
     expect(badgeClass('rainbow')).toBe(badgeClass('neutral'))
+  })
+})
+
+describe('rows with pages and the header', () => {
+  const m = (pinned?: boolean) => ({ id: 'chores', tab: { title: { en: 'Chores' }, icon: 'list', ...(pinned !== undefined && { pinned }) } })
+
+  it('a row’s page lives under the module’s own screen, ids encoded', () => {
+    expect(rowPagePath(m(), 'today', 'r1')).toBe('/tab/chores/today/r1')
+    expect(rowPagePath(m(false), 'to day', 'r/1')).toBe('/module/chores/to%20day/r%2F1')
+  })
+
+  it('a row has a page only when it says so and the hub serves pages', () => {
+    expect(hasPage({ page: true }, { tab_pages: true })).toBe(true)
+    expect(hasPage({ page: true }, { tab_pages: false })).toBe(false)
+    expect(hasPage({ page: true }, undefined)).toBe(false)
+    expect(hasPage({}, { tab_pages: true })).toBe(false)
+    expect(hasAnyPage({ version: 1, sections: [{ id: 's', rows: [{ id: 'r', title: 'x', page: true }] }] })).toBe(true)
+    expect(hasAnyPage({ version: 1, sections: [{ id: 's', rows: null }] })).toBe(false)
+    expect(hasAnyPage(undefined)).toBe(false)
+  })
+
+  it('a document action with an icon goes to the header, the others stay buttons', () => {
+    const { icons, buttons } = splitHeaderActions([{ id: 'add', title: 'Add', icon: 'plus' }, { id: 'clear', title: 'Clear' }])
+    expect(icons.map((a) => a.id)).toEqual(['add'])
+    expect(buttons.map((a) => a.id)).toEqual(['clear'])
+    expect(splitHeaderActions(null)).toEqual({ icons: [], buttons: [] })
+  })
+
+  it('skips a block of an unknown type, and one without its content', () => {
+    const blocks = [
+      { type: 'text', text: 'hello' },
+      { type: 'chart', text: 'future' },
+      { type: 'text' },
+      { type: 'facts', facts: [{ label: 'a', value: 'b' }] },
+      { type: 'facts', facts: [] },
+      { type: 'people', people: [{ id: 'alice', name: 'Alice' }] },
+      { type: 'people', people: null },
+    ]
+    expect(knownBlocks(blocks).map((b) => b.type)).toEqual(['text', 'facts', 'people'])
+    expect(knownBlocks(null)).toEqual([])
+  })
+})
+
+describe('the polish round helpers', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, title: `Row ${i}` }))
+
+  it('previews the first rows only when more than preview + 1 are there', () => {
+    expect(previewOf({ id: 's', preview: 3, rows: rows(5) })).toEqual({ rows: rows(3), total: 5 })
+    // One hidden row would be a worse row than the row itself: all four are drawn.
+    expect(previewOf({ id: 's', preview: 3, rows: rows(4) })).toEqual({ rows: rows(4) })
+    expect(previewOf({ id: 's', preview: 0, rows: rows(9) })).toEqual({ rows: rows(9) })
+    expect(previewOf({ id: 's', rows: rows(9) })).toEqual({ rows: rows(9) })
+    expect(previewOf({ id: 's', preview: 2, rows: null })).toEqual({ rows: [] })
+  })
+
+  it('names the route of a section page under the tab, or under /module without a pin', () => {
+    expect(sectionPagePath({ id: 'vault', tab: { title: { en: 'V' }, icon: 'list' } }, 'logins')).toBe('/tab/vault/section/logins')
+    expect(sectionPagePath({ id: 'vault', tab: { title: { en: 'V' }, icon: 'list', pinned: false } }, 'a b')).toBe('/module/vault/section/a%20b')
+  })
+
+  it('finds the tap action of a row, unless a page or a URL wins', () => {
+    const row = { id: 'r', title: 'T', tap: 'go', actions: [{ id: 'go', title: 'Go' }, { id: 'x', title: 'X' }] }
+    expect(tapActionOf(row, undefined)?.id).toBe('go')
+    expect(tapActionOf(row, '/page')).toBeUndefined()
+    expect(tapActionOf({ ...row, url: 'https://example.com/a' }, undefined)).toBeUndefined()
+    expect(tapActionOf({ ...row, tap: 'missing' }, undefined)).toBeUndefined()
+    expect(tapActionOf({ ...row, tap: undefined }, undefined)).toBeUndefined()
+  })
+
+  it('filters rows by title, subtitle and detail, ignoring case', () => {
+    const list = [
+      { id: '1', title: 'Alpha', subtitle: 'beta.example.com' },
+      { id: '2', title: 'Gamma', detail: '16 min ago' },
+      { id: '3', title: 'Delta' },
+    ]
+    expect(filterRows(list, '').map((r) => r.id)).toEqual(['1', '2', '3'])
+    expect(filterRows(list, '  ALPHA ').map((r) => r.id)).toEqual(['1'])
+    expect(filterRows(list, 'beta').map((r) => r.id)).toEqual(['1'])
+    expect(filterRows(list, 'MIN').map((r) => r.id)).toEqual(['2'])
+    expect(filterRows(list, 'zzz')).toEqual([])
+  })
+
+  it('draws a lead it knows: a monogram, or a symbol of the icon map', () => {
+    expect(leadOf({ lead: { monogram: 'a' } })?.monogram).toBe('a')
+    expect(leadOf({ lead: { symbol: 'laptop' } })?.symbol).toBe('laptop')
+    expect(leadOf({ lead: { symbol: 'from-the-future' } })).toBeUndefined()
+    expect(leadOf({ lead: { monogram: '  ' } })).toBeUndefined()
+    expect(leadOf({})).toBeUndefined()
+    expect(monogramOf('ab')).toBe('AB')
+    expect(monogramOf('abc')).toBe('AB')
+    expect(monogramOf('élan')).toBe('ÉL')
+  })
+
+  it('sizes the leading column: 42 for an emoji tile, else 30 for a lead, else none', () => {
+    expect(leadColumn([{ id: 'a', title: 'A' }])).toBe(0)
+    expect(leadColumn([{ id: 'a', title: 'A', lead: { monogram: 'A' } }])).toBe(30)
+    expect(leadColumn([{ id: 'a', title: 'A', emoji: '🍽️' }, { id: 'b', title: 'B' }])).toBe(42)
+    expect(leadColumn([{ id: 'a', title: 'A', emoji: '🍽️', lead: { monogram: 'A' } }])).toBe(30)
+    // A lead this app cannot draw falls back to the emoji.
+    expect(leadColumn([{ id: 'a', title: 'A', emoji: '🍽️', lead: { symbol: 'from-the-future' } }])).toBe(42)
+  })
+
+  it('tints a page\'s first button only when its first action is a plain one', () => {
+    expect(tintsFirstAction([{ id: 'show', title: 'Show' }, { id: 'd', title: 'D', style: 'destructive', confirm: 'Sure?' }])).toBe(true)
+    expect(tintsFirstAction([{ id: 'reset', title: 'Forget', confirm: 'Forget?' }, { id: 'show', title: 'Show' }])).toBe(false)
+    expect(tintsFirstAction([{ id: 'd', title: 'D', style: 'destructive' }, { id: 'show', title: 'Show' }])).toBe(false)
+    expect(tintsFirstAction([])).toBe(false)
+    expect(tintsFirstAction(undefined)).toBe(false)
+  })
+
+  it('puts the destructive actions last in the menu', () => {
+    const m = menuActions([{ id: 'd', title: 'D', style: 'destructive' }, { id: 'a', title: 'A' }, { id: 'b', title: 'B', style: 'default' }])
+    expect(m.normal.map((a) => a.id)).toEqual(['a', 'b'])
+    expect(m.destructive.map((a) => a.id)).toEqual(['d'])
   })
 })

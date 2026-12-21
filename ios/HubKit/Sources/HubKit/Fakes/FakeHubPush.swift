@@ -58,6 +58,8 @@ extension FakeHub: PushPublicAPI {
         var lastUsedAt: Date?
         /// The device keys (docs/PUSH.md, "Device keys"): the signing and key agreement keys, 65 bytes each.
         var keys: MDeviceKeys?
+        /// `confirm_features` of its current registration: what it can approve beyond plain confirmations.
+        var confirmFeatures: [String] = []
     }
 
     struct MDeviceKeys: Sendable {
@@ -101,10 +103,24 @@ extension FakeHub: PushPublicAPI {
         var docActions: [String: [TabAction]] = [:]
         /// "<module> <form>" → fields a test added to the manifest's form (a newer module's).
         var extraFormFields: [String: [FormField]] = [:]
+        /// "<module> <form>" → fields a lying hub appends after the form's own, whatever their keys
+        /// (`appendFormField`).
+        var appendedFormFields: [String: [FormField]] = [:]
         /// The kid of the key the forms publish now (`rotateFormKey`): a value sealed to another is `key_expired`.
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.
         var formPosts: [FakeFormPost] = []
+        /// The people-and-pages sample's tasks (`offerPeoplePages`); nil: the school diary is the plain sample.
+        var tasks: [FakeHub.MTask]?
+        /// The module whose tab the tasks fill: the school diary, unless a scenario says another.
+        var tasksModule = "school"
+        /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
+        var hostilePairing: String?
+        /// The answers of forms and actions that ask a confirmation leave out its id (`withholdConfirmIDs`), as a hub
+        /// or module that predates `confirm` does.
+        var withholdsConfirm = false
+        /// How the "Edit" form of a saved login offers its bundle (`offerPrefill`).
+        var prefillOffer: FakeHub.PrefillOffer = .real
         /// "<person> <row>" → a login the fake module saved through its form sealed to the device (FakeHubForms.swift).
         var logins: [String: MSavedLogin] = [:]
         /// A counter of the fake module's confirmations.
@@ -118,7 +134,7 @@ extension FakeHub: PushPublicAPI {
 
         static func seed(_ scenario: Scenario, now: Date) -> PushState {
             var s = PushState()
-            if scenario == .default {
+            if scenario == .default || scenario == .demo {
                 // Alice turned the photo album's alerts off. Her old iPhone has no alert token and does not ring, so
                 // it takes no pushes: every push the fake sends goes to devices the app itself registered.
                 s.switches = [MNotifySwitch(person: "per_alice", module: "photos", alert: false)]
@@ -245,6 +261,8 @@ extension FakeHub: PushPublicAPI {
             d.name = r.name
             if let ring = r.ring { d.ring = ring }
             if let keys { d.keys = keys }
+            // Kept with the device; a put that names none says the device can approve none.
+            d.confirmFeatures = r.confirmFeatures ?? []
             d.lastUsedAt = now()
             db.push.devices[i] = d
             dropTokenHolders(of: d)
@@ -257,7 +275,7 @@ extension FakeHub: PushPublicAPI {
         let d = MDevice(id: id, person: v.id, platform: r.platform, bundle: r.bundle, env: r.env,
                         voipToken: r.voipToken, alertToken: r.alertToken, sealKey: key, name: r.name,
                         ring: r.ring ?? true, secretHash: Data(SHA256.hash(data: Data(secret.utf8))), createdAt: now(),
-                        keys: keys)
+                        keys: keys, confirmFeatures: r.confirmFeatures ?? [])
         db.push.devices.append(d)
         dropTokenHolders(of: d)
         return DeviceRegistered(device: deviceOut(d), secret: secret)
@@ -371,7 +389,7 @@ extension FakeHub: PushPublicAPI {
     /// `confirm` on, the module that asks for confirmations also has their switch.
     private func notifyModules(for v: MPerson) -> [NotifyModule] {
         visible(to: v.account).filter { db.switches[switchIndex(v.account, $0.id)].enabled }.compactMap { m in
-            guard var kinds = FakeData.notify[m.id] else { return nil }
+            guard var kinds = catalog.notify[m.id] else { return nil }
             if conditions.confirm, m.id == FakeData.confirmModule { kinds.append(.confirm) }
             let s = db.push.switches.first { $0.person == v.id && $0.module == m.id }
             return NotifyModule(id: m.id, name: m.manifest.name, kinds: kinds, alert: s?.alert ?? true,
@@ -477,12 +495,13 @@ extension FakeHub: PushPublicAPI {
 
     /// Whether the viewer's bar holds the module's tab.
     func isPinned(_ v: MPerson, _ module: String) -> Bool {
-        db.push.pins["\(v.id) \(module)"] ?? (conditions.tabPins == .startsOn)
+        db.push.pins["\(v.id) \(module)"]
+            ?? (conditions.tabPins == .startsOn && (catalog.pinnedByDefault?.contains(module) ?? true))
     }
 
     /// The modules the viewer sees among the family's services that declare a tab, switched on for the family.
     private func pinnable(_ v: MPerson) -> [MModule] {
-        visible(to: v.account).filter { FakeData.tabs[$0.id] != nil && db.switches[switchIndex(v.account, $0.id)].enabled }
+        visible(to: v.account).filter { catalog.tabs[$0.id] != nil && db.switches[switchIndex(v.account, $0.id)].enabled }
     }
 
     public func tabPins() async throws -> [TabPin] {
@@ -503,7 +522,7 @@ extension FakeHub: PushPublicAPI {
 
     /// The module whose tab the viewer may open; otherwise the hub's answer: 404, 403 `module_off`, 502 `upstream`.
     func tabModule(_ v: MPerson, _ id: String) throws -> MModule {
-        guard let m = visible(to: v.account).first(where: { $0.id == id }), FakeData.tabs[id] != nil else {
+        guard let m = visible(to: v.account).first(where: { $0.id == id }), catalog.tabs[id] != nil else {
             throw fail(404, "not_found", "no such tab")
         }
         let s = db.switches[switchIndex(v.account, id)]
@@ -515,21 +534,23 @@ extension FakeHub: PushPublicAPI {
     }
 
     func tabSections(_ v: MPerson, _ id: String) -> [TabSection] {
+        if id == db.push.tasksModule, db.push.tasks != nil { return taskSections() }
         let key = "\(v.id) \(id)"
         if let kept = db.push.tabs[key] { return kept }
-        let sections = FakeData.tabSections(id)
+        let sections = catalog.tabSections(id, now())
         db.push.tabs[key] = sections
         return sections
     }
 
     func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
-        TabDocument(sections: tabSections(v, id), empty: FakeData.tabEmpty, refreshAfter: 300,
+        TabDocument(sections: tabSections(v, id), empty: catalog.tabEmpty, refreshAfter: 300,
                     actions: docActions(id))
     }
 
     /// The module's document actions.
     func docActions(_ module: String) -> [TabAction] {
-        db.push.docActions[module] ?? FakeData.docActions[module] ?? []
+        if module == db.push.tasksModule, db.push.tasks != nil { return [FakeData.addTaskAction] }
+        return db.push.docActions[module] ?? catalog.docActions[module] ?? []
     }
 
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
@@ -552,30 +573,41 @@ extension FakeHub: PushPublicAPI {
         if request.section.isEmpty && request.row.isEmpty {
             return try documentAction(v, moduleID, request.action)
         }
+        if moduleID == db.push.tasksModule, let result = try taskAction(v, moduleID, request) { return result }
         guard let si = sections.firstIndex(where: { $0.id == request.section }),
               let ri = sections[si].rows.firstIndex(where: { $0.id == request.row }),
               sections[si].rows[ri].actions.contains(where: { $0.id == request.action })
-        else { throw refuse("Этого уже нет: обновите вкладку.") }
+        else { throw refuse(catalog.words.gone) }
         let toast: String
+        var confirm: String?
         switch request.action {
         case "read":
             sections[si].rows[ri].badge = nil
             sections[si].rows[ri].actions.removeAll { $0.id == "read" }
-            toast = "Отмечено прочитанным"
+            toast = catalog.words.marked
         case "delete":
             sections[si].rows.remove(at: ri)
-            toast = "Удалено"
+            toast = catalog.words.deleted
+        case "done":
+            sections[si].rows.remove(at: ri)
+            toast = catalog.words.done
+        case "reset":
+            toast = catalog.words.done
+        case "show", "pair":
+            // A Face ID reveal and a computer's pairing need a real iPhone and a real computer.
+            toast = catalog.words.unavailable
         case "log_in":
             // The saved login's bundle goes to the person's iPhone in a confirmation, as a vault module would ask.
-            guard askConfirm(savedLogin: request.row, moduleID: moduleID) != nil else {
+            guard let id = askConfirm(savedLogin: request.row, moduleID: moduleID) else {
                 throw refuse("No iPhone can confirm it.")
             }
             toast = "Approve it on your iPhone"
+            confirm = confirmID(id)
         default:
-            throw refuse("Это действие в демо недоступно.")
+            throw refuse(catalog.words.unavailable)
         }
         db.push.tabs["\(v.id) \(moduleID)"] = sections
-        return TabActionResult(document: tabDocument(v, moduleID), toast: toast)
+        return TabActionResult(document: tabDocument(v, moduleID), toast: toast, confirm: confirm)
     }
 }
 
@@ -623,7 +655,9 @@ extension FakeData {
                     TabRow(id: "m2", title: "Экскурсия в музей", subtitle: "Открыть в дневнике", detail: "пн",
                            emoji: "🏛️", badge: TabBadge(text: "Архив", tone: .neutral),
                            url: "https://school.example.org/messages/42",
-                           actions: [TabAction(id: "archive", title: "В архив"), delete]),
+                           // Three actions: the app draws a menu button for them, not one button.
+                           actions: [TabAction(id: "archive", title: "В архив"), TabAction(id: "pin", title: "Pin"),
+                                     delete]),
                 ]),
             ]
         case "hello":

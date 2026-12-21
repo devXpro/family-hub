@@ -9,10 +9,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
 
 	"github.com/devXpro/mcp-gatekeeper/auth"
 
 	"github.com/devXpro/family-hub/internal/admin/admintest"
+	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 )
 
@@ -125,6 +127,35 @@ func TestAppAttestWiring(t *testing.T) {
 	h := newHub(t)
 	assert.False(t, h.discovery.AppAttest)
 	assert.True(t, h.discovery.AppConnect)
+}
+
+// TestAppConnectOff: with FH_APP_CONNECT=off the hub announces no app connect and no App Attest (which guards the app
+// connect's exchange, so the auth refuses it without), has no app connect routes, and keeps every other native feature:
+// the app then redeems a device link itself.
+func TestAppConnectOff(t *testing.T) {
+	t.Setenv("FH_OPERATOR_LINKS", "on")
+	h := newHubWith(t, fx.Supply(config.AppConnect{Off: true}))
+	assert.Equal(t, auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true},
+		*h.discovery)
+	assert.Contains(t, commandNames(h), "issue-link")
+
+	for _, rt := range [][2]string{
+		{http.MethodPost, "/api/me/app-connect"},
+		{http.MethodPost, "/api/auth/app-connect/token"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(rt[0], rt[1], nil)
+		req.Header.Set(Brand.CSRFHeader, "1")
+		h.engine.ServeHTTP(rec, req)
+		assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, rec.Code, "%s %s: %s", rt[0], rt[1],
+			rec.Body)
+	}
+	// The device-link routes are still there.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/me/device-links", nil)
+	h.engine.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, "%s", rec.Body)
 }
 
 // TestRecoveryIssuer: the adapter makes recovery links along the chain (an owner restores a member of their account)

@@ -311,6 +311,7 @@ struct PushTabsClientTests {
             func deleteDeviceLink(id: String) async throws {}
             func account() async throws -> Account { throw HubError.offline }
             func deleteAccount(confirm: String) async throws {}
+            func deleteMe(confirm: String) async throws {}
             func createInvite(_ request: InviteRequest) async throws -> CreatedLink { throw HubError.offline }
             func deleteInvite(id: String) async throws {}
             func removeMember(id: String) async throws {}

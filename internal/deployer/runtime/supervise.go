@@ -214,7 +214,9 @@ func (r *Runtime) supervise(ctx context.Context) {
 }
 
 // revive starts the stopped containers of m again, each after its backoff, and counts the restarts for Crashing.
-// It never shows their output.
+// It never shows their output. A module's database comes first: its other containers start again only while the
+// database accepts connections, so after a database that was down they wait for a later round (a module that asks
+// its database once at start would exit again).
 func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	r.wantMu.Lock()
 	cur, still := r.want[m.ID]
@@ -229,6 +231,7 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	}
 	now := r.now()
 	running := 0
+	dbReady, checked := m.Manifest.Storage.Database == "", false
 	for _, c := range cs {
 		l := c.Labels
 		if l[LabelSandbox] != "" || (l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit) {
@@ -241,6 +244,12 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 		}
 		if c.State != container.StateExited && c.State != container.StateCreated {
 			continue
+		}
+		if l[LabelRole] != RoleDB && !checked {
+			dbReady, checked = dbReady || r.h.dbAccepts(ctx, m), true
+		}
+		if l[LabelRole] != RoleDB && !dbReady {
+			continue // its database first
 		}
 		r.sup.mu.Lock()
 		b := r.sup.backoff[name]

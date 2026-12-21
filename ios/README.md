@@ -24,7 +24,7 @@ next.
 | `HubKit/` | The core as a Swift package with no UI: the API client, models, sign-in, sealed fields and fakes ([HubKit/README.md](HubKit/README.md)) |
 | `scripts/` | `testflight.sh`, the release |
 | `signing/` | `AppStore.xcconfig` and `ExportOptions.plist`. No secrets |
-| `store/` | The App Store listing per language and the review notes (not yet) |
+| `store/` | The App Store listing per language (`source/<lang>/`), the review notes, the proposed App Store Connect answers, the screenshot plan and `check.py` ([store/README.md](store/README.md)) |
 | `design/` | Design documents and `icon/` (the icon's source artwork in `icon/source/`) |
 
 ## The app's code
@@ -32,7 +32,7 @@ next.
 | Folder | What lives there |
 |---|---|
 | `App/` | The entry point (`onOpenURL`: `familyhub://` only), `RootView` (O1, the active hub's state, the onboardings over the tabs), `DebugLaunch` (the fake launch arguments) |
-| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live) and `FakeEnvironment` (Debug) |
+| `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live), `FakeEnvironment` (the fakes; `AppEnvironment.fake` is Debug only) and `Demo` (the demo's environment and model) |
 | `Confirm/` | Confirmations ([Confirmations](#confirmations)): `ConfirmCenter` (the sheet, the banner's list, the device keys, the trusted receivers), `ConfirmSheetModel` and `ConfirmSheet`, `ConfirmViews` (the banner, the settings section, «Trusted receivers»); its words are the `Confirm` table |
 | `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `WatchBridge` (the watch's registration, the iPhone's side), `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` (shared with the extension); the call core and `PushRegistrar` are in `Shared/` |
 | `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
@@ -41,6 +41,7 @@ next.
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
 | `UI/ModuleTabs/` | The module tabs: `ModuleTabItem` (the bar's entries from `GET /api/account`), `TabScreen` (the document mapped to what is drawn), `ModuleTabModel` (reads and actions), `ModuleTabRoot` (the screen); its words are the `ModuleTabs` table |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+| `UI/Demo/` | The demo's screens: `AppRoot`, the «Demo» badge, its words (table `Demo`); see [The demo](#the-demo) |
 
 ### Module tabs
 
@@ -50,10 +51,55 @@ Services, in the account's module order (`ActiveHub.moduleTabs`, read with the a
 tab (`AppModel.landsOnLeftmost`: at launch and when a hub is switched to, once its tabs are known; any selection drops
 the rule); a tab whose module goes away disappears, and a selected one gives way to the leftmost. `AppModel.openModule(id)`
 selects a module's tab, else asks Services to push its card (`opensService`). The screen is a native inset grouped list
-(`ModuleTabRoot`): read on show, on pull, when the app returns and every `refresh_after` seconds while visible; swipe
-actions (destructive on the trailing edge) and a context menu; `confirm` first; a refusal (422) shows the module's own
-sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
-`-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab.
+(`ModuleTabRoot`): read on show, on pull, when the app returns (at once, whatever the last read's age) and every
+`refresh_after` seconds while visible; and again right after a confirmation sheet closes, approved or denied
+(`ConfirmCenter.closedCount`), and right after one of the screen's forms closes, sent or not: at once, about 1.5 s
+and about 4 s later (`ModuleTabModel.readAfterEvent`: the module may learn the decision a moment later; only while the
+screen is shown, cancelled when it goes away, superseded by any newer forced read such as a pull). A read asked for
+while another runs is not lost: it runs once more when that one ends. A row is the A3 look (`TabRowView`): an emoji
+column (when any row of the section has an emoji), the title in at most two lines, and a meta line under it: the
+`detail` first (semibold), the `subtitle`, the badge and, at the trailing edge, the row's people (`PeopleChips`); from
+the accessibility sizes on everything stacks. A row with a page shows no chevron and no "⋯"; a row with actions and no
+page keeps a quiet grey "⋯" menu (`RowMoreMenu`, VoiceOver: "More actions", then the row's title); swipe actions
+(destructive on the trailing edge) and a context menu stay as they were; each row is one VoiceOver element (title,
+detail, subtitle, badge, "For <names>"); `confirm` first; a
+refusal (422) shows the module's own sentence; a row with a link shows its host first. Every text is drawn with `Text(verbatim:)`. DEBUG:
+`-fakeTabConfirm school:messages:m1:delete` asks that action's question on FakeHub's sample tab (its message `m1` has
+two actions, `m2` three, and `m1` one once read: `RowActionsUITests`).
+
+**The polished rows** (the hub UX polish: `lead`, `preview`, `tap`, the people's `color`). A row's leading slot is
+its `lead` (`TabLeadViews.swift`: a monogram on a tile tinted in its palette colour, an object symbol on the neutral
+30 pt tile, a status symbol bare), else its emoji on a 42 pt tile; the meta line is the detail (medium, tabular digits),
+« · » and the subtitle in `Label2`, then the badge; people are pills in the colour the hub gives them (`TabPerson.color`,
+else the hash; `dark_solid` in dark mode), and the Family tab's avatars take `people_colors` of the account the same
+way. What a tap does is `TabScreen.Row.routing`: the page, the link, the row's `tap` action, or the menu of its actions
+(the «⋯» shows only on rows with actions and no page, link or sole tap). Menus and swipes carry the actions' icons,
+destructive ones after a divider; the leading swipe holds the first plain action (a full swipe runs it when it asks
+nothing and opens no form). A section with `preview` shows its first rows and «Show all (N)», which pushes
+`SectionPageView` (the section's rows from the same document, a local search over title, subtitle and detail, the
+footer). The row page (`RowPageView`) has a 64 pt tile, a large bold title, 50 pt glass buttons (the first tinted with
+the accent, the others neutral; the running one spins and all wait), the facts in a card, each destructive action as
+a card row of its own, pull to refresh, and a zoom from the row's tile. DEBUG: `-fakeTabSection <module>:<section>`
+pushes a section's page and `-fakeTabSearch <text>` fills its search (`TabPolishUITests`).
+
+**People and pages** (hub 1.13, discovery `tab_pages` and `form_fields`). A row's `people` are drawn with the palette of
+HubKit's `PeoplePalette` (a person's colour is `palette[fnv1a32(utf8(id)) % 8]`, light and dark hex, tested against the
+contract's vectors): up to two named chips, three and more as overlapped circles with the count and a localized
+"people" word. A row with `page` (and a hub that says `tab_pages`) pushes `RowPageView` (`GET …/tab/page?section=&row=`,
+read again after each action and when the app returns, not kept in the snapshot): a 64 pt emoji tile, the title, the
+badge and subtitle, the blocks (`text` selectable, `facts`, `people`; an unknown block type is skipped) as titled cards,
+the actions as buttons (the first filled, the others plain, destructive ones as red text, `confirm` asked as for a row's
+action) and "Edit" at the top right, which opens the page's `edit` form in a sheet of the page. An action's answer
+refreshes the list behind and the page; a 404 `gone` takes the screen back. A document action with an `icon` is a round
+icon button in the header (its title is the accessibility label). A form sheet has Cancel, the title and Save in its
+top bar; its new fields: `textarea`, `emoji` (a 60 pt tile that opens the emoji keyboard and keeps one emoji; drawn beside
+the title when the form starts with an emoji field and a text field), `choice` (segmented up to three options, else a
+menu) and `people` (toggle chips with a check mark; the value is the ids joined by "," in the options' order). The
+options come with the field (`FormField.options`, labels already in the app's language). DEBUG: `-fakePeople YES` turns
+FakeHub's school diary into a people-and-pages sample (a "+" icon button opens a form with all four new field types;
+"Edit" on a page opens it prefilled), `-fakeTabPage school:today:t1` pushes a row's page and `-fakeTabPageEdit YES` opens
+its "Edit" form; `-fakeTabLog <path>` also writes each form's values as sent to `<path>.values`
+(`PeoplePagesUITests`).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
 an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens
@@ -76,11 +122,59 @@ form again. DEBUG: `-fakeTabForm school:portal_login` opens that document action
 "Add a note" and "Portal login" forms are the samples; `-fakeSavedLogins YES` makes the second one "Save a login"
 (a password sealed to the device; a saved login's "Log in" asks a confirmation that opens it), `DeviceFormUITests`.
 
-**Keyboard-safe sheets.** The setup sheet and a module's form sheet put their submit button under the list, not over
-it (`keyboardSafeBottomBar`: with the keyboard up, a bottom inset left a short list running under the button and
-a long one with its focused field out of sight), and scroll the focused field into view when focus moves and when
-the keyboard changes size (`scrollsFocusIntoView`). `KeyboardSafeFormUITests` checks it on FakeHub with
-`-fakeLongForms YES` (six more text fields on the school module's setup and "Portal login" form).
+**Scan and pins.** A form's `text` field with `scan: qr` among other fields has a camera button in its row (`FieldScanButton`,
+`UI/Services/FieldScan.swift`): VisionKit's QR scanner in a sheet, whose first code goes into the field unchanged. The
+button shows only where VisionKit can scan and the camera is not restricted (never on the simulator); a denied camera
+is explained in the sheet with «Open Settings». A field with `pins: receiver` carries a receiver's code (its key's
+fingerprint): once the form is taken, the app keeps the code it sent (see [Confirmations](#confirmations), "Pairing").
+DEBUG: `-fakePairing YES` makes the school diary's second header button "Pair a Mac" (a code field with both), whose
+waiting Mac's code is `FakeHub.pairingCode`; `-fakeScan <text>` shows the camera button everywhere and fills the field
+with the text, as a scan would (`PairingUITests`); a form with only that field has the scan layout (below).
+
+**Form sheets (the UX polish, DESIGN.md §8.9).** A module's form and the setup sheet share one anatomy: ✕
+(`Button(role: .close)`) and ✓ (`Button(role: .confirm)`, the module's submit word as its VoiceOver label; while it
+can't be pressed it is drawn by hand in the accent at 32 % with the glyph at 45 %, `SheetConfirmItem`, as SwiftUI
+greys a disabled toolbar button; a spinner while sending, the list disabled, no swipe away). The description is the
+first card's header (two lines). Fields are stacked inside their cards with no box of their own (`FieldRow`: the
+label 15 pt secondary, 2 pt, the input 17 pt; under it the problem and the module's `help` line, which is also the
+VoiceOver hint); a date-time and a choice of more than three are Settings rows, a choice of up to three a segmented
+control under its label. The input is a `UITextField` (`FormTextInput`) with a keyboard memory per field
+(`textInputContextIdentifier` `form.<module>.<form>.<key>`, `setup.<module>.<key>`), the eye that keeps focus, and a
+return key that moves on in the form's order. Prompts: «Обязательно», «Необязательно», «example.com» for an address.
+Fields sealed to this iPhone have a card of their own whose footer says where they stay (`L.Forms.sealedFooter`).
+A refusal at a field focuses it (or scrolls to it), plays the error haptic and is announced. ✕ with changes asks
+«Отменить изменения?»; an edit form (opened for a row, with the module's prefill) keeps ✓ off until something changed.
+The seam of the sealed prefill (wave 2) is `ModuleFormModel.fillDeviceSealed`; `wipeDeviceSealed` runs on every
+dismissal, and `restoringSealed` brings prefilled values back only after a module's refusal (422, never on a re-read).
+The lists scroll the focused field into view (`scrollsFocusIntoView`) and dismiss the keyboard interactively.
+`KeyboardSafeFormUITests`, `FormSheetUITests` and `FormPolishAppTests` check them; `-fakeSavedLogins vault` stages a
+vault's "Add a login".
+
+**The scan layout.** A form whose only field is a required `text` field with `scan: qr` (`ModuleForm.scanLayoutField`)
+opens at 560 pt on a live viewfinder (`QRScannerView`, 300 pt, corner brackets) with no keyboard, under it «Наведите
+камеру на QR-код», the form's description and «Ввести код вручную». A recognised code is sent at once. For a
+receiver's code (`pins: receiver`) a QR that is not 16 base32 characters is ignored with a 1.5 s hint, and the code
+typed by hand is grouped in fours, takes only A–Z and 2–7, has a paste button and is sent at its 16th character. A
+refusal shows the module's sentence over the camera for 2 s. No camera to use (the simulator without `-fakeScan`,
+a denied camera) or VoiceOver on: the sheet opens on the code entry.
+
+**Confirmations opened by an answer** (`TabActionResult.confirm`, the hub's `ntf_…` id; SR1's phone rules R1–R9).
+The phone opens a named confirmation only for the module that answered (passed as `PushConfirmRef.module`), this
+account and person, open with this device's capability, and fresh: not among the module's pending ids read before the
+tap or the submit, and written at most 60 s before it (`ConfirmCenter.passesAnswerRules`). Over the tab, after a
+row's or the document's action, it opens as the standard sheet (never while another is being decided); otherwise the
+toast and the banner say it. In a form's sheet only a pairing form keeps its sheet, and only for a `trust` item with
+no bundle whose key's code is the code this sheet sent (`ConfirmCenter.inPlace`); anything else closes the form's
+sheet first (wiping its sealed values), then the tab's rules apply. Without a named id (an older hub), or with one
+that is not open yet, a pairing form waits up to 10 s for this sheet's own pairing in the pending list, takes nothing
+else and hides no banner, then closes with the toast. The compact look (`ConfirmInPlaceView`) shows the hub's label
+of the module, «Подключить «<name>»?» with the module's title under it, «Совпадает с отсканированным кодом»,
+`pairReceives` and the module's lines; Face ID starts by itself only when every condition of R8 holds
+(`ConfirmSheetModel.startsFaceID`: a pure pairing, this sheet's code from this sheet's camera, at most 10 s since the
+scan with the app in front all along, a new or same-key receiver, no warning, VoiceOver and Switch Control off, once
+per sheet). Paired: «<name> подключён», and the sheet closes after 1.5 s («Готово» with VoiceOver on). Only the id
+shown in place or in the sheet loses its push banner (`PushCenter.hidesBanner`). DEBUG: `-fakePairing noconfirm`
+(answers without the id), `-fakeNoAutoFaceID YES` (screenshots).
 
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
@@ -91,7 +185,7 @@ Services stack, `ServicesRoute.screen`) and, on a hub with pins, the «Show in t
 Services (`opensScreen`), else its service page (`opensService`); a link in it still shows its host first. The page's
 address, the ChatGPT/Claude buttons and the connections are one section, collapsed by default, whose header says «Connected:
 Claude» or «Not connected» (`ConnectSummary`) and which opens by itself while the browser-key step is pending or when the
-person comes back from an assistant (`AssistantConnector.returns`).
+person comes back from an assistant (`AssistantConnector.returns`: Claude's hand-off ended, or ChatGPT's sheet closed).
 
 **Who can use it.** On a hub that has per-person access, the owner's account carries `access` on each module
 (`ModuleAccess`: `all`, or `selected` with the people's ids, never the owner's; a member's modules have none, and an
@@ -176,6 +270,40 @@ Before the sheet opens on a hub that is not saved on this iPhone, the person con
 opens O1a with X prominent and asks the same; a typed address is its own confirmation (O7 then shows the hub before
 «Войти через сайт хаба»). A hub already saved skips the step.
 
+**Connecting an assistant (C4).** The app has no embedded browser: no `SFSafariViewController`, no `WKWebView` (the
+sign-in sheet above is the system's `ASWebAuthenticationSession`, and every other link opens in Safari or the app that
+claims it). A service page's connect section holds the address and two buttons (`AssistantConnector`,
+`UI/Services/AssistantConnect.swift`):
+
+- **Connect in Claude** hands Claude's add-connector link to the system (`URLOpener`): the Claude app opens on its "Add
+  custom connector" dialog with the address filled in, or Safari without the app. When the app is active again, the
+  service's connections are read once.
+- **Connect in ChatGPT** opens `ChatGPTSheet` and no link at all. ChatGPT adds custom connectors only on its website, and
+  a link to chatgpt.com would open the ChatGPT app, which cannot. The sheet (the web's `connect.chatgpt.sheet.*`, same
+  words in 14 languages) has the title, one lead sentence, three numbered steps, the service's address in a monospaced,
+  selectable box under step 2 with Copy ("Copied" feedback, `UIPasteboard`) and Share (`ShareLink`, the address as
+  plain text), and Done. "chatgpt.com" is plain text; the sheet has no links. Nothing is copied by the tap that opens it.
+  When it closes, the connect section opens and the connections are read (and once more when the app is next active: the
+  person adds the connector on a computer, then comes back). The step-2 wording (ChatGPT's own menu names, kept in
+  English) lives in one string, `connect.chatgpt.sheet.step2` in `Services.xcstrings` (and in the gatekeeper's
+  `ui/src/i18n/*.json` for the web), so a rename on ChatGPT's side is one edit.
+- **The browser-key step** (`BrowserKeyStep`) comes first when the person holds only the app's own key on a hub that
+  offers device links, because ChatGPT and Claude sign in to the hub in a browser, which needs a passkey it can use.
+  «Add a key for the browser» issues a device link (Face ID step-up) and opens it in the system's authentication sheet
+  (`WebSheet`, `ASWebAuthenticationSession`, not ephemeral: the passkey lands in the person's Passwords and the sign-in is
+  shared with Safari; iOS asks once to allow the sign-in). The sheet ends on Cancel (`WebSheetError.closed`) or when the
+  /join page's done screen sends the person back with «Open in the app» (`familyhub://open?hub=…`, which carries nothing
+  the app uses): both are the same to the app, which reads the passkeys again and goes on if the browser now has one, and
+  withdraws an unused link otherwise. A sheet that could not be shown is an error, and the link is withdrawn too.
+- **The demo** shows ChatGPT's sheet with the demo's sample address (nothing leaves the device) and explains Claude's
+  button in a sentence.
+
+DEBUG: `-servicesOpen <module> -servicesSheet chatgpt|browser-key` stages the sheet; `-fakeAppKeyOnly YES` leaves Alice
+with only the app's key (the browser-key step first; the fake sheet saves a passkey and ends). Tests:
+`AssistantConnectTests` (the model, with fakes: the sheet, Copy and Share, the key step through `FakeWebSheet`, that ChatGPT
+never calls a URL opener), `ChatGPTSheetUITests` (the sheet and its steps, Copy, Done, close, the key step first) and
+`DemoUITests`.
+
 A token link enters the app only from the app's own scanner or the system paste control (after
 `familyhub://open?hub=X`, only a link of X; also a link typed into O1a); the pasted clipboard item is cleared once the
 link is used. `familyhub://open?hub=X&kind=connect` opens O1a prefilled with X.
@@ -196,10 +324,10 @@ xcrun simctl launch <udid> com.devxpro.familyhub -fakeHub signed-out -fakeConnec
 `-fakeHub <scenario>` takes the web mocks' scenarios (`default`, `member`, `signed-out`, `fresh`, `trouble`, ...);
 `-fakeLink invite|owner|device|recovery|dead|paste-invite|...`, `-fakeStep name|family|passkey|done`,
 `-fakeState offline|unreachable|hub-too-old|app-too-old|not-allowed`, `-fakeSaved signed-out`, `-fakeSecondHub YES`,
-`-fakeKnown YES`, `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
+`-fakeKnown YES`, `-fakeFresh YES` (the last launch's saved hubs are not kept), `-fakeLatency <s>`, `-fakePush allowed|prompt|notnow|denied|demo` (pushes: `prompt` shows the
 permission screen; `-screen family -familyScreen notify` opens «Уведомления и звонки»), `-fakeBreak offline|unreachable` (with `-fakeBreakAfter <s>` and `-fakeHealAfter <s>`: the hub
 or the network goes after the tabs showed, and comes back), `-fakeConnect YES` (app connect; the fake page approves), `-screen scan|address|signin|family|hub|admin` (with
-`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
+`-fakeAddress <text>` and `-fakeAddressGo YES` for O1a), `-fakeTabPins all|empty|none` (tab pins: every tab pinned at first, nothing pinned yet, or an older hub without pins), `-servicesOpen <module>` / `-servicesScreen <module>` (a service's page, a module's screen pushed in Services), `-fakePeople YES` / `-fakeTabPage <module>:<section>:<row>` / `-fakeTabPageEdit YES` (the people-and-pages sample, see "Module tabs"), `-fakeTabLog <path>` (the tab actions and forms the fake hub received,
 written to that file: the UI tests' record of what was sent), `-fakeTabForm <module>:<action>` (opens a document
 action's form), `-fakeLongForms YES` (six more text fields on the school module's setup and its "Portal login" form, for
 keyboard layout checks), `-fakeSealedLogin YES` (the "Portal login" form's login is a sealed field with the
@@ -209,6 +337,97 @@ touch the Keychain.
 
 The unit tests build their own models on FakeHub (`FamilyHubTests/Support/AppTestSupport.swift`; `ScriptedHub`
 scripts a failure of any call).
+
+### The demo
+
+«Try the demo» on the welcome screen (O1, under the real ways in, only when the app has no hub) opens the whole app on a
+sample family, in Release too, so anyone who finds the app without a hub, and App Review, can see every feature
+(`Model/Demo.swift`, `UI/Demo/`, table `Demo`).
+
+- **What runs.** A second `AppModel` on `AppEnvironment.demo(hub:)`: a `FakeHub` of `FakeHub.Scenario.demo` (HubKit
+  `FakeHubDemo.swift`), the fake connector, push system, call system, public notify API and ceremonies, the manual
+  network monitor, no snapshots. The app's own model only holds it (`AppModel.demo`); `AppRoot` draws the demo's model in
+  place of the app's screens (`RootView` on the demo's model, `DemoRoot`). The demo therefore holds none of the real
+  saved hubs, sessions, keys or snapshots, and cannot reach them. Its saved hub lives in the defaults suite
+  `familyhub.demo`, emptied when the demo starts and when it ends.
+- **The family** (written in English, shown in the app's language: see **Its language**): "Our Family", with Alice
+  (the viewer: owner and superadmin), Sam, Bella, Riley and Dana, and two other families for the Admin list. It runs
+  twelve services, all deployed, healthy and on for the family, each with its own icon (a white Lucide glyph on a
+  rounded square in one iOS system colour, `FakeHubDemoIcons.swift`; made by a script, not by hand) and notification
+  kinds:
+  - Reminders (a tab: people chips, row pages, the "+" form, the people and pages sample; alerts and calls), School Diary
+    (a tab: lessons, grades, messages, a note form, a portal-login form), Photo Album (access for selected people) and
+    Notebook (a personal two-step setup: any code and any password work);
+  - Bank (the family card's balance, `$1,284.50`, and the latest payments), Chats (four new messages from a grandparent,
+    a class parents' group, Sam and Dana), Kindergarten (today's menu, a note from the teacher, an absence), Car
+    (insurance renews in 12 days, the next service, the parking; alerts and calls), Pets (Max the dog and Luna the cat: a
+    vet visit, a vaccination due, feeding times), Weather (today and four days), Shopping list (five items with a
+    "Done" action) and Passwords (a vault's tab, words and forms: «Add a login» in the header, a computer with its page,
+    a «Connect a computer» call to action that opens the pairing form, eight logins with monograms folded to four and
+    «Show all», each with «Edit» at the top right of its page, and the sign-in activity with status symbols). The
+    diary's header buttons have icons. A reminder only for the viewer carries no people pills, as the real module
+    sends it.
+
+  Only Reminders and the diary are pinned to the tab bar; the other tabs open from Services. The allowlist also holds
+  Recipes and School Portal (known, not deployed: «Add a module» can install them), and School Diary has an update to
+  install. Times are relative to the clock. Names are Alice, Sam, Bella, Riley, Dana (pets Max and Luna); addresses are
+  `example.com`.
+- **Its language.** The demo's words are written in English in HubKit and go through `FakeHub.demoTranslate`, which
+  `AppModel.enterDemo()` sets before it makes the demo's hub: the table `DemoContent` (`Resources/DemoContent.xcstrings`,
+  keyed by the English text; a word without a translation stays English). The dates the demo writes into its rows
+  (weekdays, months) follow `FakeHub.demoLocale`, the app's language. Unset (the tests), both leave the English as it
+  is. The table is translated into every language of the app like the other tables (`scripts/l10n/`; keep each `%@`
+  and the names). Names, devices, "Family Hub", example addresses and commits are never translated.
+- **Nothing leaves the device.** No network, no push or device registration with a real service, no Keychain key, no App
+  Attest, no CallKit. Every link is explained instead of opened (`\.openURL` is overridden), as are the assistants'
+  Connect buttons, the test notification and call, and «Add a hub» (`AppModel.explainDemo`: one sentence in the
+  capsule). Signing out, removing the hub and deleting the family leave the demo. A link handed to the app while the demo
+  runs is dropped. Confirmations (device keys) are not offered: the demo hub does not say `confirm`, so the passwords
+  module's forms (sealed to the iPhone) and its pairing answer «This action is not in the demo.».
+- **The badge.** «Demo» in the top bar (leading) of the first screen of every tab (`DemoBadgeItem`, in the module tabs,
+  Services, Family and Admin roots). It opens a menu: "Sample data. Nothing leaves this iPhone." and «Leave the demo»,
+  which drops the demo and shows the welcome again.
+- **DEBUG launch arguments** (ignored by Release): `-demo YES` starts straight in the demo (on an empty fake environment,
+  so leaving shows the welcome and nothing real is read); `-demoTab services|family|admin|<module id>` selects a tab
+  once the demo is up (a module id opens that module: its tab in the bar for `reminders` and `school`, else its screen in
+  Services, as «Open» does: `bank`, `chats`, `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`;
+  `-demoPin passwords` puts that tab in the diary's place in the bar); `-demoBadge hidden`
+  hides the badge (store screenshots). To open a deeper screen, add the existing arguments, which work in the demo:
+  `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its «Connect to an
+  assistant» section open), `-servicesScreen <module>`,
+  `-fakeTabPage reminders:today:t1`, `-fakeTabPageEdit YES`, `-fakeTabForm <module>:<action>`,
+  `-fakeTabConfirm <module>:<section>:<row>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`. With
+  `-fakeConfirmKeys YES`, `-fakePrefill <offer>` or `-fakePairing YES` the demo's hub says `confirm` and this iPhone's
+  keys are made (software keys behind a Face ID that says yes), so the passwords module's forms and pairing run for
+  screenshots; `-fakePrefill real` also makes its first login one this iPhone saved, so its «Edit» opens filled. For
+  example:
+
+```sh
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab reminders -fakeTabPage reminders:today:t1 -appearance dark
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesOpen school -demoBadge hidden
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab bank -demoBadge hidden          # an unpinned tab
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab services -servicesConnect pets   # Connect section open
+xcrun simctl launch <udid> com.devxpro.familyhub -demo YES -demoTab passwords -demoPin passwords -demoBadge hidden \
+  -fakePrefill real -fakeTabConfirm passwords:logins:l1:edit -AppleLanguages "(ru)"       # the edit sheet, prefilled
+```
+
+- **Screenshots.** `FinalShotsUITests` takes the polished tabs, pages and forms of the demo, in Russian, when the runner
+  has `TEST_RUNNER_FH_SHOTS_DIR=<folder>` (with `TEST_RUNNER_FH_SHOTS_APPEARANCE=dark|light` and
+  `TEST_RUNNER_FH_SHOTS_SIZE=default|ax3`); it is skipped otherwise. An XCTest screenshot leaves a secure field blank, so
+  the prefilled edit sheet is taken with `xcrun simctl io <udid> screenshot` after the launch above.
+
+- **Release.** A Release build has none of the DEBUG arguments (`-fakeHub`, `-demo`, `-demoBadge` are not in its binary).
+  `ReleaseDemoUITests` drives a Release app on a simulator: build with `xcodebuild build -configuration Release -destination
+  "platform=iOS Simulator,id=<udid>" -derivedDataPath build/DerivedRelease CODE_SIGNING_ALLOWED=NO`, copy the Debug
+  `.xctestrun` (from `build-for-testing`), set its `UITargetAppPath` and the app in `DependentProductPaths` to the Release
+  `FamilyHub.app`, and run `TEST_RUNNER_FH_RELEASE_APP=1 xcodebuild test-without-building -xctestrun <file> -destination ...
+  -only-testing:FamilyHubUITests/ReleaseDemoUITests`. It launches with `-fakeHub default -demo YES`, expects the real
+  welcome, enters the demo, visits every tab and a row's page, and leaves. `TEST_RUNNER_FH_SHOTS_DIR=<folder>` and
+  `TEST_RUNNER_FH_SHOTS_SUFFIX=light|dark` (with `xcrun simctl ui <udid> appearance light|dark`) save a screenshot of each
+  step. (The unit tests do not build in Release: they use DEBUG-only test doubles.)
+- **Tests.** `FamilyHubTests/Demo/DemoTests.swift` (the model, the separation from the real hubs, leaving) and
+  `FamilyHubUITests/DemoUITests.swift` (enter, every tab and its badge, a row's page, a form, an explained button,
+  leave: the welcome shows and no hub was added). HubKit: `FakeHubDemoTests`.
 
 ### Connection states, refreshing and accessibility
 
@@ -298,7 +517,8 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   session, in the background), one loop per device where the latest word wins, retries at 5, 20 and 60 s. Signing out
   of a hub or removing it deletes its devices there first. Removing this iPhone on the page keeps it off for that hub.
 - **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
-  (one that cannot be opened rings as «Family Hub» and ends at once); the ring follows the hub's call state every 3 s;
+  (one that cannot be opened rings as «Family Hub» and ends at once); the screen shows the call's `title` as the
+  caller, where a contact's name would be (a reminder's text, as in VoxBridge), and the module's name as the handle; the ring follows the hub's call state every 3 s;
   answering tells the hub and reads `speech` (else `title`, then `body`) aloud in the text's language; declining tells
   the hub; no answer ends at `exp` + 1 s. A call that rang here (the same hub and id) is never rung again until `exp`
   + 15 min: a replayed or re-sent push of it is reported and ended at once (HubKit's `PushSeen`, list `calls`).
@@ -369,6 +589,81 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   show, every 20 s in front, when the hub answers again and after a sheet closes; a tap opens the newest through
   `GET /api/me/confirms/{id}?device=` (with this iPhone's capability). A request not sent to this iPhone can only be
   denied there, through the session.
+- **Pairing** (docs/CONTRACT.md "Pairing a receiver"): a confirmation with `trust` and no bundle asks this iPhone to
+  pin a receiver's identity key. It is approved only on a machine match, never by comparing a code by eye (SR3 H1).
+  - **The form.** A `pins: receiver` field always starts empty: a `value` the form brings is ignored, and the field
+    gets no AutoFill hint, so only what the person scans or types here is sent. After such a form is taken, the app
+    keeps the code it sent, normalised (spaces, dashes and line breaks dropped, upper case), per hub and module for
+    ten minutes (`KeptReceiverCodes` in the push defaults: a fingerprint is public), and reads the pending list again.
+    The first read of a form with a `pins: receiver` field remembers the field per hub, module and form
+    (`KeychainFormSealPinStore` under its own service, `com.devxpro.familyhub.form-pins`); a later read of that form
+    without it is refused whole ("This form changed …", `ModuleFormModel.pinsDropped`), and nothing is sent.
+  - **The sheet** checks the key's fingerprint (`ConfirmEngine.trustCheck`) against the codes the person entered here:
+    a kept one that matches → «Matches the code you entered» with a check mark; codes kept but none matches → «This is
+    not the code you entered», Approve disabled, no scanner on the sheet, only Deny; nothing kept (the form was sent
+    from the web or another phone, or a hub stripped `pins`) → «Scan the Code» (the form fields' VisionKit scanner;
+    `-fakeScan` in DEBUG) and a field «Or type it», and Approve stays disabled until what was scanned or typed is the
+    key's fingerprint (a whole code that is not says so). The engine refuses any approval without a match too
+    (`ConfirmTrustError`), sending nothing.
+  - **The trust step's protections.** The sheet says "<name> will receive the data you approve in <module>", lists
+    the receivers this iPhone already trusts for the module, and warns as the trust step does: loudest for one of the
+    same name (a number the module adds to a taken name, `macbook-pro-2`, counts as the same name), and then «Deny»
+    comes first and «Approve» is not the filled default.
+  - «Approve» asks one Face ID, with no trust step of its own, pins the receiver in the trusted receivers (so its later
+    logins need no trust step), uses a kept code up and sends a signed decision with no envelope. A pairing's sheet has
+    no large code card; its countdown sits under the «Pair with» section. A receiver id pinned with another key is
+    refused (`receiver_changed`), a key that does not decode too (`receiver_key`). The iPhone registers
+    `confirm_features: ["trust"]` with its device keys: the hub sends pairings only to devices that list it. Signing
+    out of a hub forgets its kept codes and its remembered `pins` fields.
+- **The sealed prefill** (docs/CONTRACT.md "Sealed prefill"; SR1 §2.2). An edit form whose read carries `bundle`
+  (the module's stored bundle of the row) is filled after one Face ID, on its first read only (`ModuleFormModel.prefill`):
+  - before Face ID, with the phone's own state only (`SealedPrefill.preflight`): the form takes a prefill (field keys
+    unique and of the key form, a `sealed` field with `seal: device` and no other field naming it, no `pins`), the
+    bundle parses, is sealed to this iPhone's key agreement key (another of the
+    person's iPhones: «saved on another iPhone»; a key no device holds: «can no longer be opened») and is signed by this
+    iPhone's bundle key for this hub, module, account, person and form (else «couldn't be opened»). None of these asks
+    for Face ID;
+  - the Face ID (reason «Open saved data · <the hub's module label>») unlocks only the key agreement key
+    (`DeviceKeyring.openBundle` through a `DeviceBundleOpener`, which has no `sign` and ends at once); a cancel shows
+    «The data wasn't opened» and «Open with Face ID», which retries the first read's bundle only. Keys that are gone are
+    never deleted here;
+  - after it (`SealedPrefill.fill`): every sealed value is for a field sealed to the device, every bound key is a text
+    field, and every text field is byte for byte the text the bundle was sealed with (else «doesn't match this entry»).
+    Then the sealed fields are filled, the footer says «Opened with Face ID», ✓ waits for a change and is off while
+    every sealed field is empty, and every save seals a fresh bundle for the form opened;
+  - a filled value is drawn in clear only when the form draws it in clear and no read on this iPhone ever drew that key
+    masked (a monotonic record per hub, module and key, `KeychainFormSealPinStore.masksService`; no record: masked;
+    "masked" is written before "seen", and a key whose "masked" write failed is not "seen"). Trust on first use: the
+    first reads after an install or sign-in trust the form. Sealed inputs have Writing Tools off. The eye turns an
+    opened password into a plain input (a full-access keyboard, VoiceOver and the clipboard can then read it, as for
+    the username drawn in clear); a module's refusal never focuses a field holding an opened value, only scrolls to
+    it;
+  - the card is covered at once (synchronously in `onChange`) on `.inactive` and `.background`, and while the screen is
+    captured, a capture already running when the sheet, the values or `show` appear included (the confirmation's shown
+    values too). `ModuleFormModel.coverGate`: `.background` with opened values (or values that land while the app is
+    there, or a background seen while the bundle was opening) sets `needsBiometric`; the next `.active` runs the
+    biometrics-only check (`checking`), and only a pass clears it; a nested `.active` (the prompt's own) and the end of
+    a capture never uncover meanwhile; a cancel wipes and locks it with «Open with Face ID». The values are wiped on
+    `protectedDataWillBecomeUnavailable`, after 60 s in the background while the app runs, on `.active` when 60 s or
+    more passed (no check), on `protectedDataDidBecomeAvailable` while gated, and on every dismissal (`initialValues`
+    too, by the keys of the form they were opened into; a swipe cannot close a filled sheet; a dismissal by the app's
+    own state wipes in `onDisappear`); a Face ID that ends after the sheet closed fills nothing. A suspended app keeps
+    them in memory, covered, until it runs again. Text edits survive;
+  - a later read of a filled form whose schema differs, or that is weakened, wipes and falls back; the opened values
+    come back only after a module's refusal (422, never on the 400 branch or a re-read);
+  - in a fallback the sealed fields say «No changes» (empty ones keep the stored values), all of them or none; an edit
+    form with two or more of them sends them all or none in every mode (with no bundle offered too, and in prefilled
+    mode an opened value may not be emptied alone), as a bundle replaces the stored one whole;
+  - a form (or setup step) whose field keys are not unique and of the key form is «Update the app»
+    (`ModuleForm.hasValidKeys`, `FieldRule.validKeys`), and `payload` / `bundleParts` never send or bind a key a
+    device-sealed field uses (SR2 H-1);
+  - every form's submit reads the pending confirmations afresh first (R4); tab and row actions use the cached list (up
+    to about 20 s old, see docs/SECURITY.md);
+  - changing an address in a filled form shows «The login and password will be entered on this site».
+  DEBUG: `-fakePrefill real|mismatch|other|gone|forged|cancel|none` with `-fakeTabConfirm school:logins:k1:edit`,
+  `-fakePrefillLock YES`, `-fakePrefillMasks none`. Tests: `SealedPrefillVectorTests` (the shared vector),
+  `DeviceBundleOpenerTests`, `DeviceFormTests` (the key rule), `SealedPrefillAppTests` (with SR2's cases: a shared
+  key, the gate's races, all-or-none, the wipes). FakeHub's `appendFormField` serves a form as a lying hub would.
 - **Trusted receivers** (TOFU, `KeychainReceiverPinStore`, service `com.devxpro.familyhub.receiver-pins`): per hub,
   module and receiver id, the identity key, its name and since when. «Confirmations» → «Trusted receivers» lists them
   per service with «Forget».
@@ -377,15 +672,19 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   off, the hub sends no push for them, and they still wait in the banner.
 - **Forms sealed to the device**: `DeviceKeyring.sealBundle` seals a submission's device-sealed fields, with its text
   fields bound in, to this iPhone's own key agreement key (never to a key it was sent) and signs it with the bundle key
-  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such a field has a small lock
-  beside its label (VoiceOver: "Sealed to this iPhone"), and no text under it. The first time a form shows one, the field is remembered
+  (no Face ID); the module form sheet calls it (see "Document actions and forms"). Such fields have a card of
+  their own, whose footer says the data stays on this iPhone (no lock beside a label). The first time a form shows one, the field is remembered
   per hub, module and form (`KeychainFormSealPinStore`, service `com.devxpro.familyhub.form-seals`); a later read of
   that form where the field is gone, not `sealed` or sealed elsewhere is refused whole ("This form changed …"), and
   nothing is sent.
 - **On a fake hub**: `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` (keys made, the fake module
   asks, the sheet opens; `banner` waits in the banner; `twin`: another receiver of the same name is trusted; `forged`
   names a bundle the fake module sealed itself, which is refused; the others name bundles this iPhone signed,
-  `FakeHub.usePhone`), `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` drives them.
+  `FakeHub.usePhone`), `-fakeConfirm pair|pair-mismatch|pair-scan|pair-twin` (a pairing with the waiting Mac's code
+  kept, another code kept, nothing kept, the code kept with a same-name receiver trusted already), `-fakePairing
+  YES|prefill|stripped` (the "Pair a Mac" form; `prefill` and `stripped` serve it as a lying hub would, prefilled with
+  a stranger's code and, for `stripped`, without `pins`, and pair the stranger's key whatever code is sent),
+  `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` and `PairingUITests` drive them.
 
 ## The watch
 
@@ -470,6 +769,10 @@ is on the iPhone's «Уведомления и звонки», as the hub lists 
   loopback line, on FakeHub, also one acting like v1.8.0 with `Conditions.watchAlerts` off and one that says
   `watch_alerts` but refuses the token, `Conditions.refusesWatchAlertToken`; `WatchAlertContentTests` for the
   extension). The real watch is tested through TestFlight.
+- **Screenshot** (DEBUG builds only, `WatchDemo`): `-watchDemo YES` shows the demo family's hub ("Our Family", calls
+  on) and yesterday's answered call from the reminders instead of the real ones; Release builds ignore it. The watch
+  simulator cannot show the others: CallKit refuses a call there ("a CXXPCCallSource couldn't be created") and
+  notifications need the permission prompt answered by hand.
 
 ## Colours
 
@@ -515,6 +818,57 @@ build; its entitlements are those of pushes only (below). `AppInfoTests` checks 
 whose entitlements hold `com.apple.developer.associated-domains`. The bundle id in the developer portal keeps whatever
 capabilities it has: changing them invalidates every profile, and an unused capability does no harm.
 
+## Privacy manifests
+
+Each of the four bundles carries its own `PrivacyInfo.xcprivacy` in its root (the file sits in the target's folder; the
+watch extension's is listed in `project.yml` by name). None tracks (`NSPrivacyTracking` false, no domains, no empty
+arrays). The required-reason APIs were audited on a Release build of each binary: the app declares UserDefaults
+(`CA92.1`, its own defaults: no App Group is shared), file timestamps (`C617.1`, the snapshot store's
+`contentModificationDate` on files in its own container) and active keyboards (`54BD.1`, the emoji field's input mode);
+the watch app declares UserDefaults and file timestamps; both Notification Service Extensions declare file timestamps
+only (HubKit's snapshot code is linked into them, though they never run it). The app and the watch app also declare
+the collected data type Device ID (the APNs token kept by the push relay): not linked to identity, not tracking,
+purpose App Functionality; the extensions collect nothing. Everything else goes to the hub the person chose. Re-audit
+(`nm -u` on a Release build) when a target gains code that touches one of these APIs.
+
+## About
+
+The bottom of the Family tab has an "About" group: Privacy Policy and Support (`AboutLink`, the only place the
+addresses are written; they open in Safari through `SystemURLOpener`, never an in-app browser) and the version with the
+build, read from the bundle.
+
+## Delete my account
+
+App Review's guideline 5.1.1(v): a person can delete their account from inside the app. The Family tab has a «Delete
+my account» row in its own section after Sign out, only while `GET /api/account` carries `self_delete` (HubKit's
+`Account.selfDelete`: `allowed`, `last_owner` or `superadmin`; absent means the hub does not offer it, and a word the
+app does not know counts as absent). Its sheet is `UI/Family/LeaveView.swift` (`LeaveModel`, `LeaveSheet`; IA §5 F14):
+
+- `allowed`: what goes (passkeys, sign-ins on every device, ChatGPT and Claude connections) and what stays (the family
+  and its data); the person types their own name (`GET /api/me`'s `person.name`, trimmed, case sensitive); the step-up
+  runs through `hub.call(stepUp:)`; then `DELETE /api/me {"confirm": <name>}` (HubKit `deleteMe(confirm:)`, 204).
+- `last_owner`: an explanation, and for an owner «Delete everything» (the sheet closes and the family's deletion page,
+  F12, is pushed). `superadmin`: an explanation; the operator manages that account on the server.
+- A `409 last_owner` or `409 superadmin` in answer to the DELETE (another owner left meanwhile) switches the open sheet
+  to the explanation and reads the account again. The hub answers it before any step-up. Face ID cancelled changes
+  nothing: the sheet and what was typed stay.
+- After `204`, `AppModel.personLeft()` forgets the hub as `accountDeleted()` does (session, the app's own key, the
+  snapshot cache, the push registration, the saved hub; other saved hubs are untouched) and shows the farewell
+  (`FarewellView`, the words `leave.done.*`); «Close» goes to the next saved hub, else the welcome. In the demo it is a
+  fake deletion on the in-memory hub, then the demo ends (the demo's fake hub always says `allowed`).
+- FakeHub: `Conditions.selfDelete` (off = an older hub: no field, the route is 404) and `selfDeleteRefusal` (a 409 whatever
+  the account said), and the scenarios `leave-member` (Bella), `leave-owner` (Sam, with Alice another owner),
+  `leave-last-owner` (Morgan) and `leave-superadmin` (Alice) on the demo's English data. Launch arguments (DEBUG):
+  `-fakeStepUp ask|cancel` (the hub asks for a step-up; `cancel` also cancels Face ID), `-fakeSelfDelete off`,
+  `-fakeSelfDeleteRace YES`, `-familyScreen leave|leave-typed`.
+- Its words are the web's (`leave.*`, `error.last_owner`, `error.superadmin`, `stepup.action.leave`,
+  `audit.action.account.member.leave` of the gatekeeper's `ui/src/i18n/*.json`), in `Family.xcstrings` and
+  `Localizable.xcstrings`; the family's name carries its language's quotes inside the translation.
+- Tests: `FamilyHubTests/Family/LeaveTests.swift`, `FamilyHubUITests/LeaveUITests.swift`, HubKit's
+  `Models/SelfDeleteTests.swift`.
+
+The admin module page's links (the repository, «What's new») open in Safari through `SystemURLOpener`, like About's.
+
 ## Languages
 
 The app comes in 14 languages: en, ru, uk, de, pl, es, fr, it, pt-BR, nl, tr, ar (right to left), zh-Hans and
@@ -527,6 +881,8 @@ zh-Hant.
   round (`scripts/l10n/`). All 14 are required to be complete: a new string needs all of them before it passes.
 - `Resources/Watch.xcstrings` holds the watch app's words; it is compiled into the watch app only, and checked with
   the app's tables.
+- `Resources/DemoContent.xcstrings` holds the demo family's words, keyed by their English (see [The demo](#the-demo)),
+  in all 14 languages like the other tables; `scripts/l10n/` covers it like any other table.
 - `LocalizationTests` fails on a missing (where required), unfinished or stale translation, on plural forms that do
   not match a language's CLDR categories, and on placeholders that differ from the source.
 - To add a string: write it where it is shown (`Text("…", comment: "…")`, `String(localized: "…", comment: "…")`),

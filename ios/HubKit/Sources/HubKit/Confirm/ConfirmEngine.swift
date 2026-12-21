@@ -45,6 +45,12 @@ public struct ConfirmRequest: Sendable, Hashable {
     /// The bundle's receiver, when there is one.
     public var receiver: ConfirmReceiver? { item.bundle?.receiver }
 
+    /// The receiver to pin, for a pairing (an item with `trust`, never with a bundle).
+    public var trust: ConfirmTrust? { item.bundle == nil ? item.trust : nil }
+
+    /// The name of the receiver the request is about: the bundle's receiver, else the one to pin.
+    public var receiverName: String? { receiver?.name ?? trust?.name }
+
     /// For `show`: how many seconds the values show (at most 30).
     public var showSeconds: Int? {
         guard let s = item.bundle?.show, s > 0 else { return nil }
@@ -62,6 +68,20 @@ public struct ConfirmRequest: Sendable, Hashable {
 
     /// How the app names the module wherever a confirmation shows: `Vault · vault`.
     public var moduleLabel: String { Self.moduleLabel(moduleName, module: module) }
+
+    /// The module's name alone, without « · id»: for the pairing's compact view in the sheet of the module's own form,
+    /// where the item always belongs to the module whose tab the person opened it from (docs/PUSH.md, C-M2). An empty
+    /// name, or the id itself, gives the id.
+    public var moduleDisplayName: String { Self.moduleDisplayName(moduleName, module: module) }
+
+    public static func moduleDisplayName(_ name: String?, module: String) -> String {
+        var name = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = " · " + module
+        if !module.isEmpty, name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return name.isEmpty ? module : name
+    }
 
     /// The hub's name of a module followed by its id (docs/PUSH.md, "Confirmations"): a module picks its own name, even
     /// another module's, never its id. A hub that names it so already (`… · id`) is taken as it is; a name that is
@@ -89,6 +109,27 @@ public enum ReceiverStatus: Sendable, Hashable {
     /// This iPhone could not read its pins (a Keychain error): where the receiver stands is not known, so nothing is
     /// approved until a read works. Never taken for "new".
     case unknown
+}
+
+/// How a pairing's receiver key compares with the codes the person entered on this iPhone: kept from a form
+/// (`KeptReceiverCodes`, docs/CONTRACT.md "Pairing a receiver"), or scanned or typed on the sheet itself. Only a match
+/// is ever approved: there is no comparison by eye.
+public enum TrustCheck: Sendable, Hashable {
+    /// An entered code is the key's fingerprint: the person scanned or typed this very key.
+    case matches(code: String)
+    /// Codes were entered and none is the key's fingerprint: not the key the person entered. Never approved.
+    case mismatch(fingerprint: String)
+    /// Nothing entered yet (the form was sent from the web or another phone, or no code was kept): the person scans or
+    /// types the receiver's code on the sheet. Never approved as it is.
+    case needsCode
+}
+
+/// Why a pairing was not approved, with nothing sent.
+public enum ConfirmTrustError: Error, Sendable, Hashable {
+    /// The key is not the one whose code the person entered on this iPhone.
+    case mismatch
+    /// No code was entered on this iPhone for it.
+    case needsCode
 }
 
 /// What an approval came to: the answer to send, and for `show` the opened values to show.
@@ -119,8 +160,9 @@ public struct ConfirmEngine: Sendable {
         self.now = now
     }
 
-    /// Where the receiver stands: its key checked now, its pin looked up.
+    /// Where the receiver stands: its key checked now, its pin looked up. For a pairing, the receiver to pin.
     public func status(_ r: ConfirmRequest) -> ReceiverStatus {
+        if let t = r.trust { return status(trust: t, r) }
         guard let receiver = r.receiver else { return .none }
         guard let checked = try? ConfirmCrypto.checkReceiverKey(hub: r.hub, module: r.module, receiver, now: now())
         else { return .badKey }
@@ -136,11 +178,36 @@ public struct ConfirmEngine: Sendable {
         return .pinned(fingerprint: offered, since: pin.pinnedAt)
     }
 
-    /// The receivers this iPhone already trusts for the request's module on its hub, other than the request's own,
-    /// by name: what the trust step of a new receiver lists. Throws when the pins cannot be read.
+    /// Where a pairing's receiver stands: a key that does not decode is `badKey`; else its pin as for a bundle's.
+    private func status(trust t: ConfirmTrust, _ r: ConfirmRequest) -> ReceiverStatus {
+        guard let identity = try? ConfirmFormat.decodeKey(t.identity) else { return .badKey }
+        let offered = ConfirmFormat.fingerprint(identity)
+        let pin: ReceiverPin?
+        do {
+            pin = try pins.pin(origin: r.ref.origin, module: r.module, receiver: t.id)
+        } catch {
+            return .unknown
+        }
+        guard let pin else { return .new(fingerprint: offered) }
+        guard pin.identity == t.identity else { return .changed(pinned: pin.fingerprint, offered: offered) }
+        return .pinned(fingerprint: offered, since: pin.pinnedAt)
+    }
+
+    /// A pairing's key against the codes the person entered on this iPhone for the module (`kept`, normalised: kept
+    /// from a form, or entered on the sheet); nil for any other request, or a key that does not decode.
+    public func trustCheck(_ r: ConfirmRequest, kept: [String]) -> TrustCheck? {
+        guard let t = r.trust, let code = ReceiverCode.of(identity: t.identity) else { return nil }
+        if kept.contains(code) { return .matches(code: code) }
+        return kept.isEmpty ? .needsCode : .mismatch(fingerprint: ReceiverCode.grouped(code))
+    }
+
+    /// The receivers this iPhone already trusts for the request's module on its hub, other than the request's own (a
+    /// bundle's receiver, or the one a pairing pins), by name: what the trust step of a new receiver and a pairing's
+    /// sheet list. Throws when the pins cannot be read.
     public func trusted(_ r: ConfirmRequest) throws -> [ReceiverPin] {
-        try pins.pins(origin: r.ref.origin)
-            .filter { $0.module == r.module && $0.receiver != r.receiver?.id }
+        let own = r.receiver?.id ?? r.trust?.id
+        return try pins.pins(origin: r.ref.origin)
+            .filter { $0.module == r.module && $0.receiver != own }
             .sorted { ($0.name, $0.receiver) < ($1.name, $1.receiver) }
     }
 
@@ -168,7 +235,14 @@ public struct ConfirmEngine: Sendable {
     /// held `expect` and was sealed for it. Throws, with nothing to send, when this iPhone
     /// fails on its own: a pin it cannot read or save (`KeychainError`), or a signature it cannot make
     /// (`DeviceKeyError`). None of these says the keys are gone: the person tries again.
-    public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool) throws -> ConfirmApproval {
+    ///
+    /// A pairing (`trust`, no bundle) is approved only when one of the codes the person entered on this iPhone
+    /// (`kept`) is its key's fingerprint: a mismatch throws `ConfirmTrustError.mismatch`, no code at all
+    /// `ConfirmTrustError.needsCode`, and nothing is sent; a key that does not decode is `failed`/`receiver_key`, one
+    /// pinned with another key `failed`/`receiver_changed`, a new one is pinned once the person trusted it (`trust`)
+    /// and the approval is signed (no envelope).
+    public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool,
+                        kept: [String] = []) throws -> ConfirmApproval {
         let at = Self.millis(now())
         let deviceKey = ConfirmFormat.kid(keys.signPublic)
         func signed(_ decision: ConfirmDecision, _ reason: ConfirmReason? = nil,
@@ -181,7 +255,32 @@ public struct ConfirmEngine: Sendable {
                                      envelope: envelope, sig: ConfirmFormat.encode(try keys.sign(statement)))
         }
         guard let bundle = r.item.bundle else {
-            return ConfirmApproval(answer: try signed(.approved), shown: nil)
+            guard let t = r.trust else { return ConfirmApproval(answer: try signed(.approved), shown: nil) }
+            switch trustCheck(r, kept: kept) {
+            case .matches?:
+                break
+            case .mismatch?:
+                throw ConfirmTrustError.mismatch
+            case .needsCode?:
+                throw ConfirmTrustError.needsCode
+            case nil:
+                // A key that does not decode.
+                return ConfirmApproval(answer: try signed(.failed, .receiverKey), shown: nil)
+            }
+            var newPin: ReceiverPin?
+            switch try pins.pin(origin: r.ref.origin, module: r.module, receiver: t.id) {
+            case nil:
+                guard trust else { return ConfirmApproval(answer: try signed(.denied, .untrusted), shown: nil) }
+                newPin = ReceiverPin(origin: r.ref.origin, module: r.module, receiver: t.id, identity: t.identity,
+                                     name: t.name, pinnedAt: now())
+            case let pin?:
+                guard pin.identity == t.identity else {
+                    return ConfirmApproval(answer: try signed(.failed, .receiverChanged), shown: nil)
+                }
+            }
+            let answer = try signed(.approved)
+            if let newPin { try pins.save(newPin) }
+            return ConfirmApproval(answer: answer, shown: nil)
         }
         // A bundle this phone did not sign is refused before anything else: no receiver is pinned for it, nothing is
         // opened.

@@ -123,7 +123,7 @@ struct WatchAlertTests {
         var completed = false
         coordinator.pushReceived(push.dictionary) { completed = true }
         #expect(await eventually { completed })
-        #expect(system.reported.map(\.caller) == [push.payload.moduleName])
+        #expect(system.reported.map(\.caller) == ["Pick up Bella"])
         // And an alert does not go to it.
         #expect(await h.hub.notify(moduleID: "school", kind: .alert, title: "Trip") == .delivered(1))
         #expect(await h.hub.takePushes().allSatisfy { $0.device != entry.deviceID })

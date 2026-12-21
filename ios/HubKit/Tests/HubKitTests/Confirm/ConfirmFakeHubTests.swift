@@ -53,7 +53,7 @@ struct ConfirmFakeHubTests {
     }
 
     /// Alice's iPhone, registered with alerts and proven device keys, on a hub that says `confirm`.
-    static func phone(confirm: Bool = true) async throws -> Phone {
+    static func phone(confirm: Bool = true, features: [String]? = [ConfirmTrust.feature]) async throws -> Phone {
         let clock = Clock()
         let hub = FakeHub(conditions: .init(confirm: confirm), now: { clock.now })
         let store = InMemoryPushKeyStore()
@@ -65,6 +65,7 @@ struct ConfirmFakeHubTests {
                                               voipToken: PushDeviceEntry.randomBytes(32),
                                               alertToken: PushDeviceEntry.randomBytes(32))
         registration.keys = record.wire
+        registration.confirmFeatures = features
         let answer = try await hub.registerDevice(id: entry.deviceID, registration)
         entry.secret = try #require(answer.secret)
         try store.save(entry)
@@ -97,6 +98,35 @@ struct ConfirmFakeHubTests {
         guard case .document(let d) = try await old.hub.discovery() else { Issue.record("no document"); return }
         #expect(!d.confirm)
         #expect(await old.hub.askConfirm(.plain) == nil, "no device can confirm")
+    }
+
+    @Test func aPairingGoesOnlyToAPhoneThatCanApproveItAndPinsWithNoEnvelope() async throws {
+        let old = try await Self.phone(features: nil)
+        #expect(await old.hub.askPairing() == nil, "no device lists trust: no_devices")
+        #expect(await old.hub.askConfirm(.plain) != nil, "plain confirmations still reach it")
+
+        let p = try await Self.phone()
+        let id = try #require(await p.hub.askPairing())
+        let r = try await p.request()
+        #expect(r.trust?.name == FakeHub.pairingName && r.item.bundle == nil && r.item.title == "Pair macbook-pro?")
+        #expect(p.engine.trustCheck(r, kept: [FakeHub.pairingCode]) == .matches(code: FakeHub.pairingCode))
+        let approval = try p.engine.approve(r, keys: try await p.unlock(), trust: true, kept: [FakeHub.pairingCode])
+        #expect(approval.answer.envelope == nil)
+        #expect(try await p.send(approval.answer, r) == .taken)
+        let result = try #require(await p.hub.confirmResult(id: id))
+        #expect(result.state == "approved" && result.signed && result.envelope == nil)
+        let pin = try #require(try p.pins.pins(origin: p.hub.origin).first)
+        #expect(pin.identity == r.trust?.identity && pin.module == "school")
+        let pending = try await p.hub.pendingConfirms()
+        #expect(pending.isEmpty)
+    }
+
+    @Test func aPendingPairingIsListedWithItsReceiver() async throws {
+        let p = try await Self.phone()
+        _ = try #require(await p.hub.askPairing())
+        let pending = try #require(try await p.hub.pendingConfirms().first)
+        #expect(pending.title == "Pair macbook-pro?" && pending.requires == ConfirmRequires.device)
+        #expect(pending.receiver?.fingerprint == ReceiverCode.grouped(FakeHub.pairingCode))
     }
 
     @Test func anApprovalForTheReceiverReachesItAndASecondAnswerIsDecided() async throws {

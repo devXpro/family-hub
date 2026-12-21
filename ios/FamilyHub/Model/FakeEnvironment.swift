@@ -1,9 +1,10 @@
-#if DEBUG
 import Foundation
 import HubKit
 import UserNotifications
 
-/// Hubs in memory (FakeHub), for previews, tests and the `-fakeHub` launch. A hub it does not hold does not answer.
+/// Hubs in memory (FakeHub), for previews, tests, the `-fakeHub` launch and the demo. A hub it does not hold does not
+/// answer. This file is compiled into Release too, for the demo (ios/README.md, "The demo"): only `AppEnvironment.fake`,
+/// which the DEBUG launch arguments use, is DEBUG only.
 struct FakeConnector: HubConnector {
     let hubs: [HubOrigin: FakeHub]
 
@@ -27,6 +28,7 @@ struct FakeConnector: HubConnector {
     }
 }
 
+#if DEBUG
 extension AppEnvironment {
     /// An environment of fake hubs: saved hubs in their own defaults suite (emptied first), every ceremony answered by
     /// `ceremony` (a `FakeCeremony` unless a test passes the app authenticator's), nothing touching the Keychain.
@@ -64,6 +66,7 @@ extension AppEnvironment {
             snapshots: snapshots)
     }
 }
+#endif
 
 /// The system's side of pushes on fake hubs: made-up tokens once started, the permission as set (or the real one,
 /// for the `-fakeHub` launch on a simulator), and the calls the coordinator reported.
@@ -201,6 +204,9 @@ final class FakeWebSheet: WebSheet {
         /// The page approves with this `iss` text, written into the callback as it is (already percent-encoded);
         /// nil leaves `iss` out, and `iss` may be repeated in the text.
         case approveWithIssuer(String?)
+        /// A device link's /join page (the browser-key step): the person saves a passkey in Passwords on that hub and
+        /// taps «Open in the app», which ends the sheet with `<scheme>://open?hub=<origin>&kind=connect`.
+        case savesPasskey
     }
 
     private let hubs: [HubOrigin: FakeHub]
@@ -240,6 +246,12 @@ final class FakeWebSheet: WebSheet {
         case .bounce(let target):
             let (hub, code) = try await approved(by: target)
             return hub.appConnectCallback(scheme: callbackScheme, state: state, code: code)
+        case .savesPasskey:
+            guard let hub = opened.flatMap({ hubs[$0] }) else { throw .unavailable }
+            _ = try? await hub.passkeyFinish(credential: Data(), name: "Passwords")
+            let origin = hub.origin.string.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+            guard let url = URL(string: "\(callbackScheme)://open?hub=\(origin)&kind=connect") else { throw .unavailable }
+            return url
         case .approveWithIssuer(let issuer):
             let (_, code) = try await approved(by: opened)
             let text = "\(callbackScheme)://connect?code=\(code)&state=\(state)" + (issuer.map { "&iss=\($0)" } ?? "")
@@ -284,4 +296,3 @@ extension AppModel {
         replaceActive(with: ActiveHub(saved: first, model: self))
     }
 }
-#endif

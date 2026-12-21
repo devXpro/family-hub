@@ -36,6 +36,14 @@ const (
 // AdminSocketName is the admin socket's file name inside the data directory.
 const AdminSocketName = "admin.sock"
 
+// The stack's edges (FH_EDGE): a Cloudflare Tunnel (deploy/compose.yml), the operator's own reverse proxy
+// (compose.proxy.yml) or the stack's Caddy (compose.caddy.yml).
+const (
+	EdgeTunnel = "tunnel"
+	EdgeProxy  = "proxy"
+	EdgeCaddy  = "caddy"
+)
+
 // Config is the hub's environment. The env names are shown without the FH_ prefix.
 type Config struct {
 	// PublicURL is the origin the hub is reached at, e.g. https://hub.example.com: the OAuth issuer, the WebAuthn
@@ -67,14 +75,21 @@ type Config struct {
 	// native app can register, and the app API refuses every token.
 	NativeAppList string `env:"NATIVE_APPS"`
 
-	// The iPhone app's links (core.AppLinks), each optional. AppleAppIDs are the comma-separated
-	// <TEAMID>.<bundle id> of /.well-known/apple-app-site-association (empty: that path is 404); AppScheme is the
-	// app's custom URI scheme, e.g. familyhub; AppStoreURL is its https://apps.apple.com/…/id<number> page.
+	// The iPhone app's links (core.AppLinks). AppleAppIDs are the comma-separated <TEAMID>.<bundle id> of
+	// /.well-known/apple-app-site-association (empty: that path is 404); AppScheme is the app's custom URI scheme;
+	// AppStoreURL is its https://apps.apple.com/…/id<number> page. AppScheme, AppStoreURL and AppName are the official
+	// app's when unset or blank (core.OfficialAppScheme, none, core.OfficialAppName) and none when core.AppLinkOff, so
+	// the official app connects to a hub nobody configured for it, and FH_APP_SCHEME=off turns it off.
 	AppleAppIDs string `env:"APPLE_APP_IDS"`
 	AppScheme   string `env:"APP_SCHEME"`
 	AppStoreURL string `env:"APP_STORE_URL"`
 	// AppName is the app's name in the web's "paste the link into <name>" hint, 1 to 40 characters without / : @ < >.
 	AppName string `env:"APP_NAME"`
+	// AppConnectMode is on (the default; blank is on too) or off: off is for a demo server only. The hub then does not
+	// announce app connect in its discovery document and has no app connect routes, so the iPhone app takes its
+	// older path (a one-time link redeemed by the app itself, with its own key); /connect-app says that no app is set
+	// up, as with FH_APP_SCHEME=off. Device links, operator links and the app's sessions are unaffected.
+	AppConnectMode string `env:"APP_CONNECT" envDefault:"on"`
 
 	// PushRelay is the push relay's origin (no path), or "off" (docs/PUSH.md, "Configuration"); AppBundles are the
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
@@ -88,6 +103,9 @@ type Config struct {
 	TunnelService string `env:"TUNNEL_SERVICE" envDefault:"http://fh-hub:8080"`
 	// Cloudflared is the cloudflared binary `hub admin cloudflare connect` runs.
 	Cloudflared string `env:"CLOUDFLARED" envDefault:"cloudflared"`
+	// Edge is what serves the hub to the internet, as the stack's compose files set it: EdgeTunnel, EdgeProxy or
+	// EdgeCaddy; empty when unknown (outside the stack). Only the words of `hub admin status` depend on it.
+	Edge string `env:"EDGE"`
 
 	// Store is the hub's Mongo: FH_MONGO_URI_FILE (required), FH_MONGO_DATABASE, FH_MONGO_CONNECT_TIMEOUT,
 	// FH_MONGO_OP_TIMEOUT.
@@ -103,6 +121,8 @@ type Config struct {
 	appLinks core.AppLinks
 	// push is PushRelay and AppBundles checked.
 	push notify.Config
+	// appConnectOff is AppConnectMode == off.
+	appConnectOff bool
 }
 
 // Load reads Config from environ, or from the process environment when environ is nil, and checks it.
@@ -151,6 +171,11 @@ func (c *Config) check() error {
 	default:
 		return fmt.Errorf("%sCLIENT_IP %q is not one of cf-connecting-ip, x-forwarded-for, remote", Prefix, c.ClientIP)
 	}
+	switch c.Edge {
+	case "", EdgeTunnel, EdgeProxy, EdgeCaddy:
+	default:
+		return fmt.Errorf("%sEDGE %q is not one of tunnel, proxy, caddy", Prefix, c.Edge)
+	}
 	if c.trusted, err = parsePrefixes(c.TrustedProxies); err != nil {
 		return fmt.Errorf("%sTRUSTED_PROXIES %w", Prefix, err)
 	}
@@ -174,14 +199,23 @@ func (c *Config) check() error {
 	if c.appLinks.AppleAppIDs, err = core.ParseAppleAppIDs(c.AppleAppIDs); err != nil {
 		return fmt.Errorf("%sAPPLE_APP_IDS %w", Prefix, err)
 	}
-	if c.appLinks.Scheme, err = core.CheckAppScheme(c.AppScheme); err != nil {
+	if c.appLinks.Scheme, err = core.CheckAppScheme(appSetting(c.AppScheme, core.OfficialAppScheme)); err != nil {
 		return fmt.Errorf("%sAPP_SCHEME %w", Prefix, err)
 	}
-	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(c.AppStoreURL); err != nil {
+	if c.appLinks.AppStoreURL, err = core.CheckAppStoreURL(appSetting(c.AppStoreURL, "")); err != nil {
 		return fmt.Errorf("%sAPP_STORE_URL %w", Prefix, err)
 	}
-	if c.appLinks.Name, err = core.CheckAppName(c.AppName); err != nil {
+	if c.appLinks.Name, err = core.CheckAppName(appSetting(c.AppName, core.OfficialAppName)); err != nil {
 		return fmt.Errorf("%sAPP_NAME %w", Prefix, err)
+	}
+	switch strings.TrimSpace(c.AppConnectMode) {
+	case "", "on":
+	case "off":
+		// The page has no app to hand a code to: /connect-app says so, and the web offers no "Open in the app".
+		c.appConnectOff = true
+		c.appLinks.Scheme = ""
+	default:
+		return fmt.Errorf("%sAPP_CONNECT must be on or off, got %q", Prefix, c.AppConnectMode)
 	}
 	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
 		return err
@@ -190,6 +224,19 @@ func (c *Config) check() error {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)
 	}
 	return nil
+}
+
+// appSetting is an app-link setting as written: unset or blank is def (the official app's value), core.AppLinkOff is
+// none (""), anything else is checked by the caller. Compose passes an unset setting as "", so unset and blank must
+// mean the same.
+func appSetting(s, def string) string {
+	switch s = strings.TrimSpace(s); s {
+	case "":
+		return def
+	case core.AppLinkOff:
+		return ""
+	}
+	return s
 }
 
 // parsePrefixes reads a comma-separated list of CIDRs and bare addresses (a /32 or /128). Blank is an empty list.
@@ -268,8 +315,16 @@ func (c Config) Level() zapcore.Level { return c.level }
 // NativeApps are the native apps FH_NATIVE_APPS declares, none by default.
 func (c Config) NativeApps() core.NativeApps { return c.apps }
 
-// AppLinks are the iPhone app's links, none by default.
+// AppLinks are the iPhone app's links: the official app's scheme and name by default.
 func (c Config) AppLinks() core.AppLinks { return c.appLinks }
+
+// AppConnect says whether the hub offers app connect (FH_APP_CONNECT): the zero value is on.
+type AppConnect struct {
+	Off bool
+}
+
+// AppConnect is FH_APP_CONNECT, which the gatekeeper's auth takes.
+func (c Config) AppConnect() AppConnect { return AppConnect{Off: c.appConnectOff} }
 
 // Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
 func (c Config) Notify() notify.Config { return c.push }

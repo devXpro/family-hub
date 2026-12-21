@@ -1,4 +1,4 @@
-import { api, Button, CheckList, errorText, quote, Section, seg, Sheet, SheetFooter, spring, toast, useLang, useStepUp, type Member } from '@devxpro/mcp-gatekeeper-ui'
+import { api, Button, CheckList, errorText, quote, Section, seg, Sheet, SheetFooter, shownName, spring, toast, useLang, useStepUp, type Member } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Lock } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -68,14 +68,14 @@ function AccessForm({ module: m, members, onDone }: { module: AccountModule; mem
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring.smooth} className="overflow-hidden">
             <Section header={t('access.people')} footer={t('access.footer')} className="mt-6">
               {owners.map((p) => (
-                <LockedRow key={p.id} name={p.name} />
+                <LockedRow key={p.id} name={shownName(p.name, t)} />
               ))}
               {others.length > 0 && (
                 <div className="fh-sep">
                   <CheckList<string>
                     multiple
                     label={t('access.people')}
-                    options={others.map((p) => ({ value: p.id, label: p.name }))}
+                    options={others.map((p) => ({ value: p.id, label: shownName(p.name, t) }))}
                     selected={chosen}
                     onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
                   />

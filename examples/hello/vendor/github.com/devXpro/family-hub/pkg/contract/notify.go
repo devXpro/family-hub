@@ -58,7 +58,7 @@ type OutboxItem struct {
 	Account string `json:"acc"`    // the account of the person, as in the identities the module received
 	Person  string `json:"person"` // the person to notify (an identity's sub)
 	Kind    string `json:"kind"`   // NotifyAlert or NotifyCall; must be one of the manifest's Notify
-	// Title is the banner's title, or what the ringing screen shows under the module's name. Required.
+	// Title is the banner's title, or what the ringing screen shows as the caller (the module's name under it). Required.
 	Title    string `json:"title"`
 	Subtitle string `json:"subtitle,omitempty"` // e.g. who sent a link
 	Body     string `json:"body,omitempty"`     // an alert's text; for a call, the default of Speech
@@ -91,6 +91,9 @@ type OutboxItem struct {
 	Requires string `json:"requires,omitempty"`
 	// Bundle is optional: a bundle sealed to the person's device to open after the approval; it needs RequiresDevice.
 	Bundle *ConfirmBundle `json:"bundle,omitempty"`
+	// Trust is optional: a receiver's identity key for the phone to pin, with no values (a pairing, ConfirmTrust). It
+	// needs RequiresDevice and no Bundle.
+	Trust *ConfirmTrust `json:"trust,omitempty"`
 }
 
 // Outbox is the answer of GET /hub/v1/outbox: the items the hub has not acknowledged yet, oldest first, at most

@@ -51,6 +51,9 @@ type fakeCaller struct {
 
 	doc    contract.TabDocument
 	tabErr error
+	pages  []pageCall
+	page   contract.TabPage
+	pgErr  error
 	result contract.TabActionResult
 	actErr error
 
@@ -77,6 +80,14 @@ type tabCall struct {
 	lang   string
 }
 
+type pageCall struct {
+	module  core.ModuleID
+	viewer  core.Viewer
+	lang    string
+	section string
+	row     string
+}
+
 type actionCall struct {
 	module core.ModuleID
 	viewer core.Viewer
@@ -89,6 +100,14 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 	defer f.mu.Unlock()
 	f.tabs = append(f.tabs, tabCall{m, v, lang})
 	return f.doc, f.tabErr
+}
+
+func (f *fakeCaller) TabPage(_ context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
+	contract.TabPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pages = append(f.pages, pageCall{m, v, lang, section, row})
+	return f.page, f.pgErr
 }
 
 func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, lang string,
@@ -122,6 +141,7 @@ type env struct {
 	mods   *modules.Service
 	caller *fakeCaller
 	keys   *fakeKeys
+	finder *fakeFinder
 	engine *gin.Engine
 	logs   *observer.ObservedLogs
 	acc    core.Account
@@ -144,8 +164,9 @@ func newEnv(t *testing.T) *env {
 	mods := modules.New(st, dep, log, nil, modules.Options{})
 	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
 	caller := &fakeCaller{}
-	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, logs: logs}
-	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys, Log: log,
+	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, finder: &fakeFinder{}, logs: logs}
+	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys,
+		People: st.People(), Confirms: e.finder, Log: log,
 		Now: func() time.Time {
 			if !e.frozen.IsZero() {
 				return e.frozen

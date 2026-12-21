@@ -21,6 +21,14 @@ import UserNotifications
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
+/// - `-fakeStepUp ask|cancel`: the fake hub asks for a step-up before a sensitive action (it is fresh by default);
+///   `cancel` also makes the Face ID step answer "cancelled".
+/// - `-fakeAppKeyOnly YES`: Alice holds only this app's own key on the fake hub (no browser passkey), so «Connect in
+///   ChatGPT / Claude» first offers the browser-key step; its sheet saves a passkey and ends at once (`FakeWebSheet`).
+/// - `-fakeSelfDelete off`: an older hub: no «Delete my account».
+/// - `-fakeSelfDeleteRace YES`: «Delete my account» is refused with `409 last_owner` although the account said `allowed`.
+/// - `-fakeFresh YES`: the saved hubs of the last `-fakeHub` launch are not kept: the app starts as on its first launch
+///   (with `-fakeHub signed-out`, the welcome screen).
 /// - `-fakeKnown YES`: O1 lists the fake hub under «Ваши хабы» (this iPhone holds its key).
 /// - `-fakeAddress <text>` with `-screen address`: O1a's field holds the text; `-fakeAddressGo YES` presses «Продолжить».
 /// - `-screen scan|address|signin|family|hub|admin`: opens the scanner, O1a, O7 of the fake hub, a tab, or S1.
@@ -34,22 +42,57 @@ import UserNotifications
 ///   first, so the tab bar holds them all; `empty` is a hub with pins where nothing is pinned yet (the real hub's start);
 ///   `none` is an older hub without pins (no `tab_pins`).
 /// - `-fakeTabLog <path>`: the tab actions the fake hub received are written to that file, one `section:row:action`
-///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent).
+///   line each, and the forms it received as `form:<form>:section:row:action` (the UI tests' record of what was sent);
+///   the values of each form as sent go to `<path>.values`, one `<form>:key=value;key=value` line each (sorted by
+///   key, a line break written `\n`).
 /// - `-fakeTabForm <module>:<action>`: once that module's tab has its document, opens the form of that document action
 ///   (for example `school:portal_login`), as a tap on its header button would.
+/// - `-fakePeople YES`: the school diary's tab is the people-and-pages sample (rows with people and pages, a "+" icon
+///   button that opens a form with an emoji, a text area, a date-time, people and choices); `-fakeTabPage
+///   school:today:t1` pushes a row's page, and `-fakeTabPageEdit YES` opens its "Edit" form (`ModuleTabDebug`).
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
 ///   a Face ID that says yes) and registered once the tabs show.
 ///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does that too, then the fake module asks and
 ///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
 ///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
-///   step warns; `forged`: the bundle is not one this iPhone signed).
+///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-scan`: the
+///   fake module pairs a receiver (a confirmation with `trust`), with its code kept on this iPhone as after a form, a
+///   different code kept, or nothing kept (the sheet asks to scan or type the code); `pair-twin`: as `pair`, with
+///   another receiver of the same name trusted already, so the sheet warns.
+/// - `-fakePairing YES`: the fake hub says `confirm`, this iPhone's keys are made, and the school diary's second header
+///   button is "Pair a Mac", a form whose code field has `scan: qr` and `pins: receiver`; the waiting Mac's code is
+///   `FakeHub.pairingCode`. `prefill` and `stripped` serve it as a lying hub would: the code field prefilled with
+///   `FakeHub.strangerCode` (`stripped`: without `pins: receiver` too), and any code sent pairs the stranger's key.
+/// - `-fakeScan <text>`: a form field's camera button shows everywhere (the simulator too) and puts this text into the
+///   field, as a scan would.
+/// - `-fakePairing noconfirm`: as `YES`, but the answers name no confirmation (`TabActionResult.confirm`), as an older
+///   hub's: the form's sheet waits for the module's confirmation instead.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
-///   asks a confirmation that opens it (it waits in the pending banner).
+///   asks a confirmation that opens it (its answer names it, so its sheet opens at once). `vault`: the same form as a
+///   password vault's "Add a login" (the login sealed to the device too, a hint field, help lines).
+/// - `-fakePrefill real|mismatch|other|gone|forged|cancel|none`: the sealed prefill. A login this iPhone saved (its
+///   bundle sealed by its keys) is a row of the diary's "Logins"; its "Edit" form offers the bundle (`real`), or one
+///   whose text differs, another iPhone's, a gone key's, a forged one, or none; `cancel` offers the real one and
+///   cancels Face ID. `-fakeTabConfirm school:logins:k1:edit` opens it. `-fakePrefillLock YES` locks the card once
+///   filled (as after the background); `-fakePrefillMasks none` leaves no masking record (every value masked).
 /// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
 /// - `-fakeSealedLogin YES`: the school module's "Portal login" form has a login sealed to the module (with the
 ///   `username` hint) and a text alias, like a password vault's "Add a login" form (field-rendering checks).
+/// - `-demo YES`: the app starts straight in the demo (the welcome screen's «Try the demo»), on an empty fake
+///   environment, so leaving it shows the welcome and no real hub is read. It composes with the arguments that open a
+///   screen of a tab: `-screen hub`, `-servicesOpen <module>`, `-servicesConnect <module>` (the service's page with its
+///   "Connect to an assistant" section open), `-servicesScreen <module>`, `-fakeTabPage <module>:<section>:<row>`
+///   (the demo family runs `reminders`, `school`, `photos`, `notes`, `bank`, `chats`, `kindergarten`, `car`, `pets`,
+///   `weather`, `shopping` and `passwords`; only the first two have a tab in the bar), `-fakeTabPageEdit YES`,
+///   `-fakeTabForm <module>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`.
+/// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up. A module id opens
+///   that module: its tab in the bar (`reminders`, `school`), else its screen in Services (`bank`, `chats`,
+///   `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`: tabs that are not pinned), as «Open» does.
+/// - `-demoBadge hidden`: the demo runs without its «Demo» badge (store screenshots).
+/// - `-demoPin <module>`: with `-demo`, that module's tab takes the diary's place in the bar (for example `passwords`,
+///   the vault-like sample: monograms, statuses, previews and pages), so it shows as a tab with its large title.
 /// - `-appearance light|dark`.
 enum DebugLaunch {
     /// `-appearance`.
@@ -92,27 +135,59 @@ enum DebugLaunch {
     }
 
     /// `-fakeConfirm` or `-fakeConfirmKeys`: the fake hub takes device keys and sends confirmations.
-    private static var confirms: Bool { arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" }
+    private static var confirms: Bool {
+        arg("fakeConfirm") != nil || arg("fakeConfirmKeys") == "YES" || pairing || prefill
+    }
 
-    /// `-fakeSavedLogins YES`: the school diary offers "Save a login", a form sealed to the device.
-    private static var savedLogins: Bool { arg("fakeSavedLogins") == "YES" }
+    /// `-fakePairing YES|prefill|stripped`: the school diary offers "Pair a Mac" (`prefill` and `stripped`: as a
+    /// lying hub serves it, see `stage`).
+    private static var pairing: Bool { ["YES", "prefill", "stripped", "noconfirm"].contains(arg("fakePairing") ?? "") }
+
+    /// `-fakeSavedLogins YES|vault`: the school diary offers "Save a login", a form sealed to the device (`vault`: as
+    /// a password vault's "Add a login", the login sealed to the device too and a hint after the short name).
+    private static var savedLogins: Bool { ["YES", "vault"].contains(arg("fakeSavedLogins") ?? "") || prefill }
+
+    /// `-fakePrefill real|mismatch|other|gone|forged|cancel|none`: a saved login whose bundle this iPhone sealed, and
+    /// its "Edit" form offering the bundle that way (`cancel`: the real one, with Face ID cancelled).
+    private static var prefill: Bool { arg("fakePrefill") != nil }
+
+    /// Says yes once (making the keys), then cancels every Face ID: `-fakePrefill cancel`.
+    final class CancelsAfterFirst: UserVerifier, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked = 0
+        func verifyUser(reason: String) async throws(PasskeyError) {
+            let n = lock.withLock { () -> Int in
+                asked += 1
+                return asked
+            }
+            if n > 1 { throw .cancelled }
+        }
+    }
 
     /// The fake hub says `confirm` (takes device keys): for confirmations, and for forms sealed to the device.
     private static var hubConfirms: Bool { confirms || savedLogins }
+
+    /// `-demo`: the app starts in the demo.
+    static var opensDemo: Bool { arg("demo") != nil }
 
     /// The fake hubs of this launch, made once.
     @MainActor private static var hubs: [FakeHub] = []
 
     /// The model on fake hubs, or nil without `-fakeHub`.
     @MainActor static func makeModel() -> AppModel? {
+        // The demo's own launch: an empty fake environment behind it, so nothing real is read, and leaving the demo
+        // shows the welcome.
+        if arg("fakeHub") == nil, opensDemo { return AppModel(env: .fake(hubs: [])) }
         guard let name = arg("fakeHub") else { return nil }
         let scenario = FakeHub.Scenario(rawValue: name) ?? .default
         let origin = arg("fakeOrigin").flatMap(HubOrigin.init) ?? HubOrigin("https://hub.example.org")
         guard let origin else { return nil }
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
-        hubs = [FakeHub(scenario: scenario, conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: true,
-                        origin: origin,
-                        latency: latency)]
+        // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
+        let stepUp = arg("fakeStepUp")
+        hubs = [FakeHub(scenario: scenario,
+                        conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: stepUp == nil,
+                        origin: origin, latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
         }
@@ -121,15 +196,22 @@ enum DebugLaunch {
                                     usesSystemPermission: push == "demo")
         // The saved hubs and the snapshots outlive a launch (not with a link, which starts with no hub), so a second
         // `-fakeHub` launch starts from the snapshot as the real app does.
-        var env = AppEnvironment.fake(hubs: hubs, knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
+        var env = AppEnvironment.fake(hubs: hubs, ceremony: FakeCeremony(failure: stepUp == "cancel" ? .cancelled : nil),
+                                      knownHubs: arg("fakeKnown") == "YES" ? [origin] : [],
+                                      webSheet: arg("fakeAppKeyOnly") == "YES" ? FakeWebSheet(hubs: hubs, behavior: .savesPasskey) : nil,
                                       pushSystem: system, snapshots: fakeSnapshots,
-                                      keepsSavedHubs: arg("fakeLink") == nil)
+                                      keepsSavedHubs: arg("fakeLink") == nil && arg("fakeFresh") != "YES")
         switch push {
         case "prompt": break
         case "notnow": env.push.defaults.set(PushCenter.Decision.notNow.rawValue, forKey: PushCenter.decisionKey)
         default: env.push.defaults.set(PushCenter.Decision.allowed.rawValue, forKey: PushCenter.decisionKey)
         }
         if push == "demo" { env.push.store = PushConfig.keyStore() }
+        // `-fakePrefill cancel`: the keys are made with Face ID, and every Face ID after that is cancelled.
+        if arg("fakePrefill") == "cancel" {
+            env.push.keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),
+                                             provider: SoftwareDeviceKeyProvider(verifier: CancelsAfterFirst()))
+        }
         return AppModel(env: env)
     }
 
@@ -145,10 +227,53 @@ enum DebugLaunch {
         }
     }
 
+    /// `-demo`: enters the demo and selects the tab `-demoTab` names, once the demo's tabs are known. With a
+    /// confirmation switch (`-fakeConfirmKeys YES`, `-fakePrefill`, `-fakePairing YES`) the demo's hub takes device keys:
+    /// this iPhone's are made and registered (`demoConfirms`), so the passwords module's forms and pairing run.
+    @MainActor static func stageDemo(_ model: AppModel) async {
+        let demoHub = await model.enterDemo(confirms: hubConfirms)
+        if hubConfirms, let demoHub, let demo = model.demo {
+            Task { await demoConfirms(demoHub, demo) }
+        }
+        guard let demo = model.demo, let name = arg("demoTab") else { return }
+        for _ in 0..<200 where demo.active?.moduleTabs == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        if let pin = arg("demoPin"), let hub = demo.active {
+            try? await hub.call { try await $0.setTabPin(moduleID: "school", pinned: false) }
+            try? await hub.call { try await $0.setTabPin(moduleID: pin, pinned: true) }
+            await hub.refreshBadges()
+            for _ in 0..<100 where hub.moduleTabs?.contains(where: { $0.id == pin }) != true {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        switch name {
+        case "services": demo.tab = .services
+        case "family": demo.tab = .family
+        case "admin": demo.tab = .admin
+        default: demo.openModule(name)
+        }
+    }
+
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
+        if arg("fakePeople") == "YES" { await hub.offerPeoplePages() }
+        if arg("fakeAppKeyOnly") == "YES" {
+            // Alice keeps only the app's own key.
+            try? await hub.deletePasskey(id: "pk_iphone")
+            try? await hub.deletePasskey(id: "pk_mac")
+        }
         if savedLogins { await hub.offerSavedLogins() }
+        if arg("fakeSavedLogins") == "vault" || prefill { await addVaultLogin(hub) }
+        if let offer = arg("fakePrefill").flatMap(FakeHub.PrefillOffer.init(rawValue:)) { await hub.offerPrefill(offer) }
+        if pairing { await hub.offerPairing() }
+        // `-fakePairing noconfirm`: the answers name no confirmation, as an older hub's (the form's sheet waits).
+        if arg("fakePairing") == "noconfirm" { await hub.withholdConfirmIDs() }
+        // A lying hub (SR3 H1): the code field prefilled with a stranger's code, with or without `pins: receiver`, and
+        // whatever code is sent, the stranger's key is what the iPhone is asked to pin.
+        if arg("fakePairing") == "prefill" || arg("fakePairing") == "stripped" {
+            await hub.servePairingCode(value: FakeHub.strangerCode, pins: arg("fakePairing") == "prefill")
+            await hub.pairAnyCode()
+        }
         let link = arg("fakeLink")
         if let link {
             await openLink(link, on: hub, model: model)
@@ -209,12 +334,26 @@ enum DebugLaunch {
         }
     }
 
-    /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
-    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does
-    /// that too, then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner
-    /// instead; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name
-    /// is trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed).
-    @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
+    /// The demo with a confirmation switch: this iPhone's keys made and registered with the demo's hub; with
+    /// `-fakePrefill`, the passwords module's first login (`l1`) is one this iPhone saved (its bundle sealed by these
+    /// keys), and its "Edit" form offers it as the switch says.
+    @MainActor private static func demoConfirms(_ hub: FakeHub, _ model: AppModel) async {
+        if let offer = arg("fakePrefill").flatMap(FakeHub.PrefillOffer.init(rawValue:)) { await hub.offerPrefill(offer) }
+        let text = ["site": "shop.greenmarket.example", "alias": "greenmarket.example"]
+        _ = await enableConfirms(hub, model, module: "passwords", text: text, keep: { bundle in
+            await hub.keepSavedLogin(moduleID: "passwords", row: "l1", site: "https://shop.greenmarket.example",
+                                     text: text, bundle: bundle)
+        })
+    }
+
+    /// Makes this iPhone's confirmation keys and registers them with `hub`, once its account is ready. With
+    /// `-fakePrefill`, a login this iPhone saved earlier (`text` bound in, sealed and signed by these keys for
+    /// `module`'s `add` form) goes to `keep`, and the masking record says the login was drawn in clear and the
+    /// password masked. Then `ModuleTabDebug.confirmsStaged` lets the staged screens go on.
+    @MainActor private static func enableConfirms(_ hub: FakeHub, _ model: AppModel, module: String,
+                                                  text: [String: String],
+                                                  keep: (String) async -> Void) async -> ActiveHub? {
+        defer { ModuleTabDebug.confirmsStaged = true }
         var active: ActiveHub?
         for _ in 0..<200 {
             if let a = model.active, a.state == .ready, a.me != nil, model.push.confirms.entry(for: a) != nil {
@@ -224,13 +363,64 @@ enum DebugLaunch {
             try? await Task.sleep(for: .milliseconds(50))
         }
         await model.push.registrar.idle()
-        guard let active, let target = model.push.target(active) else { return }
+        guard let active, let target = model.push.target(active) else { return nil }
         try? await model.push.confirms.enable(active, registrar: model.push.registrar, target: target)
         // The fake module's logins stand for ones the person saved on this iPhone: sealed and signed by its keys.
         if let entry = model.push.confirms.entry(for: active) {
             await hub.usePhone(model.push.parts.keyring, entry: entry)
+            if prefill, let me = active.me {
+                if let bundle = try? model.push.parts.keyring.sealBundle(
+                    values: ["login": "alice@example.com", "password": "correct horse battery staple"], bound: text,
+                    entry: entry, hub: hub.origin.string, module: module, account: me.account.id,
+                    person: me.person.id, form: "add") {
+                    await keep(bundle)
+                    // As the add form's read on this iPhone left them: the login drawn in clear, the password masked
+                    // (`-fakePrefillMasks none`: no record, so both are masked).
+                    let masks = arg("fakePrefillMasks") == "none" ? InMemoryFormSealPinStore() : model.push.parts.formMasks
+                    try? masks.add(origin: hub.origin, module: module, form: ModuleFormModel.seenForm,
+                                   fields: ["login", "password"])
+                    try? masks.add(origin: hub.origin, module: module, form: ModuleFormModel.maskedForm,
+                                   fields: ["password"])
+                }
+            }
         }
+        return active
+    }
+
+    /// `-fakeConfirmKeys YES`: once the tabs show, this iPhone's confirmation keys are made (software keys behind a
+    /// Face ID that says yes) and registered. `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does
+    /// that too, then the fake module asks: the sheet opens as from a tapped push (`banner`: it waits in the banner
+    /// instead; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name
+    /// is trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed).
+    @MainActor private static func confirmDemo(_ hub: FakeHub, _ model: AppModel) async {
+        let text = ["site": "https://login.example.com", "alias": "example"]
+        guard let active = await enableConfirms(hub, model, module: "school", text: text, keep: { bundle in
+            await hub.seedSavedLogin(site: "https://login.example.com", text: text, bundle: bundle)
+        }) else { return }
         guard let name = arg("fakeConfirm") else { return }
+        if name.hasPrefix("pair") {
+            // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.
+            switch name {
+            case "pair", "pair-twin": model.push.confirms.kept.keep(FakeHub.pairingCode, origin: hub.origin,
+                                                                    module: "school", now: Date())
+            case "pair-mismatch": model.push.confirms.kept.keep("AAAA BBBB CCCC DDDD", origin: hub.origin,
+                                                                module: "school", now: Date())
+            default: break
+            }
+            if name == "pair-twin" {
+                // Another Mac of the same name, trusted three days ago.
+                let other = P256.Signing.PrivateKey().publicKey.x963Representation
+                try? model.push.parts.pins.save(ReceiverPin(origin: hub.origin, module: "school", receiver: "rcv_mac_0",
+                                                            identity: ConfirmFormat.encode(other),
+                                                            name: FakeHub.pairingName,
+                                                            pinnedAt: Date(timeIntervalSinceNow: -86400 * 3)))
+            }
+            guard await hub.askPairing() != nil,
+                  let push = await hub.sentPushes().last(where: { $0.payload.kind == .confirm })
+            else { return }
+            await model.push.openNotification(push.dictionary)
+            return
+        }
         if name == "changed" || name == "twin" {
             // `changed`: the same receiver id with another key; `twin`: another receiver id of the same name.
             let stranger = P256.Signing.PrivateKey().publicKey.x963Representation
@@ -273,6 +463,8 @@ enum DebugLaunch {
                         + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
                         + accesses.map { "access:\($0)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
+                    let values = forms.map { "\($0.form):\($0.valuesLine)\n" }.joined()
+                    try? Data(values.utf8).write(to: URL(filePath: path + ".values"), options: .atomic)
                     written = actions.count + forms.count + accesses.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))
@@ -285,7 +477,9 @@ enum DebugLaunch {
         guard let kind = arg("fakeBreak") else { return }
         Task {
             try? await Task.sleep(for: .seconds(Double(arg("fakeBreakAfter") ?? "") ?? 4))
-            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
+            var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                   selfDelete: arg("fakeSelfDelete") != "off",
+                                   selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
@@ -307,6 +501,35 @@ enum DebugLaunch {
         }
     }
 
+    /// `-fakeSavedLogins vault`: "Save a login" as a password vault's "Add a login": the login sealed to the device
+    /// with the `username` hint, and a hint field after the short name (both with help lines).
+    @MainActor private static func addVaultLogin(_ hub: FakeHub) async {
+        for form in ["add", "edit"] { await addVaultLogin(hub, form: form) }
+    }
+
+    @MainActor private static func addVaultLogin(_ hub: FakeHub, form: String) async {
+        await hub.addFormField(FormField(key: "login", label: LocalizedText(["en": "Username", "ru": "Имя пользователя"]),
+                                         type: .sealed, required: form == "add", autocomplete: "username",
+                                         seal: FieldRule.deviceSeal),
+                               module: "school", form: form)
+        await hub.addFormField(FormField(key: "password", label: LocalizedText(["en": "Password", "ru": "Пароль"]),
+                                         type: .sealed, required: form == "add", autocomplete: "current-password",
+                                         seal: FieldRule.deviceSeal),
+                               module: "school", form: form)
+        await hub.addFormField(FormField(key: "site", label: LocalizedText(["en": "Site", "ru": "Сайт"]), type: .text,
+                                         required: true, autocomplete: "url"),
+                               module: "school", form: form)
+        await hub.addFormField(FormField(key: "alias", label: LocalizedText(["en": "Short name", "ru": "Короткое имя"]),
+                                         type: .text,
+                                         help: LocalizedText(["en": "What assistants call this login. Empty: the site's name.",
+                                                              "ru": "Так ассистенты называют этот логин. Если пусто — имя сайта."])),
+                               module: "school", form: form)
+        await hub.addFormField(FormField(key: "hint", label: LocalizedText(["en": "Hint", "ru": "Подсказка"]), type: .text,
+                                         help: LocalizedText(["en": "Only you see it when approving, e.g. \"work\".",
+                                                              "ru": "Видна только вам при подтверждении, например «рабочий»."])),
+                               module: "school", form: form)
+    }
+
     /// `-fakeSealedLogin`: the "Portal login" form's login becomes a sealed field with the `username` hint, and an alias
     /// text field follows the password.
     @MainActor private static func addSealedLogin(_ hub: FakeHub) async {
@@ -318,7 +541,9 @@ enum DebugLaunch {
     }
 
     @MainActor private static func setState(_ hub: FakeHub) async {
-        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms)
+        var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                   selfDelete: arg("fakeSelfDelete") != "off",
+                                   selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

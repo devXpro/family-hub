@@ -28,9 +28,9 @@ type fwIface struct {
 	subnet netip.Prefix
 }
 
-// firewallArgs are the helper's arguments: every source with the drop rules, the bridges with their subnets, and
-// the resolvers DNS goes to.
-func firewallArgs(sources []netip.Prefix, ifaces []fwIface, dns []netip.Addr) []string {
+// firewallArgs are the helper's arguments: every source with the drop rules, the bridges with their subnets, the
+// resolvers DNS goes to from every source, and the ones DNS goes to from one source only (the default bridge's).
+func firewallArgs(sources []netip.Prefix, ifaces []fwIface, dns []netip.Addr, from []dnsFrom) []string {
 	args := []string{"apply"}
 	for _, s := range sources {
 		args = append(args, "--source", s.String())
@@ -40,6 +40,9 @@ func firewallArgs(sources []netip.Prefix, ifaces []fwIface, dns []netip.Addr) []
 	}
 	for _, d := range dns {
 		args = append(args, "--dns", d.String())
+	}
+	for _, f := range from {
+		args = append(args, "--dns-from", f.source.String()+"="+f.resolver.String())
 	}
 	return args
 }
@@ -133,7 +136,8 @@ func (h *Host) applyFirewall(ctx context.Context, recheck bool) error {
 	if err != nil {
 		return err
 	}
-	args := firewallArgs(sources, ifaces, h.selfInfo().DNS)
+	dns := h.selfInfo().DNS
+	args := firewallArgs(sources, ifaces, dns, h.bridgeDNS(ctx, dns))
 	out, err := h.runFirewall(ctx, args)
 	if err != nil {
 		return err
@@ -202,21 +206,33 @@ func (h *Host) ownImage(ctx context.Context) string {
 	return s.ImageRef
 }
 
+// helperImage is the image the runtime's own helpers (the firewall's, the DNS probe) run from.
+func (h *Host) helperImage(ctx context.Context) string {
+	if h.cfg.FirewallImage != "" {
+		return h.cfg.FirewallImage
+	}
+	return h.ownImage(ctx)
+}
+
 // runFirewall runs the helper with args and returns its output. The output is the script's own, never a secret.
 func (h *Host) runFirewall(ctx context.Context, args []string) (string, error) {
-	image := h.cfg.FirewallImage
-	if image == "" {
-		image = h.ownImage(ctx)
-	}
+	image := h.helperImage(ctx)
 	if image == "" {
 		return "", fmt.Errorf("no image for the firewall helper")
 	}
-	ctx, cancel := context.WithTimeout(ctx, firewallTimeout)
-	defer cancel()
 	name := "fh-firewall-" + h.stackID() + "-" + strings.ToLower(rand.Text()[:8])
-	created, err := h.docker.ContainerCreate(ctx, firewallBox(name, image, h.stackID(), args))
+	return h.runHelper(ctx, "the firewall helper", firewallBox(name, image, h.stackID(), args), firewallTimeout)
+}
+
+// runHelper runs a one-shot container of the runtime's own (what names it in errors), waits for it at most timeout,
+// removes it and returns its output; an exit code other than 0 is an error that quotes the output's end.
+func (h *Host) runHelper(ctx context.Context, what string, box client.ContainerCreateOptions,
+	timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	created, err := h.docker.ContainerCreate(ctx, box)
 	if err != nil {
-		return "", fmt.Errorf("create the firewall helper: %w", err)
+		return "", fmt.Errorf("create %s: %w", what, err)
 	}
 	defer func() {
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -225,20 +241,20 @@ func (h *Host) runFirewall(ctx context.Context, args []string) (string, error) {
 	}()
 	wait := h.docker.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
 	if _, err := h.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-		return "", fmt.Errorf("start the firewall helper: %w", err)
+		return "", fmt.Errorf("start %s: %w", what, err)
 	}
 	var code int64
 	select {
 	case res := <-wait.Result:
 		code = res.StatusCode
 	case err := <-wait.Error:
-		return "", fmt.Errorf("wait for the firewall helper: %w", err)
+		return "", fmt.Errorf("wait for %s: %w", what, err)
 	case <-ctx.Done():
-		return "", fmt.Errorf("the firewall helper did not finish: %w", ctx.Err())
+		return "", fmt.Errorf("%s did not finish: %w", what, ctx.Err())
 	}
 	out := h.containerOutput(ctx, created.ID)
 	if code != 0 {
-		return out, fmt.Errorf("the firewall helper failed with code %d: %s", code, lastLines(out, 5))
+		return out, fmt.Errorf("%s failed with code %d: %s", what, code, lastLines(out, 5))
 	}
 	return out, nil
 }

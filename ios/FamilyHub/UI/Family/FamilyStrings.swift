@@ -76,6 +76,26 @@ extension L {
               comment: "Section header in Family: language and appearance. Short.")
         }
 
+        static var about: LocalizedStringResource {
+            .init("ios.about.title", defaultValue: "About", table: "Family",
+              comment: "Section header at the bottom of Family: the app's privacy policy, support and version. Short.")
+        }
+
+        static var aboutPrivacy: LocalizedStringResource {
+            .init("ios.about.privacy", defaultValue: "Privacy Policy", table: "Family",
+              comment: "Row in About: opens the app's privacy policy page in Safari. Short.")
+        }
+
+        static var aboutSupport: LocalizedStringResource {
+            .init("ios.about.support", defaultValue: "Support", table: "Family",
+              comment: "Row in About: opens the app's support page in Safari. Short.")
+        }
+
+        static var aboutVersion: LocalizedStringResource {
+            .init("ios.about.version", defaultValue: "Version", table: "Family",
+              comment: "Row in About: the app's version number shown on its right. Short.")
+        }
+
         static var language: LocalizedStringResource {
             .init("language.title", defaultValue: "Language", table: "Family",
               comment: "Row: the app's language. Short.")
@@ -741,6 +761,63 @@ extension L {
               comment: "Text of the farewell screen.")
         }
 
+        // MARK: Delete my account
+
+        static var leaveRow: LocalizedStringResource {
+            .init("leave.row", defaultValue: "Delete my account", table: "Family",
+              comment: "Row in Family, after Sign out: opens the sheet that deletes the person's own account. Short.")
+        }
+
+        static func leaveFooter(_ family: String) -> LocalizedStringResource {
+            .init("leave.footer", defaultValue: "Removes you from the “\(family)” family. The family and its data stay.", table: "Family",
+              comment: "Footer under the delete-my-account row. Placeholder: the family's name (quoted by the translation).")
+        }
+
+        static func leaveHeadline(_ family: String) -> LocalizedStringResource {
+            .init("leave.headline", defaultValue: "You'll leave the “\(family)” family", table: "Family",
+              comment: "Title of the warning in the delete-my-account sheet. Placeholder: the family's name (quoted by the translation).")
+        }
+
+        static var leaveText: LocalizedStringResource {
+            .init("leave.text", defaultValue: "Your passkeys, your sign-ins on every device and your ChatGPT and Claude connections are deleted. The family and its data stay. To come back, you'll need a new invite.", table: "Family",
+              comment: "Text of the warning in the delete-my-account sheet: what goes (passkeys, sign-ins, connections) and what stays.")
+        }
+
+        static func leaveType(_ name: String) -> LocalizedStringResource {
+            .init("leave.type", defaultValue: "Type your name: \(name)", table: "Family",
+              comment: "Label of the field where the person types their own name. Placeholder: the person's name.")
+        }
+
+        static var leaveButton: LocalizedStringResource {
+            .init("leave.button", defaultValue: "Delete my account", table: "Family",
+              comment: "The destructive button that deletes the person's own account. Short.")
+        }
+
+        static func leaveLastOwner(_ family: String) -> LocalizedStringResource {
+            .init("leave.last_owner", defaultValue: "You're the last owner of the “\(family)” family, and a family can't stay without an owner. To leave, delete the whole family with “Delete everything”.", table: "Family",
+              comment: "Explanation shown instead of the delete-my-account form to the family's last owner. Placeholder: the family's name (quoted by the translation). The button \"Delete everything\" is the delete-family button.")
+        }
+
+        static var leaveSuperadmin: LocalizedStringResource {
+            .init("leave.superadmin", defaultValue: "You run this hub. Your access is managed on the server, so your account can't be deleted here.", table: "Family",
+              comment: "Explanation shown instead of the delete-my-account form to the hub's administrator: the operator manages the account on the server.")
+        }
+
+        static var leaveDoneTitle: LocalizedStringResource {
+            .init("leave.done.title", defaultValue: "Your account is deleted", table: "Family",
+              comment: "Title of the farewell screen after the person deleted their own account.")
+        }
+
+        static var leaveDoneText: LocalizedStringResource {
+            .init("leave.done.text", defaultValue: "You're signed out, and the family carries on without you. Thank you for being with us.", table: "Family",
+              comment: "Text of the farewell screen after the person deleted their own account.")
+        }
+
+        static var stepUpLeave: LocalizedStringResource {
+            .init("stepup.action.leave", defaultValue: "delete your account", table: "Family",
+              comment: "An action in lowercase, in the Face ID reason: delete your account.")
+        }
+
         static var noticeConnections: LocalizedStringResource {
             .init("recovery.notice.connections", defaultValue: "Your assistant connections", table: "Family",
               comment: "Header over the person's assistant connections in the access-restored notice.")
@@ -811,6 +888,9 @@ extension L {
             case "account.invite.revoke":
                 .init("audit.action.account.invite.revoke", defaultValue: "Invite revoked", table: "Family",
                       comment: "The log's words for the event \"account.invite.revoke\". Short.")
+            case "account.member.leave":
+                .init("audit.action.account.member.leave", defaultValue: "Left the family", table: "Family",
+                      comment: "The log's words for the event \"account.member.leave\". Short.")
             case "account.member.remove":
                 .init("audit.action.account.member.remove", defaultValue: "Person removed", table: "Family",
                       comment: "The log's words for the event \"account.member.remove\". Short.")

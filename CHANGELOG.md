@@ -9,8 +9,359 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Android devices, opt-in** ([docs/PUSH.md, "Android"](docs/PUSH.md#android)): `FH_APP_BUNDLES` takes
   `android:<applicationId>`, and a hub that names an Android app takes its phones' registrations (`platform: android`,
   `name: "Android phone"`, `env: production`) with no push token, and their device keys. Such a phone confirms
-  `requires: device` from the app's list with its own capability and fills forms sealed to the device; the module's
-  result names it `Android phone`. No default names an Android app, so nothing changes for a hub that does not add one.
+  `requires: device` from the app's list with its own capability and fills forms sealed to the device; it pairs a
+  receiver when it lists `trust` in `confirm_features`; the module's result names it `Android phone`. No default names
+  an Android app, so nothing changes for a hub that does not add one.
+
+## [1.16.0] - 2026-12-16
+
+The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
+v0.10.1.
+
+### Added
+
+- **`hub admin module install [--if-missing] [--timeout <d>] <repo>@<ref>`**: what Admin → Install a module does,
+  from the server: the deployer's plan (the allowlist and fatal findings refuse it, with the `deployer allow add`
+  command for the first), the deploy of the planned commit (audited as `module.deploy`, a system entry), each step
+  of the job as it ends, a line a minute while one runs, the end of the build log on a failure, and a wait until the
+  module runs (30 minutes by default; the job goes on after it, and the command run again waits for the same job). A
+  commit that runs already is not deployed again; `--if-missing` leaves a repo that has a module as it is. It prints
+  what the manifest declares (egress, notifications, secrets) before it builds; it ends well only once the hub shows
+  the module running (else it names the state the hub shows, exit 1), and a first install of a module that declares
+  secrets ends "is built and started, and waits for its secrets". Text from the module's repo or build (its name, a
+  check's message, the build log) is printed without control characters.
+- **`hub admin cloudflare disconnect`**: deletes the hub's tunnel, its CNAME and the files in `data/tunnel` after a
+  fresh authorization link (gatekeeper `Connector.Disconnect`). Until now a tunnel could only be removed in the
+  dashboard, since the hub deletes its account certificate after connecting.
+- **`FH_EDGE`** (`tunnel`, `proxy` or `caddy`, set by the compose files of each mode): `hub admin status` words the
+  tunnel's row for the stack's mode.
+- Installer: **`--overwrite-dns`** (tunnel mode), **`--proxy-ca <file>`** (proxy mode: the CA of a proxy certificate
+  that browsers do not trust by themselves, e.g. Cloudflare's Origin CA, which the proxy check then trusts too), and a
+  check of the CPU: on amd64 one without AVX, which MongoDB 8 needs, stops the install before anything is installed.
+- Installer: **`data/official-modules`** records each official module the installer asked about and what became of it
+  (installed, pending, declined). A re-run offers only the modules it never asked about, installs again without asking
+  those accepted that did not install, and leaves the others alone: a module someone removed in Admin is not added
+  back.
+
+### Changed
+
+- **Installer: the official modules are installed**, not only allowed. Before asking, it shows each one's repository
+  and what its manifest declares (egress, notifications, secrets; read with a shallow clone of `hub-module.yaml`
+  alone), then asks "Install these modules (add them to the allowlist, build and start them)?". `--yes` answers yes
+  (pass `--no-modules` to install the hub alone). Each accepted module is installed with `hub admin module install
+  --if-missing`, one at a time, with its progress shown and a wait until it runs. A module that fails is named with its
+  error, the hub stays up, the setup link is still printed, and the run exits with 1 and says how to try again.
+- **Installer, tunnel mode:** a Cloudflare authorization link that expires unused is no longer a success. At the
+  terminal the installer offers a fresh one ("Press Enter for a new link, Ctrl-C to stop") and asks before the tunnel
+  replaces a DNS record of the host. With `--yes`, on Ctrl-C, or after any other failure, it prints no setup link and
+  no "installed", says that the hub is not reachable from outside, gives the command that finishes the install (the
+  same one-liner) and exits with 1. After connecting it waits a minute for cloudflared to register with Cloudflare,
+  then asks for `https://<host>/healthz` through Cloudflare (with Cloudflare's DNS over HTTPS when this server's
+  resolver does not know the new name yet; a challenge of the zone's bot protection proves nothing either way), and
+  ends the same way when either fails. Every re-run checks the tunnel
+  the same way: whether it is set up is read from `data/tunnel` (its record, credentials and config), not from the
+  hub's status, and a hub that does not answer through it restarts cloudflared and checks again.
+- **Installer, proxy mode:** it prints what the reverse proxy must do (the hub's port, `X-Forwarded-For` and
+  `X-Forwarded-Proto`, `/mcp/` unbuffered, 1-hour timeouts, 2 MB bodies) with a complete nginx server block and a
+  Caddyfile for the host (and the port of the public URL, when it has one), checks `https://<host>/healthz` through
+  the proxy on the server and says exactly what to fix (nothing on the port, a certificate not valid for the host, a
+  502, a missing server block); at the terminal, "press Enter to check again", with `--yes` the same end as an
+  unreachable tunnel. The check asks 127.0.0.1, then each of the server's own addresses (not Docker's bridges), never
+  the public DNS (which may point at another server). docs/INSTALL.md's nginx example is a complete `server` block.
+- **Installer, Caddy mode:** no certificate after two minutes is no longer a warning followed by a setup link that
+  cannot open: the run ends like an unreachable tunnel (exit 1, the command that finishes it), or, at the terminal,
+  "press Enter to check again".
+- Installer: the end of the input (Ctrl-D) at a "press Enter" prompt stops the wait, as Ctrl-C does. Ctrl-C anywhere
+  after the questions (Caddy's first two minutes, cloudflared's registration, the modules' installs, the build) ends
+  the run with 1 and the command that finishes it, instead of 130 and nothing.
+- `hub admin module install`: a module that is there but in the state `failed` is an error (installing it again would
+  not start it), so the installer's run names it and exits with 1.
+- **Installer, re-runs:** the next steps no longer point at a setup link that was not printed, and tunnel mode no
+  longer warns about the DNS record of the stack's own tunnel.
+- The hub waits up to three minutes for Mongo at start (after a reboot Docker starts every container at once), instead
+  of exiting once and being restarted.
+- `hub admin cloudflare connect` and `disconnect` stop an earlier one that still waits for its authorization (a Ctrl-C
+  leaves it running in the hub, under `docker compose exec`), instead of failing with "another connect is running".
+  One past its authorization, creating or deleting the tunnel, is left to finish and waited for (gatekeeper
+  `Connector.StopLogin`), so no tunnel is left without its credentials or record. Only a link that was shown and expired
+  is "the Cloudflare authorization did not complete"; a login that fails before it prints the link says what failed.
+- `hub admin cloudflare disconnect` deletes nothing when the operator authorizes a zone that does not hold the host
+  (it says to run it again and pick the host's zone), and its audit entry lists what was deleted, also when only part
+  of it was (`deleted`, `result: partial`).
+- iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
+  Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
+  shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
+  <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
+
+### Fixed
+
+- The authorization link's text said cloudflared waits "about four" minutes; it waits about ten (nine measured). It now
+  says "several minutes", and the error of an expired link says to run the command again for a fresh one.
+- `hub admin status` said "(none needed in proxy mode)" in Caddy mode.
+- Installer: a re-run over a stack whose hub predates `hub admin module install` (v1.15.0 or older: the installer
+  keeps `src/`) failed every module, and every run exited with 1. It now adds them to the allowlist only and says to
+  upgrade, or to install them in Admin; they are installed by the first run after the upgrade.
+- Installer: a module whose repository the allowlist holds with other refs ("already allowed as ...") failed; it now
+  goes on to the install, whose plan holds the ref to the allowlist's.
+- Installer: the official-modules list's entries follow the deployer's rules: a ref that starts with `-` or holds
+  `..`, `//` or a trailing `/`, `.` or `.lock`, and an owner, repo or host that starts with a dash or a dot, are
+  refused. The hub's error text is printed without control characters.
+- **Upgrades hung on hosts whose resolver is systemd-resolved with a private upstream** (AWS, Google Cloud, a VM, a
+  server at home that asks its router): the deployer's firewall dropped DNS from Docker's default bridge, where the
+  stack's images build, to the resolvers Docker gives it there, so `docker compose up -d --build` hung at `go mod
+  download`. The deployer now reads those resolvers with a one-shot container on the default bridge (when it applies
+  the firewall first, then every 30 minutes) and opens port 53 to them for the default bridge alone (`fh-firewall
+  apply --dns-from CIDR=IP`); module, sandbox and build networks keep their rules.
+- **Modules with a managed database failed the deployer's sandbox test on slow machines** (an emulated CPU, a small
+  shared VPS, a Raspberry Pi): the deployer started the database and the module at once, and a module that asks its
+  database once at start (with a 10-second timeout, as the official ones do) exited while Mongo still initialized
+  its users (37 s measured). The deployer now starts the database first and starts the module only once the database
+  accepts connections on its network (at most 3 minutes, then the start fails and says so; a database that stops
+  first is named with its exit code): in the sandbox, at a start, an update and its rollback, and after a reboot. The
+  supervisor restarts a crashed database first, and the module's other containers only while it accepts connections.
+
+### Upgrade notes
+
+- **From v1.15.0 or earlier**, stop the deployer and let the build's DNS through once before `docker compose up -d
+  --build` (docs/INSTALL.md, "Upgrades"): the old deployer's rules stay in the kernel and would stall or fail the
+  build on the hosts above. The modules stop meanwhile, and the new deployer starts them again.
+
+## [1.15.0] - 2026-12-16
+
+The visual polish of module tabs, rows, pages and forms, on the web and in the iPhone app 1.0.1. Additive for
+modules: every contract addition is optional, and a module that uses one needs this hub, since the hub parses
+strictly. The iPhone app 1.0.0 from the App Store keeps working and ignores what it does not know.
+
+### Upgrade notes
+
+- **Order:** the hub first, then TestFlight/App Store 1.0.1 on the phones, then each module's Update. Reminders 2.4.0
+  can follow the hub at once; the vault 1.2.0 should wait until 1.0.1 is installed (1.0.0 shows no help line on
+  the vault's edit form, and a password-only edit there replaces the login whole).
+- **Hub only:** `docker compose up -d --build --no-deps hub`; no data migration and no new collection.
+
+### Hardening
+
+- **Hardening of forms.** The hub and the iPhone app 1.0.1 refuse a form whose fields repeat a key or use a key outside
+  `a-z0-9_`: the app draws "Update the app" and never fills it, and the hub drops a prefill of such a form
+  (`confirm.PrefillProblem`). The Go reference of the phone's checks (`confirm.Prefill`) carries 37 shared vectors.
+- The cover that hides a sealed value cannot lift before Face ID passes, and an edit is
+  all-or-none: a half-filled login is never sent alone (app 1.0.1).
+
+### Added
+
+- Contract (all optional and additive; a module that uses one needs a hub that knows it, since the hub parses
+  strictly): a row's and a page's `lead` (a `TabIcons` symbol in a tone, or a 1–2 letter monogram), a section's
+  `preview` ("Show all (N)" and the section page), a row's `tap` (its default action), `help` lines on form and setup
+  fields, a result's `confirm` (the confirmation an action or a submission just wrote, opened in place by the iPhone
+  app), and twenty new `TabIcons` (five status symbols marked `status: true`, fifteen objects and verbs). The people
+  palette gains `dark_solid` and the family order.
+- Hub: sets each person's `color` (the family's order, by when they joined) on tab people and people options, and
+  `GET /api/account` carries `people_colors`; passes a result's `confirm`, to the app's session only, as the hub's id
+  of that confirmation once it holds it open, taken after the request started (up to 3 s), else drops it; passes
+  fields' `help` on.
+- The sealed prefill: a form's state may offer `bundle` (`{form, value}`), a stored bundle the person's own iPhone
+  opens after one Face ID to fill the form's fields sealed to the device, next to exactly the text it binds. The hub
+  checks its shape (`confirm.PrefillProblem`) and passes it to the app's session only, else drops and logs it once;
+  `confirm.Prefill` is the Go reference of the phone's checks, with `docs/snippets/prefill-vector.json`. CONTRACT.md
+  "Sealed prefill" and "A confirmation in place" (R1–R9) are normative for the phone.
+- `hubctl module check` and the deployer's conformance suite warn (never fail) of a document action without an icon,
+  and fail a form state whose bundle the hub would drop.
+
+### Changed
+
+- iPhone app: the in-app demo's family runs eleven services instead of four (added: Bank, Chats, Kindergarten, Car, Pets,
+  Weather, Shopping list), each with its own tab content (not pinned to the bar), icon and notification kinds, so the demo
+  shows the hub as a platform of many services. New DEBUG launch argument `-servicesConnect <module>`, and `-demoTab
+  <module id>` now opens unpinned tabs too. The mock scenarios are unchanged.
+
+## [1.14.0] - 2026-12-13
+
+Gatekeeper v0.10.0 (go.mod and the web's UI package at its commit, b557235). The iPhone app ships as 1.0.0, its first
+App Store version.
+
+The App Store release: a person can delete their own account, the official iPhone app works with a hub nobody
+configured for it, a new hub installs with one command (with automatic HTTPS), and the app has a demo, privacy
+manifests and no embedded browser. Additive for modules: nothing in the contract changed.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data migration and no new collection.
+- **`FH_APP_SCHEME` and `FH_APP_NAME` now default to the official app** (`familyhub`, `Family Hub AI`). A hub whose
+  `.env` sets them keeps its values. A hub that left `FH_APP_SCHEME` empty to keep the app out must set
+  `FH_APP_SCHEME=off` before upgrading.
+- **`deploy/compose.yml` passes `FH_PUSH_RELAY`, `FH_APP_BUNDLES` and `FH_APP_CONNECT`** to the hub. Before, a value of
+  the first two in `.env` never reached it. Unset or empty still means the defaults (the relay at
+  `https://push.devxpro.net`, the official app's bundles, app connect on). Check your `.env` for an old value of
+  `FH_PUSH_RELAY` or `FH_APP_BUNDLES` that you no longer mean: it now takes effect.
+- Names with nothing visible (only spaces, zero-width or other format characters) are refused from now on wherever a
+  name is set: the first setup, joining by an invite, the name an invite carries, a new family, passkey names
+  (gatekeeper v0.10.0, `400 invalid`). Names stored before stay, and the web draws them as "Unnamed".
+
+### For families
+
+- **Delete my account** ([docs/SECURITY.md](docs/SECURITY.md#a-person-leaves)), on the web's /account page and in the
+  iPhone app. A member always may; an owner while another owner remains; the last owner deletes the whole family
+  instead, and the superadmin never. It asks for a fresh passkey and the person's own name.
+  - Everything of theirs goes: passkeys, sessions (the app's too), assistant connections, tab pins, personal setups,
+    phones and watches, their place in every module's list of selected people, and their one-time links (device links,
+    app-connect grants, recovery links).
+  - Modules that keep per-person data are asked to erase it. The family's data and the invites the person made stay.
+  - The family's log records `account.member.leave`.
+- **"Connect in ChatGPT" on phones and tablets** opens a sheet with three steps (on a computer, open chatgpt.com, add
+  a custom MCP server with the address, approve with the passkey) and the address to copy, because the ChatGPT app
+  intercepts chatgpt.com and cannot add connectors. Computers and "Connect in Claude" are unchanged.
+- **A person's name that shows nothing** is drawn as "Unnamed" on people chips, in "Who can use it" and in the
+  superadmin's list of families.
+
+### The iPhone app 1.0.0
+
+- **Try the demo** on the welcome screen: the whole app on a sample family, on the phone only, with a Demo badge.
+- **Delete my account**: the same rules as the web, with the step-up, the refusals and a farewell screen.
+- **No embedded browser:** ChatGPT's steps are a sheet with Copy and Share, and the passkey a browser needs ("a key
+  for the browser") is added in the system's sign-in sheet. Links of the admin pages open in Safari.
+- **Privacy manifests** for the app, its extensions and the watch app, and an About group with the privacy policy,
+  support and the version.
+- The App Store listing and review notes in `ios/store/` (14 languages).
+
+### For operators
+
+- **One-command install** ([docs/INSTALL.md](docs/INSTALL.md#quick-start-one-command)):
+  `curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash` runs `deploy/get.sh`.
+  - On Ubuntu 22.04/24.04 or Debian 12/13 (amd64, arm64) it checks the server and installs Docker Engine from
+    Docker's apt repository, checking its key's fingerprint.
+  - It downloads the latest release and checks its commit, then asks for the public URL, the mode and the official
+    modules (or takes flags and `--yes`).
+  - It runs `install.sh`, opens ports 80/443 in an active UFW with consent, starts the stack, waits for the hub and
+    prints the setup link with a QR code.
+  - A second run keeps the stack, its `.env`, keys and data.
+  - The official modules come from a published list (`--modules-url`, default
+    `https://familyhub.devxpro.net/modules.txt`), so this repo still names no module. An unreachable list only warns.
+- **Caddy mode** ([docs/INSTALL.md](docs/INSTALL.md#caddy-mode)): `install.sh --caddy`, the installer's default.
+  `deploy/compose.caddy.yml` runs Caddy (pinned by digest) on the host's network in front of proxy mode's loopback
+  port.
+  - HTTPS from Let's Encrypt is automatic, and the hub sees the clients' own IPv4 and IPv6 addresses.
+  - `--acme-email` is optional; `--caddy-tls staging|internal` is for tests.
+- **`hub admin --qr <command>`** prints a QR code of the link that `setup-link` or `reset-access` printed, for a
+  phone's camera.
+- **`FH_APP_CONNECT=on|off`** (default `on`; blank is `on`): `off` is for a demo server only
+  ([docs/INSTALL.md](docs/INSTALL.md#the-iphone-app)).
+  - With `off`, the discovery document has no `app_connect`, no `app_attest` and no `app.scheme`.
+  - `POST /api/me/app-connect` and `POST /api/auth/app-connect/token` answer `404`, and `/connect-app` says that no
+    app is set up.
+  - The iPhone app then redeems a pasted one-time device link itself, with its own key. Device links, operator links
+    and the app's sessions are unchanged.
+- **The web demo build:** `npm --prefix web run build:demo` builds the web app on its mock API under `/demo/`, with a
+  sample family and a demo banner, for a static site.
+
+### For module authors
+
+- Nothing to change. A module with `person_delete` hears a person who deleted their own account as it hears one an
+  owner removed (reason `removed`).
+
+### API
+
+- `DELETE /api/me` (session, CSRF header, step-up, `{"confirm": "<their own name>"}`) deletes the caller's account.
+  `GET /api/account` says whether they may (`self_delete`: `allowed`, `last_owner`, `superadmin`), and the refusals are
+  `409` before any passkey is asked for. It goes through the same `People().Delete` as an owner's removal.
+  `DELETE /api/me` is a remedy of the write limits: only the person's own budget counts, so the rest of the family
+  cannot hold it back.
+
+### Fixed
+
+- `deploy/compose.yml` passes `FH_PUSH_RELAY` and `FH_APP_BUNDLES` to the hub: before, `FH_PUSH_RELAY=off` in `.env`
+  did not turn pushes off.
+- The integration and e2e test helpers remove their containers with `-v`, so a run no longer leaves MongoDB's
+  anonymous volumes behind.
+
+## [1.13.0] - 2026-12-12
+
+Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.9.0.
+
+The tab redesign: people on rows, a row's own page, four new form field types, and one look for every module's tab on
+the web and the iPhone (title full width, a meta line with the time, the badge and the people; no "⋯" on rows with a
+page). Additive: a module that sends none of it, and an app or hub that predates it, keep working.
+
+### Added
+
+
+- **People on a row** ([docs/CONTRACT.md](docs/CONTRACT.md#people-on-a-row)): a row may name up to 8 `people`
+  (`contract.TabPerson`: `id`, `name`, `initial`, `me`). A person's colour is `contract.PersonColor(id)`, a palette entry
+  chosen by the FNV-1a hash of the id; `contract.PeoplePalette` and test vectors are written to
+  `docs/snippets/people-palette.json` for the apps' tests.
+- **Row pages** ([docs/CONTRACT.md](docs/CONTRACT.md#row-pages)): a row with `page: true` has a page of its own. The
+  module serves `GET /hub/v1/tab/page?section=&row=` (a `contract.TabPage`: emoji, title, subtitle, badge, `blocks` of
+  type `text`, `facts` or `people`, `actions` and an `edit` action that opens a form; 404 `gone` when the row is gone),
+  and the hub serves it to the apps at `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the
+  tab route (session, per-person module access, a tab, the switch and the read limit); a `gone` is its 404 `gone`.
+  Go: `contract.TabPage`, `TabBlock`, `TabFact`, `Block*`, `ParseTabPage`, `ValidTabPage`, `CheckTabPageForms`,
+  `PathTabPage`, `gateway.Caller.TabPage`, `gateway.ErrPageGone`. `hubctl module check` and the conformance suite ask a
+  module for the page of a row that says `page: true`.
+- **Form field types `textarea`, `emoji`, `choice` and `people`** ([docs/CONTRACT.md](docs/CONTRACT.md#new-field-types)),
+  forms only: `SetupField.Options` (static options), `FormState.Options` (options per opening), prefill of the new
+  types, and the hub's checks of the values on submit (`contract.ValidFormValue`). The form route sends the apps each
+  field's `options`, resolved to the request's language. The textarea's byte cap is 16000, not 4 KiB. A manifest that
+  uses a new type needs hub 1.13.0 (an older hub refuses it). `schema.json` knows them.
+- **`TabAction.Icon`** and the `plus` entry of `contract.TabIcons`: a document action with an icon is a round icon
+  button in the apps' header.
+- **Discovery** says `"tab_pages": true` and `"form_fields": ["textarea","emoji","choice","people"]`.
+- **Web app:** the A3 list for every module's tab, row pages (`/tab/{module}/{section}/{row}`), people chips, the four
+  new field types, and module forms in a modal sheet (full height on phones, a centred dialog on wide screens) with
+  Cancel, the title and Save in its header.
+- **iPhone app 0.9.0:** the same list, row pages, people chips and field types; the form sheet has Cancel and Save in
+  its top bar.
+
+### Changed
+
+- **iPhone app 0.8.1: a call shows its title as the caller.** On the iPhone and the Apple Watch the ringing screen shows
+  the call's `title` where a contact's name would be (a reminder's text, as VoxBridge did) and the module's name as
+  the handle; before, it showed only the module's name. No change to the hub or the contract's wire.
+
+## [1.12.0] - 2026-12-12
+
+Gatekeeper unchanged (v0.9.0). The iPhone app ships as 0.8.0.
+
+Pairing a receiver once, at the start: a module's form can take a code by QR or by hand, and a **trust confirmation**
+lets the phone pin the module's receiver with one Face ID, checked against the code the person entered on that
+phone. Additive: old modules and old apps keep working; an app that cannot pair is never sent a trust confirmation.
+
+### Added
+
+- **Contract: trust confirmations** ([docs/CONTRACT.md](docs/CONTRACT.md), "Pairing a receiver"): a confirmation may
+  carry `trust` (`contract.ConfirmTrust`: a receiver's `id`, `name` and `identity` key), `requires: device`, never
+  with a bundle (`confirm.CheckItem`). The request hash appends `"trust"` and its three fields after the bundle's `"0"`;
+  every other item hashes as before. The phone pins the identity as it pins a receiver it trusted on first use, and
+  approves with a signed decision and no envelope (`confirm.VerifyAnswer` unchanged). Its vector is
+  `pkg/contract/confirm/testdata/trust-vector.json`.
+- **Contract: `scan` and `pins` on form fields**: a `text` field of a module form may say `scan: qr` (the iPhone app
+  offers its camera) and `pins: receiver` (at most one per form: the phone keeps the value it sent for ten minutes and
+  checks the module's next trust confirmation against it). A setup field takes neither (`setup.field`); the checks are
+  `form.field.scan` and `form.field.pins`, in `contract.Validate`, the schema and `hubctl module check`. The hub's
+  form route hands both to the apps; the web app draws a plain text input and ignores `pins`.
+- **Device registration: `confirm_features`** ([docs/PUSH.md](docs/PUSH.md)): `PUT /api/me/devices/{device}` takes an
+  optional list of the confirmation features the app can approve; the hub keeps the ones it knows (`trust`), ignores
+  the rest, and lists them on the device. A trust confirmation goes only to the person's phones that list `trust`;
+  with none it ends `no_devices`/`no_keys` at once. Other confirmations go where they did.
+- `GET /api/me/confirms` names the receiver a trust confirmation pairs (`receiver`, its name and fingerprint), so the
+  web app shows it as one to approve on the iPhone with the receiver, and may only deny it.
+- `examples/hello`: the note's text field says `scan: qr`.
+- Contract: **a module never prefills a `pins` field.** The form route drops a `values` entry for it and logs the
+  module, form and field once (never the value); the conformance suite (`hubctl module check`) fails a module whose
+  form GET carries one. The phone keeps only a code the person scanned or typed on it, so the check cannot be
+  satisfied by a code the serving side chose.
+- Tests: `TestCheckTrust`, `TestTrustVector`, `TestSwiftTrustVector` (reads the iPhone app's
+  `swift_trust_vector.json` once it exists), the scan and pins validation and conformance rows, delivery with and
+  without the feature (`internal/notify`, `TestEndToEndConfirm`), the form route's `scan` and `pins`
+  (`TestEndToEndForms`), the pins prefill rule (`TestGetFormDropsPinsPrefill`, `TestEndToEndPinsPrefill`, the
+  conformance row), and the web's plain input and pairing row ([docs/TESTING.md](docs/TESTING.md)).
+
+### Changed
+
+- Docs: pairing is described as it now works. The phone approves a trust confirmation only on a machine match with a
+  code the person entered on it: one kept from this phone's form, or scanned or typed on the confirmation sheet itself
+  when nothing is kept. The by-eye comparison is gone from CONTRACT.md ("Pairing a receiver") and SECURITY.md, which
+  now say what a hostile hub can no longer do (make the phone pin a receiver key the person did not scan) and what it
+  still can (hand the receiver its own device key, which the receiver pins). Needs the iPhone app of the same change.
 
 ## [1.11.0] - 2026-12-12
 
@@ -474,7 +825,11 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
+[1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
+[1.12.0]: https://github.com/devXpro/family-hub/compare/v1.11.0...v1.12.0
+[1.11.0]: https://github.com/devXpro/family-hub/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/devXpro/family-hub/compare/v1.9.1...v1.10.0
 [1.8.0]: https://github.com/devXpro/family-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/devXpro/family-hub/compare/v1.6.0...v1.7.0

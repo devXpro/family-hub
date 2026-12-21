@@ -1,5 +1,5 @@
 {
-  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws. A test of pkg/contract checks this file against the Go map.",
+  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab, actions and leads may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws; status: true marks a status symbol, drawn bare as a lead. A test of pkg/contract checks this file against the Go map.",
   "icons": {
     "airplane": {
       "sf_symbol": "airplane",
@@ -8,6 +8,11 @@
     "alarm": {
       "sf_symbol": "alarm",
       "lucide": "AlarmClock"
+    },
+    "attention": {
+      "sf_symbol": "exclamationmark.triangle.fill",
+      "lucide": "TriangleAlert",
+      "status": true
     },
     "banknote": {
       "sf_symbol": "banknote",
@@ -45,6 +50,10 @@
       "sf_symbol": "checklist",
       "lucide": "ListChecks"
     },
+    "checkmark": {
+      "sf_symbol": "checkmark",
+      "lucide": "Check"
+    },
     "clock": {
       "sf_symbol": "clock",
       "lucide": "Clock"
@@ -53,13 +62,35 @@
       "sf_symbol": "creditcard",
       "lucide": "CreditCard"
     },
+    "disconnect": {
+      "sf_symbol": "xmark.circle",
+      "lucide": "CircleX"
+    },
     "doc": {
       "sf_symbol": "doc.text",
       "lucide": "FileText"
     },
+    "done": {
+      "sf_symbol": "checkmark.circle.fill",
+      "lucide": "CircleCheck",
+      "status": true
+    },
     "dumbbell": {
       "sf_symbol": "dumbbell",
       "lucide": "Dumbbell"
+    },
+    "eye": {
+      "sf_symbol": "eye",
+      "lucide": "Eye"
+    },
+    "faceid": {
+      "sf_symbol": "faceid",
+      "lucide": "ScanFace"
+    },
+    "failed": {
+      "sf_symbol": "xmark.circle.fill",
+      "lucide": "CircleX",
+      "status": true
     },
     "folder": {
       "sf_symbol": "folder",
@@ -81,9 +112,21 @@
       "sf_symbol": "house",
       "lucide": "House"
     },
+    "key": {
+      "sf_symbol": "key",
+      "lucide": "KeyRound"
+    },
+    "laptop": {
+      "sf_symbol": "laptopcomputer",
+      "lucide": "Laptop"
+    },
     "leaf": {
       "sf_symbol": "leaf",
       "lucide": "Leaf"
+    },
+    "link": {
+      "sf_symbol": "link",
+      "lucide": "Link"
     },
     "list": {
       "sf_symbol": "list.bullet",
@@ -101,9 +144,17 @@
       "sf_symbol": "message",
       "lucide": "MessageSquare"
     },
+    "pause": {
+      "sf_symbol": "pause",
+      "lucide": "Pause"
+    },
     "pawprint": {
       "sf_symbol": "pawprint",
       "lucide": "PawPrint"
+    },
+    "pencil": {
+      "sf_symbol": "pencil",
+      "lucide": "Pencil"
     },
     "people": {
       "sf_symbol": "person.2",
@@ -125,13 +176,51 @@
       "sf_symbol": "pills",
       "lucide": "Pill"
     },
+    "pin": {
+      "sf_symbol": "pin",
+      "lucide": "Pin"
+    },
+    "play": {
+      "sf_symbol": "play",
+      "lucide": "Play"
+    },
+    "plus": {
+      "sf_symbol": "plus",
+      "lucide": "Plus"
+    },
+    "qrcode": {
+      "sf_symbol": "qrcode.viewfinder",
+      "lucide": "ScanQrCode"
+    },
+    "reset": {
+      "sf_symbol": "arrow.counterclockwise",
+      "lucide": "RotateCcw"
+    },
     "school": {
       "sf_symbol": "graduationcap",
       "lucide": "GraduationCap"
     },
+    "server": {
+      "sf_symbol": "server.rack",
+      "lucide": "Server"
+    },
+    "skipped": {
+      "sf_symbol": "minus.circle.fill",
+      "lucide": "CircleMinus",
+      "status": true
+    },
     "star": {
       "sf_symbol": "star",
       "lucide": "Star"
+    },
+    "trash": {
+      "sf_symbol": "trash",
+      "lucide": "Trash2"
+    },
+    "waiting": {
+      "sf_symbol": "hourglass.circle.fill",
+      "lucide": "Hourglass",
+      "status": true
     },
     "wallet": {
       "sf_symbol": "wallet.bifold",

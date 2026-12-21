@@ -403,7 +403,7 @@ func TestNotifyDeviceLimitHoldsInParallel(t *testing.T) {
 	require.NoError(t, n.AddDevice(ctx, testDevice("dBella-device-000001", "acc_a", "per_bella", "bb04", now), 8))
 }
 
-// TestNotifyConfirm: a device's keys, and a confirmation's item, state and decision, come back exactly as written; the
+// TestNotifyConfirm: a device's keys and confirmation features, and a confirmation's item, state and decision, come back exactly as written; the
 // item every string of which the phone hashes is kept as JSON, and forgotten with the rest once it is cleared.
 func TestNotifyConfirm(t *testing.T) {
 	s, db := newStoreDB(t)
@@ -411,15 +411,18 @@ func TestNotifyConfirm(t *testing.T) {
 	now := ms()
 	d := testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)
 	d.Keys = &notify.DeviceKeys{Sign: bytes.Repeat([]byte{4}, 65), Agree: bytes.Repeat([]byte{5}, 65), SetAt: now}
+	d.ConfirmFeatures = []string{contract.ConfirmFeatureTrust}
 	require.NoError(t, n.PutDevice(ctx, d))
 	got, err := n.GetDevice(ctx, d.ID)
 	require.NoError(t, err)
 	assert.Equal(t, d, got)
-	d.Keys = nil
-	require.NoError(t, n.PutDevice(ctx, d), "a replace without keys")
+	d.Keys, d.ConfirmFeatures = nil, nil
+	require.NoError(t, n.PutDevice(ctx, d), "a replace without keys and features")
 	got, err = n.GetDevice(ctx, d.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.Keys)
+	assert.Nil(t, got.ConfirmFeatures)
+	assert.NotContains(t, rawDoc(t, db, "notify_devices", d.ID), "confirm_features")
 
 	oi := contract.OutboxItem{ID: "vault:lr_7", Account: "acc_a", Person: "per_alice", Kind: contract.NotifyConfirm,
 		Title: "Log in to <example.com> & more? 👩‍👩‍👧", Lines: []string{"Site: https://login.example.com", "Zoë"},

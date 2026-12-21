@@ -23,6 +23,9 @@ const FirewallCommand = "/usr/local/bin/fh-firewall"
 const (
 	StopGrace     = 30 * time.Second // a container's SIGTERM grace
 	HealthTimeout = 60 * time.Second // a started module must answer its health check within it
+	// DBReadyTimeout bounds the wait for a started database to accept connections, before its module starts: a first
+	// start initializes it first, a minute or more on a slow CPU.
+	DBReadyTimeout = 3 * time.Minute
 )
 
 // Config of the runtime.
@@ -58,6 +61,9 @@ type Config struct {
 	BuildNetwork string
 	// HealthTimeout bounds the wait for a started module's health check; HealthTimeout when zero. Tests shorten it.
 	HealthTimeout time.Duration
+	// DBReadyTimeout bounds the wait for a started database to accept connections; DBReadyTimeout when zero. Tests
+	// shorten it.
+	DBReadyTimeout time.Duration
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -89,6 +95,9 @@ func (c Config) withDefaults() (Config, error) {
 	}
 	if c.HealthTimeout <= 0 {
 		c.HealthTimeout = HealthTimeout
+	}
+	if c.DBReadyTimeout <= 0 {
+		c.DBReadyTimeout = DBReadyTimeout
 	}
 	if c.BuildNetwork == "" {
 		c.BuildNetwork = BuildNetwork

@@ -54,6 +54,10 @@ struct PushParts {
     var pins: any ReceiverPinStore = InMemoryReceiverPinStore()
     /// The form fields seen sealed to the device, per hub, module and form (a weakened form is refused).
     var formSeals: any FormSealPinStore = InMemoryFormSealPinStore()
+    /// The forms seen with a `pins: receiver` field, per hub, module and form (a form that drops it is refused).
+    var formPins: any FormSealPinStore = InMemoryFormSealPinStore()
+    /// The fields sealed to the device ever drawn masked or seen, per hub and module (the sealed prefill's masking).
+    var formMasks: any FormSealPinStore = InMemoryFormSealPinStore()
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
@@ -239,6 +243,9 @@ final class PushCenter {
         }
         parts.pins.deleteAll(origin: origin)
         parts.formSeals.deleteAll(origin: origin)
+        parts.formPins.deleteAll(origin: origin)
+        parts.formMasks.deleteAll(origin: origin)
+        confirms.kept.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()
     }
@@ -298,6 +305,16 @@ final class PushCenter {
         else { return }
         if model.active?.origin != opened.origin { await model.activate(saved) }
         model.openModule(module)
+    }
+
+    /// A notification arrived while the app is in front: true when it shows no banner, because it is a confirmation
+    /// already on screen (a form's sheet or the confirmation sheet), or one a form's sheet waits for and opens itself
+    /// (`ConfirmCenter.arrivedInFront`). Only its sealed payload is trusted, as for a tap.
+    func hidesBanner(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
+              let ref = opened.confirm
+        else { return false }
+        return confirms.arrivedInFront(ref)
     }
 
     /// «Открыть» of the question: the link opens.

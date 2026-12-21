@@ -156,7 +156,8 @@ struct DeleteView: View {
     }
 }
 
-/// F13: the family is gone. Full screen, outside the tabs; «Закрыть» goes to the next saved hub, else to the welcome.
+/// F13: the family is gone (or, after «Delete my account», the person's account). Full screen, outside the tabs;
+/// Close goes to the next saved hub, else to the welcome.
 struct FarewellView: View {
     @Environment(AppModel.self) private var appModel
 
@@ -168,8 +169,10 @@ struct FarewellView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(spacing: 8) {
-                Text(L.Family.farewellTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(L.Family.farewellText).font(.callout).foregroundStyle(.secondary)
+                Text(appModel.farewellIsPerson ? L.Family.leaveDoneTitle : L.Family.farewellTitle)
+                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(appModel.farewellIsPerson ? L.Family.leaveDoneText : L.Family.farewellText)
+                    .font(.callout).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
             Spacer()

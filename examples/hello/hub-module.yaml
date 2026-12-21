@@ -41,6 +41,7 @@ forms:
         label: {en: Text}
         type: text
         required: true
+        scan: qr          # the iPhone app offers its camera: a scanned QR code's text becomes the note
       - key: when
         label: {en: When}
         type: datetime

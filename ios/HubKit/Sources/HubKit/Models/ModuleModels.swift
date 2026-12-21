@@ -187,8 +187,24 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
     case sealed
     /// A date and time, sent as RFC 3339 with the UTC offset (`FormDatetime`); form fields only.
     case datetime
+    /// Multi-line text (≤ 4000 characters, line breaks kept); form fields only.
+    case textarea
+    /// One emoji; form fields only.
+    case emoji
+    /// One option id (`FormField.options`); form fields only.
+    case choice
+    /// Option ids joined by ",", in the options' order; form fields only.
+    case people
     /// A type this app does not know, as the hub wrote it.
     case other(String)
+
+    /// A type only a module's form takes (never a setup step), as `datetime` is.
+    public var isFormOnly: Bool {
+        switch self {
+        case .datetime, .textarea, .emoji, .choice, .people: true
+        default: false
+        }
+    }
 
     public init(wire: String) {
         switch wire {
@@ -196,6 +212,10 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case "secret": self = .secret
         case "sealed": self = .sealed
         case "datetime": self = .datetime
+        case "textarea": self = .textarea
+        case "emoji": self = .emoji
+        case "choice": self = .choice
+        case "people": self = .people
         default: self = .other(wire)
         }
     }
@@ -207,6 +227,10 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case .secret: "secret"
         case .sealed: "sealed"
         case .datetime: "datetime"
+        case .textarea: "textarea"
+        case .emoji: "emoji"
+        case .choice: "choice"
+        case .people: "people"
         case .other(let s): s
         }
     }
@@ -235,11 +259,15 @@ public struct SetupField: Sendable, Hashable, Codable, Identifiable {
     /// Where a sealed value is sealed to: nil or "module" (the module's key); any other value is a newer contract's,
     /// and the step is not drawn (`FieldRule`).
     public var seal: String?
+    /// One line of plain text under the input, per language (`help`); nil: none.
+    public var help: LocalizedText?
 
     public var id: String { key }
 
+    enum CodingKeys: String, CodingKey { case key, label, type, required, set, step, autocomplete, seal, help }
+
     public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool, set: Bool,
-                step: String? = nil, autocomplete: String? = nil, seal: String? = nil) {
+                step: String? = nil, autocomplete: String? = nil, seal: String? = nil, help: LocalizedText? = nil) {
         self.key = key
         self.label = label
         self.type = type
@@ -248,6 +276,21 @@ public struct SetupField: Sendable, Hashable, Codable, Identifiable {
         self.step = step
         self.autocomplete = autocomplete
         self.seal = seal
+        self.help = help
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        label = try c.decode(LocalizedText.self, forKey: .label)
+        type = try c.decode(SetupFieldType.self, forKey: .type)
+        required = try c.decode(Bool.self, forKey: .required)
+        set = try c.decode(Bool.self, forKey: .set)
+        step = try c.decodeIfPresent(String.self, forKey: .step)
+        autocomplete = try c.decodeIfPresent(String.self, forKey: .autocomplete)
+        seal = try c.decodeIfPresent(String.self, forKey: .seal)
+        // A help line that does not decode is no help line: the field is drawn without it.
+        help = try? c.decodeIfPresent(LocalizedText.self, forKey: .help)
     }
 }
 

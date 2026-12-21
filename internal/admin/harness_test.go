@@ -88,7 +88,7 @@ func newEnvWith(t *testing.T, o modules.Options) *env {
 		Log: log})
 	ppl, err := gkpeople.New(gkpeople.Options{Site: site, Brand: gatekeeper.Brand, Sessions: a, Store: st,
 		Inviter: gatekeeper.Inviter(a), Recovery: gatekeeper.Recovery(a), Revoker: rev, NormalizeName: auth.NormalizeName,
-		Eraser: people.New(st, caller, mods, log, nil), Fields: h, Summaries: h,
+		Eraser: people.New(st, caller, mods, log, nil), Fields: h, Summaries: h, SelfDelete: true,
 		Log: slogzap.New(log)})
 	require.NoError(t, err)
 	routes, err := httpx.Mount(ppl, gatekeeper.PeopleRoutes...)

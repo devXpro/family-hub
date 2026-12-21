@@ -11,27 +11,47 @@ import {
   Calendar,
   Car,
   ChartColumn,
+  Check,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
   Clock,
   CreditCard,
   Dumbbell,
+  Eye,
   FileText,
   Folder,
   Heart,
+  Hourglass,
   House,
   Image as ImageIcon,
+  KeyRound,
+  Laptop,
   Leaf,
+  Link as LinkIcon,
   List,
   ListChecks,
   Mail,
   Map as MapIcon,
   MessageSquare,
   PawPrint,
+  Pause,
+  Pencil,
   Phone,
+  Pin,
+  Plus,
   Pill,
   Plane,
+  Play,
+  RotateCcw,
+  ScanFace,
+  ScanQrCode,
+  Server,
   Settings,
   Star,
   ShoppingCart,
+  Trash2,
+  TriangleAlert,
   User,
   Users,
   Utensils,
@@ -60,6 +80,35 @@ export interface TabAction {
   confirm?: string
   /** the id of a form of the module's manifest: the action opens it in a sheet instead of being posted (lib/forms.ts) */
   form?: string
+  /** a name of docs/snippets/tab-icons.json: a document action with one is a round icon button in the header; every action shows it in menus and on pages */
+  icon?: string
+}
+
+/**
+ * The leading symbol or monogram of a row or a page (CONTRACT.md "Tabs", `lead`): a TabIcons symbol in a tone, or a
+ * monogram. Exactly one of `symbol` and `monogram`.
+ */
+export interface TabLead {
+  /** a name of docs/snippets/tab-icons.json */
+  symbol?: string
+  /** a TabTone; empty: neutral */
+  tone?: string
+  /** 1 or 2 graphemes; drawn upper-cased */
+  monogram?: string
+  /** the monogram's colour key: palette[personColorIndex(key)]; empty: the row id */
+  key?: string
+}
+
+/** A person a row (or a page) is about; the colour comes from the id (lib/people.ts). */
+export interface TabPerson {
+  id: string
+  name: string
+  /** one grapheme; empty: the first grapheme of the name */
+  initial?: string
+  /** the viewer */
+  me?: boolean
+  /** the palette index (0-7) the hub gave this person, the same on every screen; absent: the colour comes from the id */
+  color?: number
 }
 
 export interface TabRow {
@@ -68,16 +117,26 @@ export interface TabRow {
   subtitle?: string
   detail?: string
   emoji?: string
+  /** drawn in place of the emoji by an app that knows it */
+  lead?: TabLead
   badge?: TabBadge
   /** https only: a tap shows the host and opens it once the person confirms */
   url?: string
   actions?: TabAction[] | null
+  /** at most 8 */
+  people?: TabPerson[] | null
+  /** the row has its own page (a tap opens it instead of the actions) */
+  page?: boolean
+  /** the id of one of the row's actions: a tap on the row runs it (never together with `page` or `url`) */
+  tap?: string
 }
 
 export interface TabSection {
   id: string
   title?: string
   footer?: string
+  /** 0 or absent: every row is drawn; else the first `preview` rows, then "Show all (N)" opens the section's page */
+  preview?: number
   rows: TabRow[] | null
 }
 
@@ -97,10 +156,49 @@ export interface TabDocument {
   actions?: TabAction[] | null
 }
 
+export type TabBlockType = 'text' | 'facts' | 'people'
+
+export interface TabFact {
+  label: string
+  value: string
+}
+
+/** One card of a page; a block of a type this app does not know is skipped. */
+export interface TabBlock {
+  type: TabBlockType | string
+  title?: string
+  text?: string
+  facts?: TabFact[] | null
+  people?: TabPerson[] | null
+}
+
+/** GET /api/account/modules/{id}/tab/page?section=&row=: one row's own screen. 404 `gone` when the row is gone. */
+export interface TabPage {
+  version: number
+  emoji?: string
+  lead?: TabLead
+  title: string
+  subtitle?: string
+  badge?: TabBadge
+  blocks?: TabBlock[] | null
+  actions?: TabAction[] | null
+  /** shown as "Edit" (or its title) at the top right; has a form */
+  edit?: TabAction
+}
+
+/** The part of GET /.well-known/family-hub the module tabs read. A hub that predates a key sends none of it. */
+export interface TabDiscovery {
+  tab_pages?: boolean
+  /** the field types the hub validates beyond the first ones */
+  form_fields?: string[]
+}
+
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */
 export interface TabActionResult {
   document?: TabDocument
   toast?: string
+  /** the id of a confirmation the action just opened: the iPhone app opens it in place, the web has its own list and ignores it */
+  confirm?: string
 }
 
 /** The manifest's tab, as GET /api/account sends it for a module that declares one. */
@@ -156,14 +254,46 @@ export const TAB_ICONS: Record<string, LucideIcon> = {
   phone: Phone,
   photo: ImageIcon,
   pill: Pill,
+  plus: Plus,
   school: GraduationCap,
   star: Star,
   wallet: Wallet,
+  // Statuses: drawn bare and filled in a row's lead slot (STATUS_ICONS), outline elsewhere.
+  done: CircleCheck,
+  failed: CircleX,
+  skipped: CircleMinus,
+  attention: TriangleAlert,
+  waiting: Hourglass,
+  // Objects and verbs, for leads and for action icons in menus, swipes and page buttons.
+  laptop: Laptop,
+  server: Server,
+  link: LinkIcon,
+  key: KeyRound,
+  faceid: ScanFace,
+  pencil: Pencil,
+  trash: Trash2,
+  eye: Eye,
+  checkmark: Check,
+  pause: Pause,
+  play: Play,
+  pin: Pin,
+  qrcode: ScanQrCode,
+  reset: RotateCcw,
+  disconnect: CircleX,
 }
+
+/** STATUS_ICONS are the TabIcons entries marked `status: true`: a lead of one is drawn bare (no tile), filled, in its tone. */
+export const STATUS_ICONS: readonly string[] = ['done', 'failed', 'skipped', 'attention', 'waiting']
+
+/** isStatusIcon: the icon name is a status. */
+export const isStatusIcon = (name: string | undefined): boolean => !!name && STATUS_ICONS.includes(name)
+
+/** The icon of a name this hub does not know (a newer contract): a plain list. */
+export const DEFAULT_TAB_ICON: LucideIcon = LayoutList
 
 /** tabIcon is the icon of a manifest's icon name; a name this hub does not know (a newer contract) gets a plain list. */
 export function tabIcon(name: string | undefined): LucideIcon {
-  return (name && TAB_ICONS[name]) || LayoutList
+  return (name && TAB_ICONS[name]) || DEFAULT_TAB_ICON
 }
 
 // ---------------------------------------------------------------- the shell's tabs
@@ -258,3 +388,107 @@ export const BADGE_TONE: Record<TabTone, string> = {
 
 /** badgeClass is the tone's classes; an unknown tone reads as neutral, as the contract says of an empty one. */
 export const badgeClass = (tone: string | undefined): string => BADGE_TONE[(tone as TabTone) ?? 'neutral'] ?? BADGE_TONE.neutral
+
+/** rowPagePath is the route of a row's page, under the module's own screen (its tab, or "/module" when unpinned). */
+export function rowPagePath(m: Pick<AccountModule, 'id' | 'tab'>, section: string, row: string): string {
+  return `${moduleScreenPath(m)}/${encodeURIComponent(section)}/${encodeURIComponent(row)}`
+}
+
+/** sectionPagePath is the route of a section's own page ("Show all"), under the module's own screen. */
+export function sectionPagePath(m: Pick<AccountModule, 'id' | 'tab'>, section: string): string {
+  return `${moduleScreenPath(m)}/section/${encodeURIComponent(section)}`
+}
+
+/**
+ * previewOf splits a section's rows for the list: with `preview` > 0 and more than preview + 1 rows, the first
+ * `preview` rows and the count for "Show all (N)"; else every row and no count (one hidden row would be a worse
+ * row than the row itself).
+ */
+export function previewOf(s: TabSection): { rows: TabRow[]; total?: number } {
+  const all = rowsOf(s)
+  const n = s.preview ?? 0
+  if (n > 0 && all.length > n + 1) return { rows: all.slice(0, n), total: all.length }
+  return { rows: all }
+}
+
+/** tapActionOf is the action a tap on the row runs (`tap`), when the row has no page or URL that wins and the action exists. */
+export function tapActionOf(row: TabRow, to: string | undefined): TabAction | undefined {
+  if (!row.tap || to || hostOf(row.url)) return undefined
+  return (row.actions ?? []).find((a) => a.id === row.tap)
+}
+
+/** filterRows keeps the rows whose title, subtitle or detail holds the query (case-insensitive); an empty query keeps all. */
+export function filterRows(rows: readonly TabRow[], query: string): TabRow[] {
+  const q = query.trim().toLocaleLowerCase()
+  if (!q) return [...rows]
+  return rows.filter((r) => [r.title, r.subtitle, r.detail].some((x) => x?.toLocaleLowerCase().includes(q)))
+}
+
+/** menuActions are a row's actions in the order of its menu: the others first, the destructive ones last. */
+export function menuActions(actions: readonly TabAction[] | null | undefined): { normal: TabAction[]; destructive: TabAction[] } {
+  const all = actions ?? []
+  return { normal: all.filter((a) => a.style !== 'destructive'), destructive: all.filter((a) => a.style === 'destructive') }
+}
+
+/**
+ * tintsFirstAction: a page's first button is tinted only when the page's first action is a plain one, not destructive
+ * and with no `confirm` question; when it is a careful one, every button is neutral (SPEC §2.2: a reset never looks
+ * primary).
+ */
+export function tintsFirstAction(actions: readonly TabAction[] | null | undefined): boolean {
+  const first = actions?.[0]
+  return !!first && first.style !== 'destructive' && !first.confirm
+}
+
+/** hasPage: the row opens its own page, and this hub serves pages (discovery says `tab_pages`). */
+export const hasPage = (row: Pick<TabRow, 'page'>, discovery: TabDiscovery | undefined): boolean => !!row.page && discovery?.tab_pages === true
+
+/** hasAnyPage: some row of the document has a page. */
+export const hasAnyPage = (d: TabDocument | undefined): boolean => !!d && sectionsOf(d).some((s) => rowsOf(s).some((r) => r.page))
+
+/** The document actions drawn as round icon buttons in the header (an action with an `icon`), and the others as before. */
+export function splitHeaderActions(actions: readonly TabAction[] | null | undefined): { icons: TabAction[]; buttons: TabAction[] } {
+  const all = actions ?? []
+  return { icons: all.filter((a) => !!a.icon), buttons: all.filter((a) => !a.icon) }
+}
+
+/** The blocks of a page this app draws, in order; one of an unknown type, or without its content, is skipped. */
+export function knownBlocks(blocks: readonly TabBlock[] | null | undefined): TabBlock[] {
+  return (blocks ?? []).filter(
+    (b) => (b.type === 'text' && !!b.text) || (b.type === 'facts' && (b.facts ?? []).length > 0) || (b.type === 'people' && (b.people ?? []).length > 0),
+  )
+}
+
+// ---------------------------------------------------------------- leads
+
+/** leadOf is the row's (or the page's) lead when this app can draw it: a monogram, or a symbol of the icon map; else none (the emoji shows). */
+export function leadOf(x: { lead?: TabLead }): TabLead | undefined {
+  const l = x.lead
+  if (!l) return undefined
+  if (l.monogram?.trim()) return l
+  if (l.symbol && l.symbol in TAB_ICONS) return l
+  return undefined
+}
+
+const graphemes = (s: string): string[] => Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s), (x) => x.segment)
+
+/** monogramOf is a monogram as drawn: at most 2 graphemes, upper-cased. */
+export const monogramOf = (m: string): string => graphemes(m.trim()).slice(0, 2).join('').toLocaleUpperCase()
+
+/** The width of a section's leading column: 42 px for an emoji tile, 30 px for a lead, none when no row has either (every row then lines up). */
+export function leadColumn(rows: readonly TabRow[]): 0 | 30 | 42 {
+  if (rows.some((r) => !leadOf(r) && r.emoji)) return 42
+  return rows.some((r) => leadOf(r)) ? 30 : 0
+}
+
+/** The text colour of a tone, for a symbol: neutral is the secondary label, accent the accent colour. */
+export const TONE_TEXT: Record<TabTone, string> = {
+  neutral: 'text-label-2',
+  accent: 'text-accent-text',
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+}
+
+/** toneText is the tone's text colour; an unknown tone reads as neutral. */
+export const toneText = (tone: string | undefined): string => TONE_TEXT[(tone || 'neutral') as TabTone] ?? TONE_TEXT.neutral

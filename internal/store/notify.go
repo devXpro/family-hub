@@ -58,6 +58,9 @@ type notifyDeviceDoc struct {
 	Slot int `bson:"slot,omitempty"`
 	// Keys are an iPhone's public device keys (docs/PUSH.md, "Device keys"); left out when it has none.
 	Keys *notifyDeviceKeys `bson:"keys,omitempty"`
+	// ConfirmFeatures are the confirmation features the device's app listed (docs/PUSH.md, "confirm_features"); left
+	// out when there are none.
+	ConfirmFeatures []string `bson:"confirm_features,omitempty"`
 }
 
 // notifyDeviceKeys are a device's public keys, each the 65-byte P-256 point.
@@ -79,7 +82,7 @@ func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 	doc := notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
 		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
 		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
-		LastUsedAt: d.LastUsedAt}
+		LastUsedAt: d.LastUsedAt, ConfirmFeatures: d.ConfirmFeatures}
 	if k := d.Keys; k != nil {
 		doc.Keys = &notifyDeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: k.SetAt}
 	}
@@ -105,7 +108,7 @@ func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
 	set = slices.DeleteFunc(set, func(e bson.E) bool { return e.Key == "_id" })
 	// Fields that are empty are left out of the document; unset them so that a replace is a replace.
 	var unset bson.D
-	for _, f := range []string{"credential_id", "keys"} {
+	for _, f := range []string{"credential_id", "keys", "confirm_features"} {
 		if !slices.ContainsFunc(set, func(e bson.E) bool { return e.Key == f }) {
 			unset = append(unset, bson.E{Key: f, Value: ""})
 		}
@@ -173,7 +176,7 @@ func (n notifyStore) device(d notifyDeviceDoc) notify.Device {
 	out := notify.Device{ID: d.ID, Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
 		Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken,
 		SealKey: key, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID,
-		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt)}
+		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures}
 	if k := d.Keys; k != nil {
 		out.Keys = &notify.DeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: utc(k.SetAt)}
 	}

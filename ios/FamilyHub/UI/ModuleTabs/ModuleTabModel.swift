@@ -33,8 +33,19 @@ final class ModuleTabModel {
     /// The form an action opened, shown in a sheet.
     var openForm: ModuleFormModel?
 
+    /// The reads that follow an event (a confirmation or a form closed), at these times after it: at once, then twice
+    /// more, as the module may learn the decision a moment later (the hub posts the result to it).
+    @ObservationIgnored var followUpOffsets: [Duration] = [.zero, .milliseconds(1500), .seconds(4)]
+    /// How the follow-ups wait (tests make it instant or hold it).
+    @ObservationIgnored var followUpSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// The follow-up reads still to come; nil when there are none.
+    @ObservationIgnored private(set) var followUp: Task<Void, Never>?
+
     private var loadedAt: Date?
     private var isLoading = false
+    /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
+    /// before a confirmation or a form closed never leaves its older answer as the last word.
+    private var rereadRequested = false
     private var isActing = false
 
     /// An action that has a `confirm` question.
@@ -62,7 +73,9 @@ final class ModuleTabModel {
     }
 
     /// What the screen draws; nil while there is no document.
-    var screen: TabScreen? { document.map { TabScreen($0, label: label) } }
+    var screen: TabScreen? {
+        document.map { TabScreen($0, label: label, pages: hub.document?.tabPages == true) }
+    }
 
     /// Seconds until the next read while the tab is on screen; 0: none.
     var refreshAfter: Int { document?.refreshAfter ?? 0 }
@@ -71,10 +84,54 @@ final class ModuleTabModel {
 
     /// Reads the document, unless the last read is under 10 s old (the app's rule, IA §1.3) and `force` is off.
     func load(force: Bool = false) async {
+        // A newer read (a pull, a tick, an action's answer) supersedes the follow-ups still to come.
+        if force { cancelFollowUps() }
+        await read(force: force)
+    }
+
+    /// An event that may have changed the document happened (a confirmation or a form closed): reads now, again
+    /// about 1.5 s later and again about 4 s later. Only for a screen that is shown: `cancelFollowUps` when it is not,
+    /// and any newer forced read (a pull, a tick) cancels what is left.
+    func readAfterEvent() {
+        followUp?.cancel()
+        followUp = Task { [weak self] in
+            var waited = Duration.zero
+            for offset in self?.followUpOffsets ?? [] {
+                guard let self, !Task.isCancelled else { return }
+                if offset > waited {
+                    await followUpSleep(offset - waited)
+                    waited = offset
+                }
+                guard !Task.isCancelled else { return }
+                await read(force: true)
+            }
+        }
+    }
+
+    /// The screen went away: no read is left to come.
+    func cancelFollowUps() {
+        followUp?.cancel()
+        followUp = nil
+    }
+
+    private func read(force: Bool) async {
         if !force, document != nil, let loadedAt, Date().timeIntervalSince(loadedAt) < 10 { return }
-        guard !isLoading else { return }
+        guard !isLoading else {
+            if force { rereadRequested = true }
+            return
+        }
         isLoading = true
         defer { isLoading = false }
+        repeat {
+            rereadRequested = false
+            await fetch()
+        } while rereadRequested && !Task.isCancelled
+    }
+
+    /// The next `load` reads again whatever the age of the last read (a confirmation closed meanwhile).
+    func invalidate() { loadedAt = nil }
+
+    private func fetch() async {
         do {
             let fresh = try await hub.call { [moduleID, language] in
                 try await $0.tab(moduleID: moduleID, language: language)
@@ -158,11 +215,13 @@ final class ModuleTabModel {
         guard !isActing else { return }
         isActing = true
         defer { isActing = false }
+        // What waited before the tap: a confirmation the answer names must be newer (R4).
+        let context = confirmContext()
         do {
             let result = try await hub.call { [moduleID, language] in
                 try await $0.tabAction(moduleID: moduleID, language: language, request)
             }
-            await apply(result)
+            await apply(result, context: context)
         } catch is CancellationError {
         } catch let error as HubError where error.code == .actionRefused {
             self.error = error
@@ -173,8 +232,11 @@ final class ModuleTabModel {
     }
 
     /// The module's answer to an action or a form: its document replaces the old one (without one, the tab is read
-    /// again), and its toast is shown in the app's capsule.
-    private func apply(_ result: TabActionResult) async {
+    /// again), and its toast is shown in the app's capsule. An answer that names a confirmation the action just asked
+    /// for (`confirm`) opens its sheet over the tab instead of the toast, when it passes the phone's rules (R1–R4,
+    /// `ConfirmCenter.openAnswered`) against `context`, what waited before the tap; without a context, or for one
+    /// that does not pass, the toast shows and the banner offers it.
+    func apply(_ result: TabActionResult, context: ConfirmCenter.AnswerContext? = nil) async {
         if let fresh = result.document {
             keep(fresh)
             loadError = nil
@@ -182,15 +244,27 @@ final class ModuleTabModel {
         } else {
             await load(force: true)
         }
+        if let id = result.confirm, let context, hub.document?.confirm == true, let confirms = app?.push.confirms,
+           await confirms.openAnswered(id, context: context, on: hub) {
+            return
+        }
         if let toast = result.toast { app?.showToast(verbatim: toast) }
     }
+
+    /// What waits for this module before a tap (a row's page's action uses it too).
+    func confirmContext() -> ConfirmCenter.AnswerContext? { app?.push.confirms.answerContext(module: moduleID) }
 
     // MARK: Forms
 
     /// Opens a form of the module in a sheet, for the action that names it.
     func open(_ form: String, title: String, opener: TabActionRequest) {
-        openForm = ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
-                                   confirms: app?.push.confirms, language: language)
+        openForm = makeForm(form, title: title, opener: opener)
+    }
+
+    /// A form of the module for the action that names it, not shown yet (a row's page shows its own).
+    func makeForm(_ form: String, title: String, opener: TabActionRequest) -> ModuleFormModel {
+        ModuleFormModel(moduleID: moduleID, formID: form, opener: opener, actionTitle: title, hub: hub,
+                        confirms: app?.push.confirms, language: language)
     }
 
     /// A form's sheet ended with `outcome`: the module's answer is shown as an action's; a module, tab or form gone
@@ -198,8 +272,9 @@ final class ModuleTabModel {
     func finish(_ outcome: ModuleFormModel.Outcome) async {
         switch outcome {
         case .done(let result):
+            let context = openForm?.answerContext
             openForm = nil
-            await apply(result)
+            await apply(result, context: context)
         case .gone(let error):
             openForm = nil
             self.error = error

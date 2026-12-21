@@ -10,12 +10,17 @@ import Observation
 final class ConfirmCenter {
     /// The confirmation sheet, when one is open (`RootView` presents it).
     var sheet: ConfirmSheetModel?
+    /// How many sheets have been closed (approved, denied or dismissed): the module screens read their documents
+    /// again when it grows, as the module may have learned the decision by then.
+    private(set) var closedCount = 0
     /// The active hub's open confirmations for this person, newest first (the banner).
     private(set) var pending: [PendingConfirm] = []
     /// The hub `pending` is of.
     private(set) var pendingOrigin: HubOrigin?
 
     @ObservationIgnored let parts: PushParts
+    /// The receiver codes this iPhone sent with a form (`pins: receiver`), which a pairing's key is checked against.
+    @ObservationIgnored let kept: KeptReceiverCodes
     /// The clock of the sheets and the answers.
     @ObservationIgnored var now: @Sendable () -> Date
     /// The retry of answers (tests make it instant).
@@ -26,6 +31,7 @@ final class ConfirmCenter {
     init(parts: PushParts) {
         self.parts = parts
         self.now = parts.now
+        kept = KeptReceiverCodes(defaults: parts.defaults)
     }
 
     // MARK: Opening
@@ -42,7 +48,15 @@ final class ConfirmCenter {
     /// The banner's request: its document through the session, with this iPhone's capability when the request was
     /// sent to this iPhone; otherwise a sheet that can only deny (through the session).
     func open(_ pending: PendingConfirm, on hub: ActiveHub, device: String?) async {
-        let id = pending.id
+        let (model, document, error) = await fetchSheet(id: pending.id, module: pending.module, on: hub, device: device)
+        sheet = model
+        if let document { model.loaded(document) } else if let error { model.failed(error) }
+    }
+
+    /// A confirmation's sheet through the session: the document with this iPhone's capability when it was sent to
+    /// this iPhone, else a sheet that can only deny (through the session); the document or the error it ended with.
+    private func fetchSheet(id: String, module: String?, on hub: ActiveHub, device: String?) async
+        -> (ConfirmSheetModel, ConfirmDocument?, (any Error)?) {
         let deny: @MainActor () async throws -> Void = { [weak hub] in
             guard let hub else { return }
             try await hub.call { try await $0.denyConfirm(id: id) }
@@ -50,29 +64,131 @@ final class ConfirmCenter {
         do {
             let document = try await hub.call { try await $0.confirmDocument(id: id, device: device) }
             let ref = PushConfirmRef(origin: hub.origin, id: id, device: device ?? "", cap: document.cap ?? "",
-                                     module: pending.module)
-            let model = makeSheet(ref: ref, deny: document.cap == nil || device == nil ? deny : nil)
-            sheet = model
-            model.loaded(document)
+                                     module: module ?? document.module)
+            return (makeSheet(ref: ref, deny: document.cap == nil || device == nil ? deny : nil), document, nil)
         } catch {
             let model = makeSheet(ref: PushConfirmRef(origin: hub.origin, id: id, device: device ?? "", cap: "",
-                                                      module: pending.module), deny: deny)
-            sheet = model
-            model.failed(error)
+                                                      module: module), deny: deny)
+            return (model, nil, error)
         }
+    }
+
+    // MARK: Opened by an answer (`TabActionResult.confirm`)
+
+    /// What the person did before an answer named a confirmation (docs/CONTRACT.md "Confirmations opened by an
+    /// answer", R4): the module that answers, its open confirmations read before the tap or the submit, and when.
+    struct AnswerContext: Equatable {
+        let module: String
+        let prior: Set<String>
+        let at: Date
+    }
+
+    /// How far before the tap a named confirmation may have been written (`contract.ConfirmClockSkew`).
+    static let answerSkew: TimeInterval = 60
+
+    /// The context of a tap or a submit now, from the pending list as last read (`refreshPending` first for a fresh
+    /// one).
+    func answerContext(module: String) -> AnswerContext {
+        AnswerContext(module: module, prior: Set(pending.filter { $0.module == module }.map(\.id)), at: now())
+    }
+
+    /// R1–R4 on a confirmation's document fetched for an answer: the module that answered (R1), this account and person
+    /// (R2), open and holding this device's capability (R3), and fresh: not open before the tap, and written at most
+    /// a minute before it (R4).
+    static func passesAnswerRules(_ document: ConfirmDocument, id: String, context: AnswerContext, account: String,
+                                  person: String) -> Bool {
+        guard document.isOpen, document.cap?.isEmpty == false, document.id == id,
+              document.module == context.module, let item = document.item,
+              item.account == account, item.person == person,
+              !context.prior.contains(id),
+              let created = item.createdDate,
+              created >= context.at.addingTimeInterval(-answerSkew)
+        else { return false }
+        return true
+    }
+
+    /// A named confirmation's sheet model, when it passes R1–R4; nil otherwise (or when it does not load).
+    private func answeredSheet(_ id: String, context: AnswerContext, on hub: ActiveHub) async -> ConfirmSheetModel? {
+        guard let me = hub.me, let device = entry(for: hub)?.deviceID else { return nil }
+        let (model, document, _) = await fetchSheet(id: id, module: context.module, on: hub, device: device)
+        guard let document,
+              Self.passesAnswerRules(document, id: id, context: context, account: me.account.id, person: me.person.id)
+        else { return nil }
+        model.loaded(document)
+        // `ConfirmRequest.make` checked it against the module too: anything it refused is not opened.
+        guard model.request != nil else { return nil }
+        return model
+    }
+
+    /// R7: a row's or the document's action answered with a confirmation it just asked for: the standard sheet opens
+    /// over the tab at once, never while another is being decided. False when it does not pass R1–R4: the toast and
+    /// the banner say it instead.
+    func openAnswered(_ id: String, context: AnswerContext, on hub: ActiveHub) async -> Bool {
+        if let sheet, sheet.isDeciding { return false }
+        guard let model = await answeredSheet(id, context: context, on: hub) else { return false }
+        if let sheet, sheet.isDeciding { return false }
+        sheet = model
+        return true
+    }
+
+    /// Where a confirmation named by a pairing form's answer goes.
+    enum InPlace {
+        /// R5 holds: drawn in the form's sheet.
+        case inPlace(ConfirmSheetModel)
+        /// It passes R1–R4 but is not this sheet's pairing: the sheet closes first, then the standard sheet.
+        case standard
+        /// Not one this iPhone opens (not open yet, another device's, stale, another module's).
+        case none
+    }
+
+    /// R5: what a pairing form's sheet may draw in place: only a `trust` item with no bundle whose key's code is the
+    /// code this sheet sent.
+    static func isThisSheetsPairing(_ request: ConfirmRequest, sentCode: String) -> Bool {
+        guard let trust = request.trust, request.item.bundle == nil, !sentCode.isEmpty,
+              let code = ReceiverCode.of(identity: trust.identity)
+        else { return false }
+        return code == ReceiverCode.normalized(sentCode)
+    }
+
+    /// A confirmation named by a pairing form's answer (or found by its wait): R1–R4, then R5.
+    func inPlace(_ id: String, context: AnswerContext, sentCode: String, on hub: ActiveHub) async -> InPlace {
+        guard let model = await answeredSheet(id, context: context, on: hub), let request = model.request else {
+            return .none
+        }
+        return Self.isThisSheetsPairing(request, sentCode: sentCode) ? .inPlace(model) : .standard
+    }
+
+    /// The one confirmation drawn in a form's sheet now: its push shows no banner (R9).
+    private(set) var shownInPlace: String?
+
+    /// A form's sheet shows this confirmation.
+    func showInPlace(_ id: String) { shownInPlace = id }
+
+    /// A form's sheet closed with its confirmation: its pushes show again, and the screens read again.
+    func endInPlace(_ id: String) {
+        guard shownInPlace == id else { return }
+        shownInPlace = nil
+        closedCount += 1
+    }
+
+    /// A confirmation's push arrived while the app is in front: true when it shows no banner, only because this very
+    /// confirmation is on screen already, in a form's sheet or the confirmation sheet (R9).
+    func arrivedInFront(_ ref: PushConfirmRef) -> Bool {
+        ref.id == shownInPlace || sheet?.ref.id == ref.id
     }
 
     private func makeSheet(ref: PushConfirmRef, deny: (@MainActor () async throws -> Void)?) -> ConfirmSheetModel {
         let entry = (try? parts.store.entry(deviceID: ref.device)) ?? nil
         let record = entry.flatMap { parts.keyring.record(for: $0) }
         return ConfirmSheetModel(ref: ref, api: parts.publicAPI, keyring: parts.keyring, record: record,
-                                 engine: ConfirmEngine(pins: parts.pins, now: now), retry: retry,
+                                 engine: ConfirmEngine(pins: parts.pins, now: now), kept: kept, retry: retry,
                                  showSleep: showSleep, sessionDeny: deny,
                                  onDecided: { [weak self] in self?.decided(ref) })
     }
 
     /// Closes the sheet.
     func close() {
+        if sheet != nil { closedCount += 1 }
         sheet?.dismissed()
         sheet = nil
     }
@@ -124,6 +240,15 @@ final class ConfirmCenter {
             await registrar.idle()
             if let refused = registrar.refusals[entry.deviceID] { throw refused }
         }
+    }
+
+    // MARK: Pairing
+
+    /// A form with a `pins: receiver` field was taken: its value is kept for the module on the hub, for ten minutes,
+    /// and the pending list is read again (the module's pairing confirmation may be there already).
+    func keepReceiverCode(_ value: String, module: String, on hub: ActiveHub) async {
+        kept.keep(value, origin: hub.origin, module: module, now: now())
+        await refreshPending(hub)
     }
 
     // MARK: Trusted receivers

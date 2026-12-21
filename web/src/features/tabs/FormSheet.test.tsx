@@ -174,8 +174,12 @@ describe('the form sheet', () => {
     expect(when).toHaveAttribute('type', 'datetime-local')
     expect(when).toHaveAttribute('autocomplete', 'off')
     expect(when).toHaveValue('2026-12-12T09:00') // the prefill, in the person's own time zone (Warsaw here)
-    // Only the optional ones carry the badge.
-    expect(screen.getAllByText('optional')).toHaveLength(3)
+    // Required and optional are said in the placeholder, with no pill: a url field shows what one looks like.
+    expect(site).toHaveAttribute('placeholder', 'example.com')
+    expect(password).toHaveAttribute('placeholder', 'Required')
+    expect(field('Login')).toHaveAttribute('placeholder', 'Optional')
+    expect(field('PIN')).toHaveAttribute('placeholder', 'Optional')
+    expect(screen.queryByText('optional')).toBeNull()
   })
 
   it('the submit button says what the form says, else "Save"; it waits for the required fields', async () => {
@@ -252,6 +256,22 @@ describe('the form sheet', () => {
     await user.click(send())
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(h.posts[0].values).toEqual({ site: 'https://example.com', login: '' })
+  })
+
+  it('a field to scan that pins a receiver is a plain text input here, sent as typed', async () => {
+    const user = userEvent.setup()
+    const scanned = fields({ login: { scan: 'qr', pins: 'receiver', required: true } }).filter((f) => f.type === 'text')
+    const h = hub({ get: () => json(formDef(null, { fields: scanned })) })
+    const { onDone } = sheet()
+    const code = await screen.findByLabelText('Login')
+    expect(code).toHaveAttribute('type', 'text')
+    expect(code).not.toHaveAttribute('scan')
+    expect(code).not.toHaveAttribute('pins')
+    expect(screen.queryByText('Update needed')).not.toBeInTheDocument()
+    await user.type(code, 'abcd efgh ijkl mnop')
+    await user.click(send())
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(h.posts[0].values).toEqual({ site: 'https://example.com', login: 'abcd efgh ijkl mnop' })
   })
 
   it('a refusal at a field shows the module’s sentence there, keeps the text, empties the sealed field', async () => {
@@ -450,5 +470,230 @@ describe('the client rule: a field this app does not know', () => {
     sheet()
     expect(await screen.findByLabelText('Password')).toHaveAttribute('type', 'password')
     expect(screen.queryByText('Update needed: reload the page')).toBeNull()
+  })
+})
+
+describe('the newer field types', () => {
+  const newFields = (): FormField[] => [
+    { key: 'emoji', label: { en: 'Icon' }, type: 'emoji', required: false, value: '🎢' },
+    { key: 'title', label: { en: 'Title' }, type: 'text', required: true, value: 'Trip' },
+    { key: 'notes', label: { en: 'Text' }, type: 'textarea', required: false, value: 'Line one\nLine two' },
+    {
+      key: 'who',
+      label: { en: 'Who for' },
+      type: 'people',
+      required: true,
+      value: 'alice,carlos',
+      options: [
+        { id: 'alice', label: 'You', initial: 'Y', me: true },
+        { id: 'bella', label: 'Bella' },
+        { id: 'carlos', label: 'Carlos' },
+      ],
+    },
+    {
+      key: 'alert',
+      label: { en: 'How to remind' },
+      type: 'choice',
+      required: true,
+      value: 'call',
+      options: [
+        { id: 'call', label: 'Call', emoji: '📞' },
+        { id: 'none', label: 'List only' },
+      ],
+    },
+    {
+      key: 'kind',
+      label: { en: 'Kind' },
+      type: 'choice',
+      required: false,
+      options: ['home', 'school', 'trip', 'other'].map((id) => ({ id, label: id })),
+    },
+  ]
+  const def = (over: Partial<FormDef> = {}): FormDef => ({
+    id: 'site_login',
+    title: { en: 'Edit' },
+    submit: { en: 'Save' },
+    fields: newFields(),
+    ...over,
+  })
+
+  it('draws the emoji tile beside the title, then the textarea, the people chips and the choices, all prefilled', async () => {
+    hub({ get: () => json(def()) })
+    sheet()
+    const tile = await screen.findByLabelText('Icon')
+    const title = field('Title')
+    expect(tile).toHaveValue('🎢')
+    expect(title).toHaveValue('Trip')
+    // Side by side: the same row of the layout holds both.
+    expect(tile.closest('.flex.items-center')).toBe(title.closest('.flex.items-center'))
+    // The title field has no label of its own beside the tile: its name is the input's, and its placeholder.
+    expect(title).toHaveAccessibleName('Title')
+    expect(title).toHaveAttribute('placeholder', 'Title')
+    const notes = field('Text')
+    expect(notes.tagName).toBe('TEXTAREA')
+    expect(notes).toHaveValue('Line one\nLine two')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    expect(within(who).getByRole('button', { name: /You/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(who).getByRole('button', { name: /Bella/ })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(who).getByRole('button', { name: /Carlos/ })).toHaveAttribute('aria-pressed', 'true')
+    // Two options: a segmented control; four: a list.
+    const alert = screen.getByRole('radiogroup', { name: 'How to remind' })
+    expect(within(alert).getByRole('radio', { name: '📞 Call' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(alert).getByRole('radio', { name: 'List only' })).toHaveAttribute('aria-checked', 'false')
+    const kind = field('Kind')
+    expect(kind.tagName).toBe('SELECT')
+    expect(within(kind).getAllByRole('option').map((o) => o.textContent)).toEqual(['—', 'home', 'school', 'trip', 'other'])
+  })
+
+  it('keeps one emoji of what is typed, and never a letter', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(def()) })
+    sheet()
+    const tile = await screen.findByLabelText('Icon')
+    await user.clear(tile)
+    expect(tile).toHaveValue('')
+    await user.type(tile, 'abc')
+    expect(tile).toHaveValue('')
+    // An emoji keyboard (or a paste) puts a whole emoji in: the field keeps the last one.
+    await user.click(tile)
+    await user.paste('ab🎟️c')
+    expect(tile).toHaveValue('🎟️')
+    await user.click(tile)
+    await user.paste('🧺')
+    expect(tile).toHaveValue('🧺')
+  })
+
+  it('sends the people as ids joined by a comma in the options’ order, the choices and the text with its line breaks', async () => {
+    const user = userEvent.setup()
+    const h = hub({ get: () => json(def()), post: () => json({ toast: 'Saved' }) })
+    const { onDone } = sheet()
+    await screen.findByLabelText('Icon')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    await user.click(within(who).getByRole('button', { name: /Bella/ }))
+    await user.click(within(who).getByRole('button', { name: /You/ }))
+    await user.click(screen.getByRole('radio', { name: 'List only' }))
+    await user.selectOptions(field('Kind'), 'trip')
+    await user.type(field('Text'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(h.posts[0].values).toEqual({ emoji: '🎢', title: 'Trip', notes: 'Line one\nLine two!', who: 'bella,carlos', alert: 'none', kind: 'trip' })
+  })
+
+  it('a required people field needs at least one person', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(def()) })
+    sheet()
+    await screen.findByLabelText('Icon')
+    const who = screen.getByRole('group', { name: 'Who for' })
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeEnabled()
+    await user.click(within(who).getByRole('button', { name: /You/ }))
+    await user.click(within(who).getByRole('button', { name: /Carlos/ }))
+    expect(save).toBeDisabled()
+  })
+
+  it('without an emoji field in front of the title the fields are drawn one after another', async () => {
+    hub({ get: () => json(def({ fields: newFields().slice(1) })) })
+    sheet()
+    const title = await screen.findByLabelText('Title')
+    expect(title.closest('.flex.items-center')?.querySelector('input[aria-label]')).toBeNull()
+    expect(screen.queryByLabelText('Icon')).toBeNull()
+  })
+
+  it('a refusal at a people field is shown at it', async () => {
+    const user = userEvent.setup()
+    hub({
+      get: () => json(def()),
+      post: () => json({ error: 'form_refused', message: 'Pick someone else.', field: 'who' }, 422),
+    })
+    sheet()
+    await screen.findByLabelText('Icon')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Pick someone else.')).toBeInTheDocument()
+  })
+})
+
+describe('the sheet’s header', () => {
+  it('has Cancel on the left, the title, and the submit word on the right; no close cross and no bottom button', async () => {
+    const user = userEvent.setup()
+    hub({})
+    const { onClose } = sheet()
+    const title = await screen.findByRole('heading', { name: 'Add a login' })
+    const bar = title.parentElement as HTMLElement
+    expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    const add = within(bar).getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+    expect(add).toHaveAttribute('form', 'module-form')
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1)
+    await user.click(within(bar).getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+
+
+describe('help, errors and the card', () => {
+  const withHelp = (): FormDef =>
+    formDef(k1.key, {
+      fields: [
+        { key: 'site', label: { en: 'Site' }, type: 'text', required: true, autocomplete: 'url', help: { en: 'The address, without https.' } },
+        { key: 'name', label: { en: 'Short name' }, type: 'text', required: false, help: { en: 'What assistants call it.', pl: 'Tak to nazywają.' } },
+        {
+          key: 'who',
+          label: { en: 'Who' },
+          type: 'people',
+          required: false,
+          options: [
+            { id: 'alice', label: 'Alice', color: 1 },
+            { id: 'bella', label: 'Bella' },
+          ],
+        },
+      ],
+    })
+
+  it('draws the field’s help under its input and gives it to assistive tech as the description', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const name = await screen.findByLabelText('Short name')
+    expect(screen.getByText('What assistants call it.')).toBeInTheDocument()
+    expect(name).toHaveAccessibleDescription('What assistants call it.')
+    expect(field('Site')).toHaveAccessibleDescription('The address, without https.')
+  })
+
+  it('draws the rows of one card, the label above the input with no box of its own', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const site = await screen.findByLabelText('Site')
+    expect(site.className).toContain('bg-transparent')
+    const row = site.closest('[data-field="site"]') as HTMLElement
+    expect(row.className).toContain('min-h-16')
+    // Both rows share the card.
+    expect(row.parentElement).toBe((field('Short name').closest('[data-field]') as HTMLElement).parentElement)
+    expect(row.parentElement?.className).toContain('rounded-lg')
+  })
+
+  it('takes the hub’s colour for a person of a people field', async () => {
+    hub({ get: () => json(withHelp()) })
+    sheet()
+    const who = await screen.findByRole('group', { name: 'Who' })
+    const circles = who.querySelectorAll<HTMLElement>('[data-person-circle]')
+    expect(circles[0].style.getPropertyValue('--person-light')).toBe('#AF52DE')
+    expect(circles[0].style.getPropertyValue('--person-dark-solid')).toBe('#7F57AD')
+  })
+
+  it('a refusal at a field announces it, with its icon, and moves the keyboard to that field', async () => {
+    const user = userEvent.setup()
+    hub({ get: () => json(withHelp()), post: () => json({ error: 'form_refused', message: 'That is not a web address.', field: 'site' }, 422) })
+    sheet()
+    await user.type(await screen.findByLabelText('Site'), 'nope')
+    await user.click(field('Short name'))
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That is not a web address.')
+    expect(alert.querySelector('svg')).not.toBeNull()
+    await waitFor(() => expect(field('Site')).toHaveFocus())
+    expect(field('Site')).toHaveAccessibleDescription('That is not a web address.')
+    // The error replaces the help.
+    expect(screen.queryByText('The address, without https.')).toBeNull()
   })
 })

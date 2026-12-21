@@ -40,6 +40,17 @@ extension FakeHub {
         /// Alice with live recovery links: one for Bob in her family, one for Marek (an owner, as the superadmin sees
         /// him).
         case recoveryLive = "recovery-live"
+        /// The English family of the app's "Try the demo" (FakeHubDemo.swift): Alice, the owner and superadmin of Our
+        /// Family, with reminders, a school diary, a photo album and a notebook.
+        case demo
+        /// "Delete my account" on the demo's English data, seen by Bella, a member: it is `allowed`.
+        case leaveMember = "leave-member"
+        /// As `leaveMember`, seen by Sam, an owner while Alice, another owner, remains: `allowed`.
+        case leaveOwner = "leave-owner"
+        /// As `leaveMember`, seen by Morgan, the only owner of the Hilltop Family: `last_owner`.
+        case leaveLastOwner = "leave-last-owner"
+        /// As `leaveMember`, seen by Alice, the hub's superadmin: `superadmin`.
+        case leaveSuperadmin = "leave-superadmin"
         /// The allowlist also holds a repo whose plan comes back with fatal findings
         /// (`github.com/example/fatal-module`) and one whose plan fails with `502 upstream`
         /// (`github.com/example/unplannable-module`).
@@ -347,6 +358,8 @@ enum FakeData {
             "CVyHkWAVCg6jAFRR9FGjtEE+7znmzZnyGsAkfJ80wOT+AJGONLCXAvatAgMBAAE=")
 
     static func seed(_ scenario: FakeHub.Scenario, now: Date) -> FakeHub.State {
+        if scenario == .demo { return demoSeed(now: now) }
+        if let viewer = scenario.leaveViewer { return leaveSeed(scenario, viewer: viewer, now: now) }
         let H: TimeInterval = 3600
         let D: TimeInterval = 24 * H
         func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
@@ -455,7 +468,7 @@ enum FakeData {
             watched: [])
 
         switch scenario {
-        case .default, .deleteFails, .deleteKept:
+        case .default, .demo, .deleteFails, .deleteKept, .leaveMember, .leaveOwner, .leaveLastOwner, .leaveSuperadmin:
             if scenario == .deleteFails { s.failDeleteOnce = "school" }
             if scenario == .deleteKept {
                 s.switches.append(.init(account: fam, module: "weather", enabled: true, set: [:], healthy: false))

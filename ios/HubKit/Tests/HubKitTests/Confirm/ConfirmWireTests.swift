@@ -122,6 +122,10 @@ struct ConfirmWireTests {
         registration.keys = DeviceKeysWire(sign: "s", agree: "a", proof: "p")
         #expect(String(decoding: try HubJSON.encoder().encode(registration), as: UTF8.self)
                     .contains(#""keys":{"agree":"a","proof":"p","sign":"s"}"#))
+        #expect(!String(decoding: try HubJSON.encoder().encode(registration), as: UTF8.self).contains("confirm_features"))
+        registration.confirmFeatures = [ConfirmTrust.feature]
+        #expect(String(decoding: try HubJSON.encoder().encode(registration), as: UTF8.self)
+                    .contains(#""confirm_features":["trust"]"#))
 
         let discovery = #"{"name":"Family Hub","version":"1","api_level":1,"gatekeeper":{"native_level":1,"public_url":"https://hub.example.com","rp_id":"hub.example.com","csrf_header":"X-Family-Hub","native_sessions":true,"session_scheme":"Session"},"push":true,"confirm":true}"#
         let doc = try HubJSON.decoder().decode(DiscoveryDocument.self, from: Data(discovery.utf8))

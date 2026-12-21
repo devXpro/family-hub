@@ -9,6 +9,18 @@ extension L {
 }
 
 extension L.Tabs {
+    static var fieldScanHint: LocalizedStringResource {
+        .init("ios.tabs.field.scan.hint", defaultValue: "Point the camera at the QR code.", table: "ModuleTabs",
+              comment: "The camera sheet that fills a form's field from a QR code (for example the code a computer shows to pair with the iPhone), under the viewfinder.")
+    }
+
+    static var fieldScanDenied: LocalizedStringResource {
+        .init("ios.tabs.field.scan.denied",
+              defaultValue: "Allow the camera in Settings to scan the code, or type the code in the field.",
+              table: "ModuleTabs",
+              comment: "The camera sheet of a form's field when the camera is not allowed or there is none: text under the title \"No access to the camera\".")
+    }
+
     static var emptyTitle: LocalizedStringResource {
         .init("ios.tabs.empty.title", defaultValue: "Nothing here yet", table: "ModuleTabs",
               comment: "Title of a module's tab that has nothing to show, when the module sent no words of its own. Short.")
@@ -38,6 +50,31 @@ extension L.Tabs {
     static var linkHint: LocalizedStringResource {
         .init("ios.tabs.link.hint", defaultValue: "Opens a link", table: "ModuleTabs",
               comment: "VoiceOver hint of a row of a module's tab that opens a website. Short.")
+    }
+
+    static var rowMore: LocalizedStringResource {
+        .init("ios.tabs.row.more", defaultValue: "More actions", table: "ModuleTabs",
+              comment: "VoiceOver label (and name) of the small ellipsis button at the end of a row of a module's screen that has actions: it opens a menu of them. VoiceOver adds the row's title after it. Short.")
+    }
+
+    static var peopleWord: LocalizedStringResource {
+        .init("ios.tabs.people.word", defaultValue: "people", table: "ModuleTabs",
+              comment: "The word after a number on a list row when three or more people share it, e.g. \"3 people\". A short noun or abbreviation that does not change with the number (like \"чел.\" in Russian). Lower case where the language does that.")
+    }
+
+    static func rowFor(_ names: String) -> LocalizedStringResource {
+        .init("ios.tabs.row.for", defaultValue: "For \(names)", table: "ModuleTabs",
+              comment: "VoiceOver, spoken at the end of a list row: who the row is for. The placeholder is a list of names such as \"Alice and Bella\"; keep it as it is. Short.")
+    }
+
+    static var rowPageHint: LocalizedStringResource {
+        .init("ios.tabs.row.page.hint", defaultValue: "Opens the details", table: "ModuleTabs",
+              comment: "VoiceOver hint of a list row that opens a page of its own with its details and actions. Short.")
+    }
+
+    static var emojiChange: LocalizedStringResource {
+        .init("ios.tabs.form.emoji.change", defaultValue: "Choose emoji", table: "ModuleTabs",
+              comment: "VoiceOver label of the square button at the top of a form that shows an emoji: it opens the emoji keyboard to pick another one. Short.")
     }
 
     static var formDatetimeChoose: LocalizedStringResource {
@@ -104,6 +141,13 @@ extension L.Tabs {
               comment: "Under the title. A field that only this iPhone could open would now go to the hub or the service; the app refuses the form. Nothing was sent.")
     }
 
+    static var pinsDroppedText: LocalizedStringResource {
+        .init("ios.tabs.form.pins.dropped.text",
+              defaultValue: "This form no longer checks the code you scan, so another device could be paired in its place. Nothing was sent. Contact whoever runs the hub.",
+              table: "ModuleTabs",
+              comment: "Under the title «This form changed». A pairing form (where the person scans or types the code a computer shows, to pair it with this iPhone) came back without the check this iPhone saw before; the app refuses the form. Nothing was sent.")
+    }
+
     static var sealedDeviceLabel: LocalizedStringResource {
         .init("ios.tabs.form.sealed.device.label", defaultValue: "Sealed to this iPhone", table: "ModuleTabs",
               comment: "Spoken by VoiceOver for the small lock beside the label of a form field (e.g. a password) whose value is encrypted to this iPhone's own key: neither the hub nor the service can read it. Short.")
@@ -112,5 +156,24 @@ extension L.Tabs {
     static var fieldPromptPasswords: LocalizedStringResource {
         .init("ios.tabs.form.field.prompt.passwords", defaultValue: "Enter or pick from Passwords", table: "ModuleTabs",
               comment: "Grey placeholder inside an empty login, e-mail or password field of a form: the person can type it or pick a saved one with the keyboard's Passwords suggestion. Short.")
+    }
+}
+
+// MARK: Previews, section pages and row menus (the hub UX polish)
+
+extension L.Tabs {
+    static func showAll(_ count: Int) -> LocalizedStringResource {
+        .init("ios.tabs.section.show.all", defaultValue: "Show all (\(count))", table: "ModuleTabs",
+              comment: "The last row of a section of a module's screen that shows only its first rows: it opens the section's own page with all of them. The placeholder is the number of all the rows; keep it and the brackets. Short.")
+    }
+
+    static var sectionNoMatches: LocalizedStringResource {
+        .init("ios.tabs.section.search.none", defaultValue: "Nothing found", table: "ModuleTabs",
+              comment: "A section's own page of a module's screen, searched: no row has the words typed in the search field. Short.")
+    }
+
+    static var rowMenuHint: LocalizedStringResource {
+        .init("ios.tabs.row.menu.hint", defaultValue: "Shows its actions", table: "ModuleTabs",
+              comment: "VoiceOver hint of a list row of a module's screen whose tap opens a menu of what can be done with it. Short.")
     }
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +12,50 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/devXpro/family-hub/internal/core"
 )
+
+// TestWaitReady: at start the hub pings Mongo until it answers as the primary, for a bounded time, instead of
+// exiting on the first refusal (after a reboot Docker starts the hub and Mongo together).
+func TestWaitReady(t *testing.T) {
+	obs, logs := observer.New(zapcore.InfoLevel)
+	calls := 0
+	ping := func(context.Context) error {
+		calls++
+		if calls < 4 {
+			return errors.New("server selection error: no primary")
+		}
+		return nil
+	}
+	require.NoError(t, waitReady(t.Context(), time.Minute, time.Millisecond, ping, zap.New(obs)))
+	assert.Equal(t, 4, calls)
+	require.Equal(t, 2, logs.Len(), "the wait is logged once, and its end")
+	assert.Equal(t, "store: waiting for Mongo to answer as the primary", logs.All()[0].Message)
+	assert.Equal(t, "store: Mongo answers", logs.All()[1].Message)
+
+	// Ready at once: nothing logged.
+	obs, logs = observer.New(zapcore.InfoLevel)
+	require.NoError(t, waitReady(t.Context(), time.Minute, time.Millisecond, func(context.Context) error { return nil },
+		zap.New(obs)))
+	assert.Zero(t, logs.Len())
+
+	// Never ready: it gives up after wait, with the last error.
+	start := time.Now()
+	never := func(context.Context) error { return errors.New("no primary") }
+	err := waitReady(t.Context(), 50*time.Millisecond, 5*time.Millisecond, never, zap.NewNop())
+	require.ErrorContains(t, err, "store: Mongo did not answer as the primary within 50ms: no primary")
+	assert.Less(t, time.Since(start), 5*time.Second)
+
+	// The start's own deadline ends it too.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = waitReady(ctx, time.Hour, time.Hour, never, zap.NewNop())
+	require.ErrorContains(t, err, "no primary")
+}
 
 func TestConfigDefaults(t *testing.T) {
 	c := Config{URIFile: "/x"}.withDefaults()

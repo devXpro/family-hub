@@ -1,23 +1,19 @@
 import HubKit
 import Observation
-import SafariServices
 import SwiftUI
 import UIKit
 
-// C4: «Подключить в ChatGPT / Claude» (IA §1.6, C4; the gatekeeper UI's `ConnectPage` `copyAndOpen` and
-// `features/connect/links.ts`). The service's address is copied (silently for Claude, whose link fills it in), then
-// the assistant's page opens. ChatGPT opens in the in-app browser: its app grabs chatgpt.com links but cannot add
-// custom connectors, so the page must stay in the browser, where the connector window reaches the hub's /consent.
-// Claude's link goes to the system instead: iOS hands it to the Claude app (its universal link), which opens the "Add
-// custom connector" dialog filled in, signed in already; without the app it falls back to Safari. The browser-key step
-// before it still runs in the in-app browser, since a passkey added there lives in the iCloud Keychain and serves
-// Claude's sign-in too. When the person comes back from Claude, the service's connections are read once.
+// C4: "Connect in ChatGPT / Claude" (IA §1.6, C4; the gatekeeper UI's `ConnectPage`). The app has no embedded
+// browser. ChatGPT's button opens a sheet (`ChatGPTSheet`) and nothing else: ChatGPT adds custom connectors only on
+// its website, and a link to chatgpt.com would open the ChatGPT app, which cannot, so the sheet says where to go and
+// gives the service's address to copy or share. Claude's link goes to the system: iOS hands it to the Claude app (its
+// universal link), which opens the "Add custom connector" dialog filled in, signed in already; without the app it
+// falls back to Safari. Before either, a person who holds only the app's own key is offered the browser-key step
+// (`BrowserKeyStep`), because the assistant's connector window signs in to the hub in a browser. When the person comes
+// back from an assistant, the service's connections are read once.
 
 /// Where the assistant buttons go.
 enum AssistantLinks {
-    /// ChatGPT's Plugins page, where "+ → Add custom MCP server" takes the copied address.
-    static let chatGPT = URL(string: "https://chatgpt.com/plugins")!
-
     /// claude.ai's install link for a custom connector: its "Add custom connector" dialog with this name and address
     /// filled in (the web's `claudeConnectorLink`).
     static func claude(name: String, mcpURL: String) -> URL? {
@@ -33,14 +29,6 @@ enum AssistantLinks {
     }
 }
 
-/// The in-app browser: SFSafariViewController, with a WKWebView sheet as the alternative conformance, switched in
-/// `AssistantConnector.defaultBrowser`. It keeps its own cookies, which suits ChatGPT and the browser-key step.
-@MainActor
-protocol InAppBrowser {
-    /// Shows `url` over everything; returns when the person closes the browser.
-    func open(_ url: URL) async
-}
-
 /// Hands a link to the system, which opens the app that claims it (the Claude app) or else Safari.
 @MainActor
 protocol URLOpener {
@@ -54,57 +42,6 @@ struct SystemURLOpener: URLOpener {
     }
 }
 
-/// SFSafariViewController over the topmost screen.
-struct SafariBrowser: InAppBrowser {
-    func open(_ url: URL) async {
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            let configuration = SFSafariViewController.Configuration()
-            configuration.entersReaderIfAvailable = false
-            let controller = SFSafariViewController(url: url, configuration: configuration)
-            controller.dismissButtonStyle = .done
-            let watcher = SafariCloseWatcher { done.resume() }
-            controller.delegate = watcher
-            SafariCloseWatcher.open.insert(watcher)
-            guard TopController.present(controller) else {
-                SafariCloseWatcher.open.remove(watcher)
-                return done.resume()
-            }
-        }
-    }
-}
-
-/// Tells when the person closed the browser; kept alive while it is open (the controller holds its delegate weakly).
-@MainActor
-private final class SafariCloseWatcher: NSObject, SFSafariViewControllerDelegate {
-    static var open: Set<SafariCloseWatcher> = []
-    private var onClose: (() -> Void)?
-
-    init(onClose: @escaping () -> Void) {
-        self.onClose = onClose
-    }
-
-    nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-        MainActor.assumeIsolated {
-            onClose?()
-            onClose = nil
-            Self.open.remove(self)
-        }
-    }
-}
-
-/// The topmost view controller of the key window.
-@MainActor
-enum TopController {
-    /// Presents over everything; false when there is no window (the unit tests' host app).
-    static func present(_ controller: UIViewController) -> Bool {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        guard var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController else { return false }
-        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
-        top.present(controller, animated: true)
-        return true
-    }
-}
-
 /// The two assistants a service can be connected in.
 enum AssistantKind: String, Identifiable, Sendable {
     case chatGPT = "chatgpt"
@@ -114,90 +51,109 @@ enum AssistantKind: String, Identifiable, Sendable {
     var name: String { Assistant.name(rawValue) }
 }
 
-/// The Connect buttons of a service page: copy, the browser-key step where it applies, then the in-app browser.
+/// The Connect buttons of a service page: the browser-key step where it applies, then ChatGPT's sheet or Claude's app.
 @Observable
 @MainActor
 final class AssistantConnector {
     /// A connection waiting for the browser-key step's answer.
     struct Pending: Identifiable, Equatable {
         let assistant: AssistantKind
-        let url: URL
+        let card: ServiceCard
         var id: String { assistant.rawValue }
     }
 
-    /// The browser every connector opens (`InAppBrowser`): the one place to switch to a WKWebView sheet.
-    static var defaultBrowser: any InAppBrowser = SafariBrowser()
-
     let hub: ActiveHub
     private weak var app: AppModel?
-    var browser: any InAppBrowser
+    /// The system's authentication sheet, where the browser-key step's link opens (the app's own when nil).
+    private let webSheet: (any WebSheet)?
     /// Opens Claude's link outside the app (`URLOpener`).
     var opener: any URLOpener
     /// Reads the service's connections again (what pull-to-refresh does); set by the service page.
     var refresh: () async -> Void
-    /// A Claude hand-off is out: the next time the app is active again, `refresh` runs once.
+    /// An assistant's page is out of sight (Claude's hand-off, or ChatGPT's sheet closed): the next time the app is
+    /// active again, `refresh` runs once.
     private(set) var handedOff = false
-    /// Grows each time the person comes back from an assistant (Claude's hand-off ended, or ChatGPT's browser closed):
+    /// Grows each time the person comes back from an assistant (Claude's hand-off ended, or ChatGPT's sheet closed):
     /// the service page opens its connect section then.
     private(set) var returns = 0
     /// Writes the address to the clipboard.
     var copy: (String) -> Void
     /// The browser-key step on screen (`BrowserKeySheet`), for this connection.
     var pending: Pending?
+    /// ChatGPT's sheet on screen (`ChatGPTSheet`).
+    var chatGPTSheet: ChatGPTSheetModel?
     /// The step's button is working.
     private(set) var addingKey = false
     /// Checking whether the step is needed.
     private(set) var checking = false
     var error: (any Error)?
 
-    init(hub: ActiveHub, app: AppModel?, browser: (any InAppBrowser)? = nil,
-         opener: any URLOpener = SystemURLOpener(), refresh: @escaping () async -> Void = {},
-         copy: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }) {
+    init(hub: ActiveHub, app: AppModel?, webSheet: (any WebSheet)? = nil, opener: any URLOpener = SystemURLOpener(),
+         refresh: @escaping () async -> Void = {}, copy: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }) {
         self.hub = hub
         self.app = app
-        self.browser = browser ?? Self.defaultBrowser
+        self.webSheet = webSheet
         self.opener = opener
         self.refresh = refresh
         self.copy = copy
     }
 
-    /// The assistant's page for a service.
-    static func url(_ assistant: AssistantKind, for card: ServiceCard) -> URL? {
-        switch assistant {
-        case .chatGPT: AssistantLinks.chatGPT
-        case .claude: AssistantLinks.claude(name: card.name, mcpURL: card.mcpURL)
-        }
+    /// Claude's add-connector link for a service.
+    static func claudeURL(for card: ServiceCard) -> URL? {
+        AssistantLinks.claude(name: card.name, mcpURL: card.mcpURL)
     }
 
-    /// «Подключить в ChatGPT / Claude»: copies the address (the capsule for ChatGPT only: Claude's link fills it in),
-    /// then opens the assistant's page, after the browser-key step when this hub needs it.
+    /// "Connect in ChatGPT / Claude": after the browser-key step when this hub needs it, ChatGPT's sheet or Claude's
+    /// app. ChatGPT never opens a link. Nothing is copied by the tap itself: the sheet's Copy button does it (Claude's
+    /// link fills the address in, and the address is copied silently as a spare).
     func connect(_ assistant: AssistantKind, card: ServiceCard) async {
-        guard !checking, let url = Self.url(assistant, for: card) else { return }
-        copy(card.mcpURL)
-        if assistant == .chatGPT { app?.showToast(L.Services.copiedFor(assistant.name), symbol: "doc.on.doc.fill", haptic: nil) }
+        guard !checking else { return }
+        // The demo's services are not real: ChatGPT's sheet shows (nothing leaves the device), Claude is explained.
+        if let app, app.isDemo {
+            switch assistant {
+            case .chatGPT: showChatGPT(card)
+            case .claude: app.explainDemo(L.Demo.cantClaude)
+            }
+            return
+        }
+        if assistant == .claude { copy(card.mcpURL) }
         checking = true
         let needsKey = await BrowserKeyStep.isNeeded(hub)
         checking = false
         if needsKey {
-            pending = Pending(assistant: assistant, url: url)
+            pending = Pending(assistant: assistant, card: card)
             return
         }
-        await open(url, for: assistant)
+        await open(assistant, card: card)
     }
 
-    /// ChatGPT's page in the in-app browser; Claude's link to the system (the Claude app), noting the hand-off.
-    private func open(_ url: URL, for assistant: AssistantKind) async {
+    /// ChatGPT's sheet; Claude's link to the system (the Claude app), noting the hand-off.
+    private func open(_ assistant: AssistantKind, card: ServiceCard) async {
         switch assistant {
         case .chatGPT:
-            await browser.open(url)
-            returns += 1
+            showChatGPT(card)
         case .claude:
+            guard let url = Self.claudeURL(for: card) else { return }
             handedOff = true
             await opener.open(url)
         }
     }
 
-    /// The app became active again: after a Claude hand-off, reads the service's connections once (no polling).
+    /// Shows ChatGPT's sheet for this service's address.
+    func showChatGPT(_ card: ServiceCard) {
+        chatGPTSheet = ChatGPTSheetModel(address: card.mcpURL, copy: copy)
+    }
+
+    /// ChatGPT's sheet was closed: the connect section opens, and the connections are read now and once more when the
+    /// app is next active (the person adds the connector on a computer, then comes back).
+    func chatGPTSheetClosed() async {
+        chatGPTSheet = nil
+        handedOff = true
+        returns += 1
+        await refresh()
+    }
+
+    /// The app became active again: after a hand-off, reads the service's connections once (no polling).
     func becameActive() async {
         guard handedOff else { return }
         handedOff = false
@@ -211,12 +167,13 @@ final class AssistantConnector {
         addingKey = true
         defer { addingKey = false }
         do {
-            let added = try await BrowserKeyStep.addKey(hub: hub, browser: browser)
+            let added = try await BrowserKeyStep.addKey(hub: hub, webSheet: webSheet ?? app?.env.webSheet ?? SystemWebSheet(),
+                                                        appScheme: app?.env.appScheme ?? "familyhub")
             self.pending = nil
             guard added else { return }
-            // The step's sheet goes first: a browser presented while it is still leaving would not show.
+            // The step's sheet goes first: a sheet presented while it is still leaving would not show.
             try? await Task.sleep(for: .milliseconds(450))
-            await open(pending.url, for: pending.assistant)
+            await open(pending.assistant, card: pending.card)
         } catch is CancellationError {
             // Face ID was cancelled: the step stays on screen.
         } catch {
@@ -241,7 +198,7 @@ struct ConnectButtons: View {
                     Text(assistant == .chatGPT ? L.Services.chatGPT : L.Services.claude)
                         .fontWeight(.semibold)
                     Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.forward")
+                    Image(systemName: assistant == .chatGPT ? "info.circle" : "arrow.up.forward")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)

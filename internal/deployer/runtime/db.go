@@ -1,13 +1,20 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/moby/moby/client"
+
+	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -32,6 +39,7 @@ const (
 // dbKind is how one kind of managed database runs.
 type dbKind struct {
 	image  string
+	port   int               // where it listens, on its network
 	user   user              // the image's own database user
 	data   string            // where its files live
 	tmpfs  map[string]string // writable places besides /tmp, on a read-only root
@@ -68,6 +76,7 @@ ALTER DATABASE hub OWNER TO ` + dbModuleUser + `;
 var dbKinds = map[string]dbKind{
 	contract.DatabaseMongo: {
 		image: MongoImage,
+		port:  27017,
 		user:  user{UID: 999, GID: 999, Spec: "999:999"},
 		data:  "/data/db",
 		tmpfs: map[string]string{"/data/configdb": "rw,noexec,nosuid,size=16m,uid=999,gid=999,mode=0700"},
@@ -86,6 +95,7 @@ var dbKinds = map[string]dbKind{
 	},
 	contract.DatabasePostgres: {
 		image: PostgresImage,
+		port:  5432,
 		user:  user{UID: 70, GID: 70, Spec: "70:70"},
 		data:  "/var/lib/postgresql/data",
 		tmpfs: map[string]string{"/var/run/postgresql": "rw,noexec,nosuid,size=1m,uid=70,gid=70,mode=0775"},
@@ -100,6 +110,76 @@ var dbKinds = map[string]dbKind{
 			return "postgres://" + dbModuleUser + ":" + p + "@" + dbAlias + ":5432/hub?sslmode=disable"
 		},
 	},
+}
+
+// dbPoll is how often waitDatabase tries again (a tenth of DBReadyTimeout when that is shorter), and dbDialBudget how
+// long one try may take.
+const (
+	dbPoll       = time.Second
+	dbDialBudget = 2 * time.Second
+)
+
+// waitDatabase waits until the database container name accepts a TCP connection on its kind's port, on network, as
+// the module reaches it; only then may the module start. A module may ask its database once at start and exit when
+// that fails, and a first start initializes the database before it serves: the images' entrypoints create the users
+// and run the init script on a server that listens on no network address, so a connection is accepted only once that
+// is done and the database itself runs. On a slow CPU (a small shared VPS, a Raspberry Pi, an emulated one) that takes
+// a minute or more. A database that stops meanwhile, or does not accept within DBReadyTimeout, is an error that says
+// so; the database's output is never shown.
+func (h *Host) waitDatabase(ctx context.Context, network, name string, kind dbKind) error {
+	leave, err := h.join(ctx, network)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	wctx, cancel := context.WithTimeout(ctx, h.cfg.DBReadyTimeout)
+	defer cancel()
+	poll := min(dbPoll, h.cfg.DBReadyTimeout/10)
+	addr := net.JoinHostPort(name, strconv.Itoa(kind.port))
+	for {
+		res, err := h.docker.ContainerInspect(wctx, name, client.ContainerInspectOptions{})
+		switch {
+		case err != nil && wctx.Err() == nil:
+			return fmt.Errorf("inspect %s: %w", name, err)
+		case err == nil && res.Container.State != nil && !res.Container.State.Running && !res.Container.State.Restarting:
+			return fmt.Errorf("the database %s %s before it accepted connections", name,
+				h.howStopped(ctx, name, int64(res.Container.State.ExitCode)))
+		}
+		if h.dialOnce(wctx, addr) {
+			return nil
+		}
+		select {
+		case <-wctx.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("the database %s did not accept connections within %s (docker logs %s says why)", name,
+				h.cfg.DBReadyTimeout, name)
+		case <-time.After(poll):
+		}
+	}
+}
+
+// dbAccepts tells whether module m's database accepts a connection now: one try of waitDatabase's.
+func (h *Host) dbAccepts(ctx context.Context, m jobs.Spec) bool {
+	leave, err := h.join(ctx, DBNetworkName(m.ID))
+	if err != nil {
+		return false
+	}
+	defer leave()
+	return h.dialOnce(ctx, net.JoinHostPort(DBName(m.ID), strconv.Itoa(dbKinds[m.Manifest.Storage.Database].port)))
+}
+
+// dialOnce tells whether addr accepts a TCP connection within dbDialBudget.
+func (h *Host) dialOnce(ctx context.Context, addr string) bool {
+	ctx, cancel := context.WithTimeout(ctx, dbDialBudget)
+	defer cancel()
+	conn, err := h.cfg.Dial(ctx, "tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 // databaseFiles makes the credentials of the module's database once:

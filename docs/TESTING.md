@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndModuleAccess` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -81,13 +81,19 @@ Packages worth knowing:
   `docs/snippets/sealed-form-vector.json` (the form label's known answer and a value Go sealed to the test key, for the
   web app's and the app's tests; `go test ./pkg/contract/sealed -run TestFormVector -update` makes it again).
 - `pkg/contract` also keeps `docs/snippets/autocomplete.json` equal to `contract.AutocompleteTokens`
-  (`TestAutocompleteSnippet`), as it does `tab-icons.json`.
+  (`TestAutocompleteSnippet`), as it does `tab-icons.json` and `people-palette.json` (written with `go test ./pkg/contract -run TestPeoplePaletteSnippet -update-palette`).
 - `pkg/contract/confirm`: confirmations (device keys, bundles and their signatures, forged bundles the phone refuses
   (`TestForgedBundle`), request hashes, decisions, receiver keys, envelopes),
   and `TestVector`, which checks `docs/snippets/confirm-vector.json` (write it again after a change of a format with
   `go test ./pkg/contract/confirm -run TestVector -update`), and `TestSwiftVector`, which opens and verifies what the
   iPhone app's HubKit sealed and signed (`pkg/contract/confirm/testdata/swift-vector.json`; written again with
-  `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector`).
+  `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector`). Trust
+  confirmations (`trust_test.go`): `TestCheckTrust` (requires device, no bundle, a receiver's id, name and key),
+  `TestTrustVector`, which checks `pkg/contract/confirm/testdata/trust-vector.json` (the item, its request tuple and
+  hash in hex, the fingerprint, a signed approval with no envelope; write it again with
+  `go test ./pkg/contract/confirm -run TestTrustVector -update`), and `TestSwiftTrustVector`, which checks the request
+  hash the iPhone app computed for a trust item (`pkg/contract/confirm/testdata/swift_trust_vector.json`: `hub`,
+  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it).
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
   tab, each form opened by the action of the tab that names it, its key).
@@ -99,7 +105,8 @@ Packages worth knowing:
   full flows to prove that no secret reaches them.
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
-  limit shared with the tab, no value in a log) and the pins, over a fake caller; `internal/gateway`'s
+  limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
+  dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
@@ -109,11 +116,18 @@ Packages worth knowing:
   (`confirm_test.go`): device keys (proof, rotation, audit, never by the device's secret), intake as written, delivery
   only to the phones that can confirm, `no_devices`, the limits, signed answers and every refusal, the envelope kept
   only until the module takes it, the grace after `expires_at`, keys replaced and devices removed while open, the
-  person's list and web decisions with the step-up, and logs without content; and Android phones (`android_test.go`):
-  `android:` in `FH_APP_BUNDLES` or a refusal without it, a registration with no push token, device keys, a
-  `requires: device` confirmation taken quietly and answered from the person's list, and their agree keys for forms.
+  person's list and web decisions with the step-up, and logs without content; `trust_test.go`: the device's
+  `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
+  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope;
+  `android_test.go`: Android phones: `android:` in `FH_APP_BUNDLES` or a refusal without it, a registration with no
+  push token, device keys, a `requires: device` confirmation taken quietly and answered from the person's list, a trust
+  confirmation only with `trust` in `confirm_features`, and their agree keys for forms.
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
-  profile and the firewall over an in-memory Docker daemon.
+  profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
+  container, the resolvers opened for the default bridge alone, a probe that fails and is tried again) and the wait
+  for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
+  start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
+  first).
 - `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
@@ -188,7 +202,9 @@ fixture repos with annotated tags.
 
 `TestEndToEndAppLinks` starts the hub with the iPhone app's settings and checks, over TLS, the
 apple-app-site-association (`200`, JSON, no redirect), the app-link meta tags in the built page, and the whole discovery
-document with the gatekeeper's part.
+document with the gatekeeper's part. `TestEndToEndAppLinksByDefault` starts one with no app settings (the official app's
+scheme and name in the page and the scheme in the discovery document, no association file, no App Store banner) and one
+with `FH_APP_SCHEME=off` and `FH_APP_NAME=off` (no app meta tags, `"app": null`).
 
 `TestEndToEndNativeSession` is the iPhone app against the real hub: it registers the first passkey with
 `"session_transport": "header"`, then uses only `Authorization: Session <token>` (no cookies) on the gatekeeper's routes
@@ -210,9 +226,11 @@ inside; the module gets `answered` with the item's account and person; the devic
 its secret; and no text, key, token, secret or capability reaches a log line.
 
 `TestEndToEndTab` opens hello's tab through the real hub (switched off, then on; the pins; two notes in the viewer's
-language; a row's action and its refusal). `TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
-document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`) and the sealed one's
-autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
+language; a row's action and its refusal). `TestEndToEndPinsPrefill` (a fixture module that prefills its `pins`
+field) shows the real hub dropping the value and logging the module, form and field once, never the value.
+`TestEndToEndForms` sends hello's form through it: the tab's own "Add" (a
+document action) opens the form, whose fields carry their types (`text`, `datetime`, `sealed`), the text's `scan`
+and the sealed one's autofill hint, and whose state carries hello's key; a marker sealed with the form label is sent, opens in hello (the
 row's badge says so) and is found in no log line, no document of the hub's database and no answer; "Edit" on the row
 opens the form prefilled (a `text` and a `datetime`, never the sealed field); hello's refusal reaches the browser at
 its field with its code, and a value sealed to another key is `key_expired`; the hub itself refuses a plaintext for
@@ -225,7 +243,10 @@ keys made in software, the module asks to hand a bundle sealed to that phone to 
 time-sensitive alert, the phone fetches the item with its capability, opens the bundle, seals an envelope to the
 receiver's key and answers with a signed approval; the module's own `confirm.VerifyAnswer` passes and the receiver opens
 the envelope; the hub's database then holds neither the envelope nor the bundle. A `requires: any` confirmation is
-approved by the app's session within its sign-in's step-up (`via: passkey`). No secret reaches a log line.
+approved by the app's session within its sign-in's step-up (`via: passkey`). A trust confirmation (pairing a
+receiver) ends `no_devices`/`no_keys` while the phone's registration lacks `confirm_features: ["trust"]`; once the app
+lists it, the next one reaches the phone, which approves it with a signed decision and no envelope that the module's
+own check accepts. No secret reaches a log line.
 
 `TestEndToEndAndroid` is an Android phone through the same real hub, with `android:` in `FH_APP_BUNDLES`: the app
 registers it with device keys made in software and no push token; the device-sealed form of a second fixture names
@@ -252,6 +273,18 @@ before access existed. No token, code, capability
 or secret reaches a log line. A confirmation of a person left out (404, `refused`/`no_access`) is covered by the notify
 package's tests, not here.
 
+`TestEndToEndSelfDelete` is "Delete my account" through the real hub on MongoDB. Bob, a member, holds everything a
+person can leave behind: a browser session and the app's, an iPhone and an Apple Watch registered with ring (the fixture
+of the notifications, with `person_delete`) and a switch of his own, a call of ring ringing on them, hello's tab pinned,
+his place in hello's list of selected people, an assistant connected to hello, a device link and a recovery link. The
+superadmin is refused (`409 superadmin`), Bob without a fresh passkey gets `403 step_up_required` and with a wrong name
+`400`; then the app deletes his account (`204`, no cookie). Every session, token and link of his is dead, he is off the
+list, the family's data in hello stays, ring is asked to forget him, his call ends `refused`/`person`, the family's log
+holds `account.member.leave` (role `member`) and `person.erase` (reason `removed`), and a scan of every collection finds
+his id only in the audit and the ended notification (its TTL): no `invites` document, his links went with him. A co-owner (made one in the
+database: the hub offers no co-owners) leaves from the browser, whose cookie is cleared; the last owner of another
+family is refused (`409 last_owner`) with and without a fresh passkey. No secret reaches a log line.
+
 `TestEndToEndDeviceForms` sends a form whose password is sealed to the device through the real hub, to a fixture
 module served in the test process. Bob signs up in the app (Alice, in the browser, invited him) and registers his
 iPhone with device keys made in software; the form he reads names the id of his agree key (an empty list before) and
@@ -274,18 +307,129 @@ stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
 export FH_MONGO_ROOT_PASSWORD=root-example FH_MONGO_HUB_PASSWORD=hub-example   # the example file leaves them empty
 docker compose -f deploy/compose.yml --env-file deploy/.env.example config --quiet
 docker compose -f deploy/compose.yml --env-file deploy/.env.example -f deploy/compose.proxy.yml config --services
+docker compose -f deploy/compose.yml --env-file deploy/.env.example -f deploy/compose.proxy.yml \
+  -f deploy/compose.caddy.yml config --services
 docker compose -f deploy/compose.yml --env-file deploy/.env.example build hub deployer
-shellcheck deploy/install.sh deploy/firewall/fh-firewall.sh
+shellcheck deploy/get.sh deploy/install.sh deploy/firewall/fh-firewall.sh
 ```
 
 Without the two passwords `config` stops on purpose (they are required; a `.env` copied from the example does not
-start). The proxy variant lists `deployer mongo hub`. An install dry run:
+start). The proxy variant lists `deployer mongo hub`, the Caddy variant `caddy deployer mongo hub`. An install dry
+run (add `--caddy` for Caddy mode: the include then names both override files):
 
 ```sh
 d=$(mktemp -d)
 deploy/install.sh --dir "$d/stack" --src . --public-url https://hub.example.com --no-up --no-chown
 docker compose --project-directory "$d/stack" -f "$d/stack/compose.yml" config | grep source:   # all under $d/stack
 ```
+
+The Caddyfile, in the image `compose.caddy.yml` pins, for each way of getting the certificate (`acme`, `acme-email`,
+`staging`, `internal`); each prints `Valid configuration`:
+
+```sh
+image=$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' deploy/compose.caddy.yml)
+for tls in acme acme-email staging internal; do
+  docker run --rm --network none -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    -e FH_PUBLIC_URL=https://hub.example.com -e FH_CADDY_TLS=$tls -e FH_ACME_EMAIL=ops@example.com \
+    "$image" caddy validate --config /etc/caddy/Caddyfile 2>&1 | grep -c 'Valid configuration'
+done
+```
+
+### The installer (`deploy/get.sh`)
+
+`go test ./deploy/` (part of `make test`) sources the script in bash, which then runs no `main`, and checks its pure
+functions: the public URL check, the mode answers and the mode of an existing stack, yes/no answers, the
+official-modules list parser (comments, CRLF, names cut to printable ASCII, refused entries, the 50-entry cap) and its
+entry check (the deployer's rules: no ref starting with `-`, no `..`, `//`, trailing `/`, `.` or `.lock`, no owner, repo
+or host starting with a dash or a dot), what a module's `hub-module.yaml` declares (block and flow lists, quotes,
+comments, CRLF, nested keys ignored), the control characters dropped from the hub's words, the DNS comparison, the
+Docker version check, the CPU check (AVX on amd64, atomics on arm64), the command that finishes an install, `--proxy-ca`
+(a readable PEM, proxy mode only), and the reverse proxy's diagnosis for each way `curl` fails. `get_flow_test.go` runs
+the flows that talk to the stack with `docker compose`, `curl` and the terminal replaced by shell functions: the
+tunnel's authorization (an expired link with someone at the terminal and with `--yes`, a DNS record replaced or not,
+another failure, the end of the input), cloudflared's registration, whether a tunnel is set up (read from `data/tunnel`,
+never from the hub's status), its end-to-end check through Cloudflare (a re-run whose cloudflared runs but never
+registers, or registers while Cloudflare still answers 530, ends unreachable; a new name this server cannot resolve yet,
+then Cloudflare's DNS over HTTPS), Caddy's certificate (in time, never, checked again at the terminal), the reverse
+proxy's check (the configurations, "press Enter to check again", `--yes`, a re-run, a public URL with a port; the probe
+asks 127.0.0.1 and the server's own addresses but Docker's bridges, IPv6 in brackets, never the public DNS, and adds
+`--proxy-ca`'s CA), the official modules (what each manifest declares before the question, yes, no, `--yes`; each
+install named and counted, a failure collected while the next goes on, the deployer unreachable, a repo allowed already
+with other refs, a hub older than `hub admin module install`; `data/official-modules`: a re-run asks only about new
+modules, installs the pending ones without asking and never one that was installed or declined), the setup link's state
+and the next steps of a first run and of a re-run, the tunnel's DNS note on a re-run, Ctrl-C at an edge prompt, and
+Ctrl-C outside the prompts (Caddy's first wait, cloudflared's registration, a module's install, the rest of the run): a
+real SIGINT to the process group, as a terminal sends it, and each ends with 1 and the command that finishes it. It
+needs bash (3.2 or later) and nothing else. `firewall_test.go` sources `deploy/firewall/fh-firewall.sh` the same way and
+checks the rules of `--dns-from` (DNS for its source alone, never twice, before that source's drops) and the check of
+its argument; it needs bash 4.3 or later and is skipped with macOS's bash 3.2.
+
+`cmd/hub/app`'s tests cover the hub's side of the installer: `module install` against a fake deployer that walks a job
+through its steps (the plan and what the manifest declares, the allowlist and fatal findings, `--if-missing`, a commit
+that runs already, a failed build with the end of its log, the timeout, a second install that waits for the job of
+the first, a job that succeeds while the hub never shows the module running, a first install that waits for its
+secrets, control characters in the manifest's name, a check's message, a step's detail and the build log),
+`cloudflare connect` and `disconnect` over a fake cloudflared and a fake Cloudflare API (the error words the installer
+reads, a connect left waiting for its authorization that the next one stops, one past its authorization that the next
+one waits for, a disconnect audited with what it deleted, also in part), and the status's tunnel row in each mode's
+words.
+
+The whole installer runs only on a disposable machine, never on a real server: see "The installer in a VM" below.
+
+### The installer in a VM
+
+`deploy/get.sh` end to end runs only on a disposable machine. With [Lima](https://lima-vm.io) on a Mac: an Ubuntu
+24.04 VM with 2 CPUs and 4 GiB, no mount but one read-only folder, no ports forwarded to the Mac, and Caddy mode with
+Caddy's internal CA (a VM has no public domain). The branch goes in as a Git bundle, so nothing is pushed:
+
+```sh
+mkdir -p /tmp/fh-vm && git bundle create /tmp/fh-vm/hub.bundle "$(git branch --show-current)" && cp deploy/get.sh /tmp/fh-vm/
+limactl create --name=fh-vm --cpus=2 --memory=4 --disk=30 --mount-none --tty=false \
+  --set '.mounts=[{"location":"/tmp/fh-vm","writable":false}]' \
+  --set '.portForwards=[{"guestPortRange":[1,65535],"guestIP":"0.0.0.0","ignore":true},{"guestPortRange":[1,65535],"guestIP":"127.0.0.1","ignore":true},{"guestPortRange":[1,65535],"guestIPMustBeZero":false,"ignore":true}]' \
+  template://ubuntu-24.04
+limactl start fh-vm --tty=false
+limactl shell --workdir / fh-vm -- sudo bash -c '
+  git clone --quiet --bare /tmp/fh-vm/hub.bundle /root/hub.git
+  echo "$(hostname -I | cut -d" " -f1) hub.example.test" >>/etc/hosts      # stands in for the A record
+  cat /tmp/fh-vm/get.sh | bash -s -- --public-url https://hub.example.test --tls internal \
+    --repo file:///root/hub.git --ref <the branch> --yes'
+```
+
+It installs Docker from Docker's repository, clones the branch from the bundle (the download and commit check of a
+real install, over `file://`), runs install.sh, builds and starts the stack (a few minutes on an arm64 VM, much longer
+on an emulated amd64 one), checks `https://hub.example.test/healthz` through Caddy with Caddy's root certificate,
+shows what each published official module declares, installs them one at a time (each must end "is installed and
+running", or "is built and started, and waits for its secrets" for one that declares secrets, and `hub admin status`
+lists each `running`; `data/official-modules` lists each `installed`) and prints the setup link and its QR code; the
+exit status is 0. Then:
+
+- **The same command again** must exit 0, find the stack, keep `.env`, keys and data, leave every container as it was
+  (compare `docker ps` before and after), offer and install no official module (each is in `data/official-modules`;
+  remove one in Admin first: it must not come back), and print "The hub has its superadmin already" only once a
+  passkey exists (otherwise a new setup link, and the next steps point at it only then).
+- **A failed module:** serve a list with a broken entry over https inside the VM (`openssl s_server -WWW` with a
+  self-signed certificate for a name in `/etc/hosts`; the system's CAs plus that certificate in `CURL_CA_BUNDLE` for
+  get.sh) and pass `--modules-url`, e.g. a list whose first line is `github.com/devXpro/family-hub@no-such-ref`. The run
+  must name that module with the deployer's words, install or keep the others, still print the setup link, end with
+  "Not every official module was installed" and the command to try again, and exit 1, the hub up.
+- **A reboot** (`systemctl reboot`): the hub must not restart (`docker inspect -f '{{.RestartCount}}' fh-hub` stays 0;
+  its log may say "waiting for Mongo"), and every module runs again.
+- **Ctrl-C** during the build, Caddy's wait or a module's install must end with 1 and the command that finishes the
+  install; the same command then goes on (a module's install that was under way finishes in the hub meanwhile).
+- **A rebuild with the firewall loaded:** Lima's resolver is systemd-resolved's stub with a private upstream
+  (192.168.5.2), the case that hung. With the deployer running, `docker compose build --no-cache hub deployer` (or an
+  upgrade per INSTALL.md to a newer commit) must finish; the deployer's log says "read the resolvers of Docker's
+  default bridge", and `sudo iptables -S FAMILY-HUB` opens port 53 to 192.168.5.2 for `172.17.0.0/16` and not for
+  the module pool. From v1.14.0 the upgrade takes the one-time step in INSTALL.md's "Upgrades".
+
+`limactl delete --force fh-vm` when done.
+
+What a VM cannot show: a certificate from Let's Encrypt (that needs a public DNS name and ports 80 and 443 reachable
+from the internet; `--tls staging` on a real VPS with a throwaway domain is the next step), and the Cloudflare Tunnel
+flow (a Cloudflare account: the expired link and its fresh one, a DNS record replaced, `cloudflare disconnect`).
+Proxy mode needs a proxy on the VM, e.g. nginx with a self-signed certificate: then the installer's check fails on the
+certificate (exit 1 with `--yes`) unless `CURL_CA_BUNDLE` holds it too.
 
 ## Module kit
 
@@ -318,7 +462,7 @@ body, target, scope, audience, an expired token and a forged signature.
 
 Everything runs against the mock API in `web/src/mocks` (MSW): every endpoint the app uses, with sessions, the CSRF
 header, owner and superadmin marks, step-up, one-time invites, consent transactions and deployer jobs that move step by
-step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `signed-out`, `not-set-up`, `fresh`, `trouble`,
+step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner` (Carlos, the only owner of another family), `signed-out`, `not-set-up`, `fresh`, `trouble`,
 `delete-fails`, `delete-kept`, and `personal` / `personal-member` (the owner or a member, with a module whose setup is
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
@@ -342,7 +486,8 @@ npx --prefix web playwright install chromium
   the form label opens the Go-sealed value, the setup label and the `must_not_open_as` bindings do not), module forms
   (`src/features/tabs/FormSheet.test.tsx`: every field type, the prefill, the autocomplete tokens of
   `docs/snippets/autocomplete.json` in `field-input.test.tsx`, a datetime sent as RFC 3339 with the offset, the form label,
-  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal;
+  a refusal at a field, `key_expired` answered once, a bad key, `Update needed` for an unknown type or seal, a field
+  with `scan` and `pins` drawn and sent as a plain text input;
   `lib/forms.test.ts` for the date-time conversions in two zones; document actions and form actions in
   `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
@@ -369,12 +514,13 @@ npx --prefix web playwright install chromium
   themes. `web/tests/forms.spec.ts` also opens a form with a field sealed to the iPhone: the sentence, no input, no POST.
 - **Playwright tabs** (`web/tests/tabs.spec.ts`, the same project and CSP): a module's tab first in the sidebar and where `/` lands, in the language of the person (its label and its document), every string as plain text, an action that runs at once, one that reads the tab again, one that asks first, a refused one, the link sheet (the host first, a new tab without an opener), a module without a tab, one switched off and one that does not answer; "Notifications and calls" (the row only when the hub can send, the switches of the declared kinds, a device's ring, tests and the limit of five, deleting a device); axe on the tab, the settings and "Family" in both themes. With `FH_SHOTS_DIR=<dir>` it also saves pictures of both pages on a phone and a desktop.
 - **Playwright smoke** (`web/tests/smoke.spec.ts`, Chromium with Chrome's virtual authenticator, so every passkey
-  ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect,
+  ceremony is real WebAuthn; the production CSP from `internal/web/csp.txt`, and any violation fails): setup, connect (on an iPhone "Connect in ChatGPT" opens the sheet of steps with the address and navigates nowhere),
   consent with and without a session, expired and disabled requests, invites, a module's setup form, a personal setup
   in steps (start over, a sealed password checked in the request, a replaced key, sign out, a member's own setup),
   signing out of one switched off or hidden (a login refused with `module_off`, the card gone for good, the member's
   bare card through the gatekeeper UI's `Resource.listed`),
-  resetting a family's setup, "delete everything", where you are signed in (this browser, the app's session signed out
+  resetting a family's setup, "delete everything", "Delete my account" (a member types their name and confirms with the
+  passkey and is gone while the family stays; the last owner is told why not and pointed to "Delete everything"), where you are signed in (this browser, the app's session signed out
   after a step-up, "Sign out other devices"), device links (step-up, QR code, withdrawing, the limit of five),
   recovery links (a live link on the row, a new one after a step-up, withdrawing, the person's join page and the notice
   shown once, listing the person's connections with "Disconnect all"; the read-only banner of a pending link), app connect (`/connect-app#c=…&s=…` with a fixed PKCE pair: the consent, the passkey, the navigation to
@@ -393,6 +539,19 @@ npx --prefix web playwright install chromium
 - By hand: `npm --prefix web run dev:mock`, then e.g. `http://localhost:5173/consent?txn=txn_school&mock=default`. The
   passkey prompt is faked unless `localStorage['fh.mock.webauthn'] = 'real'`. Set `localStorage['fh.lang']`
   to `ar` for right to left.
+
+### The public web demo
+
+`npm --prefix web run build:demo` (`vite build --mode demo`) builds the mock app as a static site for `/demo/` into
+`web/.demo-dist` (gitignored): base path `/demo/`, the MSW service worker served from and scoped to `/demo/`, the
+scenario `demo` (Alice signed in as the owner; a module tab with row pages and forms, a personal setup, open
+confirmations, every admin page; neutral names), the passkey prompt and step-up faked, `noindex`, no manifest, no
+request to another origin, and a banner on every page ("Demo: nothing here is real, and nothing is saved") in all 14
+languages (`web/src/i18n/demo/<code>.json`, kept out of the hub's own strings). `npm --prefix web run preview:demo`
+serves it at `http://localhost:4173/demo/`. The default build (`vite build`) and the mock build are unchanged: the demo's
+code, strings and data are behind `import.meta.env.VITE_FH_DEMO`, which only the demo mode sets, so they are not in the
+hub's bundle (check: `grep -rl 'demo.banner\|Our family' internal/web/dist` finds nothing). Host it with a fallback to
+`/demo/index.html` for unknown paths below `/demo/`, so a reload on a deep link works.
 
 `internal/web` (Go, offline) answers the app's client routes with `index.html`, serves hashed assets as immutable and
 sets the CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; its tests pass with and without a built app.

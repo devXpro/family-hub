@@ -6,7 +6,7 @@ import { assistantAnswers, blockToggle, cardToggle, expireStepUp, guardCSP, open
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
 // and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links (the notice with the person's connections, the pending-recovery
 // banner) and the join pages for both, the iPhone app's links (the hub's meta tags: "Open in the app" never copies), the 14 languages on offer and right to left,
-// "Delete everything" and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
+// "Delete everything", "Delete my account" and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
 test('the walk: setup → connect → consent → connect → an admin deploy', async ({ page }) => {
@@ -802,6 +802,41 @@ test('app links: a desktop is offered no app on the join page, and the passkeys 
   await fresh.close()
 })
 
+test('connect on a phone: "Connect in ChatGPT" opens the three steps with the address and goes nowhere', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
+  const csp = await guardCSP(page)
+  const navigations = await appNavigations(page)
+  const popups: Page[] = []
+  context.on('page', (p) => popups.push(p))
+  await open(page, '/connect')
+  const school = await openCard(page, 'School diary')
+  await openBlock(school)
+  const address = (await school.locator('code').textContent()) ?? ''
+  expect(address).toMatch(/\/mcp\/school$/)
+  await expect(school.getByRole('link', { name: 'Connect in ChatGPT' })).toHaveCount(0)
+  await expect(school.getByText(/ChatGPT adds connectors only on its website: the button shows you how/)).toBeVisible()
+  // Claude stays its install link on a phone.
+  await expect(school.getByRole('link', { name: 'Connect in Claude' })).toHaveAttribute('href', /connectorUrl=/)
+  const before = page.url()
+
+  await school.getByRole('button', { name: 'Connect in ChatGPT' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Connect in ChatGPT' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('listitem')).toHaveCount(3)
+  await expect(sheet.getByText('On a computer, open chatgpt.com in a browser and sign in.')).toBeVisible()
+  await expect(sheet.getByLabel('Connection address')).toHaveText(address)
+  await expect(sheet.getByRole('link')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toBeHidden()
+
+  expect(page.url()).toBe(before)
+  expect(popups).toHaveLength(0)
+  expect(navigations.filter((u) => u.includes('chatgpt.com'))).toEqual([])
+  await csp.expectClean()
+  await context.close()
+})
+
 test('app links: the passkeys page of an iPhone opens the app, and the device-link sheet has no app buttons', async ({ browser }) => {
   const context = await onIPhone(browser)
   const page = await context.newPage()
@@ -1170,6 +1205,43 @@ test('"Delete everything": a module that is not installed blocks the owner, and 
   // The last kept module is gone, so the section and its sheet leave with the toast.
   await expect(page.getByText('The data of “weather” is erased').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('Not installed, data kept')).toHaveCount(0)
+  await csp.expectClean()
+})
+
+/** mockPeople is the ids of the people the mock hub holds (its state is in sessionStorage). */
+const mockPeople = async (page: Page) =>
+  (await page.evaluate(() => JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as { people: { id: string }[] })).people.map((p) => p.id)
+
+test('"Delete my account": a member types their name, confirms with the passkey and is gone; the family stays', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account', 'member')
+  await expect(page.getByText('Removes you from the “Our family” family. The family and its data stay.')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Delete my account' })
+  await expect(sheet.getByText("You'll leave the “Our family” family")).toBeVisible()
+  const remove = sheet.getByRole('button', { name: 'Delete my account' })
+  await expect(remove).toBeDisabled()
+  await sheet.getByRole('textbox', { name: 'Type your name: Bob' }).fill('Bob')
+  await remove.click()
+  await page.getByRole('dialog', { name: "Confirm it's you" }).getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Your account is deleted' })).toBeVisible()
+  await expect.poll(() => mockPeople(page)).not.toContain('per_bob')
+  expect(await mockPeople(page)).toContain('per_alice')
+  await csp.expectClean()
+})
+
+test('"Delete my account": the last owner is told why not and pointed to "Delete everything"; nothing is deleted', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/account', 'last-owner')
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Delete my account' })
+  await expect(sheet.getByText(/You're the last owner of the “The Browns” family/)).toBeVisible()
+  await expect(sheet.getByRole('textbox')).toHaveCount(0)
+  await sheet.getByRole('link', { name: 'Delete everything' }).click()
+  await expect(page).toHaveURL(/\/account\/delete/)
+  expect(await mockPeople(page)).toContain('per_marek')
   await csp.expectClean()
 })
 

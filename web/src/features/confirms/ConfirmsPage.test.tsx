@@ -142,6 +142,26 @@ describe('the list', () => {
     expect(within(phone).getByRole('button', { name: /^Deny/ })).toBeInTheDocument()
   })
 
+  it('a pairing (a trust confirmation) is the iPhone’s, with the receiver it pairs; the web may only deny it', async () => {
+    const pairing: Confirm = {
+      ...forPhone,
+      id: 'ntf_pair',
+      title: 'Pair macbook-pro?',
+      lines: ['Code: YWKM KTLR HZN7 PWC2', 'For: Paseo'],
+      code: 'YWKM',
+      receiver: { name: 'macbook-pro', fingerprint: 'YWKM KTLR HZN7 PWC2' },
+    }
+    hub([pairing])
+    show(ConfirmsPage)
+    const card = await screen.findByRole('region', { name: 'Vault' })
+    expect(within(card).getByText('Pair macbook-pro?')).toBeInTheDocument()
+    expect(within(card).getByText('Receiver: macbook-pro')).toBeInTheDocument()
+    expect(within(card).getByText('Fingerprint: YWKM KTLR HZN7 PWC2')).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /^Approve/ })).toBeNull()
+    expect(within(card).getByText('Approve on your iPhone in the Family Hub app.')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /^Deny/ })).toBeInTheDocument()
+  })
+
   it('never offers Approve for a device confirmation, even when the hub says web', async () => {
     hub([{ ...forPhone, web: true }])
     show(ConfirmsPage)

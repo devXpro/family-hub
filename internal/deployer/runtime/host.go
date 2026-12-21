@@ -47,6 +47,11 @@ type Host struct {
 
 	fwMu   sync.Mutex // one firewall helper at a time: their iptables calls do not share the host's lock
 	fwArgs []string   // the arguments of the last helper that succeeded
+	// Under fwMu: what the last DNS probe of Docker's default bridge read (bridgedns.go), and when.
+	bridgeSubs      []netip.Prefix
+	bridgeResolvers []netip.Addr
+	bridgeAt        time.Time
+	bridgeFailing   bool // the last probe failed: its warning is logged once per streak
 
 	warnNoHub    sync.Once
 	warnOwnImage sync.Once // firewall.go, ownImage

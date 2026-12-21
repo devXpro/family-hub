@@ -69,9 +69,26 @@ func TestNativeApps(t *testing.T) {
 }
 
 func TestAppLinks(t *testing.T) {
+	official := core.AppLinks{Scheme: "familyhub", Name: "Family Hub AI"}
 	c, err := Load(base())
 	require.NoError(t, err)
-	assert.Equal(t, core.AppLinks{}, c.AppLinks(), "no app links by default")
+	assert.Equal(t, official, c.AppLinks(), "the official app by default")
+
+	// Compose passes an unset setting as "": blank is the default too.
+	c, err = Load(with("FH_APP_SCHEME", "", "FH_APP_STORE_URL", " ", "FH_APP_NAME", ""))
+	require.NoError(t, err)
+	assert.Equal(t, official, c.AppLinks(), "blank is the default")
+
+	// off sets none: the app is off.
+	c, err = Load(with("FH_APP_SCHEME", "off", "FH_APP_STORE_URL", "off", "FH_APP_NAME", " off "))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{}, c.AppLinks(), "off sets none")
+	c, err = Load(with("FH_APP_SCHEME", "off"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{Name: "Family Hub AI"}, c.AppLinks(), "the scheme off alone")
+	c, err = Load(with("FH_APP_NAME", "off"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AppLinks{Scheme: "familyhub"}, c.AppLinks(), "the name off alone")
 
 	c, err = Load(with(
 		"FH_APPLE_APP_IDS", "ABCDE12345.com.example.familyhub, Z9Y8X7W6V5.com.example.familyhub",
@@ -87,12 +104,14 @@ func TestAppLinks(t *testing.T) {
 		Name:        "Family Hub AI",
 	}, c.AppLinks())
 
-	// Each is optional on its own.
-	c, err = Load(with("FH_APP_SCHEME", "familyhub"))
+	// An app of the operator's own.
+	c, err = Load(with("FH_APP_SCHEME", "com.example.hub", "FH_APP_NAME", "Example Hub"))
 	require.NoError(t, err)
-	assert.Equal(t, core.AppLinks{Scheme: "familyhub"}, c.AppLinks())
+	assert.Equal(t, core.AppLinks{Scheme: "com.example.hub", Name: "Example Hub"}, c.AppLinks())
 
 	for _, tt := range []struct{ key, value, want string }{
+		{"FH_APP_SCHEME", "OFF", `FH_APP_SCHEME "OFF" is not a URI scheme`},
+		{"FH_APP_SCHEME", "off://", `FH_APP_SCHEME "off://" is not a URI scheme`},
 		{"FH_APPLE_APP_IDS", "com.example.familyhub", `FH_APPLE_APP_IDS has "com.example.familyhub", which is not <TEAMID>.<bundle id>`},
 		{"FH_APP_SCHEME", "familyhub://", `FH_APP_SCHEME "familyhub://" is not a URI scheme`},
 		{"FH_APP_SCHEME", "https", `FH_APP_SCHEME "https" is a scheme the browser or the system handles itself`},
@@ -164,6 +183,14 @@ func TestLoadOverrides(t *testing.T) {
 	assert.Equal(t, "/srv/hub/admin.sock", c.AdminSock().Path)
 	assert.Equal(t, zapcore.DebugLevel, c.Level())
 	assert.Equal(t, "other", c.Store.Database)
+	assert.Empty(t, c.Edge, "unknown outside the stack")
+
+	// The stack's compose files name the edge.
+	for _, edge := range []string{EdgeTunnel, EdgeProxy, EdgeCaddy} {
+		c, err := Load(with("FH_EDGE", edge))
+		require.NoError(t, err, edge)
+		assert.Equal(t, edge, c.Edge)
+	}
 }
 
 // TestSiteIsValid pins that every site Load accepts passes the gatekeeper's core.Site.Validate, which its
@@ -202,6 +229,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"tunnel dir", with("FH_TUNNEL_DIR", "tunnel"), "FH_TUNNEL_DIR"},
 		{"tunnel service", with("FH_TUNNEL_SERVICE", "https://fh-hub:8080"), "FH_TUNNEL_SERVICE"},
 		{"client ip", with("FH_CLIENT_IP", "cf"), "FH_CLIENT_IP"},
+		{"edge", with("FH_EDGE", "nginx"), "FH_EDGE"},
 		{"log level", with("FH_LOG_LEVEL", "loud"), "FH_LOG_LEVEL"},
 		{"mongo timeout", with("FH_MONGO_OP_TIMEOUT", "soon"), "OpTimeout"},
 	}
@@ -235,6 +263,33 @@ func TestAdminSocketOverride(t *testing.T) {
 	p, err := AdminSocketFromEnv(map[string]string{"FH_ADMIN_SOCKET": "/tmp/a.sock"})
 	require.NoError(t, err)
 	assert.Equal(t, "/tmp/a.sock", p)
+}
+
+func TestAppConnect(t *testing.T) {
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.False(t, c.AppConnect().Off, "app connect is on by default")
+	assert.Equal(t, "familyhub", c.AppLinks().Scheme)
+
+	// Compose passes an unset setting as "": blank is on too.
+	for _, v := range []string{"", " ", "on", " on "} {
+		c, err = Load(with("FH_APP_CONNECT", v))
+		require.NoError(t, err, v)
+		assert.False(t, c.AppConnect().Off, v)
+		assert.Equal(t, "familyhub", c.AppLinks().Scheme, v)
+	}
+
+	// Off: no app connect, and no scheme, so /connect-app says that no app is set up. The rest of the links stay.
+	c, err = Load(with("FH_APP_CONNECT", "off", "FH_APP_STORE_URL", "https://apps.apple.com/app/id1234567890"))
+	require.NoError(t, err)
+	assert.True(t, c.AppConnect().Off)
+	assert.Equal(t, core.AppLinks{AppStoreURL: "https://apps.apple.com/app/id1234567890", Name: "Family Hub AI"},
+		c.AppLinks())
+
+	for _, bad := range []string{"1", "true", "ON", "Off", "no"} {
+		_, err := Load(with("FH_APP_CONNECT", bad))
+		require.ErrorContains(t, err, "FH_APP_CONNECT must be on or off", bad)
+	}
 }
 
 func TestPush(t *testing.T) {

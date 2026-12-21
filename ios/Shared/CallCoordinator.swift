@@ -227,12 +227,13 @@ final class CallCoordinator {
         }
     }
 
-    /// The caller and the handle the screen shows: the module's name and the title; «Family Hub» and the app's words
-    /// for a test call.
+    /// The caller and the handle the screen shows: the title as the caller (what the call is about, as VoxBridge
+    /// shows a reminder's text) and the module's name as the handle; the module's name for both without a title;
+    /// «Family Hub» and the app's words for a test call.
     static func names(of payload: PushPayload, words: CallWords) -> (caller: String, handle: String) {
         if payload.kind == .test { return (words.generic, words.testHandle) }
-        let caller = payload.moduleName ?? payload.module ?? words.generic
-        return (caller, payload.title ?? caller)
+        let module = payload.moduleName ?? payload.module ?? words.generic
+        return (payload.title ?? module, module)
     }
 
     /// What an answered call says: `speech`, else `title`, then `body`; the app's own sentence for a test call.

@@ -257,10 +257,12 @@ func (s *Service) recheckConfirm(ctx context.Context, it *Item, now time.Time) (
 }
 
 // canConfirm reports whether device d can confirm item it: a phone whose keys count (keysCount) of the item's account
-// and person, and for a bundle the one whose key agreement key the bundle is sealed to.
+// and person, for a bundle the one whose key agreement key the bundle is sealed to, and for a trust one whose
+// registration lists contract.ConfirmFeatureTrust (an app that does not would not pin the receiver).
 func (s *Service) canConfirm(d Device, it Item) bool {
 	return it.Confirm != nil && d.Account == it.Account && d.Person == it.Person && s.keysCount(d) &&
-		(it.Confirm.KID == "" || confirm.KID(d.Keys.Agree) == it.Confirm.KID)
+		(it.Confirm.KID == "" || confirm.KID(d.Keys.Agree) == it.Confirm.KID) &&
+		(it.Confirm.Item.Trust == nil || slices.Contains(d.ConfirmFeatures, contract.ConfirmFeatureTrust))
 }
 
 // holdsKeys reports whether a device of platform may hold device keys: an iPhone or an Android phone, never a watch.
@@ -613,7 +615,8 @@ type confirmEntry struct {
 	Receiver   *receiverEntry `json:"receiver,omitempty"`
 }
 
-// receiverEntry is the receiver of a confirmation's bundle: its name and its identity key's fingerprint.
+// receiverEntry is the receiver of a confirmation's bundle, or the one a trust confirmation pairs: its name and its
+// identity key's fingerprint.
 type receiverEntry struct {
 	Name        string `json:"name"`
 	Fingerprint string `json:"fingerprint"`
@@ -669,6 +672,11 @@ func (s *Service) listConfirms(c *gin.Context) {
 		if b := oi.Bundle; b != nil && b.Receiver != nil {
 			if key, err := confirm.DecodeKey(b.Receiver.Identity); err == nil {
 				e.Receiver = &receiverEntry{Name: b.Receiver.Name, Fingerprint: confirm.Fingerprint(key)}
+			}
+		}
+		if tr := oi.Trust; tr != nil {
+			if key, err := confirm.DecodeKey(tr.Identity); err == nil {
+				e.Receiver = &receiverEntry{Name: tr.Name, Fingerprint: confirm.Fingerprint(key)}
 			}
 		}
 		out = append(out, e)

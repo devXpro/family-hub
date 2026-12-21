@@ -1050,6 +1050,96 @@
         }
       }
     },
+    "common.done" : {
+      "comment" : "Button: closes the ChatGPT sheet. Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Done"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fine"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gereed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
     "common.hide" : {
       "comment" : "VoiceOver label of the eye button that hides a shown setup value. Short.",
       "extractionState" : "extracted_with_value",
@@ -1591,7 +1681,7 @@
       }
     },
     "connect.chatgpt" : {
-      "comment" : "Button: copies the service's address and opens ChatGPT's page to add it. ChatGPT is a brand.",
+      "comment" : "Button: opens a sheet that shows how to add the service in ChatGPT (ChatGPT adds connectors only on its website). ChatGPT is a brand.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
@@ -1621,13 +1711,553 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter dans ChatGPT"
+            "value" : "Connecter à ChatGPT"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti in ChatGPT"
+            "value" : "Connetti a ChatGPT"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbind in ChatGPT"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz w ChatGPT"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar no ChatGPT"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить в ChatGPT"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT’de Bağla"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підключити в ChatGPT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 ChatGPT 中连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 ChatGPT 中連接"
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.lead" : {
+      "comment" : "The sheet's one lead sentence: why the person has to go to ChatGPT's website. ChatGPT is a brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يضيف ChatGPT الموصّلات على موقعه فقط، وليس في تطبيقه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT fügt Konnektoren nur auf seiner Website hinzu, nicht in der App."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ChatGPT adds connectors only on its website, not in its app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT añade conectores solo en su sitio web, no en la app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT n’ajoute les connecteurs que sur son site web, pas dans l’app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT aggiunge i connettori solo sul suo sito web, non nell’app."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT voegt connectors alleen toe op de website, niet in de app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT dodaje konektory tylko na swojej stronie, nie w aplikacji."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ChatGPT adiciona conectores apenas no site, não no app."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT добавляет коннекторы только на своём сайте, а не в приложении."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT, bağlayıcıları yalnızca web sitesinde ekler, uygulamada eklemez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT додає конектори лише на своєму сайті, а не в програмі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT 只能在其网站上添加连接器，无法在 App 中添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT 只能在其網站上新增連接器，無法在 App 中新增。"
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.share" : {
+      "comment" : "Button of the ChatGPT sheet: shares the service's address (to send it to a computer). Short.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مشاركة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Share"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deel"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępnij"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поделиться"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaş"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поділитися"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享"
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.step1" : {
+      "comment" : "Step 1 of 3 in the ChatGPT sheet. chatgpt.com is a web address shown as plain text: keep it as it is.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "على جهاز كمبيوتر، افتح chatgpt.com في المتصفح وسجّل الدخول."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne auf einem Computer chatgpt.com in einem Browser und melde dich an."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On a computer, open chatgpt.com in a browser and sign in."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En un ordenador, abre chatgpt.com en un navegador e inicia sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur un ordinateur, ouvrez chatgpt.com dans un navigateur et connectez-vous."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su un computer, apri chatgpt.com in un browser e accedi."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open op een computer chatgpt.com in een browser en log in."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na komputerze otwórz chatgpt.com w przeglądarce i zaloguj się."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em um computador, abra chatgpt.com em um navegador e entre."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На компьютере откройте chatgpt.com в браузере и войдите в аккаунт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir bilgisayarda tarayıcıdan chatgpt.com adresini açın ve oturum açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На комп’ютері відкрийте chatgpt.com у браузері та увійдіть."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在电脑上用浏览器打开 chatgpt.com 并登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在電腦上用瀏覽器開啟 chatgpt.com 並登入。"
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.step2" : {
+      "comment" : "Step 2 of 3 in the ChatGPT sheet; the service's address is shown right under it. «Plugins», «+» and «Add custom MCP server» are the English names of ChatGPT's own menu: keep them in English inside the quotation marks.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح «⁦Plugins⁩»، واضغط «⁦+⁩»، ثم اختر «⁦Add custom MCP server⁩». الصق هذا العنوان بوصفه عنوان ⁦URL⁩ للخادم:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne „Plugins“, klicke auf „+“ und wähle „Add custom MCP server“. Füge diese Adresse als Server-URL ein:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open Plugins, press “+” and choose “Add custom MCP server”. Paste this address as the server URL:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre «Plugins», pulsa «+» y elige «Add custom MCP server». Pega esta dirección como URL del servidor:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez « Plugins », cliquez sur « + » et choisissez « Add custom MCP server ». Collez cette adresse comme URL du serveur :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri «Plugins», premi «+» e scegli «Add custom MCP server». Incolla questo indirizzo come URL del server:"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ‘Plugins’, klik op ‘+’ en kies ‘Add custom MCP server’. Plak dit adres als server-URL:"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz „Plugins”, kliknij „+” i wybierz „Add custom MCP server”. Wklej ten adres jako URL serwera:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra “Plugins”, clique em “+” e escolha “Add custom MCP server”. Cole este endereço como URL do servidor:"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте «Plugins», нажмите «+» и выберите «Add custom MCP server». Вставьте этот адрес как URL сервера:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Plugins” bölümünü açın, “+” düğmesine basın ve “Add custom MCP server” seçeneğini seçin. Bu adresi sunucu URL’si olarak yapıştırın:"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відкрийте «Plugins», натисніть «+» і виберіть «Add custom MCP server». Вставте цю адресу як URL сервера:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“Plugins”，点按“+”，选择“Add custom MCP server”。将此地址粘贴为服务器 URL："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「Plugins」，點一下「+」，選擇「Add custom MCP server」。將此位址貼上為伺服器 URL："
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.step3" : {
+      "comment" : "Step 3 of 3 in the ChatGPT sheet. ChatGPT is a brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عندما يفتح ChatGPT صفحة المركز الخاص بك، سجّل الدخول بمفتاح المرور ووافق."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn ChatGPT die Seite deines Hubs öffnet, melde dich mit deinem Passkey an und bestätige."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "When ChatGPT opens your hub's page, sign in with your passkey and approve."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando ChatGPT abra la página de tu hub, inicia sesión con tu llave de acceso y aprueba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand ChatGPT ouvre la page de votre hub, connectez-vous avec votre clé d’accès et approuvez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando ChatGPT apre la pagina del tuo hub, accedi con la tua passkey e approva."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wanneer ChatGPT de pagina van je hub opent, log je in met je passkey en keur je goed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy ChatGPT otworzy stronę Twojego huba, zaloguj się swoim kluczem i zatwierdź."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando o ChatGPT abrir a página do seu hub, entre com a sua chave‑senha e aprove."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда ChatGPT откроет страницу вашего хаба, войдите с ключом входа и подтвердите."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT hub’ınızın sayfasını açtığında, geçiş anahtarınızla oturum açın ve onaylayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коли ChatGPT відкриє сторінку вашого хаба, увійдіть за допомогою ключа допуску й підтвердьте."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT 打开你的中枢页面后，使用通行密钥登录并批准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT 開啟你的中樞頁面後，使用通行密鑰登入並核准。"
+          }
+        }
+      }
+    },
+    "connect.chatgpt.sheet.title" : {
+      "comment" : "Title of the sheet that shows how to add the service in ChatGPT. ChatGPT is a brand.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاتصال في ChatGPT"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In ChatGPT verbinden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connect in ChatGPT"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar en ChatGPT"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecter à ChatGPT"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connetti a ChatGPT"
           }
         },
         "nl" : {
@@ -1711,13 +2341,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter dans Claude"
+            "value" : "Connecter à Claude"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti in Claude"
+            "value" : "Connetti a Claude"
           }
         },
         "nl" : {
@@ -2036,96 +2666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未連接任何助理。"
-          }
-        }
-      }
-    },
-    "connect.copied" : {
-      "comment" : "Capsule after the service's address was copied for an assistant. The placeholder is the assistant's name (ChatGPT).",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم نسخ العنوان — الصقه في %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adresse kopiert — füge sie in %@ ein"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Address copied — paste it into %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dirección copiada: pégala en %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adresse copiée : collez-la dans %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indirizzo copiato: incollalo in %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adres gekopieerd — plak het in %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skopiowano adres — wklej go w %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Endereço copiado: cole no %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Адрес скопирован — вставьте его в %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adres kopyalandı — %@ içine yapıştırın"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Адресу скопійовано — вставте її в %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "地址已拷贝——请粘贴到%@中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷貝位址——請貼到%@中"
           }
         }
       }
@@ -2767,85 +3307,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يفتح Claude نافذة الإضافة والعنوان مُدخل مسبقًا. أما في ChatGPT فيُنسخ العنوان لك: اضغط «+»، وأضف خادم MCP مخصصًا، ثم الصق العنوان. بعد ذلك أكّد تسجيل الدخول هنا."
+            "value" : "يفتح Claude نافذة الإضافة والعنوان مُدخل مسبقًا. أما ChatGPT فيضيف الموصّلات على موقعه فقط: يوضّح لك الزر الطريقة. بعد ذلك أكّد تسجيل الدخول هنا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude öffnet sein Hinzufügen-Fenster mit eingetragener Adresse. Bei ChatGPT wird die Adresse für dich kopiert: Tippe auf „+“, füge einen eigenen MCP-Server hinzu und füge die Adresse ein. Bestätige danach hier die Anmeldung."
+            "value" : "Claude öffnet sein Hinzufügen-Fenster mit eingetragener Adresse. ChatGPT fügt Konnektoren nur auf seiner Website hinzu: Die Taste zeigt dir, wie. Bestätige danach hier die Anmeldung."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Claude opens its add dialog with the address filled in. For ChatGPT the address is copied for you: press “+”, add a custom MCP server and paste the address. Then confirm the sign-in here."
+            "value" : "Claude opens its add dialog with the address filled in. ChatGPT adds connectors only on its website: the button shows you how. Then confirm the sign-in here."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude abre su cuadro para añadir con la dirección ya rellenada. En ChatGPT la dirección se copia por ti: pulsa «+», añade un servidor MCP personalizado y pega la dirección. Después confirma el inicio de sesión aquí."
+            "value" : "Claude abre su cuadro para añadir con la dirección ya rellenada. ChatGPT añade conectores solo en su sitio web: el botón te muestra cómo. Después confirma el inicio de sesión aquí."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude ouvre sa fenêtre d’ajout avec l’adresse déjà renseignée. Pour ChatGPT, l’adresse est copiée pour vous : touchez « + », ajoutez un serveur MCP personnalisé et collez l’adresse. Confirmez ensuite la connexion ici."
+            "value" : "Claude ouvre sa fenêtre d’ajout avec l’adresse déjà renseignée. ChatGPT n’ajoute les connecteurs que sur son site web : le bouton vous montre comment. Confirmez ensuite la connexion ici."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude apre la sua finestra di aggiunta con l’indirizzo già inserito. Per ChatGPT l’indirizzo viene copiato per te: premi «+», aggiungi un server MCP personalizzato e incolla l’indirizzo. Poi conferma l’accesso qui."
+            "value" : "Claude apre la sua finestra di aggiunta con l’indirizzo già inserito. ChatGPT aggiunge i connettori solo sul suo sito web: il pulsante ti mostra come. Poi conferma l’accesso qui."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude opent het venster om iets toe te voegen met het adres al ingevuld. Voor ChatGPT wordt het adres voor je gekopieerd: tik op ‘+’, voeg een eigen MCP-server toe en plak het adres. Bevestig daarna hier het inloggen."
+            "value" : "Claude opent het venster om iets toe te voegen met het adres al ingevuld. ChatGPT voegt connectors alleen toe op de website: de knop laat zien hoe. Bevestig daarna hier het inloggen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude otworzy okno dodawania z już wpisanym adresem. W przypadku ChatGPT adres zostanie skopiowany: naciśnij „+”, dodaj własny serwer MCP i wklej adres. Potem potwierdź logowanie tutaj."
+            "value" : "Claude otworzy okno dodawania z już wpisanym adresem. ChatGPT dodaje konektory tylko na swojej stronie: przycisk pokaże, jak. Potem potwierdź logowanie tutaj."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Claude abre a janela de adição com o endereço já preenchido. No ChatGPT, o endereço é copiado para você: toque em “+”, adicione um servidor MCP personalizado e cole o endereço. Depois confirme o login aqui."
+            "value" : "O Claude abre a janela de adição com o endereço já preenchido. O ChatGPT adiciona conectores apenas no site: o botão mostra como. Depois confirme o login aqui."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude откроет окно добавления с уже заполненным адресом. Для ChatGPT адрес скопируется сам: нажмите «+», добавьте свой MCP-сервер и вставьте адрес. Потом подтвердите вход здесь."
+            "value" : "Claude откроет окно добавления с уже заполненным адресом. ChatGPT добавляет коннекторы только на своём сайте: кнопка покажет, как. Потом подтвердите вход здесь."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude, ekleme penceresini adres doldurulmuş olarak açar. ChatGPT için adres sizin yerinize kopyalanır: “+” düğmesine basın, özel bir MCP sunucusu ekleyin ve adresi yapıştırın. Ardından oturum açmayı burada onaylayın."
+            "value" : "Claude, ekleme penceresini adres doldurulmuş olarak açar. ChatGPT bağlayıcıları yalnızca web sitesinde ekler: düğme nasıl yapılacağını gösterir. Ardından oturum açmayı burada onaylayın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude відкриє вікно додавання з уже заповненою адресою. Для ChatGPT адресу буде скопійовано: натисніть «+», додайте власний сервер MCP і вставте адресу. Потім підтвердьте вхід тут."
+            "value" : "Claude відкриє вікно додавання з уже заповненою адресою. ChatGPT додає конектори лише на своєму сайті: кнопка покаже, як. Потім підтвердьте вхід тут."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 会打开已填好地址的添加窗口。对于 ChatGPT，地址会自动为你拷贝：点按“+”，添加自定 MCP 服务器并粘贴该地址，然后在这里确认登录。"
+            "value" : "Claude 会打开已填好地址的添加窗口。ChatGPT 只能在其网站上添加连接器：点按按钮即可查看方法。然后在这里确认登录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 會打開已填入位址的新增視窗。至於 ChatGPT，位址會自動為你拷貝：點一下「+」，新增自訂的 MCP 伺服器並貼上該位址，然後在這裡確認登入。"
+            "value" : "Claude 會打開已填入位址的新增視窗。ChatGPT 只能在其網站上新增連接器：點一下按鈕即可查看方法。然後在這裡確認登入。"
           }
         }
       }
@@ -5011,7 +5551,7 @@
       }
     },
     "ios.services.browser_key.action" : {
-      "comment" : "Button of the browser-key step: opens a one-time sign-in link in the in-app browser, which saves a passkey in Passwords.",
+      "comment" : "Button of the browser-key step: opens a one-time sign-in link in the system's sign-in sheet, which saves a passkey in Passwords.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {

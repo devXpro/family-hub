@@ -81,6 +81,9 @@ public protocol HubAPI: Sendable {
     func account() async throws -> Account
     /// `DELETE /api/account` (owner, step-up): deletes everything; `confirm` is the account's name.
     func deleteAccount(confirm: String) async throws
+    /// `DELETE /api/me` (step-up): the person deletes their own account; `confirm` is their own name. The family and its
+    /// data stay. `409 last_owner` and `409 superadmin` are the refusals (before any step-up).
+    func deleteMe(confirm: String) async throws
     /// `POST /api/account/invites` (owner, step-up).
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink
     /// `DELETE /api/account/invites/{id}` (owner).
@@ -164,6 +167,9 @@ public protocol HubAPI: Sendable {
     /// document, the toast, a refusal) in `language`. A refusal of the module is `actionRefused` (422), with its
     /// sentence for the person in `HubError.refusal`.
     func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
+    /// `GET /api/account/modules/{id}/tab/page?lang=&section=&row=`: a row's own page (rows with `page`; hubs whose
+    /// discovery says `tab_pages`). A row that is gone for the person is 404 (`HubError.isGone`).
+    func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage
 
     // MARK: Forms (docs/CONTRACT.md, "Forms"; DESIGN.md §8.9)
 
@@ -269,6 +275,9 @@ extension HubAPI {
     public func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("tabAction")
+    }
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        throw HubError.notImplemented("tabPage")
     }
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
         -> ModuleForm {

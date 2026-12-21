@@ -12,6 +12,9 @@
     "dev:mock": "vite --mode mock",
     "build": "vite build",
     "build:mock": "vite build --mode mock --outDir .mock-dist",
+    "build:demo": "vite build --mode demo",
+    "dev:demo": "vite --mode demo",
+    "preview:demo": "vite preview --mode demo --outDir .demo-dist",
     "preview:mock": "vite preview --mode mock --outDir .mock-dist",
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint --max-warnings 0 .",
@@ -21,7 +24,7 @@
     "e2e": "playwright test --project=smoke"
   },
   "dependencies": {
-    "@devxpro/mcp-gatekeeper-ui": "github:devXpro/mcp-gatekeeper#7bf8229aff267be669459cdbf3e2ff5e6c851b4e",
+    "@devxpro/mcp-gatekeeper-ui": "github:devXpro/mcp-gatekeeper#020cb7a068cb815183876385f4460e83dd742009",
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "5.107.1",
     "class-variance-authority": "0.7.1",

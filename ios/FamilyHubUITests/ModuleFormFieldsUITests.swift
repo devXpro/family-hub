@@ -28,7 +28,7 @@ final class ModuleFormFieldsUITests: XCTestCase {
         // The login is sealed on send, but it is a visible field, not a dotted one.
         XCTAssertTrue(app.textFields["field.login"].exists, "a sealed login is a normal text field")
         XCTAssertFalse(app.secureTextFields["field.login"].exists)
-        XCTAssertEqual(app.textFields["field.login"].placeholderValue, "Enter or pick from Passwords")
+        XCTAssertEqual(app.textFields["field.login"].placeholderValue, "Required")
 
         // The whole box is the tap area: a tap in its padding, right of the text, puts the cursor in the field.
         let login = app.textFields["field.login"]
@@ -49,7 +49,7 @@ final class ModuleFormFieldsUITests: XCTestCase {
             UITestLaunch.pause(0.5)
         }
         XCTAssertTrue(password.waitForExistence(timeout: 5), "a password is a secure field")
-        XCTAssertEqual(password.placeholderValue, "Enter or pick from Passwords")
+        XCTAssertEqual(password.placeholderValue, "Required")
         XCTAssertTrue(app.textFields["field.alias"].exists || app.textFields["field.alias"].waitForExistence(timeout: 3))
         XCTAssertEqual(UITestLaunch.received(log), [], "nothing is sent by typing")
     }

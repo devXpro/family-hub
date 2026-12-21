@@ -16,6 +16,8 @@ import (
 const goodTabJSON = `{"version":1,"sections":[{"id":"s","rows":[{"id":"r","title":"A note",
 "actions":[{"id":"delete","title":"Delete","style":"destructive","confirm":"Sure?"}]}]}]}`
 
+const goodPageTabJSON = `{"version":1,"sections":[{"id":"s","rows":[{"id":"r","title":"A note","page":true}]}]}`
+
 // notifyTabFaults break one rule of the outbox, the result or the tab each.
 type notifyTabFaults struct {
 	outboxUnsigned    bool   // GET /hub/v1/outbox takes any request
@@ -29,6 +31,16 @@ type notifyTabFaults struct {
 	tabBody           string // overrides the document
 	tabStatus         int
 	tabNotJSONContent bool
+	pages             bool   // the tab has a row with a page
+	pageBody          string // overrides the page; setting any page fault serves GET /hub/v1/tab/page
+	pageUnsigned      bool
+	pageAnyScope      bool
+	pageNoGone        bool // answers every row, even one it does not have
+}
+
+// pageOn reports whether the module serves a page: the tab document then has a row with page: true.
+func (n notifyTabFaults) pageOn() bool {
+	return n.pageBody != "" || n.pageUnsigned || n.pageAnyScope || n.pageNoGone || n.pages
 }
 
 func notifyTabModule(n notifyTabFaults) faults {
@@ -90,11 +102,34 @@ func notifyTabModule(n notifyTabFaults) faults {
 			}
 			w.WriteHeader(pick(n.tabStatus, http.StatusOK))
 			body := goodTabJSON
+			if n.pageOn() {
+				body = goodPageTabJSON
+			}
 			if n.tabBody != "" {
 				body = n.tabBody
 			}
 			_, _ = io.WriteString(w, body)
 		})
+		if n.pageOn() {
+			page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Query().Get("row") != "r" && !n.pageNoGone {
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, `{"error":"gone","message":"The row is gone"}`)
+					return
+				}
+				body := `{"version":1,"title":"A note","blocks":[{"type":"text","text":"Hello"}]}`
+				if n.pageBody != "" {
+					body = n.pageBody
+				}
+				_, _ = io.WriteString(w, body)
+			})
+			if n.pageAnyScope {
+				mux.Handle("GET "+contract.PathTabPage, anyScope(page, contract.ScopeTab, contract.ScopeStatus))
+			} else {
+				mux.Handle("GET "+contract.PathTabPage, maybe(contract.ScopeTab, n.pageUnsigned, page))
+			}
+		}
 		if n.tabAnyScope {
 			mux.Handle("GET "+contract.PathTab, anyScope(tab, contract.ScopeTab, contract.ScopeStatus))
 		} else {
@@ -204,6 +239,35 @@ func TestRunCatchesNotifyAndTab(t *testing.T) {
 	}
 }
 
+func TestRunTabPage(t *testing.T) {
+	r := runWith(t, notifyTabModule(notifyTabFaults{pages: true}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Len(t, r.Checks, 24+7+3+4)
+	for _, name := range []string{"refuse: unsigned tab page", "refuse: wrong scope on tab page", "tab: page",
+		"tab: page of an unknown row"} {
+		assert.Contains(t, r.String(), "PASS "+name+"\n")
+	}
+
+	tests := []struct {
+		name string
+		f    notifyTabFaults
+		want []string
+	}{
+		{"page unsigned", notifyTabFaults{pageUnsigned: true}, []string{"refuse: unsigned tab page", "refuse: wrong scope on tab page"}},
+		{"page takes another scope", notifyTabFaults{pageAnyScope: true}, []string{"refuse: wrong scope on tab page"}},
+		{"page breaks a rule", notifyTabFaults{pageBody: `{"version":1}`}, []string{"tab: page"}},
+		{"page names a form it lacks", notifyTabFaults{pageBody: `{"version":1,"title":"x","edit":{"id":"e","title":"Edit","form":"ghost"}}`},
+			[]string{"tab: page"}},
+		{"unknown row is answered", notifyTabFaults{pageNoGone: true}, []string{"tab: page of an unknown row"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, notifyTabModule(tt.f), notifyTabManifest())
+			assert.Equal(t, tt.want, failed(r), r.String())
+		})
+	}
+}
+
 func TestRunNotifyTabAbsentWhenNotDeclared(t *testing.T) {
 	// The routes are there, but a manifest without notify and tab never asks for them.
 	r := runWith(t, notifyTabModule(notifyTabFaults{outboxUnsigned: true, tabUnsigned: true}), manifest())
@@ -279,7 +343,20 @@ func TestRunConfirmOutbox(t *testing.T) {
 	}
 	r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem("")}), m)
 	assert.True(t, r.OK(), r.String())
+	// A trust confirmation (pair a receiver): requires device, no bundle.
+	const identity = "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0"
+	trust := func(id, name, key string) string {
+		return `,"trust":{"id":"` + id + `","name":"` + name + `","identity":"` + key + `"}`
+	}
+	r = runWith(t, notifyTabModule(notifyTabFaults{outboxBody: confirmItem(`,"requires":"device"` +
+		trust("rcv_1", "macbook-pro", identity))}), m)
+	assert.True(t, r.OK(), r.String())
 	for name, extra := range map[string]string{
+		"trust with requires any":      trust("rcv_1", "macbook-pro", identity),
+		"trust with a bundle":          `,"requires":"device","bundle":{"form":"add","value":"dsealed.v2.x.y.z","show":5}` + trust("rcv_1", "macbook-pro", identity),
+		"trust with a bad id":          `,"requires":"device"` + trust("rcv 1", "macbook-pro", identity),
+		"trust without a name":         `,"requires":"device"` + trust("rcv_1", "", identity),
+		"trust with no key":            `,"requires":"device"` + trust("rcv_1", "macbook-pro", "AAAA"),
 		"without a code":               `,"code":""`,
 		"with a body":                  `,"body":"text"`,
 		"with a line break":            `,"lines":["a\nb"]`,
@@ -294,4 +371,28 @@ func TestRunConfirmOutbox(t *testing.T) {
 		assert.False(t, r.OK(), name)
 		assert.Equal(t, []string{"outbox: get"}, failed(r), "%s: %s", name, r.String())
 	}
+}
+
+// TestRunWarnsOfDocumentActionsWithoutIcons: a document action without an icon is a warning, never a failure.
+func TestRunWarnsOfDocumentActionsWithoutIcons(t *testing.T) {
+	doc := `{"version":1,"sections":[],"actions":[{"id":"add","title":"Add"},{"id":"more","title":"More"}]}`
+	r := runWith(t, notifyTabModule(notifyTabFaults{tabBody: doc}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Empty(t, failed(r))
+	assert.Contains(t, r.String(), `WARN tab: document action icons: the document action(s) "add", "more" have no icon`)
+	assert.Contains(t, r.String(), ", 1 warnings\n")
+	var warn Check
+	for _, c := range r.Checks {
+		if c.Warn {
+			warn = c
+		}
+	}
+	assert.Equal(t, "tab: document action icons", warn.Name)
+	assert.True(t, warn.OK)
+
+	r = runWith(t, notifyTabModule(notifyTabFaults{tabBody: `{"version":1,"sections":[],"actions":[{"id":"add",` +
+		`"title":"Add","icon":"plus"}]}`}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.NotContains(t, r.String(), "WARN")
+	assert.NotContains(t, r.String(), "warnings")
 }

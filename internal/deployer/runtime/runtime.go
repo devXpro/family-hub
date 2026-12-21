@@ -329,8 +329,8 @@ func (r *Runtime) dropDatabase(ctx context.Context, id string) {
 	}
 }
 
-// Start starts m, its database first, and waits up to 60 s for its health check. Containers of m that already run
-// this version are left alone.
+// Start starts m, its database first (up to DBReadyTimeout until it accepts connections), and waits up to 60 s for its
+// health check. Containers of m that already run this version are left alone.
 func (r *Runtime) Start(ctx context.Context, m jobs.Spec) error {
 	if err := validSpec(m); err != nil {
 		return err
@@ -350,8 +350,9 @@ func (r *Runtime) Start(ctx context.Context, m jobs.Spec) error {
 	return nil
 }
 
-// up brings m to running: files, networks, the hub on them, the database, then the main container and the
-// processes; containers that already run this version stay. It waits for the health check.
+// up brings m to running: files, networks, the hub on them, the database and the wait until it accepts connections,
+// then the main container and the processes; containers that already run this version stay. It waits for the health
+// check.
 func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 	if err := r.FirewallDown(); err != nil {
 		return err
@@ -381,6 +382,12 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 	}
 	if db {
 		if err := r.upDatabase(ctx, m); err != nil {
+			return err
+		}
+		if log != nil {
+			_, _ = fmt.Fprintf(log, "start: waiting for %s's database to accept connections\n", m.ID)
+		}
+		if err := r.h.waitDatabase(ctx, DBNetworkName(m.ID), DBName(m.ID), dbKinds[m.Manifest.Storage.Database]); err != nil {
 			return err
 		}
 	}

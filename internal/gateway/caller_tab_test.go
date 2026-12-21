@@ -57,6 +57,7 @@ func newTabModule(t *testing.T, h *harness) *tabModule {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET "+contract.PathTab, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
+	mux.Handle("GET "+contract.PathTabPage, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("POST "+contract.PathTabAction, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("GET "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
 	mux.Handle("POST "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
@@ -167,6 +168,80 @@ func TestCallerTabFails(t *testing.T) {
 		_, err := h.caller.Tab(context.Background(), "hello", core.Viewer{}, "en")
 		require.Error(t, err)
 	})
+}
+
+const tabPage = `{"version":1,"title":"Milk","blocks":[{"type":"text","text":"Two liters"}],
+"actions":[{"id":"done","title":"Done"}]}`
+
+func TestCallerTabPage(t *testing.T) {
+	h := newHarness(t, Options{}, CallerOptions{})
+	m := newTabModule(t, h)
+	m.answer(http.StatusOK, tabPage)
+
+	page, err := h.caller.TabPage(context.Background(), "tabmod", h.alice(), "ru", "mine", "n1")
+	require.NoError(t, err)
+	assert.Equal(t, "Milk", page.Title)
+	assert.Equal(t, "Two liters", page.Blocks[0].Text)
+	require.Len(t, m.claims, 1)
+	assert.Equal(t, contract.ScopeTab, m.claims[0].Scope)
+	assert.Equal(t, "per_alice", m.claims[0].Subject)
+	assert.Equal(t, []string{"ru"}, m.gotLang)
+	assert.Equal(t, []string{"GET /hub/v1/tab/page?section=mine&row=n1"}, m.paths)
+	assert.Equal(t, "debug", h.logs.FilterMessage("hub call").All()[0].Level.String())
+
+	_, err = h.caller.TabPage(context.Background(), "tabmod", h.alice(), "en", "mine", "a&b")
+	require.Error(t, err, "ids that are no ids are refused before the module is asked")
+	assert.Len(t, m.paths, 1)
+	_, err = h.caller.TabPage(context.Background(), "tabmod", h.alice(), "en", "", "n1")
+	require.Error(t, err)
+	_, err = h.caller.TabPage(context.Background(), "tabmod", core.Viewer{}, "en", "mine", "n1")
+	require.Error(t, err)
+}
+
+func TestCallerTabPageGone(t *testing.T) {
+	h := newHarness(t, Options{}, CallerOptions{})
+	m := newTabModule(t, h)
+	m.answer(http.StatusNotFound, `{"error":"gone","message":"The row is gone"}`)
+	_, err := h.caller.TabPage(context.Background(), "tabmod", h.alice(), "en", "mine", "n1")
+	require.ErrorIs(t, err, ErrPageGone)
+	assert.NotErrorIs(t, err, ErrUpstream, "a row that is gone is no failure of the module")
+	assert.Empty(t, h.logs.FilterMessage("hub call failed").All())
+}
+
+func TestCallerTabPageFails(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		rule   string
+	}{
+		{"a 500", 500, `{"error":"boom"}`, ""},
+		{"a 404 that is no gone", 404, `{"error":"nope"}`, ""},
+		{"a 404 without a body", 404, ``, ""},
+		{"a 401", 401, ``, ""},
+		{"not JSON", 200, `<html>`, contract.TabRuleJSON},
+		{"a wrong version", 200, `{"version":2,"title":"x"}`, contract.TabRuleVersion},
+		{"no title", 200, `{"version":1}`, contract.TabRuleLength},
+		{"a form the manifest lacks", 200, `{"version":1,"title":"x","edit":{"id":"e","title":"Edit","form":"ghost"}}`,
+			contract.TabRuleForm},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, Options{}, CallerOptions{})
+			m := newTabModule(t, h)
+			m.answer(tt.status, tt.body)
+			_, err := h.caller.TabPage(context.Background(), "tabmod", h.alice(), "en", "mine", "n1")
+			require.ErrorIs(t, err, ErrUpstream)
+			assert.NotErrorIs(t, err, ErrPageGone)
+			if tt.rule != "" {
+				var te *contract.TabError
+				require.ErrorAs(t, err, &te)
+				assert.Equal(t, tt.rule, te.Rule)
+			}
+			require.NotEmpty(t, h.logs.FilterMessage("hub call failed").All())
+			h.requireNoSecrets(t, "<html>")
+		})
+	}
 }
 
 func TestCallerTabTimesOut(t *testing.T) {

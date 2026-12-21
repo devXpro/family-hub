@@ -125,6 +125,12 @@ type hub struct {
 // modules must name them here.
 func newHub(t *testing.T, running ...core.ModuleID) *hub {
 	t.Helper()
+	return newHubWith(t, fx.Options(), running...)
+}
+
+// newHubWith is newHub with more options in the graph (a config.AppConnect, say).
+func newHubWith(t *testing.T, extra fx.Option, running ...core.ModuleID) *hub {
+	t.Helper()
 	gin.SetMode(gin.ReleaseMode)
 	dir, err := os.MkdirTemp("/tmp", "fh-gk-") // the admin socket's path must fit in 103 bytes
 	require.NoError(t, err)
@@ -145,7 +151,7 @@ func newHub(t *testing.T, running ...core.ModuleID) *hub {
 			func() core.Deployer { return dep },
 			func() core.ModuleCaller { return admintest.NewCaller() },
 		),
-		Module, modules.Module, people.Module, alerts.Module, admin.Module,
+		Module, modules.Module, people.Module, alerts.Module, admin.Module, extra,
 		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
 		fx.Populate(&h.discovery, &h.admin),
 	)

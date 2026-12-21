@@ -1,0 +1,43 @@
+{
+  "comment": "A trust confirmation (docs/CONTRACT.md \"Pairing a receiver\"): the keys are those of docs/snippets/confirm-vector.json (throwaway, not secrets). request_tuple and request_hash are hex. pkg/contract/confirm's TestTrustVector makes this file and checks it.",
+  "hub": "https://hub.example.com",
+  "module": "vault",
+  "item": {
+    "id": "vault:pair:rcv_mac_1",
+    "acc": "acc_abcdefgh234567ab",
+    "person": "per_bcdefgh234567abc",
+    "kind": "confirm",
+    "title": "Pair macbook-pro?",
+    "expires_at": "2027-01-15T08:05:00Z",
+    "created_at": "2027-01-15T08:00:00Z",
+    "lines": [
+      "Code: YWKM KTLR HZN7 PWC2",
+      "For: Paseo"
+    ],
+    "code": "YWKM",
+    "requires": "device",
+    "trust": {
+      "id": "rcv_mac_1",
+      "name": "macbook-pro",
+      "identity": "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0"
+    }
+  },
+  "fingerprint": "YWKM KTLR HZN7 PWC2",
+  "code": "YWKMKTLRHZN7PWC2",
+  "request_tuple": "0000000d66682d636f6e6669726d2f76310000001768747470733a2f2f6875622e6578616d706c652e636f6d000000057661756c74000000146163635f61626364656667683233343536376162000000147065725f62636465666768323334353637616263000000147661756c743a706169723a7263765f6d61635f310000001150616972206d6163626f6f6b2d70726f3f000000013200000019436f64653a2059574b4d204b544c5220485a4e3720505743320000000a466f723a20506173656f0000000459574b4d0000000664657669636500000014323032372d30312d31355430383a30303a30305a00000014323032372d30312d31355430383a30353a30305a0000000130000000057472757374000000097263765f6d61635f310000000b6d6163626f6f6b2d70726f0000005742435f666a5f567732366c527432476f5a63343247782d7579396a4473764f35766d775f6e61524c50637a387846487549577a317533316158536b643134304b42416d674a35766b473854514b5738516f564475467130",
+  "request_hash": "203d818225bc07a311dfdf4cf407989d84d2eeed8a001eb78ef04b5ab3740303",
+  "approval": {
+    "id": "vault:pair:rcv_mac_1",
+    "state": "approved",
+    "device": "iPhone",
+    "at": "2027-01-15T08:00:07Z",
+    "confirm": {
+      "via": "device",
+      "decided_at": 1800000007000,
+      "device_key": "DsZfSBcO76c880Ox1H834Q",
+      "device_pub": "BAh25CH2-Vuv9y2_oJ4fPVXRT1h8cEoHF4DZhgtu4bHphZqvRGdfXMkZIDJsoQlW2pX3IoFc57UU1lU4lJ5d-x0",
+      "request": "ID2BgiW8B6MR399M9AeYnYTS7u2KAB63jvBLWrN0AwM",
+      "sig": "jFeabCPxHLmSthGy-LxcmzjLFhlVW7ZXW_-cgWY0PuZgV2wBCvdAvDqFaRGpT4GHE2KK5EXjpnHuGtZWkqLXcw"
+    }
+  }
+}

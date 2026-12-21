@@ -5,8 +5,9 @@ import HubKit
 /// `-fakeHub <scenario> -screen family`). Release builds ignore it.
 ///
 /// Pushed pages: `passkeys`, `sessions`, `appearance`, `audit`, `delete`, `hub`, `notify`. Sheets and states on them:
-/// `f1-bottom` (F1 scrolled to its end), `invite`, `invite-link`, `person`, `recovery`, `recovery-link`, `recovery-live`, `passkey`, `device-link`,
-/// `device-link-expired`, `audit-entry`, `session-signout`, `delete-typed`, `delete-error`, `notice`, `farewell`;
+/// `f1-bottom` (F1 scrolled to its end), `f1-about` (F1 scrolled to About), `invite`, `invite-link`, `person`, `recovery`, `recovery-link`, `recovery-live`, `passkey`, `device-link`,
+/// `device-link-expired`, `audit-entry`, `session-signout`, `delete-typed`, `delete-error`, `notice`, `farewell`, `leave`
+/// («Delete my account» sheet open) and `leave-typed` (the same, the person's name already typed);
 /// `person-live` and `recovery-live` first make a recovery link for the first other person.
 enum FamilyDebug {
     /// The screen asked for, or nil.

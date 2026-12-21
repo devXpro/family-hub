@@ -95,7 +95,7 @@ Each class has its own buckets, so spending one never locks another. IPv6 counts
 | `auth/token`, `auth/register/begin`, `auth/register/finish` | 20 a minute per client address; **no shared total** |
 | `auth/login/begin`, `auth/login/finish` | per address: 30 begins and 10 failed finishes a minute |
 | `auth/stepup/*`; `me/passkeys/begin`, `me/passkeys/finish` | per session, each class its own: 30 begins and 10 failed finishes a minute |
-| every write (not GET) of `/api/account*`, `/api/admin/*` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, removing a passkey, signing out other devices, acknowledging the recovery notice, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
+| every write (not GET) of `/api/account*`, `/api/admin/*`, `/api/me` and `/api/me/*` | per person: 60 a minute and 1000 a day; per account: 120 a minute and 3000 a day; all four must have room (httpx `writeLimit`), except that the remedies (removing a member, revoking a connection, a session, a device link or a recovery link, removing a passkey, signing out other devices, acknowledging the recovery notice, deleting your own account, the superadmin's module stop and rollback) take only from the person's two. Not counted: MCP, the app API `/api/<id>`, `/oauth/*`, consent, `/api/auth/*` and reads |
 
 A failed finish is one whose passkey or ceremony did not verify; successes cost nothing. While a key's failures are
 spent its begins and finishes answer 429 with `Retry-After`. The write limits are far above what a person does by
@@ -104,10 +104,11 @@ They run after the CSRF checks, so a request refused there costs nothing, and a 
 401 or 403 (role or step-up) gets its tokens back; they answer 429 `rate_limited` with `Retry-After`. The remedies
 (`DELETE /api/account/members/:id`, `DELETE /api/account/connections/:id`, `POST /api/me/sessions/revoke`,
 `DELETE /api/me/sessions/:id`, `DELETE /api/me/device-links/:id`, `DELETE /api/me/passkeys/:id`,
-`DELETE /api/me/recovery-notice`, the `DELETE`s of
+`DELETE /api/me/recovery-notice`, `DELETE /api/me`, the `DELETE`s of
 `/api/account/members/:id/recovery` and `/api/admin/owners/:id/recovery`,
 `POST /api/admin/modules/:id/stop` and `/rollback`) skip the account's buckets, so the rest of a family using them
-up cannot keep the owner from removing a member or revoking access.
+up cannot keep the owner from removing a member or revoking access, nor a person from deleting their own account
+(only their own buckets count: one write a second, at worst one in 87 s after a thousand of their own in a day).
 Their buckets live in memory; a restart refills them. At most 1000 public pending ceremonies (the oldest is
 replaced) and 1000 of sessions (then 429). The bucket map is capped at 4096 keys; pruning can only hand fresh buckets
 to some addresses, never lock one out.
@@ -148,6 +149,9 @@ to some addresses, never lock one out.
   the same links again. Socket only; the token never reaches a log or the audit. A token holder joins as that person,
   and the person on a demo is the superadmin, so the link gives the superadmin's full role: a demo server must hold
   nothing else (no real family, no real module data).
+- **App connect off** (`FH_APP_CONNECT=off`, on by default, for a demo server only): the hub then has neither app connect
+  nor App Attest (which guards its exchange), so the app signs in only by a device link it redeems itself; nothing else
+  in the sign-in changes, and the link, the person's key and the session header are as before.
 - The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
   `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
   on the data dir refuses to start); a path that is not a socket is never removed. Whoever can use the socket is the
@@ -657,7 +661,7 @@ so no message of one kind reads as another.
 | The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
 | The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a bundle the phone accepts (it holds the public agree keys, never the bundle key); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
 | The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
-| The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal or the seconds of `show` | bundles sealed to another device |
+| The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal, the seconds of `show`, or while a form it prefilled is open (best effort) | bundles sealed to another device |
 | The receiver | the envelope sealed to its short-lived key: the approved values, the bound text fields, the context | values of another request, another module or another person |
 | The assistant | the code and what the module tells it | the values: they never pass through it |
 
@@ -704,6 +708,79 @@ so no message of one kind reads as another.
     the first time it shows them and refuses a later read that weakens one, sending nothing; so this works only on the
     first read of that form on this phone (a new phone, or after signing out of the hub). Device sealing protects
     stored bundles and resists a passive hub.
+- **Pairing a receiver** (a trust confirmation, CONTRACT.md "Pairing a receiver") moves the trust step to the pairing:
+  the person scans or types the receiver's fingerprint into a form field marked `pins: receiver`, and the phone that
+  sent it checks the identity key of the module's next trust confirmation against that value, so the person compares
+  nothing by eye. The phone approves a trust confirmation **only on a machine match** with a code the person entered on
+  it: one kept from this phone's form (for 10 minutes), or, when nothing is kept (a form sent from the web or another
+  phone, a later moment, a form served without `pins`), one scanned or typed on the confirmation sheet itself. A kept
+  code that does not match gives "This is not the code you entered" with only Deny. There is no by-eye fallback, and a
+  `pins` field starts empty on the phone whatever the form carries: the hub drops a module's prefill of it (logged
+  once per module, form and field) and the app ignores one, so no code the serving side chose is ever "the code you
+  entered". The kept value is a public fingerprint, stored on the phone only (not in the Keychain) and never sent
+  anywhere. The app also remembers per hub, module and form that a form had `pins`, and refuses a later read without
+  it.
+  What a lying hub (or module, or edge) can **no longer** do: make the phone pin a receiver key the person did not scan
+  or type, by serving the form without `pins`, failing the form's POST, prefilling the code, or sending the
+  confirmation at another time. So it cannot put its own key where the Mac's is and relay the person's approved
+  values through itself. What it **still can** do: the Mac pins the device key the hub hands it (`device_pub` in
+  `approved`, the key of the "approving phone"), and the phone's check says nothing about that key. A hub that lies
+  during the pairing, and answers the module's trust confirmation with a decision signed by a device key it registered
+  for the person, makes the Mac pin the hub's key. From then on the hub can fill accounts it controls into any target
+  an agent binds on that Mac, with no phone prompt, and the real phone's later envelopes are refused by that Mac
+  ("pair again"), visibly only when the hub lets a real approval through. No value of the person's is exposed by this;
+  the sealed values still go only to the key the phone pinned. Where the receiver shows the fingerprint of the phone
+  key it pinned, the person can compare it once with the app's device list. A stolen web session binding a pending
+  pairing of its own, or a lying module without the hub, gets no key pinned: the phone approves only on a code the
+  person entered. The hub sends a trust confirmation only to phones that registered `confirm_features: ["trust"]`, so
+  an app too old to pin a receiver never approves one blind; a hub that ignored this would only cause such an app's
+  signature to fail (it hashes the item without the trust).
+  With Face ID started by itself (CONTRACT.md "A confirmation in place", R8), a **first** pairing has no tap left after
+  the scan: the scan of the code in that very sheet, the sheet's own sentence with the receiver's name and what pairing
+  grants, and Face ID are the consent. A QR code that a stranger shows ("scan this to re-pair") therefore pairs a
+  stranger's receiver for the person who scans it and passes Face ID; the name shown is the defence. The compact view
+  shows the module by its name alone (no « · id»), as R1 and R5 make the item that of the module whose own tab opened
+  the sheet; the standard sheet, opened from a push or over another tab, keeps the full label.
+- **A confirmation opened by an answer** (CONTRACT.md "A confirmation in place"). A lying hub or module can name any
+  confirmation in an answer, or time one to arrive while a sheet waits. The hub passes `confirm` only to the app's
+  session and only for an item of that module and person it took after the request started; an honest hub then never
+  names an older one (an assistant's pending request). Against a lying hub that is no check, so the phone opens it
+  only under R1–R9: the answering module's own, the session's person, a capability of this device, fresh against what
+  was pending before the tap; inside a form's sheet only the pairing that matches the code this sheet sent; anything
+  else as the standard sheet with its code, or as a banner; no other banner suppressed.
+- **The sealed prefill** (CONTRACT.md "Sealed prefill"). A module offers a stored bundle with an edit form; the hub
+  checks its shape and passes it to the app's session only; the phone verifies its own signature before Face ID, opens
+  it after one Face ID (the agree key only, for one opening), and fills only when every text field the form prefills
+  is byte-equal to the text the bundle binds. So neither the hub nor the module can show a stored secret next to a
+  text it was not sealed with, nor have it re-sealed with another site unless the person types that site. A form whose
+  field keys are not unique and of the key form is not drawn and takes no prefill, and no other field's value is ever
+  sent under a device-sealed field's key, so a lying hub cannot add a plain field under the password's key to have the
+  opened (or typed) password sent in the clear. Masking is the phone's: a field it ever drew masked stays masked,
+  whatever a later form says, so a form served with a password turned into a plain field shows dots. The opened values
+  are covered at once when the app goes inactive or to the background and while the screen is captured (one already
+  running included); after the background a gate holds the cover until a biometrics-only check passes (never the
+  passcode), and nothing else lifts it meanwhile. They are wiped on a device lock the app sees, after 60 s in the
+  background while it runs, on the return after 60 s or after an unlock the system told the app about
+  (`protectedDataDidBecomeAvailable`; a quick lock and unlock it is not told about falls to the biometric gate, which
+  still holds the cover), and on every dismissal of the sheet. What stays
+  open:
+  - a rollback to an older authentic bundle of the same row, and a swap of two rows whose bound text is equal
+    (the module avoids the second by offering no bundle where two rows look alike): integrity of the person's own
+    data on their own screen, no secret moved to another site;
+  - a field the phone draws in the clear (a username), once the person taps into it, is readable by a third-party
+    keyboard with full access, as a typed one is today; secure fields keep custom keyboards out. The same holds for an
+    opened password once the person taps its eye: the field becomes a plain input, so a full-access keyboard (on
+    focus), VoiceOver and the clipboard can then read it. A module's refusal never focuses such a field by itself;
+  - masking is trust on first use: the first reads after an install or a sign-in trust the form, so a hub that lies
+    from the very first read can keep a field "seen, never masked" (drawn in the clear);
+  - the plaintext stays in the memory of a suspended app until it runs again (never on screen: the cover stays), as a
+    suspended process runs no timer;
+  - for a tab or row action (not a form), the list of what waited before the tap is the app's cached one, up to about
+    20 s old. An honest hub's own filter covers that; a lying hub's list is its word anyway, and an older
+    confirmation still opens only as the standard sheet with its code;
+  - one edit of a site field carries the stored secrets with it (the phone says so under the field; every later use
+    still shows the new site);
+  - the wipe is best effort (the platform's strings, an input's undo history).
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
@@ -760,7 +837,8 @@ so no message of one kind reads as another.
   as a fresh passkey (section 1).
 - A bundle lives on one phone: lost with it, or with a new Face ID enrolment.
 - The bundle key has no biometry, so that saving a form needs no Face ID: whatever runs as the app on the unlocked
-  phone can sign a bundle. Such a bundle still opens only on that phone, for a confirmation, after Face ID.
+  phone can sign a bundle. Such a bundle still opens only on that phone, after Face ID: for a confirmation, or to
+  prefill a form of that module the person opened (next to exactly the text it binds).
 - Trust on first use protects only as well as the person compares the fingerprint the first time; the same holds for
   a receiver's pin of the phone's signing key: a forged first envelope after pairing is caught only at the next real
   one.
@@ -788,9 +866,32 @@ so no message of one kind reads as another.
 
 ### A person leaves
 
-- **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens; the hub's
+- **Removed**: the gatekeeper deletes the person with their passkeys, sessions, grants and tokens, and their
+  one-time links (since v0.10.0-rc.2: device links and app-connect grants, recovery links made for them and recovery
+  links they made for someone else; member and owner invites they made stay and keep working); the hub's
   `People().Delete` queues a `person_erases` row (reason `removed`) in that same transaction, so a removal is never
   lost and never queued without happening.
+- **Deleted their own account** (`DELETE /api/me`, MCP Gatekeeper v0.10.0's `people.Options.SelfDelete`; the
+  gatekeeper's docs/NATIVE.md, "Deleting your own account"): the web's "Delete my account" on /account and the app's.
+  - Who: a member always; an owner while another active owner of the account remains; the last active owner never
+    (they delete the whole family instead, "Delete everything" above); the superadmin never (the operator manages that
+    person on the server). `GET /api/account` tells the viewer which (`self_delete`: `allowed`, `last_owner`,
+    `superadmin`), and the refusals are `409` `last_owner` or `superadmin` before any passkey is asked for.
+  - How: a session (the browser's cookie or the app's `Authorization: Session`), the CSRF header, a fresh step-up and
+    `{"confirm": "<their own name>"}`; only the viewer goes, the route takes no id. `204`; a browser's session cookie
+    is cleared. The transaction locks the other owners first, so two co-owners leaving at once leave one owner.
+  - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
+    every session (the app's too), their grants with their tokens and codes (every assistant is cut off), their
+    one-time links (device links, app-connect grants, recovery links for them or made by them), and the
+    hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
+    place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
+    modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
+    apart; their open notifications end `refused`/`person` at its first round.
+  - What stays: the account and everyone else; the family's log, with `account.member.leave` (actor and target the
+    person, their name stamped before the delete, detail `role`, the address) and then `person.erase`, for its 400
+    days; their ended notifications until the store forgets them (7 days after the hub took them); the data of
+    modules without `person_delete` until the account goes; and the member and owner invites they made, which keep
+    working until they are used or expire.
 - **Disabled or past `access_until`**: the gatekeeper refuses their session, tokens and refreshes at once
   (`Person.Active`); `people.PersonEraser.Sweep` (every minute) queues a row (reason `inactive`). Access given back
   drops the row, so a later end erases again; data erased in between stays erased.
@@ -1266,11 +1367,16 @@ Integration tests read all of it from inside a running module (`/proc/self/statu
   their own numeric user, read-only root, `cap_drop: ALL`, `no-new-privileges`, 1 GB, 512 PIDs. The administrator's
   password goes only into the database; the module gets its own user (Mongo `hub` with `readWriteAnyDatabase` and
   `dbAdminAnyDatabase`, never users or cluster settings; Postgres role `hub`, `LOGIN CREATEDB`, no superuser).
+  The module starts only once its database accepts connections on the database network (the deployer joins it for
+  that wait and leaves again): a first start initializes the database on a server that listens on no network address,
+  which takes a minute or more on a slow CPU. After 3 minutes, or when the database stops first, the start fails and
+  says so. The sandbox's throwaway database is waited for the same way.
 - **The sandbox.** A new version runs before the swap on an internal network of its own (no egress), with a fresh
   tmpfs `/data`, a throwaway KEK and signer, a throwaway database and the stored values of its declared secrets,
   never the real KEK or database. Only the conformance report reaches the job log. Everything is removed afterwards.
 - **Supervision.** Crashed containers restart with a backoff of 1 s up to 5 minutes; stopped and busy modules are
-  left alone; stop gives each container 30 s, the database last.
+  left alone; stop gives each container 30 s, the database last. A crashed database restarts first: the module's
+  other containers restart only while it accepts connections.
 
 ### The firewall
 
@@ -1284,7 +1390,15 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
   169.254/16, 168.63.129.16 (Azure's host agent endpoint) and 100.64/10. Open stay: replies (`--ctdir REPLY`
   only, so a connection a module opened while the firewall was gone ends at once), traffic bridged inside one
   network, DNS to the resolvers Docker forwards to and to 168.63.129.16 (an Azure VM's resolver, which build steps on
-  the default bridge ask directly), and the public internet.
+  the default bridge ask directly), DNS from the default bridge alone to the resolvers its containers get (below), and
+  the public internet.
+- **The default bridge's resolvers**: where the host's resolver is systemd-resolved's stub (127.0.0.53), Docker gives
+  the default bridge the stub's upstream servers, often a private address (a cloud's VPC resolver, 169.254.169.254 on
+  Google Cloud, a router at home), while the deployer's own DNS goes through the stub. A one-shot container on the
+  default bridge (the deployer's image, user 65534, no capabilities, a read-only root, `cat /etc/resolv.conf`) reads
+  them when the firewall is applied first and then at most every 30 minutes, and port 53 to them opens for the default
+  bridge's subnets only. Module, sandbox and build networks keep exactly their rules. A probe that fails keeps what the
+  last one read and is logged once. Before this the firewall dropped that DNS, and a build of the stack's images hung.
 - **It stays applied**: the supervisor re-applies it every 60 s; the helper writes only what is not
   in place and reports `missing`, `changed` or `note`; a rule put in front of a jump is undone; if `iptables -F`
   removed Docker's FORWARD jump the helper hooks `FAMILY-HUB` into FORWARD itself until Docker's returns.
@@ -1348,7 +1462,8 @@ Open:
   touched by `iptables -F`. On a host with the legacy iptables backend a helper write could race with Docker's; a
   rule put in front of Docker's FORWARD jump is not seen; IPv6 neighbours with global addresses and ARP on the
   bridges are not filtered; the default bridge stays open inside itself (Docker's ICC).
-- DNS stays open to whichever resolvers Docker forwards to, even private ones.
+- DNS stays open to whichever resolvers Docker forwards to, even private ones, and from the default bridge to the ones
+  its containers get (systemd-resolved's upstream servers).
 - A deleted module container is not restarted by the supervisor (only stopped ones are); the deployer's next start
   makes it again. A second stack on one daemon must set `FD_BUILD_NETWORK`.
 - `RUN --mount=type=cache` is a build-time warning only (not refused).
@@ -1379,6 +1494,12 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   client sent first. A hop that is not an IP address is dropped (the request counts as the proxy); a request from the
   proxy without the header is logged once. A proxy that passes the client's header through without adding its own
   hop still lets the client choose: INSTALL.md shows configs that set it. Tunnel and remote modes are unchanged.
+- **Caddy mode** (`compose.caddy.yml` over `compose.proxy.yml`) is proxy mode with the stack's own Caddy on the host's
+  network: it trusts no proxy in front of it, so it sets `X-Forwarded-For` to the TCP peer and drops the client's
+  value, `CF-Connecting-IP` and `X-Real-IP`; the hub's side is proxy mode's. The host network (not a bridge with
+  published ports) keeps IPv6 clients' own addresses: Docker's userland proxy would hand them over from the bridge's
+  gateway, one shared address for the rate limits. Caddy's admin endpoint is off (it would listen on the host's
+  loopback).
 - No global COOP or CSP here: `internal/web` sets page headers (COOP `same-origin` except on `/consent`). Its CSP has
   `worker-src 'none'`: the SPA registers no worker, so injected script could not register one. Only the mock preview of
   `web/` (development) allows its own origin, for MSW. Every answer of the hub, JSON errors and refusals included,
@@ -1422,6 +1543,9 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     limit; it is no `/api/me` route, so the hub's write limit does not count it). It answers a device link token valid
     10 minutes, which the app redeems like any device link. Every refusal is one `404`, and a wrong verifier does not
     use the code up.
+  - `/connect-app` is offered for the scheme of `FH_APP_SCHEME`, which is the official app's `familyhub` unless the
+    operator sets another or `off` (docs/INSTALL.md, "The iPhone app"); `off` leaves a page that says the hub has no
+    app. The two routes above do not depend on it.
   - **The PKCE callback.** The page hands the code back through `<FH_APP_SCHEME>://connect?code=…&state=…` (or
     `error=cancelled`). The code is worthless without the verifier, which never leaves the app, so a code read from the
     callback URL, a log or a screen recording gets nothing; the app checks `state`. The callback is a custom scheme and
@@ -1473,21 +1597,28 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
 ### Admin commands
 
 All run over the admin socket (so whoever runs them is the operator). `rotate-identity` publishes before
-signing. `status` prints no secret. `admin.cloudflare.connect` is a system entry.
+signing. `status` prints no secret. `admin.cloudflare.connect` and `admin.cloudflare.disconnect` are system entries.
+`module install` is the superadmin's Admin → Install a module without the passkey (the socket is the operator's
+anyway): the same plan, the same allowlist and checks in the deployer, the same `module.deploy` audit entry with no
+person; it sends no secret (a module's secrets are set in the admin afterwards) and prints only the deployer's job, whose
+log has secret values redacted.
 
 ### Cloudflare Tunnel
 
-Only the cloudflared CLI, no API token. The account certificate (`cert.pem`) exists only in a temporary HOME under the
-hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in `data/tunnel` (0700,
-files 0600). cloudflared gets three environment variables, never the hub's; the host name must match a strict pattern
-and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The login link goes to the
-operator's terminal only. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
+Only the cloudflared CLI, no API token of the operator's. The account certificate (`cert.pem`) exists only in a
+temporary HOME under the hub's `/tmp` tmpfs and is removed on every way out; only the tunnel's own credentials stay, in
+`data/tunnel` (0700, files 0600). cloudflared gets three environment variables, never the hub's; the host name must
+match a strict pattern and `FH_PUBLIC_URL`; an existing DNS record is never replaced without `--overwrite-dns`. The
+login link goes to the operator's terminal only. `cloudflare disconnect` reads the token inside a fresh certificate
+once and sends it only to Cloudflare's API, in an `Authorization` header, to delete the host's CNAME to the tunnel;
+it never prints or logs it, and deletes the certificate as connect does. **Edge rules** (INSTALL.md): a Cache Rule that bypasses the cache for
 `/api/*`, `/oauth/*`, `/mcp/*` and `/.well-known/*`, with a `curl -I` check; the gateway's `no-store` is
 the first line, the rule the second. A manual dashboard step.
 
 ### The stack (`deploy/`)
 
-- No published ports in tunnel mode; proxy mode publishes `127.0.0.1:${FH_PORT}` only. `fh-core` (hub and Mongo) is
+- No published ports in tunnel mode; proxy and Caddy mode publish `127.0.0.1:${FH_PORT}` only (Caddy listens on the
+  host itself). `fh-core` (hub and Mongo) is
   `internal: true`; modules never join `fh-edge` or `fh-core`; the deployer sits on `fh-deploy` (git egress) with no
   listener. The three OAuth switches are passed to the hub from `.env`.
 - hub: uid 10001, read-only root, tmpfs `/tmp` (noexec, nosuid), `cap_drop: ALL`, `no-new-privileges`, distroless
@@ -1514,6 +1645,23 @@ the first line, the rule the second. A manual dashboard step.
   Images are pinned by tag and digest; build contexts exclude `.git`, `node_modules`, `run`, and env files and `data`
   directories at any depth. The web build runs `npm ci --ignore-scripts`.
   The hub and deployer Dockerfiles carry no BuildKit cache mounts.
+- Caddy mode: `fh-caddy` (image pinned by digest) runs as root with `cap_drop: ALL` plus `NET_BIND_SERVICE`, a
+  read-only root, `no-new-privileges`, 256 MiB and 128 pids; `data/caddy` (certificates, ACME account) is root 0700.
+  The Caddyfile reads `FH_PUBLIC_URL` and `FH_ACME_EMAIL` as tokens, so install.sh accepts only a bare
+  `https://<host>` and a plain address for them.
+- `get.sh` (the one-command installer) runs install.sh with its answers. It downloads over https only: Docker's apt
+  key, accepted only with Docker's published fingerprint; the release tag, whose commit must equal the one
+  `git ls-remote` names for it (and src/ must be at that commit before anything starts); the official-modules list,
+  whose lines must be exact allowlist entries with refs by the deployer's own rules (no ref git would read as an
+  option or a range) and whose names are cut to printable ASCII before they reach the terminal; each offered module's
+  `hub-module.yaml` alone (a shallow `git clone` with no prompt for credentials), whose declarations are shown with
+  control characters dropped. It never pipes a remote script, prints no secret (only the setup link, to the terminal)
+  and sends no telemetry; what the hub's commands print from a module's repo or build (a name, a check's message, the
+  build log) reaches the terminal without control characters. Installing the official modules is the operator's
+  choice ([Y/n] after their declarations, `--no-modules`; `--yes` means yes): it trusts the list's publisher with the
+  allowlist, and builds and starts the modules. `data/official-modules` keeps the answer, so a re-run never re-adds a
+  module someone removed. The proxy-mode check pins the host to this server's own addresses (`curl --resolve`), so
+  another server's answer through the public DNS cannot pass for the hub's.
 - Moving or backing up the folder copies every secret: the archive is made under `umask 077` (root's alone), every
   copy that leaves the host is encrypted, the move keeps it in `/root` on both servers and deletes it there, and
   `tar --numeric-owner` keeps the owners (INSTALL.md). The install clone goes into a new `mktemp -d` folder.

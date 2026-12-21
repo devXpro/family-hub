@@ -10,7 +10,7 @@ import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
 import type { TabDocument } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
-import { ModuleScreenPage, ModuleTabPage } from './ModuleTab'
+import { ModuleScreenPage, ModuleSectionTabPage, ModuleTabPage } from './ModuleTab'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -370,5 +370,130 @@ describe('the document’s own actions and the forms they open', () => {
     await waitFor(() => expect(tabs).toBe(2))
     await waitFor(() => expect(screen.queryByLabelText('Title')).toBeNull())
     expect(calls(fetch).filter((c) => c.startsWith('POST'))).toHaveLength(1)
+  })
+})
+
+describe('rows with pages and the icon actions of the header', () => {
+  const paged = (): TabDocument =>
+    doc({
+      actions: [
+        { id: 'add', title: 'Add', icon: 'plus', form: 'new_task' },
+        { id: 'clear', title: 'Clear done' },
+      ],
+      sections: [{ id: 'today', title: 'Today', rows: [{ id: 'r1', title: 'Paged row', page: true, people: [{ id: 'alice', name: 'Alice' }] }, { id: 'r2', title: 'Plain row' }] }],
+    })
+  const answer = (pages: boolean) => (url: string) => (url === '/.well-known/family-hub' ? json({ tab_pages: pages }) : json(paged()))
+
+  it('draws a document action with an icon as a round button in the header, named by its title, and the others as before', async () => {
+    page(answer(true))
+    const add = await screen.findByRole('button', { name: 'Add' })
+    expect(add.className).toContain('rounded-full')
+    expect(add.querySelector('svg')).not.toBeNull()
+    expect(add.textContent).toBe('')
+    expect(screen.getByRole('button', { name: 'Clear done' }).textContent).toBe('Clear done')
+  })
+
+  it('links a row with a page to it, under the module’s own screen', async () => {
+    page(answer(true))
+    expect(await screen.findByRole('link', { name: /Paged row/ })).toHaveAttribute('href', '/tab/chores/today/r1')
+    expect(screen.queryByRole('link', { name: /Plain row/ })).toBeNull()
+  })
+
+  it('links to /module/ under a module that is not in the tab bar', async () => {
+    page(answer(true), { at: '/module/chores', pinned: false })
+    expect(await screen.findByRole('link', { name: /Paged row/ })).toHaveAttribute('href', '/module/chores/today/r1')
+  })
+
+  it('draws no link when the hub’s discovery does not say it serves pages', async () => {
+    page(answer(false))
+    await screen.findByText('Paged row')
+    expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
+  })
+
+  it('asks discovery only for a list that has a row with a page', async () => {
+    const fetch = page(() => json(doc()))
+    await screen.findByText('Dishes')
+    expect(fetch.mock.calls.map(([u]) => String(u))).not.toContain('/.well-known/family-hub')
+  })
+})
+
+
+describe('a section’s own page', () => {
+  const logins = (): TabDocument => ({
+    version: 1,
+    title: 'Vault',
+    sections: [
+      { id: 'logins', title: 'Logins', footer: 'Newest first.', preview: 2, rows: ['alpha', 'beta', 'gamma', 'delta'].map((t) => ({ id: t, title: `${t}.example.com`, subtitle: t === 'gamma' ? 'checkout.example.org' : undefined, actions: [{ id: 'del', title: 'Delete', style: 'destructive' as const, icon: 'trash' }, { id: 'open', title: 'Open', icon: 'eye' }] })) },
+    ],
+  })
+
+  function sectionPage(at = '/tab/chores/section/logins') {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(logins()))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    qc.setQueryData<Me>(qk.me, { person: { id: 'per_1', name: 'Alice', role: 'owner', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
+    qc.setQueryData<FHAccount>(qk.account, {
+      id: 'acc_1',
+      name: 'Example family',
+      members: [],
+      invites: [],
+      modules: [{ id: 'chores', name: 'Chores', description: '', enabled: true, configured: true, healthy: true, mcp_url: 'https://hub.example.com/mcp/chores', tab: { title: { en: 'Chores' }, icon: 'checklist' } }],
+    } as FHAccount)
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[at]}>
+          <Routes>
+            <Route path="tab/:id" element={<ModuleTabPage />} />
+            <Route path="tab/:id/section/:section" element={<ModuleSectionTabPage />} />
+          </Routes>
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    return fetch
+  }
+
+  it('shows «Show all (N)» on the tab and opens the section page from it', async () => {
+    const user = userEvent.setup()
+    sectionPage('/tab/chores')
+    await user.click(await screen.findByRole('link', { name: 'Show all (4)' }))
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores/section/logins')
+    expect(await screen.findByText('delta.example.com')).toBeInTheDocument()
+  })
+
+  it('draws every row of the section, a search field and the footer, and searches on the device', async () => {
+    const user = userEvent.setup()
+    const fetch = sectionPage()
+    expect(await screen.findByText('alpha.example.com')).toBeInTheDocument()
+    expect(screen.getAllByText(/\.example\.com$/)).toHaveLength(4)
+    expect(screen.getByText('Newest first.')).toBeInTheDocument()
+    const search = screen.getByRole('searchbox', { name: 'Search' })
+    await user.type(search, 'GAMMA')
+    expect(screen.getAllByText(/\.example\.com$/)).toHaveLength(1)
+    // The subtitle is searched too.
+    await user.clear(search)
+    await user.type(search, 'checkout')
+    expect(screen.getByText('gamma.example.com')).toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, 'nothing like it')
+    expect(screen.getByText('Nothing found')).toBeInTheDocument()
+    // It never asks the hub again: the same document, filtered here.
+    expect(fetch.mock.calls).toHaveLength(1)
+  })
+
+  it('keeps the row menu: icons from the actions, the destructive one last', async () => {
+    const user = userEvent.setup()
+    sectionPage()
+    await user.click(await screen.findByRole('button', { name: 'Actions for alpha.example.com' }))
+    const sheet = await screen.findByRole('dialog')
+    const buttons = within(sheet).getAllByRole('button').filter((b) => ['Open', 'Delete'].includes(b.textContent ?? ''))
+    expect(buttons.map((b) => b.textContent)).toEqual(['Open', 'Delete'])
+    expect(buttons[0].querySelector('svg')).not.toBeNull()
+    expect(buttons[1].querySelector('.text-danger-text')).not.toBeNull()
+  })
+
+  it('goes back to the tab when the section is gone', async () => {
+    sectionPage('/tab/chores/section/gone')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vault' })).toBeInTheDocument()
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores')
   })
 })

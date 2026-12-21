@@ -88,7 +88,7 @@ extension L.Services {
 
     static var chatGPT: LocalizedStringResource {
         .init("connect.chatgpt", defaultValue: "Connect in ChatGPT", table: "Services",
-              comment: "Button: copies the service's address and opens ChatGPT's page to add it. ChatGPT is a brand.")
+              comment: "Button: opens a sheet that shows how to add the service in ChatGPT (ChatGPT adds connectors only on its website). ChatGPT is a brand.")
     }
 
     static var claude: LocalizedStringResource {
@@ -96,14 +96,9 @@ extension L.Services {
               comment: "Button: opens Claude's page to add the service, with its address filled in. Claude is a brand.")
     }
 
-    static func copiedFor(_ assistant: String) -> LocalizedStringResource {
-        .init("connect.copied", defaultValue: "Address copied — paste it into \(assistant)", table: "Services",
-              comment: "Capsule after the service's address was copied for an assistant. The placeholder is the assistant's name (ChatGPT).")
-    }
-
     static var hint: LocalizedStringResource {
         .init("connect.hint",
-              defaultValue: "Claude opens its add dialog with the address filled in. For ChatGPT the address is copied for you: press “+”, add a custom MCP server and paste the address. Then confirm the sign-in here.",
+              defaultValue: "Claude opens its add dialog with the address filled in. ChatGPT adds connectors only on its website: the button shows you how. Then confirm the sign-in here.",
               table: "Services", comment: "Footnote under the two Connect buttons: how adding the service to an assistant goes.")
     }
 
@@ -508,7 +503,49 @@ extension L.Services {
 
     static var browserKeyAction: LocalizedStringResource {
         .init("ios.services.browser_key.action", defaultValue: "Add a key for the browser", table: "Services",
-              comment: "Button of the browser-key step: opens a one-time sign-in link in the in-app browser, which saves a passkey in Passwords.")
+              comment: "Button of the browser-key step: opens a one-time sign-in link in the system's sign-in sheet, which saves a passkey in Passwords.")
+    }
+}
+
+// MARK: C4 ChatGPT's sheet (the same words as the web's `connect.chatgpt.sheet.*`)
+
+extension L.Services {
+    static var chatGPTSheetTitle: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.title", defaultValue: "Connect in ChatGPT", table: "Services",
+              comment: "Title of the sheet that shows how to add the service in ChatGPT. ChatGPT is a brand.")
+    }
+
+    static var chatGPTSheetLead: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.lead", defaultValue: "ChatGPT adds connectors only on its website, not in its app.",
+              table: "Services", comment: "The sheet's one lead sentence: why the person has to go to ChatGPT's website. ChatGPT is a brand.")
+    }
+
+    static var chatGPTSheetStep1: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.step1", defaultValue: "On a computer, open chatgpt.com in a browser and sign in.",
+              table: "Services", comment: "Step 1 of 3 in the ChatGPT sheet. chatgpt.com is a web address shown as plain text: keep it as it is.")
+    }
+
+    static var chatGPTSheetStep2: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.step2",
+              defaultValue: "Open Plugins, press “+” and choose “Add custom MCP server”. Paste this address as the server URL:",
+              table: "Services",
+              comment: "Step 2 of 3 in the ChatGPT sheet; the service's address is shown right under it. «Plugins», «+» and «Add custom MCP server» are the English names of ChatGPT's own menu: keep them in English inside the quotation marks.")
+    }
+
+    static var chatGPTSheetStep3: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.step3",
+              defaultValue: "When ChatGPT opens your hub's page, sign in with your passkey and approve.",
+              table: "Services", comment: "Step 3 of 3 in the ChatGPT sheet. ChatGPT is a brand.")
+    }
+
+    static var chatGPTSheetDone: LocalizedStringResource {
+        .init("common.done", defaultValue: "Done", table: "Services",
+              comment: "Button: closes the ChatGPT sheet. Short.")
+    }
+
+    static var chatGPTSheetShare: LocalizedStringResource {
+        .init("connect.chatgpt.sheet.share", defaultValue: "Share", table: "Services",
+              comment: "Button of the ChatGPT sheet: shares the service's address (to send it to a computer). Short.")
     }
 }
 

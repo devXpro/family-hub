@@ -108,9 +108,15 @@ func TestModuleLimits(t *testing.T) {
 func TestFirewallArgs(t *testing.T) {
 	got := firewallArgs([]netip.Prefix{DefaultSubnetPool, netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("fdec::/64")},
 		[]fwIface{{name: "docker0", subnet: netip.MustParsePrefix("172.17.0.0/16")}, {name: "br-0123456789ab", subnet: netip.MustParsePrefix("10.231.0.0/24")}},
-		[]netip.Addr{netip.MustParseAddr("192.168.65.7")})
+		[]netip.Addr{netip.MustParseAddr("192.168.65.7")}, nil)
 	assert.Equal(t, []string{"apply", "--source", "10.231.0.0/16", "--source", "172.17.0.0/16", "--source", "fdec::/64",
 		"--iface", "docker0=172.17.0.0/16", "--iface", "br-0123456789ab=10.231.0.0/24", "--dns", "192.168.65.7"}, got)
+
+	// The default bridge's own resolvers come last, each for its source.
+	got = firewallArgs([]netip.Prefix{DefaultSubnetPool, netip.MustParsePrefix("172.17.0.0/16")}, nil, nil,
+		[]dnsFrom{{source: netip.MustParsePrefix("172.17.0.0/16"), resolver: netip.MustParseAddr("192.168.5.2")}})
+	assert.Equal(t, []string{"apply", "--source", "10.231.0.0/16", "--source", "172.17.0.0/16",
+		"--dns-from", "172.17.0.0/16=192.168.5.2"}, got)
 }
 
 func TestParseFirewall(t *testing.T) {
