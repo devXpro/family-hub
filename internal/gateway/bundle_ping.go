@@ -1,0 +1,115 @@
+package gateway
+
+import (
+	"mime"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// pingWriter is the bundle's answer as the MCP SDK writes it. The SDK answers a call with an event stream but writes
+// nothing, not even the status, until the result: a long tool call (a module's long poll) would leave a proxy in front
+// of the hub (Cloudflare cuts at 100 s) a silent connection. While a tool call runs (keepAlive), pingWriter writes
+// ": ping", an SSE comment every client skips, once the answer has been silent for the interval, sending the status
+// and the SDK's headers first if they have not gone out. It also gives an event stream the headers of the module door
+// (Cache-Control "no-cache, no-store", X-Accel-Buffering "no").
+//
+// keepAlive is called from the SDK's tool handler, which runs after the SDK has set the answer's headers: a ping
+// reads them only after that.
+type pingWriter struct {
+	w        http.ResponseWriter
+	rc       *http.ResponseController
+	interval time.Duration
+
+	mu      sync.Mutex
+	started bool      // the status went out
+	last    time.Time // the last write
+	open    bool      // the last write ended at an event boundary or nothing was written
+}
+
+func newPingWriter(w http.ResponseWriter, interval time.Duration) *pingWriter {
+	return &pingWriter{w: w, rc: http.NewResponseController(w), interval: interval, last: time.Now(), open: true}
+}
+
+func (p *pingWriter) Header() http.Header { return p.w.Header() }
+
+func (p *pingWriter) WriteHeader(status int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.writeHeaderLocked(status)
+}
+
+func (p *pingWriter) writeHeaderLocked(status int) {
+	if p.started {
+		return
+	}
+	p.started = true
+	h := p.w.Header()
+	if isEventStream(h.Get("Content-Type")) {
+		h.Set("Cache-Control", "no-cache, no-store")
+		h.Set("X-Accel-Buffering", "no")
+	}
+	p.w.WriteHeader(status)
+}
+
+func (p *pingWriter) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.writeHeaderLocked(http.StatusOK)
+	n, err := p.w.Write(b)
+	p.last = time.Now()
+	if n > 0 {
+		p.open = len(b[:n]) >= 2 && string(b[n-2:n]) == "\n\n"
+	}
+	return n, err
+}
+
+// FlushError is what http.ResponseController finds; the SDK flushes every event.
+func (p *pingWriter) FlushError() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rc.Flush()
+}
+
+// keepAlive pings the answer while a tool call runs; the call stops it when it returns.
+func (p *pingWriter) keepAlive() (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTimer(p.interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+			}
+			t.Reset(p.ping())
+		}
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { close(done) }) }
+}
+
+// ping writes ": ping" when the answer has been silent for the interval, and returns how long to wait for the next
+// look. Only an event stream at an event boundary is pinged.
+func (p *pingWriter) ping() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if wait := p.interval - time.Since(p.last); wait > 0 {
+		return wait
+	}
+	if !p.open || !isEventStream(p.w.Header().Get("Content-Type")) {
+		return p.interval
+	}
+	p.writeHeaderLocked(http.StatusOK)
+	if _, err := p.w.Write([]byte(": ping\n\n")); err == nil {
+		_ = p.rc.Flush()
+	}
+	p.last = time.Now()
+	return p.interval
+}
+
+func isEventStream(contentType string) bool {
+	mt, _, err := mime.ParseMediaType(contentType)
+	return err == nil && mt == "text/event-stream"
+}
