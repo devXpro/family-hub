@@ -1,0 +1,240 @@
+package workers
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+
+	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// Reply is the answer to one op of the requests channel: the status, the error code and the JSON body of the call of
+// the workers API it mirrors (docs/CONTRACT.md, "Workers"). The body of an error goes in Result too, as the requests
+// channel carries it: 429 busy has contract.WorkerBusy, 503 unavailable contract.WorkerUnavailable.
+type Reply struct {
+	Status int    `json:"status"`
+	Error  string `json:"error,omitempty"`
+	Result any    `json:"result,omitempty"`
+}
+
+func reply(status int, code string, result any) Reply {
+	return Reply{Status: status, Error: code, Result: result}
+}
+
+func invalid() Reply {
+	return reply(http.StatusBadRequest, contract.WorkerErrInvalid, nil)
+}
+
+func unavailable(reason string) Reply {
+	return reply(http.StatusServiceUnavailable, contract.WorkerErrUnavailable, contract.WorkerUnavailable{Reason: reason})
+}
+
+func noAccess() Reply { return reply(http.StatusForbidden, contract.WorkerErrNoAccess, nil) }
+
+// Create is workers.create for module m: a worker of args.Worker for args.Person of args.Account. It answers once the
+// worker's container has started.
+func (s *Service) Create(ctx context.Context, m core.ModuleID, args contract.WorkerCreate) Reply {
+	if !reHubID.MatchString(args.Account) || !reHubID.MatchString(args.Person) || args.Worker == "" {
+		return invalid()
+	}
+	mod, man, err := s.d.Modules.Get(ctx, m)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return unavailable("the module is not deployed")
+	case err != nil:
+		s.log.Error("workers: look up a module", zap.String("module", string(m)), zap.Error(err))
+		return unavailable("the hub could not look up the module")
+	}
+	_, ok := man.Workers[args.Worker]
+	if !ok {
+		return reply(http.StatusBadRequest, contract.WorkerErrUnknownWorker, nil)
+	}
+	if mod.State != core.ModuleRunning {
+		return unavailable("the module is " + string(mod.State))
+	}
+	if s.isDraining(m) {
+		return unavailable("the module is being updated or stopped")
+	}
+	if ok, err := s.mayUse(ctx, m, core.AccountID(args.Account), core.PersonID(args.Person)); err != nil {
+		s.log.Error("workers: check a person's access", zap.String("module", string(m)), zap.Error(err))
+		return unavailable("the hub could not check the person's access")
+	} else if !ok {
+		return noAccess()
+	}
+
+	rec, token, busy, err := s.reserve(ctx, m, man, args)
+	switch {
+	case err != nil:
+		s.log.Error("workers: record a worker", zap.String("module", string(m)), zap.Error(err))
+		return unavailable("the hub could not record the worker")
+	case busy != nil:
+		return reply(http.StatusTooManyRequests, contract.WorkerErrBusy, *busy)
+	}
+	started, reason := s.start(ctx, rec, token)
+	if !started {
+		s.forget(context.WithoutCancel(ctx), rec.ID)
+		return unavailable(reason)
+	}
+	s.log.Info("workers: started a worker", zap.String("module", string(m)), zap.String("worker", rec.Kind),
+		zap.String("id", rec.ID), zap.String("account", string(rec.Account)), zap.String("person", string(rec.Person)))
+	return reply(http.StatusCreated, "", contract.WorkerCreated{ID: rec.ID, Token: token, StartedAt: rec.StartedAt})
+}
+
+// mayUse reports whether person p is of account a, active, and may use module m now (core.ModuleRegistry.May: the
+// family has it on and the person is let in).
+func (s *Service) mayUse(ctx context.Context, m core.ModuleID, a core.AccountID, p core.PersonID) (bool, error) {
+	person, err := s.d.People.Get(ctx, p)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if person.AccountID != a || !person.Active(s.d.Now()) {
+		return false, nil
+	}
+	return s.d.Modules.May(ctx, person, m)
+}
+
+// reserve counts the module's workers of the kind against its limit and, below it, records a new worker as starting.
+// busy is set at the limit.
+func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest,
+	args contract.WorkerCreate) (Record, string, *contract.WorkerBusy, error) {
+	s.capMu.Lock()
+	defer s.capMu.Unlock()
+	limits, err := s.limits(ctx, m, man)
+	if err != nil {
+		return Record{}, "", nil, err
+	}
+	recs, err := s.recordsOf(ctx, m)
+	if err != nil {
+		return Record{}, "", nil, err
+	}
+	running := 0
+	for _, r := range recs {
+		if r.Kind == args.Worker {
+			running++
+		}
+	}
+	if limit := limits[args.Worker]; running >= limit {
+		return Record{}, "", &contract.WorkerBusy{Running: running, Limit: limit}, nil
+	}
+	token := newToken()
+	rec := Record{ID: newWorkerID(), Module: m, Kind: args.Worker, Account: core.AccountID(args.Account),
+		Person: core.PersonID(args.Person), TokenHash: tokenHash(token), State: contract.WorkerStarting,
+		StartedAt: s.now()}
+	return rec, token, nil, s.d.Store.PutWorker(ctx, rec)
+}
+
+// start resolves the worker's route and asks the deployer to start it; reason says why it did not start.
+func (s *Service) start(ctx context.Context, rec Record, token string) (bool, string) {
+	route, err := s.d.Router.RouteForWorker(ctx, rec.Account, rec.Module)
+	if err != nil {
+		s.log.Warn("workers: resolve a worker's route", zap.String("id", rec.ID), zap.Error(err))
+		return false, "the hub could not resolve the worker's route"
+	}
+	if route != nil {
+		r := *route
+		r.Source = deployapi.WorkerRouteSource{Worker: rec.ID}
+		route = &r
+	}
+	_, err = s.d.Deployer.CreateWorker(ctx, deployapi.WorkerRequest{Module: string(rec.Module), Worker: rec.Kind,
+		ID: rec.ID, Account: AccountHash(rec.Account), Token: token, Route: route})
+	if err != nil {
+		s.log.Warn("workers: the deployer did not start a worker", zap.String("id", rec.ID), zap.Error(err))
+		return false, deployerReason(err)
+	}
+	if _, err := s.d.Store.MarkWorkerRunning(ctx, rec.ID); err != nil {
+		// The container runs; the record says starting until the next reconcile sees it.
+		s.log.Warn("workers: mark a worker running", zap.String("id", rec.ID), zap.Error(err))
+	}
+	return true, ""
+}
+
+// deployerReason is what a module is told when the deployer refused or failed a start: the deployer's own words for
+// a refusal (they never hold secrets), a general one else.
+func deployerReason(err error) string {
+	if de, ok := errors.AsType[*deployclient.Error](err); ok && de.Status != http.StatusInternalServerError &&
+		de.Message != "" {
+		return "the deployer refused: " + de.Message
+	}
+	return "the deployer did not start the worker"
+}
+
+// forget removes worker id from the deployer and from the records; what fails is left to the reconcile.
+func (s *Service) forget(ctx context.Context, id string) {
+	if err := s.d.Deployer.DeleteWorker(ctx, id); err != nil {
+		s.log.Warn("workers: remove a worker; the reconcile tries again", zap.String("id", id), zap.Error(err))
+	}
+	if err := s.d.Store.DeleteWorker(ctx, id); err != nil {
+		s.log.Warn("workers: drop a worker's record", zap.String("id", id), zap.Error(err))
+	}
+	s.mu.Lock()
+	delete(s.deadlines, id)
+	s.mu.Unlock()
+}
+
+// List is workers.list for module m: its workers that run or are on their way, and its limits.
+func (s *Service) List(ctx context.Context, m core.ModuleID) Reply {
+	_, man, err := s.d.Modules.Get(ctx, m)
+	if err != nil {
+		return unavailable("the hub could not look up the module")
+	}
+	limits, err := s.limits(ctx, m, man)
+	if err != nil {
+		return unavailable("the hub could not read the limits")
+	}
+	recs, err := s.recordsOf(ctx, m)
+	if err != nil {
+		return unavailable("the hub could not read its workers")
+	}
+	out := contract.WorkerList{Limits: limits, Workers: make([]contract.WorkerInfo, 0, len(recs))}
+	for _, kind := range slices.Sorted(maps.Keys(limits)) {
+		out.Limit += limits[kind]
+	}
+	for _, r := range recs {
+		out.Workers = append(out.Workers, contract.WorkerInfo{ID: r.ID, Worker: r.Kind, Account: string(r.Account),
+			Person: string(r.Person), StartedAt: r.StartedAt, State: r.State})
+	}
+	slices.SortFunc(out.Workers, func(a, b contract.WorkerInfo) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return reply(http.StatusOK, "", out)
+}
+
+// Delete is workers.delete for module m: worker args.ID goes, at once. A worker that is gone, or that is another
+// module's, is 204 as well: a module can never touch another's.
+func (s *Service) Delete(ctx context.Context, m core.ModuleID, args contract.WorkerDelete) Reply {
+	if !reWorkerID.MatchString(args.ID) {
+		return invalid()
+	}
+	rec, err := s.d.Store.GetWorker(ctx, args.ID)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return reply(http.StatusNoContent, "", nil)
+	case err != nil:
+		return unavailable("the hub could not read the worker")
+	case rec.Module != m:
+		return reply(http.StatusNoContent, "", nil)
+	}
+	if err := s.d.Deployer.DeleteWorker(ctx, rec.ID); err != nil {
+		s.log.Warn("workers: remove a worker", zap.String("id", rec.ID), zap.Error(err))
+		return unavailable(deployerReason(err))
+	}
+	if err := s.d.Store.DeleteWorker(ctx, rec.ID); err != nil {
+		s.log.Warn("workers: drop a worker's record; the reconcile does", zap.String("id", rec.ID), zap.Error(err))
+	}
+	s.mu.Lock()
+	delete(s.deadlines, rec.ID)
+	s.mu.Unlock()
+	s.log.Info("workers: a module removed a worker", zap.String("module", string(m)), zap.String("id", rec.ID))
+	return reply(http.StatusNoContent, "", nil)
+}

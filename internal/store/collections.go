@@ -48,6 +48,9 @@ func collections() map[string][]mongo.IndexModel {
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},
+		// The workers' (workers.go), also made on a database that lacks them.
+		colWorkers:      {asc("module_id"), asc("account_id"), asc("person_id")},
+		colWorkerLimits: {asc("module_id")},
 	}
 }
 

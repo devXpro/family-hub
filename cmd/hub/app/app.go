@@ -24,6 +24,7 @@ import (
 	"github.com/devXpro/family-hub/internal/tabs"
 	"github.com/devXpro/family-hub/internal/web"
 	"github.com/devXpro/family-hub/internal/wellknown"
+	"github.com/devXpro/family-hub/internal/workers"
 )
 
 // Options is the whole hub but the listener: add httpx.Serve to serve it. Extra options (tests) come last, e.g. an
@@ -54,6 +55,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		web.Module,
 		wellknown.Module,
 		httpx.Module,
+		workers.Module,
 		fx.Invoke(addCommands),
 		fx.Options(extra...),
 	)

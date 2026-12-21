@@ -10,6 +10,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/internal/workers"
 )
 
 // Module provides core.Store, the same store as the gatekeeper's store.Store for its packages, and its
@@ -21,6 +22,7 @@ var Module = fx.Module("store",
 		fx.Annotate(newFx, fx.As(new(core.Store)), fx.As(fx.Self())),
 		func(s core.Store) gkstore.Store { return s },
 		func(s *Store) notify.Store { return s.Notify() },
+		func(s *Store) workers.Store { return s.Workers() },
 	),
 )
 
