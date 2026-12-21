@@ -255,13 +255,16 @@ func (s *Service) finishWipe(ctx context.Context, id core.ModuleID, j deployapi.
 }
 
 // deleteSwitches deletes every account's switch row of module id, whose data is gone: nothing of the accounts is
-// left there to erase, and nobody is connected to it any more (its person setups and tab pins go too).
+// left there to erase, and nobody is connected to it any more (its person setups, tab pins and its place in the bundle choices go too).
 func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	if err := s.st.PersonSetups().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the person setups of %s: %w", id, err)
 	}
 	if err := s.st.TabPins().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the tab pins of %s: %w", id, err)
+	}
+	if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+		return fmt.Errorf("modules: pull %s from the bundle choices: %w", id, err)
 	}
 	accounts, err := s.st.Accounts().List(ctx)
 	if err != nil {

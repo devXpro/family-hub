@@ -108,6 +108,9 @@ Packages worth knowing:
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
   dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
+- `internal/bundle`: the bundle choices of a person (the default and its one-time storage, new, needs setup, a service ticked
+  but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
+  of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -150,7 +153,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `bundle_choices`, `person_erases`, `module_alerts`, `hub_settings`, and the notification
 service's `notify_devices`, `notify_switches`, `notify_items`) and their cascades.
 
 ### Deployer runtime and sandbox
