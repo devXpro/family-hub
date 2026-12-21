@@ -285,7 +285,8 @@ still the module's job.
 
 The hub's superadmin may route a module's traffic to the internet through a WireGuard tunnel instead of the server's
 own line, e.g. so that a site sees an address of the family's country (docs/SECURITY.md, "Tunnels"); a family's own
-tunnel takes only work that serves that family alone, never a module's shared processes. The module does
+tunnel takes only work that serves that family alone, the [workers](#workers) of a module the family ticked, never a
+module's shared processes. The module does
 nothing for it and sees no difference but the address its requests come from: it keeps the server's resolvers (their
 queries go through the tunnel too), its own network and its database stay as they are, and the hub's calls to it are
 untouched. It cannot tell, or choose, whether it is in a tunnel.
@@ -301,7 +302,8 @@ tunnel:
 - Declare `true` when a request from another country or the datacenter would do harm (a login a bank flags, an account
   the site locks); `false`, or nothing, when the module just needs the internet.
 - It is a default only: the tunnel's own setting for the module wins over it, and a module that declares nothing takes
-  the tunnel's general switch (off unless the admin turned it on).
+  the tunnel's general switch (off unless the admin turned it on). It is your workers' default too, in the hub's
+  tunnel and in a family's.
 - Requests to the home network behind a tunnel (private addresses) are dropped unless the admin allows them for the
   module; a module never reaches the server's own private networks either way.
 
@@ -1210,9 +1212,9 @@ key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing:
 
 ## Module requests
 
-A module that declares `requests: true` can ask the hub for an operation, such as a [live session](#live-sessions),
-and get its result, without ever calling the hub. Every connection stays the hub's: it keeps one long poll open to the
-module and posts each result back.
+A module that declares `requests: true` can ask the hub for an operation, such as a [live session](#live-sessions) or
+a [worker](#workers), and get its result, without ever calling the hub. Every connection stays the hub's: it keeps one
+long poll open to the module and posts each result back.
 
 ```
 hub ──GET /hub/v1/requests?wait_s=25──▶ module    {"requests":[{"id":"r-…","op":"live.create","args":{…}}]}
@@ -1240,7 +1242,8 @@ hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"resul
   that got no result again after a while (15 s, `requests.DefaultResendAfter`): a poll answer the hub never read loses
   nothing. The hub keeps these ids in memory only, so **every op is idempotent by the request id** besides: the same
   id after a restart of the hub gets the effect of the first run, never a second one (`live.create` answers the
-  session it made for the id). Keep the id and the args of a request together, and make a new id for a new request.
+  session it made for the id; `workers.create` removes the worker the id made before and starts a new one, whose
+  token it can answer). Keep the id and the args of a request together, and make a new id for a new request.
 - **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
   then fail the call yourself as `unavailable`.
 - **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that
@@ -1261,7 +1264,8 @@ Errors of the channel itself (`error`), besides each op's own:
 | 500 | `internal` | the hub failed while it ran the op |
 | 503 | `unavailable` | the hub cannot run it now (it could not read the module's manifest) |
 
-The ops of the hub: `live.create` and `live.delete` ([live sessions](#live-sessions)).
+The ops of the hub: `live.create` and `live.delete` ([live sessions](#live-sessions)), `workers.create`,
+`workers.list` and `workers.delete` ([workers](#workers)).
 
 In Go, [`pkg/contract/requests`](../pkg/contract/requests/requests.go) serves both endpoints and gives `Do`:
 
@@ -1896,7 +1900,8 @@ error code and body of the call of the workers API it mirrors.
   `HUB_MODULE_URL`, `http://fh-mod-<id>:<http.port>`. No other `HUB_*` variable.
 - Network: your module's network alone, with a fixed address in the upper half of its /24. Inside the /24 it reaches
   only your main process on `http.port`; DNS and the internet stay open as for your module, or go through the
-  family's tunnel (with its kill switch) when the family put your module there.
+  family's tunnel (with its kill switch) when the family put your module there, which wins over the hub's tunnel. With
+  the kill switch on the worker starts only once its route is in place: its first packet already follows it.
 - It always runs your module's current version: an update, rollback, stop or removal of your module ends every
   worker, and one that exits is removed, never restarted. A stop of the deployer itself stops the workers first, with
   10 s of grace (`SIGTERM`), while your main process still runs.

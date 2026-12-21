@@ -213,6 +213,15 @@ tables 47001 to 47064, ip rules at priorities 9000, 9100 and 9200 (protocol 70),
 filter, mangle and nat tables; keep these free on a host that runs other VPNs. When the hub removes its last tunnel,
 all of it goes again. `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
 
+## Workers
+
+A module may declare workers: throw-away containers of its image, one per person (CONTRACT.md, "Workers"). They need
+nothing of the install but the kernel's bridge netfilter: the firewall keeps a worker from the rest of its module's
+network with rules that see the traffic inside a bridge only while `net.bridge.bridge-nf-call-iptables` is 1 (the
+`br_netfilter` module, which the firewall's own rules load). The deployer starts no worker while it is off, and says
+so; `sysctl net.bridge.bridge-nf-call-iptables` shows it. A worker of a module that a family put through its tunnel
+leaves through that tunnel ([WireGuard for tunnels](#wireguard-for-tunnels)), with the tunnel's kill switch.
+
 ## Install by hand
 
 This is what the [one command](#quick-start-one-command) does after its checks and questions.

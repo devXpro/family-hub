@@ -743,11 +743,14 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
   card that is not available says so in one line and offers nothing else.
 - **`profile`** is `null` until one is uploaded; the keys are never in it. `profile_error: "unreadable"` (absent
   otherwise) is a profile this hub cannot open any more: show the facts and ask for the profile again.
-- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route (none before
-  workers). `eligible: false` is a row kept from before (the module was removed): it can be turned off, not on. Each
-  switch's `effective.*.source` says where the value comes from: `override` (this row), `module` (the module's
-  default) or `tunnel` (the general switch). `route` is the deployer's view of an `on` module: `pending` (not running),
-  `tunnel`, `direct` (the tunnel is down, the kill switch off), `blocked` (down, kill switch on) or `error`.
+- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route: those the family
+  has on that declare workers (their workers go through the family's tunnel, and win over the hub tunnel's route of
+  the module). `eligible: false` is a row kept from before (the module was removed; for a family, also turned off or
+  without workers now): it can be turned off, not on. Each switch's `effective.*.source` says where the value comes
+  from: `override` (this row), `module` (the module's default) or `tunnel` (the general switch). `route` is the
+  deployer's view of an `on` module of the hub tunnel: `pending` (not running), `tunnel`, `direct` (the tunnel is
+  down, the kill switch off), `blocked` (down, kill switch on) or `error`. A family's rows have `route: null`: its
+  tunnel routes the module's workers, each by a route of its own, never the module.
 - **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
   `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
 - **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got

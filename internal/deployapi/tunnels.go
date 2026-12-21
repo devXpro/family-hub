@@ -61,8 +61,8 @@ type TunnelRoute struct {
 }
 
 // RouteSource is what a route covers: {"module": "<id>"} or {"worker": "<id>"}. Any other JSON value decodes as
-// well, as a source of an unknown kind: P1-interface.md wants such a route to fail alone, never the whole state, and
-// the deployer echoes it back in its status as it came.
+// well, as a source of an unknown kind: such a route fails alone, never the whole state, and the deployer echoes it
+// back in its status as it came.
 type RouteSource struct {
 	Module string
 	Worker string
@@ -196,8 +196,8 @@ const (
 type TunnelsStatus struct {
 	// Generation is the last desired state the deployer accepted (and keeps).
 	Generation int64 `json:"generation"`
-	// AppliedGeneration, an addition to P1-interface.md, is the generation the tunnel daemon applied last; nil when
-	// a deployer does not say.
+	// AppliedGeneration, optional, is the generation the tunnel daemon applied last; nil when a deployer does not
+	// say.
 	AppliedGeneration *int64         `json:"applied_generation,omitempty"`
 	Available         bool           `json:"available"`
 	Reason            string         `json:"reason"`

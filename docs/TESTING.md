@@ -156,10 +156,21 @@ Packages worth knowing:
   deployer's side with the test acting as the daemon: the strict no-op without tunnels, the keys' files and
   `runtime.json`, conflicts, the compiled config and the daemon's container, the gate and the guard of the kill
   switch, the status, the endpoints resolved again, the cleanup and the check. `deploy/firewall_test.go` checks
-  `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, and `deploy/get_flow_test.go` the
-  installer's `load_wireguard`.
+  `fh-firewall --tun` (one jump, the chain's life) with a stub iptables, `deploy/firewall_both_test.go` both chains
+  together (the replies, then the workers' jump, then the tunnels', then the sources; neither option changes the
+  other's rules; the tunnels' chain made before the one transaction, never declared in it), and
+  `deploy/get_flow_test.go` the installer's `load_wireguard`.
+- Workers through the tunnels: `internal/deployer/runtime/tunnels_workers_test.go` (`TestWorkersThroughTunnels`, the
+  test acting as the daemon): a worker's /32 in the daemon's config before its container exists, with the kill switch
+  on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route
+  is not in the state, its /32 gone with it, and a new worker on its address waiting until the daemon has dropped the
+  old route there. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
+  workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
+  family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
+  the tunnels take the workers' routes).
 - Workers: `pkg/contract` (`validate_workers_test.go`: every rule of the manifest's `workers` and the sizes with their
-  defaults), `pkg/conformance` (`TestRunWithWorkers`: the release's refusals and its answer to an unknown worker),
+  defaults, and `requests: true` with them), `pkg/conformance` (`TestRunWithWorkers`: the release's refusals and its
+  answer to an unknown worker, and `manifest: workers`),
   `deploy` (`firewall_workers_test.go`: the `FAMILY-HUB-WRK` rules, the one jump, the `--worker` arguments refused,
   the bridged report), `internal/deployer/runtime` (`workers_test.go` over the in-memory daemon: the worker box, the
   order address → rules → route → container, the addresses from `.128` past those in use, every refusal and its
@@ -249,6 +260,16 @@ resolved again after the home's address changed (180 s until the tunnel counts a
 host (a kill-switch module does not start without its rules), and no trace once the tunnels are gone. The harness
 builds `cmd/fh-tunnel` next to the probe (`FH_T42_TUNNEL` for the run as root). CI skips this one test
 (`GITHUB_ACTIONS`): most of its time is spent waiting for WireGuard's timers, so it runs on a Mac or a Linux box.
+
+`TestIntegrationWorkerTunnels` (`workers_tunnels_integration_test.go`, under a minute, on the same fake homes and the
+workers' probe image, skipped on CI as well) puts workers of one module through a family's tunnel and its module
+through the hub's: the worker exits through the family's home (the family's tunnel beats the hub's), never the
+direct line, and still reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
+and pinned before its container exists, and a worker whose very first request tries the direct line never gets
+through (the same command direct does: the positive control); a worker without a route of its own goes as its module
+does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that
+goes takes its /32 rule and its rules in `FAMILY-HUB-TUN` and `FAMILY-HUB-WRK` with it. It needs bridged traffic
+through iptables, as the workers' tests do.
 
 ### Deployer source: the GitHub test
 

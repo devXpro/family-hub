@@ -2,7 +2,62 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [Unreleased] (planned v1.18.0)
+
+Four features that make one design: modules ask the hub for operations over a channel the hub opens, so a module
+still never calls the hub; live sessions put one person in front of a module's screen; WireGuard tunnels send a
+module's traffic out through the hub's VPN or a family's own home line; workers are throw-away containers of a
+module's image for one person each, and go through their family's tunnel when the family put the module there.
+
+### Added
+
+- **Module requests** (CONTRACT.md, "Module requests"): a module that declares `requests: true` asks for operations
+  by answering a long poll the hub keeps open (`GET /hub/v1/requests`, scope `requests`) and gets each result posted
+  back (`POST /hub/v1/requests/{id}/result`). Ops are idempotent by the module's request id; limits per module (16 an
+  answer, 32 in flight, 20 a second, args of 64 KiB) and backpressure on a module that floods. `pkg/contract/requests`
+  serves both endpoints for Go modules, with the same queue in Python and Ruby in `docs/snippets`.
+- **Live sessions** (CONTRACT.md, "Live sessions"): `live.create` and `live.delete` over the request channel; the
+  viewer's WebSocket at `/api/account/modules/{id}/live/{session}` for the session's own person, relayed unchanged to
+  the module's `/hub/v1/live/{session}` (scope `live`) within the documented limits and close codes; one viewer per
+  session, sessions bound to a person and expiring within an hour. A notification `alert` may name a live session
+  (`live`). A test client (`internal/live/livetest`) for the tests; the viewers come with the apps' UI later.
+- **Tunnels** (SECURITY.md "Tunnels", DESIGN.md 8.12): the superadmin's hub tunnel routes whole modules, a family
+  owner's own tunnel the workers of the modules the family ticked. The hub parses WireGuard profiles with its own
+  strict parser, keeps them sealed (the keys write-only), resolves every precedence (the kill switch: the tunnel's
+  override, the manifest's new `tunnel.kill_switch`, the tunnel's general switch; LAN access, off by default, opened
+  only with step-up) and sends the deployer one flat desired state; it alerts a family's owners (a push of the hub's
+  own) or the superadmin (Telegram) once per incident, with a quiet "restored", at most 6 a day. The API of the
+  tunnel card is there; its screens come later.
+- **The deployer's side of the tunnels**: `PUT`/`GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`; a small daemon,
+  `fh-tunnel-<stack id>`, in the host's network namespace with `NET_ADMIN` and `NET_RAW` only, keeps the interfaces
+  `fhwg-n`, their routing tables, the ip rules (a worker's /32 before its module's /24) and the chain `FAMILY-HUB-TUN`
+  (the MSS clamp, LAN only out of a tunnel, the kill switch's backstop). The kill switch fails closed: a module or a
+  worker whose route has it on starts only once its route is pinned, and a running module is paused once its route
+  stays unpinned. Nothing of it runs, and the firewall is as before, while the hub has no tunnel. The installer loads
+  the kernel's `wireguard` module at boot.
+- **Workers** (CONTRACT.md, "Workers"; SECURITY.md "Workers"): a module that declares `workers` (and `requests: true`)
+  asks for `workers.create`, `workers.list` and `workers.delete`; a worker is its module's current image for one
+  person, without the module's secrets, key, `/data`, database or hub keys, with a fixed address and its own chain
+  `FAMILY-HUB-WRK` (of its module's network only the main process on `http.port`). The hub checks the person's access,
+  caps each kind (`min(max, 2)` until the superadmin sets the limit), sends the release
+  (`POST /hub/v1/workers/{id}/release`, scope `workers`) and removes a worker 30 s later, drains a module's workers
+  before its deploy, rollback, stop or removal, and reconciles with the deployer; the deployer reaps every worker it
+  does not know. The superadmin's API lists, limits and stops them (with step-up).
+- **Workers through the tunnels**: a worker's route is resolved when it starts (the family's tunnel when the family
+  ticked the module, else the hub's when it holds the module, else direct) and goes to the deployer in the desired
+  state before the worker is asked for; with the kill switch on, the worker's container is made only once its /32 is
+  pinned, and its rule goes with it.
+
+### Changed
+
+- **The manifest** (`pkg/contract`): new optional `requests`, `tunnel` and `workers`; `workers` needs `requests: true`
+  (problem `workers.requests`, and the conformance check `manifest: workers`).
+- **The firewall** (`fh-firewall`): IPv4 `FAMILY-HUB` jumps, right after the replies, to the workers' chain (always
+  there, empty without workers) and then, with tunnels, to the tunnels' chain, before every source's rules.
+- **The deployer's API**: the wire types of the tunnels are in `internal/deployapi`, one copy for the hub and the
+  deployer.
+- **Proxy mode**: the nginx block passes WebSocket upgrades on (the live sessions' viewers); INSTALL.md and the
+  installer's guide say so.
 
 ## [1.16.0] - 2026-12-16
 

@@ -523,7 +523,8 @@ peer at the hub's listener, and no module credential exists that a container cou
   answered ids again and again got 16 posts in all (before: about 950,000 and 1,600,000 posts a second).
 - A request id is remembered for 10 minutes, so an op runs once per id; a result is posted again 3 times, then
   dropped (the module's own 60 s timeout ends the call). The handler gets the id (`modreq.RequestID`): an op with an
-  effect that lasts is idempotent by it, since the hub's own memory of ids ends with its process.
+  effect that lasts is idempotent by it, since the hub's own memory of ids ends with its process (`live.create` answers
+  the session it made for the id, `workers.create` replaces the worker it made).
 
 **A live session is bound to one person of one account and expires.** `live.create` makes it for a person who may use
 the module now; it lives at most an hour (`ttl_s`), is kept in the hub's database (`live_sessions`, a TTL index on
@@ -1237,8 +1238,8 @@ so no message of one kind reads as another.
 `internal/tunnels`, its collection `tunnels` (`internal/store`) and the calls of `internal/deployclient`; the host side
 (interfaces, routing, the kill switch, the LAN rules) is the deployer's, §5. Two levels, both off until someone uploads
 a profile: the **hub tunnel** (one WireGuard profile, the superadmin's) routes whole shared modules; a **family tunnel**
-(one per family, its own home router) routes only work that serves that family alone, a module's workers (phase 2).
-Until workers exist a family tunnel is brought up, shown and checkable, and routes nothing.
+(one per family, its own home router) routes only work that serves that family alone: the workers (§5, "Workers") of
+the modules the family ticked. A family tunnel with nothing ticked is brought up, shown and checkable all the same.
 
 - **Who may do what.** The same routes twice: `/api/admin/tunnel` for the superadmin, `/api/account/tunnel` for the
   family's owner (a member gets `forbidden`): `GET`, `PUT …/profile` and `DELETE` (both with step-up), `PUT …/settings`,
@@ -1250,11 +1251,12 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   switch, needs none. No route takes an account id: a family's tunnel is reached
   only from its own owner's session, and **the superadmin has no read or write of any family's tunnel** (their own
   family's, like anyone's, through their own `/api/account/tunnel`). The hub tunnel may route every deployed module; a
-  family tunnel only a module the family has on that serves one family at a time (`tunnels.EligibleForFamily`, none in
-  phase 1), so a shared module goes through the hub tunnel only. A module a tunnel may not route answers 404, as one
-  that does not exist. The audit says `tunnel.profile` (with the first 8 characters of the peer's public key),
-  `tunnel.remove`, `tunnel.settings` and `tunnel.module` (the names and values of the switches): system entries for the
-  hub tunnel, the family's own entries for theirs; never a key or an address.
+  family tunnel only a module the family has on that serves one family at a time (`tunnels.EligibleForFamily`: a
+  module that declares workers), and of it only the workers, never its own processes, so a shared module goes through
+  the hub tunnel only. A module a tunnel may not route answers 404, as one that does not exist. The audit says
+  `tunnel.profile` (with the first 8 characters of the peer's public key), `tunnel.remove`, `tunnel.settings` and
+  `tunnel.module` (the names and values of the switches): system entries for the hub tunnel, the family's own entries
+  for theirs; never a key or an address.
 - **The profile** is read by the hub's own strict parser, never wg-quick: one `[Interface]` (`PrivateKey`, `Address`,
   optional `MTU`, `DNS` and `ListenPort` ignored with a warning) and one `[Peer]` (`PublicKey`, optional
   `PresharedKey`, `Endpoint`, `AllowedIPs` that must hold `0.0.0.0/0`, optional `PersistentKeepalive`). Every other key
@@ -1277,7 +1279,12 @@ Until workers exist a family tunnel is brought up, shown and checkable, and rout
   once that profile is uploaded again or removed.
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
   module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access
-  the override, else the general switch (off by default: the home network is dropped).
+  the override, else the general switch (off by default: the home network is dropped). A worker's route is resolved
+  once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the module, with
+  that tunnel's switches, else the hub tunnel when it holds the module, with the hub tunnel's, else direct. It goes to
+  the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the worker
+  is asked for and again once its record goes (§5, "Workers"). On the host a worker's /32 comes before its module's
+  /24, so the family's tunnel beats the hub's for that worker alone and the module's processes stay in the hub's.
 - **Alerts.** A route of a tunnel that goes `blocked` (kill switch) or `direct` because the tunnel is down is one
   incident: one alert, and a quiet one ("restored") once the routes have been back for 10 minutes without a break. A
   tunnel down again within those 10 minutes goes on with the same incident: no new alert and no "restored", so a
@@ -1575,10 +1582,11 @@ from the deployer's image. A failure stops Reconcile and no module starts (fail 
 - The backend is the one whose filter table holds Docker's `DOCKER-USER`; Docker's opt-in nftables backend has none
   and the helper then fails. Integration tests prove every rule with positive controls (every blocked target is first
   reached with the firewall removed).
-- With the hub's tunnels (below), `--tun` adds one rule to the IPv4 `FAMILY-HUB`, right after the replies: a jump to
-  `FAMILY-HUB-TUN`, the tunnel daemon's chain. The helper makes that chain, empty, when it is missing and never
-  empties it; without `--tun` there is no jump and it deletes the chain, so without tunnels the rules are exactly the
-  ones above.
+- With the hub's tunnels (below), `--tun` adds one rule to the IPv4 `FAMILY-HUB`, right after the replies and the
+  jump to the workers' chain `FAMILY-HUB-WRK` (Workers, below): a jump to `FAMILY-HUB-TUN`, the tunnel daemon's chain.
+  The workers' chain comes first, so no accept of the tunnels' (LAN out of a tunnel) passes over a worker's limits
+  inside its /24. The helper makes the tunnels' chain, empty, when it is missing and never empties it; without `--tun`
+  there is no jump and it deletes the chain, so without tunnels the rules are exactly the ones above.
 
 ### Tunnels
 
@@ -1665,20 +1673,28 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   nothing else. No restart policy; it always runs the module's current image, and is removed when it ends.
 - **Its network.** The module's bridge alone, with a fixed address from `.128`–`.254` of the module's /24, picked by
   the deployer (never one an endpoint holds) and given to Docker as a static address. Its own chain `FAMILY-HUB-WRK`,
-  which `FAMILY-HUB` jumps to once (after the replies, before the sources' rules), holds per worker `RETURN` to the
-  main container's address on `http.port` and `DROP` to the rest of the /24: the hub's address there, the processes,
-  the other workers (other families). The rest of its traffic meets the module pool's rules (DNS to the resolvers,
-  the private ranges and the host dropped, the internet open) or its tunnel route. Traffic inside one bridge meets
-  iptables only through the kernel's bridge netfilter: the helper reports `bridged: on|off` (from
-  `net.bridge.bridge-nf-call-iptables`, which `xt_physdev`'s use loads with `br_netfilter`), and **the deployer starts
-  no worker while it is off** (409, the hub answers 503). A main container that moves (a restart) gets its rule within
-  a supervisor round (10 s); until then the worker reaches nothing of its /24.
+  which `FAMILY-HUB` jumps to once (after the replies, before the tunnels' chain and the sources' rules), holds per
+  worker `RETURN` to the main container's address on `http.port` and `DROP` to the rest of the /24: the hub's address
+  there, the processes, the other workers (other families). Without workers the chain is empty and the jump stays.
+  The rest of its traffic meets the module pool's rules (DNS to the resolvers, the private ranges and the host
+  dropped, the internet open) or its tunnel route. Traffic inside one bridge meets iptables only through the kernel's
+  bridge netfilter: the helper reports `bridged: on|off` (from `net.bridge.bridge-nf-call-iptables`, which
+  `xt_physdev`'s use loads with `br_netfilter`), and **the deployer starts no worker while it is off** (409, the hub
+  answers 503). A main container that moves (a restart) gets its rule within a supervisor round (10 s); until then
+  the worker reaches nothing of its /24.
 - **The order**, so that a worker never sends a packet outside its rules: its address, the firewall applied with its
-  rules, its route (the tunnel code's hook, before the container exists; a route through a tunnel on a deployer
-  without tunnels is refused), then the container is created and started. Anything that fails on the way is undone.
-  On the hub's side a worker through a tunnel has its route (source `{"worker": id}`) in the desired tunnel state,
-  sent to the deployer, before the start is asked for, and inline in the start; a state that cannot be sent is no
-  start (503).
+  rules, its route, then the container is created and started. Anything that fails on the way is undone. On the hub's
+  side a worker through a tunnel has its route (source `{"worker": id}`) in the desired tunnel state, sent to the
+  deployer, before the start is asked for, and inline in the start; a state that cannot be sent is no start (503).
+- **Through a tunnel.** The route is the tunnels' (above): before the container exists, the start waits for the
+  tunnel daemon to report the worker's /32 in place, as a module's start does. With the kill switch on the container
+  is made only once the /32 is pinned, so not one packet of the worker leaves another way, and not at all when it is
+  not pinned within 30 s (409; the hub tells the module why); with it off the worker starts without its rule after
+  that time. A worker the hub sent through a tunnel whose route the deployer's state does not hold is refused, as
+  nothing would keep its traffic there. A worker without a route of its own goes as its module does (the hub tunnel,
+  when it holds the module, or direct); it waits, when the daemon still routes its address for a worker that went
+  (an address is free again at once, its rule only after the daemon's next round), until that rule is gone, so it
+  never leaves through another family's tunnel. Once a worker is gone the tunnels drop its /32 at their next round.
 - **The hub's part.** A worker is asked for over the requests channel the hub opens to the module, so a module still
   never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
   the account, active, and may use the module (switch and access list) at the start and again every 30 s, and
@@ -1732,12 +1748,12 @@ Accepted:
   firewall helper's). The numbers on the host are fixed (interfaces `fhwg-1` to `fhwg-64`, tables 47001 to 47064, rule
   priorities 9000, 9100 and 9200, protocol 70): another VPN that uses them conflicts.
 - **Workers**: code that takes over a worker (a renderer exploit in a browser) holds that one person's session and
-  what the main process handed it, and reaches the internet and the main process's port; not the KEK, the module's
-  secrets or data, its database, the hub, its processes or another family's worker. What crosses between a worker and
-  its main process is the module's to check (the worker's token). A worker's traffic in its /24 is filtered only with
-  the kernel's bridge netfilter on, which the deployer requires before it starts one. The upper half of a module's
-  /24 is a convention, not reserved in Docker's IPAM: a dynamic endpoint could take an address there, which the
-  deployer then skips; the rules are per address.
+  what the main process handed it, and reaches the internet (through its tunnel, when its route has one) and the main
+  process's port; not the KEK, the module's secrets or data, its database, the hub, its processes or another family's
+  worker. What crosses between a worker and its main process is the module's to check (the worker's token). A
+  worker's traffic in its /24 is filtered only with the kernel's bridge netfilter on, which the deployer requires
+  before it starts one. The upper half of a module's /24 is a convention, not reserved in Docker's IPAM: a dynamic
+  endpoint could take an address there, which the deployer then skips; the rules are per address.
 
 Open:
 - **Refs must be protected on GitHub**: the deployer trusts the history of the listed refs, so
@@ -1765,6 +1781,9 @@ Open:
   `SIGTERM` and 10 s while the main process still runs. A drain holds the superadmin's deploy, rollback, stop or
   removal request for at most the 30 s of grace and the forced removal. A worker whose `workers.create` answer the
   module never got holds a place of the limit until the module lists and deletes it, or the module's next update.
+  The kill switch's guard pauses a module's main and process containers, not its workers: a running worker whose
+  kill-switch route the daemon stops reporting pinned keeps running, its traffic held by the rules already on the
+  host (the unreachable route behind its tunnel and the backstop).
 
 ## 6. The stack and install
 
