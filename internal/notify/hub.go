@@ -24,6 +24,8 @@ type HubAlert struct {
 	Body  string
 	Quiet bool          // without a sound
 	TTL   time.Duration // how long it is worth delivering; 0 is an hour, at most a day
+	// OwnersOnly delivers it only to people who are owners of Account when it goes out, not only when it was queued.
+	OwnersOnly bool
 }
 
 // hubKeyPattern is a HubAlert's key.
@@ -52,9 +54,9 @@ func (s *Service) SendHubAlert(ctx context.Context, a HubAlert) error {
 	for _, p := range a.People {
 		id := core.NewID("ntf")
 		it := Item{ID: id, ItemID: "hub|" + a.Key + "|" + string(p), Account: a.Account, Person: p,
-			Kind: contract.NotifyAlert, Hub: true, Quiet: a.Quiet, Title: cleanText(a.Title, false),
-			Body: cleanText(a.Body, true), CreatedAt: now, TakenAt: now, ExpiresAt: now.Add(ttl), State: StatePending,
-			NextAt: now, ForgetAt: now.Add(forgetAfter)}
+			Kind: contract.NotifyAlert, Hub: true, Quiet: a.Quiet, OwnersOnly: a.OwnersOnly,
+			Title: cleanText(a.Title, false), Body: cleanText(a.Body, true), CreatedAt: now, TakenAt: now,
+			ExpiresAt: now.Add(ttl), State: StatePending, NextAt: now, ForgetAt: now.Add(forgetAfter)}
 		err := s.Store.InsertItem(ctx, it)
 		switch {
 		case errors.Is(err, core.ErrConflict):
@@ -72,14 +74,15 @@ func (s *Service) SendHubAlert(ctx context.Context, a HubAlert) error {
 	return nil
 }
 
-// hubChecks are the checks of a round of a hub alert that sends: its person is still an active member of its account
-// (else refused person), and at the first round it has not expired. A hub alert has no module, switch or access list.
+// hubChecks are the checks of a round of a hub alert that sends: its person is still an active member of its account,
+// and an owner of it for an alert to owners only (else refused person), and at the first round it has not expired. A
+// hub alert has no module, switch or access list.
 func (s *Service) hubChecks(ctx context.Context, it Item, now time.Time, first bool) (*Result, error) {
 	p, err := s.Hub.People().Get(ctx, it.Person)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return nil, err
 	}
-	if err != nil || p.AccountID != it.Account || !p.Active(now) {
+	if err != nil || p.AccountID != it.Account || !p.Active(now) || it.OwnersOnly && p.Role != core.RoleOwner {
 		return refusedWith(contract.RefusedPerson), nil
 	}
 	if first && !now.Before(it.ExpiresAt) {

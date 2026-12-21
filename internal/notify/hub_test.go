@@ -145,3 +145,30 @@ func TestHubAlertRefusals(t *testing.T) {
 		Title: "Down"}))
 	assert.Empty(t, off.st.items, "pushes off: nothing queued")
 }
+
+// TestHubAlertOwnersOnly: an alert to owners only is checked again when it goes out: a person who is no longer an
+// owner then gets nothing, an owner gets it.
+func TestHubAlertOwnersOnly(t *testing.T) {
+	e := newEnv(t)
+	e.device("dAlice-iPhone-000001", alice, false)
+	e.device("dBella-iPhone-000001", bella, false)
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice, bella},
+		Key: "tunnel|f-0123456789abcdef|1|down", Title: "Home tunnel is down", OwnersOnly: true}))
+	assert.True(t, e.hubItem("tunnel|f-0123456789abcdef|1|down", alice).OwnersOnly)
+
+	it := e.deliver(e.hubItem("tunnel|f-0123456789abcdef|1|down", bella).ID)
+	assert.Equal(t, "refused/person", result(t, it), "Bella is a member, not an owner")
+	it = e.deliver(e.hubItem("tunnel|f-0123456789abcdef|1|down", alice).ID)
+	assert.Equal(t, contract.ResultDelivered, result(t, it))
+	require.Len(t, e.relay.pushes(), 1, "Alice's phone only")
+
+	// Demoted after it was queued: refused when it goes out.
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice},
+		Key: "tunnel|f-0123456789abcdef|2|down", Title: "Home tunnel is down", OwnersOnly: true}))
+	a := e.hub.people[alice]
+	a.Role = core.RoleMember
+	e.hub.people[alice] = a
+	it = e.deliver(e.hubItem("tunnel|f-0123456789abcdef|2|down", alice).ID)
+	assert.Equal(t, "refused/person", result(t, it), "Alice is no longer an owner")
+	assert.Len(t, e.relay.pushes(), 1, "nothing more went out")
+}
