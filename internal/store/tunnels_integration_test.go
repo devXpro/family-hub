@@ -80,6 +80,23 @@ func TestTunnels(t *testing.T) {
 	assert.Contains(t, doc, "profile_sealed")
 	assert.NotContains(t, doc, "account_id", "the hub's tunnel has no account")
 
+	// A profile that breaks a rule is not kept, and the one before stays.
+	for _, bad := range []func(*tunnels.Profile){
+		func(b *tunnels.Profile) { b.PeerKey = "not a key" },
+		func(b *tunnels.Profile) { b.PrivateKey = "" },
+		func(b *tunnels.Profile) { b.Address = netip.MustParsePrefix("fd00::2/128") },
+		func(b *tunnels.Profile) { b.EndpointPort = 0 },
+	} {
+		b := testProfile()
+		bad(&b)
+		require.Error(t, ts.SetProfile(ctx, tunnels.HubKey, "", b, tunnels.FactsOf(b, nil),
+			tunnels.Change{By: by, At: ms()}))
+	}
+	rec, err = ts.Tunnel(ctx, tunnels.HubKey)
+	require.NoError(t, err)
+	assert.Equal(t, p, *rec.Profile)
+	assert.Len(t, rec.Events, 1)
+
 	// Switches and rows are targeted writes: the profile stays.
 	require.NoError(t, ts.SetSwitches(ctx, tunnels.HubKey, "", true, false, tunnels.Change{By: by, At: ms()}))
 	off := false

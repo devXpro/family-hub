@@ -690,8 +690,10 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
 | `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before |
 | `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
+| `DELETE /api/admin/tunnel/families/{account}` (superadmin only, step-up) | | 204: a family's tunnel listed in `broken` goes, unread; 404 `not_found` for one that works, none, or an id that is no account's |
 
-The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milliseconds; `null` where there is none):
+The state (a family's has `"scope": "family"` and no `broken`; times are RFC 3339 UTC with milliseconds; `null` where
+there is none):
 
 ```json
 {
@@ -728,21 +730,31 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
     }
   ],
   "status": {"state": "up", "latest_handshake": "2026-12-21T20:15:02.000Z", "down_since": null, "rx_bytes": 123456,
-    "tx_bytes": 65432, "error": ""},
+    "tx_bytes": 65432, "error": "", "error_code": ""},
   "status_at": "2026-12-21T20:15:20.000Z",
   "applied": true,
   "incident": null,
   "events": [{"kind": "restored", "at": "2026-12-21T20:31:00.000Z"}, {"kind": "down_blocked", "at": "2026-12-21T20:12:00.000Z"}, {"kind": "profile", "at": "2026-12-21T20:00:00.000Z"}],
   "updated_at": "2026-12-21T20:10:00.000Z",
-  "updated_by": "per_..."
+  "updated_by": "per_...",
+  "broken": [{"account": "acc_...", "error": "unreadable"}]
 }
 ```
 
 - **`available`/`reason`**: whether this server can run tunnels at all (the deployer's word, e.g. the kernel has no
   WireGuard); also false before the hub has read the deployer, or when this hub's deployer does not manage tunnels. A
-  card that is not available says so in one line and offers nothing else.
-- **`profile`** is `null` until one is uploaded; the keys are never in it. `profile_error: "unreadable"` (absent
-  otherwise) is a profile this hub cannot open any more: show the facts and ask for the profile again.
+  card that is not available says so in one line and offers nothing else. What the deployer says (`reason`, the
+  `error` of `status`, of a `route` and of a check) reaches the superadmin in its own words; a family gets fixed texts
+  instead ("this server cannot run tunnels", "the server could not set up this tunnel", "the server could not set up
+  this route", "the check through the tunnel failed").
+- **`profile`** is `null` until one is uploaded; the keys are never in it. `profile_error` (absent otherwise) says
+  why the tunnel is left out of what the server runs, while every other tunnel goes on: `unreadable` (this hub cannot
+  open the profile any more), `invalid` (the stored profile breaks a rule), `refused` (the server refused it; offered
+  again after 30 minutes or once it changes) or `too_many` (past 64 tunnels). Its modules with the kill switch are
+  held meanwhile. Show the facts and ask for the profile again (or its removal).
+- **`broken`** (the superadmin's answer only, `[]` when none): the families' tunnels left out that way, by account id
+  and `error` as above, nothing else of them. The superadmin may remove one (`DELETE …/families/{account}`, step-up)
+  and never read it; the family's own audit and the system audit say so.
 - **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route: those the family
   has on that declare workers (their workers go through the family's tunnel, and win over the hub tunnel's route of
   the module). `eligible: false` is a row kept from before (the module was removed; for a family, also turned off or
@@ -753,6 +765,11 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
   tunnel routes the module's workers, each by a route of its own, never the module.
 - **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
   `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
+  The server puts one tunnel in `error` alone, the others going on, for what only it can check; `error_code` says
+  why: `address_refused` (it may not take the tunnel's address, e.g. one of its own networks uses it: give the
+  tunnel another private address on the router), `endpoint_refused` (a family's router is no public address),
+  `endpoint_unresolved` (the router's host name does not resolve) or `tunnel_error`. A family's `error` is a fixed
+  text of the code, never the server's words.
 - **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
   one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
   minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
@@ -761,9 +778,11 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
 - **`problems`** of a refused upload, and `profile.warnings`: `{code, line, message, warning}` (`line` 0 or absent: the
   profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
   `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,
-  `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address`, `conf_bad_key`, `conf_bad_value`; warnings
-  `conf_ipv6_dropped`, `conf_dns_ignored`, `conf_listen_port_ignored`. Messages are English for now; the codes are what
-  the apps translate.
+  `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address` (also an address that is not a private one: 10/8,
+  172.16/12, 192.168/16 or 100.64/10), `conf_address_taken` (another tunnel's on this server), `conf_bad_key`,
+  `conf_bad_value`; warnings `conf_ipv6_dropped`, `conf_dns_ignored`, `conf_listen_port_ignored`, each once however
+  many lines repeat it. At most 20 refusals are listed; a profile with more is refused all the same. Messages are
+  English for now; the codes are what the apps translate.
 
 ## 9. Glossary: states → words
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -154,8 +155,8 @@ func (e *testEnv) restart() {
 
 func (e *testEnv) hubProfile() Profile {
 	e.t.Helper()
-	p, problems := ParseProfile(fullConf(), ParseOptions{})
-	require.False(e.t, Refused(problems))
+	p, problems, ok := ParseProfile(fullConf(), ParseOptions{})
+	require.True(e.t, ok, "%v", problems)
 	return p
 }
 
@@ -228,8 +229,9 @@ func TestEligibleForFamily(t *testing.T) {
 // TestDesired: the flat state the deployer gets, every precedence resolved.
 func TestDesired(t *testing.T) {
 	e := newTestEnv(t)
-	st, err := e.svc.desired(bg)
+	st, broken, err := e.svc.desired(bg)
 	require.NoError(t, err)
+	assert.Empty(t, broken)
 	raw, err := json.Marshal(st)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"generation":0,"tunnels":[],"routes":[]}`, string(raw), "no tunnels: an empty state")
@@ -247,7 +249,7 @@ func TestDesired(t *testing.T) {
 	e.setProfile(AccountKey(fam), fam)
 	e.setRow(AccountKey(fam), ModuleRow{ID: "portal", On: true}) // a family's tunnel routes no module
 
-	st, err = e.svc.desired(bg)
+	st, _, err = e.svc.desired(bg)
 	require.NoError(t, err)
 	p := e.hubProfile()
 	wg := &deployclient.WireGuard{PrivateKey: p.PrivateKey, Address: "10.66.0.2/32", MTU: 1420,
@@ -265,7 +267,7 @@ func TestDesired(t *testing.T) {
 	// The tunnel's general kill switch reaches the modules that declare nothing, not one that says off.
 	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", true, false, Change{At: e.clk.now()}))
 	e.setRow(HubKey, ModuleRow{ID: "photos", On: true})
-	st, err = e.svc.desired(bg)
+	st, _, err = e.svc.desired(bg)
 	require.NoError(t, err)
 	ks := map[string]bool{}
 	for _, r := range st.Routes {
@@ -276,7 +278,7 @@ func TestDesired(t *testing.T) {
 	// Phase 2's worker routes join, only to a tunnel the state holds.
 	e.svc.Extra = extraRoutes{{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID, KillSwitch: true},
 		{Source: deployclient.RouteSource{Worker: "w-2"}, Tunnel: "f-ffffffffffffffff"}}
-	st, err = e.svc.desired(bg)
+	st, _, err = e.svc.desired(bg)
 	require.NoError(t, err)
 	assert.Equal(t, deployclient.TunnelRoute{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID,
 		KillSwitch: true}, st.Routes[0])
@@ -294,9 +296,26 @@ func TestDesired(t *testing.T) {
 	h3, _ := hashOf(st)
 	assert.NotEqual(t, h1, h3)
 
+	// A profile that does not open leaves that tunnel out, and only that one; its routes stay, so the deployer holds a
+	// kill-switch one (its tunnel is not in the state) and lets the rest go direct.
 	e.st.MarkUnreadable(AccountKey(fam))
-	_, err = e.svc.desired(bg)
-	assert.ErrorIs(t, err, ErrUnreadable)
+	st, broken, err = e.svc.desired(bg)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{AccountKey(fam): BrokenUnreadable}, whys(broken))
+	require.Len(t, st.Tunnels, 1)
+	assert.Equal(t, "hub", st.Tunnels[0].ID)
+	assert.Equal(t, deployclient.TunnelRoute{Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: famID,
+		KillSwitch: true}, st.Routes[0], "the left-out tunnel's kill-switch route stays")
+
+	// An invalid stored profile (a store that lets one through) is left out the same way.
+	bad := e.hubProfile()
+	bad.PeerKey = ""
+	require.NoError(t, e.st.SetProfile(bg, HubKey, "", bad, FactsOf(bad, nil), Change{At: e.clk.now()}))
+	st, broken, err = e.svc.desired(bg)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{AccountKey(fam): BrokenUnreadable, HubKey: BrokenInvalid}, whys(broken))
+	assert.Empty(t, st.Tunnels)
+	assert.NotEmpty(t, st.Routes, "the hub's routes stay: their modules are held, not let out")
 }
 
 type extraRoutes []deployclient.TunnelRoute
@@ -305,12 +324,17 @@ func (x extraRoutes) TunnelRoutes(context.Context) ([]deployclient.TunnelRoute, 
 
 func TestDesiredCapsTunnels(t *testing.T) {
 	e := newTestEnv(t)
-	for i := range MaxTunnels + 1 {
+	e.setProfile(HubKey, "")
+	for i := range MaxTunnels {
 		a := core.AccountID(fmt.Sprintf("acc_%016d", i))
 		e.setProfile(AccountKey(a), a)
 	}
-	_, err := e.svc.desired(bg)
-	assert.ErrorIs(t, err, ErrTooManyTunnels)
+	st, broken, err := e.svc.desired(bg)
+	require.NoError(t, err)
+	assert.Len(t, st.Tunnels, MaxTunnels)
+	assert.Equal(t, map[string]string{AccountKey(core.AccountID(fmt.Sprintf("acc_%016d", MaxTunnels-1))): BrokenTooMany},
+		whys(broken), "the hub's tunnel first, then the families by key")
+	assert.Contains(t, st.Tunnels, spec(HubKey, e.hubProfile()))
 }
 
 func TestRouteForWorker(t *testing.T) {
@@ -446,19 +470,65 @@ func TestSyncGenerations(t *testing.T) {
 	require.Len(t, e.dep.Puts(), 7, "a restart sends the state again")
 	assert.EqualValues(t, 53, e.dep.Last().Generation)
 
-	// A profile that does not open stops the sends: the host keeps what it has.
+	// A profile that does not open leaves that tunnel out of the next state, and is logged once; the rest goes on.
 	e.dep.Apply(e.clk.now())
 	e.st.MarkUnreadable(HubKey)
-	require.ErrorIs(t, e.svc.Sync(bg), ErrUnreadable)
+	require.NoError(t, e.svc.Sync(bg))
 	e.svc.Round(bg)
-	require.Len(t, e.dep.Puts(), 7)
-	errorLogs := 0
+	require.Len(t, e.dep.Puts(), 8)
+	assert.Empty(t, e.dep.Last().Tunnels)
+	assert.Len(t, e.dep.Last().Routes, 1, "its kill-switch route stays: the deployer holds its module")
+	assert.Equal(t, map[string]string{HubKey: BrokenUnreadable}, whys(e.svc.published().broken))
+	warns := 0
 	for _, l := range e.logs.All() {
-		if l.Level == zapcore.ErrorLevel {
-			errorLogs++
+		if l.Message == "tunnels: a tunnel is left out of the desired state; the others go on" {
+			warns++
 		}
 	}
-	assert.Equal(t, 1, errorLogs, "logged once")
+	assert.Equal(t, 1, warns, "logged once")
+}
+
+// TestDeployerRefusesOneTunnel: a state the deployer refuses because of one tunnel goes again at once without it; the
+// tunnel stays out until it changes or refusedFor passes, and the others are never held back.
+func TestDeployerRefusesOneTunnel(t *testing.T) {
+	e := newTestEnv(t)
+	e.setProfile(HubKey, "")
+	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
+	famKey := AccountKey(fam)
+	other := e.hubProfile()
+	other.Address = netip.MustParsePrefix("10.66.0.9/32")
+	require.NoError(t, e.st.SetProfile(bg, famKey, fam, other, FactsOf(other, nil), Change{At: e.clk.now()}))
+	e.dep.Refuse(WireID(famKey), "invalid tunnel state: the tunnel "+WireID(famKey)+": 10.66.0.9 is the server's own")
+
+	require.NoError(t, e.svc.Sync(bg))
+	puts := e.dep.Puts()
+	require.Len(t, puts, 1, "the refused state was not kept")
+	require.Len(t, puts[0].Tunnels, 1)
+	assert.Equal(t, "hub", puts[0].Tunnels[0].ID)
+	assert.Equal(t, map[string]string{famKey: BrokenRefused}, whys(e.svc.published().broken))
+
+	// The next rounds leave it out without asking the deployer again; once refusedFor has passed it is offered again.
+	e.svc.Round(bg)
+	assert.Len(t, e.dep.Puts(), 1)
+	assert.Equal(t, 1, e.dep.Refusals())
+	e.clk.add(refusedFor + time.Minute)
+	e.svc.Round(bg)
+	assert.Equal(t, 2, e.dep.Refusals(), "offered again, refused again")
+	assert.Len(t, e.dep.Puts(), 1, "and the rest unchanged")
+
+	// A new profile of that family is offered again at once.
+	other.Address = netip.MustParsePrefix("10.66.0.10/32")
+	require.NoError(t, e.st.SetProfile(bg, famKey, fam, other, FactsOf(other, nil), Change{At: e.clk.now()}))
+	e.dep.Refuse("", "")
+	require.NoError(t, e.svc.Sync(bg))
+	require.Len(t, e.dep.Last().Tunnels, 2)
+	assert.Empty(t, e.svc.published().broken)
+
+	// A refusal that names no tunnel holds the whole state back, as before, and is retried.
+	e.dep.Refuse("", "invalid tunnel state: 70 tunnels, at most 64")
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	require.Error(t, e.svc.Sync(bg))
+	assert.Len(t, e.dep.Puts(), 2)
 }
 
 func TestSyncWithoutDeployer(t *testing.T) {
@@ -805,6 +875,7 @@ func TestFamilyIncident(t *testing.T) {
 		"goes through it until it is back.", a.Body)
 	assert.False(t, a.Quiet)
 	assert.Equal(t, 6*time.Hour, a.TTL)
+	assert.True(t, a.OwnersOnly, "checked again when it goes out")
 	texts, _ := e.adm.Texts()
 	assert.Empty(t, texts, "a family's tunnel never tells the superadmin")
 
@@ -854,6 +925,61 @@ func TestFamilyIncidentWithoutOwner(t *testing.T) {
 	}
 }
 
+// TestAlertsGoWithoutTheLock: an alert goes out with writeMu released, so a slow Telegram or push holds back no upload
+// and no switch. A profile replaced while it goes ends the incident and the alert still counts; a tunnel removed while
+// it goes is not made again.
+func TestAlertsGoWithoutTheLock(t *testing.T) {
+	e := newTestEnv(t)
+	e.hubTunnelUp()
+	free := false
+	e.adm.During = func() {
+		if e.svc.writeMu.TryLock() {
+			free = true
+			e.svc.writeMu.Unlock()
+		}
+		e.setProfile(HubKey, "")
+	}
+	e.downHub(e.clk.now(), deployclient.RouteBlocked)
+	e.svc.Round(bg)
+	texts, _ := e.adm.Texts()
+	require.Len(t, texts, 1)
+	assert.True(t, free, "writeMu is free while the alert goes")
+	rec, err := e.st.Tunnel(bg, HubKey)
+	require.NoError(t, err)
+	assert.Nil(t, rec.Incident, "the new profile ended the incident")
+	assert.Equal(t, 1, rec.Alerts.Sent, "the alert counts")
+
+	// Still down with the new profile: a new incident, whose tunnel is removed while its alert goes.
+	e.adm.During = func() { require.NoError(t, e.st.DeleteTunnel(bg, HubKey)) }
+	e.svc.Round(bg)
+	texts, _ = e.adm.Texts()
+	require.Len(t, texts, 2)
+	_, err = e.st.Tunnel(bg, HubKey)
+	assert.ErrorIs(t, err, core.ErrNotFound, "not made again")
+
+	// A family's push goes without the lock too.
+	acc := core.AccountID("acc_freeaaaaaaaaaaaa")
+	require.NoError(t, e.hub.People().Create(bg, core.Person{ID: "per_freeaaaaaaaaaaaa", AccountID: acc,
+		Name: "Owner", Role: core.RoleOwner, CreatedAt: e.clk.now()}))
+	key := AccountKey(acc)
+	e.setProfile(key, acc)
+	free = false
+	e.ntf.During = func() {
+		if e.svc.writeMu.TryLock() {
+			free = true
+			e.svc.writeMu.Unlock()
+		}
+	}
+	e.dep.SetStatus(deployclient.TunnelsStatus{Available: true, Routes: []deployclient.RouteStatus{{
+		Source: deployclient.RouteSource{Worker: "w-1"}, Tunnel: WireID(key), State: deployclient.RouteBlocked}}})
+	e.svc.Round(bg)
+	require.Len(t, e.ntf.Alerts(), 1)
+	assert.True(t, free)
+	rec, _ = e.st.Tunnel(bg, key)
+	require.NotNil(t, rec.Incident)
+	assert.True(t, rec.Incident.Notified)
+}
+
 // TestNoSecretInLogs: a full run (upload, sync, incident, restart) leaves no key in the logs.
 func TestNoSecretInLogs(t *testing.T) {
 	e := newTestEnv(t)
@@ -883,6 +1009,79 @@ func TestFamilyTextsFitAPush(t *testing.T) {
 			assert.LessOrEqual(t, utf8.RuneCountInString(title), contract.ItemMaxTitle)
 			assert.LessOrEqual(t, utf8.RuneCountInString(body), contract.ItemMaxBody)
 			assert.Equal(t, last, strings.HasSuffix(body, lastNote), body)
+		}
+	}
+}
+
+// whys is broken without the hashes: key → why.
+func whys(broken map[string]brokenMark) map[string]string {
+	out := make(map[string]string, len(broken))
+	for k, m := range broken {
+		out[k] = m.why
+	}
+	return out
+}
+
+// TestBrokenReasonIsAboutOneProfile: a compile's "refused" is about the profile it judged: one stored since is not
+// broken until a compile judges it, so the superadmin's removal never takes a profile nobody judged.
+func TestBrokenReasonIsAboutOneProfile(t *testing.T) {
+	e := newTestEnv(t)
+	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
+	key := AccountKey(fam)
+	p := e.hubProfile()
+	p.Address = netip.MustParsePrefix("10.66.0.9/32")
+	require.NoError(t, e.st.SetProfile(bg, key, fam, p, FactsOf(p, nil), Change{At: e.clk.now()}))
+	e.dep.Refuse(WireID(key), "invalid tunnel state: the tunnel "+WireID(key)+": its address is the server's")
+	require.NoError(t, e.svc.Sync(bg))
+	rec, err := e.st.Tunnel(bg, key)
+	require.NoError(t, err)
+	assert.Equal(t, BrokenRefused, e.svc.brokenReason(rec))
+
+	p.Address = netip.MustParsePrefix("10.66.0.10/32")
+	require.NoError(t, e.st.SetProfile(bg, key, fam, p, FactsOf(p, nil), Change{At: e.clk.now()}))
+	rec, err = e.st.Tunnel(bg, key)
+	require.NoError(t, err)
+	assert.Empty(t, e.svc.brokenReason(rec), "not judged yet")
+}
+
+// TestSaid: a family gets the fixed text for what the deployer says, the superadmin its words cut short, and nothing
+// is nothing for both.
+func TestSaid(t *testing.T) {
+	fam, hub := scope{key: AccountKey("acc_famaaaaaaaaaaaaa"), account: "acc_famaaaaaaaaaaaaa"}, scope{key: HubKey}
+	long := "nft: table inet fh_tunnels: " + strings.Repeat("x", 300)
+	assert.Equal(t, familyRouteError, said(fam, long, familyRouteError))
+	assert.Equal(t, cut(long), said(hub, long, familyRouteError))
+	assert.Len(t, said(hub, long, familyRouteError), 200)
+	assert.Empty(t, said(fam, "", familyRouteError))
+	assert.Empty(t, said(hub, "", familyRouteError))
+}
+
+// TestTunnelErrorCode: the deployer's refusals of one tunnel, alone or joined, sort into their codes by their words;
+// anything else, a kernel's failure that names an address among them, is the general code.
+func TestTunnelErrorCode(t *testing.T) {
+	for text, want := range map[string]string{
+		"": "",
+		"the address 198.51.100.7 is not a private one (10/8, 172.16/12, 192.168/16 or 100.64/10): the host would " +
+			"take every packet to it for its own": TunnelErrorAddress,
+		"the address 100.100.100.200 is a cloud's metadata service":                               TunnelErrorAddress,
+		"its address 10.231.4.4 lies in the module pool 10.231.0.0/16":                            TunnelErrorAddress,
+		"its address 172.18.0.5 lies in the Docker network fh-edge (172.18.0.0/16)":               TunnelErrorAddress,
+		"its address 10.66.0.2 is a resolver of the host's":                                       TunnelErrorAddress,
+		"its address 10.66.0.2 is another tunnel's already":                                       TunnelErrorAddress,
+		"its address 192.168.1.2 is taken on the host: one of its addresses, gateways":            TunnelErrorAddress,
+		"the tunnel daemon is not running yet; its address 10.66.0.2 is another tunnel's already": TunnelErrorAddress,
+		"home.example.net gives no address this tunnel may use: the peer's address 10.0.0.5 is not public: a " +
+			"family tunnel's peer must be": TunnelErrorEndpoint,
+		"the peer's address 192.168.1.1 is not public: a family tunnel's peer must be":               TunnelErrorEndpoint,
+		"cannot resolve home.example.net: lookup home.example.net on 192.0.2.53:53: no such host":    TunnelErrorUnresolved,
+		"the tunnel daemon is not running yet; cannot resolve home.example.net: no IPv4 address":     TunnelErrorUnresolved,
+		"set the address of fhwg-1: operation not permitted":                                         TunnelErrorOther,
+		"the tunnel daemon is not running yet":                                                       TunnelErrorOther,
+		"configure the WireGuard device fhwg-2: the address 10.66.0.2 of the peer could not be read": TunnelErrorOther,
+	} {
+		assert.Equal(t, want, tunnelErrorCode(text), text)
+		if want != "" {
+			assert.NotEmpty(t, familyTunnelErrors[want], want)
 		}
 	}
 }

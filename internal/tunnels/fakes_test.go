@@ -203,6 +203,9 @@ type FakeDeployer struct {
 	status   deployclient.TunnelsStatus
 	check    deployclient.TunnelCheck
 	checks   []string
+	refuseID string // Refuse
+	refuseAs string
+	refusals int
 	PutErr   error
 	ReadErr  error
 	CheckErr error
@@ -219,6 +222,10 @@ func (f *FakeDeployer) PutTunnels(_ context.Context, st deployclient.TunnelState
 	defer f.mu.Unlock()
 	if f.PutErr != nil {
 		return 0, f.PutErr
+	}
+	if f.refuseAs != "" && (f.refuseID == "" || slices.ContainsFunc(st.Tunnels, func(t deployclient.TunnelSpec) bool { return t.ID == f.refuseID })) {
+		f.refusals++
+		return 0, &deployclient.Error{Status: http.StatusBadRequest, Code: "invalid", Message: f.refuseAs}
 	}
 	if k := f.kept; k != nil && (st.Generation < k.Generation || st.Generation == k.Generation && !sameState(st, *k)) {
 		return 0, &deployclient.Error{Status: http.StatusConflict, Code: "conflict",
@@ -335,14 +342,19 @@ func (f *FakeDeployer) Checks() []string {
 	return slices.Clone(f.checks)
 }
 
-// FakeNotifier is FamilyNotifier: it keeps the alerts, or fails with Err.
+// FakeNotifier is FamilyNotifier: it keeps the alerts, or fails with Err. During, when set, runs at the start of each
+// send.
 type FakeNotifier struct {
 	mu     sync.Mutex
 	alerts []notify.HubAlert
 	Err    error
+	During func()
 }
 
 func (f *FakeNotifier) SendHubAlert(_ context.Context, a notify.HubAlert) error {
+	if f.During != nil {
+		f.During()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.Err != nil {
@@ -359,15 +371,20 @@ func (f *FakeNotifier) Alerts() []notify.HubAlert {
 	return slices.Clone(f.alerts)
 }
 
-// FakeAdmin is AdminNotifier: it keeps the texts (and whether they were quiet), or fails with Err.
+// FakeAdmin is AdminNotifier: it keeps the texts (and whether they were quiet), or fails with Err. During, when set,
+// runs at the start of each send.
 type FakeAdmin struct {
-	mu    sync.Mutex
-	texts []string
-	quiet []bool
-	Err   error
+	mu     sync.Mutex
+	texts  []string
+	quiet  []bool
+	Err    error
+	During func()
 }
 
 func (f *FakeAdmin) Send(_ context.Context, text string, quiet bool) error {
+	if f.During != nil {
+		f.During()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.Err != nil {
@@ -382,4 +399,19 @@ func (f *FakeAdmin) Texts() ([]string, []bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.texts), slices.Clone(f.quiet)
+}
+
+// Refuse makes the deployer answer 400 with message msg to every state that holds tunnel id ("": to every state), as
+// its State.Validate does; msg "" stops it.
+func (f *FakeDeployer) Refuse(id, msg string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseID, f.refuseAs = id, msg
+}
+
+// Refusals counts the states the deployer refused (Refuse).
+func (f *FakeDeployer) Refusals() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refusals
 }

@@ -120,6 +120,9 @@ type Item struct {
 	Hub bool
 	// Quiet is a hub alert that comes without a sound.
 	Quiet bool
+	// OwnersOnly is a hub alert for the account's owners only: a person who is no longer one when a round delivers it
+	// gets nothing (refused person).
+	OwnersOnly bool
 }
 
 // Target is one device of an item.

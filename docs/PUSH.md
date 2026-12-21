@@ -346,7 +346,8 @@ family's tunnel is down while traffic should go through it (and, quietly, when i
   the same as a loud one's. The app's extension sets the level again when it opens the payload, so the banner shows,
   without a sound.
 - No switch, no module checks, no result: a round that sends checks only that the person is still an active member of
-  the family (else the item ends `refused`/`person`), and nobody hears what became of it.
+  the family, and still an owner of it for an alert to owners only (the tunnels' are), else the item ends
+  `refused`/`person`; nobody hears what became of it.
 - Each source names its alert with a key; a key is queued once per person (the item, its id `hub|<key>|<person>`, stays
   for a week), so a source that sends it again after a restart sends nothing twice. With pushes off
   (`FH_PUSH_RELAY=off`) nothing is queued.
