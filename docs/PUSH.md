@@ -17,7 +17,8 @@ official app sends through the relay of that team. The relay sees device tokens 
 hub seals every payload with a key the device made and sent only to the hub.
 
 Contents: [configuration](#configuration) · [devices](#devices) · [device keys](#device-keys) ·
-[switches](#switches) · [delivery](#delivery) · [the sealed payload](#the-sealed-payload) · [calls](#calls) ·
+[switches](#switches) · [delivery](#delivery) · [hub alerts](#hub-alerts) · [the sealed payload](#the-sealed-payload) ·
+[calls](#calls) ·
 [confirmations](#confirmations) · [the relay](#the-relay) · [lifecycle](#lifecycle) · [threats](#threats).
 
 ## Configuration
@@ -331,6 +332,27 @@ it does not acknowledge: it stays in the module's outbox), and does not ask a mo
 the hub until they are fewer. Each module's results go back through a loop of its own, and the modules take turns in
 the queue of due items: one module's flood or slowness does not hold back another's calls.
 
+## Hub alerts
+
+Alerts of the hub's own to a family, not a module's: the first is the [tunnel](SECURITY.md#tunnels) alert, when a
+family's tunnel is down while traffic should go through it (and, quietly, when it is back). Internally
+`notify.Service.SendHubAlert` queues them; the sources pick the people (the tunnels: the family's active owners).
+
+- One item per person, delivered as a module's `alert` is: to every device of the person with an `alert_token`, the
+  watch's own included, with the retries and the deadline of an alert; the relay and Apple see nothing new.
+- The payload is `kind` `alert` with a `title` and a `body` and **no `module`**: the app shows the title, "Family Hub"
+  as the sender and the body, and a tap opens the app. No `url`, `subtitle` or `urgent`.
+- A quiet one (a "restored") has no `sound` in `aps` and asks for `interruption-level` `passive`; the sealed payload is
+  the same as a loud one's. The app's extension sets the level again when it opens the payload, so the banner shows,
+  without a sound.
+- No switch, no module checks, no result: a round that sends checks only that the person is still an active member of
+  the family (else the item ends `refused`/`person`), and nobody hears what became of it.
+- Each source names its alert with a key; a key is queued once per person (the item, its id `hub|<key>|<person>`, stays
+  for a week), so a source that sends it again after a restart sends nothing twice. With pushes off
+  (`FH_PUSH_RELAY=off`) nothing is queued.
+- The texts are the hub's, in English, with times and no names, ids or addresses: "Home tunnel is down" / "No handshake
+  with your home router since 20:15 UTC. …", "Home tunnel is back". Like every item's they are forgotten when it ends.
+
 ## The sealed payload
 
 - AEAD: ChaCha20-Poly1305 (RFC 8439) with the device's `seal_key`, a random 12-byte nonce, and the associated data
@@ -360,7 +382,8 @@ the queue of due items: one module's flood or slowness does not hold back anothe
 ```
 
 - `kind` is `call`, `alert`, `confirm` or `test` (a [test](#post-apimedevicesdevicetest) call or alert: no module, no
-  title; the app shows and says its own words). Empty fields are left out.
+  title; the app shows and says its own words). An `alert` without `module` is a [hub alert](#hub-alerts). Empty
+  fields are left out.
 - `hub` is the hub's public URL; the app checks that it is the hub of the device `r`, and that `api` is `hub` +
   `/api/notify/public/v1`.
 - Calls carry `t0` (when the hub sent the push, Unix milliseconds), `exp` (when it stops ringing, `t0` + `ring_for`),

@@ -129,6 +129,17 @@ Packages worth knowing:
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
   `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.
+- `internal/tunnels`: the WireGuard tunnels' hub side over an in-memory store, a fake registry, deployer, notifier and
+  Telegram: the profile parser (`profile_test.go`: a router's profile, every refusal with its code and line, the
+  warnings, no key in a message or a print), the precedence tables of the kill switch and LAN, the desired state the
+  deployer gets, `RouteForWorker`, the generations (sent on start and on change, never twice for nothing, again when
+  the deployer is behind, above it when it is ahead, frozen while a profile does not open), the incidents (one alert,
+  a quiet end, none twice across a restart, the flap guard, a family's owners only), and the routes
+  (`api_test.go`: the gatekeeper's real sessions, CSRF and step-up, both scopes, the superadmin kept out of a family's
+  tunnel, no key in an answer, a log or the audit). `internal/notify`'s `hub_test.go` covers the hub alerts,
+  `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's `tunnels_integration_test.go` the
+  sealing (no key in the document, a profile of another tunnel or key does not open), the targeted writes, the cascade
+  and the generation counter.
 
 ## Integration tests
 
