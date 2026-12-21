@@ -128,9 +128,16 @@ func TestIntegrationWorkerIsolation(t *testing.T) {
 	id := moduleID("t42w")
 	spec := e.workerModule(id)
 	require.NoError(t, e.rt.Reconcile(ctx, nil))
-	require.True(t, e.h.bridgeFiltered(), "this daemon passes bridged traffic through iptables (br_netfilter)")
 	require.NoError(t, e.rt.SetSecrets(ctx, spec, map[string]string{"API_KEY": "the-api-key-value"}))
 	require.NoError(t, e.rt.Start(ctx, spec))
+	if !e.h.bridgeFiltered() {
+		// The host passes no bridged traffic through iptables: the workers' rules would see nothing, so none starts.
+		_, err := e.rt.CreateWorker(ctx, deployapi.WorkerRequest{Module: id, Worker: "probe", ID: newWorkerID(t),
+			Account: "0123456789abcdef", Token: newToken(t)})
+		require.ErrorContains(t, err, "br_netfilter")
+		t.Skip("this host does not pass bridged traffic through iptables (bridge-nf-call-iptables): workers are " +
+			"refused here, as they must be; the isolation itself is not run")
+	}
 
 	w1, token1, ip1 := e.startWorker(spec)
 	w2, _, ip2 := e.startWorker(spec)
