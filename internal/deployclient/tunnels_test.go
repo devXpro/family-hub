@@ -23,7 +23,7 @@ func TestTunnels(t *testing.T) {
 
 	set(`{"generation": 42}`)
 	st := TunnelState{Generation: 42, Tunnels: []TunnelSpec{{ID: "hub", Type: TunnelTypeWireGuard,
-		WireGuard: &WireGuard{PrivateKey: "cHJpdg==", Address: "10.5.5.2/32", Peer: WireGuardPeer{PublicKey: "cHVi",
+		WireGuard: &WireGuard{PrivateKey: "cHJpdg==", Address: "10.66.0.2/32", Peer: WireGuardPeer{PublicKey: "cHVi",
 			Endpoint: "vpn.example.net:51820", Keepalive: 25}}}},
 		Routes: []TunnelRoute{{Source: RouteSource{Module: "portal"}, Tunnel: "hub", KillSwitch: true}}}
 	gen, err := c.PutTunnels(ctx, st)
@@ -33,7 +33,7 @@ func TestTunnels(t *testing.T) {
 	assert.Equal(t, "PUT", got.method)
 	assert.Equal(t, "/v1/tunnels", got.target)
 	assert.JSONEq(t, `{"generation":42,"tunnels":[{"id":"hub","type":"wireguard","wireguard":{"private_key":"cHJpdg==",`+
-		`"address":"10.5.5.2/32","mtu":0,"peer":{"public_key":"cHVi","preshared_key":"","endpoint":"vpn.example.net:51820",`+
+		`"address":"10.66.0.2/32","mtu":0,"peer":{"public_key":"cHVi","preshared_key":"","endpoint":"vpn.example.net:51820",`+
 		`"keepalive":25}}}],"routes":[{"source":{"module":"portal"},"tunnel":"hub","kill_switch":true,"lan":false}]}`,
 		got.body)
 

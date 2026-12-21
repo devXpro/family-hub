@@ -53,7 +53,7 @@ var (
 
 // conf is a profile with endpoint; it has a DNS line and an IPv6 address, which the hub drops.
 func conf(endpoint string) string {
-	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.5.5.2/32, fd00::2/128\nDNS = 10.5.5.1\n\n" +
+	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.66.0.2/32, fd00::2/128\nDNS = 10.66.0.1\n\n" +
 		"[Peer]\nPublicKey = " + peerKey + "\nPresharedKey = " + pskKey + "\nEndpoint = " + endpoint +
 		"\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
 }
@@ -334,7 +334,7 @@ func TestHubTunnelFlow(t *testing.T) {
 	s = decode[state](t, w)
 	require.NotNil(t, s.Profile)
 	assert.Equal(t, "wireguard", s.Profile.Type)
-	assert.Equal(t, "10.5.5.2/32", s.Profile.Address)
+	assert.Equal(t, "10.66.0.2/32", s.Profile.Address)
 	assert.Equal(t, "10.0.0.5", s.Profile.EndpointHost)
 	assert.Equal(t, 51820, s.Profile.EndpointPort)
 	assert.Equal(t, peerKey[:8], s.Profile.PeerFingerprint)

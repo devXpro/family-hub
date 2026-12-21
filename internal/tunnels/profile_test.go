@@ -28,24 +28,24 @@ var (
 // fullConf is a profile as a home router writes one, with what the hub drops (IPv6, DNS) and a comment.
 func fullConf() string {
 	return strings.Join([]string{
-		"[Interface]",                          // 1
-		"PrivateKey = " + privKey,              // 2
-		"Address = 10.5.5.2/24, fd00:5::2/128", // 3
-		"DNS = 10.5.5.1",                       // 4
-		"MTU = 1420",                           // 5
-		"",                                     // 6
-		"[Peer] # the router",                  // 7
-		"PublicKey = " + peerKey,               // 8
-		"PresharedKey = " + pskKey,             // 9
-		"AllowedIPs = 0.0.0.0/0, ::/0",         // 10
-		"Endpoint = vpn.example.net:51820",     // 11
-		"PersistentKeepalive = 25",             // 12
+		"[Interface]",                           // 1
+		"PrivateKey = " + privKey,               // 2
+		"Address = 10.66.0.2/24, fd00:5::2/128", // 3
+		"DNS = 10.66.0.1",                       // 4
+		"MTU = 1420",                            // 5
+		"",                                      // 6
+		"[Peer] # the router",                   // 7
+		"PublicKey = " + peerKey,                // 8
+		"PresharedKey = " + pskKey,              // 9
+		"AllowedIPs = 0.0.0.0/0, ::/0",          // 10
+		"Endpoint = vpn.example.net:51820",      // 11
+		"PersistentKeepalive = 25",              // 12
 	}, "\n") + "\n"
 }
 
 // minimalConf is the smallest profile the hub takes.
 func minimalConf() string {
-	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.5.5.3\n[Peer]\nPublicKey = " + peerKey +
+	return "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.66.0.3\n[Peer]\nPublicKey = " + peerKey +
 		"\nEndpoint = 198.51.100.20:51820\nAllowedIPs = 0.0.0.0/0\n"
 }
 
@@ -60,7 +60,7 @@ func codes(ps []Problem) []string {
 func TestParseProfileFull(t *testing.T) {
 	p, problems := ParseProfile(fullConf(), ParseOptions{PublicEndpoint: true})
 	require.False(t, Refused(problems), "%v", problems)
-	assert.Equal(t, Profile{PrivateKey: privKey, Address: netip.MustParsePrefix("10.5.5.2/32"), MTU: 1420,
+	assert.Equal(t, Profile{PrivateKey: privKey, Address: netip.MustParsePrefix("10.66.0.2/32"), MTU: 1420,
 		PeerKey: peerKey, PresharedKey: pskKey, EndpointHost: "vpn.example.net", EndpointPort: 51820, Keepalive: 25}, p)
 	assert.Equal(t, []string{"conf_ipv6_dropped@3", "conf_dns_ignored@4", "conf_ipv6_dropped@10"}, codes(problems))
 	for _, w := range problems {
@@ -69,14 +69,14 @@ func TestParseProfileFull(t *testing.T) {
 	}
 
 	f := FactsOf(p, problems)
-	assert.Equal(t, Facts{Address: "10.5.5.2/32", EndpointHost: "vpn.example.net", EndpointPort: 51820,
+	assert.Equal(t, Facts{Address: "10.66.0.2/32", EndpointHost: "vpn.example.net", EndpointPort: 51820,
 		PeerFingerprint: peerKey[:8], PresharedKey: true, Keepalive: 25, MTU: 1420, Warnings: problems}, f)
 }
 
 func TestParseProfileMinimalAndForms(t *testing.T) {
 	p, problems := ParseProfile(minimalConf(), ParseOptions{})
 	require.Empty(t, problems)
-	assert.Equal(t, netip.MustParsePrefix("10.5.5.3/32"), p.Address, "a bare address is a /32")
+	assert.Equal(t, netip.MustParsePrefix("10.66.0.3/32"), p.Address, "a bare address is a /32")
 	assert.Equal(t, "198.51.100.20", p.EndpointHost)
 	assert.Zero(t, p.MTU)
 	assert.Zero(t, p.Keepalive)
@@ -85,7 +85,7 @@ func TestParseProfileMinimalAndForms(t *testing.T) {
 	// What a QR code or a Windows editor gives: a byte order mark, CRLF, any case, spaces, comments, a trailing dot.
 	qr := "\xef\xbb\xbf  [interface]  \r\n" +
 		"privatekey=" + privKey + "   # mine\r\n" +
-		"ADDRESS =10.5.5.4/32\r\n" +
+		"ADDRESS =10.66.0.4/32\r\n" +
 		"\r\n" +
 		"[PEER]\r\n" +
 		"publicKey= " + peerKey + "\r\n" +
@@ -141,14 +141,14 @@ func TestParseProfileRefusals(t *testing.T) {
 			want: []string{"conf_unknown_key@5"}, inText: "this key"},
 		{name: "no interface", conf: "[Peer]\nPublicKey = " + peerKey + "\nEndpoint = vpn.example.net:1\nAllowedIPs = 0.0.0.0/0\n",
 			want: []string{"conf_missing_section@0"}},
-		{name: "no peer", conf: "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.5.5.2/32\n",
+		{name: "no peer", conf: "[Interface]\nPrivateKey = " + privKey + "\nAddress = 10.66.0.2/32\n",
 			want: []string{"conf_missing_section@0"}},
 		{name: "two peers", conf: fullConf() + "[Peer]\nPublicKey = " + peerKey + "\n",
 			want: []string{"conf_multiple_peers@13"}},
 		{name: "two interfaces", conf: fullConf() + "[Interface]\nPrivateKey = " + privKey + "\n",
 			want: []string{"conf_multiple_interfaces@13"}},
 		{name: "no private key", conf: replace("PrivateKey = "+privKey, "# no key"), want: []string{"conf_missing_key@1"}},
-		{name: "no address", conf: replace("Address = 10.5.5.2/24, fd00:5::2/128", ""),
+		{name: "no address", conf: replace("Address = 10.66.0.2/24, fd00:5::2/128", ""),
 			want: []string{"conf_missing_key@1", "conf_dns_ignored@4"}},
 		{name: "no public key", conf: replace("PublicKey = "+peerKey, ""), want: []string{"conf_missing_key@7"}},
 		{name: "no endpoint", conf: replace("Endpoint = vpn.example.net:51820", ""),
@@ -183,21 +183,21 @@ func TestParseProfileRefusals(t *testing.T) {
 			opts: ParseOptions{PublicEndpoint: true}, want: []string{"conf_bad_endpoint@11"}, inText: "public"},
 		{name: "a shared address endpoint of a family", conf: replace("vpn.example.net:51820", "100.64.1.1:51820"),
 			opts: ParseOptions{PublicEndpoint: true}, want: []string{"conf_bad_endpoint@11"}},
-		{name: "an address that does not parse", conf: replace("10.5.5.2/24, fd00:5::2/128", "10.5.5.2/33"),
+		{name: "an address that does not parse", conf: replace("10.66.0.2/24, fd00:5::2/128", "10.66.0.2/33"),
 			want: []string{"conf_bad_address@3"}},
-		{name: "IPv6 only", conf: replace("10.5.5.2/24, fd00:5::2/128", "fd00:5::2/128"),
+		{name: "IPv6 only", conf: replace("10.66.0.2/24, fd00:5::2/128", "fd00:5::2/128"),
 			want: []string{"conf_bad_address@3", "conf_ipv6_dropped@3"}},
-		{name: "two IPv4 addresses", conf: replace("10.5.5.2/24, fd00:5::2/128", "10.5.5.2/32, 10.6.6.2/32"),
+		{name: "two IPv4 addresses", conf: replace("10.66.0.2/24, fd00:5::2/128", "10.66.0.2/32, 10.6.6.2/32"),
 			want: []string{"conf_bad_address@3"}},
-		{name: "two IPv4 addresses on two lines", conf: replace("DNS = 10.5.5.1", "Address = 10.6.6.2"),
+		{name: "two IPv4 addresses on two lines", conf: replace("DNS = 10.66.0.1", "Address = 10.6.6.2"),
 			want: []string{"conf_bad_address@4", "conf_ipv6_dropped@3"}},
-		{name: "a loopback address", conf: replace("10.5.5.2/24, fd00:5::2/128", "127.0.0.2/32"),
+		{name: "a loopback address", conf: replace("10.66.0.2/24, fd00:5::2/128", "127.0.0.2/32"),
 			want: []string{"conf_bad_address@3"}},
-		{name: "a multicast address", conf: replace("10.5.5.2/24, fd00:5::2/128", "224.0.0.1"),
+		{name: "a multicast address", conf: replace("10.66.0.2/24, fd00:5::2/128", "224.0.0.1"),
 			want: []string{"conf_bad_address@3"}},
-		{name: "the broadcast address", conf: replace("10.5.5.2/24, fd00:5::2/128", "255.255.255.255"),
+		{name: "the broadcast address", conf: replace("10.66.0.2/24, fd00:5::2/128", "255.255.255.255"),
 			want: []string{"conf_bad_address@3"}},
-		{name: "an address in the module pool", conf: replace("10.5.5.2/24, fd00:5::2/128", "10.231.4.9/32"),
+		{name: "an address in the module pool", conf: replace("10.66.0.2/24, fd00:5::2/128", "10.231.4.9/32"),
 			opts: ParseOptions{Reserved: pool}, want: []string{"conf_bad_address@3"}},
 		{name: "a private key that is no base64", conf: replace(privKey, "not-a-key"), want: []string{"conf_bad_key@2"}},
 		{name: "a private key of 31 bytes", conf: replace(privKey,

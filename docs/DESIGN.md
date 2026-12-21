@@ -700,7 +700,7 @@ The state (a family's has `"scope": "family"`; times are RFC 3339 UTC with milli
   "reason": "",
   "profile": {
     "type": "wireguard",
-    "address": "10.5.5.2/32",
+    "address": "10.66.0.2/32",
     "endpoint_host": "vpn.example.net",
     "endpoint_port": 51820,
     "peer_fingerprint": "xTIBA5rb",

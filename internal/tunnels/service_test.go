@@ -233,7 +233,7 @@ func TestDesired(t *testing.T) {
 	st, err = e.svc.desired(bg)
 	require.NoError(t, err)
 	p := e.hubProfile()
-	wg := &deployclient.WireGuard{PrivateKey: p.PrivateKey, Address: "10.5.5.2/32", MTU: 1420,
+	wg := &deployclient.WireGuard{PrivateKey: p.PrivateKey, Address: "10.66.0.2/32", MTU: 1420,
 		Peer: deployclient.WireGuardPeer{PublicKey: p.PeerKey, PresharedKey: p.PresharedKey,
 			Endpoint: "vpn.example.net:51820", Keepalive: 25}}
 	famID := WireID(AccountKey(fam))

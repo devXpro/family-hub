@@ -29,7 +29,7 @@ func wgKey(seed string) string {
 }
 
 func testProfile() tunnels.Profile {
-	return tunnels.Profile{PrivateKey: wgKey("private"), Address: netip.MustParsePrefix("10.5.5.2/32"), MTU: 1420,
+	return tunnels.Profile{PrivateKey: wgKey("private"), Address: netip.MustParsePrefix("10.66.0.2/32"), MTU: 1420,
 		PeerKey: wgKey("peer"), PresharedKey: wgKey("psk"), EndpointHost: "vpn.example.net", EndpointPort: 51820,
 		Keepalive: 25}
 }
