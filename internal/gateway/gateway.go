@@ -13,6 +13,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ type Deps struct {
 	// Apps are the native apps whose tokens open the app API (FH_NATIVE_APPS); with none, the app API refuses every
 	// token.
 	Apps core.NativeApps
+	// Bundle says which modules are in each person's bundle (package bundle's Selection), which /mcp/all serves
+	// (bundle.go); nil leaves the bundle out: /mcp/all is 404 and the catalog knows no resource "all".
+	Bundle modules.BundleSelector
 }
 
 // People finds the person behind a token; core.PersonStore implements it.
@@ -66,6 +70,11 @@ type Options struct {
 	HeaderTimeout time.Duration
 	// AccessRecheck is how often the access of an open answer is checked again; 0 means a minute.
 	AccessRecheck time.Duration
+	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
+	Version string
+	// BundleCallTimeout bounds one call of the bundle to a module, from the request to the last byte of the answer;
+	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 15 s.
+	BundleCallTimeout time.Duration
 }
 
 const defaultHeaderTimeout = 90 * time.Second
@@ -98,6 +107,12 @@ type Gateway struct {
 	sessions sessionBinder
 	public   *publicLimits
 	recheck  time.Duration
+
+	// the bundle (bundle.go)
+	defs          *defsCache
+	bundleTimeout time.Duration
+	pingInterval  time.Duration
+	version       string
 }
 
 var _ core.RouteRegistrar = (*Gateway)(nil)
@@ -122,7 +137,7 @@ func New(d Deps, o Options) *Gateway {
 	if d.People != nil {
 		people = d.People
 	}
-	catalog := modules.Catalog(d.Modules) // mcpguard asks it about the switch and the person: pass it itself
+	catalog := modules.Catalog(d.Modules, d.Bundle) // mcpguard asks it about the switch and the person: pass it itself
 	guard, err := mcpguard.New(mcpguard.Options{
 		Site: d.Site, Paths: core.MCPPaths, Tokens: d.Tokens, People: people, Resources: catalog,
 		PingInterval: o.PingInterval, Log: slogzap.New(d.Log), Clock: d.Now,
@@ -139,6 +154,11 @@ func New(d Deps, o Options) *Gateway {
 		sessions: sessionBinder{key: d.SessionKey},
 		public:   newPublicLimits(),
 		recheck:  o.AccessRecheck,
+
+		defs:          newDefsCache(time.Now, defsMaxEntries),
+		bundleTimeout: cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
+		pingInterval:  cmp.Or(o.PingInterval, defaultPingInterval),
+		version:       cmp.Or(o.Version, "dev"),
 	}
 }
 
@@ -169,6 +189,10 @@ func (g *Gateway) Close() { g.proxied.close() }
 // (401, 403), and the call goes on with the caller in the request context. A native app's token is 403 here: apps
 // use /api/<id>.
 func (g *Gateway) serveMCP(c *gin.Context) {
+	if c.Param("id") == contract.BundleID {
+		g.serveBundle(c)
+		return
+	}
 	e := begin(c, doorMCP)
 	defer g.logCall(c, e)
 

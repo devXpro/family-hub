@@ -1,0 +1,232 @@
+package gateway
+
+import (
+	"container/list"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/modules"
+)
+
+// The bundle lists each module's own tools/list (every page) and instructions (server/discover; a legacy initialize
+// for a module that does not answer it), kept in memory per module version and per person: a module may tailor its
+// tool list to who asks (MCP 2026-07-28 lets a server vary it by the authorization, and the bundle's requests carry
+// sub = the person), so one person's definitions never reach another person or another family. A key is filled once
+// at a time (concurrent requests wait for the one fetch), with the requesting person's identity. A module that fails
+// is left out of that request and not asked again for defsFailureTTL; a new version or commit of a module replaces
+// the person's entry of it, and the cache keeps at most defsMaxEntries, dropping the least recently used.
+
+const (
+	defsFailureTTL = 30 * time.Second
+	defsMaxEntries = 1024
+	defsTimeout    = 15 * time.Second
+	defsMaxPages   = 20
+)
+
+// defsKey is one cached definition: a module version as one person of one account saw it.
+type defsKey struct {
+	module  core.ModuleID
+	version string
+	commit  string
+	account core.AccountID
+	person  core.PersonID
+}
+
+// holder is who a key belongs to, whatever the version: a new version replaces the holder's entry.
+func (k defsKey) holder() defsKey {
+	return defsKey{module: k.module, account: k.account, person: k.person}
+}
+
+type defsEntry struct {
+	key    defsKey
+	defs   moduleDefs
+	err    error     // a failure, kept until until
+	until  time.Time // the end of a failure; zero for definitions
+	usedAt *list.Element
+}
+
+// defsFetch is a fetch in flight that other requests for its key wait on.
+type defsFetch struct {
+	done chan struct{}
+	defs moduleDefs
+	err  error
+}
+
+// defsCache is the cache of module definitions.
+type defsCache struct {
+	now func() time.Time
+	max int
+
+	mu       sync.Mutex
+	entries  map[defsKey]*defsEntry
+	holders  map[defsKey]defsKey // holder -> its one key
+	lru      *list.List          // of defsKey, the most recently used first
+	inFlight map[defsKey]*defsFetch
+}
+
+func newDefsCache(now func() time.Time, maxEntries int) *defsCache {
+	return &defsCache{now: now, max: maxEntries, entries: map[defsKey]*defsEntry{}, holders: map[defsKey]defsKey{},
+		lru: list.New(), inFlight: map[defsKey]*defsFetch{}}
+}
+
+// get returns the definitions of k, fetching them with fetch when they are not kept. A failure is kept for
+// defsFailureTTL and returned meanwhile without fetching.
+func (c *defsCache) get(ctx context.Context, k defsKey, fetch func(context.Context) (moduleDefs, error)) (moduleDefs,
+	error) {
+	c.mu.Lock()
+	if e, ok := c.entries[k]; ok {
+		if e.err == nil || c.now().Before(e.until) {
+			c.lru.MoveToFront(e.usedAt)
+			c.mu.Unlock()
+			return e.defs, e.err
+		}
+		c.dropLocked(k)
+	}
+	f, waiting := c.inFlight[k]
+	if !waiting {
+		f = &defsFetch{done: make(chan struct{})}
+		c.inFlight[k] = f
+	}
+	c.mu.Unlock()
+
+	if waiting {
+		select {
+		case <-f.done:
+			return f.defs, f.err
+		case <-ctx.Done():
+			return moduleDefs{}, ctx.Err()
+		}
+	}
+	// The fetch is the key's, not the first caller's: a caller that goes away does not fail the others.
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defsTimeout)
+	f.defs, f.err = fetch(fctx)
+	cancel()
+
+	c.mu.Lock()
+	delete(c.inFlight, k)
+	c.putLocked(k, f.defs, f.err)
+	c.mu.Unlock()
+	close(f.done)
+	return f.defs, f.err
+}
+
+func (c *defsCache) putLocked(k defsKey, defs moduleDefs, err error) {
+	if old, ok := c.holders[k.holder()]; ok {
+		c.dropLocked(old)
+	}
+	e := &defsEntry{key: k, defs: defs, err: err}
+	if err != nil {
+		e.until = c.now().Add(defsFailureTTL)
+	}
+	e.usedAt = c.lru.PushFront(k)
+	c.entries[k] = e
+	c.holders[k.holder()] = k
+	for c.lru.Len() > c.max {
+		c.dropLocked(c.lru.Back().Value.(defsKey))
+	}
+}
+
+func (c *defsCache) dropLocked(k defsKey) {
+	e, ok := c.entries[k]
+	if !ok {
+		return
+	}
+	c.lru.Remove(e.usedAt)
+	delete(c.entries, k)
+	if c.holders[k.holder()] == k {
+		delete(c.holders, k.holder())
+	}
+}
+
+// len is the number of entries kept, for tests.
+func (c *defsCache) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+// memberDefs returns the definitions of member m for person p, asked with client as the assistant.
+func (g *Gateway) memberDefs(ctx context.Context, m modules.BundleMember, p core.Person, client,
+	requestID string) (moduleDefs, error) {
+	k := defsKey{module: m.Module.ID, version: m.Module.Version, commit: m.Module.Commit, account: p.AccountID,
+		person: p.ID}
+	return g.defs.get(ctx, k, func(ctx context.Context) (moduleDefs, error) {
+		return g.fetchDefs(ctx, moduleRequest{member: m, person: p, client: client, requestID: requestID})
+	})
+}
+
+// fetchDefs asks module r.member for its instructions and every page of its tools: server/discover first, and, when
+// the module does not answer that, a legacy initialize, after which the bundle speaks the legacy era to it.
+func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, error) {
+	defs := moduleDefs{era: eraCurrent}
+	r.era, r.method, r.params = eraCurrent, "server/discover", map[string]any{}
+	a, err := g.moduleRPC(ctx, r)
+	if err != nil {
+		return moduleDefs{}, err
+	}
+	if a.result == nil || a.status >= 300 {
+		defs.era = eraLegacy
+		r.era, r.method = eraLegacy, "initialize"
+		r.params = map[string]any{"protocolVersion": eraLegacy, "capabilities": map[string]any{},
+			"clientInfo": bundleClientInfo}
+		if a, err = g.moduleRPC(ctx, r); err != nil {
+			return moduleDefs{}, err
+		}
+		if err := answerError(a); err != nil {
+			return moduleDefs{}, fmt.Errorf("initialize: %w", err)
+		}
+	}
+	var info struct {
+		Instructions string `json:"instructions"`
+	}
+	if err := json.Unmarshal(a.result, &info); err != nil {
+		return moduleDefs{}, fmt.Errorf("%s: %w", r.method, err)
+	}
+	defs.instructions = info.Instructions
+
+	r.era, r.method = defs.era, "tools/list"
+	cursor := ""
+	for range defsMaxPages {
+		r.params = map[string]any{}
+		if cursor != "" {
+			r.params["cursor"] = cursor
+		}
+		a, err := g.moduleRPC(ctx, r)
+		if err != nil {
+			return moduleDefs{}, err
+		}
+		if err := answerError(a); err != nil {
+			return moduleDefs{}, fmt.Errorf("tools/list: %w", err)
+		}
+		var page struct {
+			Tools      []moduleTool `json:"tools"`
+			NextCursor string       `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(a.result, &page); err != nil {
+			return moduleDefs{}, fmt.Errorf("tools/list: %w", err)
+		}
+		defs.tools = append(defs.tools, page.Tools...)
+		if cursor = page.NextCursor; cursor == "" {
+			return defs, nil
+		}
+	}
+	return moduleDefs{}, fmt.Errorf("tools/list: more than %d pages", defsMaxPages)
+}
+
+// answerError is the failure of an answer that holds no result.
+func answerError(a moduleAnswer) error {
+	switch {
+	case a.rpcErr != nil:
+		return fmt.Errorf("JSON-RPC error %d", a.rpcErr.Code)
+	case a.status >= 300:
+		return fmt.Errorf("HTTP %d", a.status)
+	case a.result == nil:
+		return errors.New("no result")
+	}
+	return nil
+}

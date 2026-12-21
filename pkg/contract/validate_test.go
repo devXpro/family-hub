@@ -157,13 +157,21 @@ func TestValidate(t *testing.T) {
 		{"too many tools", func(m *Manifest) {
 			m.Tools = make([]Tool, 201)
 			for i := range m.Tools {
-				m.Tools[i] = Tool{Name: "t" + strings.Repeat("a", i%60) + string(rune('a'+i/60)), Access: AccessRead}
+				m.Tools[i] = Tool{Name: "t" + strings.Repeat("a", i%50) + string(rune('a'+i/50)), Access: AccessRead}
 			}
 		}, "tools", "tools"},
 		{"tool name", func(m *Manifest) { m.Tools[0].Name = "Messages" }, "tool.name", "tools[0].name"},
 		{"tool name dash", func(m *Manifest) { m.Tools[0].Name = "messages-list" }, "tool.name", "tools[0].name"},
 		{"tool duplicate", func(m *Manifest) { m.Tools[1].Name = m.Tools[0].Name }, "tool.duplicate", "tools[1].name"},
 		{"tool access", func(m *Manifest) { m.Tools[1].Access = "admin" }, "tool.access", "tools[1].access"},
+		{"id is the bundle's", func(m *Manifest) { m.ID = BundleID }, "id", "id"},
+		{"namespace upper case", func(m *Manifest) { m.Namespace = "School" }, "namespace", "namespace"},
+		{"namespace too short", func(m *Manifest) { m.Namespace = "s" }, "namespace", "namespace"},
+		{"namespace underscore", func(m *Manifest) { m.Namespace = "my_school" }, "namespace", "namespace"},
+		{"namespace dash", func(m *Manifest) { m.Namespace = "my-school" }, "namespace", "namespace"},
+		{"namespace too long", func(m *Manifest) { m.Namespace = "s" + strings.Repeat("x", 21) }, "namespace", "namespace"},
+		{"bundle name too long", func(m *Manifest) { m.Tools[1].Name = "m" + strings.Repeat("x", 57) },
+			"tool.bundle_name", "tools[1].name"},
 		{"process name", func(m *Manifest) { m.Processes = map[string]Process{"Worker": {Command: []string{"x"}}} }, "process.name", "processes.Worker"},
 		{"process command", func(m *Manifest) { m.Processes = map[string]Process{"worker": {}} }, "process.command", "processes.worker.command"},
 		{"process empty argv0", func(m *Manifest) { m.Processes = map[string]Process{"worker": {Command: []string{""}}} }, "process.command", "processes.worker.command"},
@@ -226,7 +234,7 @@ func TestValidateAccepts(t *testing.T) {
 		{"200 tools", func(m *Manifest) {
 			m.Tools = make([]Tool, 200)
 			for i := range m.Tools {
-				m.Tools[i] = Tool{Name: "t_" + strings.Repeat("a", i%60) + string(rune('a'+i/60)), Access: AccessWrite}
+				m.Tools[i] = Tool{Name: "t_" + strings.Repeat("a", i%50) + string(rune('a'+i/50)), Access: AccessWrite}
 			}
 		}},
 		{"limits at caps", func(m *Manifest) { m.Limits = Limits{Memory: "2048M", CPUs: 2, PIDs: 1024} }},

@@ -8,9 +8,10 @@
   "required": ["contract", "id", "name", "http", "tools"],
   "properties": {
     "contract": { "const": 1, "description": "The contract version." },
-    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$", "description": "The module id; the MCP URL is https://<hub>/mcp/<id>." },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$", "not": { "const": "all" }, "description": "The module id; the MCP URL is https://<hub>/mcp/<id>. \"all\" is the hub's bundle." },
     "name": { "type": "string", "minLength": 1, "maxLength": 40 },
     "description": { "type": "string", "maxLength": 200 },
+    "namespace": { "type": "string", "pattern": "^[a-z][a-z0-9]{1,20}$", "description": "The service word of the hub's bundle (/mcp/all): tool names without it get it in front there. Default: the id with - as _." },
     "version": { "type": "string" },
     "http": {
       "type": "object",
