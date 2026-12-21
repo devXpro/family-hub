@@ -41,7 +41,6 @@ func (e *env) workerModule(id string, cmd ...string) jobs.Spec {
 	})
 }
 
-
 func newToken(t *testing.T) string {
 	t.Helper()
 	b := make([]byte, 32)
