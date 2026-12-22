@@ -447,6 +447,55 @@ database.
 up `mongo` and `hub` with `docker compose` and asks the running hub for `hub admin status` and `setup-link`. It uses the
 stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
 
+### A module on the real stack (`e2e/localstack`)
+
+`e2e/localstack` (build tag `integration`, a command, no tests) runs the whole stack on a local Docker for a module's
+own end-to-end runs: what only the real stack does, the deployer's build from source, its sandbox, firewall and worker
+boxes, the tunnels and their daemon, the live relay, the MCP door. It is test tooling and never ships. It refuses to
+start next to another stack on the same Docker (the stack's names are fixed), and its runs create networks and
+firewall rules, so on a shared Docker take whatever lock the team uses. Everything is in one state directory
+(`-dir`, default `/tmp/fhi3` or `$FHI3_DIR`); its secrets (passkeys, sessions, tokens, device keys, WireGuard keys) stay
+in 0600 files there, and no command prints one.
+
+```sh
+go build -tags integration -o /tmp/localstack ./e2e/localstack
+/tmp/localstack up -src .                     # install.sh --proxy, the images, the test override, the stack
+/tmp/localstack repo -name example/notes -from ../notes -ref main
+/tmp/localstack allow 'git.example.test/example/notes@main'
+/tmp/localstack install git.example.test/example/notes@main
+/tmp/localstack person -name Alice            # the superadmin and owner, by the setup link
+/tmp/localstack person -name Bob -by Alice    # a member, by Alice's invite
+/tmp/localstack api -as Alice -stepup PUT /api/admin/modules/notes/visibility '{"all":true,"accounts":[]}'
+/tmp/localstack api -as Alice POST /api/account/modules/notes/enable
+/tmp/localstack connect -as Bob -module notes  # DCR, PKCE, the consent: tokens/bob-notes.json
+/tmp/localstack phone register -as Bob        # a simulated iPhone: pushes, confirmations, sealed forms
+/tmp/localstack down                          # everything above, its images, the VM's rules, the directory
+```
+
+- **The stack** is install.sh's own in proxy mode with a test override (`stack/i3.yml`): the deployer's socket on a
+  volume and the admin socket on the hub's tmpfs (Docker Desktop cannot chmod a unix socket on a host bind mount), the
+  hub at a fixed address on `fh-edge`, a push relay of its own and the test CA trusted by the hub (the relay) and the
+  deployer (the git server). An aux container (`fhi3-aux`, the tool image) serves the front door
+  `https://hub.example.test:18443` (TLS with a test CA, a reverse proxy to the hub as proxy mode wants it, published
+  on the Mac's loopback), a read-only git server `https://git.example.test/<owner>/<name>.git` (git http-backend over
+  the bare repos `repo` fills, so a module is installed from a local checkout and no remote repo is made) and the
+  relay, which keeps every push the hub signs. A module that calls the hub's public URL (a Vault receiver) needs the
+  front door on its network (`docker network connect --alias hub.example.test fh-mod-<id> fhi3-aux`) and the test CA
+  in its image.
+- **People** sign up with virtual passkeys as the app does (the session in the header); `api` makes one call in a
+  person's session, signing them in again when it has ended, with `-stepup` for a fresh assertion first.
+- **The phone** registers with a seal key and device keys (`confirm_features: trust`), opens its pushes from the
+  relay (`phone pushes`: kind, id, module, title, live session, code; never the capability), answers a confirmation
+  as Face ID does (`phone confirm`: a trust checked against the code the person typed, or a login whose bundle it
+  opens and seals to the receiver), and sends a module's form, sealed to the device where the form says so
+  (`phone add-login`, `phone form`).
+- **The VM** (`vm`): `vm fixture up` runs a Linux binary in a namespace of the Docker VM behind a veth at a
+  documentation address (`192.0.2.80`, which the workers reach the direct way; its certificate is in the state
+  directory's `ca/`); `vm home up` starts a home WireGuard router on a "wan" network (`198.51.100.2:51820`) that
+  masquerades the tunnel to the internet (the Mac's line) and, behind it, serves the binary at `203.0.113.80` (only
+  the tunnel reaches it) and `192.168.77.10` (its LAN); `home/family.conf` is the profile a family uploads;
+  `vm home peer-down` and `peer-up` take its WireGuard away and back.
+
 ### Compose and install script
 
 ```sh
