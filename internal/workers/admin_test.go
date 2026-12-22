@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -67,6 +68,9 @@ func TestAdminRoutes(t *testing.T) {
 	assert.Equal(t, "Member", w["person"])
 	assert.Equal(t, "running", w["state"])
 	assert.NotContains(t, w, "account", "names, never ids")
+	assert.EqualValues(t, contract.FamilyColorIndex(1), w["color"], "the family's second person: teal")
+	assert.Contains(t, w, "hold_until")
+	assert.Nil(t, w["hold_until"], "no hold")
 	assert.Equal(t, []any{map[string]any{"worker": "browser", "limit": 2.0, "max": 4.0, "running": 1.0}}, got["kinds"])
 
 	code, _ = e.call(http.MethodGet, "/api/admin/modules/notes/workers", "")
@@ -115,4 +119,64 @@ func TestAdminRoutes(t *testing.T) {
 		assert.Equal(t, "browser", entry.Target)
 	}
 	assert.Equal(t, map[string]int{ActionLimit: 2, ActionStop: 1}, actions)
+}
+
+// workers.hold keeps the module's hold of its own worker, which the superadmin's list shows while it is ahead; a time
+// too far ahead is refused, one not ahead clears it, and another module's worker is left alone.
+func TestHold(t *testing.T) {
+	e := newTenv(t)
+	a := e.mustCreate("per_member")
+	hold := e.s.Ops()[contract.OpWorkersHold]
+	run := func(m core.ModuleID, args string) Reply {
+		return hold(t.Context(), m, "r-0000000000000001", json.RawMessage(args))
+	}
+	held := func() *string {
+		e.as("per_admin", false)
+		code, got := e.call(http.MethodGet, "/api/admin/modules/browser/workers", "")
+		require.Equal(t, http.StatusOK, code)
+		h, _ := got["workers"].([]any)[0].(map[string]any)["hold_until"].(string)
+		if h == "" {
+			return nil
+		}
+		return &h
+	}
+	at := func(d time.Duration) string { return e.clk.now().Add(d).Format(time.RFC3339Nano) }
+
+	r := run("browser", `{"id":"`+a.ID+`","until":"`+at(40*time.Minute)+`"}`)
+	require.Equal(t, http.StatusNoContent, r.Status, "%+v", r)
+	require.NotNil(t, held())
+	assert.Equal(t, e.clk.now().Add(40*time.Minute).Format(time.RFC3339), *held())
+	rec, _ := e.store.get(a.ID)
+	require.NotNil(t, rec.HoldUntil)
+
+	assert.Equal(t, http.StatusNoContent, run("notes", `{"id":"`+a.ID+`","until":null}`).Status,
+		"another module's worker: nothing to say")
+	assert.NotNil(t, held(), "and nothing changes")
+
+	for _, bad := range []string{
+		`{"id":"` + a.ID + `","until":"` + at(time.Hour+61*time.Second) + `"}`,
+		`{"id":"` + a.ID + `","until":"tomorrow"}`,
+		`{"id":"w-1","until":null}`,
+		`{"id":"` + a.ID + `","until":null,"extra":1}`,
+		`[]`,
+	} {
+		assert.Equal(t, http.StatusBadRequest, run("browser", bad).Status, bad)
+	}
+	assert.Equal(t, http.StatusNoContent, run("browser", `{"id":"`+a.ID+`","until":"`+at(time.Hour+30*time.Second)+`"}`).Status,
+		"an hour ahead with the clocks' skew")
+
+	// Past its time, the list shows none; a time not ahead, or none, clears it.
+	e.clk.add(2 * time.Hour)
+	assert.Nil(t, held())
+	require.Equal(t, http.StatusNoContent, run("browser", `{"id":"`+a.ID+`","until":"`+at(10*time.Minute)+`"}`).Status)
+	require.NotNil(t, held())
+	require.Equal(t, http.StatusNoContent, run("browser", `{"id":"`+a.ID+`","until":"`+at(-time.Minute)+`"}`).Status)
+	assert.Nil(t, held())
+	rec, _ = e.store.get(a.ID)
+	assert.Nil(t, rec.HoldUntil)
+	require.Equal(t, http.StatusNoContent, run("browser", `{"id":"`+a.ID+`","until":"`+at(time.Minute)+`"}`).Status)
+	require.Equal(t, http.StatusNoContent, run("browser", `{"id":"`+a.ID+`"}`).Status, "no until: none")
+	assert.Nil(t, held())
+	assert.Equal(t, http.StatusNoContent, run("browser", `{"id":"w-ffffffffffffffff","until":null}`).Status,
+		"a worker that is gone")
 }

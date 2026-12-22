@@ -5,8 +5,9 @@ import "time"
 // Workers (docs/CONTRACT.md, "Workers"): a module that declares Manifest.Workers asks the hub for throw-away worker
 // containers, one per person, started on demand from the module's own image. A worker gets no module secrets, no
 // key-encryption key, no /data and no database network: it reaches only the module's main process (EnvModuleURL),
-// DNS and the internet. The module asks over its requests channel (OpWorkersCreate, OpWorkersList, OpWorkersDelete),
-// and the hub tells it with POST /hub/v1/workers/{id}/release (ScopeWorkers) when someone else needs a worker gone.
+// DNS and the internet. The module asks over its requests channel (OpWorkersCreate, OpWorkersList, OpWorkersDelete,
+// OpWorkersHold), and the hub tells it with POST /hub/v1/workers/{id}/release (ScopeWorkers) when someone else needs a
+// worker gone.
 //
 // This file holds the wire types and names only; validate_workers.go checks a manifest's workers.
 
@@ -102,7 +103,25 @@ const (
 	OpWorkersCreate = "workers.create" // args WorkerCreate; 201 WorkerCreated, 429 busy WorkerBusy, 403, 400, 503
 	OpWorkersList   = "workers.list"   // no args; 200 WorkerList
 	OpWorkersDelete = "workers.delete" // args WorkerDelete; 204, also for a worker that is gone (idempotent)
+	// OpWorkersHold tells the hub a worker's hold (args WorkerHold): the time until which the module keeps it, which the
+	// superadmin's list shows. 204, also for a worker that is gone or another module's (nothing changes); 400 invalid.
+	// The hold is the module's: the hub only shows it, and the superadmin can stop a held worker.
+	OpWorkersHold = "workers.hold"
 )
+
+// WorkerMaxHoldSeconds is how far ahead a hold may reach (WorkerHold.Until), from the moment the hub takes it, with
+// WorkerHoldSkewSeconds more for the clocks.
+const (
+	WorkerMaxHoldSeconds  = 3600
+	WorkerHoldSkewSeconds = 60
+)
+
+// WorkerHold is the args of OpWorkersHold: Until, at most WorkerMaxHoldSeconds ahead, or null (or a time not ahead)
+// for none.
+type WorkerHold struct {
+	ID    string     `json:"id"`
+	Until *time.Time `json:"until"`
+}
 
 // WorkerCreate is the args of OpWorkersCreate: a worker of a kind for one person of one family. The person must be
 // of that family, the family must have the module on and the person may use it, or the answer is 403 no_access.

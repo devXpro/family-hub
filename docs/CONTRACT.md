@@ -1970,6 +1970,7 @@ error code and body of the call of the workers API it mirrors.
 | `workers.create` | `{"worker": "browser", "account": "<acc>", "person": "<sub>"}` | `201 {"id": "w-<16 hex>", "token": "<base64url>", "started_at": "RFC 3339"}`; `429 busy {"running": 2, "limit": 2}`; `403 no_access`; `400 unknown_worker`, `400 invalid`; `503 unavailable {"reason": "..."}` |
 | `workers.list` | none | `200 {"limit": 2, "limits": {"browser": 2}, "workers": [{"id", "worker", "account", "person", "started_at", "state"}]}` |
 | `workers.delete` | `{"id": "w-…"}` | `204`, also for a worker that is gone (idempotent) |
+| `workers.hold` (since v1.18.0) | `{"id": "w-…", "until": "RFC 3339"}`, or `"until": null` | `204`, also for a worker that is gone or not yours (nothing changes); `400 invalid` for an `until` more than an hour (and 60 s for the clocks) ahead |
 
 - **create** starts the worker and answers once its container has started. The person must be of that account and
   active, the family must have your module on and the person may use it, or it is `403 no_access`: take `account`
@@ -1986,6 +1987,10 @@ error code and body of the call of the workers API it mirrors.
 - **list** gives your workers that run or are on their way, `state` `starting`, `running` or `stopping`. After a
   restart of your main process, list and delete the workers you no longer know: each holds a place of the limit.
 - **delete** removes the worker at once. Save what you need from it first.
+- **hold** tells the hub until when you keep a worker for its person (an assistant asked you to), so the
+  superadmin's list of sessions shows it ("stays open until 13:00"). The hold is yours: the hub only shows it while it
+  is ahead, and the superadmin can still stop the worker. Send it whenever it changes; `null`, or a time not ahead,
+  clears it. A hub that predates it answers the op as unknown.
 
 ### The worker's box
 

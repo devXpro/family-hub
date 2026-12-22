@@ -151,11 +151,25 @@ func TestTunnels(t *testing.T) {
 	_, err = ts.Tunnel(ctx, "acc:acc_goneaaaaaaaaaaaa")
 	assert.ErrorIs(t, err, core.ErrNotFound)
 
-	// A new profile clears the incident.
+	// The last exit check: kept, read back, replaced; a tunnel that is gone is not made again.
+	check := tunnels.Check{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW", At: ms()}
+	require.NoError(t, ts.SetCheck(ctx, tunnels.HubKey, check))
+	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
+	assert.Equal(t, &check, rec.Check)
+	failed := tunnels.Check{Error: "the check through the tunnel failed", At: ms()}
+	require.NoError(t, ts.SetCheck(ctx, tunnels.HubKey, failed))
+	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
+	assert.Equal(t, &failed, rec.Check)
+	require.ErrorIs(t, ts.SetCheck(ctx, "acc:acc_goneaaaaaaaaaaaa", check), core.ErrNotFound)
+	_, err = ts.Tunnel(ctx, "acc:acc_goneaaaaaaaaaaaa")
+	assert.ErrorIs(t, err, core.ErrNotFound)
+
+	// A new profile clears the incident and the last check.
 	require.NoError(t, ts.SetIncident(ctx, tunnels.HubKey, &inc, nil, nil))
 	require.NoError(t, ts.SetProfile(ctx, tunnels.HubKey, "", p, f, tunnels.Change{By: by, At: ms()}))
 	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
 	assert.Nil(t, rec.Incident)
+	assert.Nil(t, rec.Check)
 
 	// A family's tunnel goes with its account; the person who changed it last goes from it with them.
 	acc := seedAccount(t, s, "Family")

@@ -51,6 +51,7 @@ type tunnelDoc struct {
 	Incident   *tunnelIncidentDoc      `bson:"incident,omitempty"`
 	AlertDay   string                  `bson:"alert_day,omitempty"`   // the day (Europe/Warsaw) of the last alert
 	AlertsSent int                     `bson:"alerts_sent,omitempty"` // the alerts of that day
+	Check      *tunnelCheckDoc         `bson:"check,omitempty"`       // the last exit check, as answered
 	CreatedAt  time.Time               `bson:"created_at"`
 	UpdatedAt  time.Time               `bson:"updated_at"`
 	UpdatedBy  string                  `bson:"updated_by,omitempty"`
@@ -90,6 +91,15 @@ type tunnelIncidentDoc struct {
 	Notified    bool       `bson:"notified"`
 	Muted       bool       `bson:"muted,omitempty"`
 	RecoveredAt *time.Time `bson:"recovered_at,omitempty"`
+}
+
+type tunnelCheckDoc struct {
+	OK      bool      `bson:"ok"`
+	ExitIP  string    `bson:"exit_ip,omitempty"`
+	Country string    `bson:"country,omitempty"`
+	Colo    string    `bson:"colo,omitempty"`
+	Error   string    `bson:"error,omitempty"`
+	At      time.Time `bson:"at"`
 }
 
 // sealedProfile is the JSON a profile is sealed as.
@@ -176,6 +186,10 @@ func (t tunnelStore) record(d tunnelDoc) tunnels.Record {
 		r.Incident = &tunnels.Incident{Since: utc(inc.Since), Blocked: inc.Blocked, Notified: inc.Notified,
 			Muted: inc.Muted, RecoveredAt: optTime(inc.RecoveredAt)}
 	}
+	if c := d.Check; c != nil {
+		r.Check = &tunnels.Check{OK: c.OK, ExitIP: c.ExitIP, Country: c.Country, Colo: c.Colo, Error: c.Error,
+			At: utc(c.At)}
+	}
 	return r
 }
 
@@ -242,9 +256,22 @@ func (t tunnelStore) SetProfile(ctx context.Context, key string, a core.AccountI
 	return t.upsert(ctx, key, a, ch.At, bson.D{
 		{Key: "$set", Value: changed(ch, bson.E{Key: "profile_sealed", Value: sealed}, bson.E{Key: "facts", Value: facts},
 			bson.E{Key: "profile_at", Value: ch.At})},
-		{Key: "$unset", Value: bson.D{{Key: "incident", Value: ""}}},
+		{Key: "$unset", Value: bson.D{{Key: "incident", Value: ""}, {Key: "check", Value: ""}}},
 		pushEvent(tunnels.Event{Kind: tunnels.EventProfile, At: ch.At}),
 	})
+}
+
+func (t tunnelStore) SetCheck(ctx context.Context, key string, ck tunnels.Check) error {
+	c := t.s.c(colTunnels)
+	res, err := c.c.UpdateOne(ctx, idIs(key), bson.D{{Key: "$set", Value: bson.D{{Key: "check", Value: tunnelCheckDoc{
+		OK: ck.OK, ExitIP: ck.ExitIP, Country: ck.Country, Colo: ck.Colo, Error: ck.Error, At: ck.At}}}}})
+	if err != nil {
+		return c.wrap("update", err)
+	}
+	if res.MatchedCount == 0 {
+		return c.notFound("update")
+	}
+	return nil
 }
 
 func (t tunnelStore) SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool,

@@ -401,7 +401,7 @@ func TestWorkersWiring(t *testing.T) {
 	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&req, &ws, &ts), fx.NopLogger)
 	require.NoError(t, app.Err())
 	assert.Subset(t, req.Ops(), []string{contract.OpWorkersCreate, contract.OpWorkersList, contract.OpWorkersDelete,
-		contract.OpLiveCreate, contract.OpLiveDelete})
+		contract.OpWorkersHold, contract.OpLiveCreate, contract.OpLiveDelete})
 	assert.Same(t, ws, ts.Extra)
 	assert.Same(t, ws, ts.Workers)
 }
