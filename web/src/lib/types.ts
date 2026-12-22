@@ -88,8 +88,6 @@ export interface FHAccount extends Account {
    * tab documents, pages and forms, where the hub sets `color` itself.)
    */
   people_colors?: Record<string, number>
-  /** client only, never sent: counts the changes of the bundle's card, so that the services page (which reads this account) draws the new one */
-  bundleRev?: number
 }
 
 /** A setup label is the module's map of language → text; a plain string is accepted too. */

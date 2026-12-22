@@ -76,6 +76,8 @@
   "audit.action.module.visibility": "Accès au module modifié",
   "audit.action.person.erase": "Données d’une personne effacées des services",
   "audit.action.person.erase.fail": "Échec de l’effacement des données d’une personne\u00a0; nouvelle tentative",
+  "bundle.connector": "Family Hub",
+  "bundle.consent": "Services que vous avez cochés dans «\u00a0Tout en un\u00a0»",
   "bundle.count": "{{on}} sur {{all}}",
   "bundle.dupes": "Déjà connectés séparément\u00a0: {{names}}. Si, dans une même conversation, vous activez à la fois ceux-ci et «\u00a0Tout en un\u00a0», les outils apparaîtront en double.",
   "bundle.heading": "Si votre assistant n’accepte qu’un seul connecteur",

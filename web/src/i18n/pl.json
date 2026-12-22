@@ -84,6 +84,8 @@
   "audit.action.module.visibility": "Zmieniono dostęp do modułu",
   "audit.action.person.erase": "Wymazano dane osoby w usługach",
   "audit.action.person.erase.fail": "Nie udało się wymazać danych osoby; ponawiamy próbę",
+  "bundle.connector": "Family Hub",
+  "bundle.consent": "Usługi zaznaczone w „Wszystko w jednym”",
   "bundle.count": "{{on}} z {{all}}",
   "bundle.dupes": "Osobno są już połączone: {{names}}. Jeśli w jednym czacie włączysz i je, i „Wszystko w jednym”, narzędzia się podwoją.",
   "bundle.heading": "Jeśli asystent przyjmuje tylko jeden konektor",

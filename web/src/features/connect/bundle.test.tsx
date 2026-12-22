@@ -1,15 +1,15 @@
-import { AppProvider, configure, ConnectPage, dismissToast, i18n, StepUpProvider, toastStore, type Connection, type Me } from '@devxpro/mcp-gatekeeper-ui'
+import { AppProvider, configure, ConnectPage, ConsentPage, dismissToast, i18n, StepUpProvider, toastStore, type Connection, type Me } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { connect } from '@/App'
+import { connect, consent } from '@/App'
 import { ModuleTile } from '@/components/ui/tile'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { BUNDLE_NAME, nameBundleConnection, nameBundleConnections, useBundleCard } from '@/lib/bundle'
+import { bundleResourceName } from '@/lib/bundle'
 import { qk } from '@/lib/queries'
 import { serviceCards } from '@/lib/setup'
 import type { AccountBundle, AccountModule, BundleModule, FHAccount } from '@/lib/types'
@@ -24,8 +24,8 @@ afterEach(() => {
   for (const t of toastStore.getSnapshot()) dismissToast(t.id)
 })
 
-// The card «Family Hub» at the end of /connect, as App wires it: the gatekeeper's page with the hub's slots, and the
-// shell's useBundleCard that reads GET /api/account/bundle while the page is open.
+// The card «All in one» at the end of /connect, as App wires it: the gatekeeper's page with the hub's slots; its
+// `useExtra` reads GET /api/account/bundle while the page is open.
 
 const module = (id: string, name: string): AccountModule => ({
   id,
@@ -89,12 +89,6 @@ function hub(h: Hub) {
   return { calls, puts }
 }
 
-/** Shell stands in for the signed-in shell: it calls the one hook App's useBadges calls for the card. */
-function Shell() {
-  useBundleCard()
-  return <ConnectPage />
-}
-
 function page() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   qc.setQueryData(qk.me, me)
@@ -103,7 +97,7 @@ function page() {
       <MemoryRouter initialEntries={['/connect']}>
         <StepUpProvider>
           <AppProvider resources={(a) => serviceCards(a as FHAccount)} ResourceTile={ModuleTile} connect={connect}>
-            <Shell />
+            <ConnectPage />
           </AppProvider>
         </StepUpProvider>
       </MemoryRouter>
@@ -307,17 +301,66 @@ describe('GroupTile', () => {
   })
 })
 
-describe('the name of a connection to the bundle', () => {
-  it('names a connection to the bundle and leaves the others alone', () => {
-    expect(nameBundleConnection(conn('all', '2026-12-01T10:00:00Z')).resource).toEqual({ id: 'all', name: BUNDLE_NAME })
-    expect(nameBundleConnection(conn('notes', '2026-12-01T10:00:00Z')).resource).toBe('notes')
+describe('the name of a connection to the bundle (connect.resourceName)', () => {
+  it('names the bundle «Family Hub» and no other resource', () => {
+    expect(bundleResourceName('all')).toBe('Family Hub')
+    expect(bundleResourceName('notes')).toBeUndefined()
+    expect(connect.resourceName).toBe(bundleResourceName)
+  })
+})
+
+describe('the consent of the bundle (consent.Description)', () => {
+  function consentPage(resource: { id: string; name: string; description: string }) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/me') return json(me)
+      if (url === '/api/account') return json(account)
+      if (url === '/api/account/icons') return json({})
+      if (url.startsWith('/api/oauth/txn/txn_1'))
+        return json({
+          assistant: 'claude',
+          client_name: 'Claude',
+          redirect_host: 'claude.ai',
+          resource: { ...resource, tools: [{ name: 'notes_list', title: 'List notes', access: 'read', group: 'Notes' }] },
+          account: { id: 'acc_1', name: 'Example family' },
+          already_granted: false,
+          started_from: 'assistant',
+        })
+      return json({ error: 'not_found', message: 'not found' }, 404)
+    })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(qk.me, me)
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/consent?txn=txn_1']}>
+          <AppProvider resources={(a) => serviceCards(a as FHAccount)} ResourceTile={ModuleTile} connect={connect} consent={consent}>
+            <ConsentPage />
+          </AppProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('says the hub’s own sentence under the title of the bundle, in the person’s language', async () => {
+    consentPage({ id: 'all', name: 'Family Hub', description: 'One connector for the services you put in it on the Services page.' })
+    expect(await screen.findByText('Services you ticked in “All in one”')).toBeInTheDocument()
+    expect(screen.queryByText(/One connector for the services/)).toBeNull()
   })
 
-  it('names them in the answer of the connections list, and no other answer', async () => {
-    const client = { get: vi.fn(async (path: string) => (path === '/account/connections' ? [conn('all', 'a'), conn('notes', 'b')] : [conn('all', 'a')])) }
-    nameBundleConnections(client as never)
-    const list = (await client.get('/account/connections')) as Connection[]
-    expect(list.map((c) => c.resource)).toEqual([{ id: 'all', name: 'Family Hub' }, 'notes'])
-    expect(((await client.get('/account/other')) as Connection[])[0]?.resource).toBe('all')
+  it('says it in Russian for a person who reads Russian', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      consentPage({ id: 'all', name: 'Family Hub', description: 'One connector for the services you put in it on the Services page.' })
+      expect(await screen.findByText(ru['bundle.consent'])).toBeInTheDocument()
+      expect(screen.queryByText('Services you ticked in “All in one”')).toBeNull()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('keeps the server’s text for any other resource', async () => {
+    consentPage({ id: 'notes', name: 'Notes', description: 'Notes service.' })
+    expect(await screen.findByText('Notes service.')).toBeInTheDocument()
+    expect(screen.queryByText('Services you ticked in “All in one”')).toBeNull()
   })
 })
