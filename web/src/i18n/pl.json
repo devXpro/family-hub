@@ -227,8 +227,6 @@
   "live.replaced.text": "Ekran można otworzyć tylko na jednym urządzeniu.",
   "live.replaced.title": "Ekran otwarty na innym urządzeniu",
   "live.retry": "Spróbuj ponownie",
-  "live.says": "Twój asystent mówi:",
-  "live.says.words": "„{{words}}”",
   "live.type": "Wpisz",
   "live.unavailable.title": "{{module}} nie odpowiada",
   "module.access": "Dostęp",

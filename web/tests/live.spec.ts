@@ -30,7 +30,7 @@ test('the viewer draws the module’s frames, takes clicks, keys and text, and �
   await expect(page.locator('[data-live-state="live"]')).toBeVisible()
   await expect(page.getByText('Sklep Przykład — logowanie')).toBeVisible()
   await expect(page.getByText('shop.example.net', { exact: true })).toBeVisible()
-  await expect(page.getByText('Your assistant says:')).toBeVisible()
+  await expect(page.getByText('Your assistant says: “Solve the captcha on shop.example.net and tap Done”')).toBeVisible()
   await expect.poll(() => painted(page)).toBe(true)
 
   // A click in the middle of the frame is the middle of the page.

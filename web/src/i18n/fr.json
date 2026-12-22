@@ -219,8 +219,6 @@
   "live.replaced.text": "L’écran ne s’ouvre que sur un appareil à la fois.",
   "live.replaced.title": "Ouvert sur un autre appareil",
   "live.retry": "Réessayer",
-  "live.says": "Votre assistant dit\u00a0:",
-  "live.says.words": "«\u00a0{{words}}\u00a0»",
   "live.type": "Saisir",
   "live.unavailable.title": "{{module}} ne répond pas",
   "module.access": "Accès",

@@ -128,6 +128,8 @@ export function useLiveSession({
     let busy = false
     let next: Uint8Array | null = null
     let framed = false
+    // The hub's `session` message counts only as the first text message of a connection.
+    let first = true
     let socket: WebSocket | null = null
     let retry: ReturnType<typeof setTimeout> | undefined
 
@@ -178,7 +180,11 @@ export function useLiveSession({
         drops.current = 0
         if (typeof e.data === 'string') {
           const m = parseLiveText(e.data)
-          if (m?.t === 'meta') dispatch({ type: 'meta', meta: m.meta })
+          const wasFirst = first
+          first = false
+          if (m?.t === 'session') {
+            if (wasFirst) dispatch({ type: 'session', title: m.title })
+          } else if (m?.t === 'meta') dispatch({ type: 'meta', meta: m.meta })
           else if (m?.t === 'state') dispatch({ type: 'state', state: m.state, reason: m.reason })
           return
         }

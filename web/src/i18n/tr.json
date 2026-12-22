@@ -219,8 +219,6 @@
   "live.replaced.text": "Ekran aynı anda yalnızca bir cihazda açılabilir.",
   "live.replaced.title": "Başka bir cihazda açıldı",
   "live.retry": "Yeniden dene",
-  "live.says": "Asistanınız diyor ki:",
-  "live.says.words": "“{{words}}”",
   "live.type": "Yaz",
   "live.unavailable.title": "{{module}} yanıt vermiyor",
   "module.access": "Erişim",

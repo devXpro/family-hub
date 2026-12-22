@@ -219,8 +219,6 @@
   "live.replaced.text": "Het scherm opent op één apparaat tegelijk.",
   "live.replaced.title": "Geopend op een ander apparaat",
   "live.retry": "Opnieuw proberen",
-  "live.says": "Je assistent zegt:",
-  "live.says.words": "‘{{words}}’",
   "live.type": "Invoeren",
   "live.unavailable.title": "{{module}} reageert niet",
   "module.access": "Toegang",

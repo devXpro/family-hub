@@ -26,7 +26,7 @@ export const LIVE_FRAME = 0x01
 export const LIVE_MAX_TEXT_INPUT = 4 << 10
 /** The frame size the box keeps before the module's `meta` says otherwise. */
 export const DEFAULT_FRAME = { w: 1280, h: 800 } as const
-/** Longest title, URL and reason kept from the module: anything past it is cut (the hub caps a text message at 8 KiB). */
+/** Longest title, URL, words and reason kept from a message: anything past it is cut (the hub caps a text message at 8 KiB). */
 const MAX_META_TEXT = 2048
 /** A frame side past this is no frame size: the box keeps what it had. */
 const MAX_SIDE = 16384
@@ -39,15 +39,19 @@ export interface LiveMeta {
 }
 
 /** What a text message of the module says; anything else is dropped. */
-export type LiveIncoming = { t: 'meta'; meta: LiveMeta } | { t: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
+export type LiveIncoming =
+  | { t: 'session'; title: string }
+  | { t: 'meta'; meta: LiveMeta }
+  | { t: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
 
 const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_META_TEXT) : '')
 const side = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= MAX_SIDE ? v : 0)
 
 /**
- * parseLiveText reads one text message of the module: `meta` (the frame's size, the page's title and address) or
- * `state`. The module's words are untrusted: they are only ever drawn as text (SR2-module I7). An unknown or broken
- * message is null.
+ * parseLiveText reads one text message: the hub's `session` (the session's title, the words the module stored at
+ * live.create, sent first on connect; UI0 §7.7), or the module's `meta` (the frame's size, the page's title and
+ * address) or `state`. Every text in them is the module's and untrusted: it is only ever drawn as text (SR2-module
+ * I7). An unknown or broken message is null.
  */
 export function parseLiveText(data: string): LiveIncoming | null {
   let m: unknown
@@ -58,6 +62,7 @@ export function parseLiveText(data: string): LiveIncoming | null {
   }
   if (typeof m !== 'object' || m === null) return null
   const o = m as Record<string, unknown>
+  if (o.t === 'session') return { t: 'session', title: text(o.title) }
   if (o.t === 'meta') {
     const w = side(o.w)
     const h = side(o.h)
@@ -138,8 +143,11 @@ export interface LiveModel {
   phase: LivePhase
   /** the module's last `meta`; none before the first */
   meta?: LiveMeta
-  /** the assistant's words, the reason of the module's last `live` or `waiting` state; empty when it gave none */
-  reason: string
+  /**
+   * the words of the card under the bar: the session's title from the hub's first `session` message, as the module
+   * wrote it with its own attribution («Ваш ассистент говорит: «…»»); empty until then. The first one stays.
+   */
+  words: string
   /** a frame has been drawn in this connection */
   framed: boolean
   /** connections lost in a row (no close code of the hub's), reset by any message */
@@ -148,12 +156,14 @@ export interface LiveModel {
   idle: boolean
 }
 
-export const initialLive: LiveModel = { phase: 'connecting', reason: '', framed: false, drops: 0, idle: false }
+export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false }
 
 /** How many lost connections in a row the viewer quietly reconnects before it says the module does not answer. */
 export const MAX_DROPS = 3
 
 export type LiveEvent =
+  /** the hub's `session` message: the session's title */
+  | { type: 'session'; title: string }
   | { type: 'meta'; meta: LiveMeta }
   | { type: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
   | { type: 'frame' }
@@ -206,6 +216,9 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
   }
   if (isOver(m.phase)) return m
   switch (e.type) {
+    case 'session':
+      // Only the first: a later one (a reconnect's, or anything else) never changes the words the person read.
+      return m.words || !e.title ? { ...m, drops: 0 } : { ...m, words: e.title, drops: 0 }
     case 'meta':
       return { ...m, meta: e.meta, drops: 0 }
     case 'frame':
@@ -215,7 +228,7 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
       if (e.state === 'ended') return { ...m, phase: 'ended', drops: 0 }
       // `live` with no frame yet still shows the screen: the frame follows. `waiting` before any frame keeps
       // «Подключение…»; after one, the last picture stays.
-      return { ...m, phase: e.state === 'live' || m.framed ? 'live' : 'connecting', reason: e.reason || m.reason, drops: 0 }
+      return { ...m, phase: e.state === 'live' || m.framed ? 'live' : 'connecting', drops: 0 }
     case 'done':
       return m.phase === 'live' ? { ...m, phase: 'done' } : m
     case 'close': {

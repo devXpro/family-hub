@@ -234,8 +234,6 @@
   "live.replaced.text": "لا تُفتح الشاشة إلا على جهاز واحد في كل مرة.",
   "live.replaced.title": "مفتوحة على جهاز آخر",
   "live.retry": "حاول مجددًا",
-  "live.says": "يقول مساعدك:",
-  "live.says.words": "«{{words}}»",
   "live.type": "إدخال",
   "live.unavailable.title": "{{module}} لا يستجيب",
   "module.access": "الوصول",

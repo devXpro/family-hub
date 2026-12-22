@@ -219,8 +219,6 @@
   "live.replaced.text": "Der Bildschirm lässt sich nur auf einem Gerät öffnen.",
   "live.replaced.title": "Auf einem anderen Gerät geöffnet",
   "live.retry": "Erneut versuchen",
-  "live.says": "Dein Assistent sagt:",
-  "live.says.words": "„{{words}}“",
   "live.type": "Eingeben",
   "live.unavailable.title": "{{module}} antwortet nicht",
   "module.access": "Zugriff",

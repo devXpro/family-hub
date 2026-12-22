@@ -13,9 +13,10 @@ import frameUrl from './live-frame.jpg?url'
 export const LIVE_SESSION_ID = 'l-0123456789abcdef'
 
 const META = { t: 'meta', w: 1280, h: 800, title: 'Sklep Przykład — logowanie', url: 'https://shop.example.net/login?next=/cart' }
-const REASON: Record<string, string> = {
-  ru: 'Решите капчу на shop.example.net и нажмите „Готово“',
-  en: 'Solve the captcha on shop.example.net and tap Done',
+/** The session's title as the module stored it at live.create, its own attribution first (UI0 §7.7). */
+const TITLE: Record<string, string> = {
+  ru: 'Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»',
+  en: 'Your assistant says: “Solve the captcha on shop.example.net and tap Done”',
 }
 
 declare global {
@@ -58,6 +59,8 @@ export const liveHandlers = [
       setTimeout(() => client.close(...closeWith[mode]), 150)
       return
     }
+    // The hub's own first message: the session's title, also while the module has not answered yet.
+    client.send(JSON.stringify({ t: 'session', title: TITLE[lang()] ?? TITLE.en }))
     if (mode === 'connecting') return
     let timer: ReturnType<typeof setInterval> | undefined
     let closed = false
@@ -67,7 +70,7 @@ export const liveHandlers = [
     }
     setTimeout(() => {
       client.send(JSON.stringify(META))
-      client.send(JSON.stringify({ t: 'state', state: 'live', reason: REASON[lang()] ?? REASON.en }))
+      client.send(JSON.stringify({ t: 'state', state: 'live', reason: '' }))
       void sendFrame()
       timer = setInterval(() => void sendFrame(), 1000)
     }, 120)

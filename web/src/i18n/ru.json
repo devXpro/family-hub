@@ -227,8 +227,6 @@
   "live.replaced.text": "Экран можно открыть только на одном устройстве.",
   "live.replaced.title": "Экран открыт на другом устройстве",
   "live.retry": "Попробовать снова",
-  "live.says": "Ваш ассистент говорит:",
-  "live.says.words": "«{{words}}»",
   "live.type": "Ввести",
   "live.unavailable.title": "{{module}} не отвечает",
   "module.access": "Доступ",

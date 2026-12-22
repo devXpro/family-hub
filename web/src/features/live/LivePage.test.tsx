@@ -132,10 +132,13 @@ function Where() {
   return <output aria-label="path">{l.pathname + l.search}</output>
 }
 
-/** goLive is the module's greeting: meta, the state with the assistant's words. */
-function goLive(s: FakeSocket, reason = 'Solve the captcha and tap Done') {
+const WORDS = 'Your assistant says: “Solve the captcha and tap Done”'
+
+/** goLive is the hub's session message, then the module's greeting: meta and the live state. */
+function goLive(s: FakeSocket) {
+  s.text({ t: 'session', title: WORDS })
   s.text(META)
-  s.text({ t: 'state', state: 'live', reason })
+  s.text({ t: 'state', state: 'live' })
 }
 
 const state = () => document.querySelector('[data-live-state]')?.getAttribute('data-live-state')
@@ -163,19 +166,42 @@ describe('the screen viewer', () => {
     expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeDisabled()
   })
 
-  it('draws the page’s title and address and the assistant’s words strictly as text', async () => {
+  it('draws the session’s words, the page’s title and its address strictly as text, the words without a prefix', async () => {
     const s = await live()
+    s.text({ t: 'session', title: '<script>alert(1)</script> „Done“' })
     s.text({ ...META, title: '<img src=x onerror=alert(1)>', url: 'https://shop.example.net/<b>x</b>' })
-    s.text({ t: 'state', state: 'live', reason: '<script>alert(1)</script> „Done“' })
+    s.text({ t: 'state', state: 'live', reason: 'not drawn' })
     expect(state()).toBe('live')
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
     expect(screen.getByText('shop.example.net')).toBeInTheDocument()
     expect(screen.getByText('/%3Cb%3Ex%3C/b%3E')).toBeInTheDocument()
-    expect(screen.getByText('Your assistant says:')).toBeInTheDocument()
-    expect(screen.getByText('“<script>alert(1)</script> „Done“”')).toBeInTheDocument()
+    expect(screen.getByText('<script>alert(1)</script> „Done“').tagName).toBe('P')
+    expect(screen.queryByText('not drawn')).toBeNull()
     expect(document.querySelector('img[src=x], script, b')).toBeNull()
     expect(screen.getAllByText('Connected').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+  })
+
+  it('takes the words only from the hub’s first message: a later session message changes nothing', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: 'First words' })
+    s.text({ t: 'session', title: 'Second words' })
+    expect(screen.getByText('First words')).toBeInTheDocument()
+    expect(screen.queryByText('Second words')).toBeNull()
+  })
+
+  it('takes no words from a session message that is not the connection’s first', async () => {
+    const s = await live()
+    s.text(META)
+    s.text({ t: 'session', title: 'Late words' })
+    expect(screen.queryByText('Late words')).toBeNull()
+  })
+
+  it('draws the words while the module has not answered yet', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: WORDS })
+    expect(state()).toBe('connecting')
+    expect(screen.getByText(WORDS)).toBeInTheDocument()
   })
 
   it('types the field’s text into the page with «Type», then clears it', async () => {

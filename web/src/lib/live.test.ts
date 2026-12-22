@@ -56,6 +56,8 @@ describe('the address of a session', () => {
 describe('the module’s messages', () => {
   it('reads meta and state, and nothing else', () => {
     expect(parseLiveText(JSON.stringify({ t: 'meta', ...meta }))).toEqual({ t: 'meta', meta })
+    expect(parseLiveText('{"t":"session","title":"Your assistant says: “Solve it”"}')).toEqual({ t: 'session', title: 'Your assistant says: “Solve it”' })
+    expect(parseLiveText('{"t":"session","title":7}')).toEqual({ t: 'session', title: '' })
     expect(parseLiveText('{"t":"state","state":"live","reason":"Solve the captcha"}')).toEqual({ t: 'state', state: 'live', reason: 'Solve the captcha' })
     expect(parseLiveText('{"t":"state","state":"waiting"}')).toEqual({ t: 'state', state: 'waiting', reason: '' })
     for (const junk of ['', 'nope', '[]', 'null', '"meta"', '{"t":"state","state":"paused"}', '{"t":"pointer","x":1}', '{"state":"live"}']) {
@@ -111,7 +113,7 @@ describe('the state machine', () => {
   it('connects, then goes live with the module’s state or its first frame', () => {
     expect(initialLive.phase).toBe('connecting')
     expect(run([{ type: 'connect' }, { type: 'meta', meta }]).phase).toBe('connecting')
-    expect(run([{ type: 'connect' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: 'Solve it' }])).toMatchObject({ phase: 'live', meta, reason: 'Solve it' })
+    expect(run([{ type: 'connect' }, { type: 'session', title: 'Solve it' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: '' }])).toMatchObject({ phase: 'live', meta, words: 'Solve it' })
     expect(run([{ type: 'connect' }, { type: 'frame' }])).toMatchObject({ phase: 'live', framed: true })
   })
 
@@ -120,8 +122,10 @@ describe('the state machine', () => {
     expect(run([{ type: 'connect' }, { type: 'frame' }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('live')
   })
 
-  it('keeps the assistant’s words when a later state has none', () => {
-    expect(run([{ type: 'state', state: 'live', reason: 'Solve it' }, { type: 'state', state: 'live', reason: '' }]).reason).toBe('Solve it')
+  it('keeps the first session words: a later session message or a state’s reason never changes them', () => {
+    expect(run([{ type: 'session', title: 'Solve it' }, { type: 'session', title: 'Other' }, { type: 'state', state: 'live', reason: 'x' }]).words).toBe('Solve it')
+    expect(run([{ type: 'session', title: '' }, { type: 'session', title: 'Later' }]).words).toBe('Later')
+    expect(run([{ type: 'state', state: 'live', reason: 'Solve it' }]).words).toBe('')
   })
 
   it('is done when the person presses «Готово» or the module says so, and ended when the module ends', () => {

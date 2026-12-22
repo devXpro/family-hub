@@ -219,8 +219,6 @@
   "live.replaced.text": "Lo schermo si apre su un solo dispositivo alla volta.",
   "live.replaced.title": "Aperto su un altro dispositivo",
   "live.retry": "Riprova",
-  "live.says": "Il tuo assistente dice:",
-  "live.says.words": "«{{words}}»",
   "live.type": "Inserisci",
   "live.unavailable.title": "{{module}} non risponde",
   "module.access": "Accesso",

@@ -12,8 +12,8 @@ import { useLiveSession } from './useLiveSession'
 
 // The screen viewer of a module's live session, /live/:module/:session (FORKS.md Part L, LA1): outside the tab shell, a
 // focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state), the
-// assistant's words, the frame, and the field with the hint at the bottom. The module's words (`meta`, the reason) are
-// drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
+// session's words (the title the hub sends first, attributed by the module itself), the frame, and the field with the
+// hint at the bottom. The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
 // sits centred on the frame.
 
 export function LivePage() {
@@ -85,7 +85,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4">
-        {model.reason && <Says words={model.reason} className={cn('shrink-0', over && 'invisible')} />}
+        {model.words && <Words text={model.words} className={cn('shrink-0', over && 'invisible')} />}
         <LiveFrame
           canvas={canvas}
           frame={frame}
@@ -179,16 +179,15 @@ function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; nam
   )
 }
 
-/** Says is the assistant's words, marked as theirs: «Ваш ассистент говорит: «…»». */
-function Says({ words, className }: { words: string; className?: string }) {
-  const { t } = useTranslation()
+/**
+ * Words is the card of the session's words: its title, plain text with no prefix of the hub's. The module attributes
+ * them itself («Ваш ассистент говорит: «…»» for a hand-off; UI0 §7.7).
+ */
+function Words({ text, className }: { text: string; className?: string }) {
   return (
     <div className={cn('flex items-start gap-3 rounded-lg bg-surface-1 px-4 py-3', className)}>
       <MessageSquareText aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
-      <p className="min-w-0 type-subheadline break-words">
-        <span className="text-label-2">{t('live.says')} </span>
-        <span className="text-label">{t('live.says.words', { words })}</span>
-      </p>
+      <p className="min-w-0 type-subheadline break-words text-label">{text}</p>
     </div>
   )
 }
