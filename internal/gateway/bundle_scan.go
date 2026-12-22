@@ -15,8 +15,6 @@ type jsonScan struct {
 	num      uint8 // the state of the number being read
 	lit      string
 	rootDone bool // the text's value is complete: only white space may follow
-	// endedBefore is set by feed when the byte ended a number without being part of it.
-	endedBefore bool
 }
 
 // jsonFrame is an open object or array, and what it expects next.
@@ -62,7 +60,6 @@ var errNotJSON = errors.New("not JSON")
 // feed reads the next byte b of the text; an error is a byte that JSON does not allow there (or nesting past
 // maxJSONDepth), after which the scan is over.
 func (s *jsonScan) feed(b byte) error {
-	s.endedBefore = false
 	switch s.scalar {
 	case scString:
 		return s.inString(b)
@@ -84,8 +81,7 @@ func (s *jsonScan) feed(b byte) error {
 			return errNotJSON
 		}
 		s.scalar = scNone
-		s.valueDone()
-		s.endedBefore = true // b follows the number
+		s.valueDone() // b follows the number
 	}
 	return s.structural(b)
 }
@@ -270,6 +266,12 @@ func (s *jsonScan) depth() int { return len(s.stack) }
 // value is an object): inside an object or array in it, or inside a scalar member value.
 func (s *jsonScan) inMemberValue() bool {
 	return len(s.stack) > 1 || (len(s.stack) == 1 && s.scalar != scNone && !s.key)
+}
+
+// inMemberNumber reports whether the scan is inside a number that is the value of a member of the text's own
+// object: the byte that ends it is not part of the value, even when that byte ends the text's object too.
+func (s *jsonScan) inMemberNumber() bool {
+	return len(s.stack) == 1 && s.scalar == scNumber
 }
 
 // inMemberName reports whether the scan is inside the name of a member of the text's own object.

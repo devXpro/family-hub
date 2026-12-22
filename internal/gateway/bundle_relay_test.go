@@ -239,6 +239,11 @@ func TestBundleModuleAnswersCannotBreakTheConnection(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<html>maintenance</html>")
 		}, notProperly},
+		{"a result that ends in a number", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":{"content":[{"type":"text","text":"shown"}],"n":1},"jsonrpc":"2.0",`+
+				`"id":`+string(id)+`}`)
+		}, "shown"},
 		{"a batch", func(w http.ResponseWriter, id json.RawMessage) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `[{"jsonrpc":"2.0","id":`+string(id)+`,"result":{}}]`)
@@ -631,4 +636,35 @@ func TestBundleRefusesInvalidUTF8(t *testing.T) {
 		`"name":"photos_album_list","arguments":{"q":"`+"Z\u00fcrich \u00e9 \U0001F600"+`"}}}`)
 	assert.Equal(t, http.StatusOK, a.status, "valid UTF-8 passes: %s", a.body)
 	assert.Len(t, toolCalls(b.photos), 1)
+}
+
+// TestBundleRelaysAPayloadThatEndsInANumber: a result or an error whose last value is a number keeps its own closing
+// bracket, as the byte that ends the number closes the payload too; a number payload keeps nothing that follows it.
+// Found by FuzzBundleRelay: the relay dropped that bracket, and the MCP Go SDK's client failed the whole connection on
+// the message.
+func TestBundleRelaysAPayloadThatEndsInANumber(t *testing.T) {
+	ours := strconv.Quote(fuzzOurs)
+	for _, tc := range []struct{ kind, payload string }{
+		{"result", `{"content":[],"n":5}`}, {"result", `[1,2]`}, {"result", `{"a":{"b":[-1.5e3]},"c":0}`},
+		{"result", `5`}, {"error", `{"message":"m","code":-32602}`},
+	} {
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":` + ours + `,"` + tc.kind + `":` + tc.payload + `}`,
+			`{"` + tc.kind + `":` + tc.payload + ` ,"jsonrpc":"2.0","id":` + ours + `}`,
+		} {
+			for _, mode := range []byte{0, fuzzSSE} {
+				body := msg
+				if mode == fuzzSSE {
+					body = "data: " + msg + "\n\n"
+				}
+				for _, chunks := range []byte{0, 1} {
+					w, e := relayOnce(t, mode, chunks, []byte(body))
+					msgs, _ := clientMessages(t, w)
+					require.Len(t, msgs, 1, body)
+					assert.Equal(t, `{"jsonrpc":"2.0","id":"c-1","`+tc.kind+`":`+tc.payload+`}`, string(msgs[0]), body)
+					assert.Empty(t, e.answerEnd, body)
+				}
+			}
+		}
+	}
 }

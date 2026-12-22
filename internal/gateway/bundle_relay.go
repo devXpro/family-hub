@@ -450,7 +450,7 @@ func (r *bundleRelay) msgByte(b byte) {
 	}
 	pos := len(m.buf)
 	m.buf = append(m.buf, b)
-	inName, inValue := m.js.inMemberName(), m.js.inMemberValue()
+	inName, inValue, inNumber := m.js.inMemberName(), m.js.inMemberValue(), m.js.inMemberNumber()
 	if m.js.feed(b) != nil {
 		r.dropMessage(&r.e.dropped.invalid)
 		return
@@ -468,7 +468,7 @@ func (r *bundleRelay) msgByte(b byte) {
 		}
 	case inValue && !nowValue:
 		end := pos + 1
-		if m.js.endedBefore {
+		if inNumber { // b ended the number without being part of it
 			end = pos
 		}
 		r.valueEnds(end)
@@ -584,6 +584,7 @@ func (r *bundleRelay) respond(prefix []byte) {
 // streamByte reads the next byte of the response's payload as it streams.
 func (r *bundleRelay) streamByte(b byte) {
 	s := &r.msg.js
+	number := s.inMemberNumber()
 	if s.feed(b) != nil {
 		r.cutShort()
 		return
@@ -592,7 +593,7 @@ func (r *bundleRelay) streamByte(b byte) {
 		r.emit(b)
 		return
 	}
-	if !s.endedBefore {
+	if !number { // the payload's last byte; a byte that ends a number payload is not part of it
 		r.emit(b)
 	}
 	r.closeResponse()
