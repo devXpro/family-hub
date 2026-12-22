@@ -41,31 +41,29 @@ func firstRoute(rec *tunnelRecord, src tunnel.Source) (int, tunnel.Route, bool) 
 	return 0, tunnel.Route{}, false
 }
 
-// report is the daemon's report of route i of rec, as the daemon that runs last applied it: false when it has none,
-// or when its status is of a config before the one in which the route last changed (seqOf).
-func (t *tunnels) report(rec *tunnelRecord, i int) (tunnel.RouteReport, string, bool) {
+// report is the daemon's report of route i of rec, as the daemon that runs last applied it, and its tunnel's state:
+// false when it has none. current says whether that status reflects the config in which the route last changed
+// (seqOf).
+func (t *tunnels) report(rec *tunnelRecord, i int) (_ tunnel.RouteReport, _ string, current, _ bool) {
 	r := rec.State.Routes[i]
 	if rec.State.RouteProblem(i) != "" {
-		return tunnel.RouteReport{}, "", false
+		return tunnel.RouteReport{}, "", false, false
 	}
 	subnets, err := t.h.store.Subnets()
 	if err != nil {
-		return tunnel.RouteReport{}, "", false
+		return tunnel.RouteReport{}, "", false, false
 	}
 	src, ok := t.source(r.Source, subnets)
 	if !ok {
-		return tunnel.RouteReport{}, "", false
+		return tunnel.RouteReport{}, "", false, false
 	}
 	st := t.current()
 	if st == nil {
-		return tunnel.RouteReport{}, "", false
+		return tunnel.RouteReport{}, "", false, false
 	}
 	t.mu.Lock()
-	stale := st.Seq < t.seqOf(src)
+	current = st.Seq >= t.seqOf(src)
 	t.mu.Unlock()
-	if stale {
-		return tunnel.RouteReport{}, "", false
-	}
 	state := ""
 	for _, tr := range st.Tunnels {
 		if tr.ID == r.Tunnel {
@@ -74,18 +72,18 @@ func (t *tunnels) report(rec *tunnelRecord, i int) (tunnel.RouteReport, string, 
 	}
 	for _, rep := range st.Routes {
 		if rep.Source == src && rep.Tunnel == r.Tunnel {
-			return rep, state, true
+			return rep, state, current, true
 		}
 	}
-	return tunnel.RouteReport{}, "", false
+	return tunnel.RouteReport{}, "", false, false
 }
 
 // inPlace tells whether route i is applied as its kill switch needs: pinned with it on, any rule with it off, as the
 // daemon that runs reports it, with no error of its own, for a config in which the route is as it is now. A change of
 // another route, another tunnel or the exclusions does not take it out of place (report).
 func (t *tunnels) inPlace(rec *tunnelRecord, i int) bool {
-	rep, _, ok := t.report(rec, i)
-	if !ok || rep.Error != "" {
+	rep, _, current, ok := t.report(rec, i)
+	if !ok || !current || rep.Error != "" {
 		return false
 	}
 	if rec.State.Routes[i].KillSwitch {
