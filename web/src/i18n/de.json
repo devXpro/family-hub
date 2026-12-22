@@ -77,7 +77,7 @@
   "audit.action.person.erase": "Daten einer Person in den Diensten gelöscht",
   "audit.action.person.erase.fail": "Daten einer Person konnten nicht gelöscht werden; neuer Versuch folgt",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "Dienste, die du in „Alles in einem“ angekreuzt hast",
+  "bundle.consent": "Dienste, die du in „Alles in einem“ angekreuzt hast.",
   "bundle.count": "{{on}} von {{all}}",
   "bundle.dupes": "Bereits einzeln verbunden: {{names}}. Wenn du in einem Chat sie und „Alles in einem“ einschaltest, erscheinen die Werkzeuge doppelt.",
   "bundle.heading": "Wenn dein Assistent nur einen Connector annimmt",

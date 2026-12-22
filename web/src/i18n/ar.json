@@ -92,7 +92,7 @@
   "audit.action.person.erase": "مُسحت بيانات شخص من الخدمات",
   "audit.action.person.erase.fail": "تعذّر مسح بيانات شخص؛ ستُعاد المحاولة",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "الخدمات التي حددتها في «الكل في واحد»",
+  "bundle.consent": "الخدمات التي حددتها في «الكل في واحد».",
   "bundle.count": "{{on}} من {{all}}",
   "bundle.dupes": "متصلة بشكل منفصل أيضًا: {{names}}. إذا فعّلتها مع «الكل في واحد» في المحادثة نفسها، فستظهر الأدوات مرتين.",
   "bundle.heading": "إذا كان مساعدك يقبل موصلًا واحدًا فقط",

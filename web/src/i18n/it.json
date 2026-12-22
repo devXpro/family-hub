@@ -77,7 +77,7 @@
   "audit.action.person.erase": "Dati di una persona cancellati dai servizi",
   "audit.action.person.erase.fail": "Cancellazione dei dati di una persona non riuscita; nuovo tentativo",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "Servizi che hai selezionato in «Tutto in uno»",
+  "bundle.consent": "Servizi che hai selezionato in «Tutto in uno».",
   "bundle.count": "{{on}} su {{all}}",
   "bundle.dupes": "Già collegati separatamente: {{names}}. Se in una chat attivi sia questi sia «Tutto in uno», gli strumenti compariranno due volte.",
   "bundle.heading": "Se il tuo assistente accetta un solo connettore",

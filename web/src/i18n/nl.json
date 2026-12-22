@@ -77,7 +77,7 @@
   "audit.action.person.erase": "Gegevens van een persoon gewist uit de diensten",
   "audit.action.person.erase.fail": "Gegevens van een persoon wissen mislukt; we proberen het opnieuw",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "Diensten die je hebt aangevinkt in ‘Alles in één’",
+  "bundle.consent": "Diensten die je hebt aangevinkt in ‘Alles in één’.",
   "bundle.count": "{{on}} van {{all}}",
   "bundle.dupes": "Al apart verbonden: {{names}}. Als je in één chat zowel die als ‘Alles in één’ aanzet, verschijnen de tools dubbel.",
   "bundle.heading": "Als je assistent maar één connector accepteert",
