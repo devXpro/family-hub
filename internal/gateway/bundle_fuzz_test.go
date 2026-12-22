@@ -496,6 +496,7 @@ func relaySeeds() []struct {
 	tsSDK := `{"result":` + result + `,"jsonrpc":"2.0","id":` + ours + `}`
 	progress := `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"tok","progress":1,"total":2}}`
 	logMsg := `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}`
+	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
 	big := strings.Repeat("a", relayMessageBytes+10)
 	return []struct {
 		mode byte
@@ -523,6 +524,11 @@ func relaySeeds() []struct {
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":-32602,"message":"bad","data":{"k":[1]}}}`},
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"content":[]}}`},
 		{fuzzFailure, "404 page not found"},
+		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"x":` + deep(maxJSONDepth-2) + `}}`},
+		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"x":` + deep(maxJSONDepth) + `}}`},
+		{0, `{"result":{"x":` + deep(maxJSONDepth) + `},"jsonrpc":"2.0","id":` + ours + `}`},
+		{fuzzSSE, "data: " + strings.Replace(progress, `"progress":1`, `"x":`+deep(maxJSONDepth-2), 1) + "\n\ndata: " + goSDK + "\n\n"},
+		{fuzzSSE, "data: " + strings.Replace(progress, `"progress":1`, `"x":`+deep(maxJSONDepth), 1) + "\n\ndata: " + goSDK + "\n\n"},
 		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"n":123456789012345678901234567890e99999,"s":"\ud800"}}`},
 		{0, `{"result":{"t":"` + big + `"},"jsonrpc":"2.0","id":"other"}`},
 		{fuzzSSE, "\xef\xbb\xbfdata: " + goSDK + "\n\n"},

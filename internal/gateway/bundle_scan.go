@@ -23,8 +23,9 @@ type jsonFrame struct {
 	state uint8
 }
 
-// maxJSONDepth caps the nesting of a module's answer the bundle passes on, as Go's encoding/json does.
-const maxJSONDepth = 10000
+// maxJSONDepth caps the nesting of a module's answer the bundle passes on, the whole message counted, as the MCP Go
+// SDK's decoder caps it: its client fails the whole connection on a message nested deeper.
+const maxJSONDepth = 1000
 
 // The states of a jsonFrame.
 const (

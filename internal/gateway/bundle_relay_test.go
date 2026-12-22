@@ -668,3 +668,53 @@ func TestBundleRelaysAPayloadThatEndsInANumber(t *testing.T) {
 		}
 	}
 }
+
+// TestBundleKeepsMessagesWithinTheClientsNesting: the MCP Go SDK's client refuses a message nested deeper than 1000
+// and fails the whole connection on it, so the relay caps a module's message there: a response nested deeper is cut
+// short where it reaches the cap (closed into valid JSON), and a notification nested deeper is dropped.
+func TestBundleKeepsMessagesWithinTheClientsNesting(t *testing.T) {
+	const clientDepth = 1000 // the MCP Go SDK's
+	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	shown := `{"content":[{"type":"text","text":"shown"}],"x":`
+	for _, tc := range []struct {
+		name, body, end string
+	}{
+		{"a result at the cap", "data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + deep(clientDepth-2) +
+			"}}\n\n", ""},
+		{"a result past the cap", "data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + deep(clientDepth-1) +
+			"}}\n\n", answerCutShort},
+		{"a result past the cap before its id", "data: {\"result\":" + shown + deep(3*clientDepth) +
+			"},\"jsonrpc\":\"2.0\",\"id\":ID}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + "1}}\n\n", ""},
+		{"progress past the cap", "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":" +
+			"{\"progressToken\":\"tok\",\"progress\":1,\"x\":" + deep(clientDepth-1) + "}}\n\n" +
+			"data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + "1}}\n\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
+				events(w, strings.ReplaceAll(tc.body, "ID", string(id)))
+			})
+			cs := b.bundleClient(t, "tok-all-alice")
+			p := &mcp.CallToolParams{Name: "photos_album_show"}
+			p.SetProgressToken("tok")
+			res, err := cs.CallTool(t.Context(), p)
+			require.NoError(t, err)
+			assert.Equal(t, "shown", res.Content[0].(*mcp.TextContent).Text)
+			res, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes_list",
+				Arguments: map[string]any{"folder": "x"}})
+			require.NoError(t, err, "the connection stays for every other module")
+			assert.Equal(t, "notes in x", res.Content[0].(*mcp.TextContent).Text)
+			var line map[string]any
+			for _, l := range b.moduleCalls() {
+				if l.ContextMap()["module"] == "photos" {
+					line = l.ContextMap()
+				}
+			}
+			if tc.end == "" {
+				assert.NotContains(t, line, "answer_end")
+			} else {
+				assert.Equal(t, tc.end, line["answer_end"])
+			}
+		})
+	}
+}
