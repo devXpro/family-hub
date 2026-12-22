@@ -396,3 +396,18 @@ func TestRunWarnsOfDocumentActionsWithoutIcons(t *testing.T) {
 	assert.NotContains(t, r.String(), "WARN")
 	assert.NotContains(t, r.String(), "warnings")
 }
+
+// TestRunWarnsOfAnAttentionWithoutSubtitle: an attention card without a subtitle is a warning (whose words?), never a
+// failure; one with a subtitle passes quietly.
+func TestRunWarnsOfAnAttentionWithoutSubtitle(t *testing.T) {
+	doc := `{"version":1,"sections":[],"attention":{"title":"Solve the captcha","action":` +
+		`{"id":"screen","title":"Open","live":"l-0123456789abcdef"}}}`
+	r := runWith(t, notifyTabModule(notifyTabFaults{tabBody: doc}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.Contains(t, r.String(), "WARN tab: attention words: the attention card has no subtitle")
+
+	doc = strings.Replace(doc, `"title":"Solve the captcha"`, `"title":"Solve the captcha","subtitle":"Your assistant's request"`, 1)
+	r = runWith(t, notifyTabModule(notifyTabFaults{tabBody: doc}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	assert.NotContains(t, r.String(), "WARN")
+}

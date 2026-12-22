@@ -16,6 +16,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/tunnels"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -198,6 +199,16 @@ func TestRoute(t *testing.T) {
 	routes, err := e.s.TunnelRoutes(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []deployapi.WorkerRoute{want}, routes)
+	through, err := e.s.TunnelWorkers(t.Context(), "f-0011223344556677")
+	require.NoError(t, err)
+	assert.Equal(t, []tunnels.TunnelWorker{{ID: c.ID, Module: "browser", Person: "per_owner"}}, through,
+		"the family card's session")
+	through, err = e.s.TunnelWorkers(t.Context(), "hub")
+	require.NoError(t, err)
+	assert.Empty(t, through)
+	through, err = e.s.TunnelWorkers(t.Context(), "")
+	require.NoError(t, err)
+	assert.Empty(t, through, "direct is no tunnel")
 
 	assert.Equal(t, http.StatusNoContent, e.s.Delete(t.Context(), "browser", contract.WorkerDelete{ID: c.ID}).Status)
 	require.Eventually(t, func() bool { return len(sync.all()) == 2 }, 5*time.Second, 5*time.Millisecond)
@@ -419,7 +430,7 @@ func TestOps(t *testing.T) {
 	e := newTenv(t)
 	ctx := t.Context()
 	ops := e.s.Ops()
-	require.Len(t, ops, 3)
+	require.Len(t, ops, 4)
 	r := ops[contract.OpWorkersCreate](ctx, "browser", "r-00000000000000a1", json.RawMessage(`{"worker":"browser","account":"acc_a","person":"per_owner"}`))
 	require.Equal(t, http.StatusCreated, r.Status, "%+v", r)
 	created := r.Result.(contract.WorkerCreated)

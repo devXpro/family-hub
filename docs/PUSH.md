@@ -44,7 +44,9 @@ hub takes an `alert_token` from a `watchos` device and sends alerts to it too. A
 (read it as false) and answers 400 to a watch's `alert_token`, so the app sends the watch's alert token only to a hub
 that says so. It says `"confirm": true` when the hub takes [device keys](#device-keys) and delivers
 [confirmations](#confirmations) (whenever `push` is true); a hub without the key (read it as false) ignores a device's
-`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so.
+`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so. It says
+`"live": true` (since v1.18.0, with or without pushes) when it serves modules' [live sessions](CONTRACT.md#live-sessions):
+the app opens an alert's `live` in its viewer only then, and the module's tab otherwise.
 
 ## Devices
 
@@ -67,7 +69,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   "name": "iPhone",
   "ring": true,
   "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"},
-  "confirm_features": ["trust"]
+  "confirm_features": ["trust"],
+  "lang": "ru"
 }
 ```
 
@@ -83,6 +86,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `ring` | optional, default `true` on creation: "Ring this device" |
 | `keys` | optional, `ios` only and only on a hub whose discovery says `confirm`: the public parts of the phone's two Secure Enclave keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
 | `confirm_features` | optional, a list of strings: the kinds of [confirmation](#confirmations) beyond the basic ones that this app can approve. The hub keeps those it knows, today only `trust` (`contract.ConfirmFeatureTrust`: a confirmation that pairs a receiver, CONTRACT.md "Pairing a receiver"), and ignores the rest, so an app may list features of a newer hub. Given, it replaces the stored list (`[]` clears it); left out, the stored list stays. The app sends it with every registration that sends `keys`, listing what its version can do. Only a session sets it, never the device's own updates. A hub that predates the field ignores it, as any unknown field |
+| `lang` | optional (since v1.18.0): the BCP 47 tag of the language the app shows the hub in, the one it passes as `?lang=` (`ru`, `pt-BR`; `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`, at most 35 characters, else 400 `invalid`). Given, it replaces the stored one (`""` clears it); left out, it stays. The app sends it with every registration and whenever its language changes. The hub's own alerts ([hub alerts](#hub-alerts)) are written in the language of the person's device that takes alerts and was used last. Only a session sets it. A hub that predates the field ignores it |
 
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
@@ -115,7 +119,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 ```
 
 `alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it; a device
-that registered `confirm_features` the hub knows has `"confirm_features": ["trust"]`. A device
+that registered `confirm_features` the hub knows has `"confirm_features": ["trust"]`, and one that sent a `lang` has it. A device
 with [device keys](#device-keys) also has `"keys": {"sign": "B3DF 6SAX B3X2 OPHT", "agree": "H3CZ ZIXI XBQF BK27",
 "set_at": "2026-12-10T09:00:00.000Z"}`: the keys' fingerprints and when they were set; a device without them has no
 `keys` and cannot confirm.
@@ -351,8 +355,18 @@ family's tunnel is down while traffic should go through it (and, quietly, when i
 - Each source names its alert with a key; a key is queued once per person (the item, its id `hub|<key>|<person>`, stays
   for a week), so a source that sends it again after a restart sends nothing twice. With pushes off
   (`FH_PUSH_RELAY=off`) nothing is queued.
-- The texts are the hub's, in English, with times and no names, ids or addresses: "Home tunnel is down" / "No handshake
-  with your home router since 20:15 UTC. …", "Home tunnel is back". Like every item's they are forgotten when it ends.
+- The texts are the hub's, with times and no names, ids or addresses, in the person's language: the `lang` of their
+  device that takes alerts and was used last, matched to the hub's languages (the same tag, a shorter one, then the same
+  language: `pt` reads `pt-BR`), else English. They are chosen when the alert is queued. The tunnels' are in the web
+  app's 14 languages, their times on the Europe/Warsaw clock joined to their word by a no-break space: "The tunnel is
+  down" / "Your router hasn't answered since 12:12. Services wait for the tunnel to come back.", "The tunnel works
+  again" / "Traffic goes through your router again since 12:31."; «Туннель не работает» / «Роутер не отвечает
+  с 12:12. Сервисы ждут, пока туннель вернётся.». Like every item's they are forgotten when it ends.
+- **Replaced in place.** The alerts of one group share their pushes' `apns-collapse-id` (32 hex digits of a hash of the
+  group and the person: Apple reads nothing of the group and cannot link two people), so a later one takes the place
+  of the earlier on the device. A tunnel's incident is a group: its quiet "restored" replaces its "down" on the lock
+  screen and in Notification Center, so no stale "down" stays there. An alert without a group keeps the collapse id of
+  its own (its id).
 - How often is the source's business. The tunnels send one alert per incident, a "restored" only once the tunnel has
   been back for 10 minutes, and at most 6 a day (Europe/Warsaw) per tunnel, the 6th saying that the rest of the day is
   muted ([SECURITY.md](SECURITY.md#tunnels)).

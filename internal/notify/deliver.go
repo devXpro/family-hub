@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -405,7 +406,8 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	req := pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic, Priority: priorityNow,
 		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
 	if it.Call == nil {
-		req.CollapseID = it.ID // a second push of the same alert replaces the first on the device
+		// A second push of the same alert replaces the first on the device, and so does a later alert of its group.
+		req.CollapseID = cmp.Or(it.Collapse, it.ID)
 	}
 	ans, err := s.Relay.Send(sctx, req)
 	if err != nil {

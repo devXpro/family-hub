@@ -239,12 +239,40 @@ type state struct {
 				Source string `json:"source"`
 			} `json:"lan"`
 		} `json:"effective"`
+		Defaults struct {
+			KillSwitch struct {
+				Value  bool   `json:"value"`
+				Source string `json:"source"`
+			} `json:"kill_switch"`
+			LAN struct {
+				Value  bool   `json:"value"`
+				Source string `json:"source"`
+			} `json:"lan"`
+		} `json:"defaults"`
 		Route *struct {
 			State string `json:"state"`
 			Error string `json:"error"`
 		} `json:"route"`
+		Sessions *[]struct {
+			Person string `json:"person"`
+			Name   string `json:"name"`
+			Color  *int   `json:"color"`
+			Route  *struct {
+				State     string `json:"state"`
+				Error     string `json:"error"`
+				ErrorCode string `json:"error_code"`
+			} `json:"route"`
+		} `json:"sessions"`
 	} `json:"modules"`
-	Status *struct {
+	Check *struct {
+		OK      bool   `json:"ok"`
+		ExitIP  string `json:"exit_ip"`
+		Country string `json:"country"`
+		Error   string `json:"error"`
+		At      string `json:"at"`
+	} `json:"check"`
+	RouteCounts map[string]int `json:"route_counts"`
+	Status      *struct {
 		State     string `json:"state"`
 		Error     string `json:"error"`
 		ErrorCode string `json:"error_code"`
@@ -472,13 +500,33 @@ func TestHubTunnelFlow(t *testing.T) {
 	require.NotNil(t, s.Modules[0].Route)
 	assert.Equal(t, "tunnel", s.Modules[0].Route.State)
 	assert.NotNil(t, s.StatusAt)
+	assert.Equal(t, map[string]int{"tunnel": 2, "pending": 0, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts,
+		"the hub's tunnel counts its module rows that are on")
+	assert.Nil(t, s.Modules[0].Sessions, "the hub's tunnel lists no sessions")
+	assert.Nil(t, s.Check, "no check yet")
+	// What "by default" stands for: the module's own kill switch, the tunnel's LAN under school's override.
+	assert.Equal(t, "module", s.Modules[0].Defaults.KillSwitch.Source)
+	assert.True(t, s.Modules[0].Defaults.KillSwitch.Value)
+	assert.Equal(t, "override", s.Modules[1].Effective.LAN.Source)
+	assert.Equal(t, "tunnel", s.Modules[1].Defaults.LAN.Source)
+	assert.False(t, s.Modules[1].Defaults.LAN.Value)
 
-	// The exit check, at most six a minute.
+	// The exit check, at most six a minute; the last one is kept with the state.
 	e.dep.SetCheck(deployclient.TunnelCheck{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"}, nil)
 	w = e.do(http.MethodPost, "/api/admin/tunnel/check", nil, tok)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.JSONEq(t, `{"ok":true,"exit_ip":"203.0.113.7","country":"PL","colo":"WAW","error":""}`, w.Body.String())
+	answer := decode[map[string]any](t, w)
+	at, _ := answer["at"].(string)
+	_, err := time.Parse(time.RFC3339, at)
+	require.NoError(t, err, "the check says when it ran")
+	delete(answer, "at")
+	assert.Equal(t, map[string]any{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}, answer)
 	assert.Equal(t, []string{"hub"}, e.dep.Checks())
+	s = decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, tok))
+	require.NotNil(t, s.Check)
+	assert.Equal(t, at, s.Check.At)
+	assert.Equal(t, "203.0.113.7", s.Check.ExitIP)
+	assert.True(t, s.Check.OK)
 	for range 5 {
 		require.Equal(t, http.StatusOK, e.do(http.MethodPost, "/api/admin/tunnel/check", nil, tok).Code)
 	}

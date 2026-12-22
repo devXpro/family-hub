@@ -76,6 +76,28 @@ func TestWorkers(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "a released worker never runs again")
 
+	// The module's hold: set, read back, cleared; only the worker of that module.
+	until := now.Add(40 * time.Minute)
+	ok, err = w.SetWorkerHold(ctx, "w-0000000000000002", "browser", &until)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	got, _ = w.GetWorker(ctx, "w-0000000000000002")
+	require.NotNil(t, got.HoldUntil)
+	assert.Equal(t, until, *got.HoldUntil)
+	ok, err = w.SetWorkerHold(ctx, "w-0000000000000002", "notes", nil)
+	require.NoError(t, err)
+	assert.False(t, ok, "another module's worker")
+	got, _ = w.GetWorker(ctx, "w-0000000000000002")
+	assert.NotNil(t, got.HoldUntil, "is left alone")
+	ok, err = w.SetWorkerHold(ctx, "w-0000000000000002", "browser", nil)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	got, _ = w.GetWorker(ctx, "w-0000000000000002")
+	assert.Nil(t, got.HoldUntil)
+	ok, err = w.SetWorkerHold(ctx, "w-ffffffffffffffff", "browser", &until)
+	require.NoError(t, err)
+	assert.False(t, ok, "a worker that is gone")
+
 	require.NoError(t, w.DeleteWorker(ctx, "w-0000000000000002"))
 	require.NoError(t, w.DeleteWorker(ctx, "w-0000000000000002"), "deleting twice is fine")
 

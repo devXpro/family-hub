@@ -421,6 +421,13 @@ GitHub; the latest version is "The latest version, v1.1.0, is installed" (green 
 plain "Check again" that reads the repo again; a repo without release tags names commits ("Update: 0655544 → 5a664dc", "The latest version is installed (commit abcdef0)"). While the deployer is asked the row is the plain "Update"
 with a small spinner, and when it cannot tell, the plain "Update" of before.
 
+**A module's sessions** (a module that declares workers): `GET /api/admin/modules/{id}/workers` answers
+`{"limit": 3, "max": 4, "workers": [{"id": "w-…", "worker": "browser", "family": "Our family", "person": "Alice",
+"color": 1, "since": "…", "state": "running", "hold_until": "2026-12-22T12:00:00Z"}], "kinds": […]}`: names, never
+ids; `color` is the person's `contract.PeoplePalette` index in their own family's order (`null` for a person who is
+gone); `hold_until` is the module's hold (`workers.hold`) while it is ahead, else `null` ("stays open until 13:00"). `PUT`
+`{"limit": N}` and `POST …/{wid}/stop` take step-up; a stop answers 202 and the worker goes within 30 s.
+
 
 
 ### 8.8 Global states
@@ -778,7 +785,7 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | `DELETE …` (step-up) | | 204: the profile, switches, rows and events go, once the workers through the tunnel are gone (at most 45 s) |
 | `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
 | `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before; 409 `too_many_routes` for a new row of the hub's tunnel when the server routes as much as the deployer takes |
-| `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
+| `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"}`, kept as the state's `check`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
 | `DELETE /api/admin/tunnel/families/{account}` (superadmin only, step-up) | | 204: a family's tunnel listed in `broken` goes, unread; 404 `not_found` for one that works, none, or an id that is no account's |
 
 The state (a family's has `"scope": "family"` and no `broken`; times are RFC 3339 UTC with milliseconds; `null` where
@@ -810,14 +817,18 @@ there is none):
     {
       "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": null,
       "effective": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
+      "defaults": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
       "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""}
     },
     {
       "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
       "effective": {"kill_switch": {"value": false, "source": "tunnel"}, "lan": {"value": true, "source": "override"}},
+      "defaults": {"kill_switch": {"value": false, "source": "tunnel"}, "lan": {"value": false, "source": "tunnel"}},
       "route": null
     }
   ],
+  "check": {"ok": true, "exit_ip": "198.51.100.24", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"},
+  "route_counts": {"tunnel": 1, "pending": 0, "blocked": 0, "direct": 0, "error": 0},
   "status": {"state": "up", "latest_handshake": "2026-12-21T20:15:02.000Z", "down_since": null, "rx_bytes": 123456,
     "tx_bytes": 65432, "error": "", "error_code": ""},
   "status_at": "2026-12-21T20:15:20.000Z",
@@ -854,7 +865,18 @@ there is none):
   server cannot use the route) or `route_error`, the deployer's own codes; a family would get a fixed `error`. A
   family's rows have `route: null`: its tunnel routes the module's workers, each by a route of its own, never the
   module. A change that would move a running worker's traffic (a new or removed profile, a tick, a switch) ends that
-  worker's session (the module is told `route`).
+  worker's session (the module is told `route`). `defaults` are the switches as they would be without the row's
+  overrides, what "by default" stands for: the value and `module` or `tunnel`, never `override`.
+- **`sessions`** (a family's rows only; `[]` when none, absent for the hub tunnel): the family's workers of that module
+  whose route goes through the family's tunnel, the oldest first, as
+  `{"person": "per_…", "name": "Alice", "color": 1, "route": {…}}`. `color` is the person's
+  `contract.PeoplePalette` index in the family order (as `people_colors`), `null` with `name` `""` for a person who
+  is gone; `route` is that worker's route in the family's words, `null` before the deployer reported it.
+- **`route_counts`**: the routes the answer shows, by state, all five keys always: the `on` rows' routes of the hub
+  tunnel, the sessions' of a family's; a shown route that is `null` counts as `pending`. The hub card's down line
+  ("2 modules wait, 1 goes direct") and its warning line ("1 module not connected", with `broken`'s length) read them.
+- **`check`**: the last exit check, as `POST …/check` answered it, with `at`; `null` before any, and after a new
+  profile or a removal. One that ran across an upload is not kept.
 - **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
   `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
   The server puts one tunnel in `error` alone, the others going on, for what only it can check; `error_code` says

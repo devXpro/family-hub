@@ -42,7 +42,7 @@ func readVectors(t *testing.T) vectors {
 	require.NoError(t, err)
 	var v vectors
 	require.NoError(t, json.Unmarshal(b, &v))
-	require.Len(t, v.Cases, 3)
+	require.Len(t, v.Cases, 4)
 	require.Len(t, v.Refuse, 4)
 	return v
 }

@@ -227,8 +227,13 @@ type stateJSON struct {
 	Applied      bool              `json:"applied"`   // the deployer runs the hub's latest state
 	Incident     *incidentJSON     `json:"incident"`
 	Events       []eventJSON       `json:"events"` // the newest first
-	UpdatedAt    *string           `json:"updated_at"`
-	UpdatedBy    core.PersonID     `json:"updated_by,omitempty"`
+	// Check is the last exit check (POST …/check), null before any and after a new profile.
+	Check *checkJSON `json:"check"`
+	// RouteCounts are the routes this answer shows by their state: the module rows' that are on (the hub's tunnel),
+	// the sessions' (a family's); one without a status counts as pending.
+	RouteCounts routeCountsJSON `json:"route_counts"`
+	UpdatedAt   *string         `json:"updated_at"`
+	UpdatedBy   core.PersonID   `json:"updated_by,omitempty"`
 	// Broken lists, for the superadmin only, the families' tunnels that cannot go to the deployer.
 	Broken []brokenJSON `json:"broken,omitzero"` // [] for the superadmin, left out for a family
 }
@@ -254,7 +259,50 @@ type moduleJSON struct {
 	KillSwitch *bool         `json:"kill_switch"` // the overrides; null is the default
 	LAN        *bool         `json:"lan"`
 	Effective  effectiveJSON `json:"effective"`
-	Route      *routeJSON    `json:"route"` // the deployer's view of the module's route; null without one
+	// Defaults are the switches as they would be without the row's overrides: what "by default" stands for, and where
+	// it comes from (SourceModule or SourceTunnel, never SourceOverride).
+	Defaults effectiveJSON `json:"defaults"`
+	Route    *routeJSON    `json:"route"` // the deployer's view of the module's route; null without one
+	// Sessions are a family's workers of the module whose route goes through the family's tunnel, the oldest first:
+	// [] for a family, left out for the hub's tunnel.
+	Sessions []sessionJSON `json:"sessions,omitzero"`
+}
+
+// sessionJSON is one worker through a family's tunnel: its person, with the family's colour, and its route.
+type sessionJSON struct {
+	Person core.PersonID `json:"person"`
+	Name   string        `json:"name"`  // "" for a person who is gone
+	Color  *int          `json:"color"` // the person's contract.PeoplePalette index in the family order; null when gone
+	Route  *routeJSON    `json:"route"` // null before the deployer reported it
+}
+
+// routeCountsJSON counts routes by the deployer's state.
+type routeCountsJSON struct {
+	Tunnel  int `json:"tunnel"`
+	Pending int `json:"pending"`
+	Blocked int `json:"blocked"`
+	Direct  int `json:"direct"`
+	Error   int `json:"error"`
+}
+
+// add counts r: one without a status, or of a state this hub does not know, is pending.
+func (c *routeCountsJSON) add(r *routeJSON) {
+	state := deployclient.RoutePending
+	if r != nil {
+		state = r.State
+	}
+	switch state {
+	case deployclient.RouteTunnel:
+		c.Tunnel++
+	case deployclient.RouteBlocked:
+		c.Blocked++
+	case deployclient.RouteDirect:
+		c.Direct++
+	case deployclient.RouteError:
+		c.Error++
+	default:
+		c.Pending++
+	}
 }
 
 type effectiveJSON struct {
@@ -451,11 +499,25 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 	for i := len(rec.Events) - 1; i >= 0; i-- {
 		out.Events = append(out.Events, eventJSON{Kind: rec.Events[i].Kind, At: rfc3339(rec.Events[i].At)})
 	}
+	if c := rec.Check; c != nil {
+		out.Check = &checkJSON{OK: c.OK, ExitIP: c.ExitIP, Country: c.Country, Colo: c.Colo, Error: c.Error,
+			At: rfc3339(c.At)}
+	}
 	mods, err := s.moduleList(ctx, sc, rec, st)
 	if err != nil {
 		return stateJSON{}, err
 	}
 	out.Modules = mods
+	for _, m := range mods {
+		switch {
+		case sc.hub() && m.On:
+			out.RouteCounts.add(m.Route)
+		case !sc.hub():
+			for _, ses := range m.Sessions {
+				out.RouteCounts.add(ses.Route)
+			}
+		}
+	}
 	if sc.hub() {
 		if out.Broken, err = s.brokenFamilies(ctx); err != nil {
 			return stateJSON{}, err
@@ -538,6 +600,10 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 		return nil, err
 	}
 	id := WireID(rec.Key)
+	sessions, err := s.sessions(ctx, sc, id, st)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]moduleJSON, 0, len(cands))
 	for _, m := range slices.Sorted(maps.Keys(cands)) {
 		cand, row := cands[m], rec.Modules[m]
@@ -546,15 +612,64 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 		ks, lan := KillSwitch(row, cand.man, rec.KillSwitch), LAN(row, rec.LAN)
 		mj.Effective = effectiveJSON{KillSwitch: valueJSON{Value: ks.On, Source: ks.Source},
 			LAN: valueJSON{Value: lan.On, Source: lan.Source}}
-		if row.On && !st.at.IsZero() {
-			for _, r := range st.status.Routes {
-				if r.Tunnel == id && r.Source.Module == string(m) {
-					mj.Route = &routeJSON{State: r.State, Since: optTime(r.Since.Time),
-						Error: said(sc, r.Error, familyRouteError), ErrorCode: routeErrorCode(r)}
-				}
-			}
+		bare := ModuleRow{ID: m, On: row.On}
+		dks, dlan := KillSwitch(bare, cand.man, rec.KillSwitch), LAN(bare, rec.LAN)
+		mj.Defaults = effectiveJSON{KillSwitch: valueJSON{Value: dks.On, Source: dks.Source},
+			LAN: valueJSON{Value: dlan.On, Source: dlan.Source}}
+		if row.On {
+			mj.Route = routeOf(sc, st, id, deployclient.RouteSource{Module: string(m)})
+		}
+		if !sc.hub() {
+			mj.Sessions = append([]sessionJSON{}, sessions[m]...)
 		}
 		out = append(out, mj)
+	}
+	return out, nil
+}
+
+// routeOf is the deployer's view of the route of src through the tunnel id, in the words of sc; nil without one.
+func routeOf(sc scope, st statusView, id string, src deployclient.RouteSource) *routeJSON {
+	if st.at.IsZero() {
+		return nil
+	}
+	var out *routeJSON
+	for _, r := range st.status.Routes {
+		if r.Tunnel == id && r.Source.Key() == src.Key() {
+			out = &routeJSON{State: r.State, Since: optTime(r.Since.Time), Error: said(sc, r.Error, familyRouteError),
+				ErrorCode: routeErrorCode(r)}
+		}
+	}
+	return out
+}
+
+// sessions are the workers through a family's tunnel id by module, each with its person's name and colour and its
+// route; none for the hub's tunnel, or without the workers.
+func (s *Service) sessions(ctx context.Context, sc scope, id string, st statusView) (map[core.ModuleID][]sessionJSON,
+	error) {
+	if sc.hub() || s.Workers == nil {
+		return nil, nil
+	}
+	list, err := s.Workers.TunnelWorkers(ctx, id)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	people, err := s.Hub.People().ListByAccount(ctx, sc.account)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[core.PersonID]string, len(people))
+	for _, p := range people {
+		names[p.ID] = p.Name
+	}
+	colors := core.FamilyColors(people)
+	out := map[core.ModuleID][]sessionJSON{}
+	for _, w := range list {
+		ses := sessionJSON{Person: w.Person, Name: names[w.Person],
+			Route: routeOf(sc, st, id, deployclient.RouteSource{Worker: w.ID})}
+		if c, ok := colors[w.Person]; ok {
+			ses.Color = &c
+		}
+		out[w.Module] = append(out[w.Module], ses)
 	}
 	return out, nil
 }
@@ -994,13 +1109,14 @@ func choice(v *bool) string {
 	return onOff(*v)
 }
 
-// checkJSON is the answer of an exit check.
+// checkJSON is the answer of an exit check, and the state's last one.
 type checkJSON struct {
 	OK      bool   `json:"ok"`
 	ExitIP  string `json:"exit_ip"`
 	Country string `json:"country"`
 	Colo    string `json:"colo"`
 	Error   string `json:"error"`
+	At      string `json:"at"` // when it ran
 }
 
 var (
@@ -1036,7 +1152,8 @@ func (s *Service) check(c *gin.Context, sc scope) error {
 		s.log.Warn("tunnels: an exit check failed", zap.String("tunnel", sc.key), zap.Error(err))
 		return &apiError{status: http.StatusBadGateway, code: codeUpstream, message: "the deployer did not answer"}
 	}
-	out := checkJSON{OK: res.OK, Error: said(sc, res.Error, familyCheckError)}
+	at := s.now().Truncate(time.Millisecond)
+	out := checkJSON{OK: res.OK, Error: said(sc, res.Error, familyCheckError), At: rfc3339(at)}
 	if a, err := netip.ParseAddr(res.ExitIP); err == nil {
 		out.ExitIP = a.String()
 	}
@@ -1046,8 +1163,24 @@ func (s *Service) check(c *gin.Context, sc scope) error {
 	if coloPattern.MatchString(res.Colo) {
 		out.Colo = res.Colo
 	}
+	s.keepCheck(ctx, sc.key, rec.ProfileAt, Check{OK: out.OK, ExitIP: out.ExitIP, Country: out.Country,
+		Colo: out.Colo, Error: out.Error, At: at})
 	c.JSON(http.StatusOK, out)
 	return nil
+}
+
+// keepCheck stores c as the last check of the tunnel of key, under writeMu, if its profile is still the one of
+// profileAt: a check that ran across an upload or a removal is not kept for the new profile. A failure is logged.
+func (s *Service) keepCheck(ctx context.Context, key string, profileAt time.Time, c Check) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rec, err := s.Store.Tunnel(ctx, key)
+	if err != nil || !rec.ProfileAt.Equal(profileAt) || !rec.hasProfile() {
+		return
+	}
+	if err := s.Store.SetCheck(ctx, key, c); err != nil && !errors.Is(err, core.ErrNotFound) {
+		s.log.Warn("tunnels: cannot keep an exit check", zap.String("tunnel", key), zap.Error(err))
+	}
 }
 
 // syncAfterChange sends the new state at once, also when the client goes away meanwhile; a failure is the loop's to
