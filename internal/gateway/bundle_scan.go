@@ -97,8 +97,6 @@ func (s *jsonScan) inString(b byte) error {
 			return errNotJSON
 		}
 		s.cont, s.contLo, s.contHi = s.cont-1, 0x80, 0xBF
-	case b >= 0x80:
-		return s.utf8Start(b)
 	case s.hex > 0:
 		if !isHexDigit(b) {
 			return errNotJSON
@@ -125,6 +123,8 @@ func (s *jsonScan) inString(b byte) error {
 		s.esc = true
 	case b < 0x20:
 		return errNotJSON
+	case b >= 0x80:
+		return s.utf8Start(b)
 	}
 	return nil
 }
