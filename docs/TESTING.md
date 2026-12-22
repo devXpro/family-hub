@@ -186,9 +186,15 @@ Packages worth knowing:
   dropped, and the next call of another module works, with no GET), `TestBundlePassesOnlyTheCallsOwnProgress`,
   `TestBundleTakesAResponseByItsID` (the id after the result), `TestBundleClosesAResponseBrokenOff`,
   `TestBundleCallCaps` (the idle and total caps, the places free again), `TestBundleFramesItsOwnEventStream`,
-  `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`;
+  `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`,
+  `TestBundleRelaysAPayloadThatEndsInANumber`, `TestBundleKeepsMessagesWithinTheClientsNesting`,
+  `TestBundleRelaysOnlyUTF8`, and in the connection table the JSON-RPC errors the go-sdk client cannot decode;
   `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
-  JSON. `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
+  JSON. Two fuzz targets (`bundle_fuzz_test.go`; their seeds run with every `go test`) check the relay and the scanner
+  against encoding/json and the go-sdk's own message decoder. Fuzz one at a time, bounded, on a quiet machine:
+  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and `^FuzzJSONScan$`).
+  A failing input lands in `internal/gateway/testdata/fuzz/`: keep it there as a seed with the fix.
+  `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
   inside another `Update`'s transaction makes it decide again on what it replaces.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
