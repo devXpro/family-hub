@@ -39,6 +39,8 @@ type Kernel interface {
 	// /32, and in every table but the tunnels' own the destination of each route that reaches something (default
 	// routes aside) and each gateway, as a /32. Routes out of a tunnel's link are left out.
 	HostNets() ([]netip.Prefix, error)
+	// HostAddrs are the host's own addresses: every IPv4 address of a link that is no tunnel's.
+	HostAddrs() ([]netip.Addr, error)
 	AddRoute(r tunnel.RouteSpec) error
 	DeleteRoute(r Route) error
 

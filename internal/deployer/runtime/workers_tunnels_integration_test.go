@@ -124,7 +124,8 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	psk, err := wgtypes.GenerateKey()
 	require.NoError(t, err)
 	f.psk = psk
-	f.dns.hosts["home2.t42.invalid"] = []netip.Addr{netip.MustParseAddr(home2IP)}
+	// The family's home answers at its public address (home2Pub): the drop of a route without LAN is aimed at it.
+	f.dns.hosts["home2.t42.invalid"] = []netip.Addr{netip.MustParseAddr(home2Pub)}
 	wg := filepath.Join(t.TempDir(), "wireguard") // the Mac has no /sys: the VM's kernel has WireGuard built in
 	require.NoError(t, os.Mkdir(wg, 0o700))
 	f.opts = TunnelOptions{Image: tunImg, Every: 2 * time.Second, Grace: 10 * time.Second, GateTimeout: 20 * time.Second,
@@ -143,7 +144,12 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 		"--privileged", "-v", probeBin+":/probe:ro", "--entrypoint", "bash", toolImage, "-c", directScript)
 	t.Cleanup(func() { _, _ = hostTool(context.Background(), "ip link del fht42d0 2>/dev/null || true") })
 	f.home("home1", home1IP, f.home1Key, f.hubKey, "10.5.5.2", far1GW, &psk)
-	f.home("home2", home2IP, f.home2Key, f.famKey, "10.5.5.3", far2GW, nil)
+	home2 := f.home("home2", home2IP, f.home2Key, f.famKey, "10.5.5.3", far2GW, nil)
+	pub, ok := e.exec(home2, "ip", "addr", "add", home2Pub+"/32", "dev", "lo")
+	require.True(t, ok, pub)
+	t.Cleanup(func() { _, _ = hostTool(context.Background(), "ip route del "+home2Pub+"/32 2>/dev/null || true") })
+	pub, err = hostTool(ctx, "ip route replace "+home2Pub+"/32 via "+home2IP)
+	require.NoError(t, err, pub)
 
 	// The module with workers is behind the hub's tunnel as a whole; the other module is behind none.
 	m := f.tunnelWorkerModule(moduleID("t42wm"))
@@ -176,7 +182,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	require.Eventually(t, func() bool { return f.sees(name1, farIP) == far2GW }, 30*time.Second, time.Second,
 		"the worker exits through the family's home")
 	assert.False(t, e.reach(name1, directIP+":8080"), "never the direct line")
-	assert.False(t, e.reach(name1, home2IP+":"+homePort), "LAN off: nor its home's router itself")
+	assert.False(t, e.reach(name1, home2Pub+":"+homePort), "LAN off: nor its home's router itself")
 	assert.Equal(t, far1GW, f.sees(main, farIP), "the family's tunnel beats the hub's for the worker alone")
 
 	// Its own module's main process stays reachable on the bridge, and nothing else of the /24 is.
@@ -260,7 +266,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	name5 := WorkerName(m.ID, w5)
 	require.Eventually(t, func() bool { return f.sees(name5, farIP) == far2GW }, 30*time.Second, time.Second)
 	assert.True(t, e.reach(name5, lanIP+":8080"), "LAN on: its home's LAN")
-	assert.True(t, e.reach(name5, home2IP+":"+homePort), "LAN on: its home's router itself")
+	assert.True(t, e.reach(name5, home2Pub+":"+homePort), "LAN on: its home's router itself, through the tunnel")
 	// The family's tunnel left out at the hub (its profile does not open, say): its routes come, to a tunnel the
 	// state does not hold.
 	f.put(f.state(5, home1IP+":51820", st.Routes...))

@@ -295,8 +295,7 @@ target (whose link drops ICMP "fragmentation needed": a path MTU black hole) and
 only the direct way reaches, behind a veth of the VM. It needs WireGuard in the daemon's kernel (Docker Desktop's
 has it built in) and `apk` to reach Alpine's mirrors once (`wireguard-tools-wg`). It proves the target sees the home's
 address, the hub's and the deployer's traffic going direct, LAN denied and allowed per route (only through the
-tunnel, never to the VM's own networks, with positive controls; the home router's own address too, also at its new
-address after it moved), the MSS clamp (a 4 MB download over the black hole
+tunnel, never to the VM's own networks, with positive controls), the MSS clamp (a 4 MB download over the black hole
 works, and stalls with the clamp removed while the daemon is paused), the exit check, the kill switch on a tunnel
 whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), tunnels the host
 may not take each in error while the others work (an address in a network of the VM's, another tunnel's address, a
@@ -317,8 +316,9 @@ It skips itself, saying so, when the daemon's kernel has no WireGuard.
 `TestIntegrationWorkerTunnels` (`workers_tunnels_integration_test.go`, under a minute, on the same fake homes and the
 workers' probe image, skipped on CI as well) puts workers of one module through a family's tunnel and its module
 through the hub's: the worker exits through the family's home (the family's tunnel beats the hub's), never the
-direct line nor, with LAN off, the home router's own address (with LAN on another worker reaches it and the home's
-LAN), and still reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
+direct line nor, with LAN off, the home router's own public address (on its loopback, routed by the VM: the wan is a
+network of Docker's, which the tunnels exclude; with LAN on another worker reaches it and the home's LAN), and still
+reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
 and pinned before its container exists, and a worker whose very first request tries the direct line never gets
 through (the same command direct does: the positive control); a worker without a route of its own goes as its module
 does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that

@@ -54,10 +54,11 @@ type Daemon struct {
 
 	tuns   map[string]*tunState
 	routes map[netip.Prefix]*routeState
-	// hostNets is the last list of the host's own networks HostNets gave: a round that cannot read them goes on with
-	// it. Nil before the first.
-	hostNets []netip.Prefix
-	last     time.Time // the last round
+	// hostNets is the last list of the host's own networks HostNets gave, hostAddrs of its own addresses (HostAddrs):
+	// a round that cannot read them goes on with them. Nil before the first.
+	hostNets  []netip.Prefix
+	hostAddrs []netip.Addr
+	last      time.Time // the last round
 	// applied is the seq of the config the last round applied: a change found while it stays is a repair.
 	applied uint64
 
@@ -282,8 +283,13 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	} else {
 		d.hostNets = nets
 	}
+	if addrs, err := d.k.HostAddrs(); err != nil {
+		st.Error = join(st.Error, "list the host's addresses: "+err.Error())
+	} else {
+		d.hostAddrs = addrs
+	}
 	if d.hostNets != nil {
-		cfg.Tunnels = refuse(cfg, d.hostNets)
+		cfg.Tunnels = refuse(cfg, d.hostNets, d.hostAddrs)
 	}
 
 	// 2. The mangle and nat chains come first: nothing may come in from a tunnel before its interface exists. Without
@@ -526,9 +532,9 @@ func sortedTunnels(ts []tunnel.LinkConfig) []tunnel.LinkConfig {
 // host has or reaches by itself (nets: its addresses, gateways and networks, and the config's exclusions, Docker's
 // networks, the module pool and the private resolvers among them), which would take the traffic to a real address;
 // one a tunnel numbered before it has (that one keeps it, whatever else is wrong with it); a family's peer that is no
-// public address (tunnel.EndpointProblem), or is one of the host's own addresses or gateways, where a family would aim
-// the server's handshakes at a port of the server's own choosing.
-func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
+// public address (tunnel.EndpointProblem), or is one of the host's own addresses (own), where a family would aim the
+// server's handshakes at a port of the server's own.
+func refuse(cfg tunnel.Config, nets []netip.Prefix, own []netip.Addr) []tunnel.LinkConfig {
 	out := slices.Clone(cfg.Tunnels)
 	order := make([]int, len(out))
 	for i := range order {
@@ -565,9 +571,8 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
 		}
 		if ap, err := netip.ParseAddrPort(t.Endpoint); err == nil {
 			if t.Error = tunnel.EndpointProblem(t.ID, ap.Addr()); t.Error == "" && tunnel.IsFamily(t.ID) &&
-				slices.Contains(nets, netip.PrefixFrom(ap.Addr().Unmap(), 32)) {
-				t.Error = fmt.Sprintf("the peer's address %s is this server's own: one of its addresses or gateways",
-					ap.Addr())
+				slices.Contains(own, ap.Addr().Unmap()) {
+				t.Error = fmt.Sprintf("the peer's address %s is one of this server's own", ap.Addr())
 			}
 			if t.Error != "" {
 				t.Code = deployapi.TunnelCodeEndpointRefused

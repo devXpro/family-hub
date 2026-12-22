@@ -1731,9 +1731,9 @@ sends the deployer a flat desired state; the deployer only applies it and report
   host's networks goes on with the last list it read, or builds nothing before the first. A family's peer (`f-…`)
   must be a public address: a literal, or a name whose answer holds no public address (only private, loopback,
   link-local, shared, metadata, multicast or reserved ones), is refused; a name is checked on every resolution, and an
-  answer without one keeps the address before it. Nor may it be one of the host's own addresses or gateways, which
-  the daemon checks every round: the family would aim the server's handshakes at a port of the server's own (a
-  public address a cloud gives the host only through its NAT is not on the host, and not seen). The daemon also puts
+  answer without one keeps the address before it. Nor may it be one of the host's own addresses (of any link but the
+  tunnels'), which the daemon checks every round: the family would aim the server's handshakes at a port of the
+  server's own (a public address a cloud gives the host only through its NAT is on no link, and not seen). The daemon also puts
   the endpoint back if such a peer roams to an address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network). The
   status says each refusal's `code` next to its words: `address_refused` for an address, `endpoint_refused` for a
   family's peer, `endpoint_unresolved` for a peer's name that does not resolve, `tunnel_error` for everything else

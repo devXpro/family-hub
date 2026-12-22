@@ -42,6 +42,7 @@ type fakeKernel struct {
 	failChain error
 	failRule  error          // what DeleteRule answers, when set
 	host      []netip.Prefix // what HostNets lists
+	addrs     []netip.Addr   // what HostAddrs lists
 	hostErr   error
 }
 
@@ -208,6 +209,12 @@ func (f *fakeKernel) HostNets() ([]netip.Prefix, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.host), f.hostErr
+}
+
+func (f *fakeKernel) HostAddrs() ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.addrs), f.hostErr
 }
 
 func (f *fakeKernel) AddRoute(r tunnel.RouteSpec) error {
@@ -861,11 +868,14 @@ func TestRefusedTunnels(t *testing.T) {
 		7:  "not a private one",                   // a real address on the internet
 		8:  "is the network or broadcast address", // of its own prefix
 		9:  "is not public",                       // a family's peer in a private network
-		11: "is this server's own",                // a family's peer at the host's own public address
+		11: "one of this server's own",            // a family's peer at the host's own public address
 	}
 	codes := map[int]string{9: deployapi.TunnelCodeEndpointRefused, 11: deployapi.TunnelCodeEndpointRefused}
 	e.k.mu.Lock()
-	e.k.host = append(slices.Clone(hostNets), netip.MustParsePrefix("203.0.113.40/32")) // a public address of the host
+	e.k.addrs = []netip.Addr{netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("203.0.113.40")} // public too
+	// A route of the host to a family's peer (198.51.100.9) is no address of its own: those tunnels are built.
+	e.k.host = append(slices.Clone(hostNets), netip.MustParsePrefix("203.0.113.40/32"),
+		netip.MustParsePrefix("198.51.100.9/32"))
 	e.k.mu.Unlock()
 	st := e.apply(e.config(func(c *tunnel.Config) {
 		c.Tunnels = append(c.Tunnels,

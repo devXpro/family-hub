@@ -44,12 +44,20 @@ const (
 	home2IP    = "198.51.100.3"
 	farIP      = "203.0.113.80" // behind each home
 	lanIP      = "192.168.77.10"
-	homePort   = "8081" // the home router's own service on its public address (its web interface, say)
 	directIP   = "192.0.2.80"
 	directGW   = "192.0.2.1" // the VM's side of the direct target's veth: what the target sees of direct traffic
 	far1GW     = "203.0.113.1"
 	far2GW     = "203.0.113.2"
 	familyID   = "f-0123456789abcdef"
+)
+
+const (
+	// homePort is the home router's own service on every address it has (its web interface, say).
+	homePort = "8081"
+	// home2Pub is the second home's public address in TestIntegrationWorkerTunnels: on its loopback, and routed by the
+	// VM through its address on the wan network. The wan is a network of Docker's, which the tunnels exclude, so only
+	// an address outside it is reached through a tunnel, as a home's public address on the internet is.
+	home2Pub = "203.0.113.200"
 )
 
 // homeScript is a home router: WireGuard for one peer (PEER_IP), masquerading the tunnel to what is behind it, a
@@ -421,11 +429,8 @@ func TestIntegrationTunnels(t *testing.T) {
 	assert.Equal(t, "version a", got, "module and hub on the module's bridge are untouched")
 
 	// LAN: denied by default; with lan: true only through the tunnel, never to the server's own private networks.
-	// The home's own public address, the tunnel's peer, is the home too.
 	assert.False(t, e.reach(ma, lanIP+":8080"), "A has LAN off")
 	assert.True(t, e.reach(mb, lanIP+":8080"), "B has LAN on: the home LAN through its tunnel")
-	assert.False(t, e.reach(ma, home1IP+":"+homePort), "A has LAN off: nor the home router itself")
-	assert.True(t, e.reach(mb, home1IP+":"+homePort), "B has LAN on: the home router itself through its tunnel")
 	gw := e.gateway(NetworkName(b.ID))
 	privates := map[string]string{ // reached without the firewall (below)
 		"the host":              gw + ":" + hostPort,
@@ -624,8 +629,6 @@ func TestIntegrationTunnels(t *testing.T) {
 	changed := f.logs.FilterMessage("a peer's address changed").All()
 	require.NotEmpty(t, changed)
 	assert.Equal(t, home1Moved, changed[0].ContextMap()["to"])
-	assert.False(t, e.reach(ma, home1Moved+":"+homePort), "LAN off follows the home to its new address")
-	assert.True(t, e.reach(mb, home1Moved+":"+homePort))
 
 	// A host restart: the modules and the daemon are gone, and so is everything in the kernel. A deployer that cannot
 	// run the daemon starts the kill-switch module not at all, and the other one direct.

@@ -269,17 +269,11 @@ func (k *linuxKernel) MainPrivate() ([]netip.Prefix, error) {
 }
 
 func (k *linuxKernel) HostNets() ([]netip.Prefix, error) {
-	links, err := dump(k.h.LinkList)
+	tun, err := k.tunnelLinks()
 	if err != nil {
 		return nil, err
 	}
-	tun := map[int]bool{}
-	for _, l := range links {
-		if a := l.Attrs(); reIface.MatchString(a.Name) && l.Type() == "wireguard" {
-			tun[a.Index] = true
-		}
-	}
-	addrs, err := dump(func() ([]netlink.Addr, error) { return k.h.AddrList(nil, netlink.FAMILY_V4) })
+	own, err := k.hostAddrs(tun)
 	if err != nil {
 		return nil, err
 	}
@@ -293,10 +287,8 @@ func (k *linuxKernel) HostNets() ([]netip.Prefix, error) {
 			out = append(out, netip.PrefixFrom(a.Unmap(), 32))
 		}
 	}
-	for _, a := range addrs {
-		if a.IPNet != nil && !tun[a.LinkIndex] {
-			host(a.IP)
-		}
+	for _, a := range own {
+		out = append(out, netip.PrefixFrom(a, 32))
 	}
 	for _, r := range routes {
 		if ours(r.Table) || tun[r.LinkIndex] {
@@ -313,6 +305,47 @@ func (k *linuxKernel) HostNets() ([]netip.Prefix, error) {
 		host(r.Gw)
 		for _, h := range r.MultiPath {
 			host(h.Gw)
+		}
+	}
+	return out, nil
+}
+
+func (k *linuxKernel) HostAddrs() ([]netip.Addr, error) {
+	tun, err := k.tunnelLinks()
+	if err != nil {
+		return nil, err
+	}
+	return k.hostAddrs(tun)
+}
+
+// tunnelLinks are the indexes of the tunnels' WireGuard links.
+func (k *linuxKernel) tunnelLinks() (map[int]bool, error) {
+	links, err := dump(k.h.LinkList)
+	if err != nil {
+		return nil, err
+	}
+	tun := map[int]bool{}
+	for _, l := range links {
+		if a := l.Attrs(); reIface.MatchString(a.Name) && l.Type() == "wireguard" {
+			tun[a.Index] = true
+		}
+	}
+	return tun, nil
+}
+
+// hostAddrs are the IPv4 addresses of every link but the tunnels' (tun).
+func (k *linuxKernel) hostAddrs(tun map[int]bool) ([]netip.Addr, error) {
+	addrs, err := dump(func() ([]netlink.Addr, error) { return k.h.AddrList(nil, netlink.FAMILY_V4) })
+	if err != nil {
+		return nil, err
+	}
+	out := []netip.Addr{}
+	for _, a := range addrs {
+		if a.IPNet == nil || tun[a.LinkIndex] {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(a.IP); ok && ip.Unmap().Is4() {
+			out = append(out, ip.Unmap())
 		}
 	}
 	return out, nil
