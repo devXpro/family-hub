@@ -250,7 +250,7 @@ describe('the ticks', () => {
     const c = await opened()
     await userEvent.click(within(c).getByRole('switch', { name: /Notes/ }))
     // The sheet names the service, in the hub's words.
-    expect(await screen.findByText('To add “Notes” to “All in one”, confirm with Face ID or Touch ID.')).toBeInTheDocument()
+    expect(await screen.findByText('To add “Notes” to “All in one”, confirm with your passkey.')).toBeInTheDocument()
     expect(within(c).getByRole('switch', { name: /Notes/ })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(within(c).getByRole('switch', { name: /Notes/ })).toBeEnabled())

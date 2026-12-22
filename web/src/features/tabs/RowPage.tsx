@@ -7,6 +7,7 @@ import {
   errorText,
   ErrorState,
   isApiError,
+  ltr,
   NotFoundPage,
   Page,
   Section,
@@ -21,15 +22,37 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useNavigate, useParams } from 'react-router'
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
+import { MetaLine } from '@/components/ui/meta-line'
 import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { badgeClass, knownBlocks, leadOf, menuActions, moduleScreenPath, tabIcon, tabLabel, tintsFirstAction, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
+import {
+  actionKind,
+  badgeClass,
+  hostOf,
+  knownBlocks,
+  leadOf,
+  livePath,
+  metaParts,
+  menuActions,
+  moduleScreenPath,
+  opensDirectly,
+  stepsOf,
+  tabIcon,
+  tabLabel,
+  tintsFirstAction,
+  type TabAction,
+  type TabActionResult,
+  type TabBlock,
+  type TabPage,
+} from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { FormSheet, type OpenForm } from './FormSheet'
+import { copyWithToast, usePhoneLayout } from '@/lib/tabui'
+import { QrBlock, StepsBlock } from './parts'
 
 // A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row (a 64 px tile, the
 // title, the subtitle and the badge), its buttons (the first action tinted when it is a plain one, the others neutral, every one with its
@@ -63,6 +86,8 @@ function RowPageScreen() {
   const showSkeleton = useDelayed(page.isPending)
   const [asking, setAsking] = useState<{ action: TabAction }>()
   const [form, setForm] = useState<OpenForm>()
+  const [opening, setOpening] = useState<string>()
+  const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   // The action that is running: its button shows the spinner, and every button is off meanwhile.
   const [running, setRunning] = useState<string>()
@@ -101,7 +126,7 @@ function RowPageScreen() {
       const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang } })
       if (res?.document) qc.setQueryData(docKey, res.document)
       else await qc.invalidateQueries({ queryKey: docKey })
-      if (res?.toast) toast(res.toast)
+      if (done(res)) return
       // The page is read again; a 404 then takes the person back to the list.
       await reload()
     } catch (e) {
@@ -113,7 +138,34 @@ function RowPageScreen() {
     }
   }
 
+  /** done opens the screen of a live session the module just made (true), else shows its toast. */
+  const done = (res: TabActionResult | undefined): boolean => {
+    const live = livePath(id, res?.live)
+    if (live) navigate(live)
+    else if (res?.toast) toast(res.toast)
+    return !!live
+  }
+
+  const open = (url: string | undefined) => {
+    if (hostOf(url)) window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   const choose = (action: TabAction) => {
+    // The kinds the hub runs itself, with no request to the module.
+    switch (actionKind(action)) {
+      case 'copy':
+        void copyWithToast(action.copy ?? '', t('tabpage.copied'))
+        return
+      case 'url':
+        if (opensDirectly(action.url, id, window.location.origin)) open(action.url)
+        else setOpening(action.url)
+        return
+      case 'live': {
+        const live = livePath(id, action.live)
+        if (live) navigate(live)
+        return
+      }
+    }
     if (action.form) setForm({ module: id, form: action.form, title: action.title, opener: { section, row, action: action.id } })
     else if (action.confirm) setAsking({ action })
     else void run(action)
@@ -123,7 +175,7 @@ function RowPageScreen() {
     setForm(undefined)
     if (res?.document) qc.setQueryData(docKey, res.document)
     else await qc.invalidateQueries({ queryKey: docKey })
-    if (res?.toast) toast(res.toast)
+    if (done(res)) return
     await reload()
   }
 
@@ -176,6 +228,19 @@ function RowPageScreen() {
         }}
         onCancel={() => setAsking(undefined)}
       />
+      <ActionSheet
+        open={!!opening}
+        title={t('tabpage.link.title')}
+        text={t('tabpage.link.text', { host: ltr(hostOf(opening) ?? '', lang) })}
+        action={t('tabpage.link.open')}
+        destructive={false}
+        onConfirm={() => {
+          const url = opening
+          setOpening(undefined)
+          open(url)
+        }}
+        onCancel={() => setOpening(undefined)}
+      />
     </Page>
   )
 }
@@ -190,7 +255,8 @@ function PageHeader({ page, rowId }: { page: TabPage; rowId: string }) {
         <h1 ref={ref as RefObject<HTMLHeadingElement>} className="text-[24px] leading-[29px] font-bold text-balance [overflow-wrap:anywhere]">
           {page.title}
         </h1>
-        {page.subtitle && <p className="mt-[3px] type-subheadline text-label-2">{page.subtitle}</p>}
+        {/* A page's subtitle is a meta line that is never cut (R3, R5). */}
+        {page.subtitle && <MetaLine parts={metaParts(page.subtitle)} className="mt-[3px] type-subheadline text-label-2" />}
         {page.badge && (
           <span className={cn('mt-1.5 inline-block rounded-full px-2 text-[12px] leading-[18px] font-semibold', badgeClass(page.badge.tone))}>{page.badge.text}</span>
         )}
@@ -200,14 +266,24 @@ function PageHeader({ page, rowId }: { page: TabPage; rowId: string }) {
 }
 
 function Block({ block }: { block: TabBlock }) {
+  const phone = usePhoneLayout()
+  if (block.type === 'qr') return <QrBlock text={block.text ?? ''} caption={block.caption} />
+  if (block.type === 'steps') return <StepsBlock steps={stepsOf(block, phone)} />
   if (block.type === 'text') return <div className="px-5 py-[13px] type-body leading-6 break-words whitespace-pre-wrap select-text">{block.text}</div>
   if (block.type === 'facts') {
     return (
       <dl>
         {(block.facts ?? []).map((f, i) => (
-          <div key={i} className="fh-row flex min-h-[52px] flex-wrap items-center justify-between gap-x-4 px-5 py-2.5 type-body">
+          // A mono value (a key, a code) is selectable; on a phone it sits under its label at the label's edge and wraps, never cut.
+          <div key={i} className={cn('fh-row flex min-h-[52px] flex-wrap items-center justify-between gap-x-4 px-5 py-2.5 type-body', f.mono && phone && 'flex-col items-start gap-0.5')}>
             <dt>{f.label}</dt>
-            <dd className="ms-auto text-end text-label-2 tabular-nums">{f.value}</dd>
+            {f.mono ? (
+              <dd dir="ltr" className={cn('font-mono text-[15px] tracking-[0.04em] text-label-2 select-text [overflow-wrap:anywhere]', phone ? 'text-start' : 'ms-auto text-end')}>
+                {f.value}
+              </dd>
+            ) : (
+              <dd className="ms-auto text-end text-label-2 tabular-nums">{f.value}</dd>
+            )}
           </div>
         ))}
       </dl>

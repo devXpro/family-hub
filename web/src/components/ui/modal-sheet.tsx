@@ -1,4 +1,5 @@
-import { cn, fade, spring, SurfaceContext, useIsPhone } from '@devxpro/mcp-gatekeeper-ui'
+import { Button, cn, fade, spring, Spinner, SurfaceContext, useIsPhone } from '@devxpro/mcp-gatekeeper-ui'
+import { Check } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -16,6 +17,35 @@ const PrimaryContext = createContext<HTMLDivElement | null>(null)
 export function SheetPrimary({ children }: { children: ReactNode }) {
   const el = useContext(PrimaryContext)
   return el ? createPortal(children, el) : null
+}
+
+/**
+ * SheetSubmit is the sheet's text submit in its header (R8): a filled button with its words on a wide sheet; on a narrow
+ * one (a phone) a ✓ icon button with a 44 px target whose words are its label, as the app's form sheet, so the title
+ * has the width and is never cut.
+ */
+export function SheetSubmit({ form, label, loading, disabled }: { form: string; label: string; loading?: boolean; disabled?: boolean }) {
+  const phone = useIsPhone()
+  return (
+    <SheetPrimary>
+      {phone ? (
+        <button
+          type="submit"
+          form={form}
+          disabled={disabled || loading}
+          aria-label={label}
+          title={label}
+          className="-me-1.5 grid size-11 place-items-center rounded-full text-accent-text disabled:text-label-3"
+        >
+          {loading ? <Spinner size="sm" /> : <Check aria-hidden className="size-[22px]" strokeWidth={2.6} />}
+        </button>
+      ) : (
+        <Button type="submit" form={form} variant="filled" size="sm" loading={loading} disabled={disabled}>
+          {label}
+        </Button>
+      )}
+    </SheetPrimary>
+  )
 }
 
 export interface ModalSheetProps {
@@ -124,7 +154,8 @@ function ModalSheetDialog({ onClose, title, children, dismissible = true }: Moda
               {t('common.cancel')}
             </button>
           </div>
-          <h2 id={titleId} className="max-w-[46vw] truncate text-center type-headline">
+          {/* The title is never cut (R8): it wraps to as many lines as it needs, without hyphens. */}
+          <h2 id={titleId} className="text-center text-balance type-headline [hyphens:manual] [overflow-wrap:anywhere]">
             {title}
           </h2>
           <div ref={setPrimaryEl} className="flex min-h-11 items-center justify-end" />

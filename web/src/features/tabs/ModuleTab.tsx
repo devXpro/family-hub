@@ -3,6 +3,7 @@ import {
   api,
   Button,
   ButtonLink,
+  cn,
   errorText,
   ErrorState,
   isApiError,
@@ -22,12 +23,33 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { InlineTitle, PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
-import { hasAnyPage, hasPage, hasTab, hostOf, isPinned, menuActions, moduleScreenPath, rowPagePath, sectionPagePath, sectionsOf, splitHeaderActions, tabIcon, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
+import {
+  actionKind,
+  hasAnyPage,
+  hasPage,
+  hasTab,
+  hostOf,
+  isPinned,
+  livePath,
+  menuActions,
+  moduleScreenPath,
+  opensDirectly,
+  rowPagePath,
+  sectionPagePath,
+  sectionsOf,
+  splitHeaderActions,
+  tabIcon,
+  tabLabel,
+  type TabAction,
+  type TabActionResult,
+  type TabRow,
+} from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
+import { copyWithToast } from '@/lib/tabui'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { SectionView, TabView } from './TabView'
 
@@ -86,9 +108,12 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   const showSkeleton = useDelayed(doc.isPending)
   const [menu, setMenu] = useState<{ section: string; row: TabRow }>()
   const [asking, setAsking] = useState<Pick>()
-  const [opening, setOpening] = useState<TabRow>()
+  // The link that waits for the person's yes: a row's `url`, or an action's that is not the module's own public file (R9).
+  const [opening, setOpening] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<OpenForm>()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
   const label = tab ? tabLabel(tab, lang) : ''
   // A row with a page links to it, under this module's own screen (its tab, or "/module" without one).
   const pageTo = (sectionId: string, row: TabRow) => (hasPage(row, discovery) ? rowPagePath(mod ?? { id }, sectionId, row.id) : undefined)
@@ -109,7 +134,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
       )
       if (res?.document) qc.setQueryData(key, res.document)
       else await qc.invalidateQueries({ queryKey: key })
-      if (res?.toast) toast(res.toast)
+      done(res)
     } catch (err) {
       // A refusal carries the module's own sentence; anything else the hub's words.
       toast(isApiError(err, 'action_refused') ? err.message : errorText(err, t), 'warning')
@@ -120,8 +145,30 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     }
   }
 
+  /** done ends an action or a form the module took: a live session it just made opens its screen, else its toast shows. */
+  const done = (res: TabActionResult | undefined) => {
+    const live = livePath(id, res?.live)
+    if (live) navigate(live)
+    else if (res?.toast) toast(res.toast)
+  }
+
   const choose = (pick: Pick) => {
     setMenu(undefined)
+    // The kinds the hub runs itself, with no request to the module: copy a text, open a link, open a live screen.
+    switch (actionKind(pick.action)) {
+      case 'copy':
+        void copyWithToast(pick.action.copy ?? '', t('tabpage.copied'))
+        return
+      case 'url':
+        if (opensDirectly(pick.action.url, id, window.location.origin)) open(pick.action.url)
+        else setOpening(pick.action.url)
+        return
+      case 'live': {
+        const live = livePath(id, pick.action.live)
+        if (live) navigate(live)
+        return
+      }
+    }
     // A form is its own question (the contract allows no `confirm` with it): the sheet opens, nothing is posted here.
     if (pick.action.form) setForm({ module: id, form: pick.action.form, title: pick.action.title, opener: { section: pick.section, row: pick.row, action: pick.action.id } })
     else if (pick.action.confirm) setAsking(pick)
@@ -133,7 +180,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     setForm(undefined)
     if (res?.document) qc.setQueryData(key, res.document)
     else await qc.invalidateQueries({ queryKey: key })
-    if (res?.toast) toast(res.toast)
+    done(res)
   }
 
   const open = (url: string | undefined) => {
@@ -164,7 +211,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   if (section !== undefined && doc.data && !sectionDoc) return <Navigate to={base} replace />
 
   const handlers = {
-    onOpenUrl: setOpening,
+    onOpenUrl: (row: TabRow) => setOpening(row.url),
     onActions: (sectionId: string, row: TabRow) => setMenu({ section: sectionId, row }),
     onTap: (sectionId: string, row: TabRow, action: TabAction) => choose({ section: sectionId, row: row.id, action }),
     pageTo,
@@ -174,7 +221,11 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   ) : !doc.data ? (
     showSkeleton && <SkeletonRows rows={4} subtitle={false} icon={false} />
   ) : (
-    <div aria-busy={busy}>{sectionDoc ? <SectionView s={sectionDoc} {...handlers} /> : <TabView doc={doc.data} sectionTo={sectionTo} {...handlers} />}</div>
+    <div aria-busy={busy}>{sectionDoc ? (
+        <SectionView s={sectionDoc} focusSearch={params.has('search')} {...handlers} />
+      ) : (
+        <TabView doc={doc.data} sectionTo={sectionTo} liveTo={(session) => livePath(id, session)} onAttention={(action) => choose({ section: '', row: '', action })} {...handlers} />
+      )}</div>
   )
   const menuItems = menuActions(menu?.row.actions)
   const menuRows = (list: TabAction[]) =>
@@ -185,7 +236,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
           key={a.id}
           title={a.title}
           destructive={a.style === 'destructive'}
-          leading={Icon && <Icon aria-hidden className="size-5" strokeWidth={2} />}
+          leading={Icon && <Icon aria-hidden className={cn('size-5', a.style === 'destructive' && 'text-danger-text')} strokeWidth={2} />}
           iconInset={!!Icon}
           disabled={busy}
           onClick={() => menu && choose({ section: menu.section, row: menu.row.id, action: a })}
@@ -266,13 +317,13 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
       <ActionSheet
         open={!!opening}
         title={t('tabpage.link.title')}
-        text={t('tabpage.link.text', { host: ltr(hostOf(opening?.url) ?? '', lang) })}
+        text={t('tabpage.link.text', { host: ltr(hostOf(opening) ?? '', lang) })}
         action={t('tabpage.link.open')}
         destructive={false}
         onConfirm={() => {
-          const row = opening
+          const url = opening
           setOpening(undefined)
-          open(row?.url)
+          open(url)
         }}
         onCancel={() => setOpening(undefined)}
       />
