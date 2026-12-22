@@ -1325,7 +1325,10 @@ hub ══WebSocket, X-Hub-Identity (scp live)══▶ module /hub/v1/live/<ses
   database: a restart of the hub loses none (their viewers connect again).
 
 **Tell the person**: an [alert](#notifications) item may carry `"live": {"session": "l-…"}`, a session of the same
-module for the same person (and then no `url`). A tap on the push opens the session's viewer.
+module for the same person (and then no `url`). A tap on the push opens the session's viewer. In your
+[tab](#actions-the-apps-run), an action with `"live": "l-…"` opens it too, and so does an action's answer that names
+one (`live`), e.g. for a screen the person asks for. The viewer is the hub's web page `/live/<module>/<session>`,
+outside the tab's shell, or the iPhone app's own; discovery says `"live": true` on a hub that serves them.
 
 **The viewer** opens `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade, signed in as for every
 account route: the browser's session cookie, from the hub's own pages (an `Origin` must be the hub's public URL and a

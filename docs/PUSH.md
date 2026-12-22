@@ -44,7 +44,9 @@ hub takes an `alert_token` from a `watchos` device and sends alerts to it too. A
 (read it as false) and answers 400 to a watch's `alert_token`, so the app sends the watch's alert token only to a hub
 that says so. It says `"confirm": true` when the hub takes [device keys](#device-keys) and delivers
 [confirmations](#confirmations) (whenever `push` is true); a hub without the key (read it as false) ignores a device's
-`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so.
+`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so. It says
+`"live": true` (since v1.18.0, with or without pushes) when it serves modules' [live sessions](CONTRACT.md#live-sessions):
+the app opens an alert's `live` in its viewer only then, and the module's tab otherwise.
 
 ## Devices
 
