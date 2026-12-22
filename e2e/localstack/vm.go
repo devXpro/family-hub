@@ -22,7 +22,11 @@ import (
 //     workers reach it the direct way, as a site on the internet;
 //   - a home router: a privileged container on a "wan" network with WireGuard, which masquerades the tunnel to the
 //     VM's own uplink (the internet) and, in namespaces of its own, to a server only the tunnel reaches (the internet
-//     behind the home, reporting the address it sees) and to a home LAN server.
+//     behind the home, reporting the address it sees) and to a home LAN server. Its public address (homePub, the
+//     family's WireGuard endpoint) is on its loopback and routed by the VM through its wan address: the wan is a
+//     network of Docker's, which the tunnels exclude, so only an address outside it is reached through a tunnel, as a
+//     home's public address on the internet is. It serves on every address it has (homePort), as a router's web
+//     interface does.
 const (
 	toolImage = "fhi3-tool:local"
 	vmLabel   = "fhi3.vm"
@@ -30,6 +34,8 @@ const (
 	wanName   = "fhi3-wan"
 	wanNet    = "198.51.100.0/24"
 	homeIP    = "198.51.100.2"
+	homePub   = "203.0.113.200"
+	homePort  = "8081"
 	farIP     = "203.0.113.80"
 	farGW     = "203.0.113.1"
 	lanIP     = "192.168.77.10"
@@ -187,7 +193,8 @@ func waitHost(ctx context.Context, check string, within time.Duration) error {
 }
 
 // homeScript is the home router: WireGuard for the family's peer, the tunnel masqueraded to everything behind the
-// home, the internet behind it through the VM (its default route stays), and the two servers behind it.
+// home, the internet behind it through the VM (its default route stays), its public address on its loopback, its own
+// service on every address it has (HOME_ARGS), and the two servers behind it.
 const homeScript = `set -euo pipefail
 for ns in far lan; do ip netns del $ns 2>/dev/null || true; done
 ip link del wg0 2>/dev/null || true
@@ -197,6 +204,7 @@ ip addr add 10.5.5.1/24 dev wg0
 ip link set wg0 mtu 1420 up
 sysctl -qw net.ipv4.ip_forward=1
 iptables -t nat -A POSTROUTING -s 10.5.5.0/24 ! -o wg0 -j MASQUERADE
+ip addr add "$HOME_PUB/32" dev lo
 ip netns add far
 ip link add far0 type veth peer name far1
 ip link set far1 netns far
@@ -217,6 +225,7 @@ ip netns exec lan ip link set lo up
 ip netns exec lan ip route add default via ` + lanGW + `
 ip netns exec far /fx $FX_ARGS &
 ip netns exec lan /fx $FX_ARGS &
+/fx $HOME_ARGS &
 wait`
 
 func vmHome(ctx context.Context, args []string) error {
@@ -226,7 +235,8 @@ func vmHome(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("vm home", flag.ContinueOnError)
 	dir := dirFlag(fs)
 	bin := fs.String("bin", "", "up: a Linux binary to serve behind the home")
-	fxArgs := fs.String("args", "", "up: its arguments")
+	fxArgs := fs.String("args", "", "up: its arguments behind the home")
+	homeArgs := fs.String("home-args", "", "up: its arguments on the router itself, every address (-addr :"+homePort+")")
 	if err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -234,7 +244,8 @@ func vmHome(ctx context.Context, args []string) error {
 	case "down":
 		_, _ = docker(ctx, "rm", "-f", homeName)
 		_, _ = docker(ctx, "network", "rm", wanName)
-		return nil
+		_, err := hostScript(ctx, "ip route del "+homePub+"/32 2>/dev/null || true")
+		return err
 	case "peer-down":
 		_, err := docker(ctx, "exec", homeName, "ip", "link", "set", "wg0", "down")
 		return err
@@ -270,10 +281,18 @@ func vmHome(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *homeArgs == "" {
+		*homeArgs = strings.Replace(*fxArgs, fixturePort(*fxArgs), ":"+homePort, 1)
+	}
 	if _, err := docker(ctx, "run", "-d", "--name", homeName, "--label", vmLabel+"=1", "--privileged",
 		"--network", wanName, "--ip", homeIP, "-e", "FAMILY_IP="+familyAddr, "-e", "FX_ARGS="+*fxArgs,
+		"-e", "HOME_PUB="+homePub, "-e", "HOME_ARGS="+*homeArgs,
 		"-v", keys+":/keys:ro", "-v", abs+":/fx:ro", "--entrypoint", "bash", toolImage, "-c", homeScript); err != nil {
 		return err
+	}
+	// The home's public address is routed by the VM through its wan address, as the internet routes it.
+	if out, err := hostScript(ctx, "ip route replace "+homePub+"/32 via "+homeIP); err != nil {
+		return fmt.Errorf("the route to the home's public address: %w: %s", err, out)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -288,7 +307,8 @@ func vmHome(ctx context.Context, args []string) error {
 		}
 		time.Sleep(time.Second)
 	}
-	fmt.Printf("home router %s at %s:51820; the family's profile is home/family.conf (never printed)\n", homeName, homeIP)
+	fmt.Printf("home router %s: public address %s:51820 (routed via %s), its own service :%s; the family's profile "+
+		"is home/family.conf (never printed)\n", homeName, homePub, homeIP, homePort)
 	return nil
 }
 
@@ -304,7 +324,7 @@ func homeKeys(dir string) error {
 	}
 	b64 := base64.StdEncoding.EncodeToString
 	conf := "[Interface]\nPrivateKey = " + b64(fam.Bytes()) + "\nAddress = " + familyAddr + "\nDNS = 10.5.5.1\n\n" +
-		"[Peer]\nPublicKey = " + b64(home.PublicKey().Bytes()) + "\nEndpoint = " + homeIP + ":51820\n" +
+		"[Peer]\nPublicKey = " + b64(home.PublicKey().Bytes()) + "\nEndpoint = " + homePub + ":51820\n" +
 		"AllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n"
 	for name, v := range map[string]string{"home.key": b64(home.Bytes()), "family.pub": b64(fam.PublicKey().Bytes()),
 		"family.conf": conf} {
@@ -319,6 +339,7 @@ func homeKeys(dir string) error {
 const wipeScript = `for l in $(ip -o link show | grep -o 'fhwg-[0-9]*' | sort -u); do ip link del "$l"; done
 for l in $(ip -o link show | grep -o 'fhi3[a-z0-9]*' | grep -v 'x$' | sort -u); do ip link del "$l" 2>/dev/null || true; done
 for p in 9000 9100 9200; do while ip rule del priority $p 2>/dev/null; do :; done; done
+ip route del '` + homePub + `'/32 2>/dev/null || true
 for n in $(seq 47001 47065); do ip route flush table $n 2>/dev/null || true; done
 for t in filter mangle nat; do
   for h in PREROUTING POSTROUTING FORWARD OUTPUT INPUT; do while iptables -t $t -D $h -j FAMILY-HUB-TUN 2>/dev/null; do :; done; done

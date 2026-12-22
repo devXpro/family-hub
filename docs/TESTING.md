@@ -474,7 +474,7 @@ in 0600 files there, and no command prints one.
 ```sh
 go build -tags integration -o /tmp/localstack ./e2e/localstack
 /tmp/localstack up -src .                     # install.sh --proxy, the images, the test override, the stack
-/tmp/localstack repo -name example/notes -from ../notes -ref main
+/tmp/localstack repo -name example/notes -from ../notes -ref main      # or -ref main=<commit>
 /tmp/localstack allow 'git.example.test/example/notes@main'
 /tmp/localstack install git.example.test/example/notes@main
 /tmp/localstack person -name Alice            # the superadmin and owner, by the setup link
@@ -505,9 +505,12 @@ go build -tags integration -o /tmp/localstack ./e2e/localstack
   (`phone add-login`, `phone form`).
 - **The VM** (`vm`): `vm fixture up` runs a Linux binary in a namespace of the Docker VM behind a veth at a
   documentation address (`192.0.2.80`, which the workers reach the direct way; its certificate is in the state
-  directory's `ca/`); `vm home up` starts a home WireGuard router on a "wan" network (`198.51.100.2:51820`) that
-  masquerades the tunnel to the internet (the Mac's line) and, behind it, serves the binary at `203.0.113.80` (only
-  the tunnel reaches it) and `192.168.77.10` (its LAN); `home/family.conf` is the profile a family uploads;
+  directory's `ca/`); `vm home up` starts a home WireGuard router on a "wan" network (`198.51.100.2`) whose public
+  address, the family's endpoint `203.0.113.200:51820`, is on its loopback and routed by the VM through the wan (the
+  tunnels exclude Docker's networks, so only an address outside them is reached through a tunnel, as on the
+  internet). It masquerades the tunnel to the internet (the Mac's line), serves the binary on its own addresses (port
+  `8081`, a router's web interface: reachable through the tunnel with LAN on only) and, behind it, at `203.0.113.80`
+  (only the tunnel reaches it) and `192.168.77.10` (its LAN); `home/family.conf` is the profile a family uploads;
   `vm home peer-down` and `peer-up` take its WireGuard away and back.
 
 ### Compose and install script

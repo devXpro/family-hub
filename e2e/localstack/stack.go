@@ -404,7 +404,7 @@ func cmdRepo(ctx context.Context, args []string) error {
 	dir := dirFlag(fs)
 	name := fs.String("name", "", "owner/name in the git server")
 	from := fs.String("from", "", "the local checkout")
-	refs := fs.String("ref", "", "branches to push, comma-separated")
+	refs := fs.String("ref", "", "branches to push, comma-separated; branch=<commit-ish> pushes that commit as the branch")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -421,9 +421,13 @@ func cmdRepo(ctx context.Context, args []string) error {
 			return fmt.Errorf("git init: %w: %s", err, out)
 		}
 	}
-	for _, ref := range strings.Split(*refs, ",") {
+	for _, entry := range strings.Split(*refs, ",") {
+		ref, src, ok := strings.Cut(entry, "=")
+		if !ok {
+			src = ref
+		}
 		out, err := exec.CommandContext(ctx, "git", "-C", *from, "push", "--quiet", "--force", bare, //nolint:gosec // G204: test tooling
-			ref+":refs/heads/"+ref).CombinedOutput()
+			src+":refs/heads/"+ref).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("git push %s: %w: %s", ref, err, out)
 		}
