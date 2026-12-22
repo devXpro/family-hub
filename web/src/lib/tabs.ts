@@ -82,6 +82,8 @@ export interface TabAction {
   form?: string
   /** a name of docs/snippets/tab-icons.json: a document action with one is a round icon button in the header; every action shows it in menus and on pages */
   icon?: string
+  /** a live session of this module (`^l-[0-9a-f]{16}$`): a tap opens its screen viewer, nothing is posted (lib/live.ts) */
+  live?: string
 }
 
 /**
@@ -191,6 +193,8 @@ export interface TabDiscovery {
   tab_pages?: boolean
   /** the field types the hub validates beyond the first ones */
   form_fields?: string[]
+  /** the hub serves the screen viewer of live sessions (/live/<module>/<session>) */
+  live?: boolean
 }
 
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */
@@ -199,6 +203,8 @@ export interface TabActionResult {
   toast?: string
   /** the id of a confirmation the action just opened: the iPhone app opens it in place, the web has its own list and ignores it */
   confirm?: string
+  /** a live session the action just made: the screen viewer opens instead of the toast */
+  live?: string
 }
 
 /** The manifest's tab, as GET /api/account sends it for a module that declares one. */

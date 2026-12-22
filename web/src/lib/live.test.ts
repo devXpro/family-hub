@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest'
+import {
+  clampView,
+  closePhase,
+  doubleTap,
+  DOUBLE_TAP_ZOOM,
+  fitBox,
+  frameBytes,
+  initialLive,
+  isLiveSession,
+  keyMsg,
+  liveReducer,
+  livePath,
+  liveSocketURL,
+  MAX_DROPS,
+  MAX_ZOOM,
+  NO_ZOOM,
+  pagePixels,
+  panBy,
+  parseLiveText,
+  pointerMsg,
+  reconnectDelay,
+  splitURL,
+  textFits,
+  toPage,
+  viewOf,
+  wheelPixels,
+  zoomAt,
+  type LiveEvent,
+  type LiveModel,
+} from './live'
+
+const run = (events: LiveEvent[], from: LiveModel = initialLive) => events.reduce(liveReducer, from)
+const meta = { w: 1280, h: 800, title: 'Sklep', url: 'https://shop.example.net/login' }
+
+describe('the address of a session', () => {
+  it('takes only the hub’s own session ids', () => {
+    expect(isLiveSession('l-0123456789abcdef')).toBe(true)
+    for (const bad of ['l-0123456789ABCDEF', 'l-0123456789abcde', 'l-0123456789abcdef0', '../l-0123456789abcdef', '', null, 7]) {
+      expect(isLiveSession(bad)).toBe(false)
+    }
+  })
+
+  it('builds the viewer’s route and its WebSocket on the same origin', () => {
+    expect(livePath('browser', 'l-0123456789abcdef')).toBe('/live/browser/l-0123456789abcdef')
+    expect(livePath('a/b', 'l-0123456789abcdef')).toBe('/live/a%2Fb/l-0123456789abcdef')
+    expect(liveSocketURL({ protocol: 'https:', host: 'hub.example.net' }, 'browser', 'l-0123456789abcdef')).toBe(
+      'wss://hub.example.net/api/account/modules/browser/live/l-0123456789abcdef',
+    )
+    expect(liveSocketURL({ protocol: 'http:', host: 'localhost:8080' }, 'browser', 'l-0123456789abcdef')).toBe(
+      'ws://localhost:8080/api/account/modules/browser/live/l-0123456789abcdef',
+    )
+  })
+})
+
+describe('the module’s messages', () => {
+  it('reads meta and state, and nothing else', () => {
+    expect(parseLiveText(JSON.stringify({ t: 'meta', ...meta }))).toEqual({ t: 'meta', meta })
+    expect(parseLiveText('{"t":"state","state":"live","reason":"Solve the captcha"}')).toEqual({ t: 'state', state: 'live', reason: 'Solve the captcha' })
+    expect(parseLiveText('{"t":"state","state":"waiting"}')).toEqual({ t: 'state', state: 'waiting', reason: '' })
+    for (const junk of ['', 'nope', '[]', 'null', '"meta"', '{"t":"state","state":"paused"}', '{"t":"pointer","x":1}', '{"state":"live"}']) {
+      expect(parseLiveText(junk)).toBeNull()
+    }
+  })
+
+  it('keeps a meta’s texts as strings and drops a size that is no size', () => {
+    expect(parseLiveText('{"t":"meta","w":-1,"h":800,"title":5,"url":{"x":1}}')).toEqual({ t: 'meta', meta: { w: 0, h: 0, title: '', url: '' } })
+    expect(parseLiveText('{"t":"meta","w":1280.5,"h":800}')).toEqual({ t: 'meta', meta: { w: 0, h: 0, title: '', url: '' } })
+    expect(parseLiveText('{"t":"meta","w":99999,"h":800}')).toEqual({ t: 'meta', meta: { w: 0, h: 0, title: '', url: '' } })
+    const long = 'x'.repeat(5000)
+    const m = parseLiveText(JSON.stringify({ t: 'meta', w: 1, h: 1, title: long, url: long }))
+    expect(m?.t === 'meta' && m.meta.title.length).toBe(2048)
+  })
+
+  it('takes a frame only with its type byte and some JPEG after it', () => {
+    expect(frameBytes(new Uint8Array([1, 0xff, 0xd8]).buffer)).toEqual(new Uint8Array([0xff, 0xd8]))
+    expect(frameBytes(new Uint8Array([2, 0xff, 0xd8]).buffer)).toBeNull()
+    expect(frameBytes(new Uint8Array([1]).buffer)).toBeNull()
+    expect(frameBytes(new ArrayBuffer(0))).toBeNull()
+  })
+})
+
+describe('the viewer’s messages', () => {
+  it('sends pointers in normalised coordinates, rounded', () => {
+    expect(pointerMsg('down', { x: 0.123456789, y: 1 / 3 })).toEqual({ t: 'pointer', phase: 'down', x: 0.1235, y: 0.3333, button: 'left' })
+    expect(pointerMsg('up', { x: 1, y: 0 }, 'right')).toEqual({ t: 'pointer', phase: 'up', x: 1, y: 0, button: 'right' })
+  })
+
+  it('sends keys with the modifiers held, in the contract’s words', () => {
+    expect(keyMsg('down', { key: 'A', code: 'KeyA', shiftKey: true, ctrlKey: true, altKey: false, metaKey: false })).toEqual({
+      t: 'key',
+      phase: 'down',
+      key: 'A',
+      code: 'KeyA',
+      mods: ['shift', 'ctrl'],
+    })
+    expect(keyMsg('up', { key: 'Enter', code: 'Enter', shiftKey: false, ctrlKey: false, altKey: true, metaKey: true }).mods).toEqual(['alt', 'meta'])
+  })
+
+  it('lets text go up to 4 KiB of UTF-8, and nothing empty', () => {
+    expect(textFits('')).toBe(false)
+    expect(textFits('a'.repeat(4096))).toBe(true)
+    expect(textFits('a'.repeat(4097))).toBe(false)
+    // Two bytes a letter: 2048 fit, 2049 do not.
+    expect(textFits('ж'.repeat(2048))).toBe(true)
+    expect(textFits('ж'.repeat(2049))).toBe(false)
+  })
+})
+
+describe('the state machine', () => {
+  it('connects, then goes live with the module’s state or its first frame', () => {
+    expect(initialLive.phase).toBe('connecting')
+    expect(run([{ type: 'connect' }, { type: 'meta', meta }]).phase).toBe('connecting')
+    expect(run([{ type: 'connect' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: 'Solve it' }])).toMatchObject({ phase: 'live', meta, reason: 'Solve it' })
+    expect(run([{ type: 'connect' }, { type: 'frame' }])).toMatchObject({ phase: 'live', framed: true })
+  })
+
+  it('waits while the module waits before any frame, and keeps the picture after one', () => {
+    expect(run([{ type: 'connect' }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('connecting')
+    expect(run([{ type: 'connect' }, { type: 'frame' }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('live')
+  })
+
+  it('keeps the assistant’s words when a later state has none', () => {
+    expect(run([{ type: 'state', state: 'live', reason: 'Solve it' }, { type: 'state', state: 'live', reason: '' }]).reason).toBe('Solve it')
+  })
+
+  it('is done when the person presses «Готово» or the module says so, and ended when the module ends', () => {
+    const live = run([{ type: 'frame' }])
+    expect(liveReducer(live, { type: 'done' }).phase).toBe('done')
+    expect(liveReducer(initialLive, { type: 'done' }).phase).toBe('connecting')
+    expect(liveReducer(live, { type: 'state', state: 'done', reason: '' }).phase).toBe('done')
+    expect(liveReducer(live, { type: 'state', state: 'ended', reason: '' }).phase).toBe('ended')
+  })
+
+  it('maps every close code of the hub to its card', () => {
+    const cases: [number, string | null][] = [
+      [4000, 'ended'],
+      [4001, 'expired'],
+      [4002, 'replaced'],
+      [4003, 'noaccess'],
+      [4004, 'noaccess'],
+      [4008, 'idle'],
+      [4009, 'unavailable'],
+      [1000, null],
+      [1001, null],
+      [1006, null],
+      [4999, null],
+    ]
+    for (const [code, phase] of cases) expect([code, closePhase(code)]).toEqual([code, phase])
+    expect(run([{ type: 'frame' }, { type: 'close', code: 4008, reason: 'idle' }])).toMatchObject({ phase: 'idle', idle: true })
+    expect(run([{ type: 'frame' }, { type: 'close', code: 4008, reason: 'flood' }])).toMatchObject({ phase: 'idle', idle: false })
+  })
+
+  it('keeps a card whatever comes after it: «Готово» then the module’s close stays done', () => {
+    const done = run([{ type: 'frame' }, { type: 'done' }])
+    for (const e of [{ type: 'close', code: 4000, reason: '' }, { type: 'frame' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: 'x' }] as LiveEvent[]) {
+      expect(liveReducer(done, e).phase).toBe('done')
+    }
+  })
+
+  it('reconnects quietly after a lost connection, and says the module does not answer after a few', () => {
+    let m = run([{ type: 'connect' }, { type: 'meta', meta }, { type: 'frame' }])
+    for (let i = 1; i < MAX_DROPS; i++) {
+      m = liveReducer(m, { type: 'close', code: 1006, reason: '' })
+      expect(m).toMatchObject({ phase: 'connecting', drops: i, framed: false, meta })
+      m = liveReducer(m, { type: 'connect' })
+    }
+    m = liveReducer(m, { type: 'close', code: 1006, reason: '' })
+    expect(m.phase).toBe('unavailable')
+    // A message resets the count.
+    expect(run([{ type: 'close', code: 1006, reason: '' }, { type: 'connect' }, { type: 'meta', meta }]).drops).toBe(0)
+  })
+
+  it('connects again from a card that offers it, with a fresh count; never from the end of the session', () => {
+    const unavailable: LiveModel = { ...initialLive, phase: 'unavailable', drops: MAX_DROPS }
+    expect(liveReducer(unavailable, { type: 'connect' })).toMatchObject({ phase: 'connecting', drops: 0 })
+    expect(liveReducer({ ...initialLive, phase: 'replaced' }, { type: 'connect' }).phase).toBe('connecting')
+    expect(liveReducer({ ...initialLive, phase: 'idle', idle: true }, { type: 'connect' })).toMatchObject({ phase: 'connecting', idle: false })
+    for (const phase of ['done', 'ended', 'expired', 'noaccess'] as const) expect(liveReducer({ ...initialLive, phase }, { type: 'connect' }).phase).toBe(phase)
+  })
+
+  it('shows no access for an address that names no session', () => {
+    expect(liveReducer(initialLive, { type: 'invalid' }).phase).toBe('noaccess')
+  })
+
+  it('draws typing while there is text in the field of a live screen', () => {
+    expect(viewOf('live', 'abc')).toBe('typing')
+    expect(viewOf('live', '')).toBe('live')
+    expect(viewOf('replaced', 'abc')).toBe('replaced')
+  })
+
+  it('waits 1, 2, 4 s before the quiet reconnects', () => {
+    expect([1, 2, 3].map(reconnectDelay)).toEqual([1000, 2000, 4000])
+  })
+})
+
+describe('the address in the bar', () => {
+  it('drops https, keeps the host apart from the rest', () => {
+    expect(splitURL('https://shop.example.net/login?next=/cart')).toEqual({ scheme: '', host: 'shop.example.net', rest: '/login?next=/cart' })
+    expect(splitURL('https://shop.example.net/')).toEqual({ scheme: '', host: 'shop.example.net', rest: '' })
+    expect(splitURL('https://shop.example.net:8443/a#b')).toEqual({ scheme: '', host: 'shop.example.net:8443', rest: '/a#b' })
+  })
+
+  it('keeps another scheme, shows a host in ASCII, and leaves what is no URL as text', () => {
+    expect(splitURL('http://shop.example.net/')).toEqual({ scheme: 'http://', host: 'shop.example.net', rest: '' })
+    expect(splitURL('https://bücher.example.net/x').host).toBe('xn--bcher-kva.example.net')
+    expect(splitURL('about:blank')).toEqual({ scheme: '', host: '', rest: 'about:blank' })
+    expect(splitURL('<b>not a url</b>')).toEqual({ scheme: '', host: '', rest: '<b>not a url</b>' })
+  })
+})
+
+describe('the frame’s box and the zoom', () => {
+  it('fits the page into the free area, keeping its ratio, never past twice its size', () => {
+    expect(fitBox({ width: 1140, height: 580 }, { w: 1280, h: 800 })).toEqual({ width: 928, height: 580 })
+    expect(fitBox({ width: 366, height: 1000 }, { w: 1280, h: 800 })).toEqual({ width: 366, height: 228 })
+    expect(fitBox({ width: 5000, height: 5000 }, { w: 100, h: 50 })).toEqual({ width: 200, height: 100 })
+    expect(fitBox({ width: 0, height: 500 }, { w: 1280, h: 800 })).toEqual({ width: 0, height: 0 })
+  })
+
+  const box = { width: 400, height: 250 }
+
+  it('maps a point of the box to the page without a zoom', () => {
+    expect(toPage({ x: 200, y: 125 }, box)).toEqual({ x: 0.5, y: 0.5 })
+    expect(toPage({ x: 0, y: 0 }, box)).toEqual({ x: 0, y: 0 })
+    expect(toPage({ x: 400, y: 250 }, box)).toEqual({ x: 1, y: 1 })
+    // Off the picture: clamped to its edge.
+    expect(toPage({ x: -10, y: 300 }, box)).toEqual({ x: 0, y: 1 })
+  })
+
+  it('maps through the zoom: the page point under a finger is where the picture shows it', () => {
+    const v = zoomAt(NO_ZOOM, 2, { x: 100, y: 50 }, box)
+    expect(v).toEqual({ scale: 2, tx: -100, ty: -50 })
+    // The zoom's centre stays put on the page.
+    expect(toPage({ x: 100, y: 50 }, box, v)).toEqual(toPage({ x: 100, y: 50 }, box))
+    // A point of the page drawn at screen s = t + scale · u maps back to u.
+    const u = { x: 300, y: 200 }
+    const s = { x: v.tx + v.scale * u.x, y: v.ty + v.scale * u.y }
+    expect(toPage(s, box, v)).toEqual({ x: u.x / box.width, y: u.y / box.height })
+  })
+
+  it('zooms between 1 and the maximum, the picture always covering the box', () => {
+    expect(zoomAt(NO_ZOOM, 0.5, { x: 10, y: 10 }, box)).toEqual(NO_ZOOM)
+    expect(zoomAt(NO_ZOOM, 100, { x: 0, y: 0 }, box).scale).toBe(MAX_ZOOM)
+    const v = zoomAt(NO_ZOOM, 2, { x: 400, y: 250 }, box)
+    expect(v).toEqual({ scale: 2, tx: -400, ty: -250 })
+    expect(clampView({ scale: 2, tx: 50, ty: -9999 }, box)).toEqual({ scale: 2, tx: 0, ty: -250 })
+    expect(clampView({ scale: 0.5, tx: 5, ty: 5 }, box)).toEqual(NO_ZOOM)
+  })
+
+  it('pans a zoomed frame within its edges', () => {
+    const v = { scale: 2, tx: -100, ty: -100 }
+    expect(panBy(v, 30, -20, box)).toEqual({ scale: 2, tx: -70, ty: -120 })
+    expect(panBy(v, 500, 500, box)).toEqual({ scale: 2, tx: 0, ty: 0 })
+    expect(panBy(NO_ZOOM, 50, 50, box)).toEqual(NO_ZOOM)
+  })
+
+  it('double-taps in on the point, and out from any zoom', () => {
+    const v = doubleTap(NO_ZOOM, { x: 200, y: 125 }, box)
+    expect(v.scale).toBe(DOUBLE_TAP_ZOOM)
+    expect(toPage({ x: 200, y: 125 }, box, v)).toEqual({ x: 0.5, y: 0.5 })
+    expect(doubleTap(v, { x: 10, y: 10 }, box)).toEqual(NO_ZOOM)
+  })
+
+  it('turns a movement on the screen into the page’s pixels', () => {
+    expect(pagePixels({ x: 40, y: 25 }, box, { w: 1280, h: 800 })).toEqual({ x: 128, y: 80 })
+    expect(pagePixels({ x: 40, y: 25 }, box, { w: 1280, h: 800 }, { scale: 2, tx: 0, ty: 0 })).toEqual({ x: 64, y: 40 })
+  })
+
+  it('reads a wheel in pixels whatever its unit', () => {
+    expect(wheelPixels({ deltaX: 0, deltaY: 120, deltaMode: 0 })).toEqual({ x: 0, y: 120 })
+    expect(wheelPixels({ deltaX: 1, deltaY: 3, deltaMode: 1 })).toEqual({ x: 40, y: 120 })
+    expect(wheelPixels({ deltaX: 0, deltaY: 1, deltaMode: 2 }, 800)).toEqual({ x: 0, y: 800 })
+  })
+})

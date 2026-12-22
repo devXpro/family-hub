@@ -29,6 +29,8 @@ import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
 import { badgeClass, knownBlocks, leadOf, menuActions, moduleScreenPath, tabIcon, tabLabel, tintsFirstAction, type TabAction, type TabActionResult, type TabBlock, type TabPage } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
+import { useOpenLive } from '@/features/live/useOpenLive'
+import { isLiveSession } from '@/lib/live'
 import { FormSheet, type OpenForm } from './FormSheet'
 
 // A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row (a 64 px tile, the
@@ -66,6 +68,7 @@ function RowPageScreen() {
   const [busy, setBusy] = useState(false)
   // The action that is running: its button shows the spinner, and every button is off meanwhile.
   const [running, setRunning] = useState<string>()
+  const openLive = useOpenLive(m ?? { id })
   const label = m?.tab ? tabLabel(m.tab, lang) : ''
   const back = { to: base, label: label || t('tab.connect') }
 
@@ -101,7 +104,9 @@ function RowPageScreen() {
       const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang } })
       if (res?.document) qc.setQueryData(docKey, res.document)
       else await qc.invalidateQueries({ queryKey: docKey })
-      if (res?.toast) toast(res.toast)
+      // A live session the action made opens its screen instead of the toast.
+      if (isLiveSession(res?.live)) void openLive(res.live)
+      else if (res?.toast) toast(res.toast)
       // The page is read again; a 404 then takes the person back to the list.
       await reload()
     } catch (e) {
@@ -114,7 +119,9 @@ function RowPageScreen() {
   }
 
   const choose = (action: TabAction) => {
-    if (action.form) setForm({ module: id, form: action.form, title: action.title, opener: { section, row, action: action.id } })
+    // A live session opens its screen: nothing is posted.
+    if (action.live) void openLive(action.live)
+    else if (action.form) setForm({ module: id, form: action.form, title: action.title, opener: { section, row, action: action.id } })
     else if (action.confirm) setAsking({ action })
     else void run(action)
   }
@@ -123,7 +130,8 @@ function RowPageScreen() {
     setForm(undefined)
     if (res?.document) qc.setQueryData(docKey, res.document)
     else await qc.invalidateQueries({ queryKey: docKey })
-    if (res?.toast) toast(res.toast)
+    if (isLiveSession(res?.live)) void openLive(res.live)
+    else if (res?.toast) toast(res.toast)
     await reload()
   }
 

@@ -28,6 +28,8 @@ import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
 import { hasAnyPage, hasPage, hasTab, hostOf, isPinned, menuActions, moduleScreenPath, rowPagePath, sectionPagePath, sectionsOf, splitHeaderActions, tabIcon, tabLabel, type TabAction, type TabActionResult, type TabRow } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
+import { useOpenLive } from '@/features/live/useOpenLive'
+import { isLiveSession } from '@/lib/live'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { SectionView, TabView } from './TabView'
 
@@ -89,6 +91,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   const [opening, setOpening] = useState<TabRow>()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<OpenForm>()
+  const openLive = useOpenLive(mod ?? { id })
   const label = tab ? tabLabel(tab, lang) : ''
   // A row with a page links to it, under this module's own screen (its tab, or "/module" without one).
   const pageTo = (sectionId: string, row: TabRow) => (hasPage(row, discovery) ? rowPagePath(mod ?? { id }, sectionId, row.id) : undefined)
@@ -109,7 +112,9 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
       )
       if (res?.document) qc.setQueryData(key, res.document)
       else await qc.invalidateQueries({ queryKey: key })
-      if (res?.toast) toast(res.toast)
+      // A live session the action made opens its screen instead of the toast.
+      if (isLiveSession(res?.live)) void openLive(res.live)
+      else if (res?.toast) toast(res.toast)
     } catch (err) {
       // A refusal carries the module's own sentence; anything else the hub's words.
       toast(isApiError(err, 'action_refused') ? err.message : errorText(err, t), 'warning')
@@ -122,6 +127,11 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
 
   const choose = (pick: Pick) => {
     setMenu(undefined)
+    // A live session opens its screen: nothing is posted (the contract allows no `confirm` with it).
+    if (pick.action.live) {
+      void openLive(pick.action.live)
+      return
+    }
     // A form is its own question (the contract allows no `confirm` with it): the sheet opens, nothing is posted here.
     if (pick.action.form) setForm({ module: id, form: pick.action.form, title: pick.action.title, opener: { section: pick.section, row: pick.row, action: pick.action.id } })
     else if (pick.action.confirm) setAsking(pick)
@@ -133,7 +143,8 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     setForm(undefined)
     if (res?.document) qc.setQueryData(key, res.document)
     else await qc.invalidateQueries({ queryKey: key })
-    if (res?.toast) toast(res.toast)
+    if (isLiveSession(res?.live)) void openLive(res.live)
+    else if (res?.toast) toast(res.toast)
   }
 
   const open = (url: string | undefined) => {

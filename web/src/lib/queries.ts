@@ -166,28 +166,30 @@ export function useTabPage(id: string, section: string, row: string, lang: strin
 }
 
 /**
- * useTabDiscovery reads what the hub says about module tabs in its discovery document (`tab_pages`, `form_fields`).
- * A hub that predates a key, or a document that cannot be read, means "none of it": rows show no pages then.
- * `enabled` is false for a list that has no row with a page, which needs no answer.
+ * tabDiscovery is the query of what the hub says about module tabs in its discovery document (`tab_pages`,
+ * `form_fields`, `live`). A hub that predates a key, or a document that cannot be read, means "none of it": rows show
+ * no pages then, and a live session opens the module's tab instead of its viewer.
  */
+export const tabDiscovery = {
+  queryKey: ['discovery', 'tabs'] as const,
+  queryFn: async (): Promise<TabDiscovery> => {
+    try {
+      const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' } })
+      if (!res.ok) return {}
+      const d = (await res.json()) as TabDiscovery
+      return { tab_pages: d.tab_pages === true, form_fields: Array.isArray(d.form_fields) ? d.form_fields : [], live: d.live === true }
+    } catch {
+      return {}
+    }
+  },
+  staleTime: Infinity,
+  gcTime: Infinity,
+  retry: false,
+}
+
+/** useTabDiscovery reads tabDiscovery; `enabled` is false for a list that has no row with a page, which needs no answer. */
 export function useTabDiscovery(enabled = true) {
-  return useQuery({
-    enabled,
-    queryKey: ['discovery', 'tabs'] as const,
-    queryFn: async (): Promise<TabDiscovery> => {
-      try {
-        const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' } })
-        if (!res.ok) return {}
-        const d = (await res.json()) as TabDiscovery
-        return { tab_pages: d.tab_pages === true, form_fields: Array.isArray(d.form_fields) ? d.form_fields : [] }
-      } catch {
-        return {}
-      }
-    },
-    staleTime: Infinity,
-    gcTime: Infinity,
-    retry: false,
-  })
+  return useQuery({ ...tabDiscovery, enabled })
 }
 
 /** formQuery reads a form of module id with the ids of its opener (the hub passes them to the module), in language lang. */

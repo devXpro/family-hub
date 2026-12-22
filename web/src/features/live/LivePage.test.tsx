@@ -1,0 +1,467 @@
+import { configure, i18n, type Me } from '@devxpro/mcp-gatekeeper-ui'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HouseHeart } from 'lucide-react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import en from '@/i18n/en.json'
+import ru from '@/i18n/ru.json'
+import { qk } from '@/lib/queries'
+import type { FHAccount } from '@/lib/types'
+import { LivePage } from './LivePage'
+
+configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
+beforeAll(async () => {
+  await i18n.changeLanguage('en')
+})
+
+const SESSION = 'l-0123456789abcdef'
+const META = { t: 'meta', w: 1280, h: 800, title: 'Sklep Przykład — logowanie', url: 'https://shop.example.net/login?next=/cart' }
+
+/** FakeSocket stands in for the browser's WebSocket: the test plays the hub. */
+class FakeSocket {
+  static CONNECTING = 0
+  static OPEN = 1
+  static CLOSING = 2
+  static CLOSED = 3
+  static all: FakeSocket[] = []
+  readyState = 0
+  binaryType = 'blob'
+  sent: Record<string, unknown>[] = []
+  closedWith?: number
+  onopen: ((e: Event) => void) | null = null
+  onmessage: ((e: { data: unknown }) => void) | null = null
+  onclose: ((e: { code: number; reason: string }) => void) | null = null
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeSocket.all.push(this)
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data) as Record<string, unknown>)
+  }
+  close(code = 1000) {
+    this.closedWith = code
+    this.readyState = 3
+  }
+  // The hub's side.
+  open() {
+    act(() => {
+      this.readyState = 1
+      this.onopen?.(new Event('open'))
+    })
+  }
+  text(msg: unknown) {
+    act(() => this.onmessage?.({ data: JSON.stringify(msg) }))
+  }
+  binary(bytes: number[]) {
+    act(() => this.onmessage?.({ data: new Uint8Array(bytes).buffer }))
+  }
+  shut(code: number, reason = '') {
+    act(() => {
+      this.readyState = 3
+      this.onclose?.({ code, reason })
+    })
+  }
+  /** what the viewer sent, without its hello */
+  get input() {
+    return this.sent.filter((m) => m.t !== 'hello')
+  }
+}
+
+const last = () => FakeSocket.all[FakeSocket.all.length - 1]
+
+/** socket waits for the viewer's next connection (it opens a tick after the page mounts). */
+async function socket(n = FakeSocket.all.length + 1) {
+  await waitFor(() => expect(FakeSocket.all.length).toBe(n))
+  return last()
+}
+
+/** mount renders the viewer at `at` with the person signed in (or not). */
+function mount({ at = `/live/browser/${SESSION}`, signedIn = true } = {}) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }))
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  if (signedIn) {
+    qc.setQueryData<Me>(qk.me, { person: { id: 'per_1', name: 'Alice', role: 'owner', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
+  } else {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(JSON.stringify({ error: 'no_session', message: 'sign in' }), { status: 401, headers: { 'content-type': 'application/json' } }))
+  }
+  qc.setQueryData<FHAccount>(qk.account, {
+    id: 'acc_1',
+    name: 'Example family',
+    members: [],
+    invites: [],
+    modules: [
+      {
+        id: 'browser',
+        name: 'Browser',
+        description: '',
+        enabled: true,
+        configured: true,
+        healthy: true,
+        mcp_url: 'https://hub.example.com/mcp/browser',
+        tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe', pinned: true },
+      },
+    ],
+  } as FHAccount)
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[at]}>
+        <Routes>
+          <Route path="live/:module/:session" element={<LivePage />} />
+          <Route path="tab/:id" element={<p>Tab page</p>} />
+          <Route path="login" element={<p>Sign-in page</p>} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+/** live renders the viewer and opens the hub's side once it connects. */
+async function live() {
+  mount()
+  const s = await socket()
+  s.open()
+  return s
+}
+
+function Where() {
+  const l = useLocation()
+  return <output aria-label="path">{l.pathname + l.search}</output>
+}
+
+/** goLive is the module's greeting: meta, the state with the assistant's words. */
+function goLive(s: FakeSocket, reason = 'Solve the captcha and tap Done') {
+  s.text(META)
+  s.text({ t: 'state', state: 'live', reason })
+}
+
+const state = () => document.querySelector('[data-live-state]')?.getAttribute('data-live-state')
+const frameBox = () => screen.getByRole('application', { name: 'Browser screen' })
+
+beforeEach(() => {
+  FakeSocket.all = []
+  vi.stubGlobal('WebSocket', FakeSocket)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('the screen viewer', () => {
+  it('connects to the session’s WebSocket, says hello, and shows the module’s name before its meta', async () => {
+    const s = await live()
+    expect(s.url).toBe(`ws://localhost:3000/api/account/modules/browser/live/${SESSION}`)
+    expect(s.binaryType).toBe('arraybuffer')
+    expect(s.sent[0]).toMatchObject({ t: 'hello' })
+    expect(state()).toBe('connecting')
+    expect(screen.getByText('Browser')).toBeInTheDocument()
+    expect(screen.getAllByText('Connecting…').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeDisabled()
+  })
+
+  it('draws the page’s title and address and the assistant’s words strictly as text', async () => {
+    const s = await live()
+    s.text({ ...META, title: '<img src=x onerror=alert(1)>', url: 'https://shop.example.net/<b>x</b>' })
+    s.text({ t: 'state', state: 'live', reason: '<script>alert(1)</script> „Done“' })
+    expect(state()).toBe('live')
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(screen.getByText('shop.example.net')).toBeInTheDocument()
+    expect(screen.getByText('/%3Cb%3Ex%3C/b%3E')).toBeInTheDocument()
+    expect(screen.getByText('Your assistant says:')).toBeInTheDocument()
+    expect(screen.getByText('“<script>alert(1)</script> „Done“”')).toBeInTheDocument()
+    expect(document.querySelector('img[src=x], script, b')).toBeNull()
+    expect(screen.getAllByText('Connected').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+  })
+
+  it('types the field’s text into the page with «Type», then clears it', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    goLive(s)
+    const field = screen.getByRole('textbox', { name: 'Text for the page…' })
+    expect(screen.getByRole('button', { name: 'Type' })).toBeDisabled()
+    await user.type(field, '4821 09')
+    expect(state()).toBe('typing')
+    await user.click(screen.getByRole('button', { name: 'Type' }))
+    expect(s.input).toEqual([{ t: 'text', text: '4821 09' }])
+    expect(field).toHaveValue('')
+    expect(state()).toBe('live')
+    // Enter sends too.
+    await user.type(field, 'abc{Enter}')
+    expect(s.input).toEqual([
+      { t: 'text', text: '4821 09' },
+      { t: 'text', text: 'abc' },
+    ])
+  })
+
+  it('sends done with «Done», shows the done card and leads back to the module', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    goLive(s)
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(s.input).toEqual([{ t: 'done' }])
+    expect(state()).toBe('done')
+    expect(screen.getByRole('heading', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getByText('Your assistant carries on.')).toBeInTheDocument()
+    // The module closes afterwards: the card stays.
+    s.shut(4000)
+    expect(state()).toBe('done')
+    await user.click(screen.getByRole('link', { name: 'Back to Browser' }))
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/browser')
+  })
+
+  it.each([
+    [4000, '', 'ended', 'Screen closed', 'Back to Browser'],
+    [4001, '', 'expired', 'Time’s up', 'Back to Browser'],
+    [4003, '', 'noaccess', 'No access', 'Back to Browser'],
+    [4004, '', 'noaccess', 'No access', 'Back to Browser'],
+    [4008, 'idle', 'idle', 'Screen closed after two idle minutes', 'Open again'],
+    [4008, 'flood', 'idle', 'Screen closed', 'Open again'],
+    [4009, '', 'unavailable', 'Browser isn’t answering', 'Try again'],
+  ])('shows the card of close code %i %s', async (code, reason, phase, title, action) => {
+    const s = await live()
+    goLive(s)
+    s.shut(code, reason)
+    expect(state()).toBe(phase)
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    expect(screen.getByRole(action.startsWith('Back') ? 'link' : 'button', { name: action })).toBeInTheDocument()
+    // The controls hide but keep their place.
+    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+  })
+
+  it('takes the screen back from another device with «Open here»: a new connection', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    goLive(s)
+    s.shut(4002, 'replaced')
+    expect(state()).toBe('replaced')
+    expect(screen.getByRole('heading', { name: 'Opened on another device' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open here' }))
+    const again = await socket(2)
+    expect(state()).toBe('connecting')
+    again.open()
+    goLive(again)
+    expect(state()).toBe('live')
+  })
+
+  it('reconnects quietly after a lost connection, and offers «Try again» after three', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const s = await live()
+      goLive(s)
+      s.shut(1006)
+      expect(state()).toBe('connecting')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100)
+      })
+      const second = await socket(2)
+      second.shut(1006)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100)
+      })
+      const third = await socket(3)
+      third.shut(1006)
+      expect(state()).toBe('unavailable')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      expect(FakeSocket.all).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('opens nothing for an address that names no session', async () => {
+    mount({ at: '/live/browser/l-NOT-A-SESSION' })
+    expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+
+  it('sends a person who is not signed in to the sign-in page, and back here after it', async () => {
+    mount({ signedIn: false })
+    await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent(`/login?next=${encodeURIComponent(`/live/browser/${SESSION}`)}`))
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+})
+
+describe('the input on the frame', () => {
+  beforeEach(() => {
+    // The free area is the page's own size, so the box is 1280 × 800 at the screen's top left.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+
+  it('maps a click to the page’s coordinates, with the button', async () => {
+    const s = await live()
+    goLive(s)
+    const box = frameBox()
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 2, clientX: 320, clientY: 600, pointerId: 1 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 2, clientX: 320, clientY: 600, pointerId: 1 })
+    expect(s.input).toEqual([
+      { t: 'pointer', phase: 'down', x: 0.5, y: 0.25, button: 'left' },
+      { t: 'pointer', phase: 'up', x: 0.5, y: 0.25, button: 'left' },
+      { t: 'pointer', phase: 'down', x: 0.25, y: 0.75, button: 'right' },
+      { t: 'pointer', phase: 'up', x: 0.25, y: 0.75, button: 'right' },
+    ])
+  })
+
+  it('coalesces moves: only the last of a short window goes, before the next press', async () => {
+    const s = await live()
+    goLive(s)
+    const box = frameBox()
+    for (let x = 0; x <= 100; x += 10) fireEvent.pointerMove(box, { pointerType: 'mouse', clientX: x, clientY: 0, pointerId: 1 })
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 128, clientY: 0, pointerId: 1 })
+    expect(s.input).toEqual([
+      { t: 'pointer', phase: 'move', x: 0.0781, y: 0, button: 'left' },
+      { t: 'pointer', phase: 'down', x: 0.1, y: 0, button: 'left' },
+    ])
+  })
+
+  it('sends wheel turns summed, and keys with their modifiers while the frame has the focus', async () => {
+    const s = await live()
+    goLive(s)
+    const box = frameBox()
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+    })
+    await waitFor(() => expect(s.input).toEqual([{ t: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 120 }]))
+    fireEvent.keyDown(box, { key: 'A', code: 'KeyA', shiftKey: true })
+    fireEvent.keyUp(box, { key: 'A', code: 'KeyA', shiftKey: true })
+    // The browser's own shortcuts stay its own; a paste goes as text.
+    fireEvent.keyDown(box, { key: 'l', code: 'KeyL', metaKey: true })
+    fireEvent.keyDown(box, { key: 'v', code: 'KeyV', ctrlKey: true })
+    fireEvent.paste(box, { clipboardData: { getData: () => 'pasted' } })
+    expect(s.input.slice(1)).toEqual([
+      { t: 'key', phase: 'down', key: 'A', code: 'KeyA', mods: ['shift'] },
+      { t: 'key', phase: 'up', key: 'A', code: 'KeyA', mods: ['shift'] },
+      { t: 'text', text: 'pasted' },
+    ])
+  })
+
+  it('turns a tap into a click, a double tap into the zoom, and a pinch into the zoom, sending nothing for them', async () => {
+    const s = await live()
+    goLive(s)
+    const box = frameBox()
+    const touch = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    touch('pointerDown', 1, 640, 400)
+    touch('pointerUp', 1, 640, 400)
+    expect(s.input).toEqual([])
+    await waitFor(() =>
+      expect(s.input).toEqual([
+        { t: 'pointer', phase: 'down', x: 0.5, y: 0.5, button: 'left' },
+        { t: 'pointer', phase: 'up', x: 0.5, y: 0.5, button: 'left' },
+      ]),
+    )
+    s.sent.length = 1
+    // A double tap zooms in on the point.
+    touch('pointerDown', 2, 320, 200)
+    touch('pointerUp', 2, 320, 200)
+    touch('pointerDown', 3, 322, 201)
+    touch('pointerUp', 3, 322, 201)
+    expect(box).toHaveAttribute('data-zoom', '2.5')
+    // A tap at the same place of the screen is now a point of the zoomed page: the zoom's centre stays put.
+    await new Promise((r) => setTimeout(r, 350))
+    touch('pointerDown', 4, 322, 201)
+    touch('pointerUp', 4, 322, 201)
+    await waitFor(() => expect(s.input).toHaveLength(2))
+    expect(s.input[0]).toMatchObject({ phase: 'down' })
+    expect(s.input[0].x).toBeCloseTo(322 / 1280, 3)
+    expect(s.input[0].y).toBeCloseTo(201 / 800, 3)
+    // Another double tap zooms out; a pinch zooms in again.
+    await new Promise((r) => setTimeout(r, 350))
+    s.sent.length = 1
+    touch('pointerDown', 5, 100, 100)
+    touch('pointerUp', 5, 100, 100)
+    touch('pointerDown', 6, 100, 100)
+    touch('pointerUp', 6, 100, 100)
+    expect(box).toHaveAttribute('data-zoom', '1')
+    touch('pointerDown', 7, 600, 400)
+    touch('pointerDown', 8, 700, 400)
+    touch('pointerMove', 7, 550, 400)
+    touch('pointerMove', 8, 750, 400)
+    touch('pointerUp', 7, 550, 400)
+    touch('pointerUp', 8, 750, 400)
+    expect(Number(box.getAttribute('data-zoom'))).toBe(2)
+    await new Promise((r) => setTimeout(r, 350))
+    expect(s.input).toEqual([])
+  })
+
+  it('drags on the page with one finger (a slider), and scrolls it with two', async () => {
+    const s = await live()
+    goLive(s)
+    const box = frameBox()
+    const touch = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    touch('pointerDown', 1, 128, 400)
+    touch('pointerMove', 1, 256, 400)
+    touch('pointerUp', 1, 256, 400)
+    await waitFor(() =>
+      expect(s.input).toEqual([
+        { t: 'pointer', phase: 'down', x: 0.1, y: 0.5, button: 'left' },
+        { t: 'pointer', phase: 'move', x: 0.2, y: 0.5, button: 'left' },
+        { t: 'pointer', phase: 'up', x: 0.2, y: 0.5, button: 'left' },
+      ]),
+    )
+    s.sent.length = 1
+    touch('pointerDown', 2, 600, 400)
+    touch('pointerDown', 3, 700, 400)
+    touch('pointerMove', 2, 600, 380)
+    touch('pointerMove', 3, 700, 380)
+    touch('pointerMove', 2, 600, 300)
+    touch('pointerMove', 3, 700, 300)
+    touch('pointerUp', 2, 600, 300)
+    touch('pointerUp', 3, 700, 300)
+    // The fingers went up 100 px: the page scrolls down by as much (the box is the page’s own size).
+    await waitFor(() => expect(s.input).toHaveLength(1))
+    expect(s.input[0]).toMatchObject({ t: 'wheel', dx: 0, dy: 100 })
+    expect(box).toHaveAttribute('data-zoom', '1')
+  })
+
+  it('takes no input on a card', async () => {
+    const s = await live()
+    goLive(s)
+    s.shut(4001)
+    const box = screen.getByRole('application', { hidden: true })
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.keyDown(box, { key: 'a', code: 'KeyA' })
+    expect(s.input).toEqual([])
+  })
+})
+
+describe('the frames', () => {
+  it('draws each JPEG on the canvas through createImageBitmap, decoding only the newest while one is busy', async () => {
+    const draw = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: draw } as unknown as CanvasRenderingContext2D)
+    const resolvers: ((b: ImageBitmap) => void)[] = []
+    const decode = vi.fn((blob: Blob) => {
+      expect(blob.type).toBe('image/jpeg')
+      return new Promise<ImageBitmap>((r) => resolvers.push(r))
+    })
+    vi.stubGlobal('createImageBitmap', decode)
+    const s = await live()
+    s.text(META)
+    s.binary([1, 0xff, 0xd8, 1])
+    s.binary([1, 0xff, 0xd8, 2])
+    s.binary([1, 0xff, 0xd8, 3])
+    s.binary([2, 0xff, 0xd8, 4])
+    expect(decode).toHaveBeenCalledTimes(1)
+    const close = vi.fn()
+    await act(async () => resolvers[0]({ width: 1280, height: 800, close } as unknown as ImageBitmap))
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(2))
+    // The frame in between was dropped; the newest one decodes next.
+    expect(await (decode.mock.calls[1][0] as Blob).arrayBuffer()).toEqual(new Uint8Array([0xff, 0xd8, 3]).buffer)
+    expect(draw).toHaveBeenCalledTimes(1)
+    expect(close).toHaveBeenCalled()
+    const canvas = document.querySelector('canvas')
+    expect([canvas?.width, canvas?.height]).toEqual([1280, 800])
+    // The first frame makes the screen live.
+    expect(state()).toBe('live')
+  })
+})

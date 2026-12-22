@@ -11,6 +11,7 @@ import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBund
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
+import { liveAction, liveDocument, liveHandlers } from './live'
 import { pagesCheck, pagesPage } from './pages'
 
 // ---------------------------------------------------------------- state
@@ -609,7 +610,10 @@ function plan(repo: string, ref: string): PlanResponse {
 
 export const handlers = [
   // ------------------------------------------------ discovery (the part the module tabs read)
-  http.get('/.well-known/family-hub', () => HttpResponse.json({ tab_pages: !!db.chores?.pages, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [] })),
+  // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.
+  http.get('/.well-known/family-hub', () =>
+    HttpResponse.json({ tab_pages: !!db.chores?.pages, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [], live: db.scenario !== 'tabs-old-hub' }),
+  ),
 
   // ------------------------------------------------ auth
   http.get('/api/me', async () => {
@@ -1108,6 +1112,7 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id === 'browser') return HttpResponse.json(liveDocument(new URL(request.url).searchParams.get('lang') ?? 'en'))
     if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
     if (db.chores.fail) {
       db.chores.fail -= 1
@@ -1140,6 +1145,10 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id === 'browser') {
+      const res = liveAction((await body<{ action?: string }>(request)).action ?? '')
+      return res ? HttpResponse.json(res) : fail(422, 'action_refused', 'Update the app to use this.')
+    }
     if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
     const b = await body<{ section?: string; row?: string; action?: string }>(request)
     const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
@@ -1907,6 +1916,7 @@ export const handlers = [
     if (g) return g
     return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
   }),
+  ...liveHandlers,
 ]
 
 /**
