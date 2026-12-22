@@ -76,7 +76,7 @@ type LeftOut struct {
 	Module core.ModuleID
 	Tool   string
 	Name   string          // the bundle name the tool would have had
-	Reason string          // LeftOutServiceWord, LeftOutNameTaken or LeftOutNameTooLong
+	Reason string          // LeftOutServiceWord, LeftOutNameTaken, LeftOutNameTooLong or LeftOutTooLarge
 	Others []core.ModuleID // the other modules of the same service word or bundle name, sorted
 }
 
@@ -88,6 +88,9 @@ const (
 	LeftOutNameTaken = "name_taken"
 	// LeftOutNameTooLong: the bundle name is longer than MCP allows.
 	LeftOutNameTooLong = "name_too_long"
+	// LeftOutTooLarge: the module's definitions, as it lists them or as the bundle would list them, are larger than
+	// the bundle takes (the gateway's caps). MakeBundle does not decide it.
+	LeftOutTooLarge = "definitions_too_large"
 )
 
 // BundleOf returns p's bundle now: BundleMembers, with its tools named by MakeBundle against every module the

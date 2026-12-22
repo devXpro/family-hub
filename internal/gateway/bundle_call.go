@@ -43,7 +43,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		g.internal(c, e, "list the bundle", err)
 		return
 	}
-	g.warnLeftOut(b.LeftOut)
+	g.warnLeftOut(ctx, b.LeftOut)
 	tool, ok := bundleToolNamed(b, msg.name)
 	if !ok {
 		e.tool = "unknown"

@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -53,11 +55,18 @@ func newFx(p fxParams) (fxResults, error) {
 	d := Deps{
 		Site: p.Site, Signer: p.Signer, Tokens: p.Tokens, Modules: p.Modules,
 		People: p.Store.People(), Grants: p.Store.OAuth(), Log: log, Now: p.Clock, SessionKey: key, Apps: p.Apps,
-		Bundle: p.Bundle,
+		Bundle: p.Bundle, Audit: storeAudit{p.Store},
 	}
 	g := New(d, Options{Version: string(p.Version)})
 	p.Lifecycle.Append(fx.StopHook(g.Close))
 	return fxResults{Routes: g}, nil
+}
+
+// storeAudit is the store's audit as an Auditor, asked for at each entry.
+type storeAudit struct{ st core.Store }
+
+func (a storeAudit) Append(ctx context.Context, e core.AuditEntry) error {
+	return a.st.Audit().Append(ctx, e)
 }
 
 type callerParams struct {

@@ -133,7 +133,7 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 	if err != nil {
 		return nil, err
 	}
-	g.warnLeftOut(b.LeftOut)
+	g.warnLeftOut(ctx, b.LeftOut)
 	listed := make([]*moduleDefs, len(b.Members))
 	failed := make([]error, len(b.Members))
 	var wg sync.WaitGroup
@@ -151,6 +151,7 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 				msg := "bundle: a module is left out: its tools cannot be listed"
 				if errors.Is(failed[i], errDefsTooLarge) {
 					msg = "bundle: a module is left out: its definitions are larger than the bundle takes"
+					g.auditTooLarge(ctx, m)
 				}
 				g.log.Warn(msg,
 					zap.String("request_id", requestID), zap.String("module", string(m.Module.ID)),
@@ -164,6 +165,7 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 		for _, m := range tooLarge {
 			g.log.Warn("bundle: a module is left out: its definitions, as the bundle lists them, are larger than "+
 				"the bundle takes", zap.String("request_id", requestID), zap.String("module", string(m.Module.ID)))
+			g.auditTooLarge(ctx, m)
 		}
 		return g.newBundleServer(view)
 	}), nil
@@ -186,12 +188,57 @@ func (g *Gateway) newBundleServer(view bundleView) *mcp.Server {
 	return srv
 }
 
+// ActionBundleLeftOut audits, as a system entry the admin reads, a module or a tool the bundle leaves out: Target the
+// module, Detail its reason (modules.LeftOutServiceWord, LeftOutNameTaken, LeftOutNameTooLong, LeftOutTooLarge) and,
+// for a tool, its name and the bundle name it would have had, and the other modules of the clash ("with", by comma).
+// Each is audited once while the hub runs: a clash when a bundle request first finds it, definitions too large once per
+// version of the module.
+const ActionBundleLeftOut = "bundle.left_out"
+
+// auditLeftOut audits l once while the hub runs for key (ActionBundleLeftOut); a failure to audit is logged, and the
+// next request that finds it tries again.
+func (g *Gateway) auditLeftOut(ctx context.Context, key string, l modules.LeftOut) {
+	if g.deps.Audit == nil {
+		return
+	}
+	if _, done := g.leftOutAudited.LoadOrStore(key, true); done {
+		return
+	}
+	detail := map[string]string{"reason": l.Reason}
+	if l.Tool != "" {
+		detail["tool"], detail["bundle_name"] = l.Tool, l.Name
+	}
+	if len(l.Others) > 0 {
+		others := make([]string, len(l.Others))
+		for i, o := range l.Others {
+			others[i] = string(o)
+		}
+		detail["with"] = strings.Join(others, ",")
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := g.deps.Audit.Append(ctx, core.AuditEntry{At: g.deps.Now().UTC(), Action: ActionBundleLeftOut,
+		Target: string(l.Module), Detail: detail}); err != nil {
+		g.leftOutAudited.Delete(key)
+		g.log.Warn("bundle: cannot audit what the bundle leaves out", zap.String("module", string(l.Module)),
+			zap.Error(err))
+	}
+}
+
+// auditTooLarge audits member m, left out for definitions larger than the bundle takes, once for its version.
+func (g *Gateway) auditTooLarge(ctx context.Context, m modules.BundleMember) {
+	g.auditLeftOut(ctx, fmt.Sprintf("%s|%s|%s|%s", m.Module.ID, m.Module.Version, m.Module.Commit,
+		modules.LeftOutTooLarge), modules.LeftOut{Module: m.Module.ID, Reason: modules.LeftOutTooLarge})
+}
+
 // warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'
 // manifests (modules.MakeBundle): two modules with one service word, two tools with one bundle name, a name that is
-// too long. Every bundle request finds the same ones; the admin needs to hear of each once.
-func (g *Gateway) warnLeftOut(out []modules.LeftOut) {
+// too long; and audits it for the admin (auditLeftOut). Every bundle request finds the same ones; the admin needs to
+// hear of each once.
+func (g *Gateway) warnLeftOut(ctx context.Context, out []modules.LeftOut) {
 	for _, l := range out {
 		key := fmt.Sprintf("%s|%s|%s|%v", l.Module, l.Tool, l.Reason, l.Others)
+		g.auditLeftOut(ctx, key, l)
 		if _, logged := g.leftOutLogged.LoadOrStore(key, true); logged {
 			continue
 		}

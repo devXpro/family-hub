@@ -55,6 +55,13 @@ type Deps struct {
 	// Bundle says which modules are in each person's bundle (package bundle's Selection), which /mcp/all serves
 	// (bundle.go); nil leaves the bundle out: /mcp/all is 404 and the catalog knows no resource "all".
 	Bundle modules.BundleSelector
+	// Audit hears what the bundle leaves out, for the admin (ActionBundleLeftOut); nil audits nothing.
+	Audit Auditor
+}
+
+// Auditor appends audit entries; core.AuditStore implements it.
+type Auditor interface {
+	Append(ctx context.Context, e core.AuditEntry) error
 }
 
 // People finds the person behind a token; core.PersonStore implements it.
@@ -110,6 +117,7 @@ type Gateway struct {
 	defs               *defsCache
 	views              *viewCache
 	leftOutLogged      sync.Map // what warnLeftOut logged
+	leftOutAudited     sync.Map // what auditLeftOut audited
 	bundleWriteTimeout time.Duration
 	version            string
 }
