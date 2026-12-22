@@ -52,7 +52,7 @@ func TestBundleCurrentEra(t *testing.T) {
 	assert.Nil(t, init.Capabilities.Prompts)
 	assert.Nil(t, init.Capabilities.Resources)
 	assert.Contains(t, init.Instructions, "- Notes: The family notebook.\n- Photos: The family album.\n")
-	assert.Contains(t, init.Instructions, "\n\n## Photos\n\nCall photos_album_list first, then photos_album_show.")
+	assert.Contains(t, init.Instructions, "\n\n## Photos\n\n> Call photos_album_list first, then photos_album_show.")
 
 	list, err := cs.ListTools(t.Context(), nil)
 	require.NoError(t, err)

@@ -48,13 +48,11 @@ func (m BundleMember) Name() string {
 // Description is the manifest's description as the bundle shows it, on one line (OneLine).
 func (m BundleMember) Description() string { return OneLine(m.Manifest.Description) }
 
-// OneLine is s as one line of text: every run of white space, line breaks and other control characters is one space,
-// and none is left at either end. A module's name or description put into the bundle's texts cannot start a line
-// there, so it cannot open a section or write a rule of its own.
+// OneLine is s, Clean, as one line of text: every run of white space and line breaks is one space, and none is left
+// at either end. A module's name or description put into the bundle's texts cannot start a line there, so it cannot
+// open a section or write a rule of its own.
 func OneLine(s string) string {
-	// unicode.IsSpace holds for the line and paragraph separators (U+2028, U+2029) and NEL too.
-	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }),
-		" ")
+	return strings.Join(strings.FieldsFunc(Clean(s), unicode.IsSpace), " ")
 }
 
 // Bundle is a person's bundle now: its members, in the bundle's order, and its tools under their bundle names. The
@@ -249,7 +247,8 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 //     one, is left out, and so is that other tool;
 //   - a tool whose bundle name is longer than MCP allows is left out.
 //
-// Two members with the same name are shown with their id: "Photos (photos)", "Photos (evil)".
+// Two members with the same name, or names a reader could take for each other (Skeleton), are shown with their id:
+// "Photos (photos)", "Photos (evil)".
 func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	mans := map[string]contract.Manifest{}
 	for _, m := range known {
@@ -289,13 +288,13 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	}
 
 	b := Bundle{Members: slices.Clone(members)}
-	byName := map[string]int{}
+	byName := map[string]int{} // by the names' Skeleton: two names a reader could take for each other are one
 	for _, m := range members {
-		byName[m.Name()]++
+		byName[Skeleton(m.Name())]++
 	}
 	for i, m := range b.Members {
 		name := m.Name()
-		if byName[name] > 1 {
+		if byName[Skeleton(name)] > 1 {
 			b.Members[i].label = name + " (" + string(m.Module.ID) + ")"
 		}
 		man := m.Manifest
