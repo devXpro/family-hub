@@ -202,9 +202,17 @@ func mergedInstructions(ms []memberSection) string {
 	return b.String()
 }
 
-// hubMarkers are how the hub's own lines of the merged instructions start (lower case): a module's line that starts
-// so, or names one with emphasis, is neutralised (moduleText).
-var hubMarkers = []string{"family hub:", "the services:", "rules for every service"}
+// hubMarkers are how the hub's own lines of the merged instructions start, as modules.Skeleton has them: a module's
+// line that starts so, or names one with emphasis, is neutralised (moduleText).
+var hubMarkers = skeletons("Family Hub:", "The services:", "Rules for every service")
+
+func skeletons(texts ...string) []string {
+	out := make([]string, len(texts))
+	for i, s := range texts {
+		out[i] = modules.Skeleton(s)
+	}
+	return out
+}
 
 // underline is a Markdown heading's underline (setext), which makes the line above it a heading.
 var underline = regexp.MustCompile(`^(=+|-+)$`)

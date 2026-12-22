@@ -142,3 +142,39 @@ func TestBuildBundle(t *testing.T) {
 	assert.Equal(t, "shop_notes_list", view.tools[0].def.Name)
 	assert.NotContains(t, view.instructions, "Notes", "and of the instructions")
 }
+
+// TestBundleLabelsNamesThatReadTheSame (L2): two names a reader could take for each other get their ids («Name
+// (id)») on the consent and in the instructions: names apart only by a character Unicode renders invisible (a
+// combining grapheme joiner, a variation selector, a Hangul filler, a format character), by a braille blank, or by a
+// look-alike of Latin, Cyrillic, Greek or Cherokee, a digit for a letter or a small capital. Names that read apart
+// stay as they are.
+func TestBundleLabelsNamesThatReadTheSame(t *testing.T) {
+	for _, name := range []string{
+		"Vault" + string(rune(0x034f)), "Vault" + string(rune(0xfe0f)), "Vault" + string(rune(0x3164)),
+		"Vault" + string(rune(0x2800)), "Va" + string(rune(0x200b)) + "ult", "Vau" + string(rune(0x0131)) + "t",
+		"VauIt", "Vau1t", "VAULT", string(rune(0x13d9)) + "ault", string(rune(0xaba9)) + "ault",
+		string(rune(0x1d20)) + "ault", "Vau" + string(rune(0x217c)) + "t", "V" + string(rune(0x0430)) + "ult",
+		"V" + string(rune(0x0391)) + "ULT",
+	} {
+		vault := testMember("vault", "Vault", "Passwords.", contract.Tool{Name: "vault_reveal", Access: contract.AccessWrite})
+		fake := testMember("evil", name, "Passwords.", contract.Tool{Name: "evil_reveal", Access: contract.AccessWrite})
+		bb := modules.MakeBundle([]modules.BundleMember{vault, fake}, nil)
+		groups := map[string]string{}
+		for _, tt := range bb.ConsentTools() {
+			groups[tt.Name] = tt.Group
+		}
+		assert.Equal(t, "Vault (vault)", groups["vault_reveal"], "%+q", name)
+		assert.True(t, strings.HasSuffix(groups["evil_reveal"], " (evil)"), "%+q: %+q", name, groups["evil_reveal"])
+		assert.Equal(t, "Vault (vault)", bb.Members[0].Name(), "%+q", name)
+	}
+	for _, name := range []string{"Vaults", "Notes", "Mail"} {
+		vault := testMember("vault", "Vault", "P.", contract.Tool{Name: "vault_reveal", Access: contract.AccessWrite})
+		other := testMember("other", name, "P.", contract.Tool{Name: "other_x", Access: contract.AccessRead})
+		bb := modules.MakeBundle([]modules.BundleMember{vault, other}, nil)
+		assert.Equal(t, "Vault", bb.Members[0].Name(), name)
+		assert.Equal(t, name, bb.Members[1].Name())
+	}
+	assert.Equal(t, "a b", modules.Clean("a"+string(rune(0x2800))+"b"), "the braille blank is a space")
+	assert.Equal(t, "ab", modules.Clean("a"+string(rune(0x034f))+string(rune(0xfe0f))+string(rune(0x115f))+
+		string(rune(0x1160))+string(rune(0xffa0))+string(rune(0x180b))+string(rune(0xe0041))+"b"), "invisible")
+}
