@@ -49,13 +49,21 @@ public actor FakeHub: HubAPI {
         public var selfDelete = true
         /// `DELETE /api/me` answers this refusal whatever the account said (another owner left in the meantime).
         public var selfDeleteRefusal: SelfDelete?
+        /// The hub offers the «all in one» connector (`GET`/`PUT /api/account/bundle`). Off, it is an older hub: both
+        /// routes answer 404.
+        public var bundle = true
+        /// How long a `PUT /api/account/bundle` takes before it answers (a row waiting for the hub, for screenshots).
+        public var bundleDelay: Duration = .zero
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
                     tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
-                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil) {
+                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil, bundle: Bool = true,
+                    bundleDelay: Duration = .zero) {
+            self.bundle = bundle
+            self.bundleDelay = bundleDelay
             self.selfDelete = selfDelete
             self.selfDeleteRefusal = selfDeleteRefusal
             self.tabPages = tabPages
@@ -694,7 +702,7 @@ public actor FakeHub: HubAPI {
         return db.personal.count - 1
     }
 
-    private func connected(_ v: MPerson, _ module: String) -> Bool {
+    func connected(_ v: MPerson, _ module: String) -> Bool {
         db.personal.contains { $0.account == v.account && $0.person == v.id && $0.module == module && $0.configured }
     }
 
@@ -712,7 +720,7 @@ public actor FakeHub: HubAPI {
         }
     }
 
-    private func configured(_ account: String, _ module: String) -> Bool {
+    func configured(_ account: String, _ module: String) -> Bool {
         let m = db.modules.first { $0.id == module }
         let s = db.switches[switchIndex(account, module)]
         return (m?.manifest.setup ?? []).filter(\.required).allSatisfy { s.set[$0.key] == true } && s.error == nil
@@ -1016,7 +1024,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// The hub's rule: the owner always, everyone while the module is open to the family, else the people listed.
-    private static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
+    static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
         person.role == .owner || access.mode == .all || access.people.contains(person.id)
     }
 
