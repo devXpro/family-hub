@@ -98,13 +98,13 @@ func (s *Service) Forget(ctx context.Context, id core.ModuleID) error {
 // (contract.ReleaseModule), and Drain returns once they are gone, or after their grace and the forced removal. Until
 // done is called no new worker of the module starts.
 func (s *Service) Drain(ctx context.Context, id core.ModuleID, action string) (done func()) {
-	// Under capMu: a create either recorded its worker before (it is listed below) or sees the drain.
-	s.capMu.Lock()
+	// Under the module's lock: a create either recorded its worker before (it is listed below) or sees the drain.
+	unlock := s.lockModule(id)
 	s.mu.Lock()
 	s.draining[id]++
 	s.mu.Unlock()
 	recs, err := s.recordsOf(ctx, id)
-	s.capMu.Unlock()
+	unlock()
 	done = func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

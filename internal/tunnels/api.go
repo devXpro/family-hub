@@ -47,6 +47,7 @@ const (
 	codeNoProfile      = "no_profile"
 	codeNotApplied     = "not_applied"
 	codeTooMany        = "too_many_tunnels"
+	codeTooManyRoutes  = "too_many_routes"
 	codeUnavailable    = "unavailable"
 	codeUpstream       = "upstream"
 	codeRateLimited    = "rate_limited"
@@ -908,12 +909,53 @@ func (s *Service) setModule(c *gin.Context, sc scope, row ModuleRow, ch Change) 
 	if !listed || row.On && !cand.eligible {
 		return errNoModule
 	}
+	if row.On && !rec.Modules[row.ID].On && sc.hub() {
+		if err := s.roomForRoute(ctx); err != nil {
+			return err
+		}
+	}
 	if lanAllowed(row, rec.LAN) && !lanAllowed(rec.Modules[row.ID], rec.LAN) {
 		if err := s.stepUp(c); err != nil {
 			return err
 		}
 	}
 	return s.Store.SetModule(ctx, sc.key, sc.account, row, ch)
+}
+
+// errTooManyRoutes refuses a new module route at MaxRoutes: it would take the place of a worker's that runs.
+var errTooManyRoutes = &apiError{status: http.StatusConflict, code: codeTooManyRoutes,
+	message: "this server routes as much as it can: a new module goes through the tunnel once workers have gone"}
+
+// roomForRoute refuses a new route of the hub's tunnel when the desired state holds MaxRoutes already (the hub
+// tunnel's modules and the workers through any tunnel): past the cap the state leaves out the newest workers'
+// routes, and a new module row must never take a running worker's.
+func (s *Service) roomForRoute(ctx context.Context) error {
+	recs, err := s.Store.Tunnels(ctx)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, r := range recs {
+		if r.Key != HubKey {
+			continue
+		}
+		for _, row := range r.Modules {
+			if row.On {
+				n++
+			}
+		}
+	}
+	if s.Extra != nil {
+		more, err := s.Extra.TunnelRoutes(ctx)
+		if err != nil {
+			return err
+		}
+		n += len(more)
+	}
+	if n >= MaxRoutes {
+		return errTooManyRoutes
+	}
+	return nil
 }
 
 // lanAllowed reports whether row's route reaches the home network: the module goes through the tunnel and its LAN

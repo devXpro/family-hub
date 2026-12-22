@@ -31,13 +31,12 @@ func (s *Service) DrainTunnel(ctx context.Context, tunnel string) (done func()) 
 	if tunnel == "" {
 		return func() {}
 	}
-	// Under capMu: a create either recorded its worker before (it is listed below) or sees the tunnel closing.
-	s.capMu.Lock()
+	// The tunnel is closing before the workers are listed: a create either recorded its worker before (it is listed
+	// below) or sees the tunnel closing once its record is in, and takes the record back (reserve).
 	s.mu.Lock()
 	s.closing[tunnel]++
 	s.mu.Unlock()
 	recs, err := s.d.Store.ListWorkers(ctx)
-	s.capMu.Unlock()
 	var once sync.Once
 	done = func() {
 		once.Do(func() {
@@ -111,12 +110,10 @@ func (s *Service) waitIDsGone(ctx context.Context, ids map[string]bool, deadline
 }
 
 // Reroute releases, for reason route, every worker whose route the tunnels resolve otherwise now than at its start.
-// It lists the workers under capMu: a create either recorded its worker before (it is listed) or resolves its route
-// after the change.
+// A create that resolved its route before the change either recorded its worker before the list (it is listed here)
+// or resolves the route again once its record is in, and sees the change (reserve).
 func (s *Service) Reroute(ctx context.Context) {
-	s.capMu.Lock()
 	recs, err := s.d.Store.ListWorkers(ctx)
-	s.capMu.Unlock()
 	if err != nil {
 		s.log.Warn("workers: list the workers to check their routes; the reconcile does it again", zap.Error(err))
 		return

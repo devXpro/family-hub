@@ -140,9 +140,6 @@ func cmdUp(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := preflight(ctx, s.path("stack")); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -222,8 +219,9 @@ func cmdUp(ctx context.Context, args []string) error {
 	return waitHealthy(ctx, s)
 }
 
-// preflight refuses to run next to another stack on the same Docker: the stack's names are fixed. This state
-// directory's own stack (compose's working directory label) may run already: up is safe to run again.
+// preflight refuses to run next to another stack on the same Docker (every command, hostGuard): the stack's names are
+// fixed. This state directory's own stack (compose's working directory label) may run already: up is safe to run
+// again.
 func preflight(ctx context.Context, own string) error {
 	out, err := docker(ctx, "ps", "-a", "--format", "{{.Names}}")
 	if err != nil {

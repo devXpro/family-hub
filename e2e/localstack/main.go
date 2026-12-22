@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -54,7 +55,9 @@ const usage = `usage: localstack <command> [flags]
                                      a simulated iPhone: its device keys, its pushes, its confirmations
   vm tool|fixture|home|wipe ...      fixtures in the Docker VM: a server behind a veth, a home WireGuard router
 
-Every command takes -dir <state directory> (default /tmp/fhi3, or $FHI3_DIR).`
+Every command takes -dir <state directory> (default /tmp/fhi3, or $FHI3_DIR). Every command that touches Docker first
+checks that the Docker host is Docker Desktop's VM (set FHI3_FORCE=1 on a box made for tests) and that no other hub
+stack runs there.`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -72,6 +75,13 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("no command")
 	}
 	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "certs", "aux", "help", "-h", "--help": // no Docker of the host: the aux command runs in the aux container
+	default:
+		if err := hostGuard(ctx, dirOf(rest)); err != nil {
+			return err
+		}
+	}
 	switch cmd {
 	case "certs":
 		fs := flag.NewFlagSet("certs", flag.ContinueOnError)
@@ -145,6 +155,38 @@ type personInfo struct {
 	ID      string `json:"id"`
 	Account string `json:"account"`
 	Owner   bool   `json:"owner"`
+}
+
+// dirOf is the -dir flag's value among a command's arguments, before the command parses them; defaultDir without one.
+func dirOf(args []string) string {
+	for i, a := range args {
+		name, value, eq := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !strings.HasPrefix(a, "-") || name != "dir" {
+			continue
+		}
+		if eq {
+			return value
+		}
+		if i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return defaultDir()
+}
+
+// hostGuard refuses to run against a Docker host that is not a test VM, unless FHI3_FORCE=1: down removes host-level
+// names a real stack shares (the module builder, its network and cache, the family-hub/*:local images), and vm runs
+// privileged containers in the host's network; on Linux the Docker host is the machine itself. Then preflight.
+func hostGuard(ctx context.Context, dir string) error {
+	osName, err := docker(ctx, "info", "--format", "{{.OperatingSystem}}")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(osName, "Docker Desktop") && os.Getenv("FHI3_FORCE") != "1" {
+		return fmt.Errorf("the Docker host is not Docker Desktop's VM (%s): this tool changes the Docker host itself; "+
+			"set FHI3_FORCE=1 on a machine made for tests; nothing done", strings.TrimSpace(osName))
+	}
+	return preflight(ctx, filepath.Join(dir, "stack"))
 }
 
 func defaultDir() string {
