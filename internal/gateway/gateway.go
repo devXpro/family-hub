@@ -73,9 +73,6 @@ type Options struct {
 	AccessRecheck time.Duration
 	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
 	Version string
-	// BundleCallTimeout bounds one call of the bundle to a module, from the request to the last byte of the answer;
-	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 5 s.
-	BundleCallTimeout time.Duration
 }
 
 const defaultHeaderTimeout = 90 * time.Second
@@ -112,10 +109,7 @@ type Gateway struct {
 	// the bundle (bundle.go)
 	defs               *defsCache
 	leftOutLogged      sync.Map // what warnLeftOut logged
-	budget             *answerBudget
 	bundleWriteTimeout time.Duration
-	bundleTimeout      time.Duration
-	pingInterval       time.Duration
 	version            string
 }
 
@@ -160,10 +154,7 @@ func New(d Deps, o Options) *Gateway {
 		recheck:  o.AccessRecheck,
 
 		defs:               newDefsCache(time.Now, defsMaxEntries),
-		budget:             newAnswerBudget(defaultAnswerBudget, defaultAccountAnswerBudget),
 		bundleWriteTimeout: defaultBundleWriteTimeout,
-		bundleTimeout:      cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
-		pingInterval:       cmp.Or(o.PingInterval, defaultPingInterval),
 		version:            cmp.Or(o.Version, "dev"),
 	}
 	g.defs.warn = g.warnRefresh

@@ -4,16 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"mime"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,23 +19,16 @@ import (
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// The bundle talks to a module as an MCP client would, one stateless POST per request, through the gateway's own
-// transport and with a fresh identity (sub the person, clt the assistant of the bundle's token, scp mcp) for each:
-// every module is stateless, so no session and no initialize come first. It speaks protocol 2026-07-28 (the
-// Mcp-Method, Mcp-Name and Mcp-Param-* headers and the _meta of SEP-2575), or 2025-06-18 to a module that does not
-// answer server/discover (bundle_defs.go).
-//
-// An answer is read once, at most its limit, and decoded once: the JSON-RPC response straight from the bytes read
-// (a JSON body, or the data line of its event), its result into what the caller asked for (a tool's result into an
-// mcp.CallToolResult, which the SDK then writes). A tool call's bytes are counted against the bundle's answer budget
-// while they are held (answerBudget).
+// The bundle asks a module for its definitions (bundle_defs.go) as an MCP client would, one stateless POST per
+// request, through the gateway's own transport and with a fresh identity (sub the person, clt the assistant of the
+// bundle's token, scp mcp) for each: every module is stateless, so no session and no initialize come first. It speaks
+// protocol 2026-07-28 (the Mcp-Method header and the _meta of SEP-2575), or 2025-06-18 to a module that does not
+// answer server/discover. An answer is read once, at most its limit, and decoded once. Tool calls do not come this
+// way: the door sends them on as a module door does (bundle_call.go).
 
 const (
 	eraCurrent = "2026-07-28"
 	eraLegacy  = "2025-06-18"
-	// maxModuleAnswerBytes caps a module's answer to one tool call of the bundle: a tool result may carry an embedded
-	// file (a 2 MB attachment is about 2.7 MB of JSON).
-	maxModuleAnswerBytes = 4 << 20
 	// bundleRPCID is the id of every request the bundle sends: each POST is a request of its own.
 	bundleRPCID = 1
 )
@@ -52,20 +41,15 @@ type moduleRequest struct {
 	era       string
 	requestID string // the X-Request-Id: the bundle request's
 	method    string
-	params    map[string]any             // without _meta, which the era decides
-	tool      *mcp.Tool                  // a tools/call's tool, for Mcp-Param-*; nil otherwise
-	arguments map[string]json.RawMessage // a tools/call's arguments, for Mcp-Param-*
-
-	limit int                 // the most bytes of the answer read; 0 is maxModuleAnswerBytes
-	into  *mcp.CallToolResult // where a tools/call's result is decoded; nil keeps it as moduleAnswer.result
-	lease *answerLease        // counts the bytes read against the budget; nil counts nothing
+	params    map[string]any // without _meta, which the era decides
+	limit     int            // the most bytes of the answer read
 }
 
 // moduleAnswer is the outcome of a request a module answered.
 type moduleAnswer struct {
 	status    int
-	hasResult bool            // the response holds a result (in result, or in the request's into)
-	result    json.RawMessage // the JSON-RPC result, unless the request had into
+	hasResult bool            // the response holds a result
+	result    json.RawMessage // the JSON-RPC result
 	rpcErr    *jsonrpc.Error  // the JSON-RPC error, or nil
 }
 
@@ -80,8 +64,7 @@ var errMCPPathInHubTree = errors.New("the module's MCP path is in the hub's tree
 
 // moduleRPC sends r to its module and reads the answer to it: JSON, or an event stream in which it skips everything
 // but the message with the request's id. An error is a failure to get an answer at all: the module is unreachable,
-// timed out, refused the identity, or answered something that is no answer, more than r's limit, or more than the
-// budget has room for (errBundleBusy).
+// timed out, refused the identity, or answered something that is no answer or more than r's limit.
 func (g *Gateway) moduleRPC(ctx context.Context, r moduleRequest) (moduleAnswer, error) {
 	body, err := moduleRequestBody(r)
 	if err != nil {
@@ -108,12 +91,6 @@ func (g *Gateway) moduleRPC(ctx context.Context, r moduleRequest) (moduleAnswer,
 	h.Set("Mcp-Protocol-Version", r.era)
 	if r.era >= eraCurrent {
 		h.Set("Mcp-Method", r.method)
-		if name, ok := r.params["name"].(string); ok && r.method == "tools/call" {
-			h.Set("Mcp-Name", name)
-		}
-		for k, v := range paramHeaders(r.tool, r.arguments) {
-			h.Set(k, v)
-		}
 	}
 	setHubHeaders(req, contract.IdentityHeader, token, r.requestID)
 
@@ -126,29 +103,10 @@ func (g *Gateway) moduleRPC(ctx context.Context, r moduleRequest) (moduleAnswer,
 		return moduleAnswer{status: resp.StatusCode}, errModuleRefusedIdentity
 	}
 	a := moduleAnswer{status: resp.StatusCode}
-	env := envelope{Result: resultInto{dst: &a.result}, lease: r.lease}
-	if r.into != nil {
-		env.Result.dst = r.into
-	}
-	limit := r.limit
-	if limit <= 0 {
-		limit = maxModuleAnswerBytes
-	}
-	var in io.Reader = resp.Body
+	env := envelope{Result: resultInto{dst: &a.result}}
+	err = readModuleAnswer(resp.Header.Get("Content-Type"), resp.ContentLength, resp.Body, r.limit, env.take)
 	switch {
-	case r.lease == nil:
-	case resp.ContentLength > int64(limit):
-		return a, errAnswerTooLarge
-	case resp.ContentLength >= 0: // the whole answer is counted before a byte of it is held
-		if !r.lease.take(int(resp.ContentLength)) {
-			return a, errBundleBusy
-		}
-	default:
-		in = leaseReader{r: in, lease: r.lease}
-	}
-	err = readModuleAnswer(resp.Header.Get("Content-Type"), resp.ContentLength, in, limit, env.take)
-	switch {
-	case errors.Is(err, errBundleBusy) || errors.Is(err, errAnswerTooLarge):
+	case errors.Is(err, errAnswerTooLarge):
 		return a, err
 	case err != nil && resp.StatusCode >= 300:
 		return a, nil // a refusal without a JSON-RPC body: the status says it
@@ -156,9 +114,6 @@ func (g *Gateway) moduleRPC(ctx context.Context, r moduleRequest) (moduleAnswer,
 		return a, err
 	}
 	a.hasResult, a.rpcErr = env.Result.present, env.Error
-	if r.into != nil {
-		a.result = nil
-	}
 	if !a.hasResult && a.rpcErr == nil && resp.StatusCode < 300 {
 		return a, errors.New("the module's answer holds neither a result nor an error")
 	}
@@ -190,8 +145,6 @@ var bundleClientInfo = &mcp.Implementation{Name: "family-hub-bundle", Version: "
 type envelope struct {
 	Result resultInto     `json:"result"`
 	Error  *jsonrpc.Error `json:"error"`
-
-	lease *answerLease // counts what the answer grows by when the SDK writes it again (escapeGrowth); nil: nothing
 }
 
 // resultInto decodes a result into dst, noting that there was one.
@@ -223,21 +176,10 @@ func (e *envelope) take(data []byte) (bool, error) {
 	if json.Unmarshal(head.ID, &id) != nil || id != bundleRPCID {
 		return false, nil
 	}
-	if n := escapeGrowth(data); e.lease != nil && n > 0 && !e.lease.take(n) {
-		return false, errBundleBusy
-	}
 	if err := json.Unmarshal(data, e); err != nil {
 		return false, fmt.Errorf("the module's answer is not a JSON-RPC response: %w", err)
 	}
 	return true, nil
-}
-
-// escapeGrowth is how many bytes a module's JSON answer data grows by when the MCP SDK encodes its result again: the
-// SDK writes "<", ">" and "&" (one byte each) and U+2028 and U+2029 (three bytes each) as six-byte escapes, so an
-// answer of them is up to six times its size on the way out. The budget counts that too.
-func escapeGrowth(data []byte) int {
-	return 5*(bytes.Count(data, []byte("<"))+bytes.Count(data, []byte(">"))+bytes.Count(data, []byte("&"))) +
-		3*(bytes.Count(data, []byte("\u2028"))+bytes.Count(data, []byte("\u2029")))
 }
 
 // readAtMost reads all of r into one buffer, at most limit bytes (more is errAnswerTooLarge). With length, the size
@@ -337,92 +279,4 @@ func readModuleAnswer(contentType string, length int64, body io.Reader, limit in
 		}
 	}
 	return errors.New("the module's event stream ended without the answer")
-}
-
-// paramHeaders are the Mcp-Param-<name> headers of a tools/call of tool (SEP-2243): one for every property its input
-// schema marks with x-mcp-header, at any depth, whose argument is a string, a boolean or a safe integer; a value that
-// is not visible ASCII, starts or ends with a space or a tab, or looks like that wrapper, as =?base64?<value>?=.
-func paramHeaders(tool *mcp.Tool, args map[string]json.RawMessage) map[string]string {
-	if tool == nil || len(args) == 0 {
-		return nil
-	}
-	raw, err := json.Marshal(tool.InputSchema)
-	if err != nil {
-		return nil
-	}
-	var schema headerSchema
-	if json.Unmarshal(raw, &schema) != nil {
-		return nil
-	}
-	out := map[string]string{}
-	var walk func(props map[string]headerSchema, args map[string]json.RawMessage)
-	walk = func(props map[string]headerSchema, args map[string]json.RawMessage) {
-		for name, p := range props {
-			v, ok := args[name]
-			if !ok {
-				continue
-			}
-			if p.Header != "" {
-				if s, ok := headerValue(v); ok {
-					out["Mcp-Param-"+p.Header] = s
-				}
-			}
-			if len(p.Properties) > 0 {
-				var sub map[string]json.RawMessage
-				if json.Unmarshal(v, &sub) == nil {
-					walk(p.Properties, sub)
-				}
-			}
-		}
-	}
-	walk(schema.Properties, args)
-	return out
-}
-
-// headerSchema is what paramHeaders reads of a schema.
-type headerSchema struct {
-	Header     string                  `json:"x-mcp-header"`
-	Properties map[string]headerSchema `json:"properties"`
-}
-
-// headerValue is the header form of an argument: a string, true or false, or an integer within ±(2^53-1).
-func headerValue(raw json.RawMessage) (string, bool) {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return "", false
-	}
-	var s string
-	switch x := v.(type) {
-	case string:
-		s = x
-	case bool:
-		s = strconv.FormatBool(x)
-	case float64:
-		if x != math.Trunc(x) || math.Abs(x) > 1<<53-1 {
-			return "", false
-		}
-		s = strconv.FormatInt(int64(x), 10)
-	default:
-		return "", false
-	}
-	if needsBase64(s) {
-		return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?=", true
-	}
-	return s, true
-}
-
-func needsBase64(s string) bool {
-	if s == "" {
-		return false
-	}
-	if s[0] == ' ' || s[0] == '\t' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t' {
-		return true
-	}
-	for i := range len(s) {
-		if s[i] < 0x20 || s[i] > 0x7e {
-			return true
-		}
-	}
-	// SEP-2243: a plain value that looks like the wrapper is wrapped too, or the module would decode it.
-	return strings.HasPrefix(s, "=?base64?") && strings.HasSuffix(s, "?=")
 }

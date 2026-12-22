@@ -27,11 +27,13 @@ import (
 // /mcp/all is the bundle (contract.BundleID): one MCP connector that carries the tools of every module of the
 // caller's bundle (modules.BundleSelector, re-checked by modules.BundleMembers). Its access check is the module
 // door's, for resource "all": mcpguard checks the token, the person and the catalog's switch, and a native app's token
-// is 403. The request holds an in-flight place in "all" and each of its tool calls one in the tool's module. The MCP
-// side is the Go SDK's stateless server, built for each request for the caller (bundleServer), so the protocol of
-// both eras (initialize and server/discover, 2024-11-05 to 2026-07-28) is the SDK's. It declares tools only, without
-// listChanged: an assistant opens no subscriptions/listen stream on it, and one that does gets it acknowledged with
-// nothing and closed at once (the SDK's answer when nothing can be subscribed to). No prompts, no resources (-32601).
+// is 403. The request holds an in-flight place in "all" and a tool call one in the tool's module. The door reads the
+// body itself (bundle_parse.go) and that reading decides: a tools/call goes to its module as a module door sends it
+// (bundle_call.go); everything else is the Go SDK's stateless server of the caller's bundle (bundleServer), so the
+// protocol of both eras (initialize and server/discover, 2024-11-05 to 2026-07-28) is the SDK's. It declares tools
+// only, without listChanged: an assistant opens no subscriptions/listen stream on it, and one that does gets it
+// acknowledged with nothing and closed at once (the SDK's answer when nothing can be subscribed to). No prompts, no
+// resources (-32601).
 
 // doorBundle is the bundle's door, as the log names it.
 const doorBundle = "bundle"
@@ -44,12 +46,8 @@ const (
 	bundleTitle      = "Family Hub"
 )
 
-const (
-	defaultBundleCallTimeout = 3 * time.Minute
-	defaultPingInterval      = 25 * time.Second // mcpguard's default
-	// defaultBundleWriteTimeout is how long the rest of a bundle answer may take to be written once it is ready.
-	defaultBundleWriteTimeout = time.Minute
-)
+// defaultBundleWriteTimeout is how long an answer of the bundle's SDK server may take to be written.
+const defaultBundleWriteTimeout = time.Minute
 
 // serveBundle is /mcp/all.
 func (g *Gateway) serveBundle(c *gin.Context) {
@@ -103,48 +101,36 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			g.refuseCall(c, e, refusal)
 			return
 		}
-		ctx, cut := context.WithCancelCause(r.Context())
-		defer cut(nil)
-		lease := g.budget.lease(info.AccountID)
-		defer lease.release() // after the answer is written, or the deadline cut it
-		bc := &bundleCall{e: e, info: info, person: person, watch: accessOf(r, info), ctx: ctx, cut: cut,
-			ping: newPingWriter(c.Writer, g.pingInterval), lease: lease}
-		srv, view, err := g.bundleServer(ctx, bc)
+		if msg.method == "tools/call" {
+			g.bundleCall(c, e, info, person, msg, body)
+			return
+		}
+		w := newAnswerWriter(c.Writer)
+		w.deadline(g.bundleWriteTimeout) // the SDK answers at once: an assistant that does not read it cannot hold it
+		srv, err := g.bundleServer(r.Context(), person, string(info.Assistant), e.requestID)
 		if err != nil {
 			g.internal(c, e, "list the bundle", err)
 			return
 		}
-		if e.rpc == "tools/call" {
-			e.tool = "unknown"
-			if view.has(msg.name) {
-				e.tool = msg.name
-			}
-		}
-		if e.rpc != "tools/call" {
-			bc.ping.deadline(g.bundleWriteTimeout) // the answer is ready now; a tool call's once it has the result
-		}
-		req := r.WithContext(ctx)
+		req := r.Clone(r.Context())
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 			Stateless: true, PropagateRequestCancellation: true, MaxRequestBodyBytes: mcpguard.MaxBodyBytes,
 			DisableLocalhostProtection: true, // behind the hub's own checks: the Host is the hub's, not a loopback name
-		}).ServeHTTP(bc.ping, req)
-		var ended accessEnded
-		switch {
-		case errors.As(context.Cause(ctx), &ended):
-			e.streamCut = ended.what
-		case r.Context().Err() != nil:
+		}).ServeHTTP(w, req)
+		if r.Context().Err() != nil {
 			e.clientGone = true
 		}
 	})).ServeHTTP(c.Writer, c.Request)
 }
 
-// bundleServer is the MCP server of bc's caller: the tools and the merged instructions of the modules of their bundle.
-// A module whose definitions cannot be fetched now is left out of this request (logged).
-func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server, bundleView, error) {
-	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, bc.person)
+// bundleServer is the MCP server of person p's bundle as their assistant client sees it: the tools and the merged
+// instructions of its modules. A module whose definitions cannot be fetched now is left out of this request (logged).
+// It serves everything of the bundle but tools/call, which the door sends to the modules itself (bundleCall).
+func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, requestID string) (*mcp.Server, error) {
+	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, p)
 	if err != nil {
-		return nil, bundleView{}, err
+		return nil, err
 	}
 	g.warnLeftOut(b.LeftOut)
 	listed := make([]*moduleDefs, len(b.Members))
@@ -152,7 +138,7 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 	var wg sync.WaitGroup
 	for i, m := range b.Members {
 		wg.Go(func() {
-			d, err := g.memberDefs(ctx, m, bc.person, string(bc.info.Assistant), bc.e.requestID)
+			d, err := g.memberDefs(ctx, m, p, client, requestID)
 			listed[i], failed[i] = &d, err
 		})
 	}
@@ -166,7 +152,7 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 					msg = "bundle: a module is left out: its definitions are larger than the bundle takes"
 				}
 				g.log.Warn(msg,
-					zap.String("request_id", bc.e.requestID), zap.String("module", string(m.Module.ID)),
+					zap.String("request_id", requestID), zap.String("module", string(m.Module.ID)),
 					zap.Error(withoutURL(failed[i])))
 			}
 		}
@@ -182,14 +168,10 @@ func (g *Gateway) bundleServer(ctx context.Context, bc *bundleCall) (*mcp.Server
 			},
 		})
 	srv.AddReceivingMiddleware(onlyTools)
-	added := view.tools[:0]
 	for _, t := range view.tools {
-		if g.addBundleTool(srv, bc, t) {
-			added = append(added, t)
-		}
+		g.addBundleTool(srv, t)
 	}
-	view.tools = added
-	return srv, view, nil
+	return srv, nil
 }
 
 // warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'
@@ -220,26 +202,25 @@ func (g *Gateway) warnLeftOut(out []modules.LeftOut) {
 	}
 }
 
-// addBundleTool adds t to srv, reporting false when the SDK refuses its definition (a schema it cannot take), which
-// leaves the tool out, logged.
-func (g *Gateway) addBundleTool(srv *mcp.Server, bc *bundleCall, t bundleTool) (ok bool) {
+// addBundleTool adds t to srv, leaving it out, logged, when the SDK refuses its definition (a schema it cannot take).
+// Its handler is never called: the door sends every tools/call to the modules itself, and onlyTools refuses one that
+// reaches the SDK all the same.
+func (g *Gateway) addBundleTool(srv *mcp.Server, t bundleTool) {
 	defer func() {
 		if p := recover(); p != nil {
 			g.log.Warn("a tool is left out of the bundle: the MCP SDK refuses its definition",
-				zap.String("module", string(t.member.Module.ID)), zap.String("tool", t.original),
-				zap.Any("reason", p))
-			ok = false
+				zap.String("module", string(t.member.Module.ID)), zap.String("tool", t.original))
 		}
 	}()
-	srv.AddTool(t.def, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		var args json.RawMessage
-		if req.Params != nil {
-			args = req.Params.Arguments
-		}
-		return g.callTool(ctx, bc, t, args)
+	srv.AddTool(t.def, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return nil, errCallThroughSDK
 	})
-	return true
 }
+
+// errCallThroughSDK is a tools/call that reached the bundle's SDK server: the door's reading routes every one of them
+// to its module, so this is a second, independent guard.
+var errCallThroughSDK = &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest,
+	Message: "the Family Hub connector routes tool calls at its door"}
 
 // refusedRPC is how the log names a request the door refused: its method, "response" for a message without one, and
 // "invalid" for a body the door cannot read.
@@ -271,12 +252,15 @@ func writeInvalidRequest(w http.ResponseWriter, message string) {
 }
 
 // onlyTools refuses what the bundle does not serve, prompts and resources, with -32601 (the SDK would answer their
-// lists empty).
+// lists empty), and a tools/call (errCallThroughSDK).
 func onlyTools(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if strings.HasPrefix(method, "prompts/") || strings.HasPrefix(method, "resources/") ||
-			method == "completion/complete" {
+		switch {
+		case strings.HasPrefix(method, "prompts/") || strings.HasPrefix(method, "resources/") ||
+			method == "completion/complete":
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "the bundle serves tools only"}
+		case method == "tools/call":
+			return nil, errCallThroughSDK
 		}
 		return next(ctx, method, req)
 	}

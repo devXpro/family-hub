@@ -282,7 +282,8 @@ func (b *bundleHarness) photosJSON(w http.ResponseWriter, r *http.Request) {
 		switch msg.Params.Name {
 		case "album_error":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"the album is locked"}}`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID,
+				"error": map[string]any{"code": -32001, "message": "the album is locked"}})
 		case "album_ask":
 			answer(map[string]any{"resultType": "input_required", "inputRequests": map[string]any{}})
 		case "album_crash":

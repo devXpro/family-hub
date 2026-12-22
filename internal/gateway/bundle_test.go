@@ -163,7 +163,10 @@ func TestBundleLegacyEra(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "per_bob", got[0].claims.Subject)
 	assert.Equal(t, string(core.AssistantChatGPT), got[0].claims.Client)
-	assert.Equal(t, "note_add", got[0].header.Get("Mcp-Name"))
+	assert.Empty(t, got[0].header.Get("Mcp-Name"), "the client of this era sent none, and none is made up")
+	assert.Equal(t, "2025-06-18", got[0].header.Get("Mcp-Protocol-Version"), "the client's own version")
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_add",`+
+		`"arguments":{"text":"milk"}}}`, string(got[0].body), "only the name is rewritten")
 
 	entries := b.callEntries()
 	var outer []string
@@ -197,7 +200,7 @@ func TestBundleCacheHints(t *testing.T) {
 }
 
 // TestBundleEveryContentTypePasses: text, image, audio, a resource link, an embedded blob, structuredContent and _meta
-// come back as the module sent them.
+// come back as the module sent them, the module's own _meta included: the answer is the module's.
 func TestBundleEveryContentTypePasses(t *testing.T) {
 	b := newBundleHarness(t, Options{})
 	cs := b.bundleClient(t, "tok-all-alice")
@@ -213,16 +216,18 @@ func TestBundleEveryContentTypePasses(t *testing.T) {
 	assert.Equal(t, "complete", g["resultType"], "the era's own member")
 	delete(g, "resultType")
 	meta, _ := g["_meta"].(map[string]any)
-	assert.Equal(t, map[string]any{"name": "family-hub", "title": "Family Hub", "version": "9.9.9"},
-		meta["io.modelcontextprotocol/serverInfo"], "the bundle's, not the module's")
+	assert.Equal(t, map[string]any{"name": "notes", "version": "1.0.0"}, meta["io.modelcontextprotocol/serverInfo"],
+		"the module's, as its own door passes it")
 	delete(meta, "io.modelcontextprotocol/serverInfo")
 	if !assert.Equal(t, w, g, "and nothing else changed") {
 		t.Logf("want %.300s\ngot  %.300s", want, got)
 	}
 }
 
+// TestBundleModuleFailures: what a module answers, an error included, reaches the assistant as the module sent it;
+// only a module that does not answer at all (down, too slow to start its answer) is the bundle's tool error.
 func TestBundleModuleFailures(t *testing.T) {
-	b := newBundleHarness(t, Options{BundleCallTimeout: 300 * time.Millisecond})
+	b := newBundleHarness(t, Options{HeaderTimeout: 300 * time.Millisecond})
 	cs := b.bundleClient(t, "tok-all-alice")
 	call := func(name string) (*mcp.CallToolResult, error) {
 		return cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name})
@@ -242,17 +247,20 @@ func TestBundleModuleFailures(t *testing.T) {
 	require.ErrorAs(t, err, &werr, "from an event stream too")
 	assert.Equal(t, int64(-32042), werr.Code)
 
-	res, err := call("photos_album_ask")
-	require.NoError(t, err)
-	assert.Contains(t, text(res), "use Photos's own connector")
+	a := b.rpc(t, "tok-all-alice", "2025-06-18",
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"photos_album_ask"}}`)
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":8,"result":{"resultType":"input_required","inputRequests":{}}}`,
+		string(a.body), "a result that asks for more input passes, for the client to answer with a retry")
 
-	res, err = call("photos_album_crash")
-	require.NoError(t, err)
-	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text(res))
+	a = b.rpc(t, "tok-all-alice", "2025-06-18",
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"photos_album_crash"}}`)
+	assert.Equal(t, http.StatusInternalServerError, a.status, "the module's own failure, as its door passes it")
 
-	res, err = call("photos_album_slow")
+	res, err := call("photos_album_slow")
 	require.NoError(t, err)
-	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text(res), "a timeout")
+	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text(res),
+		"no answer within the door's time")
 
 	b.notes.srv.Close()
 	res, err = call("notes_list")
@@ -424,17 +432,35 @@ func TestBundleInFlight(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).status, "another account has its own")
 }
 
-// TestBundleLongCallStaysAlive: a call that takes long (a module's long poll) is pinged at the interval, the status
-// and headers going out with the first ping, until the result comes.
+// TestBundleLongCallStaysAlive: a call that takes long (a module's long poll) streams as at the module's own door:
+// the module's event stream goes out at once and is pinged at the interval while it is silent, until the result.
 func TestBundleLongCallStaysAlive(t *testing.T) {
 	b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+	b.notes.handle(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"notes_wait"`) {
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+			b.notesSDK(t)(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-b.release:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":"+
+			"[{\"type\":\"text\",\"text\":\"waited\"}]}}\n\n")
+	})
 	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
 		strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes_wait"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
 	resp, err := b.client.Do(req)
-	require.NoError(t, err, "the status comes with the first ping, long before the result")
+	require.NoError(t, err, "the status comes at once, long before the result")
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
@@ -500,6 +526,8 @@ func TestBundleRecheckCutsACall(t *testing.T) {
 	b.notes.handle(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), `"notes_wait"`) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.(http.Flusher).Flush() // an answer has begun: the door's re-check watches it
 			close(started)
 			<-r.Context().Done()
 			return
@@ -613,8 +641,9 @@ func TestBundleNewVersionReplacesTheDefinitions(t *testing.T) {
 	assert.Equal(t, 2, discovers)
 }
 
-// TestBundleSpeaksTheLegacyEraToALegacyModule: a module that does not answer server/discover is asked with a legacy
-// initialize, and its calls go in that era (no Mcp-Method, no _meta).
+// TestBundleSpeaksTheLegacyEraToALegacyModule: a module that does not answer server/discover is asked for its
+// definitions with a legacy initialize, in that era (no Mcp-Method, no _meta); a call to it is the client's own, in the
+// client's era, as at the module's own door.
 func TestBundleSpeaksTheLegacyEraToALegacyModule(t *testing.T) {
 	b := newBundleHarness(t, Options{})
 	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
@@ -628,13 +657,18 @@ func TestBundleSpeaksTheLegacyEraToALegacyModule(t *testing.T) {
 	}
 	cs := b.bundleClient(t, "tok-all-alice")
 	assert.Contains(t, cs.InitializeResult().Instructions, "## Photos")
+	for _, r := range b.photos.requests() {
+		if strings.Contains(string(r.body), `"tools/list"`) {
+			assert.Equal(t, "2025-06-18", r.header.Get("Mcp-Protocol-Version"))
+			assert.Empty(t, r.header.Get("Mcp-Method"))
+			assert.NotContains(t, string(r.body), "_meta")
+		}
+	}
 	_, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_news"})
 	require.NoError(t, err)
 	got := toolCalls(b.photos)
 	require.Len(t, got, 1)
-	assert.Equal(t, "2025-06-18", got[0].header.Get("Mcp-Protocol-Version"))
-	assert.Empty(t, got[0].header.Get("Mcp-Method"))
-	assert.NotContains(t, string(got[0].body), "_meta")
+	assert.Equal(t, "2026-07-28", got[0].header.Get("Mcp-Protocol-Version"), "the client's version")
 }
 
 func TestBundleSelectorFailure(t *testing.T) {

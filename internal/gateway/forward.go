@@ -36,6 +36,10 @@ type target struct {
 	request, response func(dst, src http.Header)
 	// watch is the caller's access, re-checked while the answer is open; nil on the public sub-path.
 	watch *streamAccess
+	// failed answers a call the module did not answer (it cannot be reached, did not answer in time, or refused the
+	// hub's identity) with the HTTP status the door logs for it, before any byte went out; nil answers that status
+	// with the gateway's own error body, as the module doors do.
+	failed func(status int)
 }
 
 // forward sends the call to the module with a fresh identity token and streams the answer back. The request's
@@ -44,11 +48,18 @@ type target struct {
 func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 	ctx, cut := context.WithCancelCause(c.Request.Context())
 	defer cut(nil)
+	fail := func(status int, msg string) {
+		if t.failed != nil {
+			t.failed(status)
+			return
+		}
+		writeError(c, status, codeUpstream, msg)
+	}
 	u, err := upstreamURL(t.module, t.path, c.Request.URL.RawQuery)
 	if err != nil {
 		g.log.Error("module address", append(callFields(c, e), zap.Int("status", http.StatusBadGateway),
 			zap.Error(err))...)
-		writeError(c, http.StatusBadGateway, codeUpstream, "the module cannot be reached")
+		fail(http.StatusBadGateway, "the module cannot be reached")
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, c.Request.Method, u.String(), bytes.NewReader(body))
@@ -85,7 +96,7 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 		}
 		g.log.Warn("module call failed", append(callFields(c, e), zap.Int("status", status),
 			zap.Error(withoutURL(err)))...)
-		writeError(c, status, codeUpstream, msg)
+		fail(status, msg)
 		return
 	}
 	defer resp.Body.Close()
@@ -94,7 +105,7 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 		// OAuth round that cannot help.
 		g.log.Error("the module refused the identity token", append(callFields(c, e),
 			zap.Int("status", http.StatusBadGateway))...)
-		writeError(c, http.StatusBadGateway, codeUpstream, "the module refused the hub's identity")
+		fail(http.StatusBadGateway, "the module refused the hub's identity")
 		return
 	}
 	t.response(c.Writer.Header(), resp.Header)
