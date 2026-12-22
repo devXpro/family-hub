@@ -61,6 +61,9 @@ func TestValidateDockerfileAccepts(t *testing.T) {
 		"add json form":                          "FROM scratch\nADD [\"a\",\"/x\"]\nEXPOSE 8080\nUSER 1\n",
 		"add json form with a space":             "FROM scratch\nADD [\"a b\", \"/x\"]\nEXPOSE 8080\nUSER 1\n",
 		"crlf":                                   "FROM scratch\r\nEXPOSE 8080\r\nUSER 1000\r\n",
+		"from a stage by name":                   "FROM alpine AS engine-a\nFROM engine-a AS worker\nFROM worker\nEXPOSE 8080\nUSER 1\n",
+		"from with a variable platform only":     "FROM --platform=$BUILDPLATFORM golang:1.26 AS build\nFROM scratch\nEXPOSE 8080\nUSER 1\n",
+		"a variable after the image":             "FROM alpine AS $NAME\nFROM scratch\nEXPOSE 8080\nUSER 1\n",
 	}
 	for name, df := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -140,6 +143,8 @@ func TestValidateDockerfileRefuses(t *testing.T) {
 		{"add json form with an escaped dollar", "FROM a\nADD [\"\\u0024U\", \"/x\"]\nFROM scratch\nEXPOSE 8080\nUSER 1\n", "dockerfile.add", "Dockerfile:2"},
 		{"add json form that is not json", "FROM a\nADD ['a', '/x']\nFROM scratch\nEXPOSE 8080\nUSER 1\n", "dockerfile.add", "Dockerfile:2"},
 		{"too large", "FROM scratch\n" + strings.Repeat("#", maxDockerfileBytes), "dockerfile.size", "Dockerfile"},
+		{"from through a variable", "ARG E=a\nFROM alpine AS a\nFROM ${E} AS worker\nFROM scratch\nEXPOSE 8080\nUSER 1\n", "dockerfile.base", "Dockerfile:3"},
+		{"final from through a variable", "ARG BASE=alpine\nFROM $BASE\nEXPOSE 8080\nUSER 1\n", "dockerfile.base", "Dockerfile:2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
