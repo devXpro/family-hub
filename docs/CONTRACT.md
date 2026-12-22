@@ -287,9 +287,9 @@ The hub's superadmin may route a module's traffic to the internet through a Wire
 own line, e.g. so that a site sees an address of the family's country (docs/SECURITY.md, "Tunnels"); a family's own
 tunnel takes only work that serves that family alone, the [workers](#workers) of a module the family ticked, never a
 module's shared processes. The module does
-nothing for it and sees no difference but the address its requests come from: it keeps the server's resolvers (their
-queries go through the tunnel too), its own network and its database stay as they are, and the hub's calls to it are
-untouched. It cannot tell, or choose, whether it is in a tunnel.
+nothing for it and sees no difference but the address its requests come from: it keeps the server's resolvers (a
+query to a public one goes through the tunnel too, one to a resolver on the server's own network directly), its own
+network and its database stay as they are, and the hub's calls to it are untouched. It cannot tell, or choose, whether it is in a tunnel.
 
 What it may declare is what should happen while such a tunnel is down:
 

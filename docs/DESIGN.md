@@ -711,7 +711,7 @@ there is none):
     "mtu": 0,
     "warnings": [
       {"code": "conf_ipv6_dropped", "line": 3, "message": "the IPv6 address is left out: the services reach the tunnel over IPv4 only", "warning": true},
-      {"code": "conf_dns_ignored", "line": 4, "message": "DNS is not used: the services keep the server's resolvers, and their queries go through the tunnel", "warning": true}
+      {"code": "conf_dns_ignored", "line": 4, "message": "DNS is not used: the services keep the server's resolvers; a query to a public one goes through the tunnel, one to the server's own network directly", "warning": true}
     ],
     "uploaded_at": "2026-12-21T20:00:00.000Z"
   },
@@ -783,10 +783,10 @@ there is none):
   profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
   `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,
   `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address` (also an address that is not a private one: 10/8,
-  172.16/12, 192.168/16 or 100.64/10), `conf_address_taken` (another tunnel's on this server), `conf_bad_key`,
-  `conf_bad_value`; warnings `conf_ipv6_dropped`, `conf_dns_ignored`, `conf_listen_port_ignored`, each once however
-  many lines repeat it. At most 20 refusals are listed; a profile with more is refused all the same. Messages are
-  English for now; the codes are what the apps translate.
+  172.16/12, 192.168/16 or 100.64/10, or is a cloud's metadata service), `conf_address_taken` (another tunnel's on
+  this server), `conf_bad_key`, `conf_bad_value`; warnings `conf_ipv6_dropped`, `conf_dns_ignored`,
+  `conf_listen_port_ignored`, each once however many lines repeat it. At most 20 refusals are listed; a profile with
+  more is refused all the same. Messages are English for now; the codes are what the apps translate.
 
 ## 9. Glossary: states → words
 

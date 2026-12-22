@@ -517,12 +517,14 @@ peer at the hub's listener, and no module credential exists that a container cou
   at line speed. A refused request is answered but not remembered; a repeated id gets its stored result at most once
   per 15 s and only within the bucket; at most 32 result posts of a module run at once (past that a result waits for
   its request to come again); a module's state remembers at most 12,000 ids (its rate over 10 minutes); its log lines
-  per request are rate limited (20 at once, then 2 a second, the rest counted in the next line).
+  per request are rate limited (20 at once, then 2 a second, the rest counted in the next line). While the registry
+  cannot read the module's manifest nothing of its answers is taken or answered (it keeps its queue), and it is
+  polled again as after a failed poll (1 s, doubling up to 30 s), its warning within the same log limit.
   `TestFloodIsBounded`: a module answering every poll at once with 16 fresh ids, with slow failing result posts, got
   6 polls, 256 result posts (32 at most at once) and 24 log lines in 3 s, and the hub 46 goroutines more; the same 16
   answered ids again and again got 16 posts in all (before: about 950,000 and 1,600,000 posts a second).
-- A request id is remembered for 10 minutes, so an op runs once per id; a result is posted again 3 times, then
-  dropped (the module's own 60 s timeout ends the call). The handler gets the id (`modreq.RequestID`): an op with an
+- A request id is remembered for 10 minutes, so an op runs once per id (the id again with another op is answered
+  400 `invalid` and runs nothing); a result is posted again 3 times, then dropped (the module's own 60 s timeout ends the call). The handler gets the id (`modreq.RequestID`): an op with an
   effect that lasts is idempotent by it, since the hub's own memory of ids ends with its process (`live.create` answers
   the session it made for the id, `workers.create` replaces the worker it made).
 
@@ -1272,7 +1274,8 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   canonical base64, one IPv4 /32, an endpoint host and a port from 1 to 65535, the MTU 1280–1500, the keepalive up to
   65535); the store keeps no profile that fails it, and one that fails it when it is opened is left out (below), so
   nothing malformed reaches the facts, Mongo or the deployer. **The address** of every tunnel, the hub's own too, is a
-  private one (10/8, 172.16/12, 192.168/16 or 100.64/10), outside the module pool and the edge network
+  private one (10/8, 172.16/12, 192.168/16 or 100.64/10, never a cloud's metadata service: 100.100.100.200, which the
+  deployer refuses too), outside the module pool and the edge network
   (`TRUSTED_PROXIES`), and no other tunnel's (`conf_address_taken`): the host takes an interface's address for its
   own, before every routing rule, so a public one would take every packet to it (a resolver, Cloudflare's edge, a push
   service) from the whole server, and two tunnels with one address would mix their replies. The host's own networks
@@ -1295,7 +1298,9 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   other tunnel goes on. Its routes stay in the state, so the deployer holds a kill-switch route (the module does not
   run: it never falls to the server's line because the hub forgot a key) and lets one without a kill switch go direct,
   as for a tunnel that is down. It ends once its profile is uploaded again or removed (a family's also by the
-  superadmin, above). A refusal that names no tunnel holds the state back, retried every round.
+  superadmin, above). A refusal that names no tunnel holds the state back, retried every round; so the hub never
+  sends more routes than the deployer takes (4096): past them the newest workers' routes are left out (logged), and
+  those workers do not start, since the deployer refuses a worker whose route its state does not hold.
 - **What the deployer says** (its `reason`, a tunnel's or a route's `error`, a check's `error`) reaches the superadmin
   cut to 200 bytes; a family gets fixed texts instead, since the deployer's words may name the server's internals
   (a resolver, an interface, a network of the host). The deployer accepts a state with a tunnel it may not build
@@ -1307,7 +1312,8 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   never which network or which family has it.
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
   module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access
-  the override, else the general switch (off by default: the home network is dropped). A worker's route is resolved
+  the override, else the general switch (off by default: the home network is dropped, and with it the home router's
+  own public address, §5 "LAN"). A worker's route is resolved
   once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the module, with
   that tunnel's switches, else the hub tunnel when it holds the module, with the hub tunnel's, else direct. It goes to
   the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the worker
@@ -1340,8 +1346,9 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
 Accepted or open:
 - A family tunnel's traffic leaves through the family's own home line: what the routed work does is seen as coming
   from that home (the family chose it), and the family's router sees its destinations.
-- LAN access on lets the routed traffic reach every private address behind the tunnel (the family's home network), not
-  only chosen ones; the step-up above is the guard against a session alone opening it.
+- LAN access on lets the routed traffic reach every private address behind the tunnel (the family's home network) and
+  the home router's own public address, not only chosen ones; the step-up above is the guard against a session alone
+  opening it.
 - A family's DDNS host name is a public fact kept in clear. The hub checks only an `Endpoint` given as an address; a
   name's answers are checked by the deployer when it resolves it (§5), not by the hub.
 - After the settings key is lost every profile must be uploaded again; until one is, its tunnel is left out (its
@@ -1679,9 +1686,12 @@ sends the deployer a flat desired state; the deployer only applies it and report
 - **Kill switch on: pinned.** The rule names the tunnel's table; with the interface gone the unreachable route
   fails the traffic instead of letting it fall through to the main table, and the backstop drops what would leave a
   pinned source another way (not out of its own interface and not to a private destination, which `FAMILY-HUB`
-  judges), so a flushed rule alone leaks nothing either. Such a module starts only once the daemon that runs reports
-  its route pinned (the start waits up to 30 s and fails otherwise, and so does the start after a reboot or a deployer
-  restart: the persisted state is applied before the modules start); the supervisor restarts none of its crashed
+  judges), so a flushed rule alone leaks nothing either. A route counts as pinned only in a report of the daemon that
+  runs, for the config the deployer wrote last, with no failure of the daemon's own (a rule or a chain it could not
+  put in place), and with the route's rule the first of its source and priority (one that names another table is the
+  route's error). Such a module starts only once its route is pinned (the start waits up to 30 s and fails otherwise,
+  and so does the start after a reboot or a deployer restart: the persisted state is applied before the modules
+  start); the supervisor restarts none of its crashed
   containers meanwhile; one that runs is paused after 30 s unpinned (a new route the daemon cannot apply, the daemon
   gone) and unpaused once pinned, and the firewall's own resume (`fwdown.go`) leaves it paused. That pause is what the
   kill switch means: it fails closed, as the firewall-down pause does, and the hub sees the route `blocked` or in
@@ -1699,9 +1709,13 @@ sends the deployer a flat desired state; the deployer only applies it and report
   A route without the kill switch goes its module's way instead. With nothing held, the blackhole is gone too.
 - **Kill switch off.** After 180 s without a handshake, or none within 60 s of building the tunnel, the route's rule
   moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
-  (conntrack), so none keeps the translation of the old way. Keepalives keep trying meanwhile, and the deployer
+  (conntrack), so none keeps the translation of the old way, and so are those of a route that goes to another tunnel
+  or goes (a reused address takes no late reply of the old one). Keepalives keep trying meanwhile, and the deployer
   resolves a hostname endpoint again every round while its tunnel is down (a home's dynamic address), and at once when
-  the hub sends another endpoint. The daemon never undoes WireGuard's own roaming otherwise (but a family's peer's to
+  the hub sends another endpoint. Each lookup runs in the background, one per endpoint at a time and 5 s at most; a
+  round waits for the lookups it started 1 s at most in all, and a late answer starts another round, so a family's
+  resolver that does not answer delays no one's starts; a lookup that failed is tried again after 5 s, doubling up to
+  a minute. The daemon never undoes WireGuard's own roaming otherwise (but a family's peer's to
   an address it may not have, below).
 - **Addresses and peers the host may not take.** Linux takes every address of an interface for the host's own, in
   the `local` routing table that comes before every rule, so a tunnel's address takes every packet to it, from the
@@ -1717,8 +1731,10 @@ sends the deployer a flat desired state; the deployer only applies it and report
   host's networks goes on with the last list it read, or builds nothing before the first. A family's peer (`f-…`)
   must be a public address: a literal, or a name whose answer holds no public address (only private, loopback,
   link-local, shared, metadata, multicast or reserved ones), is refused; a name is checked on every resolution, and an
-  answer without one keeps the address before it. The daemon also puts the endpoint back if such a peer roams to an
-  address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network). The
+  answer without one keeps the address before it. Nor may it be one of the host's own addresses or gateways, which
+  the daemon checks every round: the family would aim the server's handshakes at a port of the server's own (a
+  public address a cloud gives the host only through its NAT is not on the host, and not seen). The daemon also puts
+  the endpoint back if such a peer roams to an address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network). The
   status says each refusal's `code` next to its words: `address_refused` for an address, `endpoint_refused` for a
   family's peer, `endpoint_unresolved` for a peer's name that does not resolve, `tunnel_error` for everything else
   (the kernel, the daemon, the host); of several, the first of that order. A route's error has its own:
@@ -1733,9 +1749,13 @@ sends the deployer a flat desired state; the deployer only applies it and report
   connection is made in `PREROUTING`, before its route is known, and with the kill switch off its route moves between
   the tunnel and the main table, so a zone by source would break the replies of the direct way.
 - **LAN.** Off (the default): private destinations through a tunnel are dropped by `FAMILY-HUB`, as for every
-  module. On: 10/8, 172.16/12 and 192.168/16 are accepted only out of that tunnel's own interface, never towards the
-  server's own networks, which the exclusions keep on the main table, where `FAMILY-HUB` drops them; 169.254/16,
-  100.64/10 and 168.63.129.16 stay dropped always.
+  module, and so is the tunnel's peer itself, out of its interface: the home's own public address counts as the
+  home, since its router serves its web interface, its DNS and what it forwards to the LAN to its WireGuard peer (for
+  the hub's tunnel: the VPN server). Dropped are the address the deployer resolved the endpoint to, which follows
+  every new resolution, and the one the kernel sends to after the peer roamed. On: 10/8, 172.16/12 and 192.168/16
+  are accepted only out of that tunnel's own interface, never towards the server's own networks, which the
+  exclusions keep on the main table, where `FAMILY-HUB` drops them, and the peer's own address is reached like any
+  public one; 169.254/16, 100.64/10 and 168.63.129.16 stay dropped always.
 - **DNS.** Containers keep the server's resolvers: a query to a public resolver follows its source's route into the
   tunnel, one to a private resolver (excluded) goes directly. A resolver Docker reaches from the host's own namespace
   (`host(...)` in the embedded DNS) is never asked through a tunnel.
@@ -1779,7 +1799,8 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   answers 503). A main container that moves (a restart) gets its rule within a supervisor round (10 s); until then
   the worker reaches nothing of its /24.
 - **The order**, so that a worker never sends a packet outside its rules: its address, the firewall applied with its
-  rules, its route, then the container is created and started. Anything that fails on the way is undone. On the hub's
+  rules, its route, then the container is created and started. Anything that fails on the way is undone, and so is a
+  start the hub deletes meanwhile: the record, the rules and the route stay until the start has removed its container. On the hub's
   side a worker through a tunnel has its route (source `{"worker": id}`) in the desired tunnel state, sent to the
   deployer, before the start is asked for, and inline in the start; a state that cannot be sent is no start (503).
 - **Through a tunnel.** The route is the tunnels' (above): before the container exists, the start waits for the
@@ -1802,7 +1823,8 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
   the account, active, and may use the module (switch and access list) at the start and again every 30 s, and
   releases the workers of a person who lost the module. The limit per module and kind (min(max, 2) until the
-  superadmin sets 1..max, step-up, audited) is counted under one lock. The token (32 random bytes) goes to the
+  superadmin sets 1..max, step-up, audited; it goes when the module is removed with its data) is counted under one
+  lock. The token (32 random bytes) goes to the
   module in the answer and to the deployer for the container's environment over its socket; the hub stores only its
   sha256, and neither logs it. The deployer labels a worker with 16 hex characters of the account id's sha256, never
   the id.
@@ -1810,9 +1832,11 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   the module send `POST /hub/v1/workers/{id}/release` (scope `workers`); 30 s later the hub removes the worker
   whatever the module did. A deploy, rollback, stop or removal of the module waits for that before the deployer
   gets the job, and no worker of the module starts until the job has ended.
-- **Reaping.** The deployer keeps a record of the workers it started; its supervisor removes every worker container
-  that is not in it (all of them at the deployer's start), whose module does not run or runs another version, or that
-  ended. A module's stop removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The
+- **Reaping.** The deployer keeps a record of the workers it started, in its memory: their rules, their addresses in
+  the tunnels' config and their kill switch's hold live there too, so a deployer that starts kills and removes every
+  worker container before its first firewall apply and its first tunnels' round, and the firewall's resume never
+  unpauses a worker it does not know. Its supervisor removes every worker container that is not in the record, whose
+  module does not run or runs another version, or that ended. A module's stop removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The
   hub reconciles its records with the deployer's list every 30 s: a container it does not know goes, a record without
   a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
 

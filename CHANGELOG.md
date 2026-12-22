@@ -31,7 +31,8 @@ module's image for one person each, and go through their family's tunnel when th
 - **The deployer's side of the tunnels**: `PUT`/`GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`; a small daemon,
   `fh-tunnel-<stack id>`, in the host's network namespace with `NET_ADMIN` and `NET_RAW` only, keeps the interfaces
   `fhwg-n`, their routing tables, the ip rules (a worker's /32 before its module's /24) and the chain `FAMILY-HUB-TUN`
-  (the MSS clamp, LAN only out of a tunnel, the kill switch's backstop). The kill switch fails closed: a module or a
+  (the MSS clamp, LAN only out of a tunnel and, with LAN off, not even to the tunnel's peer, the home router's own
+  address; the kill switch's backstop). The kill switch fails closed: a module or a
   worker whose route has it on starts only once its route is pinned, and a running module is paused once its route
   stays unpinned. The deployer keeps the state in `data/deployer/tunnels.json` and refuses, per tunnel, an address
   the host or another tunnel uses and a family's peer that is not public; its status names each error by a machine
@@ -46,7 +47,7 @@ module's image for one person each, and go through their family's tunnel when th
   caps each kind (`min(max, 2)` until the superadmin sets the limit), sends the release
   (`POST /hub/v1/workers/{id}/release`, scope `workers`) and removes a worker 30 s later, drains a module's workers
   before its deploy, rollback, stop or removal, and reconciles with the deployer; the deployer reaps every worker it
-  does not know. The superadmin's API lists, limits and stops them (with step-up).
+  does not know, all of them at its start before its first firewall apply. The superadmin's API lists, limits and stops them (with step-up).
 - **Workers through the tunnels**: a worker's route is resolved when it starts (the family's tunnel when the family
   ticked the module, else the hub's when it holds the module, else direct) and goes to the deployer in the desired
   state before the worker is asked for; with the kill switch on, the worker's container is made only once its /32 is

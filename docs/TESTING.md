@@ -109,12 +109,14 @@ Packages worth knowing:
   dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
   `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
 - `internal/modreq`: the request channel over a fake module client and registry and a settable clock: a request runs
-  through its op with the polled module as its module and its result is posted, an unknown op, args that are no
-  object or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after),
-  the rate and the requests in flight (429, no poll while full), the result's retries, the polls following the
-  registry with backoff, and no args in a log; `flood_test.go` (`TestFloodIsBounded`, `TestFloodOfRepeatsIsBounded`,
-  3 s each, skipped with `-short`): a module that answers every poll at once with 16 fresh ids, or the same answered
-  ones, costs bounded polls, posts, posts at once, remembered ids, goroutines and log lines.
+  through its op with the polled module as its module and its result is posted, an unknown op, args that are no object
+  or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after, another
+  op with it refused), the rate and the requests in flight (429, no poll while full), the result's retries, the polls
+  following the registry with backoff, a module the registry cannot read (nothing taken or answered, backoff, the
+  warning within the log limit), and no args in a log; `flood_test.go` (`TestFloodIsBounded`,
+  `TestFloodOfRepeatsIsBounded`, `TestFloodWithAFailingRegistryIsBounded`, 3 s each, skipped with `-short`): a module
+  that answers every poll at once with 16 fresh ids, or the same answered ones, or while the registry cannot read it,
+  costs bounded polls, posts, posts at once, remembered ids, goroutines and log lines.
 - `pkg/contract/requests`: a module's queue behind the real verifier (refusals, `Do`, a refusal as a result, hand-outs
   again after `ResendAfter`, the timeout, batches of 16).
 - `internal/live`: the live relay behind the hub's real HTTP engine (`httpx.NewEngine`, every middleware) with a fake
@@ -148,19 +150,24 @@ Packages worth knowing:
 - The tunnels (docs/SECURITY.md §5, "Tunnels"): `internal/deployer/tunnel` holds the pure parts: the wire types (a
   source of an unknown kind decodes and fails alone), the validation and its refusals (no key in a message), the
   rules a config turns into (`TestBuildPlan`: the exclusions, a worker's /32 before its module's /24, the kill
-  switch's pin and backstop, LAN only out of the tunnel's own interface, each interface taking replies to its own
-  address only), the addresses and peers a host may not take (`TestAddressProblem`, `TestEndpointProblem`), a
+  switch's pin and backstop, LAN only out of the tunnel's own interface, the peer's own address dropped without it,
+  as resolved and as roamed, each interface taking replies to its own address only), the addresses and peers a host may not take (`TestAddressProblem`, `TestEndpointProblem`), a
   tunnel's health and the fallback (`TestHealth`, `TestNextVia`) and the trace's parser. `internal/deployer/tunneld`
   runs the daemon over a fake kernel: the order (the inbound drop before the interface, the rules last), no change and
   no session reset when nothing changed, the fallback to direct and back, a new endpoint without a new grace, repairs
   logged as warnings, a host without WireGuard left alone, the tunnels it refuses each alone (an address the host has
-  or reaches, another tunnel's, one not private, a family's private peer; `TestRefusedTunnels`), a host network that
-  comes to hold a tunnel's address, the host's networks unreadable, a family's peer never roaming to a private address,
-  the cleanup and the exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
+  or reaches, another tunnel's, one not private, a family's private peer, a family's peer at the host's own address;
+  `TestRefusedTunnels`), a host network that comes to hold a tunnel's address, the host's networks unreadable, a
+  family's peer never roaming to a private address, the drop of the peer's address following its roaming, the
+  connections of a route that moved, changed tunnel or went forgotten (`TestRouteChangeForgetsTheConnections`), a
+  route's first rule naming another table as its error (`TestRuleVia`, `TestStrayRuleIsAnError`), the cleanup and the
+  exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
   deployer's side with the test acting as the daemon: the strict no-op without tunnels (`runtime.json` untouched), the
   keys' files and `tunnels.json`, conflicts, a damaged `tunnels.json` failing closed, a PUT and a round never writing
-  over each other, the compiled config and the daemon's container, the gate and the guard of the kill switch, a status
-  of another daemon process, the status, the endpoints resolved again, the deployer's own refusals of a tunnel (the
+  over each other, the compiled config and the daemon's container, the gate and the guard of the kill switch (a report
+  of an older config or with a failure of the daemon's own pins nothing), a status of another daemon process, the
+  status, the endpoints resolved again, a resolver that does not answer delaying no round (`TestTunnelSlowResolver`),
+  the deployer's own refusals of a tunnel (the
   module pool, a Docker network, a resolver, another tunnel's address, a family's peer whose literal or name is not
   public, checked again on every resolution), the cleanup and the check.
   `deploy/firewall_test.go` checks `fh-firewall --tun` (one jump, the chain's life) with a stub iptables,
@@ -178,7 +185,8 @@ Packages worth knowing:
   test acting as the daemon): a worker's /32 in the daemon's config before its container exists, with the kill switch
   on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route
   is not in the state, its /32 gone with it, and a new worker on its address waiting until the daemon has dropped the
-  old route there. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
+  old route there; `TestRestartRemovesLeftoverWorkers`: a deployer after a crash removes a paused kill-switch worker
+  before its first firewall apply and its first tunnels' config, and never unpauses it. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
   workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
   family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
   the tunnels take the workers' routes and reach the workers on a change).
@@ -201,7 +209,9 @@ Packages worth knowing:
   `deploy` (`firewall_workers_test.go`: the `FAMILY-HUB-WRK` rules, the one jump, the `--worker` arguments refused,
   the bridged report), `internal/deployer/runtime` (`workers_test.go` over the in-memory daemon: the worker box, the
   order address → rules → route → container, the addresses from `.128` past those in use, every refusal and its
-  undo, delete, the reaper, a swap, the leftovers at start, the pause with the firewall), `internal/deployer/api` (the
+  undo, delete, a delete while the start runs (before its container and once it started), the reaper, a swap, the
+  leftovers at start, the pause with the firewall and the resume of only the workers in the record),
+  `internal/deployer/api` (the
   routes over the real socket with the hub's client), `internal/workers` (the ops with the access checks, the cap
   under concurrent creates, the route, the release and the forced removal at 30 s on a settable clock, the drain, the
   reconcile, the requests-channel adapter, the superadmin routes with step-up), `internal/modules`
@@ -225,7 +235,8 @@ Packages worth knowing:
   answer, a log or the audit). `internal/notify`'s `hub_test.go` covers the hub alerts (to owners only, checked again
   when they go out), `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's
   `tunnels_integration_test.go` the sealing (no key in the document, a profile of another tunnel or key does not open,
-  a profile that fails the check not kept), the targeted writes, the cascade and the generation counter.
+  a profile that fails the check not kept), the targeted writes, the cascade and the generation counter. Past 4096
+  routes the newest workers' are left out (`TestDesiredCapsRoutes`).
 
 ## Integration tests
 
@@ -250,8 +261,9 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 (`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, the notification
 service's `notify_devices`, `notify_switches`, `notify_items`, and the live relay's `live_sessions`: open counts, the
 TTL index, one session per module's request id, a session another store reads after a restart) and their cascades.
-`TestWorkers` covers the workers' `workers` and `worker_limits`: the states a record may move between, and its cascade
-with its person and account.
+`TestWorkers` covers the workers' `workers` and `worker_limits`: the states a record may move between, its cascade
+with its person and account, and the limits of a wiped module going; `TestTunnels` also checks that a deleted person
+is named in no tunnel's `updated_by`.
 
 ### Deployer runtime and sandbox
 
@@ -283,7 +295,8 @@ target (whose link drops ICMP "fragmentation needed": a path MTU black hole) and
 only the direct way reaches, behind a veth of the VM. It needs WireGuard in the daemon's kernel (Docker Desktop's
 has it built in) and `apk` to reach Alpine's mirrors once (`wireguard-tools-wg`). It proves the target sees the home's
 address, the hub's and the deployer's traffic going direct, LAN denied and allowed per route (only through the
-tunnel, never to the VM's own networks, with positive controls), the MSS clamp (a 4 MB download over the black hole
+tunnel, never to the VM's own networks, with positive controls; the home router's own address too, also at its new
+address after it moved), the MSS clamp (a 4 MB download over the black hole
 works, and stalls with the clamp removed while the daemon is paused), the exit check, the kill switch on a tunnel
 whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), tunnels the host
 may not take each in error while the others work (an address in a network of the VM's, another tunnel's address, a
@@ -304,7 +317,8 @@ It skips itself, saying so, when the daemon's kernel has no WireGuard.
 `TestIntegrationWorkerTunnels` (`workers_tunnels_integration_test.go`, under a minute, on the same fake homes and the
 workers' probe image, skipped on CI as well) puts workers of one module through a family's tunnel and its module
 through the hub's: the worker exits through the family's home (the family's tunnel beats the hub's), never the
-direct line, and still reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
+direct line nor, with LAN off, the home router's own address (with LAN on another worker reaches it and the home's
+LAN), and still reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
 and pinned before its container exists, and a worker whose very first request tries the direct line never gets
 through (the same command direct does: the positive control); a worker without a route of its own goes as its module
 does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that
