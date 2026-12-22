@@ -1,6 +1,6 @@
 import Foundation
 
-// The words of «Всё в одном» (the bundle's row and page), in the Services table. Keys are `ios.bundle.*`; the
+// The words of “All in one” (the bundle's row and page), in the Services table. Keys are `ios.bundle.*`; the
 // quotation marks around a name come from `ServicesFormat.quote`.
 
 extension L.Services {

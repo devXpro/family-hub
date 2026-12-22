@@ -197,19 +197,19 @@ again). A member sees nothing new; a module they are left out of is gone from th
 school module is `all` and photos is `selected` with Bob; `-servicesSheet access` opens the sheet, and `-fakeTabLog`
 also writes the changes the fake hub received, `access:<module>:<mode>:<person,person>`.
 
-**«Всё в одном» (the bundle).** A hub that offers the one-connector bundle (`GET /api/account/bundle`; a 404 means it has
+**“All in one” (the bundle).** A hub that offers the one-connector bundle (`GET /api/account/bundle`; a 404 means it has
 none, and the app draws nothing and does not ask again) gives each person a card of the services they can tick into
 `<hub>/mcp/all`. HubKit: `BundleCard` (`name`, `mcpURL`, `saved`, `modules`) with `BundleModule` (`id`, `name`, `selected`,
 `new`, `needsSetup`), `HubAPI.bundle()` and `setBundle(modules:)` (`PUT`, the complete list of ticked ids; the answer is the
 card). `ServicesModel` reads it with the account and keeps it in memory only (not in the snapshot):
 - **Shown** when the card has at least two services (`bundleCard`). The Services list then ends with a section of its own:
-  the caption «Если ассистент берёт только один коннектор» and one row (`BundleListSection`, the purple stacked-layers
+  the caption “If your assistant takes only one connector” and one row (`BundleListSection`, the purple stacked-layers
   `BundleTile`), and the list's intro gets the second clause (`L.Services.bundleIntro`, the name's spaces non-breaking).
   The row pushes `ServicesRoute.bundle` (`BundleView`).
-- **The page** (`UI/Services/BundleView.swift`): the 64 pt tile, the name and «Один коннектор вместо многих»; the duplicates
+- **The page** (`UI/Services/BundleView.swift`): the 64 pt tile, the name and “One connector instead of many”; the duplicates
   notice (only when a service that is ticked is also connected on its own by the viewer: `bundleDuplicates`, one calm callout,
-  the accent at 10 %); a section with a switch per service in the Services list's order (`bundleModules`), «новый» on a service
-  that appeared after the last save, «Нужна настройка» in the warning colour on a ticked one whose setup broke, and the hint as the
+  the accent at 10 %); a section with a switch per service in the Services list's order (`bundleModules`), a “new” badge on a service
+  that appeared after the last save, “Needs setup” in the warning colour on a ticked one whose setup broke, and the hint as the
   footer; then the same collapsed connect section as a service's page, whose address, ChatGPT and Claude buttons
   (`AssistantLinks.claude(name: "Family Hub", …)`) and connections work on a `ServiceCard` made from the card
   (`bundleServiceCard`, id `all`, `isBundle`). With nothing ticked both buttons are dimmed and one grey sentence says why.

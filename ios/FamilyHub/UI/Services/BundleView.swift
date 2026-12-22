@@ -1,9 +1,9 @@
 import HubKit
 import SwiftUI
 
-// «Всё в одном»: the one connector that carries every service the person ticked (`/mcp/all`). It is not a service, so
+// “All in one”: the one connector that carries every service the person ticked (`/mcp/all`). It is not a service, so
 // the Services list gives it a row of its own at the bottom, under a caption, and the row pushes its page: the switches
-// of the services in it, the duplicates notice, and the same collapsed «Подключение к ассистенту» section as a
+// of the services in it, the duplicates notice, and the same collapsed “Connect to an assistant” section as a
 // service's page (address, ChatGPT and Claude, connections).
 
 /// The bundle's tile: the web card's stacked layers, white on a token colour no service tile uses.
@@ -56,7 +56,7 @@ struct BundleListSection: View {
     }
 }
 
-/// «новый»: the accent on its own tint.
+/// The “new” badge: the accent on its own tint.
 private struct NewBadge: View {
     var body: some View {
         Text(L.Services.bundleNew)
@@ -218,7 +218,7 @@ struct BundleView: View {
             }
             connectSection(bundle, card)
             if app.toast != nil {
-                // While «Скопировано» shows at the bottom, the page leaves room under its last row and scrolls to it:
+                // While the “Copied” toast shows at the bottom, the page leaves room under its last row and scrolls to it:
                 // the toast covers no text.
                 Section {
                     Color.clear

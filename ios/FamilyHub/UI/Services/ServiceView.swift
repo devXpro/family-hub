@@ -323,6 +323,7 @@ struct CopyFieldRow: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(L.copy))
+            .accessibilityIdentifier("copy.address")
         }
         .contextMenu {
             Button(action: copy) { Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") } }

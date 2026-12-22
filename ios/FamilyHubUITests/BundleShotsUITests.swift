@@ -1,6 +1,6 @@
 import XCTest
 
-/// The screenshots of «Всё в одном» for the owner's mock-ups (reports/I-shots), in Russian, on the demo. Screenshots only:
+/// The screenshots of the “All in one” row and page for the owner's mock-ups (reports/I-shots), in Russian, on the demo. Screenshots only:
 /// it runs when the runner has `FH_SHOTS_DIR` (with `FH_SHOTS_APPEARANCE` light|dark) and is skipped otherwise. Each file
 /// is `<name>-<appearance>.png`, named like the mock-up it answers.
 @MainActor
@@ -32,18 +32,21 @@ final class BundleShotsUITests: XCTestCase {
         UITestLaunch.pause(0.8)
     }
 
+    private func el(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
     private func waitForPage(_ app: XCUIApplication) {
-        XCTAssertTrue(app.navigationBars["Всё в одном"].waitForExistence(timeout: 40), "the bundle's page")
-        XCTAssertTrue(app.switches["bundle.tick.bank"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.switches["bundle.tick.bank"].waitForExistence(timeout: 40), "the bundle's page")
     }
 
     func test01TheList() throws {
         let app = demo("nodups")
-        XCTAssertTrue(app.staticTexts["Сервисы"].waitForExistence(timeout: 40))
-        XCTAssertTrue(app.staticTexts["Банк"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 40))
+        UITestLaunch.pause(3)
         shoot(app, "01a-list-top★", pause: 2)
         toBottom(app)
-        XCTAssertTrue(app.staticTexts["Один коннектор вместо многих"].exists)
+        XCTAssertTrue(el(app, "bundle.row").waitForExistence(timeout: 10), "the bundle's row")
         shoot(app, "01-list-collapsed-separate★")
     }
 
@@ -60,7 +63,7 @@ final class BundleShotsUITests: XCTestCase {
         waitForPage(app)
         toBottom(app)
         shoot(app, "02c-page-connect★")
-        let copy = app.buttons["Скопировать"].exists ? app.buttons["Скопировать"] : app.buttons.matching(NSPredicate(format: "label == 'Скопировать'")).firstMatch
+        let copy = app.buttons["copy.address"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         copy.tap()
         shoot(app, "02d-address-copied★", pause: 0.7)
@@ -85,7 +88,7 @@ final class BundleShotsUITests: XCTestCase {
         let app = demo("nodups,connected", ["-servicesBundle", "page"])
         waitForPage(app)
         toBottom(app)
-        XCTAssertTrue(app.staticTexts["Подключено: Claude"].waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "bundle.connect").waitForExistence(timeout: 10), "the folded connect row")
         shoot(app, "04a-connected-folded★")
     }
 
