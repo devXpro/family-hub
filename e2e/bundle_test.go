@@ -657,7 +657,8 @@ func TestEndToEndBundle(t *testing.T) {
 	calls = photos.got()
 	require.Len(t, calls, 2)
 	assert.Equal(t, "album_show", calls[1].tool)
-	assert.Equal(t, "album_show", calls[1].mcpName)
+	assert.Empty(t, calls[1].mcpName, "the client of that era sent no Mcp-Name, and none is made up")
+	assert.Equal(t, "2025-06-18", calls[1].version, "the client's own version")
 	assert.Equal(t, contract.ClientChatGPT, calls[1].claims.Client)
 	assert.Equal(t, string(bob.id), calls[1].claims.Subject)
 
