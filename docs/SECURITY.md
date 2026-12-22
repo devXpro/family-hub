@@ -1182,9 +1182,14 @@ so no message of one kind reads as another.
   deletion leaves the rows.
 - **Updates keep consent**: a person's consent covers the module, not a list of tools, and the admin who installs
   modules on their own hub vets every update (the plan and the deploy show the manifest and the new commit). A sync
-  that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant and
-  writes no audit entry for it (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). Tools the assistant
-  already knows keep working; new ones show when the person refreshes the tool list. Only the module going away
+  that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant
+  (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). When the version has write tools the previous one
+  did not have as write tools (new ones, or read tools turned write), the sync appends one informational system entry,
+  `module.tools.added`, with the module as target and the tool names only (sorted, comma-joined) as detail, so the
+  admin log shows the gain. It is written after the version is stored and, like the other system entries of the sync,
+  a failed append only logs a warning and never fails the sync. A first install, read-only additions and an unchanged
+  tool set write none. Tools the assistant already knows keep working; new ones show when the person refreshes the tool
+  list. Only the module going away
   revokes its grants: a removal (data kept or wiped) and a module the deployer forgot (above). Both also take it out
   of every person's bundle choice (`BundleStore.DeleteModule`), so a module deployed again under the same id, which
   may be other code, is in nobody's bundle until they tick it again (with a step-up); it comes back unticked and
