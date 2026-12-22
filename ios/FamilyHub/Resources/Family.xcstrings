@@ -4970,7 +4970,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "A tool was left out of “All in one”"
+            "value" : "A service was left out of “All in one”"
           }
         },
         "es" : {
@@ -5060,7 +5060,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "“All in one” changed"
+            "value" : "Contents of “All in one” changed"
           }
         },
         "es" : {
@@ -6320,7 +6320,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "New actions in a module"
+            "value" : "The module gained new actions"
           }
         },
         "es" : {
