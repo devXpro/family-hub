@@ -294,7 +294,7 @@ func refusedRPC(msg bundleMessage, r *rpcRefusal) string {
 	switch r {
 	case refuseNoMethod:
 		return "response"
-	case refuseUnparsable, refuseNotAnObject, refuseAmbiguous, refuseOddMethod:
+	case refuseUnparsable, refuseNotUTF8, refuseNotAnObject, refuseAmbiguous, refuseOddMethod:
 		return "invalid"
 	}
 	return msg.logName()

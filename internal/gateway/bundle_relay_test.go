@@ -605,3 +605,21 @@ func TestBundleChecksTheRoutingHeaders(t *testing.T) {
 		assert.Len(t, calls[i].header.Values("Mcp-Name"), 1, i)
 	}
 }
+
+// TestBundleRefusesInvalidUTF8 (L4): a body that is not valid UTF-8 is refused before any module: encoding/json reads
+// an invalid byte as U+FFFD, but a parser that drops it would read a second "name" the door never saw.
+func TestBundleRefusesInvalidUTF8(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	body := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"photos_album_list\"," +
+		"\"nam\xffe\":\"album_hidden\"}}"
+	a := b.rpc(t, "tok-all-alice", "2025-06-18", body)
+	require.Equal(t, http.StatusBadRequest, a.status, "%s", a.body)
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`, string(a.body))
+	a = b.rpc(t, "tok-all-alice", "2025-06-18", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"x\":\"\xc3\"}")
+	assert.Equal(t, http.StatusBadRequest, a.status, "any request, not only a call")
+	assert.Empty(t, toolCalls(b.photos))
+	a = b.rpc(t, "tok-all-alice", "2025-06-18", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{`+
+		`"name":"photos_album_list","arguments":{"q":"`+"Zürich é \U0001F600"+`"}}}`)
+	assert.Equal(t, http.StatusOK, a.status, "valid UTF-8 passes: %s", a.body)
+	assert.Len(t, toolCalls(b.photos), 1)
+}

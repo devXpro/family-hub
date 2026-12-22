@@ -6,11 +6,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"unicode/utf8"
 )
 
 // The bundle door reads a request's body itself, by the module door's strict rules (tools.go), and that reading
 // alone decides where the request goes: a tools/call to its module (bundle_call.go), anything else to the MCP SDK
-// (bundle.go). A body the door could read one way and the SDK another never gets that far: a body that is not one
+// (bundle.go). A body the door could read one way and the SDK another never gets that far: a body that is not valid
+// UTF-8 (RFC 8259 §8.1: a parser that drops invalid bytes would read members the door did not see), not one
 // JSON value, that is not an object, or that names a member of JSON-RPC (jsonrpc, id, method, params; name in a
 // tools/call's params) twice or in another letter case is refused with the protocol's error, before the SDK and before
 // any module.
@@ -42,6 +44,8 @@ func (m bundleMessage) logName() string {
 
 // Refusals of the bundle door's reading.
 var (
+	refuseNotUTF8 = &rpcRefusal{status: http.StatusBadRequest, code: rpcParseError, message: "Parse error",
+		reason: "the body is not valid UTF-8"}
 	refuseUnparsable = &rpcRefusal{status: http.StatusBadRequest, code: rpcParseError, message: "Parse error",
 		reason: "the body is not one JSON value"}
 	refuseNotAnObject = &rpcRefusal{status: http.StatusBadRequest, code: rpcInvalidRequest,
@@ -65,6 +69,9 @@ var (
 func readBundleBody(body []byte) (bundleMessage, *rpcRefusal) {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return bundleMessage{}, nil
+	}
+	if !utf8.Valid(body) {
+		return bundleMessage{}, refuseNotUTF8
 	}
 	if !json.Valid(body) {
 		return bundleMessage{}, refuseUnparsable
