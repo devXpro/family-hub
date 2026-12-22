@@ -450,6 +450,52 @@ func TestStatusFailureIsNotSetUp(t *testing.T) {
 	assert.Equal(t, ids("notes"), e.effective(e.alice))
 }
 
+// TestFailedProbeKeepsATickedModuleNormal: a status call that fails or times out is unknown, not "needs setup": a
+// ticked module stays shown and unflagged, an unticked one that was never shown stays hidden. Only an answer of
+// configured=false flags it.
+func TestFailedProbeKeepsATickedModuleNormal(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.module("calendar", true)
+	e.save(e.alice, "notes", "photos")
+	e.caller.SetErr("Status", "photos", errors.New("down"))
+	e.caller.SetErr("Status", "calendar", errors.New("down"))
+
+	c := e.card(e.alice)
+	assert.Equal(t, ids("notes", "photos"), cardIDs(c), "calendar was never ticked and cannot be asked: hidden")
+	for _, m := range c.Modules {
+		assert.False(t, m.NeedsSetup, m.ID)
+		assert.True(t, m.Selected, m.ID)
+	}
+	assert.Equal(t, ids("notes", "photos"), e.effective(e.alice))
+
+	// Within the failure cache the answer is still "unknown", not "not set up".
+	e.now = e.now.Add(2 * time.Second)
+	assert.False(t, e.card(e.alice).Modules[1].NeedsSetup, "a cached failure is unknown too")
+
+	// A real answer of configured=false does flag it.
+	e.caller.SetErr("Status", "photos", nil)
+	e.setUp("photos", false)
+	c = e.card(e.alice)
+	require.Len(t, c.Modules, 2)
+	assert.True(t, c.Modules[1].NeedsSetup)
+}
+
+// TestTimedOutProbeKeepsATickedModuleNormal: the same for a module that hangs past the card's probe timeout.
+func TestTimedOutProbeKeepsATickedModuleNormal(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", true)
+	e.module("photos", true)
+	e.save(e.alice, "notes", "photos")
+	sel := bundle.New(bundle.Deps{Registry: e.reg, Store: e.st, CardProbeTimeout: 20 * time.Millisecond, Now: func() time.Time { return e.now },
+		Caller: slowCaller{StatusCaller: e.caller, hang: map[core.ModuleID]bool{"photos": true}}})
+	card, err := sel.Card(t.Context(), e.viewer(e.alice))
+	require.NoError(t, err)
+	require.Equal(t, ids("notes", "photos"), cardIDs(card))
+	assert.False(t, card.Modules[1].NeedsSetup)
+}
+
 // TestPeopleAreSeparate: a choice is the person's own.
 func TestPeopleAreSeparate(t *testing.T) {
 	e := newEnv(t)

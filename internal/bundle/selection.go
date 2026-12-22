@@ -118,7 +118,8 @@ type CardModule struct {
 	// New is a service the person's last save did not know: shown now, not in what the card showed then. Never true
 	// before a first save.
 	New bool
-	// NeedsSetup is a service the person ticked whose setup broke or went away since. It stays on the card, so it can
+	// NeedsSetup is a service the person ticked that answered it is not set up (a failed or timed-out status call does
+	// not count: that is unknown and the service shows as usual). Its setup broke or went away since. It stays on the card, so it can
 	// be unticked, and in the bundle.
 	NeedsSetup bool
 }
@@ -138,6 +139,8 @@ type state struct {
 	cands []core.Module
 	// setUp are the ids of cands that answered configured; read only when asked for.
 	setUp map[core.ModuleID]bool
+	// unknown are the ids of cands whose status call failed or timed out: neither set up nor known to be broken.
+	unknown map[core.ModuleID]bool
 }
 
 // viewerOf is the Viewer of the module calls of person p.
@@ -171,22 +174,24 @@ func (s *Selection) candidates(ctx context.Context, p core.Person) ([]core.Modul
 
 // configured asks every module of cands, at once, whether it is set up for p: the status call of
 // GET /api/account/modules/{id}/status, whose Configured is what the Services page shows as set up. A module whose
-// call fails counts as not set up. A call that ends because ctx did is the caller's error, never "not set up".
+// call fails is unknown: it is never set up, but it is not known to be broken either. A call that ends because ctx did
+// is the caller's error, never "not set up". It returns the ids that answered configured and the ids that are unknown.
 //
 // With cached, a module that answered in the last 30 s is not asked again, and one whose probe failed in the last 5 s
-// counts as not set up without a call. Either way every answer is kept for the next read. With timeout above zero each
-// call is bounded by it; one that runs out counts as not set up.
+// stays unknown without a call. Either way every answer is kept for the next read. With timeout above zero each call
+// is bounded by it; one that runs out is unknown.
 func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.Module, timeout time.Duration,
-	cached bool) (map[core.ModuleID]bool, error) {
+	cached bool) (setUp, unknown map[core.ModuleID]bool, err error) {
 	v := viewerOf(p)
 	ok := make([]bool, len(cands))
+	known := make([]bool, len(cands))
 	var wg sync.WaitGroup
 	for i, m := range cands {
 		wg.Go(func() {
 			key := statusKey{account: p.AccountID, person: p.ID, module: m.ID}
 			if cached {
-				if configured, hit := s.cache.get(key, s.now()); hit {
-					ok[i] = configured
+				if configured, answered, hit := s.cache.get(key, s.now()); hit {
+					ok[i], known[i] = configured, answered
 					return
 				}
 			}
@@ -199,27 +204,31 @@ func (s *Selection) configured(ctx context.Context, p core.Person, cands []core.
 			st, err := s.caller.Status(callCtx, m.ID, v)
 			if err != nil {
 				if ctx.Err() == nil {
-					s.log.Warn("bundle: a module's status failed; it counts as not set up", zap.String("module", string(m.ID)),
+					s.log.Warn("bundle: a module's status failed; it is unknown", zap.String("module", string(m.ID)),
 						zap.Error(err))
 					s.cache.put(key, false, false, s.now())
 				}
 				return
 			}
-			ok[i] = st.Configured
+			ok[i], known[i] = st.Configured, true
 			s.cache.put(key, st.Configured, true, s.now())
 		})
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make(map[core.ModuleID]bool, len(cands))
+	setUp = make(map[core.ModuleID]bool, len(cands))
+	unknown = map[core.ModuleID]bool{}
 	for i, m := range cands {
-		if ok[i] {
-			out[m.ID] = true
+		switch {
+		case ok[i]:
+			setUp[m.ID] = true
+		case !known[i]:
+			unknown[m.ID] = true
 		}
 	}
-	return out, nil
+	return setUp, unknown, nil
 }
 
 // read loads the person's choice and their candidates, and with withSetup the set-up flags of the candidates.
@@ -237,7 +246,7 @@ func (s *Selection) read(ctx context.Context, p core.Person, withSetup bool, pro
 	}
 	st := state{choice: choice, saved: saved, cands: cands}
 	if withSetup {
-		if st.setUp, err = s.configured(ctx, p, cands, probe, cached); err != nil {
+		if st.setUp, st.unknown, err = s.configured(ctx, p, cands, probe, cached); err != nil {
 			return state{}, err
 		}
 	}
@@ -296,7 +305,7 @@ func (s *Selection) Effective(ctx context.Context, p core.Person) ([]core.Module
 	if st.saved {
 		return st.inBundle(), nil
 	}
-	if st.setUp, err = s.configured(ctx, p, st.cands, 0, true); err != nil {
+	if st.setUp, st.unknown, err = s.configured(ctx, p, st.cands, 0, true); err != nil {
 		return nil, err
 	}
 	def := st.defaults()
@@ -339,7 +348,8 @@ func (st state) card() Card {
 		if st.saved {
 			cm.Selected = st.ticked(m.ID)
 			cm.New = !slices.Contains(st.choice.Seen, m.ID)
-			cm.NeedsSetup = cm.Selected && !st.setUp[m.ID]
+			// Only a module that answered configured=false needs setup; one that did not answer is unknown, shown as is.
+			cm.NeedsSetup = cm.Selected && !st.setUp[m.ID] && !st.unknown[m.ID]
 		} else {
 			cm.Selected = true // set up and shown: the default has everything ticked
 		}

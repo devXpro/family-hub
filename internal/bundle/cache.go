@@ -27,6 +27,7 @@ type statusKey struct {
 
 type statusEntry struct {
 	configured bool
+	answered   bool
 	until      time.Time
 }
 
@@ -42,16 +43,17 @@ func newStatusCache(limit int) *statusCache {
 	return &statusCache{max: limit, m: map[statusKey]statusEntry{}}
 }
 
-// get returns the kept answer for k and whether there is a live one.
-func (c *statusCache) get(k statusKey, now time.Time) (configured, ok bool) {
+// get returns the kept answer for k, whether the module answered (false: a kept failure, never set up), and whether
+// there is a live entry.
+func (c *statusCache) get(k statusKey, now time.Time) (configured, answered, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, found := c.m[k]
 	if !found || !now.Before(e.until) {
 		delete(c.m, k)
-		return false, false
+		return false, false, false
 	}
-	return e.configured, true
+	return e.configured, e.answered, true
 }
 
 // put keeps an answer of a module (statusTTL), or, with answered false, a failed probe (as not set up, failureTTL).
@@ -72,7 +74,7 @@ func (c *statusCache) put(k statusKey, configured, answered bool, now time.Time)
 			clear(c.m)
 		}
 	}
-	c.m[k] = statusEntry{configured: configured, until: now.Add(ttl)}
+	c.m[k] = statusEntry{configured: configured, answered: answered, until: now.Add(ttl)}
 }
 
 // forget drops everything kept for a person.

@@ -637,9 +637,12 @@ last saved, both sorted, with `updated_at`. A person who never chose has no docu
   account, switched on, and not one the owner left them out of.
 - **Set up** is what the module's status answers for the person (`configured`, the call of
   `GET /api/account/modules/{id}/status`, with the status timeout of the hub's module caller). A module whose call
-  fails counts as not set up.
+  fails or times out is *unknown*: it is never counted as set up, but it is not known to be broken either. A failed
+  probe is kept for at most 5 s and never as set up.
 - **Shown** on the card are the candidates that are set up, and the candidates the person ticked even when their setup
-  broke later; those are flagged `needs_setup`, stay on the card to be unticked, and stay in the bundle.
+  broke later. A ticked service is flagged `needs_setup` only when the module answered `configured=false`; a ticked one
+  whose probe failed or timed out is shown as usual, unflagged. Flagged services stay on the card to be unticked, and
+  stay in the bundle. An unticked service that is not known to be set up (not set up, or unknown) is not shown.
 - **Selected:** after a save, the ticks. Before the person ever saved, every shown service (the default: everything
   ticked). **New:** the person saved before, the service is shown, and it is not in `seen`; it comes unticked.
 - **The bundle now** (`Selection.Effective`): for a person who saved, the ticks that are candidates, with no call to any
@@ -691,7 +694,7 @@ apply as to every other account write.
   and a failure is never read as set up), at most 4096 entries. The card and the default of a person's first bundle call
   read it; `Selection.Update` never does (what a save stores rests on fresh answers) and drops what is kept for the
   person afterwards. Each probe of the card is bounded by 5 s (`Deps.CardProbeTimeout`; the caller's own 10 s status
-  timeout stays for everything that stores): a module that does not answer in time counts as not set up for that read.
+  timeout stays for everything that stores): a module that does not answer in time is unknown for that read (never set up, never flagged `needs_setup`).
   So a person who sets a service up sees it on the card within 30 s, or at once after their own save.
 - `PUT /api/account/bundle` with `{"modules": ["notes", "photos"]}` replaces the person's ticks (`Selection.Update`) and
   answers 200 with the new card, the same object as the GET. `modules` is required: `[]` unticks everything, a missing or
