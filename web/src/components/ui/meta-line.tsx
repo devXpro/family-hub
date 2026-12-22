@@ -5,8 +5,9 @@ import type { ReactNode } from 'react'
 // between parts and never draw a «·» at the start of a line. Each part is an inline block that stays whole while it
 // fits a line (and wraps at spaces inside only when it alone is wider); its «·» sits in the part's own 0.8 em start
 // padding, the width of « · ». The line box is pulled 0.8 em to the start inside a clipping box, so the «·» of a part
-// that opens a line falls outside, and every line's text starts at the edge. A badge comes last, without a «·», and
-// moves whole to the next line when it does not fit after the text (R4): it never squeezes the text.
+// that opens a line falls outside, and every line's text starts at the edge. A badge comes after the text, 6 px on,
+// without a «·», and moves whole to the next line when it does not fit after the text (R4): it never squeezes the text,
+// and the text is cut only after that (R3).
 
 type Part = ReactNode | false | null | undefined | ''
 
@@ -28,16 +29,22 @@ export function MetaLine({
 }) {
   const list = parts.filter((p): p is Exclude<Part, false | null | undefined | ''> => p !== false && p !== null && p !== undefined && p !== '')
   if (list.length === 0 && !badge) return null
-  return (
-    <span data-meta-line className={cn('block min-w-0 overflow-hidden [hyphens:manual] [overflow-wrap:anywhere]', className)}>
+  const text = list.length > 0 && (
+    <span data-meta-line className="block min-w-0 overflow-hidden [hyphens:manual] [overflow-wrap:anywhere]">
       <span className={cn('-ms-[0.8em] block', cut && 'line-clamp-3')}>
         {list.map((p, i) => (
           <span key={i} className={cn(PART, DOT)}>
             {p}
           </span>
         ))}
-        {badge && <span className={cn(PART, 'whitespace-nowrap')}>{badge}</span>}
       </span>
+    </span>
+  )
+  if (!badge) return <span className={cn('block min-w-0', className)}>{text}</span>
+  return (
+    <span className={cn('flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1', className)}>
+      {text}
+      <span className="shrink-0 whitespace-nowrap">{badge}</span>
     </span>
   )
 }

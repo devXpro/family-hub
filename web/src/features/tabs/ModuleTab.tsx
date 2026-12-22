@@ -160,7 +160,8 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
         void copyWithToast(pick.action.copy ?? '', t('tabpage.copied'))
         return
       case 'url':
-        if (opensDirectly(pick.action.url, id, window.location.origin)) open(pick.action.url)
+        // The hub's own origin (on a LAN hub that may be http): opened as it is, never through the host sheet.
+        if (opensDirectly(pick.action.url, id, window.location.origin)) window.open(pick.action.url, '_blank', 'noopener,noreferrer')
         else setOpening(pick.action.url)
         return
       case 'live': {

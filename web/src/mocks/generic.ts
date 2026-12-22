@@ -19,7 +19,7 @@ export interface MGeneric {
 export const GENERIC: Manifest = {
   contract: 1,
   id: 'browser',
-  name: 'Browser',
+  name: 'Браузер',
   description: 'A browser for assistants: it signs in to sites and calls you for a captcha or a payment.',
   version: '0.1.0',
   http: { port: 8080, health: '/healthz', mcp: '/mcp' },
@@ -33,7 +33,6 @@ export const GENERIC: Manifest = {
 }
 
 const MIN = 60_000
-const H = 60 * MIN
 
 /** LIVE is the mock live session: its screen is the hub's /live route. */
 export const LIVE = 'l-0123456789abcdef'
@@ -49,7 +48,7 @@ export function seedGeneric(calm: boolean): MGeneric {
     workers: calm
       ? []
       : [
-          { id: 'w-0a1b2c3d4e5f6071', worker: 'browser', family: 'Наша семья', person: 'Alice', color: 1, since: iso(-10 * MIN - H), state: 'running', hold_until: iso(40 * MIN) },
+          { id: 'w-0a1b2c3d4e5f6071', worker: 'browser', family: 'Наша семья', person: 'Alice', color: 1, since: iso(-10 * MIN), state: 'running', hold_until: iso(40 * MIN) },
           { id: 'w-1b2c3d4e5f607182', worker: 'browser', family: 'Брауны', person: 'Carlos', color: 1, since: iso(-4 * MIN), state: 'running', hold_until: null },
           { id: 'w-2c3d4e5f60718293', worker: 'browser', family: 'Брауны', person: 'Dana', color: 4, since: iso(-22 * MIN), state: 'stopping', hold_until: null },
         ],

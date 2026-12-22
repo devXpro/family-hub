@@ -157,7 +157,8 @@ function RowPageScreen() {
         void copyWithToast(action.copy ?? '', t('tabpage.copied'))
         return
       case 'url':
-        if (opensDirectly(action.url, id, window.location.origin)) open(action.url)
+        // The hub's own origin (on a LAN hub that may be http): opened as it is, never through the host sheet.
+        if (opensDirectly(action.url, id, window.location.origin)) window.open(action.url, '_blank', 'noopener,noreferrer')
         else setOpening(action.url)
         return
       case 'live': {
