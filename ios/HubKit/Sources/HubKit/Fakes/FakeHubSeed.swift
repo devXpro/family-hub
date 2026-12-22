@@ -45,7 +45,7 @@ extension FakeHub {
         case demo
         /// "Delete my account" on the demo's English data, seen by Bella, a member: it is `allowed`.
         case leaveMember = "leave-member"
-        /// As `leaveMember`, seen by Sam, an owner while Alice, another owner, remains: `allowed`.
+        /// As `leaveMember`, seen by Bob, an owner while Alice, another owner, remains: `allowed`.
         case leaveOwner = "leave-owner"
         /// As `leaveMember`, seen by Morgan, the only owner of the Hilltop Family: `last_owner`.
         case leaveLastOwner = "leave-last-owner"

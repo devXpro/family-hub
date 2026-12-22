@@ -117,16 +117,16 @@ private struct BundleTickRow: View {
 /// The duplicates notice: the hub's calm callout (the accent tint, an info glyph), once.
 private struct BundleDuplicates: View {
     let text: LocalizedStringResource
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
-            Text(text)
-                .font(.subheadline)
+            UnhyphenatedText(text: String(localized: text))
         }
-        .listRowBackground(Color.accentColor.opacity(0.10))
+        .listRowBackground(Color.accentColor.opacity(scheme == .dark ? 0.15 : 0.10))
         .accessibilityIdentifier("bundle.duplicates")
     }
 }

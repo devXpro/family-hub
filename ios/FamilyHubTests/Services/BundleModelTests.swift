@@ -144,4 +144,18 @@ struct BundleModelTests {
         #expect(model.cards.allSatisfy { model.connections(of: $0)?.allSatisfy { !$0.resource.isBundle } == true })
         #expect(model.bundleDuplicates.contains("Claude") == false)
     }
+
+    @Test func aConnectionWithoutAnOwnerNameHasNoLeadingSeparator() {
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+        func connection(_ name: String) -> Connection {
+            Connection(id: "grt_1", resource: ResourceRef(id: BundleCard.resourceID), assistant: "chatgpt",
+                       clientName: "ChatGPT", person: PersonRef(id: "per_bob", name: name), createdAt: when,
+                       lastUsedAt: when)
+        }
+        let anonymous = ConnectionRow.subtitle(connection(""), showsOwner: true)
+        #expect(!anonymous.hasPrefix(" ·") && !anonymous.hasPrefix("·") && !anonymous.isEmpty)
+        let named = ConnectionRow.subtitle(connection("Bob"), showsOwner: true)
+        #expect(named.hasPrefix("Bob · "))
+        #expect(ConnectionRow.subtitle(connection("Bob"), showsOwner: false) == anonymous)
+    }
 }

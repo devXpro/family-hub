@@ -100,9 +100,10 @@ private struct ServicesList: View {
                         }
                     }
                 } header: {
-                    Text(model.bundleCard == nil ? L.Services.intro : L.Services.bundleIntro(Self.unbreakable(L.Services.bundleTitle)))
-                        .font(.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
+                    UnhyphenatedText(text: model.bundleCard == nil
+                        ? String(localized: L.Services.intro)
+                        : String(localized: L.Services.bundleIntro(Self.unbreakable(L.Services.bundleTitle))),
+                                     color: .secondaryLabel)
                         .textCase(nil)
                         .padding(.bottom, 4)
                 }

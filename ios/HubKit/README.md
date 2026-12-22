@@ -85,7 +85,7 @@ id's UTF-16 units into the same 8 colours (`TileColor.lightRGB`/`darkRGB`, the s
 
 **FakeHub** implements `HubAPI` in memory with the web mocks' data (`web/src/mocks`: the same scenarios by name, the
 same made-up families, modules, jobs and alerts) and the native additions (sessions, device and recovery links, the
-recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). The `demo` scenario (`FakeHubDemo.swift`) is the English family of the app's «Try the demo»: Alice, Sam, Bella, Riley and Dana, with modules, tabs and an install catalogue of their own (`FakeCatalog`; the other scenarios keep the web mocks').
+recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). The `demo` scenario (`FakeHubDemo.swift`) is the English family of the app's «Try the demo»: Alice, Bob, Bella, Riley and Dana, with modules, tabs and an install catalogue of their own (`FakeCatalog`; the other scenarios keep the web mocks').
 `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
 app too old, not allowed), access ended, no access, a connection revoke that needs a step-up (`revokeNeedsStepUp`); `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
 the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps. Scenarios of its own: `app-key-only`

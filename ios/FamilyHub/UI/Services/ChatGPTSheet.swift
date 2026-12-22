@@ -213,5 +213,45 @@ private struct NameCopyRow: View {
 func breakableAddress(_ url: String) -> String {
     guard let last = url.lastIndex(of: "/") else { return url }
     let head = url[..<last].replacingOccurrences(of: "/", with: "/\u{200B}")
-    return head + url[last...]
+    // A word joiner after the last "/" keeps «mcp/<id>» together: the line breaker would otherwise break there.
+    return head + "/\u{2060}" + url[url.index(after: last)...]
+}
+
+/// A text that wraps at word boundaries only. SwiftUI's `Text` and `UILabel` hyphenate long words on their own and
+/// have no switch for it, which splits a service's name across two lines; a TextKit 1 layout manager with
+/// `hyphenationFactor` 0 does not.
+struct UnhyphenatedText: UIViewRepresentable {
+    let text: String
+    var style: UIFont.TextStyle = .subheadline
+    var color: UIColor = .label
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isSelectable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.layoutManager.hyphenationFactor = 0
+        view.isAccessibilityElement = true
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.hyphenationFactor = 0
+        paragraph.usesDefaultHyphenation = false
+        view.attributedText = NSAttributedString(string: text, attributes: [
+            .font: UIFont.preferredFont(forTextStyle: style), .foregroundColor: color, .paragraphStyle: paragraph])
+        view.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 10_000
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
 }
