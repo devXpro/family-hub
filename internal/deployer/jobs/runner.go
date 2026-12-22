@@ -827,7 +827,7 @@ func (r *Runner) ensureImage(ctx context.Context, x *jobRun, s Spec) (string, er
 	if _, err := r.d.Fetcher.Fetch(ctx, repo, s.Commit, src, x.j.log); err != nil {
 		return "", err
 	}
-	m, ps := check.Inspect(src, s.Path)
+	m, ps := check.InspectRecorded(src, s.Path)
 	if m.ID != s.ID && !check.HasFatal(ps) {
 		ps = append(ps, deployapi.Problem{Code: "manifest.id", Fatal: true, Message: "the manifest's id changed"})
 	}

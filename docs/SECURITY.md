@@ -528,9 +528,9 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   write conflict and the retry decide again, `TestBundleUpdateDecidesInsideItsTransaction`). Every change of services
   is audited as `bundle.update` with the ids added and removed.
 - **One module cannot take another's names.** In one connector, a tool name that two modules claim could route the
-  person's calls (their arguments and identity) to the wrong module. The hub owns the names: two modules with one
-  service word, and two tools with one bundle name, are all left out of the bundle, decided over every module the hub
-  knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
+  person's calls (their arguments and identity) to the wrong module. The hub owns the names: a module's service word
+  is its id, which no other module has (a manifest cannot choose another), and two tools with one bundle name are
+  both left out of the bundle, decided over every module the hub knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
   module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle)). The admin hears of each in the hub's audit, a system
   entry `bundle.left_out` with the reason and the other modules, once while the hub runs (and a warning in the log),
   and so of a module left out for definitions larger than the bundle takes. The consent screen and the door are built

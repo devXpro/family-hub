@@ -134,7 +134,6 @@ setup_errors:
 | `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. It must not be `all`: that is the hub's [bundle](#the-bundle). |
 | `name` | 1–40 characters. |
 | `description` | Up to 200 characters. |
-| `namespace` | Optional, `^[a-z][a-z0-9]{1,20}$`: the service word of the [bundle](#the-bundle). Default: the `id` with `-` as `_`. It changes nothing at `/mcp/<id>`. |
 | `version` | Free text, shown to the superadmin. A [release](#releases) needs `MAJOR.MINOR.PATCH`, equal to its tag without the `v`. |
 | `http.port` | 1024–65535. The image must `EXPOSE` it. |
 | `http.health`, `http.mcp` | Absolute paths without query, fragment, `.`/`..` or empty segments; not `/hub` or under `/hub/`; not equal. |
@@ -157,6 +156,12 @@ setup_errors:
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
+
+`namespace` is **retired**: it was the [bundle](#the-bundle)'s service word for a module, and the bundle now names
+every module's tools by its `id`. A new version that still has it is refused (`hubctl module check` and the
+deployer's check say `namespace is no longer a field of the contract; remove it`). A version deployed with it before
+keeps running, restarting and rolling back as it is: the deployer and the hub read its recorded manifest without the
+field, and its tools are named by the `id` in the bundle.
 
 ## Icon (`icon.png`)
 
@@ -1635,21 +1640,19 @@ module's own connector, `/mcp/<id>`, stays as it is: its tool names, consent and
 needs no change to be in the bundle.
 
 - **The id `all` is the bundle's.** No module may have it (`contract.Validate`: `id`).
-- **Names.** The hub names a tool in the bundle by its module's service word, `namespace` or, without one, the `id`
-  with `-` as `_` (`Manifest.ServiceWord`): a name that holds the word as whole `_` parts stays as it is
+- **Names.** The hub names a tool in the bundle by its module's service word, the `id` with `-` as `_`
+  (`Manifest.ServiceWord`): a name that holds the word as whole `_` parts stays as it is
   (`school_grades` for `school`, `list_notes` for `notes`), any other gets the word and `_` in front (`list` becomes
   `notes_list`; `Manifest.BundleName`). A bundle name must fit in 64 characters (`tool.bundle_name`).
   `hubctl module check` prints the bundle names.
 - **A name is one tool, or none.** The hub decides over every module it knows, in any state, whoever ticked them;
   no deploy time, order or tick decides between two modules, so no update can move a name from one module to
   another:
-  - two modules with the same service word (a `namespace` equal to another module's `namespace`, or to its id with
-    `-` as `_`) are **both** left out of the bundle, whole;
   - two tools with the same bundle name, of two modules (`photos`' `album_list` and a module `album`'s
     `photos_album_list`) or of one (`list` and `notes_list` of `notes`), are **both** left out;
   - each is an entry `bundle.left_out` in the hub's audit for the admin, and a warning in its log, once while it runs,
-    naming the modules. Their own connectors are not touched. Pick a `namespace` no other module uses, and tool names
-    that do not repeat another one's.
+    naming the modules. Their own connectors are not touched. Pick tool names that do not repeat another module's
+    bundle names.
   - The consent screen lists the bundle's tools from the same table, grouped by module: a module is shown by its
     name, with its id in brackets when another module of the bundle has a name that reads the same (without invisible
     characters, in any letter case, with I, l and 1, O and 0, small capitals and look-alike Cyrillic, Greek and
@@ -1821,7 +1824,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 
 | Code | Field |
 |---|---|
-| `contract`, `id`, `name`, `description`, `namespace` | the field |
+| `contract`, `id`, `name`, `description` | the field |
 | `http.port`, `http.health`, `http.mcp`, `http.api` | the field (`id` for a module with `http.api` and a hub `/api` name as its id) |
 | `tools`, `tool.name`, `tool.duplicate`, `tool.access` | `tools`, `tools[i].name`, `tools[i].access` |
 | `tool.bundle_name` | `tools[i].name` (its [bundle](#the-bundle) name is longer than 64 characters) |

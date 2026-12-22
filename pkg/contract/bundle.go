@@ -1,9 +1,6 @@
 package contract
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // BundleID is the id of the hub's bundle: one MCP connector, https://<hub>/mcp/all, that carries the tools of every
 // module a person put in it. No module may have it.
@@ -12,14 +9,9 @@ const BundleID = "all"
 // MaxToolNameBytes is the longest tool name MCP clients take; a tool's BundleName must fit too.
 const MaxToolNameBytes = 64
 
-// reNamespace is the rule of Manifest.Namespace.
-var reNamespace = regexp.MustCompile(`^[a-z][a-z0-9]{1,20}$`)
-
-// ServiceWord is the word the bundle names the module's tools by: Namespace, or the id with "-" as "_".
+// ServiceWord is the word the bundle names the module's tools by: the id with "-" as "_". Ids hold no "_", so no two
+// modules have the same word.
 func (m Manifest) ServiceWord() string {
-	if m.Namespace != "" {
-		return m.Namespace
-	}
 	return strings.ReplaceAll(m.ID, "-", "_")
 }
 

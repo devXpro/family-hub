@@ -185,12 +185,11 @@ func TestCheckPasses(t *testing.T) {
 
 func TestCheckPrintsTheBundleNames(t *testing.T) {
 	manifest := strings.Replace(testManifest, "  - {name: ping, title: Ping, access: read}\n",
-		"  - {name: ping, title: Ping, access: read}\n  - {name: shop_list, title: List, access: read}\n", 1)
-	manifest += "namespace: shop\n"
+		"  - {name: ping, title: Ping, access: read}\n  - {name: demo_list, title: List, access: read}\n", 1)
 	// the fake module lists only ping, so conformance fails later: the static checks print the names first
 	_, out, err := check(t, &fakeDocker{t: t, inspect: goodInspect}, moduleDir(t, manifest, testDockerfile))
 	require.NoError(t, err)
-	assert.Contains(t, out, `NOTE in the hub's bundle (service word "shop"): ping -> shop_ping, shop_list`+"\n")
+	assert.Contains(t, out, `NOTE in the hub's bundle (service word "demo"): ping -> demo_ping, demo_list`+"\n")
 }
 
 func TestCheckFails(t *testing.T) {
@@ -203,6 +202,8 @@ func TestCheckFails(t *testing.T) {
 		noDocker   bool
 	}{
 		{name: "bad manifest", manifest: "contract: 1\nbogus: X\n", want: "FAIL hub-module.yaml: manifest:", noDocker: true},
+		{name: "retired namespace", manifest: testManifest + "namespace: shop\n", want: "FAIL hub-module.yaml: manifest: " +
+			"a retired field: namespace is no longer a field of the contract; remove it", noDocker: true},
 		{name: "invalid manifest", manifest: strings.Replace(testManifest, "id: demo", "id: D", 1), want: "FAIL id: id:", noDocker: true},
 		{name: "bad dockerfile", dockerfile: "FROM scratch\nUSER 0\nEXPOSE 8080\n", want: "FAIL dockerfile.user", noDocker: true},
 		{name: "build fails", f: &fakeDocker{fail: map[string]bool{"build": true}}, want: "FAIL build\nboom output"},

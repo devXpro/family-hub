@@ -150,17 +150,23 @@ Packages worth knowing:
   shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), `TestBundleConsentCleansToolTitles`, names
   over 64 characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
-  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
+  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one bundle name in two modules or one, in either order, a
   module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
-  `all`, `TestBundleReadsALightSnapshotOfTheRegistry` (the records read once, without icons, again after a write);
+  `all`, `TestBundleReadsALightSnapshotOfTheRegistry` (the records read once, without icons, again after a write),
+  `TestARecordedNamespaceIsIgnored` (a record stored with the retired `namespace` reads, bundles by the id and syncs
+  with every tick, grant and consent kept);
   `bundle_removal_test.go`: a removal (data kept) and a module the
-  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks,
+  and `TestParseRefusesTheRetiredNamespace` (refused by `Parse` with what to do, dropped by `ParseRecorded`). The
+  deployer's side of the retired field: `internal/deployer/check`'s `TestInspectRetiredNamespace` and
+  `internal/deployer/jobs`' `retired_test.go` (a `state.json` with it loads, a recorded version is rebuilt at boot
+  and rolled back to, the next save drops it, a new version with it is refused).
 - The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
   `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
   `TestBundleDoorAndSDKReadOneMessage` (case variants, duplicates, a second message, a response: refused before the
   SDK), `TestBundleSDKNeverRunsACall` (the SDK's server refuses a `tools/call`),
-  `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
-  deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
+  `TestBundleNamesNeverPassBetweenModules` (a module whose tool claims another's bundle name: both tools left out,
+  whatever the deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
   groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
   structure-like lines of a module's instructions escaped, the rule repeated),
   `TestBundleModuleTextsCannotHideWhatTheyForge` (invisible characters, odd spaces, look-alike letters and markup:
