@@ -579,7 +579,7 @@ func TestEndToEndBundle(t *testing.T) {
 	assert.Contains(t, ir.Instructions, "Family Hub")
 	assert.Contains(t, ir.Instructions, "- Hello notes: A sample module that keeps short notes per family, in memory.")
 	assert.Contains(t, ir.Instructions, "- Photos: The family photo albums.")
-	assert.Contains(t, ir.Instructions, "\n\n## Photos\n\nCall photos_album_list first, then photos_album_show.",
+	assert.Contains(t, ir.Instructions, "\n\n## Photos\n\n> Call photos_album_list first, then photos_album_show.",
 		"the module's own section, with its tool names as the bundle has them")
 	assert.NotContains(t, ir.Instructions, "## Hello notes", "hello has no instructions of its own")
 
