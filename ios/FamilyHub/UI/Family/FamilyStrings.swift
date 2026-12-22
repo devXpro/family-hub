@@ -978,6 +978,15 @@ extension L {
             case "alerts.watched":
                 .init("audit.action.alerts.watched", defaultValue: "Watched modules changed", table: "Family",
                       comment: "The log's words for the event \"alerts.watched\". Short.")
+            case "bundle.update":
+                .init("audit.action.bundle.update", defaultValue: "Contents of “All in one” changed", table: "Family",
+                      comment: "The log's words for the event \"bundle.update\": a person changed which services their “All in one” connector holds (the detail lists the added and removed services). “All in one” is the connector's name: translate it as the Services tab does. Short.")
+            case "bundle.left_out":
+                .init("audit.action.bundle.left_out", defaultValue: "A service was left out of “All in one”", table: "Family",
+                      comment: "The log's words for the event \"bundle.left_out\": the hub left a tool out of the “All in one” connector (a name clash or a too-large definition; the detail says why). “All in one” is the connector's name: translate it as the Services tab does. Short.")
+            case "module.tools.added":
+                .init("audit.action.module.tools.added", defaultValue: "The module gained new actions", table: "Family",
+                      comment: "The log's words for the event \"module.tools.added\": a module update added tools that change things (the detail lists their names). Short.")
             case "module.consent.reset":
                 .init("audit.action.module.consent.reset", defaultValue: "Connections reset after an update", table: "Family",
                       comment: "The log's words for the event \"module.consent.reset\". Short.")

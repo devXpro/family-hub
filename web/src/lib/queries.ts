@@ -9,7 +9,7 @@ import { jobDone } from './status'
 import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
 import { refreshMs, type TabDiscovery, type TabDocument, type TabPage } from './tabs'
-import type { AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
+import type { AccountBundle, AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
 export const qk = {
   ...gatekeeperKeys,
@@ -24,6 +24,7 @@ export const qk = {
   job: (id: string) => ['job', id] as const,
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
   icons: ['icons'] as const,
+  bundle: ['bundle'] as const,
   notify: ['me', 'notify'] as const,
   confirms: ['me', 'confirms'] as const,
   tab: (id: string) => ['tab', id] as const,
@@ -46,6 +47,21 @@ export function useModuleIcons() {
     queryFn: async () => (await api.get<Record<string, string> | null>('/account/icons')) ?? {},
     staleTime: 60_000,
   })
+}
+
+/**
+ * useBundle is the person's card of the one connector (GET /api/account/bundle). Only the services page asks for it
+ * (`fetch`, from lib/bundle.ts's useBundleExtra): the server asks each service whether it is set up, so nothing else
+ * does. Without `fetch` it follows the cache. A hub without the bundle answers 404 (an error, and no card, with no
+ * second try before the next visit).
+ */
+export function useBundle({ fetch = false }: { fetch?: boolean } = {}) {
+  return useQuery({ queryKey: qk.bundle, queryFn: fetchBundle, enabled: fetch, staleTime: 0, retry: false })
+}
+
+/** fetchBundle reads the person's card (the server asks each service whether it is set up, so only the services page does). */
+export function fetchBundle() {
+  return api.get<AccountBundle>('/account/bundle')
 }
 
 export function useAdminModules() {

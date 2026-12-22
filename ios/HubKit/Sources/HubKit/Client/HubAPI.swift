@@ -120,6 +120,16 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/icons/{id}?v=<hash>`: the PNG's bytes, unchecked (see `ModuleIcons`).
     func moduleIcon(id: String, hash: String) async throws -> Data
 
+    // MARK: The bundle (hubs that offer «all in one»)
+
+    /// `GET /api/account/bundle`: the person's «all in one» connector and the services on its card. A hub without it
+    /// answers 404 (`HubError.code == .notFound`).
+    func bundle() async throws -> BundleCard
+    /// `PUT /api/account/bundle` with the complete list of ticked ids: answers the card after the save. Adding a
+    /// service needs a fresh step-up (`403 step_up_required`); removing one does not. A service that is not on the
+    /// card is `400 invalid`.
+    func setBundle(modules: [String]) async throws -> BundleCard
+
     // MARK: Devices and switches (docs/PUSH.md)
 
     /// `PUT /api/me/devices/{device}` (an app session only): registers a device entry, or replaces the values of one
@@ -241,6 +251,8 @@ extension HubAPI {
     // The calls of pushes and tabs answer `notFound` unless an implementation has them, as a hub without them does.
     // `HubClient` and `FakeHub` implement every one; a wrapper that forwards calls (a test's) should forward these too.
 
+    public func bundle() async throws -> BundleCard { throw HubError.notImplemented("bundle") }
+    public func setBundle(modules: [String]) async throws -> BundleCard { throw HubError.notImplemented("setBundle") }
     public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         throw HubError.notImplemented("registerDevice")
     }

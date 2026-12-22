@@ -25,6 +25,7 @@ import (
 	"github.com/devXpro/family-hub/internal/admin"
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/bundle"
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
@@ -151,7 +152,7 @@ func newHubWith(t *testing.T, extra fx.Option, running ...core.ModuleID) *hub {
 			func() core.Deployer { return dep },
 			func() core.ModuleCaller { return admintest.NewCaller() },
 		),
-		Module, modules.Module, people.Module, alerts.Module, admin.Module, extra,
+		Module, modules.Module, bundle.Module, people.Module, alerts.Module, admin.Module, extra,
 		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
 		fx.Populate(&h.discovery, &h.admin),
 	)

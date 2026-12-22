@@ -151,7 +151,7 @@ func TestCollections(t *testing.T) {
 	for col, indexes := range collections() {
 		names[col] = []string{}
 		for _, ix := range indexes {
-			if col != colNotifyItems && col != colNotifyDevices && col != colLiveSessions { // their unique and TTL indexes came later, with them
+			if col != colNotifyItems && col != colNotifyDevices && col != colBundleChoices && col != colLiveSessions { // their unique and TTL indexes came later, with them
 				require.Nil(t, ix.Options, "%s: no options", col)
 			}
 			for _, e := range ix.Keys.(bson.D) {
@@ -164,6 +164,7 @@ func TestCollections(t *testing.T) {
 		"module_alerts": {"account_id_1"}, "hub_settings": {},
 		"person_setups":   {"account_id_1", "module_id_1", "person_id_1"},
 		"tab_pins":        {"account_id_1", "person_id_1", "module_id_1"},
+		"bundle_choices":  {"account_id_1", "person_id_1", "person_id_1"},
 		"notify_devices":  {"account_id_1", "person_id_1", "voip_token_1", "alert_token_1", "person_id_1", "slot_1"},
 		"notify_switches": {"account_id_1", "person_id_1", "module_id_1"},
 		"notify_items": {"module_id_1", "item_id_1", "state_1", "next_at_1", "result_pending_1", "result_next_at_1",

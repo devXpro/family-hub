@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 // FakeHub's demo scenario (`Scenario.demo`): the English family the app's "Try the demo" runs on, and the module
-// catalogue behind it. Everything is made up: neutral names (Alice, Sam, Bella, Riley, Dana), `example.com` addresses,
+// catalogue behind it. Everything is made up: neutral names (Alice, Bob, Bella, Riley, Dana), `example.com` addresses,
 // times relative to the hub's clock so the lists stay believable whenever the demo is opened.
 //
 // The catalogue (`FakeCatalog`) is what FakeHub looks up per module: manifests of the repositories, release tags, tabs,
@@ -436,7 +436,7 @@ extension FakeData {
                            detail: tr("12 min"), emoji: "👵", badge: new, actions: [read]),
                     TabRow(id: "c2", title: tr("Class 3B parents"), subtitle: tr("Sports kit Thursday"),
                            detail: tr("1 h"), emoji: "🎒", badge: new, actions: [read]),
-                    TabRow(id: "c3", title: "Sam", subtitle: tr("Need anything?"),
+                    TabRow(id: "c3", title: "Bob", subtitle: tr("Need anything?"),
                            detail: tr("2 h"), emoji: "🧔", badge: new, actions: [read]),
                     TabRow(id: "c4", title: "Dana", subtitle: tr("Trip photos!"), detail: tr("Yesterday"),
                            emoji: "📸", badge: new, actions: [read]),
@@ -514,7 +514,7 @@ extension FakeData {
             let done = TabAction(id: "done", title: tr("Done"))
             return [
                 TabSection(id: "list", title: tr("To buy"), footer: tr("Swipe a row to mark it done."), rows: [
-                    TabRow(id: "s1", title: tr("Milk"), subtitle: tr("2 litres, added by Sam"), emoji: "🥛", actions: [done]),
+                    TabRow(id: "s1", title: tr("Milk"), subtitle: tr("2 litres, added by Bob"), emoji: "🥛", actions: [done]),
                     TabRow(id: "s2", title: tr("Bread"), subtitle: tr("Whole grain"), emoji: "🍞", actions: [done]),
                     TabRow(id: "s3", title: tr("Apples"), subtitle: tr("1 kg"), emoji: "🍎", actions: [done]),
                     TabRow(id: "s4", title: tr("Dishwasher tablets"), subtitle: tr("Added by Alice"), emoji: "🧼",
@@ -725,10 +725,10 @@ extension FakeData {
                  snoozed: true),
             task("t3", "🪴", tr("Water the plants"), 20, 30, people: [], alert: "none", page: false),
             task("t4", "🎟️", tr("Book the tickets for the school trip"),
-                 text: tr("Two adults and one child. The sale ends on Friday."), day: 3, 19, 0, people: ["sam", "dana"],
+                 text: tr("Two adults and one child. The sale ends on Friday."), day: 3, 19, 0, people: ["bob", "dana"],
                  alert: "call"),
             task("t5", "🎂", tr("Order the cake for Riley's party"), text: tr("Chocolate, for twelve guests."), day: 8,
-                 10, 0, people: ["alice", "sam", "bella", "dana"], alert: "none"),
+                 10, 0, people: ["alice", "bob", "bella", "dana"], alert: "none"),
         ]
     }
 
@@ -754,7 +754,7 @@ extension FakeData {
             ],
             people: [
                 .init(id: "per_alice", account: fam, name: "Alice", role: .owner, superadmin: true, joinedAt: ago(40 * D)),
-                .init(id: "per_sam", account: fam, name: "Sam", role: .owner, superadmin: false, joinedAt: ago(39 * D)),
+                .init(id: "per_bob", account: fam, name: "Bob", role: .owner, superadmin: false, joinedAt: ago(39 * D)),
                 .init(id: "per_bella", account: fam, name: "Bella", role: .member, superadmin: false, joinedAt: ago(38 * D)),
                 .init(id: "per_riley", account: fam, name: "Riley", role: .member, superadmin: false, joinedAt: ago(30 * D)),
                 .init(id: "per_dana", account: fam, name: "Dana", role: .member, superadmin: false, joinedAt: ago(21 * D)),
@@ -811,7 +811,7 @@ extension FakeData {
                 .init(account: fam, module: "reminders", enabled: true, set: [:], healthy: true),
                 .init(account: fam, module: "school", enabled: true, set: ["login": true, "password": true], healthy: true),
                 .init(account: fam, module: "photos", enabled: true, set: ["login": true, "password": true], healthy: true,
-                      access: .selected(["per_sam"])),
+                      access: .selected(["per_bob"])),
                 .init(account: fam, module: "notes", enabled: true, set: [:], healthy: true),
                 .init(account: fam, module: "bank", enabled: true, set: ["login": true, "password": true], healthy: true),
                 .init(account: fam, module: "chats", enabled: true, set: [:], healthy: true),
@@ -825,13 +825,13 @@ extension FakeData {
                 .init(account: hill, module: "reminders", enabled: true, set: [:], healthy: true),
                 .init(account: hill, module: "school", enabled: true, set: ["login": true, "password": true], healthy: true),
             ],
-            personal: [.init(account: fam, person: "per_sam", module: "notes", set: ["login": true], configured: true)],
+            personal: [.init(account: fam, person: "per_bob", module: "notes", set: ["login": true], configured: true)],
             grants: [
                 .init(grantID: "grt_alice_reminders", account: fam, person: "per_alice", module: "reminders",
                       assistant: "claude", clientName: "Claude", createdAt: ago(3 * D), lastUsedAt: ago(25 * 60)),
                 .init(grantID: "grt_alice_school", account: fam, person: "per_alice", module: "school",
                       assistant: "chatgpt", clientName: "ChatGPT", createdAt: ago(6 * D), lastUsedAt: ago(26 * H)),
-                .init(grantID: "grt_sam_reminders", account: fam, person: "per_sam", module: "reminders",
+                .init(grantID: "grt_sam_reminders", account: fam, person: "per_bob", module: "reminders",
                       assistant: "chatgpt", clientName: "ChatGPT", createdAt: ago(2 * D), lastUsedAt: ago(5 * H)),
             ],
             passkeys: [
@@ -840,21 +840,21 @@ extension FakeData {
                 .init(id: "pk_mac", person: "per_alice", name: "MacBook", createdAt: ago(38 * D), lastUsedAt: ago(2 * D)),
                 .init(id: "pk_app", person: "per_alice", name: app, createdAt: ago(1 * D), lastUsedAt: ago(10 * 60),
                       app: app),
-                .init(id: "pk_sam", person: "per_sam", name: "iPhone", createdAt: ago(39 * D), lastUsedAt: ago(5 * H)),
+                .init(id: "pk_sam", person: "per_bob", name: "iPhone", createdAt: ago(39 * D), lastUsedAt: ago(5 * H)),
             ],
             sessions: [
                 .init(id: "ses_phone22222222222", person: "per_alice", kind: .app, client: app, platform: "iPhone",
                       createdAt: ago(1 * D), lastSeenAt: ago(60), expiresAt: ahead(6 * D)),
                 .init(id: "ses_laptop2222222222", person: "per_alice", kind: .browser, client: "Safari", platform: "Mac",
                       createdAt: ago(2 * D), lastSeenAt: ago(8 * H), expiresAt: ahead(5 * D)),
-                .init(id: "ses_samphone22222222", person: "per_sam", kind: .browser, client: "Safari", platform: "iPhone",
+                .init(id: "ses_samphone22222222", person: "per_bob", kind: .browser, client: "Safari", platform: "iPhone",
                       createdAt: ago(3 * D), lastSeenAt: ago(5 * H), expiresAt: ahead(4 * D)),
             ],
             jobs: [],
             audit: [
                 .init(id: "a0000000000000000000000a", at: ago(25 * 60), account: fam, actor: "per_alice",
                       action: "auth.login", ip: "203.0.113.7"),
-                .init(id: "a00000000000000000000009", at: ago(5 * H), account: fam, actor: "per_sam",
+                .init(id: "a00000000000000000000009", at: ago(5 * H), account: fam, actor: "per_bob",
                       action: "oauth.grant.create", target: "reminders", detail: ["assistant": "chatgpt"],
                       ip: "203.0.113.9"),
                 .init(id: "a00000000000000000000008", at: ago(26 * H), account: fam, actor: "per_alice",
@@ -865,7 +865,7 @@ extension FakeData {
                       target: "school"),
                 .init(id: "a00000000000000000000005", at: ago(12 * D), actor: "per_alice", action: "account.create",
                       target: hill),
-                .init(id: "a00000000000000000000004", at: ago(39 * D), account: fam, actor: "per_sam", action: "auth.join"),
+                .init(id: "a00000000000000000000004", at: ago(39 * D), account: fam, actor: "per_bob", action: "auth.join"),
                 .init(id: "a00000000000000000000003", at: ago(40 * D), account: fam, actor: "per_alice",
                       action: "auth.register"),
                 .init(id: "a00000000000000000000002", at: ago(40 * D), action: "admin.setup-link"),
@@ -892,6 +892,10 @@ extension FakeData {
         s.push = .seed(.demo, now: now)
         s.push.tasks = demoTasks(now: now)
         s.push.tasksModule = "reminders"
+        // Alice saved her «all in one» card before the weather module came: it is on the card, new and unticked.
+        let onCard = ["bank", "car", "chats", "kindergarten", "notes", "passwords", "pets", "photos", "reminders",
+                      "school", "shopping"]
+        s.bundleChoices["per_alice"] = FakeHub.MBundleChoice(ticked: onCard, seen: onCard)
         return s
     }
 }
@@ -900,7 +904,7 @@ extension FakeHub {
     /// The family of the tasks sample, the viewer first: id, name, whether it is the viewer.
     var taskPeople: [(id: String, name: String, me: Bool)] {
         db.scenario.usesDemoData
-            ? [("alice", tr("You"), true), ("sam", "Sam", false), ("bella", "Bella", false), ("riley", "Riley", false),
+            ? [("alice", tr("You"), true), ("bob", "Bob", false), ("bella", "Bella", false), ("riley", "Riley", false),
                ("dana", "Dana", false)]
             : Self.samplePeople
     }
@@ -914,7 +918,7 @@ extension FakeHub.Scenario {
     var leaveViewer: String? {
         switch self {
         case .leaveMember: "per_bella"
-        case .leaveOwner: "per_sam"
+        case .leaveOwner: "per_bob"
         case .leaveLastOwner: "per_morgan"
         case .leaveSuperadmin: "per_alice"
         default: nil

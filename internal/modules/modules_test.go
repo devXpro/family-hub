@@ -703,23 +703,22 @@ func TestFlowsStampTheActorName(t *testing.T) {
 	assert.NotContains(t, entries[4].Detail, actorname.Key, "an unknown actor stays unnamed")
 }
 
-// Grants were given for the tools a person saw. A version that gains a write tool (a new one, or a read
-// tool turned into one) revokes the module's grants and audits module.consent.reset; one that adds read tools, or
-// drops tools, keeps them.
-func TestSyncResetsConsentOnNewWriteTools(t *testing.T) {
+// A module update never revokes anyone's grants, and a version that gains write tools (a new one, or a read tool
+// turned into one) says so in one informational admin entry that names them, sorted; read-only additions, the same
+// tools and dropped tools write nothing.
+func TestSyncUpdateKeepsGrants(t *testing.T) {
 	cases := []struct {
 		name  string
 		old   []contract.Tool
 		new   []contract.Tool
-		reset string // the audited tools; "" means the grants stay
+		added string // the detail of the one module.tools.added entry; empty for none
 	}{
 		{"a new write tool", []contract.Tool{{Name: "read", Access: "read"}},
 			[]contract.Tool{{Name: "read", Access: "read"}, {Name: "send", Access: "write"}}, "send"},
 		{"a read tool turned write", []contract.Tool{{Name: "mark", Access: "read"}},
 			[]contract.Tool{{Name: "mark", Access: "write"}}, "mark"},
 		{"an unknown access counts as write", nil, []contract.Tool{{Name: "x", Access: "admin"}}, "x"},
-		{"two at once, sorted", nil,
-			[]contract.Tool{{Name: "b", Access: "write"}, {Name: "a", Access: "write"}}, "a,b"},
+		{"two at once", nil, []contract.Tool{{Name: "b", Access: "write"}, {Name: "a", Access: "write"}}, "a,b"},
 		{"a new read tool", []contract.Tool{{Name: "send", Access: "write"}},
 			[]contract.Tool{{Name: "send", Access: "write"}, {Name: "list", Access: "read"}}, ""},
 		{"the same write tools", []contract.Tool{{Name: "send", Access: "write"}},
@@ -745,39 +744,64 @@ func TestSyncResetsConsentOnNewWriteTools(t *testing.T) {
 			m, err := st.Modules().Get(ctx, "school")
 			require.NoError(t, err)
 			assert.Equal(t, "2.1", m.Version, "the new version is stored")
+			_, man, err := s.Get(ctx, "school")
+			require.NoError(t, err)
+			assert.Equal(t, tc.new, man.Tools, "the new tools are served")
 
-			g, err := st.OAuth().GetGrant(ctx, "grt_a")
-			require.NoError(t, err)
-			k, err := st.OAuth().GetGrant(ctx, "grt_k")
-			require.NoError(t, err)
-			assert.Nil(t, k.RevokedAt, "another module's grants stay")
-			var resets []core.AuditEntry
+			for _, id := range []core.GrantID{"grt_a", "grt_k"} {
+				g, err := st.OAuth().GetGrant(ctx, id)
+				require.NoError(t, err)
+				assert.Nil(t, g.RevokedAt, "%s stays", id)
+			}
+			var got []core.AuditEntry
 			for _, en := range st.AuditEntries() {
-				if en.Action == modules.ActionConsentReset {
-					resets = append(resets, en)
+				assert.NotEqual(t, "module.consent.reset", en.Action)
+				if en.Action == modules.ActionToolsAdded {
+					got = append(got, en)
 				}
 			}
-			if tc.reset == "" {
-				assert.Nil(t, g.RevokedAt)
-				assert.Empty(t, resets)
+			if tc.added == "" {
+				assert.Empty(t, got)
 				return
 			}
-			assert.NotNil(t, g.RevokedAt)
-			require.Len(t, resets, 1)
-			assert.Equal(t, "school", resets[0].Target)
-			assert.Empty(t, resets[0].AccountID, "a system entry")
-			assert.Equal(t, tc.reset, resets[0].Detail["tools"])
+			require.Len(t, got, 1)
+			assert.Equal(t, core.ModuleID("school"), core.ModuleID(got[0].Target))
+			assert.Equal(t, map[string]string{"tools": tc.added}, got[0].Detail)
+			assert.Empty(t, got[0].AccountID, "a system entry")
 
-			// The next sync sees nothing new: no second reset.
+			// The same version again changes nothing and says nothing more.
 			require.NoError(t, s.Sync(ctx))
 			n := 0
 			for _, en := range st.AuditEntries() {
-				if en.Action == modules.ActionConsentReset {
+				if en.Action == modules.ActionToolsAdded {
 					n++
 				}
 			}
 			assert.Equal(t, 1, n)
 		})
+	}
+}
+
+// An audit entry that cannot be written does not fail the sync: the new version is stored all the same.
+func TestSyncToolsAddedAuditFailureKeepsTheSync(t *testing.T) {
+	s, st, dep := newService(t, modules.Options{})
+	ctx := t.Context()
+	v1 := info("school", strings.Repeat("1", 40), "running")
+	v1.Manifest.Tools = []contract.Tool{{Name: "list", Access: "read"}}
+	dep.SetInfo(v1)
+	require.NoError(t, s.Sync(ctx))
+
+	st.Fail("Audit.Append", errors.New("down"))
+	v2 := info("school", strings.Repeat("2", 40), "running")
+	v2.Manifest.Tools = []contract.Tool{{Name: "list", Access: "read"}, {Name: "send", Access: "write"}}
+	dep.SetInfo(v2)
+	require.NoError(t, s.Sync(ctx))
+	st.Fail("Audit.Append", nil)
+	m, err := st.Modules().Get(ctx, "school")
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("2", 40), m.Commit)
+	for _, en := range st.AuditEntries() {
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action)
 	}
 }
 
@@ -806,40 +830,23 @@ func TestSyncIconChangeKeepsGrants(t *testing.T) {
 		assert.Nil(t, g.RevokedAt, "an icon change keeps the grants")
 	}
 	for _, en := range st.AuditEntries() {
-		assert.NotEqual(t, modules.ActionConsentReset, en.Action)
+		assert.NotEqual(t, "module.consent.reset", en.Action)
 	}
 }
 
-// A first deploy is no upgrade: its grants did not exist yet, so nothing is reset.
-func TestSyncFirstDeployResetsNothing(t *testing.T) {
+// A first deploy with write tools audits no module.tools.added (nothing to compare with) and nothing of the old
+// module.consent.reset kind.
+func TestSyncFirstDeployAuditsNoToolsAdded(t *testing.T) {
 	s, st, dep := newService(t, modules.Options{})
 	v := info("school", strings.Repeat("1", 40), "running")
 	v.Manifest.Tools = []contract.Tool{{Name: "send", Access: "write"}}
 	dep.SetInfo(v)
 	require.NoError(t, s.Sync(t.Context()))
 	for _, en := range st.AuditEntries() {
-		assert.NotEqual(t, modules.ActionConsentReset, en.Action)
+		assert.NotEqual(t, "module.consent.reset", en.Action)
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action, "an icon is no tool change")
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action)
 	}
-}
-
-// If the put of the new version fails after its grants were revoked, the next sync revokes (and audits) again,
-// rather than storing a version whose grants were never reset.
-func TestSyncConsentResetSurvivesAFailedPut(t *testing.T) {
-	s, st, dep := newService(t, modules.Options{})
-	ctx := t.Context()
-	dep.SetInfo(info("school", strings.Repeat("1", 40), "running"))
-	require.NoError(t, s.Sync(ctx))
-	v2 := info("school", strings.Repeat("2", 40), "running")
-	v2.Manifest.Tools = []contract.Tool{{Name: "send", Access: "write"}}
-	dep.SetInfo(v2)
-	st.Fail("Modules.Put", errors.New("primary stepped down"))
-	require.Error(t, s.Sync(ctx))
-	st.Fail("Modules.Put", nil)
-	require.NoError(t, st.OAuth().PutGrant(ctx, core.Grant{ID: "grt_late", AccountID: "acc_a", ResourceID: "school"}))
-	require.NoError(t, s.Sync(ctx))
-	g, err := st.OAuth().GetGrant(ctx, "grt_late")
-	require.NoError(t, err)
-	assert.NotNil(t, g.RevokedAt)
 }
 
 // A plan or a deploy reads the repo's root; one that names a directory is refused before the deployer. A

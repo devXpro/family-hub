@@ -45,7 +45,7 @@ extension FakeHub {
         case demo
         /// "Delete my account" on the demo's English data, seen by Bella, a member: it is `allowed`.
         case leaveMember = "leave-member"
-        /// As `leaveMember`, seen by Sam, an owner while Alice, another owner, remains: `allowed`.
+        /// As `leaveMember`, seen by Bob, an owner while Alice, another owner, remains: `allowed`.
         case leaveOwner = "leave-owner"
         /// As `leaveMember`, seen by Morgan, the only owner of the Hilltop Family: `last_owner`.
         case leaveLastOwner = "leave-last-owner"
@@ -110,6 +110,13 @@ extension FakeHub {
         var error: String?
         /// Who of the family may use the module (the owner always may).
         var access = ModuleAccess.all
+    }
+
+    /// A person's «all in one» card as they saved it: the ids ticked in, and the ids the card held then (a service
+    /// that is on the card now and not in `seen` is new).
+    struct MBundleChoice: Sendable {
+        var ticked: [String]
+        var seen: [String]
     }
 
     struct MPersonal: Sendable {
@@ -214,6 +221,10 @@ extension FakeHub {
         var push = PushState()
         /// Every access change that reached the hub, `module:mode:person,person` each (the owner's id is dropped).
         var accessChanges: [String] = []
+        /// Each person's saved «all in one» card, by person id; a person who never saved has none.
+        var bundleChoices: [String: MBundleChoice] = [:]
+        /// Every write of the «all in one» card that was saved, the ticked ids joined by "," each.
+        var bundleWrites: [String] = []
     }
 }
 

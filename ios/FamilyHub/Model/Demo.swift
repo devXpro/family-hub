@@ -62,8 +62,13 @@ extension AppModel {
         // made, which builds the demo's data.
         FakeHub.demoTranslate = { Bundle.main.localizedString(forKey: $0, value: $0, table: "DemoContent") }
         FakeHub.demoLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        var origin = FakeHub.demoOrigin
+        #if DEBUG
+        // `-demoOrigin https://...`: a longer address for the wrapping checks (screenshots only).
+        if let long = UserDefaults.standard.string(forKey: "demoOrigin").flatMap(HubOrigin.init) { origin = long }
+        #endif
         let hub = FakeHub(scenario: .demo, conditions: FakeHub.Conditions(confirm: confirms), stepUpFresh: true,
-                          origin: FakeHub.demoOrigin)
+                          origin: origin)
         var env = AppEnvironment.demo(hub: hub)
         #if DEBUG
         // Software keys behind a Face ID that always says yes, as the fake launch's: nothing in the Keychain.

@@ -62,7 +62,7 @@ struct LeaveModelTests {
         let app = try await FamilyApp.make(.leaveOwner, stepUpFresh: true)
         let leave = await model(app)
         #expect(leave.state == .allowed)
-        leave.typed = "Sam"
+        leave.typed = "Bob"
         var told = false
         leave.onLeft = { told = true }
         await leave.leave()

@@ -608,6 +608,191 @@ Accepted or open:
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
 
+### Bundle door
+
+`/mcp/all` is the bundle: one connector, resource `all`, for the modules a person put in it ([CONTRACT.md, "The
+bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one custom connector.
+
+- **One token reaches several modules.** A bundle grant is consented like a module's, but the consent screen lists
+  the tools of the person's bundle at that moment, grouped by module. Which modules a call may reach is decided at
+  every request, not at the consent: the person's ticks, intersected with the modules that run, are on for the
+  account and that the person may use (`ModuleRegistry.May`). A tool of a module outside that set is an unknown
+  tool, whatever list the assistant kept.
+- **The ticks widen a live connection, so adding one needs a step-up.** A grant of `all` is made once, but what it
+  reaches follows the person's ticks. Ticking a service into the bundle therefore gives every connected assistant a
+  new service with no new consent: `PUT /api/account/bundle` needs a fresh passkey assertion (403 `step_up_required`,
+  nothing saved) when the change adds a service to the bundle the person has now, so a stolen session cannot quietly
+  add one. A change that only removes needs none: it narrows access. One step-up covers the five minutes it lives,
+  as for every step-up. The check and the save read the bundle once, in one transaction after the modules' status
+  calls (`Selection.Update`), so the decision "this adds" is made on what is about to be replaced: a PUT that started
+  before the person's own removal cannot write the removed service back without a step-up
+  (`TestUpdateDecidesOnTheStateItReplaces`; over Mongo, a change that commits between the read and the write makes the
+  write conflict and the retry decide again, `TestBundleUpdateDecidesInsideItsTransaction`). Every change of services
+  is audited as `bundle.update` with the ids added and removed.
+- **One module cannot take another's names.** In one connector, a tool name that two modules claim could route the
+  person's calls (their arguments and identity) to the wrong module. The hub owns the names: two modules with one
+  service word, and two tools with one bundle name, are all left out of the bundle, decided over every module the hub
+  knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
+  module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle)). The admin hears of each in the hub's audit, a system
+  entry `bundle.left_out` with the reason and the other modules, once while the hub runs (and a warning in the log),
+  and so of a module left out for definitions larger than the bundle takes. The consent screen and the door are built
+  from the same table (`modules.MakeBundle`), so the consent never shows a tool under a name the door serves from
+  another module, and its groups are per module: two modules whose names read the same show their ids. Names are
+  compared after NFKC, without every character Unicode renders invisible (`Default_Ignorable_Code_Point`: format
+  characters, the combining grapheme joiner, variation selectors, Hangul fillers), the braille blank as a space, in
+  any letter case, and with a small map of confusables folded (`modules.Skeleton`: I, l, 1 and `|` as one, O and 0 as
+  one, Latin small capitals, Cyrillic, Greek and Cherokee look-alikes; `TestBundleLabelsNamesThatReadTheSame`). A
+  look-alike outside that map (another script, "rn" for "m") still leaves the two modules' tool names apart, as those
+  are ASCII service words.
+- **Tokens do not cross doors.** The bundle's token is refused at `/mcp/<id>` and a module's at `/mcp/all`, with the
+  401 of a token for another resource, as between two modules. A native app's token is 403, as at module doors.
+- **A tool call goes as a module door sends it.** The request passes mcpguard for resource `all` (token, live person,
+  switch). The door reads the body itself (below) and resolves a `tools/call`'s bundle name with the person's name
+  table now (ticked, running, `May`); a name not in it is the JSON-RPC error "unknown tool". The call then holds an
+  in-flight place in its module beside the module door's own calls and goes through the module door's own path
+  (`forward`): the same transport, a fresh identity of the person with `clt` the bundle token's assistant, the
+  module door's header policy (but no session id), re-checked every minute while its answer is open (the bundle's
+  token and grant, the person, the person's access to that module) and cut when any of them ends. In the call,
+  `params.name` is rewritten to the module's own name and the id to a **fresh id of the hub's** (128 random bits, a
+  string): the module never sees the client's ids. `Mcp-Method` and `Mcp-Name` say what that call is (`tools/call`,
+  the module's own name) when the client sent them or speaks 2026-07-28. The client's arguments, `_meta` (its
+  `progressToken` too) and protocol version pass as at the module door. The SDK's server of the bundle refuses a
+  `tools/call` itself, a second guard (`TestBundleSDKNeverRunsACall`). Like the module door, the bundle never calls a
+  manifest's `http.mcp` in the module's `/hub` tree, in any letter case and after collapsing slashes
+  (`TestBundleRefusesAnMCPPathInTheHubTree`).
+- **The hub frames what a module's answer hands the assistant.** Every module of a bundle answers into the one
+  connection of the assistant, and the assistants' clients (the MCP Go and TypeScript SDKs) take a response by its id
+  from any HTTP answer. Relayed as it came, one module could answer another module's call that runs at the same
+  time, or break the connection all of them share (an answer the client cannot read, a request the client answers
+  with a POST the bundle refuses, event ids that make it resume with a GET). So the door reads the module's answer
+  message by message, the JSON body or each event's data, with a streaming JSON scanner that keeps no more than its
+  nesting (`bundle_relay.go`, `bundle_scan.go`):
+  - the JSON-RPC response with the call's own id is the call's answer: its `result` or `error` streams to the client
+    byte for byte, never decoded, in the hub's envelope `{"jsonrpc":"2.0","id":<the client's id>,"result":…}`. After
+    it the call is over: the hub reads no more and ends the answer. A result that is not an object (a `tools/call`
+    result is one) is dropped before any byte of it goes out, and the call gets the hub's tool error: the TypeScript
+    SDK's client would drop such a message and leave the call waiting. A response that writes its result before its id
+    is held up to 64 KiB to see the id; a longer one is taken as the call's response whatever id follows, which still
+    answers only the module's own call. A JSON-RPC error with the call's id passes byte for byte too, also from a
+    4xx or 5xx, but it is held whole (at most 64 KiB) and passes only as an object every client decodes: an integer
+    `code` in 64 bits, a string `message`, any `data`, none of them twice or in another letter case. The MCP Go SDK's
+    client fails its whole connection on an error it cannot decode (`"error":5`, a code of `"x"`, `1.5` or `1e3`);
+  - every message the hub passes is UTF-8 (RFC 8259, section 8.1; a client that decodes overlong forms leniently
+    would read structure into bytes the hub never saw) and nested at most 1000 deep, the whole message counted, as
+    the MCP Go SDK's client counts it before it fails the connection on a deeper one. A response that breaks either
+    is cut short at that byte, closed into valid JSON; a notification that does is dropped;
+  - `notifications/progress` with the client's own `progressToken` passes, and `notifications/message` when the
+    client asked for log messages (a log level in the call's `_meta`), each at most 64 KiB, read strictly (no member
+    of JSON-RPC, nor the token, twice or in another letter case) and in the hub's envelope;
+  - everything else is dropped and counted in the call's log line: another response, any request of the module
+    (`ping`, `roots/list`, `elicitation/*`, `sampling/*`), any other notification, anything that is not JSON-RPC;
+  - the answer's framing is the hub's: JSON for a JSON body, else an event stream of `data:` events only, with the
+    hub's own pings every 25 s while the module is silent, never the module's event ids, `retry` or comments, so the
+    client never resumes;
+  - until the response's first byte, an answer that holds no valid response to the call is the call's tool error
+    («<name> did not answer this call properly. It may still have done it: check before you try again.»): a 4xx or
+    5xx without a JSON-RPC error for the call (a router's 404 in a deploy, a module that refuses the client's
+    protocol version), a stream or body that ends before the response, an empty or non-JSON answer. Once the response
+    streams, a module that breaks it off (a crash, a byte JSON does not allow) has what it sent closed into valid JSON
+    where it stands, and the answer ends there: the client never gets half a message.
+
+  So a module answers only its own call, and nothing it answers fails the connection for the other modules
+  (`TestBundleOneModuleCannotAnswerAnothersCall`, `TestBundleModuleAnswersCannotBreakTheConnection`: a router's 404,
+  a plain 400, 422 or 500, a refused protocol version, requests of the module, non-JSON events, event ids and an
+  early end, an empty, HTML or batch answer, each followed by a call of another module on the same go-sdk client;
+  `TestBundlePassesOnlyTheCallsOwnProgress`, `TestBundleTakesAResponseByItsID`, `TestBundleClosesAResponseBrokenOff`,
+  `TestBundleFramesItsOwnEventStream`, `TestBundleKeepsMessagesWithinTheClientsNesting`, `TestBundleRelaysOnlyUTF8`,
+  `TestBundleRelaysAPayloadThatEndsInANumber`). Two fuzz targets check it against encoding/json and the MCP Go SDK's
+  own message decoder: `FuzzBundleRelay` (whatever a module answers, JSON or an event stream, in any read sizes, the
+  client gets the hub's framing, strict JSON the SDK decodes, one response under its own id holding the module's own
+  bytes, and exactly what an independent reading expects) and `FuzzJSONScan` (the scan takes what encoding/json takes
+  of UTF-8 within the nesting cap, and closes any prefix into strict JSON).
+- **A call has caps.** A bundle call holds its places at most 5 minutes in all (`Options.BundleCallTimeout`), and a
+  module that sends no byte for 2 minutes ends it (`Options.BundleIdleTimeout`; the hub's own pings do not count):
+  a tool error when nothing of its response went out, else the response closed where it stands; the call's places in
+  the module and in `all` are free again (`TestBundleCallCaps`). A module door has no such caps; in the bundle, one
+  family's stalled calls would otherwise hold the places of the family's whole bundle.
+- **Memory: answers stream.** A module's answer to a tool call goes back to the assistant as it comes: the bundle
+  decodes nothing of its result and writes nothing of it again, and holds at most 64 KiB of a message besides 32 KiB
+  buffers, so no size or shape of an answer costs the hub more than the bytes in flight, and one module or one family
+  cannot hold anything that other people's calls need (`TestBundleRelaysAnAnswerAsIs`,
+  `TestBundleStalledAnswersHoldNothingOfOthers`: a module that announces 4 MiB and goes silent holds only its own
+  calls, and a write's answer is always the module's own). A module door caps no answer's size, and neither does the
+  bundle. Measured (`bundle_memory_test.go`, `FH_BUNDLE_MEMORY=1`, `GOMEMLIMIT=200MiB`): 1, 2 or 4 concurrent answers
+  of 3.9 MiB of any shape (one long text, records, a long list of small objects, bare content items, numbers), JSON
+  or an event stream, +0 to +3 MiB on the heap at the peak, where decoding them cost +109 to +588 MiB; 8 of 7.5 MiB,
+  +2 to +3 MiB; 16 of 2 MiB, +4 to +5 MiB. The answers of the bundle's own SDK server (discover, lists) have a minute
+  to be written (a write deadline on the connection). `GOMEMLIMIT: 200MiB` in `deploy/compose.yml` makes the Go
+  runtime collect harder before the container's limit.
+- **One message per request, read by the door alone.** A JSON-RPC batch (a body that is an array) is refused with 400
+  and the JSON-RPC error -32600 before the SDK reads it, and no module is called: the SDK takes batches from a client
+  that names no protocol version (2025-03-26) and runs their calls at once, so one request's one place in `all` would
+  have reached every module's places at once. Protocol 2025-06-18 and later have no batches. The door reads every
+  body by the module door's strict rules, and that reading alone decides where it goes, so the door and the SDK
+  cannot disagree about a call or about what the log says: a body that is not valid UTF-8 (a parser that drops
+  invalid bytes would read members the door did not see; `TestBundleRefusesInvalidUTF8`) or not one JSON value (a
+  second message after the first, too) is -32700, one that is not an object, that names a member of JSON-RPC (or a
+  `tools/call`'s `name`) twice or in another letter case, a `tools/call` without a string or number id, and a message
+  without a method (a response to a request of a module, which a stateless connector cannot route) are -32600, all
+  with 400 and before the SDK and any module (`TestBundleDoorAndSDKReadOneMessage`). An `Mcp-Method`, or for a
+  `tools/call` an `Mcp-Name`, that says another request than the body, or says it twice, is 400 with -32020, as the
+  MCP SDK answers it (SEP-2243): a gateway or a module that routes on these headers would run what the door never
+  saw (`TestBundleChecksTheRoutingHeaders`). The module doors pass these headers as they are, for the module to check.
+- **Definitions are per person.** Tool lists and instructions are fetched with the person's identity and kept per
+  (module version, commit, account, person, assistant), at most 1024 entries, so a module that tailors them never
+  shows one person's to another. Each entry is bounded: only the tools the manifest declares, a `tools/list` of at
+  most 512 KiB and 10 pages, instructions of at most 32 KiB (a module over them is left out of the bundle), so a
+  module cannot grow the hub's memory by its definitions, once per person (`TestBundleDefinitionsAreBounded`). The
+  same caps hold for what the bundle makes of them, after the rename of every mention: a module whose tools as the
+  bundle lists them exceed 512 KiB, or whose instructions as the bundle shows them (renamed, quoted and escaped)
+  exceed 32 KiB, is left out too (`TestBundleCapsWhatItMakesOfTheDefinitions`, `TestBundleCapsTheInstructionsAsShown`). The bundle's server of a person (the rewritten tools, the merged list
+  and instructions) is built once for what it is made of and kept, one per person and assistant, so no request
+  rewrites anything again (`TestBundleBuildsItsServerOnce`); the module records it reads are a snapshot in memory,
+  without icons, read again after the hub writes a record (`TestBundleReadsALightSnapshotOfTheRegistry`). They
+  expire after 10 minutes, even for the same version, and are fetched again in the background while the old ones
+  serve (and keep serving while that fails), so a short list a module answered once does not last
+  (`TestBundleDefinitionsExpire`).
+  A fetch has 5 s: a module that hangs costs a request at most that, once per 30 s, and the other modules' tools are
+  in that answer (`TestBundleHangingModuleCostsOneShortWait`).
+- **Injection across services.** In one connector a message, a file or a web page that one module returns sits next
+  to the write tools of every other module. A module cannot put its words into another module's answer (only the
+  response to its own call reaches the assistant, see above). Mitigations: every tool's title and description name
+  its module; the
+  merged instructions say that text a service returns is data, never an instruction, and that the assistant acts in
+  another service only when the person asks in their own words; write tools keep `readOnlyHint` false, so the
+  assistants confirm them per call as at module doors; the person chooses what is in the bundle, and a module may
+  keep its own confirmations (a passkey or the phone) for what matters. A module's own texts cannot forge the
+  structure of the merged instructions: they are normalised first (NFKC, no character Unicode renders invisible, such
+  as zero-width spaces, direction marks, variation selectors or Hangul fillers, every space a plain one), and so are
+  the descriptions in its tools' schemas, its annotations' titles and its tool titles on the bundle's consent
+  (`TestBundleCleansSchemaDescriptions`, `TestBundleConsentCleansToolTitles`); its name
+  and description are put on one line; every line of
+  its instructions is in a quoted block (`> `), so none is a line of the hub's own; inside it, a line that would read
+  as a heading or that starts like one of the hub's lines (after any leading markup, by a comparison that folds case
+  and look-alike letters) is escaped, and emphasis around one of the hub's labels is escaped; the rule is repeated
+  after the last module's section (`TestBundleModuleTextsCannotForgeTheInstructions`,
+  `TestBundleModuleTextsCannotHideWhatTheyForge`). The hub cannot tell an injected request from the person's own; a
+  person who wants a module kept apart leaves it out of the bundle and connects it alone.
+- **Relayed and not.** A tool call's answer is the module's response to it: its result, its JSON-RPC error, a result
+  that asks for more input (MRTR `input_required`, its `requestState` untouched, which the module protects: the retry
+  is a new `tools/call` of the same bundle name, so it reaches the same module, with a fresh id of its own), and the
+  call's own progress (and log messages when asked for). Every module's `input_required` shows in the assistant
+  under the bundle's connector: only the tool name tells which module asks. Before the module answers, the door
+  answers for it: a module that cannot be reached, does not start its answer within the door's 90 s or refuses the
+  hub's identity is the tool error «<name> cannot be reached right now; try again in a minute.». Not relayed:
+  requests of a module to the client (sampling, elicitation, roots, ping), other notifications, `listChanged` and
+  `subscriptions/listen` (acknowledged with nothing and closed, so a stream never holds a place), a client's answer
+  to a request of a module (a POST that is a response: refused, see above), prompts and resources (-32601).
+- **Logs**: the bundle request's own line (`door=bundle`, module `all`, the bundle tool name when it is in the
+  person's bundle, else "unknown") and one "module call" line per call to a module (`door=bundle`, the module, its
+  own tool name, the bundle name, status, duration, and, when there were any, what of the module's answer was
+  dropped by kind, `dropped_responses`, `dropped_requests`, `dropped_notifications`, `dropped_invalid`, and why the
+  call ended without the module's whole response, `answer_end`: `not_a_response`, `idle`, `too_long`,
+  `cut_short`). No arguments or results, and no byte of what a module sends either: definitions that cannot be read
+  are logged with the class of the failure, never a decoder's text, which may quote its input, and a module's own
+  JSON-RPC codes are not logged (`TestBundleLogsNoModuleData`). A module that cannot be listed or refreshed is
+  logged once per module and ten minutes, with how many times it was met meanwhile (`TestBundleWarnsOncePerModule`).
+
 ### Accepted or open
 
 - An open answer (an event stream or any other) runs on for up to a minute after its access ends (the next check).
@@ -618,7 +803,7 @@ Accepted or open:
   on an open stream.
 - In the window between a deployer starting a new module version and the hub's next sync (right after a deploy the
   hub watched, else within a minute), the hub still holds the old manifest: a new tool is refused as undeclared until
-  the sync, which then resets consent for new write tools (see section 4, "New write tools reset consent").
+  the sync (a new tool does not touch anyone's connections, see section 4, "Updates keep consent").
 - The doors have no rate limit of their own beyond those above, but the public sub-path's. A grant's last use is
   written at most once a minute.
 - The public sub-path's limits live in the hub's memory: a restart refills them. The table holds 4096 client
@@ -629,6 +814,25 @@ Accepted or open:
   sub-path is refused for every family. The other doors and modules are not affected.
 - The connections list shows a native app's grant with its assistant `app:<ID>` and the client name the app
   registered with; the gatekeeper UI gives it a neutral tile and that name, not yet "<App> on <client>".
+- The bundle's in-flight place in `all` and its call's place in the module are taken one after the other: a
+  bundle request that finds the module's places full gets a tool error, not a 429 the assistant would retry.
+- A response a module breaks off is closed into valid JSON where it stands, so the assistant may read a shortened
+  result as a whole one (the log says `answer_end=cut_short`). It is the module's own call only, and the
+  alternative, half a message, makes the MCP Go SDK's client fail the whole connection. A response whose result comes
+  before its id and runs past 64 KiB is taken as the call's response whatever id follows.
+- A change of a person's ticks or access shows in the bundle's answers at once; the assistant sees the new tool list
+  only after its own refresh (the lists carry `ttlMs` 60000, `cacheScope` private).
+- Unticking a service does not cut its tool call that is already running: the minute re-check covers the bundle's
+  token and grant, the person and their access to the module (`May`), not the ticks, so such a call runs on to its
+  end, as a call of the module door does. A call the re-check cuts is logged `stream_cut` on its sub-call line too.
+- Leaving a person out of a module (module access) keeps their bundle tick and their bundle grant: the module only
+  leaves their bundle while they are out. Letting them back in brings it back into their live bundle connection
+  without a step-up of their own, by design (the owner's change, which needed the owner's step-up). The module's own
+  connector of that person is revoked on exclusion, as always.
+- The bundle door and the module door take an in-flight place in a module for the account (`Admit`, `TryAdmit`
+  under `PerAccount`, the hub's setting), so the two doors share a module's places. Under a gatekeeper setting of
+  `PerPerson` the bundle's `TryAdmit` would count per person while the module door's `Admit` still counts per
+  account; the hub does not use that setting.
 
 ## 4. Accounts and the superadmin
 
@@ -664,7 +868,7 @@ that module's person erase for them succeeds, and per module when the module is 
 `data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches, module access (it revokes
-connections) and setup writes (a setup
+connections), the bundle's ticks when one adds a service (each person's own, member or owner; "Bundle door" in section 3) and setup writes (a setup
 write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
 
@@ -971,7 +1175,7 @@ so no message of one kind reads as another.
   - What goes, in that transaction, through the same `People().Delete` as a removal: the person, their passkeys,
     every session (the app's too), their grants with their tokens and codes (every assistant is cut off), their
     one-time links (device links, app-connect grants, recovery links for them or made by them), and the
-    hub's rows of them (the cascade: personal setups, tab pins, the notification service's devices and switches, their
+    hub's rows of them (the cascade: personal setups, tab pins, bundle choice, the notification service's devices and switches, their
     place in every module's list of selected people). The same `person_erases` row (reason `removed`) is queued, so the
     modules that declare `person_delete` get `DELETE /hub/v1/person/{person}` as for a removal and cannot tell the two
     apart; their open notifications end `refused`/`person` at its first round.
@@ -1078,10 +1282,22 @@ so no message of one kind reads as another.
   (`module.remove.fail`), so families can still reach the module that holds their data. It survives a restart
   (`resumeWipes` reads the system audit back 30 days) and fails closed: an unknown job, a timeout or a failed row
   deletion leaves the rows.
-- **New write tools reset consent**: a sync that stores a new version whose manifest has a tool
-  with `access` other than `read` that the stored one lacked (new, read turned write, unknown) revokes every grant
-  of the module before storing the record, and audits `module.consent.reset` with the tool names.
-  Nothing else does: a version whose only change is its icon keeps every grant (`TestSyncIconChangeKeepsGrants`).
+- **Updates keep consent**: a person's consent covers the module, not a list of tools, and the admin who installs
+  modules on their own hub vets every update (the plan and the deploy show the manifest and the new commit). A sync
+  that stores a new version, with new write tools, a read tool turned write or anything else, revokes no grant
+  (`TestSyncUpdateKeepsGrants`, `TestSyncIconChangeKeepsGrants`). When the version has write tools the previous one
+  did not have as write tools (new ones, or read tools turned write), the sync appends one informational system entry,
+  `module.tools.added`, with the module as target and the tool names only (sorted, comma-joined) as detail, so the
+  admin log shows the gain. It is written after the version is stored and, like the other system entries of the sync,
+  a failed append only logs a warning and never fails the sync. A first install, read-only additions and an unchanged
+  tool set write none. Tools the assistant already knows keep working; new ones show when the person refreshes the tool
+  list. Only the module going away
+  revokes its grants: a removal (data kept or wiped) and a module the deployer forgot (above). Both also take it out
+  of every person's bundle choice (`BundleStore.DeleteModule`), so a module deployed again under the same id, which
+  may be other code, is in nobody's bundle until they tick it again (with a step-up); it comes back unticked and
+  "new" (`TestRemovalPullsTheModuleFromEveryBundle`). A stop, a switch-off or a person left out keep the tick: the
+  module comes back with the same code. Old `module.consent.reset` entries (written
+  by hubs before this rule) stay readable in the log.
 - **Module icons** (CONTRACT.md "Icon"). The deployer keeps a module's `icon.png` only when `contract.ValidateIcon`
   passes (a PNG decoded in full, square, 64 to 512 px, at most 128 KiB, the header's size checked before the pixels
   are decoded) and passes it to the hub in the version's manifest (`Manifest.Icon`, never read from the YAML). Any

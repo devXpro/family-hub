@@ -11,6 +11,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/admin"
 	"github.com/devXpro/family-hub/internal/alerts"
+	"github.com/devXpro/family-hub/internal/bundle"
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/gatekeeper"
@@ -43,11 +44,13 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		fx.Supply(cfg, log, cfg.Site(), cfg.Store, cfg.Identity(), cfg.AdminSock(), cfg.Deployer(), cfg.HTTP(),
 			cfg.NativeApps(), cfg.AppLinks(), cfg.AppConnect(), cfg.Notify()),
 		fx.Provide(settingsKey, relayKey),
+		fx.Supply(gateway.HubVersion(wellknown.Version)),
 		store.Module,
 		fx.Decorate(stampAudit),
 		identity.Module,
 		gatekeeper.Module,
 		gateway.Module,
+		bundle.Module,
 		deployclient.Module,
 		modules.Module,
 		people.Module,

@@ -1,0 +1,257 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.uber.org/zap"
+
+	"github.com/devXpro/mcp-gatekeeper/mcpguard"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/pkg/contract"
+)
+
+// A tool call of the bundle never goes through the MCP SDK: the door sends it on to the module the tool belongs to
+// as that module's own door sends a call (forward: the same transport, identity, header policy and access re-check),
+// and streams the module's answer back as it comes. The bundle holds no answer in memory and decodes none, but it
+// frames what reaches the assistant itself (bundleRelay, bundle_relay.go): all the modules of a bundle answer into
+// one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
+// to that id (and the call's own progress) reaches the assistant, under the assistant's own id.
+//
+// The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
+// (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
+// params.name (and Mcp-Name, when the client sent it) to the tool's own name, and the id to the hub's fresh one; the
+// arguments, _meta and the protocol version are the client's, as a module door passes them. The module gets a fresh
+// identity: aud the module, sub the person, clt the assistant of the bundle's token, scope mcp. The call holds an
+// in-flight place in that module for the account, as a call of its own door does, besides the request's place in
+// "all", for at most the call's total cap (Options.BundleCallTimeout).
+//
+// Until the module's response starts, the door answers for it: a name the person's bundle does not have is the
+// JSON-RPC error "unknown tool"; a module that cannot be reached, does not answer within the door's time or refuses
+// the hub's identity is a tool error ("<name> cannot be reached right now; try again in a minute."), and so is an
+// answer that holds no valid response to the call (bundleRelay).
+
+// bundleCall sends msg, a tools/call of the bundle request c (body), on to the module of its tool.
+func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, person core.Person, msg bundleMessage,
+	body []byte) {
+	ctx := c.Request.Context()
+	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, person)
+	if err != nil {
+		g.internal(c, e, "list the bundle", err)
+		return
+	}
+	g.warnLeftOut(ctx, b.LeftOut)
+	tool, ok := bundleToolNamed(b, msg.name)
+	if !ok {
+		e.tool = "unknown"
+		text := "unknown tool"
+		if len(msg.name) <= maxEchoedToolBytes {
+			text += " " + strconv.Quote(msg.name)
+		}
+		g.refuseCall(c, e, &rpcRefusal{status: http.StatusOK, id: msg.id, code: rpcInvalidParams, message: text,
+			reason: "a tools/call of a tool the person's bundle does not have"})
+		return
+	}
+	e.tool = msg.name
+	m := b.Members[tool.Member]
+	sub := &logEntry{door: doorBundle, requestID: e.requestID, start: time.Now(), module: m.Module.ID,
+		account: info.AccountID, person: info.PersonID, client: string(info.Assistant), rpc: "tools/call",
+		tool: tool.Tool.Name}
+	status := 0 // what the door answered for the module, if it did
+	defer func() {
+		if status == 0 {
+			status = c.Writer.Status()
+		}
+		g.logSubCall(sub, msg.name, status)
+		e.clientGone, e.streamCut = sub.clientGone, sub.streamCut
+	}()
+	name := m.Name()
+	answer := func(s int, text string) {
+		status = s
+		writeToolError(c, msg.id, text)
+	}
+
+	release, ok := g.guard.TryAdmit(info, m.Module.ID)
+	if !ok {
+		answer(http.StatusTooManyRequests, "Too many calls to "+name+" at once; try again shortly.")
+		return
+	}
+	defer release()
+	if inHubTree(m.Manifest.HTTP.MCP) {
+		g.log.Warn("bundle: a module's MCP path is in the hub's tree; the call is not sent",
+			zap.String("request_id", e.requestID), zap.String("module", string(m.Module.ID)))
+		answer(http.StatusBadGateway, unreachableText(name))
+		return
+	}
+	original, err := json.Marshal(tool.Tool.Name)
+	if err != nil { // a string always encodes
+		g.internal(c, e, "encode the tool's name", err)
+		return
+	}
+	ours := newBundleCallID()
+	call := splice(body, []span{{msg.idStart, msg.idEnd, []byte(strconv.Quote(ours))},
+		{msg.nameStart, msg.nameEnd, original}})
+	callCtx, stop := context.WithTimeoutCause(ctx, g.bundleCallTimeout, errBundleCallTooLong)
+	defer stop()
+	r := c.Request.Clone(callCtx)
+	r.URL.RawQuery = "" // the module's MCP path, as the manifest has it
+	c.Request = r
+	watch := accessOf(r, info)
+	watch.module = m.Module.ID
+	relay := &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
+		clientID: msg.id, progress: msg.progress, logging: msg.logging}
+	g.forward(c, sub, target{
+		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
+		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
+		watch: watch, relay: relay.relay,
+		failed: func(s int) { answer(s, unreachableText(name)) },
+	}, call)
+	if !c.Writer.Written() && ctx.Err() == nil { // the call's cap ended it before the module answered
+		sub.clientGone, sub.answerEnd = false, answerTooLong
+		answer(http.StatusGatewayTimeout, unreachableText(name))
+	}
+}
+
+// span is the bytes [start, end) of a body and what replaces them.
+type span struct {
+	start, end int
+	with       []byte
+}
+
+// splice is body with each of spans, which do not overlap, replaced.
+func splice(body []byte, spans []span) []byte {
+	slices.SortFunc(spans, func(a, b span) int { return a.start - b.start })
+	n := len(body)
+	for _, s := range spans {
+		n += len(s.with) - (s.end - s.start)
+	}
+	out, at := make([]byte, 0, n), 0
+	for _, s := range spans {
+		out = append(append(out, body[at:s.start]...), s.with...)
+		at = s.end
+	}
+	return append(out, body[at:]...)
+}
+
+// bundleToolNamed is the tool of b named name.
+func bundleToolNamed(b modules.Bundle, name string) (modules.BundleTool, bool) {
+	for _, t := range b.Tools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return modules.BundleTool{}, false
+}
+
+// bundleRequestHeaders is the header policy of a bundle call: the module door's (mcpguard.RequestHeaders), but no
+// session id, as the bundle is stateless and a module's session would not be the bundle's; and Mcp-Method and
+// Mcp-Name as the call the module gets says (tools/call, the tool's own name), when the client sent them or speaks a
+// protocol that has them. The door checked the client's against its body (checkRoutingHeaders).
+func bundleRequestHeaders(original string) func(dst, src http.Header) {
+	return func(dst, src http.Header) {
+		mcpguard.RequestHeaders(dst, src)
+		dst.Del(mcpguard.SessionHeader)
+		standard := src.Get("Mcp-Protocol-Version") >= eraCurrent
+		for h, v := range map[string]string{methodHeader: "tools/call", nameHeader: original} {
+			dst.Del(h)
+			if standard || len(src.Values(h)) > 0 {
+				dst.Set(h, v)
+			}
+		}
+	}
+}
+
+// The MCP headers that say what a request is (SEP-2243).
+const (
+	methodHeader = "Mcp-Method"
+	nameHeader   = "Mcp-Name"
+)
+
+// checkRoutingHeaders refuses a request whose Mcp-Method, or for a tools/call Mcp-Name, says another request than
+// its body, or says it twice: 400 with -32020, as the MCP SDK refuses one (SEP-2243). A gateway or a module that
+// routes on these headers would otherwise run what the door never saw. A request without them passes.
+func checkRoutingHeaders(h http.Header, msg bundleMessage) *rpcRefusal {
+	differs := func(name, want string) bool {
+		vs := h.Values(name)
+		return len(vs) > 0 && (len(vs) != 1 || vs[0] != want)
+	}
+	if msg.method == "" || (!differs(methodHeader, msg.method) &&
+		(msg.method != "tools/call" || !differs(nameHeader, msg.name))) {
+		return nil
+	}
+	return &rpcRefusal{status: http.StatusBadRequest, id: msg.id, code: mcp.CodeHeaderMismatch,
+		message: "Header mismatch: Mcp-Method or Mcp-Name does not match the request's body",
+		reason:  "Mcp-Method or Mcp-Name does not match the body"}
+}
+
+// logSubCall writes the "module call" line of one call the bundle made to a module.
+func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
+	fields := []zap.Field{
+		zap.String("door", e.door),
+		zap.String("request_id", e.requestID),
+		zap.String("module", string(e.module)),
+		zap.String("account", string(e.account)),
+		zap.String("person", string(e.person)),
+		zap.String("client", e.client),
+		zap.String("method", http.MethodPost),
+		zap.String("rpc", e.rpc),
+		zap.String("tool", e.tool),
+		zap.String("bundle_name", bundleName),
+		zap.Int("status", status),
+		zap.Duration("duration", time.Since(e.start)),
+	}
+	switch {
+	case e.streamCut != "":
+		fields = append(fields, zap.String("stream_cut", e.streamCut))
+	case e.clientGone:
+		fields = append(fields, zap.Bool("client_gone", true))
+	}
+	if e.answerEnd != "" {
+		fields = append(fields, zap.String("answer_end", e.answerEnd))
+	}
+	for _, d := range []struct {
+		key string
+		n   int
+	}{{"dropped_responses", e.dropped.responses}, {"dropped_requests", e.dropped.requests},
+		{"dropped_notifications", e.dropped.notifications}, {"dropped_invalid", e.dropped.invalid}} {
+		if d.n > 0 {
+			fields = append(fields, zap.Int(d.key, d.n))
+		}
+	}
+	g.log.Info("module call", fields...)
+}
+
+func unreachableText(name string) string {
+	return name + " cannot be reached right now; try again in a minute."
+}
+
+// toolErrorAnswer is the JSON-RPC response of a tool error the door answers for a module.
+type toolErrorAnswer struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  toolErrorResult `json:"result"`
+}
+
+type toolErrorResult struct {
+	Content []textContent `json:"content"`
+	IsError bool          `json:"isError"`
+}
+
+type textContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// writeToolError answers the tools/call of id with a tool error of text, as JSON, the way an MCP server answers one.
+func writeToolError(c *gin.Context, id json.RawMessage, text string) {
+	c.AbortWithStatusJSON(http.StatusOK, toolErrorAnswer{JSONRPC: "2.0", ID: id,
+		Result: toolErrorResult{Content: []textContent{{Type: "text", Text: text}}, IsError: true}})
+}
