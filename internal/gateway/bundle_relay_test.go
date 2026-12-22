@@ -170,6 +170,14 @@ func (b *bundleHarness) photosAnswer(answer func(w http.ResponseWriter, id json.
 	}
 }
 
+// jsonAnswer answers a call with a JSON body: a response for the call's id with payload, its result or error member.
+func jsonAnswer(payload string) func(http.ResponseWriter, json.RawMessage) {
+	return func(w http.ResponseWriter, id json.RawMessage) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":`+string(id)+`,`+payload+`}`)
+	}
+}
+
 // events writes an event stream of data, each an event.
 func events(w http.ResponseWriter, data ...string) {
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -239,6 +247,21 @@ func TestBundleModuleAnswersCannotBreakTheConnection(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<html>maintenance</html>")
 		}, notProperly},
+		{"an error that is not an object", jsonAnswer(`"error":5`), notProperly},
+		{"an error of null", jsonAnswer(`"error":null`), notProperly},
+		{"an error whose code is a string", jsonAnswer(`"error":{"code":"x","message":"m"}`), notProperly},
+		{"an error whose code is a fraction", jsonAnswer(`"error":{"code":1.5,"message":"m"}`), notProperly},
+		{"an error whose code has an exponent", jsonAnswer(`"error":{"code":1e3,"message":"m"}`), notProperly},
+		{"an error whose code is past 64 bits", jsonAnswer(`"error":{"code":99999999999999999999,"message":"m"}`),
+			notProperly},
+		{"an error without a code", jsonAnswer(`"error":{"message":"m"}`), notProperly},
+		{"an error whose message is a number", jsonAnswer(`"error":{"code":1,"message":5}`), notProperly},
+		{"an error with its code twice", jsonAnswer(`"error":{"code":1,"message":"m","Code":"x"}`), notProperly},
+		{"an error before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"error":{"code":"x","message":"m"},"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, notProperly},
+		{"an error with data", jsonAnswer(`"error":{"message":"x","data":{"k":[1,"2"]},"code":-32020}`), ""},
 		{"a result that ends in a number", func(w http.ResponseWriter, id json.RawMessage) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"result":{"content":[{"type":"text","text":"shown"}],"n":1},"jsonrpc":"2.0",`+

@@ -19,9 +19,11 @@ import (
 //     the module never sees the client's ids;
 //   - the module's answer, a JSON body or an event stream, is read message by message (the body, or an event's data);
 //   - the JSON-RPC response with the hub's id is the call's answer. It goes to the client under the client's id, in
-//     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result or error
-//     streamed through byte for byte as it comes, never decoded or held. After it the call is over: the hub reads
-//     no more and ends the answer;
+//     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result streamed
+//     through byte for byte as it comes, never decoded or held. An error is small: it is held whole (at most
+//     relayMessageBytes) and passes, byte for byte, only when every client reads it (rpcError), as the MCP Go SDK's
+//     client fails its whole connection on an error it cannot decode. After the response the call is over: the hub
+//     reads no more and ends the answer;
 //   - a notifications/progress with the client's own progressToken passes, and a notifications/message when the
 //     client asked for log messages (the call's _meta has a log level), each at most relayMessageBytes and in the
 //     hub's envelope;
@@ -490,16 +492,23 @@ func (r *bundleRelay) valueStarts(pos int) bool {
 		}
 		m.payload, m.payStart = m.member, pos
 		switch {
-		case m.method || (r.errorsOnly && m.payload != "error"):
+		case !r.answers():
 			// a request, a notification, or a module's failure status with a result: dropped at its end
 		case m.idSeen && !m.idOurs:
 			r.dropMessage(&r.e.dropped.responses)
-		case m.idSeen:
+		case m.idSeen && m.payload == "result":
 			r.respond(m.buf[pos:])
 			return true
 		}
+		// the call's error is held to its end, and checked whole (respondHeld)
 	}
 	return false
+}
+
+// answers reports whether the message, as read so far, may be the call's response: no method came, and its payload
+// is an error when the module answered a failure status.
+func (r *bundleRelay) answers() bool {
+	return !r.msg.method && (!r.errorsOnly || r.msg.payload == "error")
 }
 
 // valueEnds is the end of the value of a member of the message, at end.
@@ -509,32 +518,62 @@ func (r *bundleRelay) valueEnds(end int) {
 	case m.member == "id" && !m.idSeen:
 		m.idSeen, m.idOurs = true, r.isOurs(m.buf[m.valStart:end])
 		switch {
-		case m.payload == "" || m.method || (r.errorsOnly && m.payload != "error"):
+		case m.payload == "" || !r.answers():
 		case !m.idOurs: // a response of another id, after its payload
 			r.dropMessage(&r.e.dropped.responses)
 		default: // the call's response, its payload before its id: complete, and held
-			r.respond(m.buf[m.payStart:m.payEnd])
-			r.closeResponse()
+			r.respondHeld()
 		}
 	case m.member == m.payload && m.payEnd == 0 && m.valStart == m.payStart:
 		m.payEnd = end
+		if m.idOurs && r.answers() { // the call's error, its id first: held to its end
+			r.respondHeld()
+		}
 	}
 }
 
-// overflow is a message past relayMessageBytes that is not streaming: a response that has its payload but no id yet
-// is taken as the call's response; anything else is dropped.
+// overflow is a message past relayMessageBytes that is not streaming: a response that has its result but no id yet
+// is taken as the call's response; anything else is dropped, an error too.
 func (r *bundleRelay) overflow() {
 	m := &r.msg
-	if m.payload == "" || m.method || m.idSeen || (r.errorsOnly && m.payload != "error") {
+	if m.payload != "result" || !r.answers() || m.idSeen {
 		r.dropMessage(&r.e.dropped.invalid)
 		return
 	}
 	if m.payEnd > 0 {
-		r.respond(m.buf[m.payStart:m.payEnd])
-		r.closeResponse()
+		r.respondHeld()
 		return
 	}
 	r.respond(m.buf[m.payStart:])
+}
+
+// respondHeld answers the call with the payload the message holds, whole; an error only when every client reads it
+// (rpcError), else the message is dropped.
+func (r *bundleRelay) respondHeld() {
+	m := &r.msg
+	payload := m.buf[m.payStart:m.payEnd]
+	if m.payload == "error" && !rpcError(payload) {
+		r.dropMessage(&r.e.dropped.invalid)
+		return
+	}
+	r.respond(payload)
+	r.closeResponse()
+}
+
+// rpcError reports whether raw is a JSON-RPC error object that every client decodes: an object with an integer code
+// that fits in 64 bits and a string message, and data of any kind, none of them twice or in another letter case.
+func rpcError(raw []byte) bool {
+	members, ok := objectMembers(raw)
+	if !ok || !exactNames(members, []string{"code", "message", "data"}) {
+		return false
+	}
+	code, hasCode := find(members, "code")
+	msg, hasMsg := find(members, "message")
+	if !hasCode || !hasMsg || msg[0] != '"' {
+		return false
+	}
+	_, err := strconv.ParseInt(string(code), 10, 64) // JSON has no "+": the digits of an integer, or no code
+	return err == nil
 }
 
 // msgEnd is the end of a message.
@@ -550,9 +589,8 @@ func (r *bundleRelay) msgEnd() {
 		r.notification(m.buf)
 	case m.method:
 		r.e.dropped.requests++
-	case m.payload != "" && m.payEnd > 0 && m.idOurs && (!r.errorsOnly || m.payload == "error"):
-		r.respond(m.buf[m.payStart:m.payEnd])
-		r.closeResponse()
+	case m.payload != "" && m.payEnd > 0 && m.idOurs && r.answers():
+		r.respondHeld()
 	default:
 		r.e.dropped.responses++
 	}
