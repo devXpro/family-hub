@@ -44,7 +44,7 @@ export function MetaLine({
   return (
     <span className={cn('flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1', className)}>
       {text}
-      <span className="shrink-0 whitespace-nowrap">{badge}</span>
+      <span className="flex shrink-0 whitespace-nowrap">{badge}</span>
     </span>
   )
 }
