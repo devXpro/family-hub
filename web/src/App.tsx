@@ -4,10 +4,12 @@ import { ShieldHalf } from 'lucide-react'
 import { useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { InstallModule, ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from '@/features/connect/slots'
+import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
+import { InstallModule } from '@/features/connect/slots'
 import { ConfirmsSection } from '@/features/confirms/ConfirmsSection'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
+import { bundleExtra, useBundleCard } from '@/lib/bundle'
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
@@ -68,10 +70,13 @@ const appLinks = readAppLinks()
 // Exported for its test (App.test.tsx): the gatekeeper's options are what the hub's /connect looks like.
 // eslint-disable-next-line react-refresh/only-export-components
 export const connect: ConnectSlots = {
-  Badge: ServiceStatus,
-  Note: ServiceDetail,
-  BodyEnd: ServiceBody,
-  End: ServiceEnd,
+  Badge: CardBadge,
+  Note: CardNote,
+  BodyStart: CardBodyStart,
+  BodyEnd: CardBodyEnd,
+  End: CardEnd,
+  // The card «Family Hub» (the one connector) after the services, from two services on.
+  extra: bundleExtra,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
   hintKey: (m, owner) =>
@@ -108,6 +113,8 @@ function useBadges(me: Me) {
     enabled: me.person.superadmin,
   })
   const alerts = useAlerts(me.person.superadmin)
+  // Not a badge, but the one hook the shell calls for the whole app: the services page's card of the bundle reads its data here.
+  useBundleCard()
   const owner = me.person.role === 'owner'
   return {
     connect: (account.data?.modules ?? []).some(
@@ -140,6 +147,7 @@ export function App() {
       useTabs={useModuleTabs}
       AccountSection={AccountSections}
       connect={connect}
+      consent={{ GroupTile, emptyTo: '/connect#all' }}
       setupDoneTo="/admin"
       {...(appLinks && { appLinks })}
     />

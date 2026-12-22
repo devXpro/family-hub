@@ -55,6 +55,28 @@ export interface LeavingModule {
   hidden: boolean
 }
 
+/** One service on the bundle's card (GET /api/account/bundle): ticked or not, new since the last save, or in need of setup. */
+export interface BundleModule {
+  id: string
+  name: string
+  /** the icon's content hash, as GET /api/account/icons gives it; absent without an icon */
+  icon?: string
+  selected: boolean
+  new?: boolean
+  needs_setup?: boolean
+}
+
+/**
+ * GET /api/account/bundle: the person's card of the one connector that carries the services they tick. `modules` is
+ * what they may put in it (never null); `mcp_url` and `name` are the connector's own.
+ */
+export interface AccountBundle {
+  name: string
+  mcp_url: string
+  saved: boolean
+  modules: BundleModule[]
+}
+
 /** GET /api/account: the gatekeeper's account with the family's modules. */
 export interface FHAccount extends Account {
   modules: AccountModule[] | null
@@ -66,6 +88,8 @@ export interface FHAccount extends Account {
    * tab documents, pages and forms, where the hub sets `color` itself.)
    */
   people_colors?: Record<string, number>
+  /** client only, never sent: counts the changes of the bundle's card, so that the services page (which reads this account) draws the new one */
+  bundleRev?: number
 }
 
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
