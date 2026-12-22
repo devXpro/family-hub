@@ -108,7 +108,7 @@ func (p Profile) Check() error {
 	switch {
 	case !validKey(p.PrivateKey) || !validKey(p.PeerKey) || p.PresharedKey != "" && !validKey(p.PresharedKey):
 		return errors.New("tunnels: a key of the profile is not a WireGuard key")
-	case !p.Address.IsValid() || !a.Is4() || p.Address.Bits() != 32 || inAny(a, unusable):
+	case !p.Address.IsValid() || !a.Is4() || p.Address.Bits() != 32 || inAny(a, unusable) || inAny(a, metadata):
 		return errors.New("tunnels: the profile's address is not one IPv4 /32 a tunnel may have")
 	case p.EndpointPort < 1 || p.EndpointPort > 65535 || !validHost(p.EndpointHost):
 		return errors.New("tunnels: the profile's endpoint is not a host and a port")
@@ -337,8 +337,8 @@ func (p *parser) key(n int, key, value string) {
 	case "mtu":
 		p.out.MTU = p.number(n, value, minMTU, maxMTU, "MTU must be a number from 1280 to 1500")
 	case "dns":
-		p.warn(CodeDNSIgnored, lk, n, "DNS is not used: the services keep the server's resolvers, and their queries go "+
-			"through the tunnel")
+		p.warn(CodeDNSIgnored, lk, n, "DNS is not used: the services keep the server's resolvers; a query to a public "+
+			"one goes through the tunnel, one to the server's own network directly")
 	case "listenport":
 		p.warn(CodeListenPortIgnored, lk, n, "ListenPort is not used: the server's end of the tunnel picks its own port")
 	case "endpoint":
@@ -439,11 +439,13 @@ func (p *parser) allowedIPs(n int, value string) {
 	}
 }
 
-// Special IPv4 ranges. An interface address must be in none of unusable; a family's Endpoint literal in none of
-// private either (the server's own networks and the ones around it).
+// Special IPv4 ranges. An interface address must be in none of unusable, nor a cloud's metadata service (metadata,
+// inside private: the deployer refuses it too); a family's Endpoint literal in none of private either (the server's
+// own networks and the ones around it).
 var (
 	unusable = prefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4")
 	private  = prefixes("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16")
+	metadata = prefixes("100.100.100.200/32")
 )
 
 func prefixes(list ...string) []netip.Prefix {
@@ -555,6 +557,8 @@ func (p *parser) checkAddress() {
 		p.add(CodeBadAddress, p.addrLine, "Address has more than one IPv4 address: the tunnel takes one")
 	case inAny(p.addrs[0], unusable):
 		p.add(CodeBadAddress, p.addrLine, "Address must be a unicast address outside loopback, link-local and multicast")
+	case inAny(p.addrs[0], metadata):
+		p.add(CodeBadAddress, p.addrLine, "Address must not be a cloud's metadata service")
 	case p.o.PrivateAddress && !inAny(p.addrs[0], private):
 		p.add(CodeBadAddress, p.addrLine, "Address must be a private address: in 10.0.0.0/8, 172.16.0.0/12, "+
 			"192.168.0.0/16 or 100.64.0.0/10")

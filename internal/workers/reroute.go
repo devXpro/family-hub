@@ -5,7 +5,8 @@ package workers
 // would move a worker's traffic another way releases the worker instead (contract.ReleaseRoute): the module saves what
 // it must and ends the session with that reason, and its next worker takes the new way.
 //   - DrainTunnel: before a tunnel's profile goes or is replaced, the workers through it are released and the change
-//     waits until they are gone, so none of their packets takes another way meanwhile;
+//     waits until they are gone, so none of their packets takes another way meanwhile, and no worker starts through
+//     the tunnel until the change is stored and sent;
 //   - Reroute: after any other change (a family's tick, a switch, a row of the hub's tunnel), the workers whose route
 //     the tunnels resolve otherwise now are released; their route stays in the desired state until they go. The
 //     reconcile does the same every ReconcileEvery, for a change that came another way.
@@ -13,6 +14,7 @@ package workers
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -22,11 +24,12 @@ import (
 )
 
 // DrainTunnel releases every worker that goes through tunnel ("hub" or "f-<16 hex>"), for reason route, and returns
-// once they are gone, or after their grace and the forced removal, or when ctx ends. Until it returns no new worker
-// starts through tunnel (Create answers 503).
-func (s *Service) DrainTunnel(ctx context.Context, tunnel string) {
+// once they are gone, or after their grace and the forced removal, or when ctx ends. From its start until done is
+// called no new worker starts through tunnel (Create answers 503): the caller calls it once the change is stored and
+// sent, so that no worker starts on the profile that goes. done may be called more than once.
+func (s *Service) DrainTunnel(ctx context.Context, tunnel string) (done func()) {
 	if tunnel == "" {
-		return
+		return func() {}
 	}
 	// Under capMu: a create either recorded its worker before (it is listed below) or sees the tunnel closing.
 	s.capMu.Lock()
@@ -35,16 +38,19 @@ func (s *Service) DrainTunnel(ctx context.Context, tunnel string) {
 	s.mu.Unlock()
 	recs, err := s.d.Store.ListWorkers(ctx)
 	s.capMu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.closing[tunnel]--; s.closing[tunnel] <= 0 {
-			delete(s.closing, tunnel)
-		}
-	}()
+	var once sync.Once
+	done = func() {
+		once.Do(func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.closing[tunnel]--; s.closing[tunnel] <= 0 {
+				delete(s.closing, tunnel)
+			}
+		})
+	}
 	if err != nil {
 		s.log.Error("workers: list the workers before a tunnel changes; their routes may move", zap.Error(err))
-		return
+		return done
 	}
 	ids := map[string]bool{}
 	for _, r := range recs {
@@ -57,11 +63,12 @@ func (s *Service) DrainTunnel(ctx context.Context, tunnel string) {
 		}
 	}
 	if len(ids) == 0 {
-		return
+		return done
 	}
 	s.log.Info("workers: releasing the workers of a tunnel before it changes", zap.String("tunnel", tunnel),
 		zap.Int("workers", len(ids)))
 	s.waitIDsGone(ctx, ids, s.now().Add(s.opts.ReleaseGrace+s.opts.DrainExtra))
+	return done
 }
 
 // isClosing reports whether the profile of tunnel is about to go or be replaced (DrainTunnel).
@@ -104,8 +111,12 @@ func (s *Service) waitIDsGone(ctx context.Context, ids map[string]bool, deadline
 }
 
 // Reroute releases, for reason route, every worker whose route the tunnels resolve otherwise now than at its start.
+// It lists the workers under capMu: a create either recorded its worker before (it is listed) or resolves its route
+// after the change.
 func (s *Service) Reroute(ctx context.Context) {
+	s.capMu.Lock()
 	recs, err := s.d.Store.ListWorkers(ctx)
+	s.capMu.Unlock()
 	if err != nil {
 		s.log.Warn("workers: list the workers to check their routes; the reconcile does it again", zap.Error(err))
 		return

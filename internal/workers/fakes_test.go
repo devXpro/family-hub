@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,6 +111,17 @@ func (m *memStore) SetWorkerLimit(_ context.Context, mod core.ModuleID, kind str
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.limits[string(mod)+"|"+kind] = limit
+	return nil
+}
+
+func (m *memStore) DeleteWorkerLimits(_ context.Context, mod core.ModuleID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.limits {
+		if strings.HasPrefix(k, string(mod)+"|") {
+			delete(m.limits, k)
+		}
+	}
 	return nil
 }
 

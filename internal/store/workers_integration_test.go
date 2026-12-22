@@ -106,4 +106,13 @@ func TestWorkers(t *testing.T) {
 	limits, err = w.WorkerLimits(ctx, "browser")
 	require.NoError(t, err)
 	assert.Len(t, limits, 2, "the limits are the module's, not an account's")
+
+	// A module whose data is wiped loses its limits; another module keeps its own.
+	require.NoError(t, w.DeleteWorkerLimits(ctx, "browser"))
+	limits, err = w.WorkerLimits(ctx, "browser")
+	require.NoError(t, err)
+	assert.Empty(t, limits)
+	limits, err = w.WorkerLimits(ctx, "other")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"browser": 1}, limits)
 }

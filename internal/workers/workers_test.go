@@ -127,6 +127,38 @@ func TestCap(t *testing.T) {
 	assert.Equal(t, 2, created)
 }
 
+// A module hears a fixed text for each refusal of the deployer, by its message, never the deployer's words.
+func TestDeployerReason(t *testing.T) {
+	refused := func(msg string) error {
+		return &deployclient.Error{Status: http.StatusConflict, Code: "conflict", Message: msg}
+	}
+	for _, c := range []struct{ msg, want string }{
+		{"conflict: worker:w-0123456789abcdef does not start: its route's kill switch is on and the tunnel daemon " +
+			"did not report its rules in place within 30s",
+			"the worker's tunnel is not in place, and its kill switch keeps it from going without"},
+		{"conflict: worker w-0123456789abcdef does not start while the tunnels' record cannot be read (open " +
+			"/stack/data/deployer/tunnels.json: permission denied)", "the server's tunnels cannot be read"},
+		{"conflict: worker w-0123456789abcdef is to go through the tunnel f-0011223344556677, and this deployer " +
+			"runs no tunnels", "the worker's tunnel is not on the server yet"},
+		{"conflict: the tunnel daemon did not drop the route of an earlier worker on 10.231.1.128/32 within 30s",
+			"the server still takes down the route of an earlier worker"},
+		{"conflict: 2 workers browser of module browser run, its manifest's max",
+			"as many workers of the kind run as the manifest allows"},
+		{"conflict: module browser has no free worker address in 10.231.1.0/24",
+			"the module's network has no free address for another worker"},
+		{"conflict: the firewall could not be applied again: the modules are paused until it is (the deployer's " +
+			"log says why)", "the server's firewall is down"},
+		{"conflict: worker w-0123456789abcdef was deleted while it started", "the worker was deleted while it started"},
+		{"conflict: module browser does not run", "the module does not run on the server"},
+	} {
+		assert.Equal(t, "the deployer refused: "+c.want, deployerReason(refused(c.msg)), c.msg)
+	}
+	assert.Equal(t, "the deployer refused the worker", deployerReason(refused("conflict: worker w-1 exists on 10.231.1.130")))
+	assert.Equal(t, "the deployer did not start the worker", deployerReason(&deployclient.Error{
+		Status: http.StatusInternalServerError, Code: "internal", Message: "internal error"}))
+	assert.Equal(t, "the deployer did not start the worker", deployerReason(errors.New("dial unix: no such file")))
+}
+
 func TestCreateWhenTheDeployerRefuses(t *testing.T) {
 	e := newTenv(t)
 	e.dep.createErr = &deployclient.Error{Status: http.StatusConflict, Code: "conflict",
@@ -134,7 +166,8 @@ func TestCreateWhenTheDeployerRefuses(t *testing.T) {
 	r := e.create("per_owner")
 	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
 	assert.Equal(t, contract.WorkerUnavailable{
-		Reason: "the deployer refused: conflict: the host does not pass bridged traffic through iptables"}, r.Result)
+		Reason: "the deployer refused: the server cannot keep a worker apart from the rest of its module's network"},
+		r.Result, "a fixed text, never the deployer's words")
 	assert.Equal(t, 0, e.store.count(), "the record goes again")
 	e.dep.createErr = errors.New("dial unix: no such file")
 	r = e.create("per_owner")

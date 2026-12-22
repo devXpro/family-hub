@@ -166,6 +166,7 @@ type moduleState struct {
 // entry is a remembered request id: the result once it ran.
 type entry struct {
 	at     time.Time
+	op     string
 	done   bool
 	result contract.RequestResult
 	posted time.Time // when its result last went out; zero: not yet
@@ -340,11 +341,12 @@ func (s *Service) sweep(context.Context) {
 
 // poll asks module m for its requests, one poll at a time, until ctx ends, and takes what each answer holds. While
 // the module has contract.RequestsMaxInFlight requests running it is not asked. A poll that fails is tried again after
-// a delay that doubles from RetryFirst up to RetryMax.
+// a delay that doubles from RetryFirst up to RetryMax, and so is one whose module's manifest cannot be read: then
+// nothing of the answer is taken, and the module keeps its queue.
 func (s *Service) poll(ctx context.Context, m core.ModuleID) {
 	log := s.log.With(zap.String("module", string(m)))
 	var delay time.Duration
-	fails := 0
+	fails, unknown := 0, 0
 	for {
 		if delay > 0 && !sleep(ctx, delay) {
 			return
@@ -386,10 +388,20 @@ func (s *Service) poll(ctx context.Context, m core.ModuleID) {
 			}
 			continue
 		}
-		ref, ok := s.ref(ctx, m, log)
+		ref, err := s.ref(ctx, m)
+		if err != nil {
+			unknown++
+			delay = min(s.opts.RetryFirst<<min(unknown-1, 10), s.opts.RetryMax)
+			s.logged(m, func(muted int) {
+				log.Warn("modreq: cannot read the module's manifest; its requests wait in its queue",
+					append([]zap.Field{zap.Error(err)}, mutedField(muted)...)...)
+			})
+			continue
+		}
+		unknown = 0
 		over := false
 		for _, r := range reqs {
-			if s.take(m, ref, ok, r) {
+			if s.take(m, ref, r) {
 				over = true
 			}
 		}
@@ -412,14 +424,13 @@ func (s *Service) refill(m core.ModuleID) time.Duration {
 	return time.Duration(missing / float64(lim.Limit()) * float64(time.Second))
 }
 
-// ref is module m as its requests see it; ok is false when the registry cannot say.
-func (s *Service) ref(ctx context.Context, m core.ModuleID, log *zap.Logger) (Ref, bool) {
+// ref is module m as its requests see it, or the registry's error.
+func (s *Service) ref(ctx context.Context, m core.ModuleID) (Ref, error) {
 	_, man, err := s.deps.Registry.Get(ctx, m)
 	if err != nil {
-		log.Warn("modreq: cannot read the module's manifest; its requests are answered unavailable", zap.Error(err))
-		return Ref{ID: m}, false
+		return Ref{}, err
 	}
-	return Ref{ID: m, Manifest: man}, true
+	return Ref{ID: m, Manifest: man}, nil
 }
 
 // busy reports whether module m has contract.RequestsMaxInFlight requests running.
@@ -432,10 +443,9 @@ func (s *Service) busy(m core.ModuleID) bool {
 // take takes one request of module m and reports whether it was past the module's bucket or room (the poll then slows
 // down). Every request takes a token of the bucket first, whatever it is. A malformed id is dropped. A remembered id
 // gets its stored result again, at most once per Options.RepostEvery and only within the bucket, or nothing while it
-// runs. A new request past the bucket, the room in flight or the memory of ids is answered rate_limited and not
-// remembered (it ran nothing); any other is remembered and runs in a goroutine of its own. known is false when the
-// module's manifest could not be read: the request is answered unavailable.
-func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request) (over bool) {
+// runs; with another op than the one it was remembered with it is answered invalid. A new request past the bucket, the room in flight or the memory of ids is answered rate_limited and not
+// remembered (it ran nothing); any other is remembered and runs in a goroutine of its own.
+func (s *Service) take(m core.ModuleID, ref Ref, r contract.Request) (over bool) {
 	now := s.opts.Now()
 	s.mu.Lock()
 	st := s.state(m)
@@ -447,6 +457,16 @@ func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request)
 				append([]zap.Field{zap.String("module", string(m)), zap.Int("id_bytes", len(r.ID))},
 					mutedField(muted)...)...)
 		})
+		return !allowed
+	}
+	if e := st.seen[r.ID]; e != nil && e.op != r.Op {
+		s.mu.Unlock()
+		// The module reused an id for another op: the id keeps the first op's result, and this one runs nothing.
+		s.logged(m, func(muted int) {
+			s.log.Warn("modreq: a request came with the id of a request of another op; it is refused",
+				append([]zap.Field{zap.String("module", string(m)), zap.String("request", r.ID)}, mutedField(muted)...)...)
+		})
+		s.post(m, r.ID, contract.RequestResult{Status: 400, Error: contract.RequestInvalid})
 		return !allowed
 	}
 	if e := st.seen[r.ID]; e != nil {
@@ -465,14 +485,12 @@ func (s *Service) take(m core.ModuleID, ref Ref, known bool, r contract.Request)
 	}
 	var refused *contract.RequestResult
 	switch {
-	case !known:
-		refused = &contract.RequestResult{Status: 503, Error: contract.RequestUnavailable}
 	case !allowed || st.inFlight >= contract.RequestsMaxInFlight || len(st.seen) >= maxRemembered:
 		refused = &contract.RequestResult{Status: 429, Error: contract.RequestRateLimited}
 		over = true
 	default:
 		st.inFlight++
-		st.seen[r.ID] = &entry{at: now}
+		st.seen[r.ID] = &entry{at: now, op: r.Op}
 	}
 	s.mu.Unlock()
 	if refused != nil {

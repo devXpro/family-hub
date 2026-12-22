@@ -22,8 +22,9 @@ var _ gkstore.Cascade = cascade{}
 
 func (c cascade) col(name string) col { return col{c: c.db.Collection(name)} }
 
-// DeletePerson deletes the person's person setups, tab pins, live sessions and their devices and switches of the
-// notification service, and pulls the person from every module's access list (account_modules.access_people). A removed person's erase from
+// DeletePerson deletes the person's person setups, tab pins, live sessions, workers and their devices and switches of
+// the notification service, takes the person off the tunnels they changed last (tunnels.updated_by), and pulls the
+// person from every module's access list (account_modules.access_people). A removed person's erase from
 // the modules (person_erases) must outlive them: People().Delete queues it in the same transaction; their
 // notifications still open end at its first round (notify.Service.ErasePerson).
 func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
@@ -34,6 +35,11 @@ func (c cascade) DeletePerson(ctx context.Context, p core.PersonID) error {
 	}
 	// The records of the person's workers go too; the workers' reconcile removes what of them still runs.
 	if err := c.col(colWorkers).deleteMany(ctx, kv("person_id", string(p))); err != nil {
+		return err
+	}
+	// A tunnel names who changed it last only while that person is there.
+	if err := c.col(colTunnels).updateMany(ctx, kv("updated_by", string(p)),
+		bson.D{{Key: "$unset", Value: kv("updated_by", "")}}); err != nil {
 		return err
 	}
 	return c.col(colAccountModules).updateMany(ctx, kv("access_people", string(p)),

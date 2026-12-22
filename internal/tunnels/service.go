@@ -59,10 +59,11 @@ type ExtraRoutes interface {
 // WorkerRoutes holds the workers whose traffic a change of the tunnels would move (internal/workers' Service): a
 // worker's route is fixed for its life, and a change that would move it releases the worker instead. A removal or a
 // new profile of a tunnel waits until the workers through it are gone (DrainTunnel), so none of their traffic takes
-// another way; after any other change, and once a tunnel is left out of the desired state, the workers whose route is
-// another now are released (Reroute, DrainTunnel in the background).
+// another way, and no worker starts through the tunnel until done is called, once the change is stored and sent;
+// after any other change, and once a tunnel is left out of the desired state, the workers whose route is another now
+// are released (Reroute, DrainTunnel in the background).
 type WorkerRoutes interface {
-	DrainTunnel(ctx context.Context, tunnel string)
+	DrainTunnel(ctx context.Context, tunnel string) (done func())
 	Reroute(ctx context.Context)
 }
 
@@ -128,6 +129,7 @@ type Service struct {
 	syncErr     string    // the last failure, so it is logged once
 	refused     map[string]refusal
 	broken      map[string]brokenMark // the tunnels the last compile left out, by key (logged when it changes)
+	overRoutes  bool                  // the last compile left routes out past MaxRoutes (logged when it changes)
 
 	// pub is what the answers show of the sync, so that a read never waits for a send in flight.
 	pubMu sync.Mutex
@@ -358,7 +360,7 @@ func (s *Service) noteBroken(broken map[string]brokenMark) {
 			s.wg.Go(func() {
 				ctx, cancel := context.WithTimeout(s.ctx, drainTimeout)
 				defer cancel()
-				s.Workers.DrainTunnel(ctx, WireID(key))
+				s.Workers.DrainTunnel(ctx, WireID(key))() // nothing to store: the compile left it out already
 			})
 		}
 	}

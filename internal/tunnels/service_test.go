@@ -337,6 +337,41 @@ func TestDesiredCapsTunnels(t *testing.T) {
 	assert.Contains(t, st.Tunnels, spec(HubKey, e.hubProfile()))
 }
 
+// TestDesiredCapsRoutes (SR2 I6): the state never holds more routes than the deployer takes, which would refuse it
+// as a whole: the hub tunnel's module routes and the oldest workers' go, the newest workers' are left out (they do not
+// start), and that is logged once, until it holds every route again.
+func TestDesiredCapsRoutes(t *testing.T) {
+	e := newTestEnv(t)
+	e.setProfile(HubKey, "")
+	e.reg.put(t, "portal", nil)
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
+	var extra extraRoutes
+	for i := range MaxRoutes + 5 {
+		extra = append(extra, deployclient.TunnelRoute{Source: deployclient.RouteSource{Worker: fmt.Sprintf("w-%016x", i)},
+			Tunnel: HubKey})
+	}
+	e.svc.Extra = extra
+	desired := func() deployclient.TunnelState {
+		e.svc.syncMu.Lock()
+		defer e.svc.syncMu.Unlock()
+		st, _, err := e.svc.desired(bg)
+		require.NoError(t, err)
+		return st
+	}
+	st := desired()
+	require.Len(t, st.Routes, MaxRoutes)
+	assert.Contains(t, st.Routes, deployclient.TunnelRoute{Source: deployclient.RouteSource{Module: "portal"},
+		Tunnel: HubKey})
+	assert.Contains(t, st.Routes, extra[0], "the oldest worker's")
+	assert.NotContains(t, st.Routes, extra[len(extra)-1], "the newest worker's is left out")
+	desired()
+	assert.Len(t, e.logs.FilterMessageSnippet("as many routes as the deployer takes").All(), 1, "logged once")
+
+	e.svc.Extra = extra[:10]
+	assert.Len(t, desired().Routes, 11)
+	assert.Len(t, e.logs.FilterMessageSnippet("holds every route again").All(), 1)
+}
+
 func TestRouteForWorker(t *testing.T) {
 	e := newTestEnv(t)
 	fam := core.AccountID("acc_famaaaaaaaaaaaaa")

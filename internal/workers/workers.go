@@ -69,6 +69,8 @@ type Store interface {
 	WorkerLimits(ctx context.Context, m core.ModuleID) (map[string]int, error)
 	// SetWorkerLimit sets the limit of kind of module m.
 	SetWorkerLimit(ctx context.Context, m core.ModuleID, kind string, limit int, at time.Time) error
+	// DeleteWorkerLimits removes every limit of module m.
+	DeleteWorkerLimits(ctx context.Context, m core.ModuleID) error
 }
 
 // Deployer is the part of the deployer the workers need; internal/deployclient's Client has it.

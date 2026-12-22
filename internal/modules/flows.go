@@ -255,7 +255,8 @@ func (s *Service) finishWipe(ctx context.Context, id core.ModuleID, j deployapi.
 }
 
 // deleteSwitches deletes every account's switch row of module id, whose data is gone: nothing of the accounts is
-// left there to erase, and nobody is connected to it any more (its person setups and tab pins go too).
+// left there to erase, and nobody is connected to it any more (its person setups, tab pins, tunnel rows and worker
+// limits go too).
 func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	if err := s.st.PersonSetups().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the person setups of %s: %w", id, err)
@@ -265,6 +266,11 @@ func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	}
 	if err := s.st.Tunnels().DeleteModule(ctx, id); err != nil { // its rows in the tunnels go too
 		return fmt.Errorf("modules: delete the tunnel rows of %s: %w", id, err)
+	}
+	if s.drainer != nil { // and its workers' limits
+		if err := s.drainer.Forget(ctx, id); err != nil {
+			return fmt.Errorf("modules: delete the worker limits of %s: %w", id, err)
+		}
 	}
 	accounts, err := s.st.Accounts().List(ctx)
 	if err != nil {

@@ -157,11 +157,19 @@ func TestTunnels(t *testing.T) {
 	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
 	assert.Nil(t, rec.Incident)
 
-	// A family's tunnel goes with its account.
+	// A family's tunnel goes with its account; the person who changed it last goes from it with them.
 	acc := seedAccount(t, s, "Family")
 	seedPerson(t, s, acc.ID, "Owner", false)
+	member := seedPerson(t, s, acc.ID, "Member", false)
 	key := tunnels.AccountKey(acc.ID)
-	require.NoError(t, ts.SetProfile(ctx, key, acc.ID, p, f, tunnels.Change{By: by, At: ms()}))
+	require.NoError(t, ts.SetProfile(ctx, key, acc.ID, p, f, tunnels.Change{By: member.ID, At: ms()}))
+	require.NoError(t, s.People().Delete(ctx, member.ID))
+	rec, err = ts.Tunnel(ctx, key)
+	require.NoError(t, err)
+	assert.Empty(t, rec.UpdatedBy, "a deleted person is named nowhere")
+	assert.NotContains(t, rawTunnel(t, db, key), "updated_by")
+	rec, _ = ts.Tunnel(ctx, tunnels.HubKey)
+	assert.Equal(t, by, rec.UpdatedBy, "another person's name stays")
 	list, err := ts.Tunnels(ctx)
 	require.NoError(t, err)
 	require.Len(t, list, 2)

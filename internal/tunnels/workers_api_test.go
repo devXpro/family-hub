@@ -16,25 +16,46 @@ import (
 	"github.com/devXpro/family-hub/internal/tunnels"
 )
 
-// fakeWorkers records what the tunnels ask of the workers, and whether the drained tunnel still had its profile then.
+// fakeWorkers records what the tunnels ask of the workers: a drain, with the endpoint of the drained tunnel's profile
+// then (held when it does not open, gone without one) and its endpoint in the last state the deployer took (- for
+// none), and the drain's done with both again.
 type fakeWorkers struct {
 	st    *tunnels.MemStore
+	dep   *tunnels.FakeDeployer
 	mu    sync.Mutex
 	calls []string
 }
 
-func (f *fakeWorkers) DrainTunnel(ctx context.Context, tunnel string) {
-	held := "gone"
+func (f *fakeWorkers) DrainTunnel(ctx context.Context, tunnel string) func() {
+	f.note(ctx, "drain", tunnel)
+	var once sync.Once
+	return func() { once.Do(func() { f.note(context.Background(), "done", tunnel) }) }
+}
+
+func (f *fakeWorkers) note(ctx context.Context, what, tunnel string) {
+	stored := "gone"
 	if recs, err := f.st.Tunnels(ctx); err == nil {
 		for _, r := range recs {
-			if tunnels.WireID(r.Key) == tunnel && (r.Profile != nil || r.Unreadable) {
-				held = "held"
+			switch {
+			case tunnels.WireID(r.Key) != tunnel:
+			case r.Profile != nil:
+				stored = r.Profile.EndpointHost
+			case r.Unreadable:
+				stored = "held"
+			}
+		}
+	}
+	sent := "-"
+	if f.dep != nil {
+		for _, t := range f.dep.Last().Tunnels {
+			if t.ID == tunnel && t.WireGuard != nil {
+				sent, _, _ = strings.Cut(t.WireGuard.Peer.Endpoint, ":")
 			}
 		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, "drain "+tunnel+" "+held)
+	f.calls = append(f.calls, what+" "+tunnel+" "+stored+" "+sent)
 }
 
 func (f *fakeWorkers) Reroute(context.Context) {
@@ -53,11 +74,12 @@ func (f *fakeWorkers) take() []string {
 }
 
 // A change of the tunnels that would move workers' traffic releases them: a new or removed profile of a tunnel waits
-// for the workers through it to go first (the drain sees the profile still there), every other change has the
-// workers whose route is another now released (reroute). A refused upload and the same profile again move nothing.
+// for the workers through it to go first (the drain sees the profile still there, stored and sent), and no worker
+// starts through it until the change is stored and sent (its done); every other change has the workers whose route
+// is another now released (reroute). A refused upload and the same profile again move nothing.
 func TestWorkersFollowTheTunnels(t *testing.T) {
 	e := newEnv(t)
-	fw := &fakeWorkers{st: e.tst}
+	fw := &fakeWorkers{st: e.tst, dep: e.dep}
 	e.svc.Workers = fw
 	acc, owner := e.account("Family", false)
 	tok := e.session(owner, true)
@@ -73,16 +95,17 @@ func TestWorkersFollowTheTunnels(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, put(conf("192.168.1.1:51820")))
 	assert.Empty(t, fw.take(), "a refused profile changes nothing")
 	require.Equal(t, http.StatusOK, put(conf("other.example.net:51820")))
-	assert.Equal(t, []string{"drain " + fam + " held", "reroute"}, fw.take(),
-		"a new profile: its workers go while the old one still runs")
+	assert.Equal(t, []string{"drain " + fam + " home.example.net home.example.net",
+		"done " + fam + " other.example.net other.example.net", "reroute"}, fw.take(),
+		"a new profile: its workers go while the old one still runs, and none starts until the new one is sent")
 
 	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/settings",
 		map[string]any{"kill_switch": true}, tok).Code)
 	assert.Equal(t, []string{"reroute"}, fw.take(), "a switch: the workers whose route it changes")
 
 	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, "/api/account/tunnel", nil, tok).Code)
-	assert.Equal(t, []string{"drain " + fam + " held", "reroute"}, fw.take(),
-		"a removal: its workers go before the tunnel does")
+	assert.Equal(t, []string{"drain " + fam + " other.example.net other.example.net", "done " + fam + " gone -",
+		"reroute"}, fw.take(), "a removal: its workers go before the tunnel does")
 
 	// The hub's tunnel the same way.
 	_, super := e.account("Admins", true)
@@ -91,7 +114,7 @@ func TestWorkersFollowTheTunnels(t *testing.T) {
 		map[string]string{"conf": confWith("10.66.0.3/32", "vpn.example.net:51820")}, superTok).Code)
 	fw.take()
 	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, "/api/admin/tunnel", nil, superTok).Code)
-	assert.Equal(t, []string{"drain hub held", "reroute"}, fw.take())
+	assert.Equal(t, []string{"drain hub vpn.example.net vpn.example.net", "done hub gone -", "reroute"}, fw.take())
 
 	// A family tunnel the compile leaves out (its profile does not open any more): its workers go too.
 	require.Equal(t, http.StatusOK, put(conf("home.example.net:51820")))

@@ -3,6 +3,8 @@ package modules_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +35,11 @@ func (d *drainLog) add(s string) {
 func (d *drainLog) Drain(_ context.Context, id core.ModuleID, action string) func() {
 	d.add("drain " + string(id) + " " + action + " after " + strings.Join(d.dep.Calls(), ","))
 	return func() { d.add("done " + string(id) + " " + action) }
+}
+
+func (d *drainLog) Forget(_ context.Context, id core.ModuleID) error {
+	d.add("forget " + string(id))
+	return nil
 }
 
 func (d *drainLog) entries() []string {
@@ -77,4 +84,31 @@ func TestJobsDrainTheWorkers(t *testing.T) {
 	require.Len(t, got, 4)
 	assert.True(t, strings.HasPrefix(got[2], "drain browser module.rollback"))
 	assert.Equal(t, "done browser module.rollback", got[3])
+}
+
+// A removal whose wipe succeeded has the workers forget the module (the superadmin's limits of its kinds); one that
+// failed, or kept the data, does not.
+func TestWipeForgetsTheWorkers(t *testing.T) {
+	for _, tc := range []struct {
+		state      string
+		wipe, gone bool
+	}{
+		{deployapi.JobSucceeded, true, true},
+		{deployapi.JobFailed, true, false},
+		{deployapi.JobSucceeded, false, false},
+	} {
+		t.Run(fmt.Sprintf("%s wipe=%v", tc.state, tc.wipe), func(t *testing.T) {
+			s, _, dep, ended := newWatched(t)
+			ctx := t.Context()
+			d := &drainLog{dep: dep}
+			s.SetDrainer(d)
+			dep.SetInfo(info("school", strings.Repeat("1", 40), "running"))
+			require.NoError(t, s.Sync(ctx))
+			j, err := s.Remove(ctx, "school", tc.wipe, "per_root", "192.0.2.1")
+			require.NoError(t, err)
+			dep.Finish(j.ID, tc.state)
+			waitEnd(t, ended)
+			assert.Equal(t, tc.gone, slices.Contains(d.entries(), "forget school"), "%v", d.entries())
+		})
+	}
 }

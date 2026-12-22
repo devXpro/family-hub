@@ -593,50 +593,53 @@ func (s *Service) putProfile(c *gin.Context, sc scope) error {
 		return invalid("conf is required: the profile's text")
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	s.drainBeforeReplace(ctx, sc, *body.Conf)
+	done := s.drainBeforeReplace(ctx, sc, *body.Conf)
+	defer done()
 	p, err := s.storeProfile(ctx, sc, *body.Conf, Change{By: v.Person.ID, At: s.now()})
 	if err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionProfile, map[string]string{"peer": fingerprint(p.PeerKey)})
 	s.syncAfterChange(ctx)
+	done()
 	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
 }
 
 // drainBeforeReplace releases the workers through the tunnel of sc, and waits until they are gone, when conf is a
-// valid profile other than the one the tunnel has: their traffic must not move to the new one (WorkerRoutes).
-// storeProfile checks conf again under writeMu.
-func (s *Service) drainBeforeReplace(ctx context.Context, sc scope, conf string) {
+// valid profile other than the one the tunnel has: their traffic must not move to the new one (WorkerRoutes). No
+// worker starts through the tunnel until done is called. storeProfile checks conf again under writeMu.
+func (s *Service) drainBeforeReplace(ctx context.Context, sc scope, conf string) (done func()) {
 	if s.Workers == nil {
-		return
+		return func() {}
 	}
 	rec, err := s.record(ctx, sc.key)
 	if err != nil || !rec.hasProfile() {
-		return
+		return func() {}
 	}
 	recs, err := s.Store.Tunnels(ctx)
 	if err != nil {
-		return
+		return func() {}
 	}
 	p, _, ok := ParseProfile(conf, ParseOptions{PublicEndpoint: !sc.hub(), PrivateAddress: true,
 		Reserved: s.opts.Reserved, Taken: addressesBut(recs, sc.key)})
 	id := WireID(sc.key)
 	if !ok || rec.Profile != nil && specHash(spec(id, p)) == specHash(spec(id, *rec.Profile)) {
-		return // refused, or the same profile again: nothing moves
+		return func() {} // refused, or the same profile again: nothing moves
 	}
-	s.drainTunnel(ctx, sc.key)
+	return s.drainTunnel(ctx, sc.key)
 }
 
 // drainTunnel releases the workers through the tunnel of key and waits until they are gone (WorkerRoutes), also when
-// the client goes away meanwhile.
-func (s *Service) drainTunnel(ctx context.Context, key string) {
+// the client goes away meanwhile. No worker starts through the tunnel until done is called: the caller calls it once
+// the change is stored and sent.
+func (s *Service) drainTunnel(ctx context.Context, key string) (done func()) {
 	if s.Workers == nil {
-		return
+		return func() {}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
 	defer cancel()
-	s.Workers.DrainTunnel(ctx, WireID(key))
+	return s.Workers.DrainTunnel(ctx, WireID(key))
 }
 
 // rerouteAfterChange releases the workers whose route a change made another (WorkerRoutes).
@@ -708,14 +711,17 @@ func roomFor(recs []Record, sc scope) error {
 // through the tunnel takes the server's own line.
 func (s *Service) remove(c *gin.Context, sc scope) error {
 	ctx := c.Request.Context()
+	done := func() {}
 	if rec, err := s.record(ctx, sc.key); err == nil && rec.hasProfile() {
-		s.drainTunnel(ctx, sc.key) // the workers through it go first: their traffic never takes another way
+		done = s.drainTunnel(ctx, sc.key) // the workers through it go first: their traffic never takes another way
 	}
+	defer done()
 	if err := s.deleteTunnel(ctx, sc.key); err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionRemove, nil)
 	s.syncAfterChange(ctx)
+	done()
 	s.rerouteAfterChange(ctx)
 	c.Status(http.StatusNoContent)
 	return nil
@@ -745,9 +751,11 @@ func (s *Service) removeBroken(c *gin.Context, _ scope) error {
 	}
 	ctx := c.Request.Context()
 	fam := scope{key: AccountKey(acc), account: acc}
+	done := func() {}
 	if rec, err := s.record(ctx, fam.key); err == nil && s.brokenReason(rec) != "" {
-		s.drainTunnel(ctx, fam.key)
+		done = s.drainTunnel(ctx, fam.key)
 	}
+	defer done()
 	why, err := s.deleteBroken(ctx, fam.key)
 	if err != nil {
 		return err
@@ -755,6 +763,7 @@ func (s *Service) removeBroken(c *gin.Context, _ scope) error {
 	s.audit(c, fam, ActionRemove, map[string]string{"by": "superadmin", "why": why})
 	s.appendAudit(c, core.AuditEntry{Action: ActionRemove, Target: string(acc), Detail: map[string]string{"why": why}})
 	s.syncAfterChange(ctx)
+	done()
 	s.rerouteAfterChange(ctx)
 	c.Status(http.StatusNoContent)
 	return nil

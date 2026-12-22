@@ -298,7 +298,7 @@ func TestRefusals(t *testing.T) {
 }
 
 // TestSameIDOnce: a request handed out again runs once; while it runs the repeat gets nothing, once it is done the
-// repeat gets the stored result again, at most once per RepostEvery.
+// repeat gets the stored result again, at most once per RepostEvery; the id with another op is refused.
 func TestSameIDOnce(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -333,6 +333,16 @@ func TestSameIDOnce(t *testing.T) {
 	repeat()
 	assert.Len(t, e.client.got(), 2, "once per RepostEvery")
 	assert.Equal(t, int32(1), calls.Load(), "never run twice")
+
+	// The same id with another op: refused, and the id keeps its first op's result.
+	e.client.queue(contract.Request{ID: id(1), Op: "test.other"})
+	require.Eventually(t, func() bool { return len(e.client.got()) == 3 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, contract.RequestResult{Status: 400, Error: contract.RequestInvalid}, e.client.got()[2].res)
+	e.clock.add(contract.RequestResendSeconds * time.Second)
+	repeat()
+	require.Eventually(t, func() bool { return len(e.client.got()) == 4 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, e.client.got()[0], e.client.got()[3], "the first op's stored result")
+	assert.Equal(t, int32(1), calls.Load())
 
 	// After contract.RequestRememberSeconds the id is forgotten.
 	e.clock.add(contract.RequestRememberSeconds*time.Second + time.Second)
@@ -464,7 +474,9 @@ func TestPollsFollowTheRegistry(t *testing.T) {
 	assert.Equal(t, stopped, e.client.pollsOf("photos"), "a stopped module is not polled")
 }
 
-// TestUnreadableManifest: while the registry cannot read the module, its requests are 503 unavailable.
+// TestUnreadableManifest: while the registry cannot read the module, nothing of what it hands out is taken or
+// answered (the module keeps its queue), it is asked again as after a failed poll, and the warning goes through the
+// module's log limit. Once the registry reads it again, the request it hands out again runs.
 func TestUnreadableManifest(t *testing.T) {
 	var calls atomic.Int32
 	e := start(t, echo(&calls))
@@ -472,9 +484,27 @@ func TestUnreadableManifest(t *testing.T) {
 	e.reg.mu.Lock()
 	e.reg.fail = errors.New("store down")
 	e.reg.mu.Unlock()
-	e.client.queue(contract.Request{ID: id(1), Op: "test.echo"})
-	assert.Equal(t, contract.RequestResult{Status: 503, Error: contract.RequestUnavailable}, e.results(t, 1)[id(1)])
+	queued := func() int {
+		e.client.mu.Lock()
+		defer e.client.mu.Unlock()
+		return len(e.client.batches["photos"])
+	}
+	for range 8 { // the module hands it out on every poll until it has a result
+		e.client.queue(contract.Request{ID: id(1), Op: "test.echo"})
+	}
+	require.Eventually(t, func() bool { return queued() == 0 }, 5*time.Second, 5*time.Millisecond)
+	assert.Empty(t, e.client.got(), "nothing is answered")
 	assert.Zero(t, calls.Load())
+	warned := e.logs.FilterMessageSnippet("cannot read the module's manifest").Len()
+	assert.Positive(t, warned)
+	assert.LessOrEqual(t, warned, logBurst, "through the module's log limit (the clock stands still)")
+
+	e.reg.mu.Lock()
+	e.reg.fail = nil
+	e.reg.mu.Unlock()
+	e.client.queue(contract.Request{ID: id(1), Op: "test.echo"})
+	assert.Equal(t, 201, e.results(t, 1)[id(1)].Status)
+	assert.Equal(t, int32(1), calls.Load())
 }
 
 func TestNewRefusesBadOps(t *testing.T) {

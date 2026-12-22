@@ -146,3 +146,7 @@ func (st workerStore) SetWorkerLimit(ctx context.Context, m core.ModuleID, kind 
 	return st.s.c(colWorkerLimits).upsert(ctx, key, workerLimitDoc{ID: key, ModuleID: string(m), Kind: kind,
 		Limit: limit, UpdatedAt: utc(at)})
 }
+
+func (st workerStore) DeleteWorkerLimits(ctx context.Context, m core.ModuleID) error {
+	return st.s.c(colWorkerLimits).deleteMany(ctx, kv("module_id", string(m)))
+}

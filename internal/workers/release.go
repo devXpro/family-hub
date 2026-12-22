@@ -89,6 +89,11 @@ func (s *Service) removeDue(ctx context.Context) {
 	}
 }
 
+// Forget implements modules.Drainer: the data of module id is gone, and the superadmin's limits of its kinds go too.
+func (s *Service) Forget(ctx context.Context, id core.ModuleID) error {
+	return s.d.Store.DeleteWorkerLimits(ctx, id)
+}
+
 // Drain implements modules.Drainer: before a job that replaces or stops module id, its workers are released
 // (contract.ReleaseModule), and Drain returns once they are gone, or after their grace and the forced removal. Until
 // done is called no new worker of the module starts.

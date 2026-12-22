@@ -13,14 +13,20 @@ import (
 	"strconv"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// MaxTunnels is the most tunnels the deployer takes; the hub's tunnel counts.
-const MaxTunnels = 64
+// MaxTunnels and MaxRoutes are the most tunnels (the hub's counts) and routes the deployer takes in a state.
+const (
+	MaxTunnels = deployapi.MaxTunnels
+	MaxRoutes  = deployapi.MaxRoutes
+)
 
 // Why a tunnel with a profile is left out of the desired state (Service.broken, the answers' profile_error). The others
 // go on as they are: one tunnel never holds back another's.
@@ -167,7 +173,8 @@ func (s *Service) manifests(ctx context.Context) (map[core.ModuleID]*contract.Ma
 // (only the workers of the modules it has on, through Extra), but it is brought up all the same.
 //
 // A tunnel that cannot go (unreadable, invalid, refused by the deployer, past MaxTunnels) is left out and named in
-// broken by key; the others go as they are. Its routes stay: the deployer holds a kill-switch route to a tunnel the
+// broken by key; the others go as they are. Past MaxRoutes the newest workers' routes are left out (the extra
+// routes come oldest first), so the deployer never refuses the state as a whole and those workers do not start. Its routes stay: the deployer holds a kill-switch route to a tunnel the
 // state does not have (its module does not run), and lets one without a kill switch go direct, as a tunnel that is
 // down would. An error is the store's or the registry's.
 func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[string]brokenMark, error) {
@@ -186,6 +193,14 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[st
 		return cmp.Compare(hubFirst(a), hubFirst(b))
 	})
 	known := map[string]bool{}
+	left := 0 // the routes past MaxRoutes: the newest workers', which then do not start
+	add := func(r deployclient.TunnelRoute) {
+		if len(st.Routes) >= MaxRoutes {
+			left++
+			return
+		}
+		st.Routes = append(st.Routes, r)
+	}
 	for _, rec := range recs {
 		if !rec.hasProfile() {
 			continue
@@ -205,8 +220,8 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[st
 			if !row.On {
 				continue
 			}
-			st.Routes = append(st.Routes, deployclient.TunnelRoute{Source: deployclient.RouteSource{Module: string(m)},
-				Tunnel: id, KillSwitch: KillSwitch(row, mans[m], rec.KillSwitch).On, LAN: LAN(row, rec.LAN).On})
+			add(deployclient.TunnelRoute{Source: deployclient.RouteSource{Module: string(m)}, Tunnel: id,
+				KillSwitch: KillSwitch(row, mans[m], rec.KillSwitch).On, LAN: LAN(row, rec.LAN).On})
 		}
 	}
 	if s.Extra != nil {
@@ -216,8 +231,17 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[st
 		}
 		for _, r := range more {
 			if known[r.Tunnel] {
-				st.Routes = append(st.Routes, r)
+				add(r)
 			}
+		}
+	}
+	if (left > 0) != s.overRoutes {
+		s.overRoutes = left > 0
+		if left > 0 {
+			s.log.Error("tunnels: the desired state holds as many routes as the deployer takes; the newest "+
+				"workers' are left out, and they do not start", zap.Int("left_out", left))
+		} else {
+			s.log.Info("tunnels: the desired state holds every route again")
 		}
 	}
 	slices.SortFunc(st.Tunnels, func(a, b deployclient.TunnelSpec) int { return cmp.Compare(a.ID, b.ID) })

@@ -8,10 +8,12 @@ import (
 
 // Drainer lets a module's workers go before a job replaces or stops its containers (internal/workers): Drain asks
 // the module to release each one and returns once they are gone or their grace is over; the func it returns is
-// called when the job has ended (or could not start), and until then the module gets no new worker. Without a
-// Drainer the jobs run as they always did.
+// called when the job has ended (or could not start), and until then the module gets no new worker. Forget deletes
+// what the workers keep of a module whose data is gone (the superadmin's limits of its kinds). Without a Drainer the
+// jobs run as they always did.
 type Drainer interface {
 	Drain(ctx context.Context, id core.ModuleID, action string) (done func())
+	Forget(ctx context.Context, id core.ModuleID) error
 }
 
 // SetDrainer sets the Drainer the jobs that replace or stop a module's containers go through. Set it before the hub

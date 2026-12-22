@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -79,18 +81,15 @@ func (s *Service) Create(ctx context.Context, m core.ModuleID, requestID string,
 		return noAccess()
 	}
 
-	router, _ := s.routes()
-	route, err := router.RouteForWorker(ctx, core.AccountID(args.Account), m)
-	if err != nil {
-		s.log.Warn("workers: resolve a worker's route", zap.String("module", string(m)), zap.Error(err))
-		return unavailable("the hub could not resolve the worker's route")
-	}
-	rec, token, busy, err := s.reserve(ctx, m, man, args, route, requestID)
+	rec, token, busy, err := s.reserve(ctx, m, man, args, requestID)
 	switch {
 	case errors.Is(err, errDraining):
 		return unavailable("the module is being updated or stopped")
 	case errors.Is(err, errClosing):
 		return unavailable("the worker's tunnel is being changed")
+	case errors.Is(err, errRoute):
+		s.log.Warn("workers: resolve a worker's route", zap.String("module", string(m)), zap.Error(err))
+		return unavailable("the hub could not resolve the worker's route")
 	case err != nil:
 		s.log.Error("workers: record a worker", zap.String("module", string(m)), zap.Error(err))
 		return unavailable("the hub could not record the worker")
@@ -129,15 +128,24 @@ var errDraining = errors.New("workers: the module is being drained")
 // errClosing refuses a new worker whose tunnel's profile is about to go or change (DrainTunnel).
 var errClosing = errors.New("workers: the worker's tunnel is being changed")
 
-// reserve counts the module's workers of the kind against its limit and, below it, records a new worker as starting.
-// busy is set at the limit. It holds capMu, as a drain does while it begins, so a worker is either recorded before a
-// drain lists the module's workers or refused.
+// errRoute is a worker's route that the tunnels could not resolve.
+var errRoute = errors.New("workers: the worker's route cannot be resolved")
+
+// reserve resolves the new worker's route, counts the module's workers of the kind against its limit and, below it,
+// records the worker as starting. busy is set at the limit. It holds capMu, as a drain does while it begins and
+// Reroute while it lists, so a worker is either recorded before they list the workers, or refused, or resolved after
+// the change they follow.
 func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest, args contract.WorkerCreate,
-	route Route, requestID string) (Record, string, *contract.WorkerBusy, error) {
+	requestID string) (Record, string, *contract.WorkerBusy, error) {
 	s.capMu.Lock()
 	defer s.capMu.Unlock()
 	if s.isDraining(m) {
 		return Record{}, "", nil, errDraining
+	}
+	router, _ := s.routes()
+	route, err := router.RouteForWorker(ctx, core.AccountID(args.Account), m)
+	if err != nil {
+		return Record{}, "", nil, fmt.Errorf("%w: %w", errRoute, err)
 	}
 	if s.isClosing(route.Tunnel) {
 		return Record{}, "", nil, errClosing
@@ -225,14 +233,35 @@ func (s *Service) start(ctx context.Context, rec Record, token string) (bool, st
 	return true, ""
 }
 
-// deployerReason is what a module is told when the deployer refused or failed a start: the deployer's own words for
-// a refusal (they never hold secrets), a general one else.
+// deployerReasons are the texts a module is told for the deployer's refusals of a start, by a phrase of the
+// deployer's message (internal/deployer/runtime), first match first: the deployer's words name the server's networks,
+// addresses and tunnels, which are no module's business.
+var deployerReasons = []struct{ phrase, reason string }{
+	{"kill switch is on", "the worker's tunnel is not in place, and its kill switch keeps it from going without"},
+	{"tunnels' record cannot be read", "the server's tunnels cannot be read"},
+	{"is to go through the tunnel", "the worker's tunnel is not on the server yet"},
+	{"route of an earlier worker", "the server still takes down the route of an earlier worker"},
+	{"bridged traffic", "the server cannot keep a worker apart from the rest of its module's network"},
+	{"manifest's max", "as many workers of the kind run as the manifest allows"},
+	{"no free worker address", "the module's network has no free address for another worker"},
+	{"firewall could not be applied", "the server's firewall is down"},
+	{"deleted while it started", "the worker was deleted while it started"},
+	{"does not run", "the module does not run on the server"},
+}
+
+// deployerReason is what a module is told when the deployer refused or failed a start: a fixed text for a refusal
+// (deployerReasons, else a general one), a general one for a failure, whose cause stays in the hub's log.
 func deployerReason(err error) string {
-	if de, ok := errors.AsType[*deployclient.Error](err); ok && de.Status != http.StatusInternalServerError &&
-		de.Message != "" {
-		return "the deployer refused: " + de.Message
+	de, ok := errors.AsType[*deployclient.Error](err)
+	if !ok || de.Status == http.StatusInternalServerError {
+		return "the deployer did not start the worker"
 	}
-	return "the deployer did not start the worker"
+	for _, r := range deployerReasons {
+		if strings.Contains(de.Message, r.phrase) {
+			return "the deployer refused: " + r.reason
+		}
+	}
+	return "the deployer refused the worker"
 }
 
 // forget removes a worker that did not start from the deployer and from the records; what fails is left to the

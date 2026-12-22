@@ -67,10 +67,10 @@ func (f *floodClient) RequestResult(ctx context.Context, _ core.ModuleID, _ stri
 }
 
 // flood runs the service against client for d with the real clock and reports the peak of goroutines over the start
-// and the module's log lines.
-func flood(t *testing.T, client *floodClient, d time.Duration) (svc *Service, goroutines int, lines int) {
+// and the module's log lines. With regErr the registry lists the module but cannot read it.
+func flood(t *testing.T, client *floodClient, d time.Duration, regErr error) (svc *Service, goroutines int, lines int) {
 	t.Helper()
-	reg := &fakeRegistry{mods: map[core.ModuleID]core.Module{}}
+	reg := &fakeRegistry{mods: map[core.ModuleID]core.Module{}, fail: regErr}
 	reg.put("photos", core.ModuleRunning, true)
 	obs, logs := observer.New(zapcore.DebugLevel)
 	svc, err := New(Deps{Registry: reg, Modules: client, Log: zap.New(obs)}, Options{SyncEvery: 20 * time.Millisecond,
@@ -106,7 +106,7 @@ func TestFloodIsBounded(t *testing.T) {
 	}
 	const d = 3 * time.Second
 	c := &floodClient{fresh: true, postDelay: 200 * time.Millisecond, postFails: true}
-	svc, goroutines, lines := flood(t, c, d)
+	svc, goroutines, lines := flood(t, c, d, nil)
 	t.Logf("in %v: %d polls, %d result posts (at most %d at once), %d goroutines over the start, %d log lines",
 		d, c.polls.Load(), c.posts.Load(), c.maxInPost.Load(), goroutines, lines)
 	secs := d.Seconds()
@@ -131,10 +131,28 @@ func TestFloodOfRepeatsIsBounded(t *testing.T) {
 	}
 	const d = 3 * time.Second
 	c := &floodClient{}
-	_, goroutines, lines := flood(t, c, d)
+	_, goroutines, lines := flood(t, c, d, nil)
 	t.Logf("in %v: %d polls, %d result posts, %d goroutines over the start, %d log lines", d, c.polls.Load(),
 		c.posts.Load(), goroutines, lines)
 	assert.LessOrEqual(t, c.posts.Load(), int64(contract.RequestsMaxBatch), "each id's result once")
 	assert.LessOrEqual(t, float64(c.polls.Load()), 3*d.Seconds()+3)
 	assert.Less(t, goroutines, 2*maxPosting+contract.RequestsMaxInFlight+20)
+}
+
+// TestFloodWithAFailingRegistryIsBounded (SR2 L1): while the registry cannot read the flooding module, the hub posts
+// it nothing and asks it again only as after failed polls, with its warnings through the module's log limit (it was
+// about 71,000 polls, 1.1 million posts and 71,000 log lines a second).
+func TestFloodWithAFailingRegistryIsBounded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs for seconds")
+	}
+	const d = 3 * time.Second
+	c := &floodClient{fresh: true}
+	_, goroutines, lines := flood(t, c, d, errors.New("store down"))
+	t.Logf("in %v: %d polls, %d result posts, %d goroutines over the start, %d log lines", d, c.polls.Load(),
+		c.posts.Load(), goroutines, lines)
+	assert.Zero(t, c.posts.Load(), "nothing is answered")
+	assert.LessOrEqual(t, c.polls.Load(), int64(4), "asked again after 1 s, then 2 s")
+	assert.Less(t, goroutines, 20)
+	assert.LessOrEqual(t, float64(lines), logBurst+d.Seconds()/logEvery.Seconds()+1, "log lines are bounded")
 }

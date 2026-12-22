@@ -68,6 +68,52 @@ func TestReroute(t *testing.T) {
 	assert.Equal(t, contract.ReleaseRoute, calls[1].reason)
 }
 
+// gateRouter is a swRouter whose first answer waits for gate, once it said so on entered.
+type gateRouter struct {
+	swRouter
+	entered, gate chan struct{}
+	once          sync.Once
+}
+
+func (r *gateRouter) RouteForWorker(ctx context.Context, a core.AccountID, m core.ModuleID) (Route, error) {
+	route, err := r.swRouter.RouteForWorker(ctx, a, m)
+	r.once.Do(func() {
+		close(r.entered)
+		<-r.gate
+	})
+	return route, err
+}
+
+// A create that races a change of the tunnels: it resolves its route under capMu, where Reroute lists the workers,
+// so the Reroute after a change stored while the create resolved the old route waits for its record and releases it.
+func TestRerouteWaitsForACreate(t *testing.T) {
+	fam := Route{Tunnel: "f-0011223344556677", KillSwitch: true}
+	e := newTenv(t)
+	router := &gateRouter{swRouter: swRouter{route: fam}, entered: make(chan struct{}), gate: make(chan struct{})}
+	e.s.SetRouting(router, &fakeSync{s: e.s, dep: e.dep})
+	created := make(chan Reply, 1)
+	go func() { created <- e.create("per_owner") }()
+	<-router.entered
+	router.set(Route{Tunnel: "hub"}) // the change is stored while the create holds the old route
+	rerouted := make(chan struct{})
+	go func() {
+		e.s.Reroute(t.Context())
+		close(rerouted)
+	}()
+	select {
+	case <-rerouted:
+		t.Fatal("Reroute listed the workers while a create resolved its route")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(router.gate)
+	r := <-created
+	require.Equal(t, http.StatusCreated, r.Status)
+	<-rerouted
+	calls := e.waitReleases(1)
+	assert.Equal(t, r.Result.(contract.WorkerCreated).ID, calls[0].id)
+	assert.Equal(t, contract.ReleaseRoute, calls[0].reason)
+}
+
 // DrainTunnel releases the workers through one tunnel (reason route) and returns once they are gone; workers of
 // another tunnel stay. Until it returns no worker starts through that tunnel; one through another does. A module that
 // ignores the release has its workers removed at the deadline, and the drain returns then.
@@ -89,8 +135,12 @@ func TestDrainTunnel(t *testing.T) {
 		go e.s.Delete(context.Background(), c.module, contract.WorkerDelete{ID: c.id})
 	}
 	began := time.Now()
-	e.s.DrainTunnel(ctx, fam.Tunnel)
+	done := e.s.DrainTunnel(ctx, fam.Tunnel)
 	assert.Less(t, time.Since(began), 5*time.Second, "it returned once the module had deleted the worker")
+	r := e.create("per_owner")
+	assert.Equal(t, http.StatusServiceUnavailable, r.Status, "closed until the caller's change is stored and sent")
+	done()
+	done()
 	assert.False(t, e.dep.has(a.ID))
 	assert.True(t, e.dep.has(h.ID), "another tunnel's worker stays")
 	calls := e.rel.all()
@@ -103,11 +153,11 @@ func TestDrainTunnel(t *testing.T) {
 	b := e.mustCreate("per_member")
 	returned := make(chan struct{})
 	go func() {
-		e.s.DrainTunnel(ctx, fam.Tunnel)
+		e.s.DrainTunnel(ctx, fam.Tunnel)()
 		close(returned)
 	}()
 	e.waitReleases(2)
-	r := e.create("per_owner")
+	r = e.create("per_owner")
 	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
 	assert.Equal(t, contract.WorkerUnavailable{Reason: "the worker's tunnel is being changed"}, r.Result)
 	router.set(hub)
@@ -129,5 +179,5 @@ func TestDrainTunnel(t *testing.T) {
 	e.mustCreate("per_owner") // the tunnel is open again
 
 	// No worker through it: at once.
-	e.s.DrainTunnel(ctx, "f-ffffffffffffffff")
+	e.s.DrainTunnel(ctx, "f-ffffffffffffffff")()
 }

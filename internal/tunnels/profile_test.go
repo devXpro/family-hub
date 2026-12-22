@@ -390,6 +390,7 @@ func TestProfileCheck(t *testing.T) {
 		"an IPv6 address":       bad(func(p *Profile) { p.Address = netip.MustParsePrefix("fd00::2/128") }),
 		"a /24":                 bad(func(p *Profile) { p.Address = netip.MustParsePrefix("10.66.0.2/24") }),
 		"a loopback address":    bad(func(p *Profile) { p.Address = netip.MustParsePrefix("127.0.0.2/32") }),
+		"a metadata service":    bad(func(p *Profile) { p.Address = netip.MustParsePrefix("100.100.100.200/32") }),
 		"no endpoint host":      bad(func(p *Profile) { p.EndpointHost = "" }),
 		"a bad endpoint host":   bad(func(p *Profile) { p.EndpointHost = "vpn_1.example.net" }),
 		"a loopback endpoint":   bad(func(p *Profile) { p.EndpointHost = "127.0.0.1" }),
@@ -421,6 +422,8 @@ func TestParseProfileAddressRules(t *testing.T) {
 		"192.0.2.8":        "conf_bad_address@3",
 		"10.231.4.4/32":    "conf_bad_address@3",
 		"10.66.0.7/32":     "conf_address_taken@3",
+		"100.100.100.200":  "conf_bad_address@3", // a cloud's metadata service, inside 100.64/10
+		"100.100.100.201":  "",
 		"10.66.0.8/32":     "",
 		"172.16.9.2/32":    "",
 		"192.168.200.2":    "",
