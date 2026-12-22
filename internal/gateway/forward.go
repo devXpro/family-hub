@@ -44,6 +44,10 @@ type target struct {
 	// mcpguard.Relay, and returns as Relay does; nil is the module doors' way. The bundle frames its answers itself
 	// (bundleRelay).
 	relay func(ctx context.Context, w http.ResponseWriter, resp *http.Response) error
+	// wait, when set, runs on forward's goroutine from the moment the call is sent until the module's answer starts
+	// or the call fails, which answered's closing tells, and returns then; nil is the module doors' way. The bundle
+	// opens its event stream to the client there (bundleRelay.await).
+	wait func(answered <-chan struct{})
 }
 
 // forward sends the call to the module with a fresh identity token and streams the answer back. The request's
@@ -87,7 +91,7 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 	t.request(req.Header, c.Request.Header)
 	setHubHeaders(req, header, token, e.requestID)
 
-	resp, err := g.proxied.client.Do(req)
+	resp, err := g.send(req, t.wait)
 	if err != nil {
 		if ctx.Err() != nil {
 			e.clientGone = true
@@ -139,6 +143,24 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 				zap.Error(withoutURL(err)))...)
 		}
 	}
+}
+
+// send sends req to its module through the gateway's transport. With wait (target.wait), the request runs on a
+// goroutine of its own while wait runs on the caller's, until the answer's headers came or the request failed.
+func (g *Gateway) send(req *http.Request, wait func(answered <-chan struct{})) (*http.Response, error) {
+	if wait == nil {
+		return g.proxied.client.Do(req)
+	}
+	var resp *http.Response
+	var err error
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		resp, err = g.proxied.client.Do(req) //nolint:bodyclose // returned to forward, which closes it
+	}()
+	wait(answered)
+	<-answered
+	return resp, err
 }
 
 // callFields are the log fields that name a module call beside its "module call" line: the route's template

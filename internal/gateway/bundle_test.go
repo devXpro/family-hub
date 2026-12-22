@@ -253,16 +253,18 @@ func TestBundleModuleFailures(t *testing.T) {
 	a := b.rpc(t, "tok-all-alice", "2025-06-18",
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"photos_album_ask"}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
-	assert.JSONEq(t, `{"jsonrpc":"2.0","id":8,"result":{"resultType":"input_required","inputRequests":{}}}`,
-		string(a.body), "a result that asks for more input passes, for the client to answer with a retry")
+	assert.Equal(t, map[string]any{"jsonrpc": "2.0", "id": float64(8), "result": map[string]any{
+		"resultType": "input_required", "inputRequests": map[string]any{}}}, a.message(t),
+		"a result that asks for more input passes, for the client to answer with a retry")
 
 	a = b.rpc(t, "tok-all-alice", "2025-06-18",
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"photos_album_crash"}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
-	assert.JSONEq(t, `{"jsonrpc":"2.0","id":9,"result":{"isError":true,"content":[{"type":"text","text":`+
-		`"Photos did not answer this call properly. It may still have done it: check before you try again."}]}}`,
-		string(a.body), "the module's 500 without a JSON-RPC error is the hub's tool error: a 5xx would break a "+
-			"client's whole connection")
+	assert.Equal(t, map[string]any{"jsonrpc": "2.0", "id": float64(9), "result": map[string]any{"isError": true,
+		"content": []any{map[string]any{"type": "text", "text": "Photos did not answer this call properly. It may " +
+			"still have done it: check before you try again."}}}}, a.message(t),
+		"the module's 500 without a JSON-RPC error is the hub's tool error: a 5xx would break a client's whole "+
+			"connection")
 
 	res, err := call("photos_album_slow")
 	require.NoError(t, err)
@@ -491,7 +493,8 @@ func TestBundleLongCallStaysAlive(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request.
+// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request, also while the hub's
+// event stream to it is open and the module has not answered yet.
 func TestBundleClientGoneCancelsTheModule(t *testing.T) {
 	b := newBundleHarness(t, Options{})
 	ended := make(chan struct{})
@@ -519,7 +522,8 @@ func TestBundleClientGoneCancelsTheModule(t *testing.T) {
 		cancel()
 	}()
 	resp, err := b.client.Do(req)
-	if err == nil {
+	if err == nil { // the hub's event stream started at once; the client leaves while it reads it
+		_, err = io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 	}
 	require.Error(t, err)

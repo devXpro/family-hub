@@ -364,9 +364,15 @@ func (b *bundleHarness) bundleClient(t *testing.T, token string) *mcp.ClientSess
 // rpc posts one JSON-RPC body to /mcp/all with token at protocol version (empty: no header) and returns the answer.
 func (b *bundleHarness) rpc(t *testing.T, token, version, body string) answer {
 	t.Helper()
+	return b.rpcAccepting(t, token, version, "application/json, text/event-stream", body)
+}
+
+// rpcAccepting is rpc from a client whose Accept is accept: "application/json" for one that takes no event stream.
+func (b *bundleHarness) rpcAccepting(t *testing.T, token, version, accept, body string) answer {
+	t.Helper()
 	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer "+token, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Accept", accept)
 	if version != "" {
 		req.Header.Set("Mcp-Protocol-Version", version)
 	}

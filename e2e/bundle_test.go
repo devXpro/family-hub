@@ -99,8 +99,16 @@ func (f *photosFixture) server() *mcp.Server {
 	}
 	mcp.AddTool(srv, &mcp.Tool{Name: "album_list", Title: "List albums", Description: "Lists the albums. See album_show.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, answer("albums"))
+	show := answer("album")
 	mcp.AddTool(srv, &mcp.Tool{Name: "album_show", Title: "Show an album", Description: "Shows one album.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, answer("album"))
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		func(ctx context.Context, req *mcp.CallToolRequest, in noArgs) (*mcp.CallToolResult, any, error) {
+			res, out, err := show(ctx, req, in)
+			if err == nil { // the module names another of its tools by its own name
+				res.Content[0].(*mcp.TextContent).Text += "; album_list lists the others"
+			}
+			return res, out, err
+		})
 	if f.v2.Load() {
 		mcp.AddTool(srv, &mcp.Tool{Name: "album_create", Title: "Create an album", Description: "Creates an album.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false}}, answer("created"))
@@ -649,7 +657,16 @@ func TestEndToEndBundle(t *testing.T) {
 	a = h.rawRPC(chatgpt.access, "2025-06-18", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{`+
 		`"name":"photos_album_show","arguments":{}}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
-	assert.Equal(t, "album of Bob", a.message(t)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"])
+	assert.Equal(t, "album of Bob; photos_album_list lists the others",
+		a.message(t)["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"],
+		"the module names its tool by its own name; the bundle's client gets the bundle's")
+	var renamed any
+	for _, c := range h.bundleSubCalls(photosModule) {
+		if c["tool"] == "album_show" {
+			renamed = c["renamed"]
+		}
+	}
+	assert.EqualValues(t, 1, renamed, "the sub-call's log line counts the mention it rewrote")
 	a = h.rawRPC(chatgpt.access, "2025-06-18", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{`+
 		`"name":"hello_note_list","arguments":{}}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
@@ -721,6 +738,8 @@ func TestEndToEndBundle(t *testing.T) {
 	bobPhotos := bob.b.connect(photosModule, chatgptReturn, "ChatGPT")
 	ps := h.mcpSession(photosModule, bobPhotos)
 	assert.Equal(t, []string{"album_list", "album_show"}, listNames(t, ps), "the module's own names on its own door")
+	assert.Equal(t, "album of Bob; album_list lists the others", callText(t, ps, "album_show", nil),
+		"and its answer as it wrote it")
 	assert.Equal(t, []string{"all", "all", photosModule}, bob.connectionResources())
 
 	// 7. A module update that adds a write tool: nobody is disconnected, and the tool shows on the next list.

@@ -21,19 +21,21 @@ import (
 //   - the module's answer, a JSON body or an event stream, is read message by message (the body, or an event's data);
 //   - the JSON-RPC response with the hub's id is the call's answer. It goes to the client under the client's id, in
 //     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result streamed
-//     through byte for byte as it comes, never decoded or held; a result that is not an object (a tools/call's result
-//     is one) is dropped before any byte of it goes out. An error is small: it is held whole (at most
-//     relayMessageBytes) and passes, byte for byte, only when every client reads it (rpcError), as the MCP Go SDK's
-//     client fails its whole connection on an error it cannot decode. After the response the call is over: the hub
-//     reads no more and ends the answer;
+//     through as it comes, never decoded or held; a result that is not an object (a tools/call's result is one) is
+//     dropped before any byte of it goes out. An error is small: it is held whole (at most relayMessageBytes) and
+//     passes only when every client reads it (rpcError), as the MCP Go SDK's client fails its whole connection on an
+//     error it cannot decode. Either payload passes byte for byte but for the mentions of the module's tools that the
+//     bundle renamed, rewritten as it streams (nameRewrite, bundle_rewrite.go). After the response the call is over:
+//     the hub reads no more and ends the answer;
 //   - a notifications/progress with the client's own progressToken passes, and a notifications/message when the
 //     client asked for log messages (the call's _meta has a log level), each at most relayMessageBytes and in the
 //     hub's envelope;
 //   - everything else is dropped and counted in the call's log line, never relayed: another response, a request of
 //     the module (ping, roots/list, elicitation, sampling), another notification, anything that is not JSON-RPC;
-//   - the answer to the client is framed by the hub: JSON for a JSON body, an event stream of data-only events for an
-//     event stream (no event ids, no retry, so the client never has a reason to resume), with the hub's own pings
-//     while the module is silent;
+//   - the answer to the client is framed by the hub: an event stream of data-only events (no event ids, no retry, so
+//     the client never has a reason to resume) to a client that takes one, started as soon as the call is sent
+//     (await), whatever the module answers, JSON or an event stream; JSON to a client that takes only JSON. In an
+//     event stream the hub pings the client whenever it wrote nothing to it for the ping interval, between messages;
 //   - until the response's first byte, a module answer that is no valid response to the call (a 4xx or 5xx without
 //     a JSON-RPC error for the call, a stream that ends before the response, a module silent for the idle cap, a call
 //     past its total cap) becomes a tool error of the hub's for the call. Once the response streams, a module that
@@ -93,13 +95,20 @@ type bundleRelay struct {
 	clientID   json.RawMessage // the client's id
 	progress   json.RawMessage // the client's progressToken, or nil
 	logging    bool            // the client asked for log messages
+	// renames are the module's tools the bundle renamed, own name -> bundle name (bundleRenames): rewritten in the
+	// response's payload
+	renames map[string]string
 
 	w          http.ResponseWriter
 	rc         *http.ResponseController
 	werr       error
-	sse        bool // the answer to the client is an event stream
-	started    bool // its status and headers went out
+	sse        bool      // the answer to the client is an event stream: the client takes one, or the module sent one
+	events     bool      // the module's answer is an event stream
+	started    bool      // the client's status and headers went out
+	wrote      time.Time // when the hub last wrote to the client
 	out        []byte
+	names      *nameRewrite // the payload's rewrite of renamed names, once the response starts; nil: none
+	one        [1]byte
 	responding bool // the response's bytes are going out
 	done       bool // the call's answer is complete
 	errorsOnly bool // the module answered 4xx or 5xx: only a JSON-RPC error for the call passes
@@ -140,6 +149,31 @@ const (
 	lineIgnored
 )
 
+// await is forward's wait for a bundle call's answer (target.wait), from the moment the call is sent until the
+// module's answer starts or the call fails (answered closes). A client that takes an event stream gets the hub's at
+// once, its status and headers, then a ping each interval, so a long call keeps its connection however late the
+// module starts its answer (a module of the MCP Go SDK sends its headers only with its first message); the module's
+// response, or the hub's tool error, then goes out as an event of it. A client that takes only JSON waits as before.
+func (r *bundleRelay) await(answered <-chan struct{}) {
+	if !r.sse {
+		<-answered
+		return
+	}
+	r.start()
+	r.werr = r.rc.Flush() // the status and headers go out now
+	ping := time.NewTimer(r.untilPing())
+	defer ping.Stop()
+	for {
+		select {
+		case <-answered:
+			return
+		case <-ping.C:
+			_ = r.keepAlive()
+			ping.Reset(r.untilPing())
+		}
+	}
+}
+
 // relay is forward's relay of a bundle call (target.relay): the module's answer, resp, as the hub passes it on to
 // w. It returns nil once it answered the client, or ctx's error when the client went away or the access re-check cut
 // the call.
@@ -152,13 +186,22 @@ func (r *bundleRelay) relay(ctx context.Context, w http.ResponseWriter, resp *ht
 		r.errorsOnly = true
 		body = io.LimitReader(resp.Body, relayMessageBytes)
 	case isEventStream(resp.Header.Get("Content-Type")):
-		r.sse = true
+		r.events, r.sse = true, true
 		r.start()
 		if err := r.flush(); err != nil {
 			return err
 		}
 	}
 	return r.pump(ctx, body)
+}
+
+// unanswered reports whether forward left the call without its answer: nothing went out to the client (written:
+// whether anything did), or only the hub's own event stream, its status, headers and pings.
+func (r *bundleRelay) unanswered(written bool) bool {
+	if r.started {
+		return !r.done && r.werr == nil
+	}
+	return !written
 }
 
 // pump reads body as it comes and passes on what the call's answer may hold, until the answer is complete, body
@@ -174,7 +217,7 @@ func (r *bundleRelay) pump(ctx context.Context, body io.Reader) error {
 	var ping *time.Timer
 	var pings <-chan time.Time
 	if r.sse {
-		ping = time.NewTimer(r.ping)
+		ping = time.NewTimer(r.untilPing())
 		defer ping.Stop()
 		pings = ping.C
 	}
@@ -183,9 +226,6 @@ func (r *bundleRelay) pump(ctx context.Context, body io.Reader) error {
 		case ch := <-chunks:
 			if len(ch.data) > 0 {
 				idle.Reset(r.idle)
-				if ping != nil {
-					ping.Reset(r.ping)
-				}
 				r.feed(ch.data)
 				if err := r.flush(); err != nil || r.done {
 					return err
@@ -200,13 +240,10 @@ func (r *bundleRelay) pump(ctx context.Context, body io.Reader) error {
 			}
 			next <- struct{}{}
 		case <-pings:
-			if !r.responding {
-				r.out = append(r.out, pingFrame...)
-				if err := r.flush(); err != nil {
-					return err
-				}
+			if err := r.keepAlive(); err != nil {
+				return err
 			}
-			ping.Reset(r.ping)
+			ping.Reset(r.untilPing())
 		case <-idle.C:
 			r.giveUp(http.StatusGatewayTimeout, answerIdle)
 			return r.flush()
@@ -218,6 +255,26 @@ func (r *bundleRelay) pump(ctx context.Context, body io.Reader) error {
 
 // pingFrame is the hub's keep-alive in an event stream: a comment, which every SSE parser skips.
 const pingFrame = ": ping\n\n"
+
+// keepAlive pings the client when the hub wrote nothing to it for the ping interval, between two messages: while a
+// response streams, no comment may go between its bytes. What the module sends and the hub drops (its comments, other
+// notifications) never holds a ping back.
+func (r *bundleRelay) keepAlive() error {
+	if r.responding || time.Since(r.wrote) < r.ping {
+		return nil
+	}
+	r.out = append(r.out, pingFrame...)
+	return r.flush()
+}
+
+// untilPing is how long until a ping is due: the ping interval after the hub last wrote to the client, or a whole
+// interval when one is due already (a response streams).
+func (r *bundleRelay) untilPing() time.Duration {
+	if d := r.ping - time.Since(r.wrote); d > 0 {
+		return d
+	}
+	return r.ping
+}
 
 // stopped ends the answer of a call whose context ended: the call's total cap answers the client; a cut of the
 // access re-check answers it too and returns the context's error (forward logs the cut); a client that went away
@@ -237,7 +294,7 @@ func (r *bundleRelay) stopped(ctx context.Context) error {
 
 // endOfAnswer is the end of the module's answer (or a failure to read on).
 func (r *bundleRelay) endOfAnswer() {
-	if r.sse {
+	if r.events {
 		if r.line != lineStart {
 			r.lineEnd()
 		}
@@ -293,7 +350,7 @@ func (r *bundleRelay) start() {
 	if r.started {
 		return
 	}
-	r.started = true
+	r.started, r.wrote = true, time.Now()
 	h := r.w.Header()
 	if r.sse {
 		h.Set("Content-Type", "text/event-stream")
@@ -314,7 +371,7 @@ func (r *bundleRelay) flush() error {
 	if err == nil {
 		err = r.rc.Flush()
 	}
-	r.out, r.werr = r.out[:0], err
+	r.out, r.werr, r.wrote = r.out[:0], err, time.Now()
 	return err
 }
 
@@ -322,10 +379,10 @@ func (r *bundleRelay) flush() error {
 func (r *bundleRelay) feed(p []byte) {
 	for len(p) > 0 && !r.done && r.werr == nil {
 		if n := r.plainRun(p); n > 0 {
-			r.out = append(r.out, p[:n]...)
+			r.emit(p[:n])
 			p = p[n:]
 		} else {
-			if r.sse {
+			if r.events {
 				r.sseByte(p[0])
 			} else {
 				r.msgByte(p[0])
@@ -343,7 +400,7 @@ func (r *bundleRelay) feed(p []byte) {
 func (r *bundleRelay) plainRun(p []byte) int {
 	s := &r.msg.js
 	if !r.responding || s.scalar != scString || s.esc || s.hex > 0 || s.cont > 0 ||
-		(r.sse && (r.line != lineValue || !r.isData || r.skipSpace)) {
+		(r.events && (r.line != lineValue || !r.isData || r.skipSpace)) {
 		return 0
 	}
 	for i := 0; i < len(p); {
@@ -625,9 +682,11 @@ func (r *bundleRelay) respond(prefix []byte) {
 	r.out = append(r.out, `{"jsonrpc":"2.0","id":`...)
 	r.out = append(r.out, r.clientID...)
 	r.out = append(r.out, `,"`+r.msg.payload+`":`...)
-	for _, b := range prefix {
-		r.emit(b)
+	r.names = newNameRewrite(r.renames, r.msg.payload == "error")
+	for i, b := range prefix { // the message's own bytes, held, which the hub drops now
+		prefix[i] = r.oneLine(b)
 	}
+	r.emit(prefix)
 	r.responding = true
 	r.msg.buf = nil
 }
@@ -640,41 +699,65 @@ func (r *bundleRelay) streamByte(b byte) {
 		r.cutShort()
 		return
 	}
+	r.one[0] = r.oneLine(b)
 	if s.inMemberValue() {
-		r.emit(b)
+		r.emit(r.one[:])
 		return
 	}
 	if !number { // the payload's last byte; a byte that ends a number payload is not part of it
-		r.emit(b)
+		r.emit(r.one[:])
 	}
 	r.closeResponse()
 }
 
-// emit writes b of the payload; in an event stream a line break between its tokens (the module's own data lines)
-// becomes a space, as it must stay on the event's one data line.
-func (r *bundleRelay) emit(b byte) {
-	if r.sse && (b == '\n' || b == '\r') {
-		b = ' '
+// rewriteSliceBytes is how much of a payload the hub rewrites at once: a rewrite adds at most about 20 times the bytes
+// it takes (a two-character name between two boundaries, renamed to 64), so what it writes stays a few chunks long.
+const rewriteSliceBytes = 1 << 10
+
+// emit writes p, bytes of the response's payload, with the mentions of renamed tools rewritten (names), a slice at a
+// time, so that what the rewrite adds goes out as it grows; nothing more once the client cannot be written to.
+func (r *bundleRelay) emit(p []byte) {
+	if r.names == nil {
+		r.out = append(r.out, p...)
+		return
 	}
-	r.out = append(r.out, b)
+	for len(p) > 0 && r.werr == nil {
+		n := min(len(p), rewriteSliceBytes)
+		r.out = r.names.write(r.out, p[:n])
+		p = p[n:]
+		if len(r.out) >= relayChunkBytes {
+			_ = r.flush()
+		}
+	}
+}
+
+// oneLine is b of a message the hub passes on: in an event stream a line break between its tokens (the module's own
+// data lines) becomes a space, as it must stay on the event's one data line.
+func (r *bundleRelay) oneLine(b byte) byte {
+	if r.sse && (b == '\n' || b == '\r') {
+		return ' '
+	}
+	return b
 }
 
 // closeResponse ends the response after its payload: the call's answer is complete.
 func (r *bundleRelay) closeResponse() {
-	r.out = append(r.out, '}')
+	r.out = append(r.names.flush(r.out), '}')
 	if r.sse {
 		r.out = append(r.out, "\n\n"...)
 	}
+	r.e.renamed = r.names.replaced()
 	r.responding, r.done = false, true
 }
 
-// cutShort closes a response the module broke off into valid JSON where it stands, and ends the answer.
+// cutShort closes a response the module broke off into valid JSON where it stands, and ends the answer: what the
+// rewrite of names held back goes out as it came, then what closes the payload and the envelope.
 func (r *bundleRelay) cutShort() {
-	r.out = append(r.out, r.msg.js.complete()...) // the payload's rest and the envelope's end
+	r.out = append(r.names.flush(r.out), r.msg.js.complete()...)
 	if r.sse {
 		r.out = append(r.out, "\n\n"...)
 	}
-	r.e.answerEnd = answerCutShort
+	r.e.answerEnd, r.e.renamed = answerCutShort, r.names.replaced()
 	r.responding, r.done = false, true
 }
 
@@ -694,7 +777,7 @@ func (r *bundleRelay) notification(raw []byte) {
 	pm, isObject := objectMembers(params)
 	pass := false
 	switch {
-	case !ok || !isObject || !r.sse:
+	case !ok || !isObject || !r.events:
 	case method == "notifications/progress":
 		if tok, found := find(pm, "progressToken"); found && exactNames(pm, []string{"progressToken"}) {
 			pass = sameToken(tok, r.progress)
@@ -710,7 +793,7 @@ func (r *bundleRelay) notification(raw []byte) {
 	r.out = strconv.AppendQuote(r.out, method)
 	r.out = append(r.out, `,"params":`...)
 	for _, b := range params {
-		r.emit(b)
+		r.out = append(r.out, r.oneLine(b))
 	}
 	r.out = append(r.out, "}\n\n"...)
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // The bundle frames what a module's answer may hand the assistant's one connection (bundle_relay.go): the regression
@@ -801,4 +802,324 @@ func toStrings(bs [][]byte) []string {
 		out[i] = string(b)
 	}
 	return out
+}
+
+// renamedAnswer is a result of photos that names its tools by their own names: two the bundle renamed in its text and
+// its structured result, one it keeps (photos_news), one of another module (notes' note_add), and the same names where
+// the rewrite never looks (an image's data, a member called data, _meta).
+const renamedAnswer = `{"content":[{"type":"text","text":"Call album_list, then album_show. photos_news stays, ` +
+	`and so does note_add of notes. xalbum_list too."},{"type":"image","data":"YWxidW1fbGlzdA==","mimeType":"image/png"}],` +
+	`"structuredContent":{"next":"album_list","data":"album_list","hint":{"tool":"album_show"}},"_meta":{"t":"album_list"}}`
+
+// TestBundleRewritesRenamedToolsInAnswers: a module's answer that names its tools by their own names reaches the
+// assistant with the bundle names in their place, in a JSON body or an event stream, its id first or after its result
+// (held, or past the hold), a name split across reads, and in a JSON-RPC error; only the module's own renamed tools,
+// never in an image's data, a member called data or _meta; the sub-call's log line counts them. The module's own door
+// passes the same answer as it came.
+func TestBundleRewritesRenamedToolsInAnswers(t *testing.T) {
+	text := "Call photos_album_list, then photos_album_show. photos_news stays, and so does note_add of notes. " +
+		"xalbum_list too."
+	split := strings.Index(renamedAnswer, "album_list") + len("album_")
+	big := strings.Repeat("z", relayMessageBytes)
+	for _, tc := range []struct {
+		name   string
+		answer func(w http.ResponseWriter, id json.RawMessage)
+		text   string
+	}{
+		{"JSON, id first", jsonAnswer(`"result":` + renamedAnswer), text},
+		{"JSON, result first", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":`+renamedAnswer+`,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, text},
+		{"event stream, a name split across reads", func(w http.ResponseWriter, id json.RawMessage) {
+			msg := `{"jsonrpc":"2.0","id":` + string(id) + `,"result":` + renamedAnswer + `}`
+			at := strings.Index(msg, `"result":`) + len(`"result":`) + split
+			events(w, "event: message\ndata: "+msg[:at], msg[at:]+"\n\n")
+		}, text},
+		{"result first, past the hold", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":`+strings.Replace(renamedAnswer, "Call album_list", big+" album_list", 1)+
+				`,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, big + " photos_album_list" + text[len("Call photos_album_list"):]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.photosAnswer(tc.answer)
+			cs := b.bundleClient(t, "tok-all-alice")
+			res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+			require.NoError(t, err)
+			require.Len(t, res.Content, 2)
+			assert.Equal(t, tc.text, res.Content[0].(*mcp.TextContent).Text)
+			img := res.Content[1].(*mcp.ImageContent)
+			assert.Equal(t, "album_list", string(img.Data), "an image's data is never rewritten")
+			assert.Equal(t, "image/png", img.MIMEType)
+			assert.Equal(t, map[string]any{"next": "photos_album_list", "data": "album_list",
+				"hint": map[string]any{"tool": "photos_album_show"}}, res.StructuredContent)
+			assert.Equal(t, "album_list", res.Meta["t"], "nor _meta")
+			var line map[string]any
+			for _, l := range b.moduleCalls() {
+				if m := l.ContextMap(); m["module"] == "photos" {
+					line = m
+				}
+			}
+			assert.EqualValues(t, 4, line["renamed"])
+		})
+	}
+
+	t.Run("a JSON-RPC error", func(t *testing.T) {
+		b := newBundleHarness(t, Options{})
+		b.photosAnswer(jsonAnswer(`"error":{"code":-32001,"message":"call album_list first","data":{"tool":"album_show"}}`))
+		cs := b.bundleClient(t, "tok-all-alice")
+		_, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+		var werr *jsonrpc.Error
+		require.ErrorAs(t, err, &werr)
+		assert.Equal(t, int64(-32001), werr.Code)
+		assert.Equal(t, "call photos_album_list first", werr.Message)
+		assert.JSONEq(t, `{"tool":"photos_album_show"}`, string(werr.Data))
+	})
+
+	t.Run("another module's own names, and the module's own door", func(t *testing.T) {
+		b := newBundleHarness(t, Options{})
+		cs := b.bundleClient(t, "tok-all-alice")
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes_note_add",
+			Arguments: map[string]any{"text": "see note_add, notes_list and album_list"}})
+		require.NoError(t, err)
+		assert.Equal(t, "added see notes_note_add, notes_list and album_list", res.Content[0].(*mcp.TextContent).Text,
+			"notes' renamed tool only: album_list is photos'")
+
+		b.photosAnswer(jsonAnswer(`"result":` + renamedAnswer))
+		b.tokens.set(func(f *fakeTokens) {
+			f.tokens["tok-photos-alice"] = core.AccessInfo{GrantID: "grt_photos_alice", PersonID: "per_alice",
+				AccountID: "acc_a", ResourceID: "photos", ClientID: "cli_chatgpt", Assistant: core.AssistantChatGPT,
+				Scope: contract.ScopeMCP}
+		})
+		b.grants.add("tok-photos-alice", "grt_photos_alice")
+		req := b.request(t, http.MethodPost, "/mcp/photos", "Bearer tok-photos-alice", strings.NewReader(
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"album_show"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		a := b.do(t, req)
+		require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+		assert.Equal(t, "application/json", a.header.Get("Content-Type"), "the module door's answer as the module sent it")
+		assert.Contains(t, string(a.body), renamedAnswer, "the module's own names on its own door, byte for byte")
+		assert.NotContains(t, string(a.body), "photos_album_list")
+	})
+}
+
+// TestBundleOutputSchemaFitsTheRewrittenResult: where a tool's output schema pins a string of its structured result
+// (enum, const) or shows one (default, examples), the bundle lists it rewritten by the rule of the answers, so the
+// rewritten result still fits: but not in a member the answers keep (data), not a pattern, and never in the input
+// schema, whose values are the arguments the module gets as they came.
+func TestBundleOutputSchemaFitsTheRewrittenResult(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	output := `{"type":"object","properties":{"next":{"type":"string","enum":["album_list","album_show","other"],` +
+		`"default":"album_list","examples":["album_show"]},"hint":{"const":{"tool":"album_show","uri":"album_list"}},` +
+		`"data":{"const":"album_list"},"code":{"type":"string","pattern":"^album_list$"}}}`
+	input := `{"type":"object","properties":{"tool":{"type":"string","enum":["album_list","album_show"]}}}`
+	b.photosMu.Lock()
+	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+		if method != "tools/list" {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"album_show","inputSchema":`+
+			input+`,"outputSchema":`+output+`}]}}`)
+		return true
+	}
+	b.photosMu.Unlock()
+	b.photosAnswer(jsonAnswer(`"result":{"content":[],"structuredContent":{"next":"album_show",` +
+		`"hint":{"tool":"album_show","uri":"album_list"},"data":"album_list"}}`))
+	cs := b.bundleClient(t, "tok-all-alice")
+	list, err := cs.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	var tool *mcp.Tool
+	for _, tl := range list.Tools {
+		if tl.Name == "photos_album_show" {
+			tool = tl
+		}
+	}
+	require.NotNil(t, tool)
+	got, err := json.Marshal(tool.OutputSchema)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"type":"object","properties":{"next":{"type":"string","enum":["photos_album_list",`+
+		`"photos_album_show","other"],"default":"photos_album_list","examples":["photos_album_show"]},`+
+		`"hint":{"const":{"tool":"photos_album_show","uri":"album_list"}},"data":{"const":"album_list"},`+
+		`"code":{"type":"string","pattern":"^album_list$"}}}`, string(got))
+	got, err = json.Marshal(tool.InputSchema)
+	require.NoError(t, err)
+	assert.JSONEq(t, input, string(got), "the arguments pass as they came: their schema stays")
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+	require.NoError(t, err)
+	structured := res.StructuredContent.(map[string]any)
+	assert.Equal(t, "photos_album_show", structured["next"])
+	var schema struct {
+		Properties struct {
+			Next struct {
+				Enum []string `json:"enum"`
+			} `json:"next"`
+			Hint struct {
+				Const map[string]any `json:"const"`
+			} `json:"hint"`
+			Data struct {
+				Const string `json:"const"`
+			} `json:"data"`
+		} `json:"properties"`
+	}
+	raw, err := json.Marshal(tool.OutputSchema)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	assert.Contains(t, schema.Properties.Next.Enum, structured["next"], "the rewritten result fits the listed schema")
+	assert.Equal(t, schema.Properties.Hint.Const, structured["hint"])
+	assert.Equal(t, schema.Properties.Data.Const, structured["data"])
+}
+
+// streamEvents splits an event stream the hub wrote into its events, each its lines without the blank one.
+func streamEvents(t *testing.T, a answer) []string {
+	t.Helper()
+	require.Equal(t, "text/event-stream", a.header.Get("Content-Type"), "%s", a.body)
+	require.True(t, strings.HasSuffix(string(a.body), "\n\n"), "%q", a.body)
+	return strings.Split(strings.TrimSuffix(string(a.body), "\n\n"), "\n\n")
+}
+
+// TestBundleKeepsTheCallAliveBeforeTheModuleAnswers: to a client that takes an event stream, the hub's answer starts
+// as soon as the call is sent, its status and headers, and the hub pings it at the interval while the module has not
+// even sent its headers; the module's answer, JSON or an event stream, then goes out as an event of that stream. A
+// client that takes only JSON gets the module's JSON as before, with no ping. A module of the MCP Go SDK, which sends
+// its headers only with its first message, is kept alive the same way.
+func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
+	call := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_show"}}`
+	want := `data: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"late photos_album_list"}]}}` + "\n"
+	for _, sse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the module answers an event stream: %v", sse), func(t *testing.T) {
+			b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+			var sent atomic.Bool
+			b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
+				time.Sleep(150 * time.Millisecond) // over two ping intervals before the module's headers
+				sent.Store(true)
+				msg := `{"jsonrpc":"2.0","id":` + string(id) + `,"result":{"content":[{"type":"text",` +
+					`"text":"late album_list"}]}}`
+				if sse {
+					events(w, "event: message\ndata: "+msg+"\n\n")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, msg)
+			})
+			req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(call))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+			resp, err := b.client.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.False(t, sent.Load(), "the status and the headers came before the module's")
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+			assert.Equal(t, "no-cache, no-store", resp.Header.Get("Cache-Control"))
+			assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"))
+			r := bufio.NewReader(resp.Body)
+			for range 2 {
+				assert.Equal(t, ": ping\n", readEvent(t, r))
+			}
+			assert.False(t, sent.Load(), "pinged while the module had not answered")
+			last := readEvent(t, r)
+			for last == ": ping\n" {
+				last = readEvent(t, r)
+			}
+			assert.Equal(t, want, last, "the module's answer as an event of the hub's stream")
+			rest, err := io.ReadAll(r)
+			require.NoError(t, err)
+			assert.Empty(t, rest)
+
+			a := b.rpcAccepting(t, "tok-all-alice", "2026-07-28", "application/json", call)
+			require.Equal(t, http.StatusOK, a.status)
+			if sse {
+				assert.Equal(t, []string{strings.TrimSuffix(want, "\n")}, streamEvents(t, a),
+					"the module's event stream is the hub's, without pings before the module's headers")
+				return
+			}
+			assert.Equal(t, "application/json", a.header.Get("Content-Type"))
+			assert.Equal(t, strings.TrimSuffix(strings.TrimPrefix(want, "data: "), "\n"), string(a.body),
+				"a client that takes only JSON gets JSON, and no ping")
+		})
+	}
+
+	t.Run("a module of the MCP Go SDK", func(t *testing.T) {
+		b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(
+			`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"notes_wait"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		resp, err := b.client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		r := bufio.NewReader(resp.Body)
+		for range 3 {
+			assert.Equal(t, ": ping\n", readEvent(t, r))
+		}
+		close(b.release)
+		last := readEvent(t, r)
+		for last == ": ping\n" {
+			last = readEvent(t, r)
+		}
+		assert.Contains(t, last, `"text":"waited"`)
+	})
+}
+
+// TestBundleAnswersAFailureInItsOpenStream: once the hub's event stream to the client is open, a module that cannot
+// be reached, that sends no headers within the door's time, that refuses the hub's identity, or a call that runs past
+// its total cap before the module answers, is the hub's tool error for the call as an event of that stream.
+func TestBundleAnswersAFailureInItsOpenStream(t *testing.T) {
+	unreachable := `data: {"jsonrpc":"2.0","id":"c-9","result":{"content":[{"type":"text","text":"Photos cannot be ` +
+		`reached right now; try again in a minute."}],"isError":true}}`
+	for _, tc := range []struct {
+		name   string
+		o      Options
+		setup  func(b *bundleHarness, stop <-chan struct{})
+		status int64
+		end    string
+	}{
+		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.photos.srv.Close() },
+			http.StatusBadGateway, ""},
+		{"no headers within the door's time", Options{HeaderTimeout: 100 * time.Millisecond},
+			func(b *bundleHarness, stop <-chan struct{}) {
+				b.photosAnswer(func(http.ResponseWriter, json.RawMessage) { <-stop })
+			}, http.StatusGatewayTimeout, ""},
+		{"the module refuses the hub's identity", Options{}, func(b *bundleHarness, _ <-chan struct{}) {
+			b.photosAnswer(func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnauthorized) })
+		}, http.StatusBadGateway, ""},
+		{"past the total cap", Options{BundleCallTimeout: 100 * time.Millisecond},
+			func(b *bundleHarness, stop <-chan struct{}) {
+				b.photosAnswer(func(http.ResponseWriter, json.RawMessage) { <-stop })
+			}, http.StatusGatewayTimeout, answerTooLong},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.o.PingInterval = 30 * time.Millisecond
+			b := newBundleHarness(t, tc.o)
+			stop := make(chan struct{})
+			t.Cleanup(func() { close(stop) })
+			tc.setup(b, stop)
+			a := b.rpc(t, "tok-all-alice", "2026-07-28",
+				`{"jsonrpc":"2.0","id":"c-9","method":"tools/call","params":{"name":"photos_album_show"}}`)
+			require.Equal(t, http.StatusOK, a.status)
+			evs := streamEvents(t, a)
+			assert.Equal(t, unreachable, evs[len(evs)-1])
+			for _, ev := range evs[:len(evs)-1] {
+				assert.Equal(t, ": ping", ev, "only the hub's pings before it")
+			}
+			var line map[string]any
+			for _, l := range b.moduleCalls() {
+				if m := l.ContextMap(); m["module"] == "photos" {
+					line = m
+				}
+			}
+			assert.EqualValues(t, tc.status, line["status"])
+			if tc.end != "" {
+				assert.Equal(t, tc.end, line["answer_end"])
+			}
+		})
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +25,11 @@ import (
 // and streams the module's answer back as it comes. The bundle holds no answer in memory and decodes none, but it
 // frames what reaches the assistant itself (bundleRelay, bundle_relay.go): all the modules of a bundle answer into
 // one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
-// to that id (and the call's own progress) reaches the assistant, under the assistant's own id.
+// to that id (and the call's own progress) reaches the assistant, under the assistant's own id. In that response the
+// mentions of the module's tools that the bundle renamed are rewritten to their bundle names as it streams
+// (bundleRenames, nameRewrite): the module names its tools by its own names, the assistant knows the bundle's. To an
+// assistant that takes an event stream the answer is the hub's event stream from the moment the call is sent, pinged
+// while the module has not answered yet (bundleRelay.await).
 //
 // The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
 // (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
@@ -74,8 +79,14 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		e.clientGone, e.streamCut = sub.clientGone, sub.streamCut
 	}()
 	name := m.Name()
+	var relay *bundleRelay // the call's answer once it is sent
 	answer := func(s int, text string) {
 		status = s
+		if relay != nil && relay.started { // the hub's event stream is open: the tool error is an event of it
+			relay.end(s, text, "")
+			_ = relay.flush()
+			return
+		}
 		writeToolError(c, msg.id, text)
 	}
 
@@ -106,18 +117,34 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	c.Request = r
 	watch := accessOf(r, info)
 	watch.module = m.Module.ID
-	relay := &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
-		clientID: msg.id, progress: msg.progress, logging: msg.logging}
+	relay = &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
+		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: bundleRenames(b, tool.Member),
+		sse: acceptsEventStream(r.Header), w: c.Writer, rc: http.NewResponseController(c.Writer)}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
-		watch: watch, relay: relay.relay,
+		watch: watch, wait: relay.await, relay: relay.relay,
 		failed: func(s int) { answer(s, unreachableText(name)) },
 	}, call)
-	if !c.Writer.Written() && ctx.Err() == nil { // the call's cap ended it before the module answered
+	if ctx.Err() == nil && relay.unanswered(c.Writer.Written()) { // the call's cap ended it before the module answered
 		sub.clientGone, sub.answerEnd = false, answerTooLong
 		answer(http.StatusGatewayTimeout, unreachableText(name))
 	}
+}
+
+// acceptsEventStream reports whether a client's Accept takes an event stream, as the MCP SDK reads it:
+// text/event-stream, text/* or */*, whatever their parameters.
+func acceptsEventStream(h http.Header) bool {
+	for _, v := range h.Values("Accept") {
+		for _, part := range strings.Split(v, ",") {
+			media, _, _ := strings.Cut(part, ";")
+			switch strings.ToLower(strings.TrimSpace(media)) {
+			case "text/event-stream", "text/*", "*/*":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // span is the bytes [start, end) of a body and what replaces them.
@@ -216,6 +243,9 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 	}
 	if e.answerEnd != "" {
 		fields = append(fields, zap.String("answer_end", e.answerEnd))
+	}
+	if e.renamed > 0 {
+		fields = append(fields, zap.Int("renamed", e.renamed))
 	}
 	for _, d := range []struct {
 		key string

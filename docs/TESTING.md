@@ -190,10 +190,23 @@ Packages worth knowing:
   `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`,
   `TestBundleRelaysAPayloadThatEndsInANumber`, `TestBundleKeepsMessagesWithinTheClientsNesting`,
   `TestBundleRelaysOnlyUTF8`, and in the connection table the JSON-RPC errors the go-sdk client cannot decode;
+  `TestBundleRewritesRenamedToolsInAnswers` (the module's own names of its renamed tools reach the assistant as the
+  bundle names, in JSON and event streams, the id before or after the result, past the hold, split across reads and
+  in an error; never another module's, an image's data, a member called data or `_meta`; `renamed` on the log line;
+  the module's own door passes the answer as it is), `TestBundleOutputSchemaFitsTheRewrittenResult`,
+  `TestBundleKeepsTheCallAliveBeforeTheModuleAnswers` (to a client that takes an event stream, the hub's starts when
+  the call is sent and is pinged before the module's headers, also for a module of the MCP Go SDK; a client that takes
+  only JSON gets JSON), `TestBundleAnswersAFailureInItsOpenStream` (a module down, no headers in time, a refused
+  identity, the total cap: the tool error as an event); `bundle_rewrite_test.go`: the rewrite of names in an answer
+  against an independent reading (`TestNameRewrite*`: boundaries and escapes on either side, a split at every byte,
+  the skipped members, nested structures, JSON inside a text, an error, an answer broken off mid-word, nothing
+  renamed), `TestBundleRenamesAreTheModulesOwn`, `TestRewriteOutputSchema`, and `BenchmarkNameRewrite`;
   `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
-  JSON. Two fuzz targets (`bundle_fuzz_test.go`; their seeds run with every `go test`) check the relay and the scanner
-  against encoding/json and the go-sdk's own message decoder. Fuzz one at a time, bounded, on a quiet machine:
-  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and `^FuzzJSONScan$`).
+  JSON. Three fuzz targets (`bundle_fuzz_test.go`, `bundle_rewrite_test.go`; their seeds run with every `go test`)
+  check the relay, the rewrite of names and the scanner against encoding/json and the go-sdk's own message decoder.
+  Fuzz one at a time, bounded, on a quiet machine:
+  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and
+  `^FuzzBundleRewrite$`, `^FuzzJSONScan$`).
   A failing input lands in `internal/gateway/testdata/fuzz/`: keep it there as a seed with the fix.
   `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
   inside another `Update`'s transaction makes it decide again on what it replaces.
