@@ -50,12 +50,13 @@ export function useModuleIcons() {
 }
 
 /**
- * useBundle is the person's card of the one connector (GET /api/account/bundle), as the services page keeps it. It never
- * fetches by itself: features/connect/bundle.tsx's useBundleCard does, while the page is open; this only follows the
- * cache. A hub without the bundle answers 404 (an error here, and no card).
+ * useBundle is the person's card of the one connector (GET /api/account/bundle). Only the services page asks for it
+ * (`fetch`, from lib/bundle.ts's useBundleExtra): the server asks each service whether it is set up, so nothing else
+ * does. Without `fetch` it follows the cache. A hub without the bundle answers 404 (an error, and no card, with no
+ * second try before the next visit).
  */
-export function useBundle() {
-  return useQuery({ queryKey: qk.bundle, queryFn: fetchBundle, enabled: false })
+export function useBundle({ fetch = false }: { fetch?: boolean } = {}) {
+  return useQuery({ queryKey: qk.bundle, queryFn: fetchBundle, enabled: fetch, staleTime: 0, retry: false })
 }
 
 /** fetchBundle reads the person's card (the server asks each service whether it is set up, so only the services page does). */

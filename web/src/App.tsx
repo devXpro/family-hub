@@ -1,4 +1,4 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useMemo, type ComponentType } from 'react'
@@ -9,7 +9,7 @@ import { InstallModule } from '@/features/connect/slots'
 import { ConfirmsSection } from '@/features/confirms/ConfirmsSection'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
-import { bundleExtra, useBundleCard } from '@/lib/bundle'
+import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/bundle'
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
@@ -75,8 +75,10 @@ export const connect: ConnectSlots = {
   BodyStart: CardBodyStart,
   BodyEnd: CardBodyEnd,
   End: CardEnd,
-  // The card «Family Hub» (the one connector) after the services, from two services on.
-  extra: bundleExtra,
+  // The card «All in one» (the one connector «Family Hub») after the services, from two services on; its connections
+  // are named «Family Hub» wherever they are listed.
+  useExtra: useBundleExtra,
+  resourceName: bundleResourceName,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
   hintKey: (m, owner) =>
@@ -88,6 +90,11 @@ export const connect: ConnectSlots = {
   // a connect flow that returns to /connect?connected#<id> opens it.
   collapsibleConnect: true,
 }
+
+// Exported for its test, like `connect`. The bundle's consent: a tile for each service's section, a way to the services
+// when nothing is ticked, and the hub's own localised sentence under the title (any other resource keeps the server's).
+// eslint-disable-next-line react-refresh/only-export-components
+export const consent: ConsentSlots = { GroupTile, emptyTo: '/connect#all', Description: useBundleDescription }
 
 /** AccountSections are the hub's own sections of "Family": the confirmations that wait (only while there are any), then
  * "Notifications and calls". */
@@ -113,8 +120,6 @@ function useBadges(me: Me) {
     enabled: me.person.superadmin,
   })
   const alerts = useAlerts(me.person.superadmin)
-  // Not a badge, but the one hook the shell calls for the whole app: the services page's card of the bundle reads its data here.
-  useBundleCard()
   const owner = me.person.role === 'owner'
   return {
     connect: (account.data?.modules ?? []).some(
@@ -147,7 +152,7 @@ export function App() {
       useTabs={useModuleTabs}
       AccountSection={AccountSections}
       connect={connect}
-      consent={{ GroupTile, emptyTo: '/connect#all' }}
+      consent={consent}
       setupDoneTo="/admin"
       {...(appLinks && { appLinks })}
     />

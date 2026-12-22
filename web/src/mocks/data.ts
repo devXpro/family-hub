@@ -36,6 +36,7 @@ export const SCENARIOS = [
   'bundle-clean',
   'bundle-empty',
   'bundle-old-hub',
+  'bundle-recovery',
   'demo',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
@@ -670,7 +671,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     case 'bundle-member':
     case 'bundle-clean':
     case 'bundle-empty':
-    case 'bundle-old-hub': {
+    case 'bundle-old-hub':
+    case 'bundle-recovery': {
       // The family's card shows three services: the school diary (set up, ticked), the photo album (ticked, but its login
       // was lost, so it needs setting up) and the notes (running and set up since the last save: new, so unticked).
       // "bundle-member" is Bob, who has never saved: his card shows what is set up, all ticked. "bundle-old-hub" has no bundle.
@@ -681,6 +683,11 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       if (scenario === 'bundle') s.bundles = [{ account: fam, person: 'per_alice', modules: ['photos', 'school'], seen: ['photos', 'school'] }]
       // Alice's Claude is connected to the bundle (resource "all"); the connections list shows it as «Family Hub».
       if (scenario === 'bundle') s.grants.push({ grant_id: 'grt_alice_all', account: fam, person: 'per_alice', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
+      // "bundle-recovery": Bob's recovery link is open (the signed-out page) and his Claude is on the bundle as well as on the school diary.
+      if (scenario === 'bundle-recovery') {
+        s.session = null
+        s.grants.push({ grant_id: 'grt_bob_all', account: fam, person: 'per_bob', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
+      }
       if (scenario === 'bundle-member') s.session = 'per_bob'
       // "bundle-clean": the services are not connected on their own (no «also connected separately» callout), the bundle is not either.
       // "bundle-empty": the same, and Alice ticked nothing.

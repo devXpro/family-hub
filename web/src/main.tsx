@@ -1,11 +1,10 @@
-import { api, configure, i18n } from '@devxpro/mcp-gatekeeper-ui'
+import { configure, i18n } from '@devxpro/mcp-gatekeeper-ui'
 import { HouseHeart } from 'lucide-react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/index.css'
 import { App } from './App'
 import { strings } from './i18n'
-import { nameBundleConnections } from './lib/bundle'
 import { enabledLanguages, startLanguage } from './lib/lang'
 
 // The brand: core.Brand.CSRFHeader of the Go side, the localStorage prefix ("fh.theme", "fh.lang", as public/theme.js
@@ -21,9 +20,6 @@ await configure({
   strings: demo ? (await import('./i18n/demo')).withDemoStrings(strings) : strings,
   languages: enabledLanguages(),
 })
-
-// The bundle's connections are named «Family Hub» wherever the package lists them.
-nameBundleConnections(api)
 
 // The language before the first render: a choice made in "Family → Language", else the phone's, read as lib/lang.ts says (an
 // iPhone home-screen app reports English whatever the phone speaks). Not saved: it is no choice. i18next sets

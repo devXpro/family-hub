@@ -95,6 +95,20 @@ test('services connected on their own are named once, under the card header', as
   await expect(card.getByRole('button', { name: 'Disconnect' })).toBeVisible()
 })
 
+test('the connection of the bundle is named «Family Hub» in the notice a recovered person sees', async ({ page }) => {
+  const auth = await useRealWebAuthn(page)
+  await open(page, '/join#t=recovery-ok', 'bundle-recovery')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Create passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'All set, Bob!' })).toBeVisible()
+  expect(await auth.credentials()).toHaveLength(1)
+  await page.getByRole('button', { name: 'Open services' }).click()
+  const connections = page.getByRole('dialog', { name: 'Access restored' }).getByRole('region', { name: 'Your assistant connections' })
+  await expect(connections.getByRole('listitem')).toHaveCount(2)
+  await expect(connections.getByText(/Family Hub/)).toHaveCount(1)
+  await expect(connections.getByText(/School diary/)).toHaveCount(1)
+})
+
 // ChatGPT adds connectors only on its site: a phone or tablet is shown the sheet with the steps, a desktop a link.
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
 
@@ -120,6 +134,9 @@ test('consent for the bundle: services collapsed with their counts, the write wa
   await assistantAnswers(page)
   await open(page, '/consent?txn=txn_all', 'bundle-clean')
   await expect(page.getByRole('heading', { name: 'Claude wants access to “Family Hub”' })).toBeVisible()
+  // The sentence under the title is the hub's own (the mock's server text is English and different).
+  await expect(page.getByText('Services you ticked in “All in one”')).toBeVisible()
+  await expect(page.getByText('One connector for the services you put in it on the Services page.')).toHaveCount(0)
   await expect(page.getByText('In: Photo album and School diary.', { exact: false })).toBeVisible()
   const school = page.getByRole('button', { name: /School diary/ })
   await expect(school).toHaveAttribute('aria-expanded', 'false')
