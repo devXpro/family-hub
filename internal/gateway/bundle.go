@@ -194,8 +194,8 @@ func (g *Gateway) newBundleServer(view bundleView) *mcp.Server {
 }
 
 // ActionBundleLeftOut audits, as a system entry the admin reads, a module or a tool the bundle leaves out: Target the
-// module, Detail its reason (modules.LeftOutServiceWord, LeftOutNameTaken, LeftOutNameTooLong, LeftOutTooLarge) and,
-// for a tool, its name and the bundle name it would have had, and the other modules of the clash ("with", by comma).
+// module, Detail its reason (modules.LeftOutNameTaken, LeftOutNameTooLong, LeftOutTooLarge) and, for a tool, its name
+// and the bundle name it would have had, and the other modules of the clash ("with", by comma).
 // Each is audited once while the hub runs: a clash when a bundle request first finds it, definitions too large once per
 // version of the module.
 const ActionBundleLeftOut = "bundle.left_out"
@@ -237,9 +237,8 @@ func (g *Gateway) auditTooLarge(ctx context.Context, m modules.BundleMember) {
 }
 
 // warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'
-// manifests (modules.MakeBundle): two modules with one service word, two tools with one bundle name, a name that is
-// too long; and audits it for the admin (auditLeftOut). Every bundle request finds the same ones; the admin needs to
-// hear of each once.
+// manifests (modules.MakeBundle): two tools with one bundle name, a name that is too long; and audits it for the
+// admin (auditLeftOut). Every bundle request finds the same ones; the admin needs to hear of each once.
 func (g *Gateway) warnLeftOut(ctx context.Context, out []modules.LeftOut) {
 	for _, l := range out {
 		key := fmt.Sprintf("%s|%s|%s|%v", l.Module, l.Tool, l.Reason, l.Others)
@@ -258,11 +257,7 @@ func (g *Gateway) warnLeftOut(ctx context.Context, out []modules.LeftOut) {
 			}
 			fields = append(fields, zap.Strings("with", others))
 		}
-		msg := "a tool is left out of the bundle"
-		if l.Tool == "" {
-			msg = "a module is left out of the bundle: another module has its service word"
-		}
-		g.log.Warn(msg, fields...)
+		g.log.Warn("a tool is left out of the bundle", fields...)
 	}
 }
 

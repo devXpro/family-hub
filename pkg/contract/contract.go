@@ -161,10 +161,6 @@ type Manifest struct {
 	// Forms are the module's own forms (form.go), form id -> form: an action of its tab names one (TabAction.Form) and
 	// the hub's apps draw it natively; the module serves GET and POST /hub/v1/forms/{form}. Needs Tab.
 	Forms map[string]Form `yaml:"forms,omitempty" json:"forms,omitempty"`
-	// Namespace is the service word the hub's bundle (one connector for several modules, at /mcp/all) puts in front of
-	// the module's tool names that do not hold it already (BundleName); empty means the id with "-" as "_"
-	// (ServiceWord). It changes nothing at the module's own door, /mcp/<id>.
-	Namespace string `yaml:"namespace,omitempty" json:"namespace,omitempty"`
 	// Icon is the module's optional icon.png (IconFile, next to hub-module.yaml), never a field of the YAML: the
 	// deployer reads the file, keeps it only when ValidateIcon passes, and the manifest carries the bytes to the hub.
 	Icon []byte `yaml:"-" json:"icon,omitempty"`
