@@ -567,10 +567,18 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   nesting (`bundle_relay.go`, `bundle_scan.go`):
   - the JSON-RPC response with the call's own id is the call's answer: its `result` or `error` streams to the client
     byte for byte, never decoded, in the hub's envelope `{"jsonrpc":"2.0","id":<the client's id>,"result":…}`. After
-    it the call is over: the hub reads no more and ends the answer. A response that writes its result before its id
+    it the call is over: the hub reads no more and ends the answer. A result that is not an object (a `tools/call`
+    result is one) is dropped before any byte of it goes out, and the call gets the hub's tool error: the TypeScript
+    SDK's client would drop such a message and leave the call waiting. A response that writes its result before its id
     is held up to 64 KiB to see the id; a longer one is taken as the call's response whatever id follows, which still
-    answers only the module's own call. A JSON-RPC error with the call's id passes the same way, also from a 4xx or
-    5xx;
+    answers only the module's own call. A JSON-RPC error with the call's id passes byte for byte too, also from a
+    4xx or 5xx, but it is held whole (at most 64 KiB) and passes only as an object every client decodes: an integer
+    `code` in 64 bits, a string `message`, any `data`, none of them twice or in another letter case. The MCP Go SDK's
+    client fails its whole connection on an error it cannot decode (`"error":5`, a code of `"x"`, `1.5` or `1e3`);
+  - every message the hub passes is UTF-8 (RFC 8259, section 8.1; a client that decodes overlong forms leniently
+    would read structure into bytes the hub never saw) and nested at most 1000 deep, the whole message counted, as
+    the MCP Go SDK's client counts it before it fails the connection on a deeper one. A response that breaks either
+    is cut short at that byte, closed into valid JSON; a notification that does is dropped;
   - `notifications/progress` with the client's own `progressToken` passes, and `notifications/message` when the
     client asked for log messages (a log level in the call's `_meta`), each at most 64 KiB, read strictly (no member
     of JSON-RPC, nor the token, twice or in another letter case) and in the hub's envelope;
@@ -591,7 +599,12 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   a plain 400, 422 or 500, a refused protocol version, requests of the module, non-JSON events, event ids and an
   early end, an empty, HTML or batch answer, each followed by a call of another module on the same go-sdk client;
   `TestBundlePassesOnlyTheCallsOwnProgress`, `TestBundleTakesAResponseByItsID`, `TestBundleClosesAResponseBrokenOff`,
-  `TestBundleFramesItsOwnEventStream`).
+  `TestBundleFramesItsOwnEventStream`, `TestBundleKeepsMessagesWithinTheClientsNesting`, `TestBundleRelaysOnlyUTF8`,
+  `TestBundleRelaysAPayloadThatEndsInANumber`). Two fuzz targets check it against encoding/json and the MCP Go SDK's
+  own message decoder: `FuzzBundleRelay` (whatever a module answers, JSON or an event stream, in any read sizes, the
+  client gets the hub's framing, strict JSON the SDK decodes, one response under its own id holding the module's own
+  bytes, and exactly what an independent reading expects) and `FuzzJSONScan` (the scan takes what encoding/json takes
+  of UTF-8 within the nesting cap, and closes any prefix into strict JSON).
 - **A call has caps.** A bundle call holds its places at most 5 minutes in all (`Options.BundleCallTimeout`), and a
   module that sends no byte for 2 minutes ends it (`Options.BundleIdleTimeout`; the hub's own pings do not count):
   a tool error when nothing of its response went out, else the response closed where it stands; the call's places in

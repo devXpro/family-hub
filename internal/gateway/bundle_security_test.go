@@ -670,11 +670,11 @@ func TestBundleRelaysAnAnswerAsIs(t *testing.T) {
 	b := newBundleHarness(t, Options{})
 	items := func(item string, n int) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
 	for name, result := range map[string]string{
-		"numbers":   `{"content":[],"structuredContent":{"n":[` + items("1e20", 20000) + `]}}`,
-		"bare":      `{"content":[` + items(`{"type":"image"}`, 20000) + `]}`,
-		"escapes":   `{"content":[{"type":"text","text":"` + strings.Repeat("<&> ", 20000) + `"}]}`,
-		"bad utf-8": `{"content":[{"type":"text","text":"` + strings.Repeat("\xff", 20000) + `"}]}`,
-		"6 MiB":     `{"content":[{"type":"text","text":"` + strings.Repeat("a", 6<<20) + `"}]}`,
+		"numbers": `{"content":[],"structuredContent":{"n":[` + items("1e20", 20000) + `]}}`,
+		"bare":    `{"content":[` + items(`{"type":"image"}`, 20000) + `]}`,
+		"escapes": `{"content":[{"type":"text","text":"` + strings.Repeat("<&> ", 20000) + `"}]}`,
+		"unicode": `{"content":[{"type":"text","text":"` + strings.Repeat("caf\u00e9 é ☃ 😀 ", 20000) + `"}]}`,
+		"6 MiB":   `{"content":[{"type":"text","text":"` + strings.Repeat("a", 6<<20) + `"}]}`,
 	} {
 		for _, sse := range []bool{false, true} {
 			want := []byte(`{"jsonrpc":"2.0","id":5,"result":` + result + `}`)

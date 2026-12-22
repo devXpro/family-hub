@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -170,6 +171,14 @@ func (b *bundleHarness) photosAnswer(answer func(w http.ResponseWriter, id json.
 	}
 }
 
+// jsonAnswer answers a call with a JSON body: a response for the call's id with payload, its result or error member.
+func jsonAnswer(payload string) func(http.ResponseWriter, json.RawMessage) {
+	return func(w http.ResponseWriter, id json.RawMessage) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":`+string(id)+`,`+payload+`}`)
+	}
+}
+
 // events writes an event stream of data, each an event.
 func events(w http.ResponseWriter, data ...string) {
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -239,6 +248,40 @@ func TestBundleModuleAnswersCannotBreakTheConnection(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<html>maintenance</html>")
 		}, notProperly},
+		{"an error that is not an object", jsonAnswer(`"error":5`), notProperly},
+		{"an error of null", jsonAnswer(`"error":null`), notProperly},
+		{"an error whose code is a string", jsonAnswer(`"error":{"code":"x","message":"m"}`), notProperly},
+		{"an error whose code is a fraction", jsonAnswer(`"error":{"code":1.5,"message":"m"}`), notProperly},
+		{"an error whose code has an exponent", jsonAnswer(`"error":{"code":1e3,"message":"m"}`), notProperly},
+		{"an error whose code is past 64 bits", jsonAnswer(`"error":{"code":99999999999999999999,"message":"m"}`),
+			notProperly},
+		{"an error without a code", jsonAnswer(`"error":{"message":"m"}`), notProperly},
+		{"an error whose message is a number", jsonAnswer(`"error":{"code":1,"message":5}`), notProperly},
+		{"an error with its code twice", jsonAnswer(`"error":{"code":1,"message":"m","Code":"x"}`), notProperly},
+		{"an error before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"error":{"code":"x","message":"m"},"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, notProperly},
+		{"a result that is a number", jsonAnswer(`"result":5`), notProperly},
+		{"a result that is an array", jsonAnswer(`"result":[{"content":[]}]`), notProperly},
+		{"a result that is a string, in an event", func(w http.ResponseWriter, id json.RawMessage) {
+			events(w, "data: {\"jsonrpc\":\"2.0\",\"id\":"+string(id)+",\"result\":\"text\"}\n\n")
+		}, notProperly},
+		{"a result of null before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":null,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, notProperly},
+		{"a result that is no object, past 64 KiB before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":["`+strings.Repeat("a", relayMessageBytes)+`"],"jsonrpc":"2.0","id":`+
+				string(id)+`}`)
+		}, notProperly},
+		{"an error with data", jsonAnswer(`"error":{"message":"x","data":{"k":[1,"2"]},"code":-32020}`), ""},
+		{"a result that ends in a number", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":{"content":[{"type":"text","text":"shown"}],"n":1},"jsonrpc":"2.0",`+
+				`"id":`+string(id)+`}`)
+		}, "shown"},
 		{"a batch", func(w http.ResponseWriter, id json.RawMessage) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `[{"jsonrpc":"2.0","id":`+string(id)+`,"result":{}}]`)
@@ -631,4 +674,131 @@ func TestBundleRefusesInvalidUTF8(t *testing.T) {
 		`"name":"photos_album_list","arguments":{"q":"`+"Z\u00fcrich \u00e9 \U0001F600"+`"}}}`)
 	assert.Equal(t, http.StatusOK, a.status, "valid UTF-8 passes: %s", a.body)
 	assert.Len(t, toolCalls(b.photos), 1)
+}
+
+// TestBundleRelaysAPayloadThatEndsInANumber: a result or an error whose last value is a number keeps its own closing
+// bracket, as the byte that ends the number closes the payload too; a number payload keeps nothing that follows it.
+// Found by FuzzBundleRelay: the relay dropped that bracket, and the MCP Go SDK's client failed the whole connection on
+// the message.
+func TestBundleRelaysAPayloadThatEndsInANumber(t *testing.T) {
+	ours := strconv.Quote(fuzzOurs)
+	for _, tc := range []struct{ kind, payload string }{
+		{"result", `{"content":[],"n":5}`}, {"result", `{"n":[1,2]}`}, {"result", `{"a":{"b":[-1.5e3]},"c":0}`},
+		{"error", `{"code":-1,"message":"m","data":7}`}, {"error", `{"message":"m","code":-32602}`},
+	} {
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":` + ours + `,"` + tc.kind + `":` + tc.payload + `}`,
+			`{"` + tc.kind + `":` + tc.payload + ` ,"jsonrpc":"2.0","id":` + ours + `}`,
+		} {
+			for _, mode := range []byte{0, fuzzSSE} {
+				body := msg
+				if mode == fuzzSSE {
+					body = "data: " + msg + "\n\n"
+				}
+				for _, chunks := range []byte{0, 1} {
+					w, e := relayOnce(t, mode, chunks, []byte(body))
+					msgs, _ := clientMessages(t, w)
+					require.Len(t, msgs, 1, body)
+					assert.Equal(t, `{"jsonrpc":"2.0","id":"c-1","`+tc.kind+`":`+tc.payload+`}`, string(msgs[0]), body)
+					assert.Empty(t, e.answerEnd, body)
+				}
+			}
+		}
+	}
+}
+
+// TestBundleKeepsMessagesWithinTheClientsNesting: the MCP Go SDK's client refuses a message nested deeper than 1000
+// and fails the whole connection on it, so the relay caps a module's message there: a response nested deeper is cut
+// short where it reaches the cap (closed into valid JSON), and a notification nested deeper is dropped.
+func TestBundleKeepsMessagesWithinTheClientsNesting(t *testing.T) {
+	const clientDepth = 1000 // the MCP Go SDK's
+	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	shown := `{"content":[{"type":"text","text":"shown"}],"x":`
+	for _, tc := range []struct {
+		name, body, end string
+	}{
+		{"a result at the cap", "data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + deep(clientDepth-2) +
+			"}}\n\n", ""},
+		{"a result past the cap", "data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + deep(clientDepth-1) +
+			"}}\n\n", answerCutShort},
+		{"a result past the cap before its id", "data: {\"result\":" + shown + deep(3*clientDepth) +
+			"},\"jsonrpc\":\"2.0\",\"id\":ID}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + "1}}\n\n", ""},
+		{"progress past the cap", "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":" +
+			"{\"progressToken\":\"tok\",\"progress\":1,\"x\":" + deep(clientDepth-1) + "}}\n\n" +
+			"data: {\"jsonrpc\":\"2.0\",\"id\":ID,\"result\":" + shown + "1}}\n\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
+				events(w, strings.ReplaceAll(tc.body, "ID", string(id)))
+			})
+			cs := b.bundleClient(t, "tok-all-alice")
+			p := &mcp.CallToolParams{Name: "photos_album_show"}
+			p.SetProgressToken("tok")
+			res, err := cs.CallTool(t.Context(), p)
+			require.NoError(t, err)
+			assert.Equal(t, "shown", res.Content[0].(*mcp.TextContent).Text)
+			res, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes_list",
+				Arguments: map[string]any{"folder": "x"}})
+			require.NoError(t, err, "the connection stays for every other module")
+			assert.Equal(t, "notes in x", res.Content[0].(*mcp.TextContent).Text)
+			var line map[string]any
+			for _, l := range b.moduleCalls() {
+				if l.ContextMap()["module"] == "photos" {
+					line = l.ContextMap()
+				}
+			}
+			if tc.end == "" {
+				assert.NotContains(t, line, "answer_end")
+			} else {
+				assert.Equal(t, tc.end, line["answer_end"])
+			}
+		})
+	}
+}
+
+// TestBundleRelaysOnlyUTF8: a byte of a module's response that is not UTF-8 (RFC 8259, section 8.1) ends it there,
+// closed into valid JSON, whatever the reads cut; valid characters pass byte for byte, also when a read cuts them.
+func TestBundleRelaysOnlyUTF8(t *testing.T) {
+	ours := strconv.Quote(fuzzOurs)
+	text := "caf\xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80 \xed\x9f\xbf \xef\xbf\xbd"
+	for _, mode := range []byte{0, fuzzSSE} {
+		for chunks := range byte(8) {
+			frame := func(msg string) string {
+				if mode == fuzzSSE {
+					return "data: " + msg + "\n\n"
+				}
+				return msg
+			}
+			w, e := relayOnce(t, mode, chunks, []byte(frame(`{"jsonrpc":"2.0","id":`+ours+`,"result":{"t":"`+text+`"}}`)))
+			msgs, _ := clientMessages(t, w)
+			assert.Equal(t, []string{`{"jsonrpc":"2.0","id":"c-1","result":{"t":"` + text + `"}}`}, toStrings(msgs))
+			assert.Empty(t, e.answerEnd)
+
+			for _, bad := range []string{"\xff", "\xc0\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82x", "\xe2\x82\""} {
+				w, e = relayOnce(t, mode, chunks, []byte(frame(`{"jsonrpc":"2.0","id":`+ours+`,"result":{"t":"`+
+					text+bad+`tail"}}`)))
+				msgs, _ = clientMessages(t, w)
+				require.Len(t, msgs, 1)
+				assert.True(t, utf8.Valid(msgs[0]) && json.Valid(msgs[0]), "%q: %q", bad, msgs[0])
+				assert.True(t, strings.HasPrefix(string(msgs[0]), `{"jsonrpc":"2.0","id":"c-1","result":{"t":"`+text),
+					"%q: %q", bad, msgs[0])
+				assert.Equal(t, answerCutShort, e.answerEnd, "%q", bad)
+			}
+		}
+	}
+	w, _ := relayOnce(t, fuzzSSE, 0, []byte("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\","+
+		"\"params\":{\"progressToken\":\"tok\",\"message\":\"\xff\"}}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":"+ours+
+		",\"result\":{}}\n\n"))
+	msgs, _ := clientMessages(t, w)
+	assert.Equal(t, []string{`{"jsonrpc":"2.0","id":"c-1","result":{}}`}, toStrings(msgs),
+		"a notification that is not UTF-8 is dropped")
+}
+
+func toStrings(bs [][]byte) []string {
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = string(b)
+	}
+	return out
 }

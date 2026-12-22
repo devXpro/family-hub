@@ -2,21 +2,22 @@ package gateway
 
 import "errors"
 
-// jsonScan follows one JSON text byte by byte, as RFC 8259 has it, without keeping any of it: the bundle reads a
-// module's answer with it (bundle_relay.go), to find the members of a message and where a value ends while the value
-// streams on, and to close a value that the module cut short into valid JSON (complete). Its memory is its stack of
-// open objects and arrays, at most maxJSONDepth.
+// jsonScan follows one JSON text byte by byte, as RFC 8259 has it (UTF-8, section 8.1, included), without keeping
+// any of it: the bundle reads a module's answer with it (bundle_relay.go), to find the members of a message and where
+// a value ends while the value streams on, and to close a value that the module cut short into valid JSON
+// (complete). Its memory is its stack of open objects and arrays, at most maxJSONDepth.
 type jsonScan struct {
-	stack    []jsonFrame
-	scalar   uint8 // the string, number or literal being read, if any
-	key      bool  // the string is an object's key
-	esc      bool  // in a string, after a backslash
-	hex      uint8 // in a string, the hex digits of a \u escape still to come
-	num      uint8 // the state of the number being read
-	lit      string
-	rootDone bool // the text's value is complete: only white space may follow
-	// endedBefore is set by feed when the byte ended a number without being part of it.
-	endedBefore bool
+	stack  []jsonFrame
+	scalar uint8 // the string, number or literal being read, if any
+	key    bool  // the string is an object's key
+	esc    bool  // in a string, after a backslash
+	hex    uint8 // in a string, the hex digits of a \u escape still to come
+	// in a string, the continuation bytes of a UTF-8 character still to come, and the range the next one is in
+	cont           uint8
+	contLo, contHi byte
+	num            uint8 // the state of the number being read
+	lit            string
+	rootDone       bool // the text's value is complete: only white space may follow
 }
 
 // jsonFrame is an open object or array, and what it expects next.
@@ -25,8 +26,9 @@ type jsonFrame struct {
 	state uint8
 }
 
-// maxJSONDepth caps the nesting of a module's answer the bundle passes on, as Go's encoding/json does.
-const maxJSONDepth = 10000
+// maxJSONDepth caps the nesting of a module's answer the bundle passes on, the whole message counted, as the MCP Go
+// SDK's decoder caps it: its client fails the whole connection on a message nested deeper.
+const maxJSONDepth = 1000
 
 // The states of a jsonFrame.
 const (
@@ -62,7 +64,6 @@ var errNotJSON = errors.New("not JSON")
 // feed reads the next byte b of the text; an error is a byte that JSON does not allow there (or nesting past
 // maxJSONDepth), after which the scan is over.
 func (s *jsonScan) feed(b byte) error {
-	s.endedBefore = false
 	switch s.scalar {
 	case scString:
 		return s.inString(b)
@@ -84,14 +85,18 @@ func (s *jsonScan) feed(b byte) error {
 			return errNotJSON
 		}
 		s.scalar = scNone
-		s.valueDone()
-		s.endedBefore = true // b follows the number
+		s.valueDone() // b follows the number
 	}
 	return s.structural(b)
 }
 
 func (s *jsonScan) inString(b byte) error {
 	switch {
+	case s.cont > 0:
+		if b < s.contLo || b > s.contHi {
+			return errNotJSON
+		}
+		s.cont, s.contLo, s.contHi = s.cont-1, 0x80, 0xBF
 	case s.hex > 0:
 		if !isHexDigit(b) {
 			return errNotJSON
@@ -117,6 +122,33 @@ func (s *jsonScan) inString(b byte) error {
 	case b == '\\':
 		s.esc = true
 	case b < 0x20:
+		return errNotJSON
+	case b >= 0x80:
+		return s.utf8Start(b)
+	}
+	return nil
+}
+
+// utf8Start reads b, the first byte of a character of more than one byte (Unicode's table 3-7 of well-formed UTF-8:
+// no overlong forms, no surrogates, nothing past U+10FFFF).
+func (s *jsonScan) utf8Start(b byte) error {
+	s.contLo, s.contHi = 0x80, 0xBF
+	switch {
+	case b >= 0xC2 && b <= 0xDF:
+		s.cont = 1
+	case b == 0xE0:
+		s.cont, s.contLo = 2, 0xA0
+	case b == 0xED:
+		s.cont, s.contHi = 2, 0x9F
+	case b >= 0xE1 && b <= 0xEF:
+		s.cont = 2
+	case b == 0xF0:
+		s.cont, s.contLo = 3, 0x90
+	case b >= 0xF1 && b <= 0xF3:
+		s.cont = 3
+	case b == 0xF4:
+		s.cont, s.contHi = 3, 0x8F
+	default:
 		return errNotJSON
 	}
 	return nil
@@ -272,14 +304,20 @@ func (s *jsonScan) inMemberValue() bool {
 	return len(s.stack) > 1 || (len(s.stack) == 1 && s.scalar != scNone && !s.key)
 }
 
+// inMemberNumber reports whether the scan is inside a number that is the value of a member of the text's own
+// object: the byte that ends it is not part of the value, even when that byte ends the text's object too.
+func (s *jsonScan) inMemberNumber() bool {
+	return len(s.stack) == 1 && s.scalar == scNumber
+}
+
 // inMemberName reports whether the scan is inside the name of a member of the text's own object.
 func (s *jsonScan) inMemberName() bool {
 	return len(s.stack) == 1 && s.scalar == scString && s.key
 }
 
-// complete is what closes the text into valid JSON where the scan stands: the rest of an escape, a string, a number
-// or a literal, a null for a value still missing (a member name for a member still missing), and the ends of the open
-// objects and arrays. The scan is over afterwards.
+// complete is what closes the text into valid JSON where the scan stands: the rest of a UTF-8 character, an escape, a
+// string, a number or a literal, a null for a value still missing (a member name for a member still missing), and the
+// ends of the open objects and arrays. The scan is over afterwards.
 func (s *jsonScan) complete() []byte {
 	var out []byte
 	for !s.rootDone {
@@ -287,6 +325,8 @@ func (s *jsonScan) complete() []byte {
 		switch s.scalar {
 		case scString:
 			switch {
+			case s.cont > 0: // the character cut in its bytes ends as some character
+				b = s.contLo
 			case s.hex > 0:
 				b = '0'
 			case s.esc:
