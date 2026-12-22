@@ -19,7 +19,7 @@ import (
 //     the module never sees the client's ids;
 //   - the module's answer, a JSON body or an event stream, is read message by message (the body, or an event's data);
 //   - the JSON-RPC response with the hub's id is the call's answer. It goes to the client under the client's id, in
-//     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":…} or "error"), its result or error
+//     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result or error
 //     streamed through byte for byte as it comes, never decoded or held. After it the call is over: the hub reads
 //     no more and ends the answer;
 //   - a notifications/progress with the client's own progressToken passes, and a notifications/message when the

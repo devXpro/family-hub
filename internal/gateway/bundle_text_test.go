@@ -143,8 +143,8 @@ func TestBuildBundle(t *testing.T) {
 	assert.NotContains(t, view.instructions, "Notes", "and of the instructions")
 }
 
-// TestBundleLabelsNamesThatReadTheSame (L2): two names a reader could take for each other get their ids («Name
-// (id)») on the consent and in the instructions: names apart only by a character Unicode renders invisible (a
+// TestBundleLabelsNamesThatReadTheSame (L2): two names a reader could take for each other get their ids ("Name
+// (id)") on the consent and in the instructions: names apart only by a character Unicode renders invisible (a
 // combining grapheme joiner, a variation selector, a Hangul filler, a format character), by a braille blank, or by a
 // look-alike of Latin, Cyrillic, Greek or Cherokee, a digit for a letter or a small capital. Names that read apart
 // stay as they are.

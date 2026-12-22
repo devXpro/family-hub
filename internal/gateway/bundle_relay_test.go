@@ -306,7 +306,7 @@ func TestBundlePassesOnlyTheCallsOwnProgress(t *testing.T) {
 			"id: 1\nretry: 5\nevent: message\ndata: "+progress(`"tok-1"`)+"\n\n",
 			"data: "+progress(`"tok-2"`)+"\n\n",
 			"data: "+progress(`7`)+"\n\n",
-			"data: "+progress(`"tok-1"`)+"\n\n",
+			"data: "+progress(`"\u0074ok-1"`)+"\n\n",
 			"data: "+`{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"tok-1",`+
 				`"progressToken":"tok-2"}}`+"\n\n",
 			"data: "+`{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"tok-1",`+
@@ -322,7 +322,7 @@ func TestBundlePassesOnlyTheCallsOwnProgress(t *testing.T) {
 	got := b.sseCall(t, `{"progressToken":"tok-1"}`)
 	assert.Equal(t, []string{
 		`data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"tok-1","progress":1}}`,
-		`data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"tok-1","progress":1}}`,
+		`data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"\u0074ok-1","progress":1}}`,
 		`data: {"jsonrpc":"2.0","id":11,"result":{"content":[]}}`,
 	}, got)
 
@@ -619,7 +619,7 @@ func TestBundleRefusesInvalidUTF8(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, a.status, "any request, not only a call")
 	assert.Empty(t, toolCalls(b.photos))
 	a = b.rpc(t, "tok-all-alice", "2025-06-18", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{`+
-		`"name":"photos_album_list","arguments":{"q":"`+"Zürich é \U0001F600"+`"}}}`)
+		`"name":"photos_album_list","arguments":{"q":"`+"Z\u00fcrich \u00e9 \U0001F600"+`"}}}`)
 	assert.Equal(t, http.StatusOK, a.status, "valid UTF-8 passes: %s", a.body)
 	assert.Len(t, toolCalls(b.photos), 1)
 }

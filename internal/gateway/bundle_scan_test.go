@@ -23,7 +23,7 @@ func scanAll(text string) (taken, complete bool) {
 // TestJSONScanFollowsRFC8259: the scan takes what encoding/json takes and refuses what it refuses.
 func TestJSONScanFollowsRFC8259(t *testing.T) {
 	for _, text := range []string{
-		`{}`, `[]`, `{"a":1}`, ` { "a" : [ 1 , -2.5e+3 , 0 , 0.1 , 1E9 ] , "b" : { } } `, `"xé\n\"\\\/"`,
+		`{}`, `[]`, `{"a":1}`, ` { "a" : [ 1 , -2.5e+3 , 0 , 0.1 , 1E9 ] , "b" : { } } `, `"x\u00e9\n\"\\\/"`,
 		`[true,false,null]`, `{"":""}`, `[[[[]]]]`, `{"a":{"b":{"c":[{"d":"e"}]}}}`, `-0`, `12`, "\"\xff\"",
 	} {
 		taken, complete := scanAll(text)
@@ -47,9 +47,9 @@ func TestJSONScanFollowsRFC8259(t *testing.T) {
 // message.
 func TestJSONScanCompletesEveryPrefix(t *testing.T) {
 	for _, text := range []string{
-		`{"jsonrpc":"2.0","id":"x","result":{"content":[{"type":"text","text":"a\"b\\céd"}],` +
+		`{"jsonrpc":"2.0","id":"x","result":{"content":[{"type":"text","text":"a\"b\\c\u00e9d"}],` +
 			`"structuredContent":{"n":[-1.5e+10,0,true,false,null,{},[]],"":{"k":"v"}},"isError":false}}`,
-		`{"a":[[[{"b":[1,2,{"c":"😀"}]}]]]}`,
+		`{"a":[[[{"b":[1,2,{"c":"\ud83d\ude00"}]}]]]}`,
 	} {
 		for i := 0; i <= len(text); i++ {
 			var s jsonScan

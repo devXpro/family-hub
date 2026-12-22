@@ -12,7 +12,7 @@ import (
 // The bundle door reads a request's body itself, by the module door's strict rules (tools.go), and that reading
 // alone decides where the request goes: a tools/call to its module (bundle_call.go), anything else to the MCP SDK
 // (bundle.go). A body the door could read one way and the SDK another never gets that far: a body that is not valid
-// UTF-8 (RFC 8259 §8.1: a parser that drops invalid bytes would read members the door did not see), not one
+// UTF-8 (RFC 8259, section 8.1: a parser that drops invalid bytes would read members the door did not see), not one
 // JSON value, that is not an object, or that names a member of JSON-RPC (jsonrpc, id, method, params; name in a
 // tools/call's params) twice or in another letter case is refused with the protocol's error, before the SDK and before
 // any module.
