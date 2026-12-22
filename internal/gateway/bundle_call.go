@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
 
 	"github.com/devXpro/mcp-gatekeeper/mcpguard"
@@ -109,7 +110,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		clientID: msg.id, progress: msg.progress, logging: msg.logging}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
-		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(msg.name, tool.Tool.Name),
+		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
 		watch: watch, relay: relay.relay,
 		failed: func(s int) { answer(s, unreachableText(name)) },
 	}, call)
@@ -150,16 +151,44 @@ func bundleToolNamed(b modules.Bundle, name string) (modules.BundleTool, bool) {
 }
 
 // bundleRequestHeaders is the header policy of a bundle call: the module door's (mcpguard.RequestHeaders), but no
-// session id, as the bundle is stateless and a module's session would not be the bundle's, and Mcp-Name, when it
-// names the bundle tool, as the tool's own name.
-func bundleRequestHeaders(bundleName, original string) func(dst, src http.Header) {
+// session id, as the bundle is stateless and a module's session would not be the bundle's; and Mcp-Method and
+// Mcp-Name as the call the module gets says (tools/call, the tool's own name), when the client sent them or speaks a
+// protocol that has them. The door checked the client's against its body (checkRoutingHeaders).
+func bundleRequestHeaders(original string) func(dst, src http.Header) {
 	return func(dst, src http.Header) {
 		mcpguard.RequestHeaders(dst, src)
 		dst.Del(mcpguard.SessionHeader)
-		if vs := dst.Values("Mcp-Name"); len(vs) == 1 && vs[0] == bundleName {
-			dst.Set("Mcp-Name", original)
+		standard := src.Get("Mcp-Protocol-Version") >= eraCurrent
+		for h, v := range map[string]string{methodHeader: "tools/call", nameHeader: original} {
+			dst.Del(h)
+			if standard || len(src.Values(h)) > 0 {
+				dst.Set(h, v)
+			}
 		}
 	}
+}
+
+// The MCP headers that say what a request is (SEP-2243).
+const (
+	methodHeader = "Mcp-Method"
+	nameHeader   = "Mcp-Name"
+)
+
+// checkRoutingHeaders refuses a request whose Mcp-Method, or for a tools/call Mcp-Name, says another request than
+// its body, or says it twice: 400 with -32020, as the MCP SDK refuses one (SEP-2243). A gateway or a module that
+// routes on these headers would otherwise run what the door never saw. A request without them passes.
+func checkRoutingHeaders(h http.Header, msg bundleMessage) *rpcRefusal {
+	differs := func(name, want string) bool {
+		vs := h.Values(name)
+		return len(vs) > 0 && (len(vs) != 1 || vs[0] != want)
+	}
+	if msg.method == "" || (!differs(methodHeader, msg.method) &&
+		(msg.method != "tools/call" || !differs(nameHeader, msg.name))) {
+		return nil
+	}
+	return &rpcRefusal{status: http.StatusBadRequest, id: msg.id, code: mcp.CodeHeaderMismatch,
+		message: "Header mismatch: Mcp-Method or Mcp-Name does not match the request's body",
+		reason:  "Mcp-Method or Mcp-Name does not match the body"}
 }
 
 // logSubCall writes the "module call" line of one call the bundle made to a module.

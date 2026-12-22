@@ -101,6 +101,13 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			g.refuseCall(c, e, refusal)
 			return
 		}
+		if refusal := checkRoutingHeaders(c.Request.Header, msg); refusal != nil {
+			if e.rpc == "tools/call" {
+				e.tool = "unknown"
+			}
+			g.refuseCall(c, e, refusal)
+			return
+		}
 		if msg.method == "tools/call" {
 			g.bundleCall(c, e, info, person, msg, body)
 			return

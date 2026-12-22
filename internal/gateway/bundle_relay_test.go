@@ -552,3 +552,56 @@ func TestBundleFramesItsOwnEventStream(t *testing.T) {
 	assert.Empty(t, rest, "the answer ends with the response")
 	assert.True(t, sent.Load())
 }
+
+// TestBundleChecksTheRoutingHeaders (L3): an Mcp-Method or Mcp-Name that says another request than the body, or says
+// it twice, is refused with 400 and -32020 before any module, as the MCP SDK refuses one; toward the module both say
+// what the call it gets says, also when the client of the current protocol left them out.
+func TestBundleChecksTheRoutingHeaders(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	call := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"photos_album_list"}}`
+	post := func(body, version string, headers map[string][]string) answer {
+		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", version)
+		for k, vs := range headers {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
+		}
+		return b.do(t, req)
+	}
+	for _, tc := range []struct {
+		name    string
+		body    string
+		headers map[string][]string
+		id      string
+	}{
+		{"another tool", call, map[string][]string{"Mcp-Name": {"album_hidden"}}, "4"},
+		{"the module's own name", call, map[string][]string{"Mcp-Name": {"album_list"}}, "4"},
+		{"two names", call, map[string][]string{"Mcp-Name": {"photos_album_list", "album_hidden"}}, "4"},
+		{"another method", call, map[string][]string{"Mcp-Method": {"resources/read"}}, "4"},
+		{"two methods", call, map[string][]string{"Mcp-Method": {"tools/call", "tools/call"}}, "4"},
+		{"another method for a list", `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`,
+			map[string][]string{"Mcp-Method": {"tools/call"}}, "5"},
+	} {
+		a := post(tc.body, eraCurrent, tc.headers)
+		require.Equal(t, http.StatusBadRequest, a.status, "%s: %s", tc.name, a.body)
+		assert.JSONEq(t, `{"jsonrpc":"2.0","id":`+tc.id+`,"error":{"code":-32020,"message":"Header mismatch: `+
+			`Mcp-Method or Mcp-Name does not match the request's body"}}`, string(a.body), tc.name)
+	}
+	assert.Empty(t, toolCalls(b.photos), "no module is called")
+
+	a := post(call, eraCurrent, map[string][]string{"Mcp-Method": {"tools/call"}, "Mcp-Name": {"photos_album_list"}})
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	a = post(call, eraCurrent, nil)
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	a = post(call, eraLegacy, map[string][]string{"Mcp-Name": {"photos_album_list"}})
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	calls := toolCalls(b.photos)
+	require.Len(t, calls, 3)
+	for i, want := range [][]string{{"tools/call", "album_list"}, {"tools/call", "album_list"}, {"", "album_list"}} {
+		assert.Equal(t, want, []string{calls[i].header.Get("Mcp-Method"), calls[i].header.Get("Mcp-Name")}, i)
+		assert.Len(t, calls[i].header.Values("Mcp-Name"), 1, i)
+	}
+}
