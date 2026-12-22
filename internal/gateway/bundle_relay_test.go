@@ -480,6 +480,15 @@ func TestBundleCallCaps(t *testing.T) {
 		{"silent JSON", Options{BundleIdleTimeout: 200 * time.Millisecond}, silent(false), answerIdle, notProperly},
 		{"comments past the total cap", Options{BundleCallTimeout: 300 * time.Millisecond, BundleIdleTimeout: time.Hour},
 			trickle("", ": still here\n\n"), answerTooLong, notProperly},
+		{"no headers within the total cap", Options{BundleCallTimeout: 300 * time.Millisecond},
+			func(stop <-chan struct{}) answer {
+				return func(http.ResponseWriter, json.RawMessage) {
+					select {
+					case <-stop:
+					case <-time.After(failsafe):
+					}
+				}
+			}, answerTooLong, "Photos cannot be reached right now"},
 		{"a response past the total cap", Options{BundleCallTimeout: 300 * time.Millisecond},
 			trickle(`data: {"jsonrpc":"2.0","id":ID,"result":{"content":[{"type":"text","text":"a`, "a"),
 			answerCutShort, "aaa"},

@@ -115,6 +115,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		failed: func(s int) { answer(s, unreachableText(name)) },
 	}, call)
 	if !c.Writer.Written() && ctx.Err() == nil { // the call's cap ended it before the module answered
+		sub.clientGone, sub.answerEnd = false, answerTooLong
 		answer(http.StatusGatewayTimeout, unreachableText(name))
 	}
 }
