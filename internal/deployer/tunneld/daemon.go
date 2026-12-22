@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -73,8 +74,9 @@ type tunState struct {
 }
 
 type routeState struct {
-	via   string
-	since time.Time
+	via    string
+	tunnel string
+	since  time.Time
 }
 
 // New returns a Daemon over the tunnel directory dir. instance is the token the deployer gave the container; the
@@ -334,6 +336,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 
 	// 4. Each tunnel's health, and where its routes go.
 	reports := map[string]*tunnel.LinkReport{}
+	endpoints := map[string]netip.Addr{}
 	for _, t := range sortedTunnels(cfg.Tunnels) {
 		ts := d.tunState(t.ID, now)
 		rep := &tunnel.LinkReport{ID: t.ID, Iface: tunnel.Iface(t.N), AppliedAt: ts.appliedAt.UTC(), SetEndpoint: ts.setEndpoint}
@@ -347,6 +350,9 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 			}
 		} else {
 			p := dev.Peers[0]
+			if p.Endpoint.IsValid() {
+				endpoints[t.ID] = p.Endpoint.Addr()
+			}
 			state = tunnel.Health(now, ts.appliedAt, p.LastHandshake, cfg.Grace())
 			if !p.LastHandshake.IsZero() {
 				hs := p.LastHandshake.UTC()
@@ -371,7 +377,10 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		st.Tunnels = append(st.Tunnels, *rep)
 	}
 	via := map[netip.Prefix]string{}
-	moved := map[netip.Prefix]bool{}
+	// flush are the sources whose connections are forgotten once the plan is in place (conntrack), so none keeps the
+	// translation of a way it no longer takes, nor takes late replies of one: a route that moved between its tunnel
+	// and the main table, went to another tunnel, or went.
+	flush := map[netip.Prefix]bool{}
 	for _, r := range cfg.Routes {
 		rep, ok := reports[r.Tunnel]
 		if !ok || !r.Source.IsValid() {
@@ -384,12 +393,20 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		}
 		next := tunnel.NextVia(r.KillSwitch, rep.State, cur)
 		via[r.Source] = next
-		if next != cur {
-			moved[r.Source] = cur != ""
-			if cur != "" {
-				d.log.Info("a route moved", zap.String("source", r.Source.String()), zap.String("tunnel", r.Tunnel),
-					zap.String("from", cur), zap.String("to", next))
-			}
+		if next != cur && cur != "" {
+			flush[r.Source] = true
+			d.log.Info("a route moved", zap.String("source", r.Source.String()), zap.String("tunnel", r.Tunnel),
+				zap.String("from", cur), zap.String("to", next))
+		}
+		if rs != nil && rs.tunnel != "" && rs.tunnel != r.Tunnel {
+			flush[r.Source] = true
+			d.log.Info("a route went to another tunnel", zap.String("source", r.Source.String()),
+				zap.String("from", rs.tunnel), zap.String("to", r.Tunnel))
+		}
+	}
+	for src := range d.routes {
+		if _, ok := via[src]; !ok {
+			flush[src] = true // its route went
 		}
 	}
 
@@ -399,7 +416,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	if err != nil {
 		st.Error = join(st.Error, "list the main table: "+err.Error())
 	}
-	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{Via: via, Links: up, MainPrivate: mainPrivate})
+	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{Via: via, Links: up, MainPrivate: mainPrivate, Endpoints: endpoints})
 	filterOK := d.syncChain("filter", plan.Filter, &ch) == nil
 	if !filterOK {
 		st.Error = join(st.Error, "the filter chain "+tunnel.Chain+" is not in place")
@@ -410,12 +427,12 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	if e := d.syncRules(plan.Rules, &ch); e != nil {
 		st.Error = join(st.Error, e.Error())
 	}
-	for src, again := range moved {
-		if !again {
-			continue
-		}
+	for _, src := range slices.SortedFunc(maps.Keys(flush), func(a, b netip.Prefix) int {
+		return cmp.Or(a.Addr().Compare(b.Addr()), a.Bits()-b.Bits())
+	}) {
 		if e := d.k.FlushConntrack(src); e != nil {
-			d.log.Warn("forget the connections of a route that moved", zap.String("source", src.String()), zap.Error(e))
+			d.log.Warn("forget the connections of a route that moved or went", zap.String("source", src.String()),
+				zap.Error(e))
 		}
 	}
 
@@ -441,7 +458,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		case rerr != nil || terr != nil:
 			rep.Error = "the rules cannot be read"
 		default:
-			rep.Via = ruleVia(rules, r, tunnel.Table(tn))
+			rep.Via, rep.Error = ruleVia(rules, r, tunnel.Table(tn))
 			rep.Pinned = r.KillSwitch && rep.Via == tunnel.ViaTunnel && filterOK && unreachable[tunnel.Table(tn)]
 		}
 		rs := d.routes[r.Source]
@@ -449,6 +466,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 			rs = &routeState{via: rep.Via, since: now.UTC()}
 			d.routes[r.Source] = rs
 		}
+		rs.tunnel = r.Tunnel
 		rep.Since = rs.since
 		st.Routes = append(st.Routes, rep)
 	}
@@ -465,8 +483,10 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	return st
 }
 
-// ruleVia is where the kernel's rule for a route sends it: its tunnel's table, the main table or nowhere.
-func ruleVia(rules []tunnel.RuleSpec, r tunnel.RouteConfig, table int) string {
+// ruleVia is where the kernel's rule for a route sends it: its tunnel's table, the main table or nowhere. It is the
+// first rule of the route's source and priority, as the kernel takes them in order; one that names another table is
+// an error (bad), and the route goes nowhere it should.
+func ruleVia(rules []tunnel.RuleSpec, r tunnel.RouteConfig, table int) (via, bad string) {
 	prio := tunnel.PrioModule
 	if r.Kind == tunnel.KindWorker {
 		prio = tunnel.PrioWorker
@@ -477,12 +497,13 @@ func ruleVia(rules []tunnel.RuleSpec, r tunnel.RouteConfig, table int) string {
 		}
 		switch x.Table {
 		case table:
-			return tunnel.ViaTunnel
+			return tunnel.ViaTunnel, ""
 		case tunnel.MainTable:
-			return tunnel.ViaDirect
+			return tunnel.ViaDirect, ""
 		}
+		return "", fmt.Sprintf("its ip rule names table %d, not its tunnel's", x.Table)
 	}
-	return ""
+	return "", ""
 }
 
 func (d *Daemon) tunState(id string, now time.Time) *tunState {
@@ -505,7 +526,8 @@ func sortedTunnels(ts []tunnel.LinkConfig) []tunnel.LinkConfig {
 // host has or reaches by itself (nets: its addresses, gateways and networks, and the config's exclusions, Docker's
 // networks, the module pool and the private resolvers among them), which would take the traffic to a real address;
 // one a tunnel numbered before it has (that one keeps it, whatever else is wrong with it); a family's peer that is no
-// public address (tunnel.EndpointProblem).
+// public address (tunnel.EndpointProblem), or is one of the host's own addresses or gateways, where a family would aim
+// the server's handshakes at a port of the server's own choosing.
 func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
 	out := slices.Clone(cfg.Tunnels)
 	order := make([]int, len(out))
@@ -542,7 +564,12 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix) []tunnel.LinkConfig {
 			continue
 		}
 		if ap, err := netip.ParseAddrPort(t.Endpoint); err == nil {
-			if t.Error = tunnel.EndpointProblem(t.ID, ap.Addr()); t.Error != "" {
+			if t.Error = tunnel.EndpointProblem(t.ID, ap.Addr()); t.Error == "" && tunnel.IsFamily(t.ID) &&
+				slices.Contains(nets, netip.PrefixFrom(ap.Addr().Unmap(), 32)) {
+				t.Error = fmt.Sprintf("the peer's address %s is this server's own: one of its addresses or gateways",
+					ap.Addr())
+			}
+			if t.Error != "" {
 				t.Code = deployapi.TunnelCodeEndpointRefused
 			}
 		}

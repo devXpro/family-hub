@@ -34,6 +34,7 @@ type resolver struct {
 	mu    sync.Mutex
 	hosts map[string][]netip.Addr
 	asked []string
+	slow  map[string]chan struct{} // a host whose answer waits until its channel is closed
 }
 
 // set makes testHost resolve to addrs; none: it does not resolve.
@@ -51,10 +52,20 @@ func (r *resolver) set(addrs ...string) {
 	r.hosts[testHost] = as
 }
 
-func (r *resolver) resolve(_ context.Context, host string) ([]netip.Addr, error) {
+func (r *resolver) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+	r.mu.Lock()
+	r.asked = append(r.asked, host)
+	gate := r.slow[host]
+	r.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asked = append(r.asked, host)
 	as, ok := r.hosts[host]
 	if !ok {
 		return nil, errors.New("no such host")
@@ -63,12 +74,15 @@ func (r *resolver) resolve(_ context.Context, host string) ([]netip.Addr, error)
 }
 
 // times counts the lookups of testHost.
-func (r *resolver) times() int {
+func (r *resolver) times() int { return r.timesOf(testHost) }
+
+// timesOf counts the lookups of host.
+func (r *resolver) timesOf(host string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := 0
 	for _, h := range r.asked {
-		if h == testHost {
+		if h == host {
 			n++
 		}
 	}
@@ -560,6 +574,20 @@ func TestTunnelGuard(t *testing.T) {
 	assert.False(t, e.d.byName(MainName("librus")).paused)
 	assert.False(t, e.rt.tun.holds("librus"))
 
+	// A report of a config before the last one, or with a failure of the daemon's own (its rules did not all go in),
+	// pins nothing.
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Seq-- })
+	e.rt.tun.readStatus()
+	assert.True(t, e.rt.tun.holds("librus"), "a report of an older config")
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		st.Error = "add the ip rule 9200: operation not permitted"
+	})
+	e.rt.tun.readStatus()
+	assert.True(t, e.rt.tun.holds("librus"), "a failure of the daemon's own")
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	assert.False(t, e.rt.tun.holds("librus"))
+
 	// The daemon's container is gone: after GateTimeout the module is paused again (fail closed).
 	e.d.drop(e.daemonBox().name)
 	e.d.addImage("sha256:missing", "0")
@@ -701,6 +729,53 @@ func TestTunnelEndpointResolution(t *testing.T) {
 	e.round()
 	assert.Equal(t, n, e.dns.times())
 	assert.Equal(t, "203.0.113.5:51820", e.config().Tunnels[0].Endpoint)
+}
+
+// A family's resolver that does not answer delays no round, and so no start of anyone, by more than resolveWait: its
+// lookup goes on in the background, one at a time, its tunnel has no endpoint meanwhile while the others have theirs,
+// and its answer asks for another round. A lookup that fails is tried again only after resolveRetry.
+func TestTunnelSlowResolver(t *testing.T) {
+	e := newTunnelUnit(t)
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	const slow, dead = "home.example.net", "gone.example.net"
+	gate := make(chan struct{})
+	e.dns.mu.Lock()
+	e.dns.slow = map[string]chan struct{}{slow: gate}
+	e.dns.hosts[slow] = []netip.Addr{netip.MustParseAddr("203.0.113.20")}
+	e.dns.mu.Unlock()
+	st := e.state(1)
+	st.Tunnels = append(st.Tunnels, e.familyTunnel(1, "10.5.6.2/32", slow+":51820"),
+		e.familyTunnel(2, "10.5.7.2/32", dead+":51820"))
+	e.put(st)
+	endpoints := func() map[string]string {
+		out := map[string]string{}
+		for _, tc := range e.config().Tunnels {
+			out[tc.ID] = tc.Endpoint
+		}
+		return out
+	}
+	fam1, fam2 := st.Tunnels[1].ID, st.Tunnels[2].ID
+
+	began := time.Now()
+	e.round()
+	assert.Less(t, time.Since(began), resolveWait+500*time.Millisecond, "the round waits resolveWait at most")
+	assert.Equal(t, map[string]string{"hub": "198.51.100.7:51820", fam1: "", fam2: ""}, endpoints())
+	began = time.Now()
+	e.round()
+	assert.Less(t, time.Since(began), resolveWait/2, "a lookup in flight is not waited for again")
+	assert.Equal(t, 1, e.dns.timesOf(slow), "one lookup at a time")
+	assert.Equal(t, 1, e.dns.timesOf(dead), "a failed one waits for its retry")
+
+	select {
+	case <-e.rt.tun.kick:
+	default:
+	}
+	close(gate)
+	require.Eventually(t, func() bool { return len(e.rt.tun.kick) == 1 }, 5*time.Second, 10*time.Millisecond,
+		"the late answer asks for a round")
+	e.round()
+	assert.Equal(t, "203.0.113.20:51820", endpoints()[fam1])
+	assert.Contains(t, e.rt.Tunnels(t.Context()).Tunnels[2].Error, "cannot resolve "+dead)
 }
 
 // familyTunnel is a family's tunnel numbered n by its id.

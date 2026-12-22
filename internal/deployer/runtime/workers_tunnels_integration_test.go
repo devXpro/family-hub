@@ -176,6 +176,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	require.Eventually(t, func() bool { return f.sees(name1, farIP) == far2GW }, 30*time.Second, time.Second,
 		"the worker exits through the family's home")
 	assert.False(t, e.reach(name1, directIP+":8080"), "never the direct line")
+	assert.False(t, e.reach(name1, home2IP+":"+homePort), "LAN off: nor its home's router itself")
 	assert.Equal(t, far1GW, f.sees(main, farIP), "the family's tunnel beats the hub's for the worker alone")
 
 	// Its own module's main process stays reachable on the bridge, and nothing else of the /24 is.
@@ -248,14 +249,18 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 
 	// A tunnel that drops out of the state while its workers run: the worker with the kill switch is held in the
 	// blackhole and reaches nothing, neither a tunnel nor the direct line, only its own main process, until it is
-	// gone; one without the kill switch goes its module's way (the positive control).
+	// gone; one without the kill switch goes its module's way (the positive control). That one has LAN on: its home's
+	// LAN and its home's router itself, through the tunnel.
 	w5 := newWorkerID(t)
 	r5 := workerRouteVia(w5, familyID, false)
+	r5.LAN = true
 	st.Generation, st.Routes = 4, append(st.Routes, r5)
 	f.put(st)
 	f.worker(m, "probe", w5, &r5)
 	name5 := WorkerName(m.ID, w5)
 	require.Eventually(t, func() bool { return f.sees(name5, farIP) == far2GW }, 30*time.Second, time.Second)
+	assert.True(t, e.reach(name5, lanIP+":8080"), "LAN on: its home's LAN")
+	assert.True(t, e.reach(name5, home2IP+":"+homePort), "LAN on: its home's router itself")
 	// The family's tunnel left out at the hub (its profile does not open, say): its routes come, to a tunnel the
 	// state does not hold.
 	f.put(f.state(5, home1IP+":51820", st.Routes...))

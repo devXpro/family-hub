@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
@@ -312,6 +313,71 @@ func TestDeleteWorker(t *testing.T) {
 	assert.Equal(t, "10.231.1.128", got.IP)
 }
 
+// gatedEgress holds Prepare until gate is closed.
+type gatedEgress struct {
+	*recordEgress
+	gate chan struct{}
+}
+
+func (g *gatedEgress) Prepare(ctx context.Context, w WorkerNet) error {
+	if err := g.recordEgress.Prepare(ctx, w); err != nil {
+		return err
+	}
+	<-g.gate
+	return nil
+}
+
+// A worker deleted while its create runs, before its container is made (its route's gate waits) or once it started
+// and before its create recorded that: its create undoes it and fails, and until then its record stays, its rules and
+// its route with it, so no container of it runs untracked.
+func TestDeleteWorkerWhileItStarts(t *testing.T) {
+	u, _, eg := workerUnit(t)
+	ctx := t.Context()
+	gate := make(chan struct{})
+	u.rt.SetWorkerEgress(&gatedEgress{recordEgress: eg, gate: gate})
+	w1 := "w-0000000000000001"
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.rt.CreateWorker(context.Background(), workerReq(w1))
+		done <- err
+	}()
+	require.Eventually(t, func() bool { return u.countCalls("egress prepare "+w1+" 10.231.1.128") == 1 }, 5*time.Second,
+		10*time.Millisecond)
+	require.NoError(t, u.rt.DeleteWorker(ctx, w1))
+	_, ok := u.h.WorkerIP(w1)
+	assert.True(t, ok, "its record stays while its create runs")
+	assert.Contains(t, strings.Join(u.h.fwArgs, " "), "10.231.1.128=", "and its rules")
+	close(gate)
+	err := <-done
+	require.ErrorIs(t, err, core.ErrConflict)
+	assert.Contains(t, err.Error(), "deleted while it started")
+	assert.Zero(t, u.countCalls("create fh-mod-web."+w1), "no container")
+	_, ok = u.h.WorkerIP(w1)
+	assert.False(t, ok)
+	assert.NotContains(t, strings.Join(u.h.fwArgs, " "), "10.231.1.128")
+	assert.Equal(t, 1, u.countCalls("egress release "+w1))
+
+	// Deleted once its container started: its create removes the container.
+	u.rt.SetWorkerEgress(eg)
+	w2 := "w-0000000000000002"
+	var deleted error
+	u.d.mu.Lock()
+	u.d.onStart = func(_ *fakeDocker, c *fakeContainer) {
+		if c.name == WorkerName("web", w2) {
+			deleted = u.rt.DeleteWorker(ctx, w2)
+		}
+	}
+	u.d.mu.Unlock()
+	_, err = u.rt.CreateWorker(ctx, workerReq(w2))
+	require.NoError(t, deleted)
+	require.ErrorIs(t, err, core.ErrConflict)
+	assert.Equal(t, 1, u.countCalls("start "+WorkerName("web", w2)))
+	assert.Nil(t, u.d.byName(WorkerName("web", w2)), "its create removed it")
+	_, ok = u.h.WorkerIP(w2)
+	assert.False(t, ok)
+	assert.NotContains(t, strings.Join(u.h.fwArgs, " "), "10.231.1.128")
+}
+
 // The supervisor removes the workers that are not this deployer's, whose module stopped or moved to another version,
 // or that ended; a worker is never restarted.
 func TestReapWorkers(t *testing.T) {
@@ -393,15 +459,26 @@ func TestReconcileRemovesLeftoverWorkers(t *testing.T) {
 	assert.Nil(t, u.d.byName("fh-mod-web.w-00000000000000aa"))
 }
 
-// While the firewall is down the workers are paused with the modules; deleting a paused worker kills it at once.
+// While the firewall is down the workers are paused with the modules; deleting a paused worker kills it at once. The
+// first apply that works unpauses the workers this deployer started; one it did not start has no rules in the
+// firewall and stays paused until it is removed.
 func TestWorkersPauseWithTheFirewall(t *testing.T) {
-	u, _, _ := workerUnit(t)
+	u, s, _ := workerUnit(t)
 	ctx := t.Context()
 	_, err := u.rt.CreateWorker(ctx, workerReq("w-0000000000000001"))
 	require.NoError(t, err)
+	_, err = u.rt.CreateWorker(ctx, workerReq("w-0000000000000002"))
+	require.NoError(t, err)
+	leftover := "fh-mod-web.w-00000000000000aa"
+	u.d.addContainer(leftover, map[string]string{LabelStack: u.h.stackID(), LabelModule: "web", LabelRole: RoleWorker,
+		LabelWorkerID: "w-00000000000000aa", LabelCommit: s.Commit}, NetworkName("web"))
 	u.rt.pauseModules(ctx)
 	assert.True(t, u.d.byName("fh-mod-web.w-0000000000000001").paused)
+	assert.True(t, u.d.byName(leftover).paused)
 	require.NoError(t, u.rt.DeleteWorker(ctx, "w-0000000000000001"))
 	assert.Equal(t, 1, u.countCalls("kill fh-mod-web.w-0000000000000001"))
 	u.rt.resumeModules(ctx)
+	assert.False(t, u.d.byName("fh-mod-web.w-0000000000000002").paused, "this deployer's worker runs again")
+	assert.True(t, u.d.byName(leftover).paused, "a leftover is not in the firewall")
+	assert.Zero(t, u.countCalls("unpause "+leftover))
 }

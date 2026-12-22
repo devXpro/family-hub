@@ -74,6 +74,9 @@ type PlanInput struct {
 	Links map[string]bool
 	// MainPrivate are the main table's private destinations: the host's own networks.
 	MainPrivate []netip.Prefix
+	// Endpoints are the peers' addresses as the kernel sends to them now, by tunnel id: after the peer roamed, not
+	// the config's.
+	Endpoints map[string]netip.Addr
 }
 
 // Plan is everything the daemon keeps in place for a config.
@@ -102,8 +105,10 @@ const (
 // inputs give the same plan, in the same order.
 func BuildPlan(c Config, in PlanInput) Plan {
 	n := map[string]int{}
+	peers := map[string][]netip.Addr{}
 	for _, t := range c.Tunnels {
 		n[t.ID] = t.N
+		peers[t.ID] = peerAddrs(t, in.Endpoints[t.ID])
 	}
 	var p Plan
 	for _, t := range sortedTunnels(c.Tunnels) {
@@ -134,7 +139,7 @@ func BuildPlan(c Config, in PlanInput) Plan {
 			prio = PrioWorker
 		}
 		p.Rules = append(p.Rules, RuleSpec{Priority: prio, Src: r.Source, Table: table})
-		p.Filter = append(p.Filter, filterRules(r, Iface(n[r.Tunnel]))...)
+		p.Filter = append(p.Filter, filterRules(r, Iface(n[r.Tunnel]), peers[r.Tunnel])...)
 	}
 	p.Mangle = mangleRules(c.Tunnels)
 	p.Nat = []string{natMasq}
@@ -159,16 +164,36 @@ func mangleRules(tunnels []LinkConfig) []string {
 	return append(out, mangleOther)
 }
 
+// peerAddrs are the IPv4 addresses of tunnel t's peer: the one the deployer resolved its endpoint to and the one
+// the kernel sends to now (now; it differs after the peer roamed), sorted.
+func peerAddrs(t LinkConfig, now netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	if ap, err := netip.ParseAddrPort(t.Endpoint); err == nil && ap.Addr().Unmap().Is4() {
+		out = append(out, ap.Addr().Unmap())
+	}
+	if now = now.Unmap(); now.Is4() && !slices.Contains(out, now) {
+		out = append(out, now)
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return out
+}
+
 // filterRules are a route's rules in the filter chain, which FAMILY-HUB jumps to before its drops of private ranges:
-// with lan, RFC 1918 out of its own tunnel's interface is accepted; with the kill switch on, what does not leave by
-// its tunnel and is no private destination (which FAMILY-HUB decides) is dropped, even if its ip rule were gone. Every
-// route's rules end in a decision for its source, so a worker's /32 is never judged by its module's /24 below it.
-func filterRules(r RouteConfig, dev string) []string {
+// with lan, RFC 1918 out of its own tunnel's interface is accepted; without it, the tunnel's peer (peers) is dropped
+// out of that interface, since the peer's own public address is the home too (its router's web interface, its DNS,
+// what it forwards to the LAN); with the kill switch on, what does not leave by its tunnel and is no private
+// destination (which FAMILY-HUB decides) is dropped, even if its ip rule were gone. Every route's rules end in a
+// decision for its source, so a worker's /32 is never judged by its module's /24 below it.
+func filterRules(r RouteConfig, dev string, peers []netip.Addr) []string {
 	s := r.Source.String()
 	var out []string
 	if r.LAN {
 		for _, d := range LAN4 {
 			out = append(out, fmt.Sprintf("-A %s -s %s -o %s -d %s -j ACCEPT", Chain, s, dev, d))
+		}
+	} else {
+		for _, a := range peers {
+			out = append(out, fmt.Sprintf("-A %s -s %s -o %s -d %s/32 -j DROP", Chain, s, dev, a))
 		}
 	}
 	if !r.KillSwitch {

@@ -4,14 +4,18 @@ import (
 	"context"
 	"net/netip"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 )
 
@@ -226,3 +230,68 @@ func TestTunnelBlackhole(t *testing.T) {
 }
 
 func ptrTo(c tunnel.Config) *tunnel.Config { return &c }
+
+// A deployer that crashed leaves a kill-switch worker running, paused because its firewall was down. The next one
+// knows nothing of the worker, so it kills and removes it before its first firewall apply and its first tunnels'
+// round: while the worker's container exists, the firewall keeps the worker's rules and the daemon's config keeps
+// its route, as the crashed deployer applied them, and the worker is never unpaused.
+func TestRestartRemovesLeftoverWorkers(t *testing.T) {
+	e := workerTunnelUnit(t)
+	w1 := "w-0000000000000001"
+	first := netip.MustParsePrefix("10.231.1.128/32")
+	e.put(e.state(1, workerRoute(w1, true)))
+	e.round()
+	e.answer(nil)
+	r1 := workerRoute(w1, true)
+	req := workerReq(w1)
+	req.Route = &r1
+	done := e.createWorkerAsync(req)
+	e.waitConfig(first)
+	e.answer(nil)
+	require.NoError(t, <-done)
+	require.Contains(t, e.h.fwArgs, "--worker")
+	before := e.config()
+	e.d.mu.Lock()
+	e.d.containerLocked(WorkerName("web", w1)).paused = true
+	e.d.mu.Unlock()
+	e.rt.wantMu.Lock()
+	s := e.rt.want["web"]
+	e.rt.wantMu.Unlock()
+
+	// The crash: a new process over the same Docker and stack folder.
+	h2, err := NewHost(e.h.cfg, e.d, zap.NewNop())
+	require.NoError(t, err)
+	h2.needRoot = false
+	rt2 := New(h2, zap.NewNop())
+	t.Cleanup(rt2.Close)
+	var atRemoval *tunnel.Config
+	e.d.mu.Lock()
+	e.d.onRemove = func(name string) {
+		if name == WorkerName("web", w1) {
+			var c tunnel.Config
+			require.NoError(t, tunnel.ReadJSON(filepath.Join(e.stack, dirTunnel, tunnel.ConfigFile), &c))
+			atRemoval = &c
+		}
+	}
+	e.d.mu.Unlock()
+	mark := len(e.d.Calls())
+	require.NoError(t, rt2.Reconcile(t.Context(), []jobs.Spec{s}))
+	e.d.mu.Lock()
+	e.d.onRemove = nil
+	e.d.mu.Unlock()
+
+	calls := e.d.Calls()[mark:]
+	removed := slices.Index(calls, "remove "+WorkerName("web", w1))
+	fw := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "create fh-firewall-") })
+	require.NotEqual(t, -1, removed, "the leftover worker is removed: %v", calls)
+	require.NotEqual(t, -1, fw, "the firewall is applied: %v", calls)
+	assert.Less(t, removed, fw, "before the firewall without its rules: %v", calls)
+	assert.NotContains(t, calls, "unpause "+WorkerName("web", w1))
+	require.NotNil(t, atRemoval)
+	assert.Equal(t, before.Seq, atRemoval.Seq, "before a tunnels' config without its route")
+	assert.True(t, routesTo(atRemoval, first))
+	assert.Nil(t, e.d.byName(WorkerName("web", w1)))
+	assert.NotContains(t, h2.fwArgs, "--worker")
+	after := e.config()
+	assert.False(t, routesTo(&after, first), "the new deployer's config drops the route of the worker that went")
+}

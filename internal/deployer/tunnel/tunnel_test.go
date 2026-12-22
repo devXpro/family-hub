@@ -254,8 +254,8 @@ func planConfig() Config {
 	return Config{
 		Pool: netip.MustParsePrefix("10.231.0.0/16"),
 		Tunnels: []LinkConfig{
-			{ID: "f-0123456789abcdef", N: 2, Address: netip.MustParsePrefix("10.5.6.2/32")},
-			{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/24")},
+			{ID: "f-0123456789abcdef", N: 2, Address: netip.MustParsePrefix("10.5.6.2/32"), Endpoint: "198.51.100.20:51820"},
+			{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/24"), Endpoint: "203.0.113.9:51820"},
 		},
 		Routes: []RouteConfig{
 			{Source: netip.MustParsePrefix("10.231.3.0/24"), Kind: KindModule, Tunnel: "hub", KillSwitch: true},
@@ -278,6 +278,7 @@ func TestBuildPlan(t *testing.T) {
 		},
 		Links:       map[string]bool{"hub": true},
 		MainPrivate: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("10.231.7.0/24"), netip.MustParsePrefix("192.168.65.0/24")},
+		Endpoints:   map[string]netip.Addr{"hub": netip.MustParseAddr("203.0.113.10")}, // the hub's peer roamed
 	}
 	p := BuildPlan(c, in)
 	rules := make([]string, len(p.Rules))
@@ -312,6 +313,9 @@ func TestBuildPlan(t *testing.T) {
 		"-A FAMILY-HUB-TUN -s 10.231.3.130/32 -d 168.63.129.16/32 -j RETURN",
 		"-A FAMILY-HUB-TUN -s 10.231.3.130/32 -d 100.64.0.0/10 -j RETURN",
 		"-A FAMILY-HUB-TUN -s 10.231.3.130/32 -j DROP",
+		// LAN off: the peer's own address is the home too, the one resolved and the one it roamed to.
+		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -o fhwg-1 -d 203.0.113.9/32 -j DROP",
+		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -o fhwg-1 -d 203.0.113.10/32 -j DROP",
 		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -o fhwg-1 -j RETURN",
 		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -d 10.0.0.0/8 -j RETURN",
 		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -d 172.16.0.0/12 -j RETURN",
@@ -340,6 +344,18 @@ func TestBuildPlan(t *testing.T) {
 	assert.Equal(t, []string{mangleDrop, "-A FAMILY-HUB-TUN -i fhwg-1 -d 10.5.5.2/32 -j RETURN", mangleOther},
 		BuildPlan(broken, in).Mangle)
 	assert.Equal(t, []string{mangleDrop, mangleOther}, BuildPlan(Config{}, PlanInput{}).Mangle)
+
+	// LAN off without the kill switch: the peer is dropped out of the tunnel's interface all the same. A peer the
+	// kernel sends to where the deployer resolved it is dropped once; an endpoint not resolved yet is none.
+	lanOff := planConfig()
+	lanOff.Routes[2].LAN, lanOff.Routes[2].KillSwitch = false, false
+	lanOff.Tunnels[1].Endpoint = ""
+	assert.Equal(t, []string{
+		"-A FAMILY-HUB-TUN -s 10.231.3.130/32 -o fhwg-2 -d 198.51.100.20/32 -j DROP",
+		"-A FAMILY-HUB-TUN -s 10.231.3.130/32 -j RETURN",
+		"-A FAMILY-HUB-TUN -s 10.231.3.0/24 -o fhwg-1 -d 203.0.113.9/32 -j DROP",
+	}, BuildPlan(lanOff, PlanInput{Endpoints: map[string]netip.Addr{"f-0123456789abcdef": netip.MustParseAddr("198.51.100.20"),
+		"hub": netip.MustParseAddr("203.0.113.9")}}).Filter[1:4])
 
 	// The kill switch off and the tunnel up: the route's rule names the tunnel's table.
 	in.Via[netip.MustParsePrefix("10.231.4.0/24")] = ViaTunnel

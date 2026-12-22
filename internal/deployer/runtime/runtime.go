@@ -149,8 +149,9 @@ func validSpec(m jobs.Spec) error {
 	return nil
 }
 
-// Reconcile makes the build network, applies the firewall, removes what a crashed run or a removed module left
-// behind, and makes sure every module's networks exist with the hub on them. It is idempotent.
+// Reconcile removes the workers a deployer before this one left, makes the build network, applies the firewall,
+// removes what else a crashed run or a removed module left behind, and makes sure every module's networks exist with
+// the hub on them. It is idempotent.
 func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	for _, m := range modules {
 		if err := validSpec(m); err != nil {
@@ -159,6 +160,9 @@ func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	}
 	if err := r.h.prepare(ctx); err != nil {
 		return err
+	}
+	if err := r.removeLeftoverWorkers(ctx); err != nil {
+		return err // the rules the deployer before this one applied stay as they are
 	}
 	if err := r.h.ensureNetwork(ctx, r.h.buildNet()); err != nil {
 		return err

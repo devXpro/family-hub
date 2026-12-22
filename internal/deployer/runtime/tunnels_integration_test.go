@@ -44,6 +44,7 @@ const (
 	home2IP    = "198.51.100.3"
 	farIP      = "203.0.113.80" // behind each home
 	lanIP      = "192.168.77.10"
+	homePort   = "8081" // the home router's own service on its public address (its web interface, say)
 	directIP   = "192.0.2.80"
 	directGW   = "192.0.2.1" // the VM's side of the direct target's veth: what the target sees of direct traffic
 	far1GW     = "203.0.113.1"
@@ -51,9 +52,10 @@ const (
 	familyID   = "f-0123456789abcdef"
 )
 
-// homeScript is a home router: WireGuard for one peer (PEER_IP), masquerading the tunnel to what is behind it, and
-// in namespaces of its own the target behind the home (its gateway FAR_GW) and the home LAN server. It drops every
-// ICMP "fragmentation needed" it would send, so a segment too big for its tunnel is lost on the way to the far end.
+// homeScript is a home router: WireGuard for one peer (PEER_IP), masquerading the tunnel to what is behind it, a
+// service of its own on every address it has (homePort), and in namespaces of its own the target behind the home
+// (its gateway FAR_GW) and the home LAN server. It drops every ICMP "fragmentation needed" it would send, so a
+// segment too big for its tunnel is lost on the way to the far end.
 const homeScript = `set -euo pipefail
 ip link add wg0 type wireguard
 args=(listen-port 51820 private-key /keys/home.key peer "$(cat /keys/peer.pub)" allowed-ips "$PEER_IP/32")
@@ -85,6 +87,7 @@ ip netns exec lan ip link set lo up
 ip netns exec lan ip route add default via 192.168.77.1
 ip netns exec lan /probe serve ` + lanIP + `:8080 --version lan &
 ip netns exec far /probe serve ` + farIP + `:8080 --version far &
+/probe serve :` + homePort + ` --version home &
 wait # PID 1 stays in the home's own namespace, where docker exec runs`
 
 // directScript is the target only the direct way reaches: a namespace of the VM behind a veth.
@@ -418,8 +421,11 @@ func TestIntegrationTunnels(t *testing.T) {
 	assert.Equal(t, "version a", got, "module and hub on the module's bridge are untouched")
 
 	// LAN: denied by default; with lan: true only through the tunnel, never to the server's own private networks.
+	// The home's own public address, the tunnel's peer, is the home too.
 	assert.False(t, e.reach(ma, lanIP+":8080"), "A has LAN off")
 	assert.True(t, e.reach(mb, lanIP+":8080"), "B has LAN on: the home LAN through its tunnel")
+	assert.False(t, e.reach(ma, home1IP+":"+homePort), "A has LAN off: nor the home router itself")
+	assert.True(t, e.reach(mb, home1IP+":"+homePort), "B has LAN on: the home router itself through its tunnel")
 	gw := e.gateway(NetworkName(b.ID))
 	privates := map[string]string{ // reached without the firewall (below)
 		"the host":              gw + ":" + hostPort,
@@ -618,6 +624,8 @@ func TestIntegrationTunnels(t *testing.T) {
 	changed := f.logs.FilterMessage("a peer's address changed").All()
 	require.NotEmpty(t, changed)
 	assert.Equal(t, home1Moved, changed[0].ContextMap()["to"])
+	assert.False(t, e.reach(ma, home1Moved+":"+homePort), "LAN off follows the home to its new address")
+	assert.True(t, e.reach(mb, home1Moved+":"+homePort))
 
 	// A host restart: the modules and the daemon are gone, and so is everything in the kernel. A deployer that cannot
 	// run the daemon starts the kill-switch module not at all, and the other one direct.

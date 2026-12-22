@@ -56,6 +56,18 @@ const defaultGateTimeout = 30 * time.Second
 // resolveTimeout bounds one resolution of a peer's hostname.
 const resolveTimeout = 5 * time.Second
 
+// resolveWait bounds how long a round waits for the lookups it started, all together: one that takes longer goes on
+// in the background, its tunnel keeps the address it had, and its answer asks for another round. So a family's dead
+// resolver delays no round, and no start, of anyone by more than that.
+const resolveWait = time.Second
+
+// After a failed lookup the next of that endpoint waits resolveRetry, doubled with each failure in a row up to
+// resolveRetryMax.
+const (
+	resolveRetry    = 5 * time.Second
+	resolveRetryMax = time.Minute
+)
+
 // TunnelOptions configures the tunnels; every field has a default.
 type TunnelOptions struct {
 	// Image runs the tunnel daemon (FD_TUNNEL_IMAGE); the helpers' image when empty (FD_FIREWALL_IMAGE or the
@@ -143,6 +155,11 @@ type resolution struct {
 	// refused says that the last answer had addresses, but none the tunnel may use (tunnel.EndpointProblem): with no
 	// address before it, the tunnel is in error.
 	refused bool
+	// busy is closed when the lookup in flight ends; nil while none runs. fails counts the failed lookups in a row,
+	// and next is when the next may start after one.
+	busy  chan struct{}
+	fails int
+	next  time.Time
 }
 
 // routeMark is a route's state as last shown, and since when.
@@ -353,9 +370,11 @@ func (t *tunnels) finishCleanup(ctx context.Context) {
 }
 
 // resolve resolves the endpoints that need it: a new or changed one, and every round one whose tunnel is neither up
-// nor applying (a dynamic home address may have changed). An address stays until another resolves. Every answer is
-// checked again: a family's peer must be a public address (tunnel.EndpointProblem), so a name that gives only
-// private, loopback, link-local, shared or metadata addresses is refused, and the address before it stays.
+// nor applying (a dynamic home address may have changed), but not before its retry after a failed lookup. The lookups
+// run in the background, one per endpoint at a time, and the round waits for those it started at most resolveWait.
+// An address stays until another resolves. Every answer is checked again: a family's peer must be a public address
+// (tunnel.EndpointProblem), so a name that gives only private, loopback, link-local, shared or metadata addresses is
+// refused, and the address before it stays.
 func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 	t.mu.Lock()
 	st := t.status
@@ -367,6 +386,8 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		}
 	}
 	keep := map[string]bool{}
+	var started []chan struct{}
+	now := time.Now()
 	for _, tun := range rec.State.Tunnels {
 		keep[tun.ID] = true
 		ep, err := tunnel.ParseEndpoint(tun.WireGuard.Peer.Endpoint)
@@ -379,56 +400,35 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 			res = &resolution{endpoint: tun.WireGuard.Peer.Endpoint}
 			t.resolved[tun.ID] = res
 		}
-		t.mu.Unlock()
-		if ep.Host == "" {
-			t.mu.Lock()
+		state := states[tun.ID]
+		switch {
+		case ep.Host == "":
 			if p := tunnel.EndpointProblem(tun.ID, ep.Addr); p != "" {
 				res.addr, res.err, res.refused = netip.Addr{}, p, true
 			} else {
 				res.addr, res.err, res.refused = ep.Addr, "", false
 			}
-			t.mu.Unlock()
-			continue
-		}
-		state := states[tun.ID]
-		if res.addr.IsValid() && (state == tunnel.StateUp || state == tunnel.StateApplying || state == "") {
-			continue
-		}
-		rctx, cancel := context.WithTimeout(ctx, resolveTimeout)
-		addrs, err := t.o.Resolve(rctx, ep.Host)
-		cancel()
-		var v4 []netip.Addr
-		refused := ""
-		for _, a := range addrs {
-			if a = a.Unmap(); !a.Is4() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() {
-				continue
-			}
-			if p := tunnel.EndpointProblem(tun.ID, a); p != "" {
-				refused = cmp.Or(refused, p)
-				continue
-			}
-			v4 = append(v4, a)
-		}
-		t.mu.Lock()
-		switch {
-		case err != nil || (len(v4) == 0 && refused == ""):
-			msg := "no IPv4 address"
-			if err != nil {
-				msg = err.Error()
-			}
-			res.err, res.refused = "cannot resolve "+ep.Host+": "+cutText(msg), false
-		case len(v4) == 0:
-			res.err, res.refused = ep.Host+" gives no address this tunnel may use: "+refused, true
-		case slices.Contains(v4, res.addr):
-			res.err, res.refused = "", false
+		case res.addr.IsValid() && (state == tunnel.StateUp || state == tunnel.StateApplying || state == ""):
+		case res.busy != nil || now.Before(res.next):
 		default:
-			if res.addr.IsValid() {
-				t.log.Info("a peer's address changed", zap.String("tunnel", tun.ID), zap.String("host", ep.Host),
-					zap.String("from", res.addr.String()), zap.String("to", v4[0].String()))
-			}
-			res.addr, res.err, res.refused = v4[0], "", false
+			done := make(chan struct{})
+			res.busy = done
+			started = append(started, done)
+			go t.lookup(context.WithoutCancel(ctx), tun.ID, ep.Host, res, done)
 		}
 		t.mu.Unlock()
+	}
+	wait := time.NewTimer(resolveWait)
+	defer wait.Stop()
+waiting:
+	for _, done := range started {
+		select {
+		case <-done:
+		case <-wait.C:
+			break waiting
+		case <-ctx.Done():
+			break waiting
+		}
 	}
 	t.mu.Lock()
 	for id := range t.resolved {
@@ -437,6 +437,59 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		}
 	}
 	t.mu.Unlock()
+}
+
+// lookup resolves host, tunnel id's endpoint, into res, and closes done. An answer that changes what res held asks
+// for another round: the round that started it may not have waited for it.
+func (t *tunnels) lookup(ctx context.Context, id, host string, res *resolution, done chan struct{}) {
+	defer close(done)
+	rctx, cancel := context.WithTimeout(ctx, resolveTimeout)
+	addrs, err := t.o.Resolve(rctx, host)
+	cancel()
+	var v4 []netip.Addr
+	refused := ""
+	for _, a := range addrs {
+		if a = a.Unmap(); !a.Is4() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() {
+			continue
+		}
+		if p := tunnel.EndpointProblem(id, a); p != "" {
+			refused = cmp.Or(refused, p)
+			continue
+		}
+		v4 = append(v4, a)
+	}
+	t.mu.Lock()
+	before := *res
+	switch {
+	case err != nil || (len(v4) == 0 && refused == ""):
+		msg := "no IPv4 address"
+		if err != nil {
+			msg = err.Error()
+		}
+		res.err, res.refused = "cannot resolve "+host+": "+cutText(msg), false
+	case len(v4) == 0:
+		res.err, res.refused = host+" gives no address this tunnel may use: "+refused, true
+	case slices.Contains(v4, res.addr):
+		res.err, res.refused = "", false
+	default:
+		if res.addr.IsValid() {
+			t.log.Info("a peer's address changed", zap.String("tunnel", id), zap.String("host", host),
+				zap.String("from", res.addr.String()), zap.String("to", v4[0].String()))
+		}
+		res.addr, res.err, res.refused = v4[0], "", false
+	}
+	if res.err != "" && !res.refused {
+		res.fails++
+		res.next = time.Now().Add(min(resolveRetry<<min(res.fails-1, 10), resolveRetryMax))
+	} else {
+		res.fails, res.next = 0, time.Time{}
+	}
+	res.busy = nil
+	changed := res.addr != before.addr || res.err != before.err || res.refused != before.refused
+	t.mu.Unlock()
+	if changed {
+		t.poke()
+	}
 }
 
 // compile turns the record into the daemon's config: the endpoints as resolved, the routes whose source has an

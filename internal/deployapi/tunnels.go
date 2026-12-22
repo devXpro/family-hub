@@ -14,6 +14,13 @@ import (
 // TunnelTypeWireGuard is the one kind of tunnel.
 const TunnelTypeWireGuard = "wireguard"
 
+// The most tunnels (the hub's counts) and routes a deployer takes in one desired state: it refuses a bigger one as a
+// whole, so the hub keeps its state within them.
+const (
+	MaxTunnels = 64
+	MaxRoutes  = 4096
+)
+
 // The kinds of a route's source.
 const (
 	SourceModule = "module" // every container of a module but its database: its /24

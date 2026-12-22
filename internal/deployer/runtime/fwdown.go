@@ -16,7 +16,8 @@ import (
 // host's tables, needs no iptables, and is undone by one call. Paused are the stack's running main, process and
 // worker containers and the containers on the build network (the modules' BuildKit); databases and sandboxes keep
 // running, their networks are internal. Every failed recheck pauses again what runs meanwhile; the first successful
-// apply, and the deployer's next start, unpause them. Until then the supervisor restarts nothing, Start and Swap
+// apply, and the deployer's next start, unpause them, but for a worker the deployer that runs did not start: the next
+// deployer removes every worker before its first apply (removeLeftoverWorkers). Until then the supervisor restarts nothing, Start and Swap
 // refuse, no worker starts, and the jobs runner (jobs.FirewallGuard) starts no deploy, rollback or start and shows
 // running modules as failed, which the hub's module list and its alerts see. A module stopped meanwhile is killed at
 // once (Runtime.down).
@@ -50,7 +51,11 @@ func (r *Runtime) pauseModules(ctx context.Context) {
 // next successful apply.
 func (r *Runtime) resumeModules(ctx context.Context) {
 	for _, c := range r.fenced(ctx, container.StatePaused) {
-		if r.tun.holds(c.Labels[LabelModule]) {
+		if c.Labels[LabelRole] == RoleWorker {
+			if _, own := r.h.workers.get(c.Labels[LabelWorkerID]); !own {
+				continue // not in the record, so not in the firewall: a leftover, which goes (removeLeftoverWorkers)
+			}
+		} else if r.tun.holds(c.Labels[LabelModule]) {
 			continue // its kill-switch route is not pinned: the tunnels' guard unpauses it (tunnels_gate.go)
 		}
 		if _, err := r.h.docker.ContainerUnpause(ctx, c.ID, client.ContainerUnpauseOptions{}); err != nil && !cerrdefs.IsNotFound(err) {

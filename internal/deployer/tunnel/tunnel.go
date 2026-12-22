@@ -19,8 +19,8 @@ import (
 
 // Limits and defaults of the tunnels' API.
 const (
-	MaxTunnels       = 64
-	MaxRoutes        = 4096
+	MaxTunnels       = deployapi.MaxTunnels
+	MaxRoutes        = deployapi.MaxRoutes
 	DefaultMTU       = 1420
 	DefaultKeepalive = 25
 )

@@ -112,6 +112,7 @@ type workerEntry struct {
 	port                              int // the module's http.port
 	started                           time.Time
 	ready                             bool // its container has started; until then only its create touches it
+	cancelled                         bool // deleted before it was ready: its create undoes it and drops the record
 }
 
 // workerSet is the record of the workers this deployer started: every other worker container is a leftover.
@@ -170,12 +171,37 @@ func freeWorkerIP(subnet netip.Prefix, used map[netip.Addr]bool) (netip.Addr, bo
 	return netip.Addr{}, false
 }
 
-func (s *workerSet) markReady(id string, at time.Time) {
+// markReady records that worker id's container started, unless the worker was deleted meanwhile: false then.
+func (s *workerSet) markReady(id string, at time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.byID[id]; e != nil {
-		e.ready, e.started = true, at
+	e := s.byID[id]
+	if e == nil || e.cancelled {
+		return false
 	}
+	e.ready, e.started = true, at
+	return true
+}
+
+// cancel marks worker id deleted while its create runs, and reports whether it did. The record stays, its rules and
+// its route with it, until the create has removed what it made.
+func (s *workerSet) cancel(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.byID[id]
+	if e == nil || e.ready {
+		return false
+	}
+	e.cancelled = true
+	return true
+}
+
+// isCancelled tells whether worker id was deleted while its create runs.
+func (s *workerSet) isCancelled(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.byID[id]
+	return e != nil && e.cancelled
 }
 
 // drop forgets worker id and reports whether it was recorded.
@@ -385,6 +411,9 @@ func (r *Runtime) CreateWorker(ctx context.Context, req deployapi.WorkerRequest)
 		Route: req.Route}); err != nil {
 		return deployapi.WorkerStarted{}, err
 	}
+	if r.h.workers.isCancelled(e.id) {
+		return deployapi.WorkerStarted{}, errDeletedWhileStarting(e.id)
+	}
 	box := workerBox{spec: spec, kind: req.Worker, sizes: sizes, user: u, volumes: volumes, entry: e, token: req.Token,
 		stack: r.h.stackID()}
 	created, err := r.h.docker.ContainerCreate(ctx, box.create())
@@ -395,11 +424,17 @@ func (r *Runtime) CreateWorker(ctx context.Context, req deployapi.WorkerRequest)
 	if _, err := r.h.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return deployapi.WorkerStarted{}, fmt.Errorf("start %s: %w", WorkerName(e.module, e.id), err)
 	}
+	if !r.h.workers.markReady(e.id, r.now().UTC()) {
+		return deployapi.WorkerStarted{}, errDeletedWhileStarting(e.id)
+	}
 	started = true
-	r.h.workers.markReady(e.id, r.now().UTC())
 	r.log.Info("started a worker", zap.String("module", e.module), zap.String("worker", e.kind),
 		zap.String("id", e.id), zap.Stringer("ip", e.ip))
 	return deployapi.WorkerStarted{IP: e.ip.String()}, nil
+}
+
+func errDeletedWhileStarting(id string) error {
+	return fmt.Errorf("%w: worker %s was deleted while it started", core.ErrConflict, id)
 }
 
 // undoWorker takes back what a failed CreateWorker made: the container, the route, the record and the rules.
@@ -427,7 +462,8 @@ func (r *Runtime) forgetWorker(ctx context.Context, id string) {
 }
 
 // DeleteWorker stops and removes worker id, which has had its release: what is left of it goes within
-// workerDeleteGrace. A worker that is gone already is no error.
+// workerDeleteGrace. A worker that is gone already is no error. One whose create runs is marked so: its create
+// removes what it made, also a container that started meanwhile, and its record, rules and route go only with it.
 func (r *Runtime) DeleteWorker(ctx context.Context, id string) error {
 	if !reWorkerID.MatchString(id) {
 		return fmt.Errorf("%w: bad worker id %q", check.ErrInvalid, id)
@@ -435,6 +471,10 @@ func (r *Runtime) DeleteWorker(ctx context.Context, id string) error {
 	stack, err := r.h.known()
 	if err != nil || stack == "" {
 		return err
+	}
+	if r.h.workers.cancel(id) {
+		r.log.Info("a worker is deleted while it starts: its start is undone", zap.String("id", id))
+		return nil
 	}
 	cs, err := r.h.owned(ctx, map[string]string{LabelRole: RoleWorker, LabelWorkerID: id})
 	if err != nil {
@@ -519,6 +559,26 @@ func (r *Runtime) Workers(ctx context.Context) ([]deployapi.WorkerInfo, error) {
 		return cmp.Or(strings.Compare(a.Module, b.Module), strings.Compare(a.ID, b.ID))
 	})
 	return out, nil
+}
+
+// removeLeftoverWorkers kills and removes every worker container of the stack that is not in the record: at the
+// deployer's start, every one. What keeps a worker in its place lives in the memory of the deployer that started it
+// (its rules in the firewall, its route in the tunnels' config and its kill switch's hold), so a new deployer's
+// first firewall apply and first tunnels' round would drop them while a worker its crashed predecessor left ran on.
+func (r *Runtime) removeLeftoverWorkers(ctx context.Context) error {
+	cs, err := r.h.owned(ctx, map[string]string{LabelRole: RoleWorker})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range cs {
+		if _, own := r.h.workers.get(c.Labels[LabelWorkerID]); own {
+			continue
+		}
+		r.log.Info("removing a worker a deployer before this one left", zap.String("container", firstName(c.Names)))
+		errs = append(errs, r.h.removeContainer(ctx, c.ID))
+	}
+	return errors.Join(errs...)
 }
 
 // reapWorkers is the supervisor's round over the workers: it removes every worker container that is not in the
