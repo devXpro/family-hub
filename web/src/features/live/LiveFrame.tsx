@@ -303,6 +303,8 @@ export function LiveFrame({
             'relative shrink-0 touch-none overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10 outline-solid select-none dark:outline-white/15',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
             interactive && 'cursor-default',
+            // Over: the picture and its rim stay, dimmed, under the card (about 85 % in dark).
+            dim && 'opacity-25 blur-[1px] dark:opacity-15',
           )}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -317,7 +319,7 @@ export function LiveFrame({
             ref={canvas}
             aria-hidden
             style={transform ? { transform } : undefined}
-            className={cn('block size-full origin-top-left', connecting && 'invisible', dim && 'opacity-25 blur-[1px] dark:opacity-15')}
+            className={cn('block size-full origin-top-left', connecting && 'invisible')}
           />
           {connecting && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-fill text-label-2">

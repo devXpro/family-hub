@@ -259,7 +259,6 @@ function TypeField({ text, setText, disabled, onSend }: { text: string; setText:
           className={cn(
             'h-11 w-full rounded-full bg-fill ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
             'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid',
-            text && 'outline-2 outline-accent outline-solid',
           )}
         />
       </span>

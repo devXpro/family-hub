@@ -1,0 +1,91 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { guardCSP, open } from './helpers'
+
+// The screen viewer of a live session (/live/:module/:session, outside the shell) against the mock module of the
+// scenario `live` (src/mocks/live.ts), under the production CSP: the frames reach the canvas through createImageBitmap
+// with no `blob:` URL, the person's input reaches the module, and the close codes show their cards.
+
+const SESSION = 'l-0123456789abcdef'
+const VIEWER = `/live/browser/${SESSION}`
+
+/** sent is what the viewer sent the mock module, without its hello. */
+const sent = (page: Page) => page.evaluate(() => ((window as unknown as { __fhLive?: { sent: { t: string }[] } }).__fhLive?.sent ?? []).filter((m) => m.t !== 'hello'))
+
+/** painted says whether the canvas holds a picture (some pixel is not blank). */
+const painted = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.querySelector('canvas')
+    const ctx = c?.getContext('2d')
+    if (!c || !ctx || c.width < 100) return false
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    for (let i = 0; i < d.length; i += 4 * 997) if (d[i] + d[i + 1] + d[i + 2] < 700) return true
+    return false
+  })
+
+test('the viewer draws the module’s frames, takes clicks, keys and text, and «Done»', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, VIEWER, 'live')
+  const frame = page.getByRole('application', { name: 'Browser screen' })
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  await expect(page.getByText('Sklep Przykład — logowanie')).toBeVisible()
+  await expect(page.getByText('shop.example.net', { exact: true })).toBeVisible()
+  await expect(page.getByText('Your assistant says:')).toBeVisible()
+  await expect.poll(() => painted(page)).toBe(true)
+
+  // A click in the middle of the frame is the middle of the page.
+  const box = await frame.boundingBox()
+  if (!box) throw new Error('no frame')
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4)
+  await expect.poll(() => sent(page)).toContainEqual({ t: 'pointer', phase: 'up', x: 0.5, y: 0.25, button: 'left' })
+  await page.keyboard.press('Tab')
+  await expect.poll(() => sent(page)).toContainEqual({ t: 'key', phase: 'down', key: 'Tab', code: 'Tab', mods: [] })
+
+  await page.getByRole('textbox', { name: 'Text for the page…' }).fill('4821 09')
+  await expect(page.locator('[data-live-state="typing"]')).toBeVisible()
+  await page.getByRole('button', { name: 'Type' }).click()
+  await expect.poll(() => sent(page)).toContainEqual({ t: 'text', text: '4821 09' })
+
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Done' })).toBeVisible()
+  await expect(page.getByText('Your assistant carries on.')).toBeVisible()
+  expect(await sent(page)).toContainEqual({ t: 'done' })
+  await page.getByRole('link', { name: 'Back to Browser' }).click()
+  await expect(page).toHaveURL(/\/tab\/browser$/)
+  await csp.expectClean()
+})
+
+test('a `live` action of the tab opens the viewer in the same tab', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/tab/browser', 'live')
+  await page.getByRole('button', { name: 'Open the browser screen' }).click()
+  await expect(page).toHaveURL(new RegExp(`${VIEWER}$`))
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  await csp.expectClean()
+})
+
+test('the screen opened on another device comes back with «Open here»', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, VIEWER, 'live', '&live=replaced')
+  await expect(page.getByRole('heading', { name: 'Opened on another device' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeHidden()
+  await page.getByRole('button', { name: 'Open here' }).click()
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  await csp.expectClean()
+})
+
+test('the close codes show their cards', async ({ page }) => {
+  const cases: [string, string][] = [
+    ['ended', 'Screen closed'],
+    ['expired', 'Time’s up'],
+    ['idle', 'Screen closed after two idle minutes'],
+    ['noaccess', 'No access'],
+    ['down', 'Browser isn’t answering'],
+  ]
+  for (const [mode, title] of cases) {
+    await open(page, VIEWER, 'live', `&live=${mode}`)
+    await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  }
+})
