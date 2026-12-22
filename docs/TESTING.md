@@ -146,8 +146,8 @@ Packages worth knowing:
   `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
   the schema descriptions (cleaned, `TestBundleCleansSchemaDescriptions`), the tool mapping (a tool listed twice, a
   member that could not list), `TestBundleLabelsNamesThatReadTheSame` (invisible characters and look-alikes: ids
-  shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), names over 64
-  characters and the merged instructions.
+  shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), `TestBundleConsentCleansToolTitles`, names
+  over 64 characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
   consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
   module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource

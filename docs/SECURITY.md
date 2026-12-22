@@ -649,7 +649,8 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   keep its own confirmations (a passkey or the phone) for what matters. A module's own texts cannot forge the
   structure of the merged instructions: they are normalised first (NFKC, no character Unicode renders invisible, such
   as zero-width spaces, direction marks, variation selectors or Hangul fillers, every space a plain one), and so are
-  the descriptions in its tools' schemas and its annotations' titles (`TestBundleCleansSchemaDescriptions`); its name
+  the descriptions in its tools' schemas, its annotations' titles and its tool titles on the bundle's consent
+  (`TestBundleCleansSchemaDescriptions`, `TestBundleConsentCleansToolTitles`); its name
   and description are put on one line; every line of
   its instructions is in a quoted block (`> `), so none is a line of the hub's own; inside it, a line that would read
   as a heading or that starts like one of the hub's lines (after any leading markup, by a comparison that folds case
